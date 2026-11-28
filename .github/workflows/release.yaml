@@ -190,6 +190,8 @@ jobs:
           - {name: clearance-slack, dockerfile: cmd/clearance-slack/Dockerfile}
           # The GRC push (docs/grc-push.md): its own image, so the hub client is not in the core's.
           - {name: clearance-grc, dockerfile: cmd/clearance-grc/Dockerfile}
+          # The Vanta TEST DOUBLE (docs/grc-push.md, "Testing against the mock"): proves the push where there is no Vanta account.
+          - {name: clearance-vanta-mock, dockerfile: cmd/clearance-vanta-mock/Dockerfile}
     steps:
       - uses: actions/checkout@v4
       - id: ref
@@ -507,6 +509,7 @@ jobs:
           observe_aws_digest=$(cat digests/clearance-observe-aws)
           slack_digest=$(cat digests/clearance-slack)
           grc_digest=$(cat digests/clearance-grc)
+          vanta_mock_digest=$(cat digests/clearance-vanta-mock)
           cat >> notes.md <<EOF
 
           ### Artifacts
@@ -521,6 +524,7 @@ jobs:
           - AWS collector image: \`ghcr.io/${owner}/clearance-observe-aws:${GITHUB_REF_NAME}\`, index digest \`${observe_aws_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - Slack surface image: \`ghcr.io/${owner}/clearance-slack:${GITHUB_REF_NAME}\`, index digest \`${slack_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's slack.enabled)
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
+          - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`
           EOF
           # The compatibility table (N-6c) is a release asset: `clearance upgrade check --to $GITHUB_REF_NAME` reads it.

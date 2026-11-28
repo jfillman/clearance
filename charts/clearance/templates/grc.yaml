@@ -72,7 +72,21 @@ spec:
           volumeMounts:
             - {name: secrets, mountPath: /etc/clearance-grc/secrets, readOnly: true}
             - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+            {{- if $g.vanta.caSecret.name }}
+            - {name: vanta-ca, mountPath: /etc/clearance-grc/ca, readOnly: true}
+            {{- end }}
       volumes:
+        {{- if $g.vanta.caSecret.name }}
+        # The CA that signed the hub's certificate, for a hub behind a private CA (the Vanta test double,
+        # docs/grc-push.md). SSL_CERT_FILE and SSL_CERT_DIR both name it (Go reads the file and the directories, so naming
+        # only the file would leave the image's public roots trusted): this directory, holding only that CA, is the whole
+        # trust of the service, which talks to the hub and nothing else over TLS.
+        - name: vanta-ca
+          secret:
+            secretName: {{ $g.vanta.caSecret.name }}
+            items: [{key: {{ $g.vanta.caSecret.key | quote }}, path: ca.crt}]
+            defaultMode: 0440
+        {{- end }}
         - name: secrets
           secret:
             secretName: {{ $g.existingSecret }}
@@ -108,6 +122,10 @@ spec:
             - {name: CLEARANCE_GRC_PROVIDER, value: {{ $g.providerName | quote }}}
             - {name: CLEARANCE_GRC_LINK_BASE, value: {{ $g.linkBase | quote }}}
             - {name: CLEARANCE_GRC_VANTA_BASE_URL, value: {{ $g.vanta.baseUrl | quote }}}
+            {{- if $g.vanta.caSecret.name }}
+            - {name: SSL_CERT_FILE, value: /etc/clearance-grc/ca/ca.crt}
+            - {name: SSL_CERT_DIR, value: /etc/clearance-grc/ca}
+            {{- end }}
             - {name: CLEARANCE_GRC_VANTA_CLIENT_ID, value: {{ $g.vanta.clientId | quote }}}
             - {name: CLEARANCE_GRC_VANTA_CLIENT_SECRET_FILE, value: /etc/clearance-grc/secrets/client-secret}
             - {name: CLEARANCE_GRC_VANTA_EVIDENCE_RESOURCE_ID, value: {{ $g.vanta.evidenceResourceId | quote }}}
