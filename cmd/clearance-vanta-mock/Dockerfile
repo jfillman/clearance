@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.7
+# Clearance's Vanta TEST DOUBLE (docs/grc-push.md, "Testing against the mock"): the static `clearance-vanta-mock` binary on
+# distroless, nonroot, no shell. Not Vanta and never a real GRC hub. Build from the repository root:
+#   container build -f cmd/clearance-vanta-mock/Dockerfile --build-arg VERSION=dev -t clearance-vanta-mock:dev .
+
+ARG GO_IMAGE=golang:1.26.5-bookworm@sha256:53eeac89074db483fdf0ab3be1df32bf6e47562263d2d0d6baa7f26acb4957dd
+ARG BASE_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG VERSION=dev
+ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+COPY client/ client/
+COPY schemas/ schemas/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=${VERSION}" \
+      -o /out/clearance-vanta-mock ./cmd/clearance-vanta-mock
+
+FROM ${BASE_IMAGE}
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="clearance-vanta-mock" \
+      org.opencontainers.image.description="TEST DOUBLE of the Vanta API for proving clearance-grc, not Vanta (docs/grc-push.md)" \
+      org.opencontainers.image.source="https://github.com/jfillman/clearance" \
+      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.version="${VERSION}"
+COPY --from=build /out/clearance-vanta-mock /clearance-vanta-mock
+USER 65532:65532
+EXPOSE 8443
+ENTRYPOINT ["/clearance-vanta-mock"]

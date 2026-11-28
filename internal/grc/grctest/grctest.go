@@ -21,13 +21,15 @@ type Vanta struct {
 	*httptest.Server
 	ClientID, ClientSecret string
 	// Token is what a mint returns; a second mint invalidates the first (one token per application).
-	mu        sync.Mutex
-	minted    int
-	current   string
-	Sets      map[string]map[string]map[string]any // resourceId -> uniqueId -> resource
-	Bodies    [][]byte                             // every PUT body, as received
-	Puts      int
-	Tokens    int
+	mu      sync.Mutex
+	minted  int
+	current string
+	Sets    map[string]map[string]map[string]any // resourceId -> uniqueId -> resource
+	Bodies  [][]byte                             // every PUT body, as received
+	Puts    int
+	Tokens  int
+	// Accepted counts the PUTs that replaced each resource's set (resourceId -> n): a refused PUT is in Puts, not here.
+	Accepted  map[string]int
 	Fail      []Failure // consumed one per PUT, in order, before normal service
 	TokenFail int       // status for the next token mints (0 = ok), decremented per mint
 	// Huge, when set, makes a PUT answer with this many bytes of junk.
@@ -35,6 +37,12 @@ type Vanta struct {
 	// Headers captured from the last PUT.
 	LastAuth, LastCT string
 	TokenBodies      [][]byte
+	// NoEcho stops the scripted and invalid_client answers from echoing the credential back (the redaction tests want
+	// the echo; a deployed double must not hand a secret back).
+	NoEcho bool
+	// NoHistory stops the request bodies being kept (Bodies, TokenBodies): the counters and the held set stay. A long-running
+	// standalone double must not grow with the history of its requests.
+	NoHistory bool
 }
 
 // Failure is one scripted answer.
@@ -45,9 +53,54 @@ type Failure struct {
 
 // NewVanta starts a fake with these credentials.
 func NewVanta(id, secret string) *Vanta {
-	v := &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}}
+	v := &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}, Accepted: map[string]int{}}
 	v.Server = httptest.NewServer(http.HandlerFunc(v.serve))
 	return v
+}
+
+// NewVantaHandler is the same fake without a listener, for a standalone test double that serves it itself
+// (cmd/clearance-vanta-mock). Server is nil; use Handler.
+func NewVantaHandler(id, secret string) *Vanta {
+	return &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}, Accepted: map[string]int{}}
+}
+
+// Handler serves the fake Vanta API.
+func (v *Vanta) Handler() http.Handler { return http.HandlerFunc(v.serve) }
+
+// State is one consistent view of the fake: the held sets (resourceId -> uniqueId -> resource) and the counters.
+type State struct {
+	Sets     map[string]map[string]map[string]any
+	Puts     int
+	Tokens   int
+	Accepted map[string]int
+}
+
+// Snapshot is a deep-enough copy of everything above, taken under one lock, so the counts always belong to the sets.
+func (v *Vanta) Snapshot() State {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	st := State{Sets: map[string]map[string]map[string]any{}, Puts: v.Puts, Tokens: v.Tokens, Accepted: make(map[string]int, len(v.Accepted))}
+	for rid, m := range v.Sets {
+		st.Sets[rid] = map[string]map[string]any{}
+		for uid, r := range m {
+			c := make(map[string]any, len(r))
+			for k, x := range r {
+				c[k] = x
+			}
+			st.Sets[rid][uid] = c
+		}
+	}
+	for k, n := range v.Accepted {
+		st.Accepted[k] = n
+	}
+	return st
+}
+
+func (v *Vanta) echo(s string) string {
+	if v.NoEcho {
+		return ""
+	}
+	return s
 }
 
 func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +110,9 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "POST" && r.URL.Path == "/oauth/token":
 		v.Tokens++
-		v.TokenBodies = append(v.TokenBodies, body)
+		if !v.NoHistory {
+			v.TokenBodies = append(v.TokenBodies, body)
+		}
 		if r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, `{"error":"invalid_request"}`, 400)
 			return
@@ -65,7 +120,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		if json.Unmarshal(body, &in) != nil || in["grant_type"] != "client_credentials" || in["client_id"] != v.ClientID ||
 			in["client_secret"] != v.ClientSecret || in["scope"] == "" {
-			http.Error(w, `{"error":"invalid_client","echo":"`+in["client_secret"]+`"}`, 401)
+			http.Error(w, `{"error":"invalid_client","echo":"`+v.echo(in["client_secret"])+`"}`, 401)
 			return
 		}
 		v.minted++
@@ -73,7 +128,9 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": v.current, "expires_in": 3600, "token_type": "Bearer"})
 	case r.Method == "PUT" && r.URL.Path == "/v1/resources/custom_resource":
 		v.Puts++
-		v.Bodies = append(v.Bodies, body)
+		if !v.NoHistory {
+			v.Bodies = append(v.Bodies, body)
+		}
 		v.LastAuth, v.LastCT = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		if len(v.Fail) > 0 {
 			f := v.Fail[0]
@@ -81,7 +138,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 			if f.RetryAfter != "" {
 				w.Header().Set("Retry-After", f.RetryAfter)
 			}
-			http.Error(w, `{"error":"scripted","echo":"`+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")+`"}`, f.Status)
+			http.Error(w, `{"error":"scripted","echo":"`+v.echo(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))+`"}`, f.Status)
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer "+v.current || v.current == "" {
@@ -110,6 +167,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 			set[res.UniqueID] = map[string]any{"displayName": res.DisplayName, "externalUrl": res.ExternalURL, "customProperties": res.CustomProperties}
 		}
 		v.Sets[in.ResourceID] = set // the state of the world: what is missing is gone
+		v.Accepted[in.ResourceID]++
 		if v.Huge > 0 {
 			w.Write([]byte(`{"success":true,"pad":"`))
 			w.Write([]byte(strings.Repeat("x", v.Huge)))
