@@ -173,3 +173,24 @@ func TestGRCRefusals(t *testing.T) {
 		})
 	}
 }
+
+// A hub behind a private CA (the Vanta test double): the CA Secret is mounted and named by SSL_CERT_FILE; off by default;
+// the hub URL is still https.
+func TestGRCPrivateCA(t *testing.T) {
+	has := func(objs []map[string]any) (bool, string) {
+		d := find(objs, "Deployment", "t-clearance-grc")
+		vol := false
+		for _, v := range get(d, "spec", "template", "spec", "volumes").([]any) {
+			vol = vol || get(v, "name") == "vanta-ca"
+		}
+		return vol, env(container(t, d))["SSL_CERT_FILE"]
+	}
+	if vol, e := has(render(t, "-f", valuesFile("grc-values.yaml"))); vol || e != "" {
+		t.Errorf("default: vanta-ca volume %v, SSL_CERT_FILE %q", vol, e)
+	}
+	objs := render(t, "-f", valuesFile("grc-values.yaml"), "--set", "grc.vanta.baseUrl=https://vanta-mock.example.com:8443", "--set", "grc.vanta.caSecret.name=mock-ca")
+	if vol, e := has(objs); !vol || e != "/etc/clearance-grc/ca/ca.crt" {
+		t.Errorf("with a CA: vanta-ca volume %v, SSL_CERT_FILE %q", vol, e)
+	}
+	assertHardened(t, objs)
+}

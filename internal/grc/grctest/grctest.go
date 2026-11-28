@@ -35,6 +35,9 @@ type Vanta struct {
 	// Headers captured from the last PUT.
 	LastAuth, LastCT string
 	TokenBodies      [][]byte
+	// NoEcho stops the scripted and invalid_client answers from echoing the credential back (the redaction tests want
+	// the echo; a deployed double must not hand a secret back).
+	NoEcho bool
 }
 
 // Failure is one scripted answer.
@@ -48,6 +51,40 @@ func NewVanta(id, secret string) *Vanta {
 	v := &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}}
 	v.Server = httptest.NewServer(http.HandlerFunc(v.serve))
 	return v
+}
+
+// NewVantaHandler is the same fake without a listener, for a standalone test double that serves it itself
+// (cmd/clearance-vanta-mock). Server is nil; use Handler.
+func NewVantaHandler(id, secret string) *Vanta {
+	return &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}}
+}
+
+// Handler serves the fake Vanta API.
+func (v *Vanta) Handler() http.Handler { return http.HandlerFunc(v.serve) }
+
+// Snapshot is a deep-enough copy of what the hub holds (resourceId -> uniqueId -> resource) and the request counts.
+func (v *Vanta) Snapshot() (sets map[string]map[string]map[string]any, puts, tokens int) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	sets = map[string]map[string]map[string]any{}
+	for rid, m := range v.Sets {
+		sets[rid] = map[string]map[string]any{}
+		for uid, r := range m {
+			c := make(map[string]any, len(r))
+			for k, x := range r {
+				c[k] = x
+			}
+			sets[rid][uid] = c
+		}
+	}
+	return sets, v.Puts, v.Tokens
+}
+
+func (v *Vanta) echo(s string) string {
+	if v.NoEcho {
+		return ""
+	}
+	return s
 }
 
 func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +102,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		if json.Unmarshal(body, &in) != nil || in["grant_type"] != "client_credentials" || in["client_id"] != v.ClientID ||
 			in["client_secret"] != v.ClientSecret || in["scope"] == "" {
-			http.Error(w, `{"error":"invalid_client","echo":"`+in["client_secret"]+`"}`, 401)
+			http.Error(w, `{"error":"invalid_client","echo":"`+v.echo(in["client_secret"])+`"}`, 401)
 			return
 		}
 		v.minted++
@@ -81,7 +118,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 			if f.RetryAfter != "" {
 				w.Header().Set("Retry-After", f.RetryAfter)
 			}
-			http.Error(w, `{"error":"scripted","echo":"`+strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")+`"}`, f.Status)
+			http.Error(w, `{"error":"scripted","echo":"`+v.echo(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))+`"}`, f.Status)
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer "+v.current || v.current == "" {
