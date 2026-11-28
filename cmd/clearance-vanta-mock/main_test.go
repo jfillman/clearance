@@ -244,6 +244,9 @@ func TestInspectionIsOneConsistentSnapshot(t *testing.T) {
 			AccessToken string `json:"access_token"`
 		}
 		json.NewDecoder(r.Body).Decode(&o)
+		if r.StatusCode != 200 || o.AccessToken == "" {
+			t.Fatalf("token mint: %d", r.StatusCode)
+		}
 		return o.AccessToken
 	}()
 	done := make(chan struct{})
@@ -264,6 +267,10 @@ func TestInspectionIsOneConsistentSnapshot(t *testing.T) {
 				return
 			}
 			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				t.Errorf("PUT %d: status %d", n, resp.StatusCode)
+				return
+			}
 		}
 	}()
 	for running := true; running; {
@@ -283,5 +290,10 @@ func TestInspectionIsOneConsistentSnapshot(t *testing.T) {
 		if out.Accepted["r"] != len(out.Resources["r"]) {
 			t.Fatalf("accepted %d but %d items held: two reads, not one snapshot", out.Accepted["r"], len(out.Resources["r"]))
 		}
+	}
+	_, body := get(t, srv.Client(), srv.URL+"/mock/resources")
+	var fin struct{ Accepted map[string]int }
+	if err := json.Unmarshal([]byte(body), &fin); err != nil || fin.Accepted["r"] != 60 {
+		t.Fatalf("after the writer finished, accepted = %v (err %v), want 60", fin.Accepted, err)
 	}
 }
