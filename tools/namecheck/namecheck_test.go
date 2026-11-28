@@ -48,6 +48,11 @@ func root(t *testing.T) string {
 }
 
 func counts(t *testing.T, top string) map[string]int {
+	// Read the git index itself, so the test cache keys on it: the listing below comes from a subprocess, which go test
+	// does not record, and a newly tracked file must not be hidden by a cached pass.
+	if idx, err := exec.Command("git", "-C", top, "rev-parse", "--path-format=absolute", "--git-path", "index").Output(); err == nil {
+		_, _ = os.ReadFile(strings.TrimSpace(string(idx)))
+	}
 	out, err := exec.Command("git", "-C", top, "ls-files", "-z").Output()
 	if err != nil {
 		t.Fatal(err)

@@ -53,7 +53,9 @@ base should derive from the same domain (`"https://" + domain + "/schemas/"`), s
 The core signs with `https://D/change-attestation/v1` once its `productDomain` is set, and with the legacy type until
 then. Every verifier accepts the legacy type forever, because packets already signed carry it. It also accepts the
 compiled-in default's type, and the type of a domain it is given: the api's `CLEARANCE_PRODUCT_DOMAIN`, and the CLIs'
-`--product-domain`. A statement under any other domain's type is refused. The schema
+`--product-domain`. A statement under any other domain's type is refused. The person form,
+`clearance attest verify <change-id>`, takes no `--product-domain`: the api verifies under its own setting, and the
+offline route (`--trust-root`, `--key`) reads `CLEARANCE_PRODUCT_DOMAIN`. The schema
 (`schemas/change-attestation.schema.json`) takes any `https://<dns name>/change-attestation/v1`.
 
 ### The GitHub App manifest

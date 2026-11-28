@@ -52,7 +52,7 @@ def grant(group, name, objects, ns="prot"):
 
 
 OBJECTS = {"/ConfigMap/app-cm": H1, "/ConfigMap/old-cm": H1, "/ConfigMap/both": H1, "/ConfigMap/newonly": H1,
-           "/ConfigMap/mixed": H1, "/ConfigMap/bare": H1, "/ConfigMap/rb": H1}
+           "/ConfigMap/mixed": H1, "/ConfigMap/bare": H1, "/ConfigMap/rb": H1, "/ConfigMap/after": H1}
 
 
 def main():
@@ -220,7 +220,7 @@ def main():
         check("guard: removes the legacy grants and then the CRD once neither holds", True, go_pass("remove"))
         eventually("the legacy CRD gone", lambda: not present("crd/clearancegrants." + LEG))
         check("guard: the legacy CRD is gone", False, (present("crd/clearancegrants." + LEG), ""))
-        check("step 3 after the removal: the gate still admits the domain's stamp", True, create(cm("newonly", new=H1)))
+        check("step 3 after the removal: the gate still admits the domain's stamp", True, create(cm("after", new=H1)))
         check("step 3 after the removal: and refuses an unstamped object", False, create(cm("bare")))
 
         print("-- rollback 3 -> 2: the legacy CRD and policies reinstalled; its grants come back from the feed")

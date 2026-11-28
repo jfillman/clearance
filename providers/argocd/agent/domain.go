@@ -286,20 +286,24 @@ func (a *Agent) retireLegacy(ctx context.Context) (string, error) {
 	if !present {
 		return "done", nil
 	}
+	// The object scan (many lists) goes first and the policy read (one list) last, so the read the delete follows is
+	// the shortest it can be. Nothing closes the interval entirely: the API server has no precondition across a delete
+	// and another resource. A policy bound to the legacy CRD in that moment finds no grant and refuses (fail closed),
+	// and the rollback that bound it (step 2 or 1) makes the agent re-create the grants from the feed.
 	guard := func() (string, error) {
-		pols, err := g.PoliciesReadingGrants(ctx)
-		if err != nil {
-			return "waiting: the admission policies could not be read", err
-		}
-		if len(pols) > 0 {
-			return fmt.Sprintf("waiting: admission policy %v still reads the legacy grants", pols), nil
-		}
 		scan, err := a.ScanLegacyOnly(ctx)
 		if err != nil {
 			return "waiting: the legacy-only objects could not be counted", err
 		}
 		if scan.Count > 0 {
 			return fmt.Sprintf("waiting: %d object(s) stamped only with the legacy prefix, e.g. %v", scan.Count, scan.Examples), nil
+		}
+		pols, err := g.PoliciesReadingGrants(ctx)
+		if err != nil {
+			return "waiting: the admission policies could not be read", err
+		}
+		if len(pols) > 0 {
+			return fmt.Sprintf("waiting: admission policy %v still reads the legacy grants", pols), nil
 		}
 		return "", nil
 	}
