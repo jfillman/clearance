@@ -237,7 +237,7 @@ What it is:
   (JSON, `client_credentials`, one live token per application) and `PUT /v1/resources/custom_resource` (a full-state
   replace of one resource, keyed by `uniqueId`; an item needs `displayName`, `uniqueId` and an https `externalUrl`).
 - One read-only inspection endpoint, `GET /mock/resources` (optionally `?resourceId=`), that returns what it holds
-  (`resources.<resourceId>.<uniqueId>` with `displayName`, `externalUrl`, `customProperties`) and the counts of PUTs and
+  (`resources.<resourceId>.<uniqueId>` with `displayName`, `externalUrl`, `customProperties`) and the counts of PUTs, of the PUTs accepted per resource, and of
   token mints, so a test can assert the evidence item and its link back.
 - Marked: every response, including errors, carries `X-Mock: clearance-vanta-mock`, and the inspection body says
   `"mock": "clearance-vanta-mock", "notVanta": true`. A credential it refuses is not echoed back.
@@ -270,7 +270,7 @@ CHANGE_ID=<a recent cleared change in grc.envs> \
   cmd/clearance-vanta-mock/livecheck.sh
 ```
 
-It records the mock's PUT count, restarts `clearance-grc` (a push cycle runs at once), port-forwards the mock, waits until the
+It records how many PUTs of the evidence resource the mock has accepted, restarts `clearance-grc` (a push cycle runs at once), port-forwards the mock, waits until that
 count has risen (a push of this run, not an earlier one) and, with `CHANGE_ID`, until that change is among the items, then prints
 each item with its link back and fails unless every link is under `<linkBase>/changes/`. By hand, after a cycle:
 `kubectl -n vanta-mock port-forward svc/vanta-mock 8443:8443`, then

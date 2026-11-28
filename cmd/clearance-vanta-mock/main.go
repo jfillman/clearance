@@ -136,7 +136,7 @@ func Handler(clientID, secret string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"mock": Marker, "notVanta": true, "puts": puts, "tokenMints": tokens, "resources": sets})
+		_ = enc.Encode(map[string]any{"mock": Marker, "notVanta": true, "puts": puts, "accepted": v.AcceptedCounts(), "tokenMints": tokens, "resources": sets})
 	})
 	mux.Handle("/", api)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -21,13 +21,15 @@ type Vanta struct {
 	*httptest.Server
 	ClientID, ClientSecret string
 	// Token is what a mint returns; a second mint invalidates the first (one token per application).
-	mu        sync.Mutex
-	minted    int
-	current   string
-	Sets      map[string]map[string]map[string]any // resourceId -> uniqueId -> resource
-	Bodies    [][]byte                             // every PUT body, as received
-	Puts      int
-	Tokens    int
+	mu      sync.Mutex
+	minted  int
+	current string
+	Sets    map[string]map[string]map[string]any // resourceId -> uniqueId -> resource
+	Bodies  [][]byte                             // every PUT body, as received
+	Puts    int
+	Tokens  int
+	// Accepted counts the PUTs that replaced each resource's set (resourceId -> n): a refused PUT is in Puts, not here.
+	Accepted  map[string]int
 	Fail      []Failure // consumed one per PUT, in order, before normal service
 	TokenFail int       // status for the next token mints (0 = ok), decremented per mint
 	// Huge, when set, makes a PUT answer with this many bytes of junk.
@@ -51,7 +53,7 @@ type Failure struct {
 
 // NewVanta starts a fake with these credentials.
 func NewVanta(id, secret string) *Vanta {
-	v := &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}}
+	v := &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}, Accepted: map[string]int{}}
 	v.Server = httptest.NewServer(http.HandlerFunc(v.serve))
 	return v
 }
@@ -59,7 +61,7 @@ func NewVanta(id, secret string) *Vanta {
 // NewVantaHandler is the same fake without a listener, for a standalone test double that serves it itself
 // (cmd/clearance-vanta-mock). Server is nil; use Handler.
 func NewVantaHandler(id, secret string) *Vanta {
-	return &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}}
+	return &Vanta{ClientID: id, ClientSecret: secret, Sets: map[string]map[string]map[string]any{}, Accepted: map[string]int{}}
 }
 
 // Handler serves the fake Vanta API.
@@ -81,6 +83,17 @@ func (v *Vanta) Snapshot() (sets map[string]map[string]map[string]any, puts, tok
 		}
 	}
 	return sets, v.Puts, v.Tokens
+}
+
+// AcceptedCounts is how many PUTs have replaced each resource's set.
+func (v *Vanta) AcceptedCounts() map[string]int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make(map[string]int, len(v.Accepted))
+	for k, n := range v.Accepted {
+		out[k] = n
+	}
+	return out
 }
 
 func (v *Vanta) echo(s string) string {
@@ -154,6 +167,7 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 			set[res.UniqueID] = map[string]any{"displayName": res.DisplayName, "externalUrl": res.ExternalURL, "customProperties": res.CustomProperties}
 		}
 		v.Sets[in.ResourceID] = set // the state of the world: what is missing is gone
+		v.Accepted[in.ResourceID]++
 		if v.Huge > 0 {
 			w.Write([]byte(`{"success":true,"pad":"`))
 			w.Write([]byte(strings.Repeat("x", v.Huge)))

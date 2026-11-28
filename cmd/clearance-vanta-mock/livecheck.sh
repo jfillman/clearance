@@ -26,30 +26,31 @@ hdr=$(mktemp)
 trap 'kill $pf 2>/dev/null || true; rm -f "$hdr"' EXIT
 for _ in $(seq 1 30); do curl -ks -o /dev/null "https://127.0.0.1:$PORT/healthz" && break; sleep 1; done
 # -k only because the port-forward address is not in the certificate; the in-cluster path verifies it against the CA.
-fetch() { curl -ks -D "$hdr" "https://127.0.0.1:$PORT/mock/resources?resourceId=$EVIDENCE_RESOURCE_ID"; }
+fetch() { curl -ks -D "$hdr" -G --data-urlencode "resourceId=$EVIDENCE_RESOURCE_ID" "https://127.0.0.1:$PORT/mock/resources"; }
+# PUTs that replaced the evidence resource's set (a refused PUT, or a PUT of the report resource, does not count).
+accepted() { jq -r --arg r "$EVIDENCE_RESOURCE_ID" '.accepted[$r] // 0' <<<"$1"; }
 count() { jq -r --arg r "$EVIDENCE_RESOURCE_ID" '.resources[$r] // {} | length' <<<"$1"; }
 
-before=$(fetch | jq -r '.puts // 0')
+before=$(accepted "$(fetch)")
 before=${before:-0}
-echo "== the mock has taken $before PUT(s) so far"
+echo "== the mock has accepted $before PUT(s) of the evidence resource so far"
 
 echo "== trigger a sync: restart $GRC_DEPLOY (its first cycle runs at start)"
 k -n "$GRC_NS" rollout restart "deploy/$GRC_DEPLOY"
 k -n "$GRC_NS" rollout status "deploy/$GRC_DEPLOY" --timeout=180s
 
-echo "== wait for a push of this run (the PUT count rises above $before), and for CHANGE_ID when given"
+echo "== wait for a push of this run (accepted PUTs of the evidence resource rise above $before), and for CHANGE_ID when given"
 out=""
 for _ in $(seq 1 36); do
   out=$(fetch)
-  puts=$(jq -r '.puts // 0' <<<"$out")
-  if [ "$puts" -gt "$before" ]; then
+  if [ "$(accepted "$out")" -gt "$before" ]; then
     [ -z "${CHANGE_ID:-}" ] && break
     jq -e --arg r "$EVIDENCE_RESOURCE_ID" --arg u "${LINK_BASE%/}/changes/$CHANGE_ID" '[.resources[$r] // {} | .[] | select(.externalUrl == $u)] | length > 0' <<<"$out" >/dev/null && break
   fi
   sleep 5
 done
 grep -qi '^x-mock: clearance-vanta-mock' "$hdr" || { echo "FAIL: the answer is not marked X-Mock"; exit 1; }
-[ "$(jq -r '.puts // 0' <<<"$out")" -gt "$before" ] || { echo "FAIL: no push reached the mock within 3 minutes; see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
+[ "$(accepted "$out")" -gt "$before" ] || { echo "FAIL: no accepted push of the evidence resource within 3 minutes; see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
 n=$(count "$out")
 [ "$n" -gt 0 ] || { echo "FAIL: the push left no evidence item (is grc.envs the environment of a recent change?); see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
 echo "== the evidence the mock holds (resource $EVIDENCE_RESOURCE_ID)"

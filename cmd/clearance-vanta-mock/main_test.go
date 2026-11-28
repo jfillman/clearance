@@ -65,6 +65,7 @@ func TestGRCClientPushesAndTheMockShowsTheItemAndItsLink(t *testing.T) {
 		Mock      string
 		NotVanta  bool
 		Puts      int
+		Accepted  map[string]int
 		Resources map[string]map[string]struct {
 			DisplayName, ExternalURL string
 			CustomProperties         map[string]any
@@ -74,7 +75,7 @@ func TestGRCClientPushesAndTheMockShowsTheItemAndItsLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	it := out.Resources["res-evidence"]["clearance-change-chg-1"]
-	if out.Mock != Marker || !out.NotVanta || out.Puts != 1 || it.ExternalURL != link || it.DisplayName != "Change chg-1" || it.CustomProperties["state"] != "cleared" {
+	if out.Mock != Marker || !out.NotVanta || out.Puts != 1 || out.Accepted["res-evidence"] != 1 || it.ExternalURL != link || it.DisplayName != "Change chg-1" || it.CustomProperties["state"] != "cleared" {
 		t.Fatalf("inspection: %s", body)
 	}
 	// ?resourceId= narrows; the secret is never in the listing
