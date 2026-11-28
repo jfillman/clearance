@@ -111,7 +111,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "agent.domain" -}}
 {{- $d := toString (.Values.productDomain | default "") -}}
 {{- if and $d (ne $d (include "agent.legacyGroup" .)) -}}
-{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+$" $d) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels" $d) }}{{- end -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
 {{- $d -}}
 {{- end -}}
 {{- end -}}

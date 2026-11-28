@@ -2,6 +2,7 @@ package product
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +36,8 @@ func TestDerivedNames(t *testing.T) {
 }
 
 func TestBadInputs(t *testing.T) {
-	for _, d := range []string{"Clearance.Example", "example", "-x.example", "a..b", "https://clearance.example", "x/y.z"} {
+	for _, d := range []string{"Clearance.Example", "example", "-x.example", "a..b", "https://clearance.example", "x/y.z",
+		strings.Repeat("a", 64) + ".example", strings.Repeat("a.", 101) + "example"} {
 		if _, err := New(d); err == nil {
 			t.Errorf("%q accepted", d)
 		}

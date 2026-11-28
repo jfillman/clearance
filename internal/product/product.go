@@ -64,7 +64,12 @@ func New(domain string) (Names, error) {
 		return Names{}, nil
 	}
 	if len(domain) > 200 || !domainRx.MatchString(domain) {
-		return Names{}, fmt.Errorf("product: %q is not a lower-case DNS name of two or more labels", domain)
+		return Names{}, fmt.Errorf("product: %q is not a lower-case DNS name of two or more labels, at most 200 characters", domain)
+	}
+	for _, l := range strings.Split(domain, ".") {
+		if len(l) > 63 {
+			return Names{}, fmt.Errorf("product: %q has a label over 63 characters", domain)
+		}
 	}
 	return Names{Domain: domain}, nil
 }
