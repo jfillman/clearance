@@ -67,33 +67,33 @@ func NewVantaHandler(id, secret string) *Vanta {
 // Handler serves the fake Vanta API.
 func (v *Vanta) Handler() http.Handler { return http.HandlerFunc(v.serve) }
 
-// Snapshot is a deep-enough copy of what the hub holds (resourceId -> uniqueId -> resource) and the request counts.
-func (v *Vanta) Snapshot() (sets map[string]map[string]map[string]any, puts, tokens int) {
+// State is one consistent view of the fake: the held sets (resourceId -> uniqueId -> resource) and the counters.
+type State struct {
+	Sets     map[string]map[string]map[string]any
+	Puts     int
+	Tokens   int
+	Accepted map[string]int
+}
+
+// Snapshot is a deep-enough copy of everything above, taken under one lock, so the counts always belong to the sets.
+func (v *Vanta) Snapshot() State {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	sets = map[string]map[string]map[string]any{}
+	st := State{Sets: map[string]map[string]map[string]any{}, Puts: v.Puts, Tokens: v.Tokens, Accepted: make(map[string]int, len(v.Accepted))}
 	for rid, m := range v.Sets {
-		sets[rid] = map[string]map[string]any{}
+		st.Sets[rid] = map[string]map[string]any{}
 		for uid, r := range m {
 			c := make(map[string]any, len(r))
 			for k, x := range r {
 				c[k] = x
 			}
-			sets[rid][uid] = c
+			st.Sets[rid][uid] = c
 		}
 	}
-	return sets, v.Puts, v.Tokens
-}
-
-// AcceptedCounts is how many PUTs have replaced each resource's set.
-func (v *Vanta) AcceptedCounts() map[string]int {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	out := make(map[string]int, len(v.Accepted))
 	for k, n := range v.Accepted {
-		out[k] = n
+		st.Accepted[k] = n
 	}
-	return out
+	return st
 }
 
 func (v *Vanta) echo(s string) string {

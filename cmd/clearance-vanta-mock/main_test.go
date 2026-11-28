@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -224,5 +225,63 @@ func TestRunServesHTTPS(t *testing.T) {
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("exit %d", code)
+	}
+}
+
+// One request to the inspection endpoint is one snapshot: while PUTs land concurrently, the accepted count and the held set
+// always agree (the set holds as many items as the PUT that made the count said).
+func TestInspectionIsOneConsistentSnapshot(t *testing.T) {
+	srv := httptest.NewTLSServer(Handler(cid, secret))
+	defer srv.Close()
+	tok := func() string {
+		r, err := srv.Client().Post(srv.URL+"/oauth/token", "application/json",
+			strings.NewReader(`{"grant_type":"client_credentials","client_id":"`+cid+`","client_secret":"`+secret+`","scope":"vanta-api.all:write"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Body.Close()
+		var o struct {
+			AccessToken string `json:"access_token"`
+		}
+		json.NewDecoder(r.Body).Decode(&o)
+		return o.AccessToken
+	}()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		// PUT number n holds exactly n items, so accepted == len(items) whenever the view is consistent.
+		for n := 1; n <= 60; n++ {
+			var items []string
+			for i := 0; i < n; i++ {
+				items = append(items, `{"displayName":"d","uniqueId":"u`+strconv.Itoa(i)+`","externalUrl":"https://clearance.example.com/changes/c"}`)
+			}
+			req, _ := http.NewRequest("PUT", srv.URL+"/v1/resources/custom_resource", strings.NewReader(`{"resourceId":"r","resources":[`+strings.Join(items, ",")+`]}`))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := srv.Client().Do(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		_, body := get(t, srv.Client(), srv.URL+"/mock/resources")
+		var out struct {
+			Accepted  map[string]int
+			Resources map[string]map[string]any
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		if out.Accepted["r"] != len(out.Resources["r"]) {
+			t.Fatalf("accepted %d but %d items held: two reads, not one snapshot", out.Accepted["r"], len(out.Resources["r"]))
+		}
 	}
 }

@@ -129,14 +129,15 @@ func Handler(clientID, secret string) http.Handler {
 	// The inspection endpoint: read-only, holds only what clearance-grc pushed (counts, hashes, links, names). Filter
 	// with ?resourceId=. Reach it through kubectl port-forward; the NetworkPolicy admits only clearance-grc.
 	mux.HandleFunc("GET /mock/resources", func(w http.ResponseWriter, r *http.Request) {
-		sets, puts, tokens := v.Snapshot()
+		st := v.Snapshot()
+		sets := st.Sets
 		if rid := r.URL.Query().Get("resourceId"); rid != "" {
 			sets = map[string]map[string]map[string]any{rid: sets[rid]}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(map[string]any{"mock": Marker, "notVanta": true, "puts": puts, "accepted": v.AcceptedCounts(), "tokenMints": tokens, "resources": sets})
+		_ = enc.Encode(map[string]any{"mock": Marker, "notVanta": true, "puts": st.Puts, "accepted": st.Accepted, "tokenMints": st.Tokens, "resources": sets})
 	})
 	mux.Handle("/", api)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
