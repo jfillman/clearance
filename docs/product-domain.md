@@ -181,8 +181,9 @@ These keys keep the legacy prefix at every step, and are follow-ups:
    refresh re-stamps), until `legacyOnlyObjects` is 0.
 6. **Step 3.** The plugin and agent go to step 3. `D`'s policies are rendered for step 3. The installer stops rendering
    the legacy policies and (after marking it `Prune=false`) the legacy CRD. Watch `retire` reach `removed`, then `done`.
-7. **Evidence.** The gate holds and admits through the switch, live (no unstamped admission). `kubectl get crd` shows
-   only `clearancegrants.D`. A packet signed before the change still verifies.
+7. **Evidence, on eks-dev.** On eks-dev, the gate holds and admits through the switch, live (no unstamped admission).
+   `kubectl get crd` there shows only `clearancegrants.D`. A packet signed before the change still verifies. eks-prod
+   follows once eks-dev has passed.
 
 The tests in CI cover every step with the example domain: `providers/argocd/crd/test_domain.py` (a real kube-apiserver:
 steps 1, 2 and 3, the rollbacks, the guard refusing while a legacy-only object exists and while a policy reads the
