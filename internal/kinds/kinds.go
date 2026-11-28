@@ -18,10 +18,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -172,26 +175,84 @@ type Compiled struct {
 // function, the item types and their globs, the schemas, the tiers, and the shape of every rule. CEL is not
 // compiled here (SDK-2).
 func Parse(raw []byte) (*Compiled, error) {
+	// One document, nothing after it.
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
 	dec.UseNumber()
-	var k Kind
-	if err := dec.Decode(&k); err != nil {
+	var doc any
+	if err := dec.Decode(&doc); err != nil {
 		return nil, malformed("the kind does not decode: %v", err)
 	}
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, malformed("the kind is one JSON document, with nothing after it")
 	}
-	// A null decodes as an absent member (an "ops": null would allow every op), so a null is refused wherever the
-	// format itself is, as the schema refuses it. The JSON Schemas a kind carries, and its fixtures, may hold nulls.
-	var doc any
-	if err := json.Unmarshal(raw, &doc); err != nil {
+	// The published schema first: what it refuses, Parse refuses (exact member names, nulls, types), so the two
+	// cannot disagree on shape. A null decodes as an absent member (an "ops": null would allow every op); the
+	// schema refuses one wherever the format itself is, and nullAt keeps that if the schema is ever loosened.
+	sch, err := publishedKindSchema()
+	if err != nil {
+		return nil, malformed("the kind schema: %v", err)
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+	if err != nil {
 		return nil, malformed("the kind does not decode: %v", err)
+	}
+	if err := sch.Validate(inst); err != nil {
+		return nil, malformed("the kind is not clearance.kind/v1: %v", err)
 	}
 	if where := nullAt(doc, "", false); where != "" {
 		return nil, malformed("%s is null: leave it out instead", where)
 	}
+	// JSON Schema counts 1.0 and 1e0 as integers, Go's int decoder does not: write the kind's own integral numbers
+	// as integers before decoding into the struct. Schemas and fixtures are left as written.
+	norm, err := json.Marshal(integral(doc, false))
+	if err != nil {
+		return nil, malformed("the kind does not decode: %v", err)
+	}
+	sdec := json.NewDecoder(bytes.NewReader(norm))
+	sdec.DisallowUnknownFields()
+	sdec.UseNumber()
+	var k Kind
+	if err := sdec.Decode(&k); err != nil {
+		return nil, malformed("the kind does not decode: %v", err)
+	}
 	return compile(k)
+}
+
+var publishedKindSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.KindV1))
+	if err != nil {
+		return nil, err
+	}
+	c := jsonschema.NewCompiler()
+	c.UseLoader(noLoader{})
+	id := schemas.SchemaID("kind", 1)
+	if err := c.AddResource(id, doc); err != nil {
+		return nil, err
+	}
+	return c.Compile(id)
+})
+
+// integral rewrites an integral number literal (1.0, 1e0) as an integer in the kind's own members.
+func integral(v any, skip bool) any {
+	switch x := v.(type) {
+	case json.Number:
+		if skip || !canon.IsFloatLiteral(string(x)) {
+			return x
+		}
+		if f, err := strconv.ParseFloat(string(x), 64); err == nil && f == math.Trunc(f) && math.Abs(f) < 1<<53 {
+			return json.Number(strconv.FormatInt(int64(f), 10))
+		}
+		return x
+	case []any:
+		for i, e := range x {
+			x[i] = integral(e, skip)
+		}
+	case map[string]any:
+		for k, e := range x {
+			x[k] = integral(e, skip || k == "subjectSchema" || k == "attrs" || k == "description")
+		}
+	}
+	return v
 }
 
 // nullAt is the path of the first null in the kind's own members, skipping the schemas and fixture descriptions.

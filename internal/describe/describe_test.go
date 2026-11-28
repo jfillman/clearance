@@ -96,6 +96,8 @@ func TestTheDescriptionSchemaMatchesTheParser(t *testing.T) {
 		"a bad pointer escape":   body(t, func(m map[string]any) { item0(m)["fields"] = []any{"/metadata/a~2b"} }),
 		"a good pointer escape":  body(t, func(m map[string]any) { item0(m)["fields"] = []any{"/metadata/labels/app.kubernetes.io~1name~0x"} }),
 		"the largest version":    body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1048576") }),
+		"version 1.0":            body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1.0") }),
+		"pr 3e0":                 body(t, func(m map[string]any) { sub(m, "source")["pr"] = json.Number("3e0") }),
 		"one past it":            body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1048577") }),
 	}
 	accepted := 0
@@ -109,8 +111,8 @@ func TestTheDescriptionSchemaMatchesTheParser(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 11 {
-		t.Errorf("%d of %d accepted, want 11 (the comparison would be vacuous)", accepted, len(bodies))
+	if accepted != 13 {
+		t.Errorf("%d of %d accepted, want 13 (the comparison would be vacuous)", accepted, len(bodies))
 	}
 	// What only the parser checks: an item twice.
 	twice := body(t, func(m map[string]any) { m["items"] = append(m["items"].([]any), item0(m)) })

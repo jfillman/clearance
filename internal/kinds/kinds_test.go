@@ -146,6 +146,20 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 			m["defaultTier"] = 2
 			m["itemTypes"] = []any{map[string]any{"type": "?*"}}
 		}),
+		"version 1.0":              with(func(m map[string]any) { m["version"] = json.Number("1.0") }),
+		"version 1e0":              with(func(m map[string]any) { m["version"] = json.Number("1e0") }),
+		"version 1.5":              with(func(m map[string]any) { m["version"] = json.Number("1.5") }),
+		"a raise of 1.0":           with(func(m map[string]any) { at(m, "changeRules", 0)["raise"] = json.Number("1.0") }),
+		"an item rule tier of 3e0": with(func(m map[string]any) { at(m, "itemRules", 0)["tier"] = json.Number("3e0") }),
+		"NAME for name": with(func(m map[string]any) {
+			m["NAME"] = m["name"]
+			delete(m, "name")
+		}),
+		"Tier for tier in a rule": with(func(m map[string]any) {
+			r := at(m, "itemRules", 0)
+			r["Tier"] = r["tier"]
+			delete(r, "tier")
+		}),
 		"a type with a space": with(func(m map[string]any) { at(m, "itemTypes", 0)["type"] = "a table" }),
 	}
 	accepted := 0
@@ -161,8 +175,8 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 11 {
-		t.Errorf("%d of %d accepted, want 11 (the comparison would be vacuous)", accepted, len(docs))
+	if accepted != 15 {
+		t.Errorf("%d of %d accepted, want 15 (the comparison would be vacuous)", accepted, len(docs))
 	}
 	// What only the parser checks.
 	for name, doc := range map[string]map[string]any{

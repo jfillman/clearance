@@ -239,7 +239,7 @@ func Parse(v any) (*Description, error) {
 	if d.Subject.Kind, ok = str(sub, "kind", true); !ok {
 		return nil, bad("subject.kind is a subject kind's name")
 	}
-	ver, isInt := pycompat.AsInt(sub["version"])
+	ver, isInt := intOf(sub["version"])
 	if !isInt || ver < 1 || ver > MaxVersion {
 		return nil, bad("subject.version is the kind's version, a positive integer")
 	}
@@ -298,7 +298,7 @@ func Parse(v any) (*Description, error) {
 	}
 	d.Source = Source{Repo: repo, Commit: commit, Base: baseC}
 	if p, present := src["pr"]; present {
-		n, isInt := pycompat.AsInt(p)
+		n, isInt := intOf(p)
 		if !isInt || n < 0 {
 			return nil, bad("source.pr is a non-negative integer (0: a pushed commit)")
 		}
@@ -533,4 +533,21 @@ func finite(v any, depth int) error {
 		}
 	}
 	return nil
+}
+
+// intOf is a JSON integer as JSON Schema counts one: an integer literal, or an integral one written as a float
+// (1.0, 1e0), within int64.
+func intOf(v any) (int64, bool) {
+	if n, ok := pycompat.AsInt(v); ok {
+		return n, true
+	}
+	lit, ok := v.(json.Number)
+	if !ok || !canon.IsFloatLiteral(string(lit)) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(string(lit), 64)
+	if err != nil || f != math.Trunc(f) || math.Abs(f) >= 1<<53 {
+		return 0, false
+	}
+	return int64(f), true
 }
