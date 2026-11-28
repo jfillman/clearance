@@ -2,6 +2,9 @@
 cluster: test-cluster
 apiURL: http://clearance-api.clearance-system.svc:8080
 coreURL: http://clearance-core.clearance-system.svc:8080
+argocd:
+  namespace: argocd-apps
+  projects: [tenants]
 protectedNamespaces: [app-a]
 productDomain: clearance.example
 domainMigration:

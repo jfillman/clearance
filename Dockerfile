@@ -25,6 +25,8 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY client/ client/
 COPY schemas/ schemas/
+# The gate's CRD and admission policy as data (`clearance product-domain`, N-7).
+COPY providers/argocd/crd/crd.go providers/argocd/crd/clearancegrant-crd.yaml providers/argocd/crd/admission.yaml providers/argocd/crd/
 COPY tools/installtest/ tools/installtest/
 COPY tools/webui/ tools/webui/
 COPY web-ui.lock ./
