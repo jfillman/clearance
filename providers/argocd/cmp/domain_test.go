@@ -60,3 +60,37 @@ func TestTheStampFollowsTheMigrationStep(t *testing.T) {
 		t.Fatalf("the root depends on the step: %v", roots)
 	}
 }
+
+// A cached render or last-known-good stream is stamped for one step: the keys change with the migration (a stream
+// stamped at step 1 is never served at step 3), and stay what they were with none.
+func TestTheCacheKeysFollowTheMigration(t *testing.T) {
+	cfg := Config{RenderCacheTTL: 1, Revision: "0123456789012345678901234567890123456789", AppName: "a", Destination: "d"}
+	none := renderKey(cfg)
+	lkgNone := lkgHash(cfg, "c")
+	if none == "" {
+		t.Fatal("no render key")
+	}
+	seen := map[string]bool{none: true}
+	lseen := map[string]bool{lkgNone: true}
+	for _, s := range []string{"1", "2", "3"} {
+		m, _ := product.NewMigration("clearance.example", s)
+		c := cfg
+		c.Product = m
+		if k := renderKey(c); seen[k] {
+			t.Errorf("step %s: the render key did not change", s)
+		} else {
+			seen[k] = true
+		}
+		if k := lkgHash(c, "c"); lseen[k] {
+			t.Errorf("step %s: the last-known-good key did not change", s)
+		} else {
+			lseen[k] = true
+		}
+	}
+	legacy, _ := product.NewMigration("", "3")
+	c := cfg
+	c.Product = legacy
+	if renderKey(c) != none || lkgHash(c, "c") != lkgNone {
+		t.Error("no migration changed the keys")
+	}
+}

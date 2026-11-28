@@ -94,10 +94,11 @@ func lkgHash(cfg Config, commit string) string {
 		KubeVersion                                 string
 		APIVersions                                 []string
 		CoreURL                                     string
+		Stamp                                       string `json:",omitempty"`
 	}{lkgKeyVersion, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
 		cfg.SourcePath, cfg.Project, cfg.App, cfg.Env, cfg.Cluster,
 		cfg.ChartRepo, cfg.ChartRev, cfg.ChartPath, commit,
-		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL})
+		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, stampKey(cfg)})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
