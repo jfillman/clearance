@@ -67,6 +67,8 @@ var (
 	activeRx    = regexp.MustCompile(`matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/active: "true"\}`)
 	notFoundRx  = regexp.MustCompile(`(?m)^(\s*parameterNotFoundAction: )\S+`)
 	matchCondRx = regexp.MustCompile(`(?m)^  matchConditions:\n`)
+	// excludeRx is the protected-writes policy's exclusion of the grants, once the group is the domain's.
+	excludeRx = regexp.MustCompile(`(?m)^(\s*- )\{apiGroups: \["[^"]+"\](, apiVersions: \["\*"\], operations: \["\*"\], resources: \[clearancegrants, clearancegrants/status\]\})$`)
 )
 
 // Policy is the product domain's admission policies for step, from src: an installer's rendered legacy policy file
@@ -91,7 +93,7 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		n    int
 		what string
 	}{{nameLineRx, 6, "policy and binding names"}, {paramKindRx, 1, "paramKind"}, {groupRx, 2, "grant API groups"},
-		{activeRx, 1, "active-grant selectors"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 2, "matchConditions"}} {
+		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 2, "matchConditions"}} {
 		if err := need(c.rx, c.n, c.what); err != nil {
 			return nil, err
 		}
@@ -103,6 +105,9 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 	s = nameLineRx.ReplaceAllString(s, "${1}${2}."+d)
 	s = paramKindRx.ReplaceAllString(s, "paramKind: {apiVersion: "+d+"/")
 	s = groupRx.ReplaceAllString(s, `apiGroups: ["`+d+`"]`)
+	// The protected-writes policy also leaves the legacy grants alone: the agent writes them in a protected namespace
+	// through step 2, and again after a rollback from step 3, while this policy is bound.
+	s = excludeRx.ReplaceAllString(s, "${0}\n${1}{apiGroups: [\""+product.LegacyDomain+"\"]${2}")
 	s = activeRx.ReplaceAllString(s, `matchLabels: {`+d+`/active: "true"}`)
 	s = strings.ReplaceAll(s, product.LegacyDomain+"/rendered", d+"/rendered")
 	if step <= product.Step2 {

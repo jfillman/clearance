@@ -155,10 +155,14 @@ def main():
             need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name, "labels": labels}})
         apply(legacy_policies)
         apply(new_policies(1))
-        for group in (LEG, D):  # wait for both grant-writer policies to refuse another writer
-            eventually("the grant-writer policy of " + group, lambda g=group: "only the Clearance grant-sync agent" in
-                       sh(["create", "--dry-run=server", "-f", "-"], grant(g, "probe", {}), OTHER)[1])
+        # Wait for both grant-writer policies to refuse another writer. The legacy grant goes first: until a protected
+        # namespace has its active legacy grant, the legacy Deny binding refuses every matched write there (the API server
+        # resolves the parameter before the match conditions), the domain's grants included, as on a cluster.
+        eventually("the grant-writer policy of " + LEG, lambda: "only the Clearance grant-sync agent" in
+                   sh(["create", "--dry-run=server", "-f", "-"], grant(LEG, "probe", {}), OTHER)[1])
         write_grant(LEG)
+        eventually("the grant-writer policy of " + D, lambda: "only the Clearance grant-sync agent" in
+                   sh(["create", "--dry-run=server", "-f", "-"], grant(D, "probe", {}), OTHER)[1])
         write_grant(D)
         eventually("the protected-writes policies", lambda: not create(cm("probe"))[0])
         time.sleep(2)

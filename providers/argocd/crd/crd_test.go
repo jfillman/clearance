@@ -69,7 +69,8 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 		}
 		if get(d[0], "spec", "paramKind", "apiVersion") != "clearance.example/v1" ||
 			!strings.Contains(s, `'clearance.example/rendered' in variables.ann`) || strings.Contains(s, "clearance.hangar.io/rendered") ||
-			!strings.Contains(s, `matchLabels: {clearance.example/active: "true"}`) || strings.Count(s, `apiGroups: ["clearance.example"]`) != 2 {
+			!strings.Contains(s, `matchLabels: {clearance.example/active: "true"}`) || strings.Count(s, `apiGroups: ["clearance.example"]`) != 2 ||
+			strings.Count(s, `{apiGroups: ["clearance.hangar.io"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}`) != 1 {
 			t.Fatalf("step %d: the names are not all the product domain's:\n%s", step, s)
 		}
 		// The namespace selector stays the legacy label (not migrated in N-7).
