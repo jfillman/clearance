@@ -18,7 +18,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"regexp"
 	"slices"
 	"sort"
@@ -239,8 +238,8 @@ func integral(v any, skip bool) any {
 		if skip || !canon.IsFloatLiteral(string(x)) {
 			return x
 		}
-		if f, err := strconv.ParseFloat(string(x), 64); err == nil && f == math.Trunc(f) && math.Abs(f) < 1<<53 {
-			return json.Number(strconv.FormatInt(int64(f), 10))
+		if n, ok := describe.IntegralLiteral(string(x)); ok { // exact, never through float64
+			return json.Number(strconv.FormatInt(n, 10))
 		}
 		return x
 	case []any:

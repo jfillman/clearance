@@ -98,6 +98,8 @@ func TestTheDescriptionSchemaMatchesTheParser(t *testing.T) {
 		"the largest version":    body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1048576") }),
 		"version 1.0":            body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1.0") }),
 		"pr 3e0":                 body(t, func(m map[string]any) { sub(m, "source")["pr"] = json.Number("3e0") }),
+		"pr 1.0000000000000001":  body(t, func(m map[string]any) { sub(m, "source")["pr"] = json.Number("1.0000000000000001") }),
+		"pr 9007199254740992.0":  body(t, func(m map[string]any) { sub(m, "source")["pr"] = json.Number("9007199254740992.0") }),
 		"one past it":            body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1048577") }),
 	}
 	accepted := 0
@@ -111,8 +113,8 @@ func TestTheDescriptionSchemaMatchesTheParser(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 13 {
-		t.Errorf("%d of %d accepted, want 13 (the comparison would be vacuous)", accepted, len(bodies))
+	if accepted != 14 {
+		t.Errorf("%d of %d accepted, want 14 (the comparison would be vacuous)", accepted, len(bodies))
 	}
 	// What only the parser checks: an item twice.
 	twice := body(t, func(m map[string]any) { m["items"] = append(m["items"].([]any), item0(m)) })
@@ -345,5 +347,19 @@ func TestHashesUseTheSerializedForm(t *testing.T) {
 	dd.Subject.Root = strings.Repeat("0", 64)
 	if err := dd.Validate(); err == nil {
 		t.Fatal("attrs too deep to serialize in the description are accepted")
+	}
+}
+
+func TestIntegralLiteralReadsTheExactValue(t *testing.T) {
+	for lit, want := range map[string]int64{"1": 1, "1.0": 1, "1e0": 1, "1.5e1": 15, "-2.000": -2, "9007199254740992.0": 9007199254740992,
+		"9007199254740993.0": 9007199254740993, "120e-1": 12, "0.0": 0, "9223372036854775807.0": 9223372036854775807} {
+		if n, ok := IntegralLiteral(lit); !ok || n != want {
+			t.Errorf("%s: %d %v, want %d", lit, n, ok, want)
+		}
+	}
+	for _, lit := range []string{"1.0000000000000001", "1.5", "1e-1", "9223372036854775808.0", "1e401", "1e-401", "1e19"} {
+		if n, ok := IntegralLiteral(lit); ok {
+			t.Errorf("%s accepted as %d", lit, n)
+		}
 	}
 }
