@@ -38,6 +38,9 @@ type Vanta struct {
 	// NoEcho stops the scripted and invalid_client answers from echoing the credential back (the redaction tests want
 	// the echo; a deployed double must not hand a secret back).
 	NoEcho bool
+	// NoHistory stops the request bodies being kept (Bodies, TokenBodies): the counters and the held set stay. A long-running
+	// standalone double must not grow with the history of its requests.
+	NoHistory bool
 }
 
 // Failure is one scripted answer.
@@ -94,7 +97,9 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == "POST" && r.URL.Path == "/oauth/token":
 		v.Tokens++
-		v.TokenBodies = append(v.TokenBodies, body)
+		if !v.NoHistory {
+			v.TokenBodies = append(v.TokenBodies, body)
+		}
 		if r.Header.Get("Content-Type") != "application/json" {
 			http.Error(w, `{"error":"invalid_request"}`, 400)
 			return
@@ -110,7 +115,9 @@ func (v *Vanta) serve(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": v.current, "expires_in": 3600, "token_type": "Bearer"})
 	case r.Method == "PUT" && r.URL.Path == "/v1/resources/custom_resource":
 		v.Puts++
-		v.Bodies = append(v.Bodies, body)
+		if !v.NoHistory {
+			v.Bodies = append(v.Bodies, body)
+		}
 		v.LastAuth, v.LastCT = r.Header.Get("Authorization"), r.Header.Get("Content-Type")
 		if len(v.Fail) > 0 {
 			f := v.Fail[0]

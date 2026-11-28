@@ -93,12 +93,18 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		Addr:              *listen,
 		Handler:           Handler(*id, secret),
 		ReadHeaderTimeout: 10 * time.Second,
+		// The fake reads a body while holding its lock: a client that stalls mid-body must not hold every other request.
+		ReadTimeout:  60 * time.Second,
+		WriteTimeout: 60 * time.Second,
+		IdleTimeout:  2 * time.Minute,
 		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			c, err := tls.LoadX509KeyPair(*certFile, *keyFile)
 			return &c, err
 		}},
 	}
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -109,13 +115,14 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-vanta-mock:", err)
 		return 1
 	}
+	<-drained // ListenAndServe returns as soon as Shutdown starts; wait for the in-flight requests to finish
 	return 0
 }
 
 // Handler is the mock: the fake Vanta API plus GET /healthz and GET /mock/resources, all marked X-Mock.
 func Handler(clientID, secret string) http.Handler {
 	v := grctest.NewVantaHandler(clientID, secret)
-	v.NoEcho = true
+	v.NoEcho, v.NoHistory = true, true
 	api := v.Handler()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

@@ -183,7 +183,11 @@ func TestGRCPrivateCA(t *testing.T) {
 		for _, v := range get(d, "spec", "template", "spec", "volumes").([]any) {
 			vol = vol || get(v, "name") == "vanta-ca"
 		}
-		return vol, env(container(t, d))["SSL_CERT_FILE"]
+		e := env(container(t, d))
+		if (e["SSL_CERT_FILE"] != "") != (e["SSL_CERT_DIR"] != "") {
+			t.Errorf("SSL_CERT_FILE %q and SSL_CERT_DIR %q must be set together (the directories would keep the public roots)", e["SSL_CERT_FILE"], e["SSL_CERT_DIR"])
+		}
+		return vol, e["SSL_CERT_FILE"]
 	}
 	if vol, e := has(render(t, "-f", valuesFile("grc-values.yaml"))); vol || e != "" {
 		t.Errorf("default: vanta-ca volume %v, SSL_CERT_FILE %q", vol, e)

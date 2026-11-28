@@ -20,27 +20,39 @@ k() { kubectl --context "$CONTEXT" "$@"; }
 echo "== the mock is the mock"
 k -n "$MOCK_NS" get deploy "$MOCK_SVC" -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
 
+k -n "$MOCK_NS" port-forward "svc/$MOCK_SVC" "$PORT:8443" >/dev/null &
+pf=$!
+hdr=$(mktemp)
+trap 'kill $pf 2>/dev/null || true; rm -f "$hdr"' EXIT
+for _ in $(seq 1 30); do curl -ks -o /dev/null "https://127.0.0.1:$PORT/healthz" && break; sleep 1; done
+# -k only because the port-forward address is not in the certificate; the in-cluster path verifies it against the CA.
+fetch() { curl -ks -D "$hdr" "https://127.0.0.1:$PORT/mock/resources?resourceId=$EVIDENCE_RESOURCE_ID"; }
+count() { jq -r --arg r "$EVIDENCE_RESOURCE_ID" '.resources[$r] // {} | length' <<<"$1"; }
+
+before=$(fetch | jq -r '.puts // 0')
+before=${before:-0}
+echo "== the mock has taken $before PUT(s) so far"
+
 echo "== trigger a sync: restart $GRC_DEPLOY (its first cycle runs at start)"
 k -n "$GRC_NS" rollout restart "deploy/$GRC_DEPLOY"
 k -n "$GRC_NS" rollout status "deploy/$GRC_DEPLOY" --timeout=180s
 
-k -n "$MOCK_NS" port-forward "svc/$MOCK_SVC" "$PORT:8443" >/dev/null &
-pf=$!
-trap 'kill $pf 2>/dev/null || true' EXIT
-for _ in $(seq 1 30); do curl -ks -o /dev/null "https://127.0.0.1:$PORT/healthz" && break; sleep 1; done
-
-echo "== the evidence the mock holds (resource $EVIDENCE_RESOURCE_ID)"
+echo "== wait for a push of this run (the PUT count rises above $before), and for CHANGE_ID when given"
 out=""
 for _ in $(seq 1 36); do
-  # -k only because the port-forward address is not in the certificate; the in-cluster path verifies it.
-  out=$(curl -ks -D /tmp/.vanta-mock-hdr.$$ "https://127.0.0.1:$PORT/mock/resources?resourceId=$EVIDENCE_RESOURCE_ID")
-  [ "$(jq -r --arg r "$EVIDENCE_RESOURCE_ID" '.resources[$r] // {} | length' <<<"$out")" -gt 0 ] && break
+  out=$(fetch)
+  puts=$(jq -r '.puts // 0' <<<"$out")
+  if [ "$puts" -gt "$before" ]; then
+    [ -z "${CHANGE_ID:-}" ] && break
+    jq -e --arg r "$EVIDENCE_RESOURCE_ID" --arg u "${LINK_BASE%/}/changes/$CHANGE_ID" '[.resources[$r] // {} | .[] | select(.externalUrl == $u)] | length > 0' <<<"$out" >/dev/null && break
+  fi
   sleep 5
 done
-grep -qi '^x-mock: clearance-vanta-mock' /tmp/.vanta-mock-hdr.$$ || { echo "FAIL: the answer is not marked X-Mock"; exit 1; }
-rm -f /tmp/.vanta-mock-hdr.$$
-n=$(jq -r --arg r "$EVIDENCE_RESOURCE_ID" '.resources[$r] // {} | length' <<<"$out")
-[ "$n" -gt 0 ] || { echo "FAIL: no evidence item after 3 minutes; see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
+grep -qi '^x-mock: clearance-vanta-mock' "$hdr" || { echo "FAIL: the answer is not marked X-Mock"; exit 1; }
+[ "$(jq -r '.puts // 0' <<<"$out")" -gt "$before" ] || { echo "FAIL: no push reached the mock within 3 minutes; see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
+n=$(count "$out")
+[ "$n" -gt 0 ] || { echo "FAIL: the push left no evidence item (is grc.envs the environment of a recent change?); see: kubectl -n $GRC_NS logs deploy/$GRC_DEPLOY"; exit 1; }
+echo "== the evidence the mock holds (resource $EVIDENCE_RESOURCE_ID)"
 jq -r --arg r "$EVIDENCE_RESOURCE_ID" '"mock: \(.mock) puts=\(.puts) tokenMints=\(.tokenMints) items=\(.resources[$r] | length)",
   (.resources[$r] | to_entries[] | "\(.key)  \(.value.displayName)\n  link back: \(.value.externalUrl)\n  state=\(.value.customProperties.state // "?") env=\(.value.customProperties.env // "?")")' <<<"$out"
 

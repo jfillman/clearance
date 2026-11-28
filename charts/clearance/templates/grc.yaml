@@ -78,7 +78,9 @@ spec:
       volumes:
         {{- if $g.vanta.caSecret.name }}
         # The CA that signed the hub's certificate, for a hub behind a private CA (the Vanta test double,
-        # docs/grc-push.md). It replaces the container's roots: the service talks to the hub and nothing else over TLS.
+        # docs/grc-push.md). SSL_CERT_FILE and SSL_CERT_DIR both name it (Go reads the file and the directories, so naming
+        # only the file would leave the image's public roots trusted): this directory, holding only that CA, is the whole
+        # trust of the service, which talks to the hub and nothing else over TLS.
         - name: vanta-ca
           secret:
             secretName: {{ $g.vanta.caSecret.name }}
@@ -122,6 +124,7 @@ spec:
             - {name: CLEARANCE_GRC_VANTA_BASE_URL, value: {{ $g.vanta.baseUrl | quote }}}
             {{- if $g.vanta.caSecret.name }}
             - {name: SSL_CERT_FILE, value: /etc/clearance-grc/ca/ca.crt}
+            - {name: SSL_CERT_DIR, value: /etc/clearance-grc/ca}
             {{- end }}
             - {name: CLEARANCE_GRC_VANTA_CLIENT_ID, value: {{ $g.vanta.clientId | quote }}}
             - {name: CLEARANCE_GRC_VANTA_CLIENT_SECRET_FILE, value: /etc/clearance-grc/secrets/client-secret}

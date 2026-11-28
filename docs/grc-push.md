@@ -243,8 +243,8 @@ What it is:
   `"mock": "clearance-vanta-mock", "notVanta": true`. A credential it refuses is not echoed back.
 - Https only, from a certificate and key mounted as files (re-read at every handshake, so a cert-manager renewal needs no
   restart). **`clearance-grc` still requires an https hub**; nothing in the client is relaxed. The service trusts the
-  mock's CA through the chart's `grc.vanta.caSecret` (a Secret holding the CA certificate; it sets `SSL_CERT_FILE` for
-  that service and replaces its public roots, so leave it empty for the real Vanta).
+  mock's CA through the chart's `grc.vanta.caSecret` (a Secret holding the CA certificate; it sets `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` for that service, so the private CA is its only trust; leave it empty for the real Vanta).
 - Credentials from the environment and mounted files, never built in: `CLEARANCE_VANTA_MOCK_CLIENT_ID`,
   `CLEARANCE_VANTA_MOCK_CLIENT_SECRET_FILE`, `CLEARANCE_VANTA_MOCK_TLS_CERT_FILE`, `CLEARANCE_VANTA_MOCK_TLS_KEY_FILE`,
   and optionally `CLEARANCE_VANTA_MOCK_LISTEN` (default `:8443`). It refuses to start without all four.
@@ -270,12 +270,13 @@ CHANGE_ID=<a recent cleared change in grc.envs> \
   cmd/clearance-vanta-mock/livecheck.sh
 ```
 
-It restarts `clearance-grc` (a push cycle runs at once), port-forwards the mock, waits for the evidence set, prints each
-item with its link back, and fails unless the link is under `<linkBase>/changes/` and (with `CHANGE_ID`) that change is
-among them. By hand, after a cycle: `kubectl -n vanta-mock port-forward svc/vanta-mock 8443:8443`, then
-`curl -sk "https://127.0.0.1:8443/mock/resources?resourceId=<id>" | jq`. Passing proves the push, the https rule, the
-link and the full-replace behaviour; it does not prove that a real Vanta accepts the same calls, which is what the sandbox
-steps above are for.
+It records the mock's PUT count, restarts `clearance-grc` (a push cycle runs at once), port-forwards the mock, waits until the
+count has risen (a push of this run, not an earlier one) and, with `CHANGE_ID`, until that change is among the items, then prints
+each item with its link back and fails unless every link is under `<linkBase>/changes/`. By hand, after a cycle:
+`kubectl -n vanta-mock port-forward svc/vanta-mock 8443:8443`, then
+`curl -sk "https://127.0.0.1:8443/mock/resources?resourceId=<id>" | jq`. Passing proves the push reached the mock over https
+with its CA trusted, and the link back. It does not prove that clearance-grc refuses an http hub or replaces the set on a
+second push (the `internal/grc` tests do), or that a real Vanta accepts the same calls (the sandbox steps above do).
 
 ## Known limits
 
