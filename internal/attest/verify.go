@@ -40,6 +40,9 @@ type VerifyOptions struct {
 	// window. It replaces Roots and RekorKey for a keyless bundle: the entry's log id picks the key, Rekor's signed
 	// time picks the chains, so a bundle signed under a retired root still verifies while the root was valid.
 	Trust *TrustedRoot
+	// PredicateTypes are predicate types accepted beside product.AcceptedPredicateTypes (the legacy type and the
+	// compiled-in default's): a configured product domain's (CLEARANCE_PRODUCT_DOMAIN, N-7).
+	PredicateTypes []string
 }
 
 // Result is what a good bundle says.
@@ -136,7 +139,7 @@ func Verify(raw []byte, opts VerifyOptions) (*Result, error) {
 		}
 	}
 
-	st, err := decodeStatement(payload)
+	st, err := decodeStatement(payload, opts.PredicateTypes...)
 	if err != nil {
 		return nil, err
 	}

@@ -309,6 +309,24 @@ func heartbeatDue(checkedAt string, now time.Time, hb time.Duration) bool {
 // Grants are written for namespaces whether or not they are labelled protected yet: an operator labels a namespace
 // only once its grant is active (docs/gate.md), so the label never lands on a namespace without one.
 func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
+	err := a.reconcileOn(ctx, a.kube, want, have)
+	if a.mirror == nil {
+		return err
+	}
+	// N-7: the other API group gets the same grants, from this same pass over the verified feed (never copied from the
+	// cluster's objects). Its failure leaves the primary group's grants as they were written above.
+	mhave, lerr := a.mirror.ListGrants(ctx)
+	if lerr != nil {
+		return errors.Join(err, fmt.Errorf("listing the mirrored group's grants (it is not written this pass): %w", lerr))
+	}
+	if merr := a.reconcileOn(ctx, a.mirror, want, mhave); merr != nil {
+		err = errors.Join(err, fmt.Errorf("the mirrored group: %w", merr))
+	}
+	return err
+}
+
+// reconcileOn is reconcile against the grants of one API group, k.
+func (a *Agent) reconcileOn(ctx context.Context, k GrantStore, want, have []Grant) error {
 	haveBy := map[string]Grant{}
 	for _, g := range have {
 		haveBy[gkey(g)] = g
@@ -353,9 +371,9 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 		}
 		var werr error
 		if ok {
-			werr = a.kube.UpdateGrant(ctx, hold, h)
+			werr = k.UpdateGrant(ctx, hold, h)
 		} else {
-			werr = a.kube.CreateGrant(ctx, hold)
+			werr = k.CreateGrant(ctx, hold)
 		}
 		if step("writing", w, werr) {
 			a.log.Info("grant written", "grant", gkey(w), "active", hold.Active())
@@ -364,7 +382,7 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 	}
 	for _, w := range want { // 2. valid
 		if h := haveBy[gkey(w)]; (h.Valid == nil || !*h.Valid) && expiryAfter(w.Spec.ExpiresAt, a.now()) {
-			if step("validating", w, a.kube.SetGrantValid(ctx, w.Namespace, w.Name, true, reasonVerified, a.now())) {
+			if step("validating", w, k.SetGrantValid(ctx, w.Namespace, w.Name, true, reasonVerified, a.now())) {
 				h.Valid = new(bool)
 				*h.Valid = true
 				haveBy[gkey(w)] = h
@@ -387,7 +405,7 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 			}
 		}
 		if overlap {
-			if !step("activating", w, a.kube.UpdateGrant(ctx, w, haveBy[gkey(w)])) {
+			if !step("activating", w, k.UpdateGrant(ctx, w, haveBy[gkey(w)])) {
 				continue
 			}
 			a.log.Info("grant activated", "grant", gkey(w))
@@ -397,7 +415,7 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 				continue
 			}
 			if old, ok := wantBy[gkey(h)]; ok {
-				if !step("deactivating", old, a.kube.UpdateGrant(ctx, old, h)) {
+				if !step("deactivating", old, k.UpdateGrant(ctx, old, h)) {
 					break
 				}
 			} else {
@@ -407,7 +425,7 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 					off.Labels[k] = v
 				}
 				delete(off.Labels, LabelActive)
-				if !step("deactivating", h, a.kube.UpdateGrant(ctx, off, h)) {
+				if !step("deactivating", h, k.UpdateGrant(ctx, off, h)) {
 					break
 				}
 			}
@@ -415,13 +433,13 @@ func (a *Agent) reconcile(ctx context.Context, want, have []Grant) error {
 		if overlap || failed[w.Namespace] {
 			continue
 		}
-		if step("activating", w, a.kube.UpdateGrant(ctx, w, haveBy[gkey(w)])) {
+		if step("activating", w, k.UpdateGrant(ctx, w, haveBy[gkey(w)])) {
 			a.log.Info("grant activated", "grant", gkey(w))
 		}
 	}
 	for _, h := range have { // 4. remove: no entry names it
 		if _, ok := wantBy[gkey(h)]; !ok {
-			if err := a.kube.DeleteGrant(ctx, h.Namespace, h.Name); err != nil {
+			if err := k.DeleteGrant(ctx, h.Namespace, h.Name); err != nil {
 				step("removing", h, err)
 				continue
 			}
@@ -446,7 +464,17 @@ func sameLabels(a, b map[string]string) bool {
 // expireGrants marks every grant whose expiresAt has passed invalid and takes its active label away, on this
 // agent's clock (Kubernetes admission has none). It runs whether or not the feed could be read.
 func (a *Agent) expireGrants(ctx context.Context) error {
-	have, err := a.kube.ListGrants(ctx)
+	err := a.expireGrantsOn(ctx, a.kube)
+	if a.mirror != nil {
+		if merr := a.expireGrantsOn(ctx, a.mirror); merr != nil {
+			err = errors.Join(err, fmt.Errorf("the mirrored group: %w", merr))
+		}
+	}
+	return err
+}
+
+func (a *Agent) expireGrantsOn(ctx context.Context, k GrantStore) error {
+	have, err := k.ListGrants(ctx)
 	if err != nil {
 		return fmt.Errorf("listing the grants to expire: %w", err)
 	}
@@ -482,7 +510,7 @@ func (a *Agent) expireGrants(ctx context.Context) error {
 				}
 			}
 			if changed {
-				if err := a.kube.UpdateGrant(ctx, g, cur); err != nil {
+				if err := k.UpdateGrant(ctx, g, cur); err != nil {
 					errs = append(errs, fmt.Errorf("dropping expired objects of grant %s: %w", gkey(g), err))
 					continue
 				}
@@ -491,14 +519,14 @@ func (a *Agent) expireGrants(ctx context.Context) error {
 			// The status heartbeat (option 0 of I-44, off unless configured): a valid grant's status.checkedAt is
 			// rewritten once it is older than the heartbeat, so an alert on its age sees an expiry pass that stopped.
 			if hb := a.cfg.StatusHeartbeat; hb > 0 && g.Valid != nil && *g.Valid && heartbeatDue(g.CheckedAt, a.now(), hb) {
-				if err := a.kube.SetGrantValid(ctx, g.Namespace, g.Name, true, reasonVerified, a.now()); err != nil {
+				if err := k.SetGrantValid(ctx, g.Namespace, g.Name, true, reasonVerified, a.now()); err != nil {
 					errs = append(errs, fmt.Errorf("refreshing status.checkedAt of grant %s: %w", gkey(g), err))
 				}
 			}
 			continue
 		}
 		if g.Valid == nil || *g.Valid {
-			if err := a.kube.SetGrantValid(ctx, g.Namespace, g.Name, false, "expired", a.now()); err != nil {
+			if err := k.SetGrantValid(ctx, g.Namespace, g.Name, false, "expired", a.now()); err != nil {
 				errs = append(errs, fmt.Errorf("expiring grant %s: %w", gkey(g), err))
 				continue
 			}
@@ -506,7 +534,7 @@ func (a *Agent) expireGrants(ctx context.Context) error {
 		}
 		if g.Active() {
 			delete(g.Labels, LabelActive)
-			if err := a.kube.UpdateGrant(ctx, g, g); err != nil {
+			if err := k.UpdateGrant(ctx, g, g); err != nil {
 				errs = append(errs, fmt.Errorf("deactivating expired grant %s: %w", gkey(g), err))
 			}
 		}

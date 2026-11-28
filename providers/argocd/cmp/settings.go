@@ -11,6 +11,8 @@ package main
 // test changed, on purpose, with the reason in the release notes.
 
 // SettingRule is what a setting does when it is not set.
+import "github.com/jfillman/clearance/internal/product"
+
 type SettingRule string
 
 const (
@@ -53,6 +55,8 @@ var Settings = []Setting{
 	{Name: EnvMaxTemp, Rule: RuleDefault, Default: "512Mi"},
 	{Name: EnvMaxRenders, Rule: RuleDefault, Default: "4"},
 	{Name: "CLEARANCE_CMP_LINK_BASE", Rule: RuleOptional},
+	{Name: product.EnvDomain, Rule: RuleOptional},
+	{Name: product.EnvStep, Rule: RuleOptional},
 	{Name: MetricsDirEnv, Rule: RuleOptional},
 	{Name: MetricsAddrEnv, Rule: RuleOptional},
 }

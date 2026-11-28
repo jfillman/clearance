@@ -46,6 +46,9 @@ type Options struct {
 	// Identity and Issuer pin a keyless attestation's signer. Empty: the signer's own certificate is read and the
 	// report says the identity was taken from the attestation.
 	Identity, Issuer string
+	// PredicateTypes are attestation predicate types accepted beside the legacy one and the compiled-in default's: a
+	// product domain's (--product-domain, N-7).
+	PredicateTypes []string
 	// RecipientKeys are the public keys of the assurance recipients whose acceptance receipts the packet carries (PEM, or
 	// a JWKS), as the verifier's user got them from the recipients: what a receipt's signature is checked with. Empty:
 	// each receipt's own carried copy of the recipient's key is used and reported as taken from the packet.

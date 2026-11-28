@@ -10,6 +10,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/attest"
 	"github.com/jfillman/clearance/internal/cli"
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -41,6 +42,7 @@ func attestVerify(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	roots := fs.String("trust-root", "", "keyless: the Fulcio root and intermediate certificates to trust (PEM), or a Sigstore TrustedRoot JSON from `clearance trust-root build` (then Rekor's key comes from it, not --rekor-key)")
 	identity := fs.String("identity", "", "keyless: the identity the certificate must name (its SAN), e.g. the core's OIDC subject")
 	issuer := fs.String("issuer", "", "keyless: the OIDC issuer the certificate must record")
+	productDomain := fs.String("product-domain", os.Getenv(product.EnvDomain), "also accept this product domain's predicate type (default $"+product.EnvDomain+"); the legacy type is always accepted")
 	rekorKey := fs.String("rekor-key", "", "Rekor's public key (PEM): checks the log entry; required for keyless")
 	var subjects repeated
 	fs.Var(&subjects, "subject", "a digest the statement must name as a subject, <alg>:<hex> (sha256:..., gitCommit:...); repeatable")
@@ -72,6 +74,13 @@ func attestVerify(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return fail("%v", err)
 	}
 	opts := attest.VerifyOptions{Subjects: subjects, Identity: *identity, Issuer: *issuer}
+	pn, err := product.New(*productDomain)
+	if err != nil {
+		return fail("--product-domain: %v", err)
+	}
+	if !pn.Legacy() {
+		opts.PredicateTypes = []string{pn.PredicateType()}
+	}
 	read := func(path string) ([]byte, bool) {
 		b, err := readCapped(path)
 		if err != nil {

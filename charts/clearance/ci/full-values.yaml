@@ -7,6 +7,7 @@ providers:
 verifiers: ["platform-system/clearance-gate", "github:repo:jfillman/*"]
 delegates: ["tower/backstage"]
 admins: ["user:jfillman"]
+productDomain: clearance.example
 policy:
   bundles:
     - {name: hangar, configMap: clearance-bundle-hangar, key: bundle.json}

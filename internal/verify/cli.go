@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -27,6 +28,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	fs.Var(&recipientKeys, "recipient-keys", "acceptance receipts: <recipient name>=<file>, repeatable: the recipient's public keys (PEM, or a JWKS), as that recipient gave them to you. A receipt naming a recipient is checked only under keys supplied for that name. A recipient with none: the receipt's own copy of the key is used and reported as taken from the packet")
 	identity := fs.String("identity", "", "attestations: the identity the signing certificate must name. Without --identity and --issuer the signer is read from each attestation and reported as unpinned")
 	issuer := fs.String("issuer", "", "attestations: the OIDC issuer the signing certificate must record")
+	productDomain := fs.String("product-domain", os.Getenv(product.EnvDomain), "attestations: also accept this product domain's predicate type (default $"+product.EnvDomain+"); the legacy type is always accepted")
 	seen := fs.String("seen-file", "", "the local note of checkpoints seen (default: <user config dir>/clearance/verify-seen.json)")
 	sample := fs.String("sample", "", "check a sample file (the answer of GET /v1/packets/{id}/sample) instead of a packet directory")
 	sampleRecord := fs.String("sample-record", "", "with --sample: the core's packet.sample record the sample names (GET /v1/evidence/{seq} on the core), which the sample's own copy is compared with. Without it the check that the core drew the sample is NOT CHECKED (exit 2)")
@@ -90,6 +92,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	o := Options{Identity: *identity, Issuer: *issuer}
+	if pn, err := product.New(*productDomain); err != nil {
+		fmt.Fprintln(stderr, "verify: --product-domain:", err)
+		return 2
+	} else if !pn.Legacy() {
+		o.PredicateTypes = []string{pn.PredicateType()}
+	}
 	read := func(flagName, path string, into *[]byte, src *string) bool {
 		if path == "" {
 			return true

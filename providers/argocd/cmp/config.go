@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // Config is everything one `generate` run knows: what Argo CD says (ARGOCD_APP_*), the Application's plugin
@@ -70,6 +72,9 @@ type Config struct {
 	Netns           string        // CLEARANCE_CMP_NETNS: try (default), require or off (netns.go)
 	FSSandbox       string        // CLEARANCE_CMP_FS_SANDBOX: try (default), require or off (fssandbox.go)
 	Limits          Limits        // the render limits (limits.go); the zero value is DefaultLimits
+	// Product is the product-domain migration (N-7; CLEARANCE_PRODUCT_DOMAIN, CLEARANCE_DOMAIN_STEP): which prefixes the
+	// stamp is written under. The zero value is the legacy prefix only, as before.
+	Product product.Migration
 }
 
 var (
@@ -116,6 +121,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 		}
 	}
 	var err error
+	if c.Product, err = product.FromGetenv(get); err != nil {
+		return c, err
+	}
 	if c.Netns, err = ParseNetns(get(NetnsEnv)); err != nil {
 		return c, err
 	}

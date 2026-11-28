@@ -68,7 +68,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 		}
 		var found []finding
 		for _, r := range a.cfg.Resources {
-			objs, err := a.kube.ListObjects(ctx, r, ns)
+			objs, err := a.listObjects(ctx, r, ns)
 			if err != nil {
 				complete = false
 				errs = append(errs, fmt.Errorf("listing %s in %s: %w", r.Plural, ns, err))
@@ -78,7 +78,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitJob(o, a.cfg.Wait) {
 					continue
 				}
-				if f := judge(o, idx); f != nil {
+				if f := judge(o, idx, a.extraGateKeys()...); f != nil {
 					found = append(found, *f)
 				}
 			}
@@ -169,7 +169,7 @@ func grantIndex(grants []Grant, ns string, now time.Time) (map[string]map[string
 // client-side apply left its last-applied configuration) content that does not hash to its stamp. The stamp is what
 // admission matches; the last-applied content is the only evidence of what was written that survives API-server
 // defaulting (docs/gate.md, (b) Grant matching on the stamped annotation).
-func judge(o ObjectDetail, idx map[string]map[string]bool) *finding {
+func judge(o ObjectDetail, idx map[string]map[string]bool, strip ...string) *finding {
 	stamp := trimSHA(o.Annotations[AnnRendered])
 	if stamp == "" {
 		return &finding{o, ReasonNoStamp, "the object carries no " + AnnRendered + " annotation"}
@@ -178,7 +178,7 @@ func judge(o ObjectDetail, idx map[string]map[string]bool) *finding {
 		return &finding{o, ReasonNotListd, fmt.Sprintf("stamp %s is listed by no valid grant of %s", short(stamp), o.Namespace)}
 	}
 	if o.LastApplied != "" {
-		h, err := ContentHash(o.LastApplied)
+		h, err := ContentHash(o.LastApplied, strip...)
 		if err != nil { // unreadable last-applied evidence is not evidence of a match
 			return &finding{o, ReasonContent, "the last-applied configuration cannot be read: " + truncate(err.Error(), 200)}
 		}
@@ -199,7 +199,9 @@ func short(h string) string {
 
 // ContentHash is the rendered-object hash of a last-applied configuration: the object without Argo CD's tracking id
 // and without the gate's own annotations, hashed as the manifest-tree digest hashes an object (render.ObjectDigest).
-func ContentHash(lastApplied string) (string, error) {
+// strip are more annotation keys to remove: the gate's annotations under a product domain (N-7), which the plugin
+// strips before hashing exactly as it strips the legacy ones.
+func ContentHash(lastApplied string, strip ...string) (string, error) {
 	dec := json.NewDecoder(strings.NewReader(lastApplied))
 	dec.UseNumber()
 	var o map[string]any
@@ -208,7 +210,7 @@ func ContentHash(lastApplied string) (string, error) {
 	}
 	if md, ok := o["metadata"].(map[string]any); ok {
 		if ann, ok := md["annotations"].(map[string]any); ok {
-			for _, k := range []string{AnnTracking, AnnRendered, AnnGrant, AnnTree, AnnStampRelease} {
+			for _, k := range append([]string{AnnTracking, AnnRendered, AnnGrant, AnnTree, AnnStampRelease}, strip...) {
 				delete(ann, k)
 			}
 			if len(ann) == 0 {

@@ -2,13 +2,17 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/change-attestation/v1.json",
   "title": "clearance.change-attestation/v1",
-  "description": "The in-toto Statement v1 the core signs after a deploy reports an applied outcome for a cleared change (docs/core.md, Change attestations). It travels as the payload of a DSSE envelope (payloadType application/vnd.in-toto+json) inside a Sigstore bundle. predicateType is https://clearance.hangarplatform.dev/change-attestation/v1. internal/attest decodes the same shape strictly (unknown fields refused).",
+  "description": "The in-toto Statement v1 the core signs after a deploy reports an applied outcome for a cleared change (docs/core.md, Change attestations). It travels as the payload of a DSSE envelope (payloadType application/vnd.in-toto+json) inside a Sigstore bundle. predicateType is https://<product domain>/change-attestation/v1, the legacy https://clearance.hangarplatform.dev/change-attestation/v1 by default (N-7). internal/attest decodes the same shape strictly (unknown fields refused).",
   "type": "object",
   "additionalProperties": false,
   "required": ["_type", "subject", "predicateType", "predicate"],
   "properties": {
     "_type": {"const": "https://in-toto.io/Statement/v1"},
-    "predicateType": {"const": "https://clearance.hangarplatform.dev/change-attestation/v1"},
+    "predicateType": {
+      "description": "https://<product domain>/change-attestation/v1 (N-7, docs/product-domain.md): the legacy https://clearance.hangarplatform.dev/change-attestation/v1 until the install's product domain is set, the domain's own after. Verifiers accept both.",
+      "type": "string",
+      "pattern": "^https://[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)+/change-attestation/v1$"
+    },
     "subject": {
       "description": "What the attestation is about. The first subject is the cleared binding: the manifest-tree root (name manifest-tree:<repo>/<app>/<env>) or the saved plan (terraform-plan:<repo>/<app>/<env>), digest sha256. Then the commit (name commit:<repo>, digest gitCommit) and each image that carries a digest (name = the reference without the digest, digest sha256).",
       "type": "array",

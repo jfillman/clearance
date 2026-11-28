@@ -1,0 +1,12 @@
+# N-7: the product-domain migration at step 3 with a test domain (example names only), the webhook and the opt-in on.
+cluster: test-cluster
+apiURL: http://clearance-api.clearance-system.svc:8080
+coreURL: http://clearance-core.clearance-system.svc:8080
+protectedNamespaces: [app-a]
+productDomain: clearance.example
+domainMigration:
+  step: 3
+optIn:
+  enabled: true
+grantExpiry:
+  enabled: true

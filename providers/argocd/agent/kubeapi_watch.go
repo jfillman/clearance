@@ -24,7 +24,7 @@ type GrantEvent struct {
 }
 
 func (a *API) activeGrantsPath() string {
-	return a.grantPath("", "") + "?labelSelector=" + url.QueryEscape(LabelActive+"=true")
+	return a.grantPath("", "") + "?labelSelector=" + url.QueryEscape(a.labelKey(LabelActive)+"=true")
 }
 
 // activeGrantsPage is how many grants one list page asks for: a merged grant can be 1.5 MB, so a page stays far below
@@ -52,7 +52,7 @@ func (a *API) ListActiveGrants(ctx context.Context) ([]Grant, string, error) {
 			return nil, "", err // a 410 (the continue token expired) fails the whole list: the caller lists again
 		}
 		for _, w := range l.Items {
-			out = append(out, w.grant())
+			out = append(out, a.grantOf(w))
 		}
 		if l.Metadata.Continue == "" {
 			return out, l.Metadata.ResourceVersion, nil
@@ -109,7 +109,7 @@ func (a *API) WatchActiveGrants(ctx context.Context, rv string, fn func(GrantEve
 		_ = json.Unmarshal(ev.Object, &m)
 		switch ev.Type {
 		case "ADDED", "MODIFIED", "DELETED":
-			fn(GrantEvent{Type: ev.Type, Grant: w.grant(), RV: m.Metadata.ResourceVersion})
+			fn(GrantEvent{Type: ev.Type, Grant: a.grantOf(w), RV: m.Metadata.ResourceVersion})
 		case "BOOKMARK":
 			fn(GrantEvent{Type: ev.Type, RV: m.Metadata.ResourceVersion})
 		}

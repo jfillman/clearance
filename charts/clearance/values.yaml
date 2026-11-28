@@ -116,6 +116,11 @@ vocabulary:
 # of a foreign cluster's tokens.
 audience: clearance
 
+# The product domain (N-7, docs/product-domain.md). EMPTY (the default): the legacy names. Set (a lower-case DNS name),
+# the core signs change attestations with https://<productDomain>/change-attestation/v1 and the api's verifier accepts it
+# beside the legacy type, which every verifier always accepts. Set the same value on the agent chart's productDomain.
+productDomain: ""
+
 # -- The deployment gate and definitions --------------------------------------------------------------------------
 gate:
   # CLEARANCE_EXPIRE_SECONDS: how often holding changes past their TTL are expired.
