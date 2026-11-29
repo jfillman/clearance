@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/memory"
 )
 
 // rotRig is a minted log with a rotator, on an injected clock: nothing here sleeps.
@@ -312,6 +315,161 @@ func TestRotationStopsAtTheKeyLimit(t *testing.T) {
 	}
 	if len(r.keys(t)) != store.LedgerKeyMax || r.ks.Held() != held || len(r.records(t, ledger.ToolKeyRotate)) != 0 {
 		t.Fatal("a refused rotation left something behind")
+	}
+}
+
+// failAfterCommit is a store whose key reads fail once a transaction has committed: the rotation must not depend on a read
+// after its commit.
+type failAfterCommit struct {
+	*memory.Store
+	armed  atomic.Bool
+	broken atomic.Bool
+}
+
+func (f *failAfterCommit) Atomic(ctx context.Context, fn func(store.Tx) error) error {
+	err := f.Store.Atomic(ctx, fn)
+	if err == nil && f.armed.Load() {
+		f.broken.Store(true)
+	}
+	return err
+}
+
+func (f *failAfterCommit) LedgerKeys(ctx context.Context) ([]store.LedgerKey, error) {
+	if f.broken.Load() {
+		return nil, errors.New("the store is gone")
+	}
+	return f.Store.LedgerKeys(ctx)
+}
+
+// An emergency rotation whose recorded commit is followed by a store that cannot be read still signs with the new key: the
+// replacement signer is built before the commit and installed without a read, so the closed key never keeps signing.
+func TestEmergencyRotationSignsWithTheNewKeyEvenIfTheStoreIsUnreadableAfterward(t *testing.T) {
+	ctx := context.Background()
+	r := newRig()
+	fs := &failAfterCommit{Store: r.st}
+	cfg := r.cfg()
+	cfg.Store = fs
+	key, err := ledger.EnsureKey(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs.armed.Store(true) // from here, a commit makes the store unreadable
+	rot, err := ledger.NewRotator(cfg, key.Ring, ledger.RotateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID := key.Ring.Current()
+	r.clk.Add(time.Minute)
+	got, err := rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "exposed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fs.broken.Load() {
+		t.Fatal("the store was not broken after the commit: the test proves nothing")
+	}
+	if key.Ring.Current() != got.KeyID || got.KeyID == oldID {
+		t.Fatalf("still signing with %s after an emergency rotation to %s", key.Ring.Current(), got.KeyID)
+	}
+	// Negative: a rotation the store refused installs nothing.
+	r2 := newRotRig(t, ledger.RotateOptions{Lead: time.Minute})
+	if _, err := r2.rot.Rotate(ctx, ledger.RotateRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	cur := r2.key.Ring.Current()
+	if _, err := r2.rot.Rotate(ctx, ledger.RotateRequest{}); err == nil || r2.key.Ring.Current() != cur || len(r2.key.Ring.Verifiers()) != 2 {
+		t.Fatal("a refused rotation changed the ring")
+	}
+}
+
+// The hash and the signature of one note come from one key, with many signers and the loop's Tick running across the switch.
+// Every note must open with the ring's verifiers (a mismatched hash and signature would not). Run under -race.
+func TestConcurrentSigningAcrossTheSwitchPairsHashAndSignature(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{Lead: 2 * time.Second})
+	rot, err := r.rot.Rotate(ctx, ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifiers := r.key.Ring.Verifiers()
+	r.clk.Set(rot.NotBefore.Add(-100 * time.Millisecond))
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	var signed, byNew atomic.Int64
+	newID := rot.KeyID
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				raw, err := note.Sign(&note.Note{Text: "checkpoint\n"}, r.key.Signer)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				n, err := note.Open(raw, note.VerifierList(verifiers...))
+				if err != nil {
+					t.Errorf("a note whose hash and signature are from different keys: %v", err)
+					return
+				}
+				signed.Add(1)
+				if len(n.Sigs) == 1 && n.Sigs[0].Hash == r.key.Signer.KeyHash() && r.key.Ring.Current() == newID {
+					byNew.Add(1)
+				}
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if _, err := r.rot.Tick(ctx); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	for i := 0; i < 400; i++ { // the clock walks across not_before
+		r.clk.Add(time.Millisecond)
+		time.Sleep(50 * time.Microsecond)
+	}
+	close(stop)
+	wg.Wait()
+	if signed.Load() == 0 || r.key.Ring.Current() != newID {
+		t.Fatalf("signed %d notes, current %s", signed.Load(), r.key.Ring.Current())
+	}
+}
+
+// not_before is whole seconds, so the published RFC 3339 time and the instant signing switches are the same.
+func TestNotBeforeIsWholeSeconds(t *testing.T) {
+	r := newRotRig(t, ledger.RotateOptions{Lead: 1500 * time.Millisecond})
+	r.clk.Set(t0.Add(250 * time.Millisecond))
+	rot, err := r.rot.Rotate(context.Background(), ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rot.NotBefore.Nanosecond() != 0 || !rot.NotBefore.Equal(t0.Add(time.Second)) {
+		t.Fatalf("not_before %s", rot.NotBefore.Format(time.RFC3339Nano))
+	}
+	if ks := r.keys(t); ks[1].NotBefore.Nanosecond() != 0 || !ks[0].NotAfter.Equal(ks[1].NotBefore) {
+		t.Fatalf("%+v", ks)
+	}
+	r.clk.Set(t0.Add(time.Second - time.Nanosecond))
+	if r.key.Ring.Current() == rot.KeyID {
+		t.Fatal("the new key signs before the published not_before")
+	}
+	r.clk.Set(t0.Add(time.Second))
+	if r.key.Ring.Current() != rot.KeyID {
+		t.Fatal("the new key does not sign at the published not_before")
 	}
 }
 

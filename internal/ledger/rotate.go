@@ -183,7 +183,7 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	if len(rows) >= store.LedgerKeyMax {
 		return Rotation{}, ErrKeyLimit
 	}
-	notBefore := now.Add(r.opt.Lead)
+	notBefore := now.Add(r.opt.Lead).Truncate(time.Second) // whole seconds: the published RFC 3339 time and the signing switch are one instant
 	if req.Emergency {
 		notBefore = now
 	}
@@ -197,6 +197,16 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	key, pub, err := prepareKey(ctx, c, gen)
 	if err != nil {
 		return Rotation{}, err
+	}
+	// The replacement signer and verifier are built before anything is committed: a key that cannot be loaded is refused here,
+	// not found out after the old key's period has been closed.
+	newSigner, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret)))
+	if err != nil {
+		return Rotation{}, fmt.Errorf("ledger: the new log key %s is not an Ed25519 signed-note secret key", key.KeyID)
+	}
+	newVerifier, err := note.NewVerifier(VKey(c.Origin, pub))
+	if err != nil {
+		return Rotation{}, fmt.Errorf("ledger: the new log key %s has no verifier: %w", key.KeyID, err)
 	}
 	row := store.LedgerKey{KeyID: key.KeyID, Origin: c.Origin, Generation: gen, PublicKey: pub, NotBefore: notBefore}
 	trigger, principal := "admin", req.Principal
@@ -258,13 +268,9 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 		out.Seq, _ = seqOf(rec["seq"])
 		out.Hash, _ = rec["hash"].(string)
 	}
-	// The ring learns the new key at once, so the switch needs no restart: an emergency key signs from the next checkpoint.
-	if rows, err := r.rows(ctx); err == nil {
-		err = fillRing(ctx, c, r.ring, rows)
-		if err != nil {
-			c.Log.ErrorContext(ctx, "ledger: the rotation is recorded but the new key could not be loaded; the next expiry tick retries", "key_id", key.KeyID, "error", err.Error())
-		}
-	}
+	// The ring learns the new key at once, from what was built before the commit and with no read that could fail: the switch
+	// needs no restart, and an emergency key signs from the next checkpoint.
+	r.ring.add(ringEntry{id: key.KeyID, notBefore: notBefore, signer: newSigner}, newVerifier)
 	c.Log.InfoContext(ctx, "ledger: log key rotation started", "key_id", key.KeyID, "replaces", open.KeyID, "not_before", pycompat.ISO(notBefore),
 		"emergency", req.Emergency, "trigger", trigger)
 	return out, nil

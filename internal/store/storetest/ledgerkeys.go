@@ -248,24 +248,31 @@ func testLedgerKeyLimit(t *testing.T, open Opener) {
 		t.Skip("the store keeps no ledger keys")
 	}
 	t0 := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
-	var last error
-	err := s.Atomic(bg, func(tx store.Tx) error {
-		w := tx.(store.LedgerKeyWriter)
-		if err := w.AddLedgerKey(bg, lk("k1", "log-a", 1, t0)); err != nil {
-			return err
-		}
-		for i := 2; i <= store.LedgerKeyMax+1; i++ {
-			// A key id and a generation of the i-th key; the public key bytes differ only in what the id does.
-			at := t0.Add(time.Duration(i-2) * time.Second)
-			k := store.LedgerKey{KeyID: "k" + strconv.Itoa(i), Origin: "log-a", Generation: i, PublicKey: bytes.Repeat([]byte{7}, 32), NotBefore: at.Add(time.Second)}
-			if last = w.RotateLedgerKey(bg, k, at); last != nil {
-				return nil
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		return tx.(store.LedgerKeyWriter).AddLedgerKey(bg, lk("k1", "log-a", 1, t0))
+	}); err != nil {
 		t.Fatal(err)
+	}
+	// Rotations in batches, one transaction each: a single transaction of a thousand rotations outlives the store's
+	// per-transaction deadline on Postgres (each rotation reads the whole table), which is not what is under test.
+	var last error
+	const batch = 50
+	for i := 2; i <= store.LedgerKeyMax+1 && last == nil; i += batch {
+		err := s.Atomic(bg, func(tx store.Tx) error {
+			w := tx.(store.LedgerKeyWriter)
+			last = nil
+			for j := i; j < i+batch && j <= store.LedgerKeyMax+1; j++ {
+				at := t0.Add(time.Duration(j-2) * time.Second)
+				k := store.LedgerKey{KeyID: "k" + strconv.Itoa(j), Origin: "log-a", Generation: j, PublicKey: bytes.Repeat([]byte{7}, 32), NotBefore: at.Add(time.Second)}
+				if last = w.RotateLedgerKey(bg, k, at); last != nil {
+					return nil // commit the keys made so far; the refusal is the answer
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	if !errors.Is(last, store.ErrLedgerKeyLimit) {
 		t.Fatalf("the %dst key: %v, want the limit", store.LedgerKeyMax+1, last)
