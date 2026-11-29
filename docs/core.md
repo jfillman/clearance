@@ -173,6 +173,8 @@ All configuration comes from the environment. An empty variable counts as unset.
 | Variable | Meaning |
 |---|---|
 | `CLEARANCE_DSN` | The Postgres DSN. Required unless `--memory`. |
+| `CLEARANCE_DB_AUTH` | `password` (default: the DSN's password, exactly as before) or `iam` (a token minted for each connection, no stored password). [Database authentication](#database-authentication). |
+| `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `iam` only: the token provider (default `aws-rds`), its region (default: read from the database host name), and the pinned CA bundle (required). Setting one without `CLEARANCE_DB_AUTH=iam` is an error. The same variables apply to clearance-api, `clearance-slack` and the `chain verify` and `packet` commands. |
 | `CLEARANCE_LISTEN` | Listen address (default `:8080`). |
 | `CLEARANCE_TLS_LISTEN`, `CLEARANCE_TLS_CERT_FILE`, `CLEARANCE_TLS_KEY_FILE` | An optional https listener beside the plain one (all three or none); the certificate is re-read when its files change. `CLEARANCE_LISTEN=off` drops plain http and needs it. [tls.md](tls.md). |
 | `CLEARANCE_PROVIDERS` | The registered providers (above). |
@@ -823,6 +825,70 @@ and the environment naming, `engine` is `cel-go`.
 The chart mounts each bundle from a ConfigMap (`policy.bundles`), configures its sources (`policy.sources`, with a
 projected token and `policy.egress` for the NetworkPolicy), the environment naming (`policy.environments`) and the
 vocabulary (`vocabulary.*`): see [install.md](install.md).
+
+## Database authentication
+
+`CLEARANCE_DB_AUTH` (chart: `database.auth`) chooses how the Postgres pools authenticate. The same switch covers the
+core's DSN (`CLEARANCE_DSN`), clearance-api's read-only DSN (`CLEARANCE_API_DSN`, which stays
+`default_transaction_read_only`) and clearance-slack's pool.
+
+- **`password`** (the default) is what Clearance has always done: the DSN carries the password. Nothing in this mode
+  changed, and a chart render with the default values is byte-identical to the previous release's.
+- **`iam`** keeps no password anywhere. A `BeforeConnect` hook mints a short-lived token for **every new physical
+  connection** and sets it as the password. A token is never cached, written or logged; minting is local signing with the
+  ambient credentials. Pooled connections live at most 10 minutes, so reads move onto fresh tokens and role changes.
+
+### What `iam` refuses
+
+A token is a credential, so `iam` refuses at start (before any connection) every DSN that could send one to a server that
+was not verified, or that could let a password stand in for it. Each refusal names the setting, never the DSN.
+
+| Refused | Why |
+|---|---|
+| A password in the URL, in a `password=` keyword, in `PGPASSWORD`, in a passfile (`passfile=`, `PGPASSFILE`) or found in a service file or `~/.pgpass` | There is no password to leak, rotate or scan for. |
+| A unix socket, or no host | A token is sent only over verified TLS to a named host. |
+| More than one host (no fallbacks) | A fallback host would receive the token on a connection the first host refused. |
+| Any `sslmode` except `verify-full` (including unset, which libpq reads as `prefer`) | The certificate chain and the name must both be verified before a token is sent. |
+| No pinned CA | See below. |
+| No region (a host name that carries none, and no `CLEARANCE_DB_IAM_REGION`) | A token is scoped to a region. |
+
+### The pinned CA
+
+`CLEARANCE_DB_SSL_ROOT_CERT_FILE` (or `sslrootcert=` in the DSN) names a PEM bundle, and with `iam` it is **required**. It is
+the **only trust root**: the system trust store is not consulted, so a public CA cannot impersonate the database. The TLS
+`ServerName` is the DSN host, and the minimum version is TLS 1.2. Clearance embeds no CA bundle: a list baked into a
+release goes stale and would be a second thing to patch. The chart mounts the bundle from a ConfigMap
+(`database.tls.caConfigMap`, key `ca.pem`) at `/etc/clearance/db-ca/ca.pem`.
+
+### Providers
+
+The token mechanism is the `TokenSource` interface in `internal/store/pg/iamauth`
+(`Token(ctx, endpoint, region, user)`), chosen by `CLEARANCE_DB_IAM_PROVIDER`. One is built:
+
+- **`aws-rds`**: a SigV4-presigned `connect` request (a 15-minute token) from the AWS SDK's RDS token builder and its
+  default credential chain, which includes pod-level role bindings. The region comes from `CLEARANCE_DB_IAM_REGION`, else
+  from the endpoint host name. The role the token maps to should own only its database.
+
+`iamauth` is the only package that imports the AWS SDK (a test fails if another does), and the SDK is reached only when
+`CLEARANCE_DB_AUTH=iam`. Another provider is another `TokenSource`; the pool code does not change.
+
+### The writer's lock connection
+
+The core holds its advisory writer lock on one dedicated connection. A token authenticates only the handshake, so that
+connection outlives its token and is not recycled. When it drops, the reconnect mints a fresh token and retakes the lock
+(and so does an index build's connection). A failed mint is a failed reconnect (`ErrWriterLost`, the core goes not ready
+and retries), never a fallback to a password.
+
+### Chart
+
+With `database.auth: iam` the chart renders `CLEARANCE_DSN` and `CLEARANCE_API_DSN` as plain env values built from
+`database.connection.{host,port,name,user,readerUser}` with `sslmode=verify-full` (no Secret holds them), mounts the CA, and
+sets `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER` (`database.iam.provider`) and the region (`database.iam.region`). It
+fails the render if `database.existingSecret`, `database.reader.existingSecret`, `cnpg.enabled` or
+`externalSecrets.database.dsn` is set. The `helm test` chain-verify pod is not rendered in this mode (it has no workload
+identity). clearance-slack still reads its DSN from `slack.existingSecret`; with `iam` that DSN must hold no password.
+The pods need the credentials the provider reads (for `aws-rds`, a role bound to the ServiceAccount) and a network path to
+whatever the SDK calls to resolve them.
 
 ## The store (`internal/store`)
 

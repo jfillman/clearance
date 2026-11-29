@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
+
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 )
 
 // MapIndexes are the partial indexes behind clearance-api's GET /v1/map (api/mapstore.go spells each predicate as its
@@ -117,7 +119,7 @@ func (s *Store) buildIndex(ctx context.Context, name, ddl string) error {
 	cc.Config.BuildContextWatcherHandler = func(c *pgconn.PgConn) ctxwatch.Handler {
 		return &pgconn.CancelRequestContextWatcherHandler{Conn: c, DeadlineDelay: 3 * time.Second}
 	}
-	conn, err := pgx.ConnectConfig(cctx, cc)
+	conn, err := dbauth.Connect(cctx, cc, s.hook)
 	if err != nil {
 		return err
 	}

@@ -111,6 +111,54 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 {{- end -}}
 
+{{/* database.auth (C-18). "true" when the pools mint IAM tokens; the default (password) renders what it always has. */}}
+{{- define "clearance.dbIAM" -}}
+{{- $a := default "password" .Values.database.auth -}}
+{{- if not (has $a (list "password" "iam")) -}}{{- fail "database.auth is password or iam" -}}{{- end -}}
+{{- if eq $a "iam" -}}true{{- end -}}
+{{- end -}}
+{{/* Everything iam mode refuses at render time (the core refuses the DSN again at start). */}}
+{{- define "clearance.dbGuards" -}}
+{{- if include "clearance.dbIAM" . -}}
+{{- if .Values.database.existingSecret }}{{ fail "database.auth=iam: database.existingSecret is a stored DSN; iam builds the DSN from database.connection (no secret holds a password)" }}{{ end -}}
+{{- if .Values.cnpg.enabled }}{{ fail "database.auth=iam: cnpg.enabled makes a password-bearing DSN Secret; use an IAM-capable database and database.connection" }}{{ end -}}
+{{- if .Values.externalSecrets.database.dsn.key }}{{ fail "database.auth=iam: externalSecrets.database.dsn would store a DSN with a password; iam builds the DSN from database.connection" }}{{ end -}}
+{{- if .Values.database.reader.existingSecret }}{{ fail "database.auth=iam: database.reader.existingSecret is a stored DSN; set database.connection.readerUser" }}{{ end -}}
+{{- $c := .Values.database.connection -}}
+{{- if not $c.host }}{{ fail "database.auth=iam needs database.connection.host" }}{{ end -}}
+{{- if not $c.name }}{{ fail "database.auth=iam needs database.connection.name" }}{{ end -}}
+{{- if not $c.user }}{{ fail "database.auth=iam needs database.connection.user (the core's database role)" }}{{ end -}}
+{{- if and .Values.api.enabled (not $c.readerUser) }}{{ fail "database.auth=iam needs database.connection.readerUser (the api's read-only role) while api.enabled" }}{{ end -}}
+{{- if not .Values.database.tls.caConfigMap }}{{ fail "database.auth=iam needs database.tls.caConfigMap (a ConfigMap with the database's CA bundle under ca.pem): the CA is pinned, the system trust store is not used" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{/* The DSN of a role in iam mode: no password, verify-full. (dict "ctx" . "user" name) */}}
+{{- define "clearance.dbDSN" -}}
+{{- $c := .ctx.Values.database.connection -}}
+{{- printf "postgresql://%s@%s:%v/%s?sslmode=verify-full" (urlquery .user) $c.host $c.port (urlquery $c.name) -}}
+{{- end -}}
+{{/* The env that selects iam mode, for the core, the api and clearance-slack. */}}
+{{- define "clearance.dbAuthEnv" -}}
+- {name: CLEARANCE_DB_AUTH, value: "iam"}
+- {name: CLEARANCE_DB_IAM_PROVIDER, value: {{ .Values.database.iam.provider | quote }}}
+{{- with .Values.database.iam.region }}
+- {name: CLEARANCE_DB_IAM_REGION, value: {{ . | quote }}}
+{{- end }}
+- {name: CLEARANCE_DB_SSL_ROOT_CERT_FILE, value: /etc/clearance/db-ca/ca.pem}
+{{- end -}}
+{{- define "clearance.dbCAMount" -}}
+- name: db-ca
+  mountPath: /etc/clearance/db-ca
+  readOnly: true
+{{- end -}}
+{{- define "clearance.dbCAVolume" -}}
+- name: db-ca
+  configMap:
+    name: {{ .Values.database.tls.caConfigMap }}
+    items:
+      - {key: ca.pem, path: ca.pem}
+{{- end -}}
+
 {{- define "clearance.githubAppSecret" -}}
 {{- if .Values.githubApp.existingSecret -}}{{ .Values.githubApp.existingSecret }}
 {{- else if and .Values.externalSecrets.enabled .Values.externalSecrets.githubApp.privateKey.key -}}{{ include "clearance.fullname" . }}-github-app
