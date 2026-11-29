@@ -1,0 +1,606 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clearance.hangarplatform.dev/schemas/sync/v1.json",
+  "title": "clearance.sync/v1",
+  "description": "The sync protocol (docs/sync.md, C-23): every request and response of POST /v1/sync/entries, POST /v1/sync/records, POST /v1/sync/checkpoints and GET /v1/sync/streams/{id}, and the error body and code vocabulary they share. One document, one definition per message under $defs; a message is validated by the definition of its name (contract/sync.go, ByName). Hashes are lowercase hex SHA-256, times RFC 3339 UTC. Requests are strict: an unknown field is refused by the receiver, so the definitions say additionalProperties false; a response is what a receiver of this version sends, and a client ignores a field it does not know.",
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
+    },
+    "errorCode": {
+      "description": "The error vocabulary, shared by the entries and the mirror routes. A code is stable: a client branches on it, never on the message.",
+      "enum": [
+        "invalid-entry",
+        "key-reused",
+        "kind-not-allowed",
+        "store-unavailable",
+        "invalid-request",
+        "too-large",
+        "unknown-stream",
+        "chain-broken",
+        "invalid-record",
+        "gap",
+        "fork",
+        "bad-proof",
+        "bad-checkpoint",
+        "root-mismatch",
+        "ahead-of-records",
+        "before-anchor",
+        "checkpoint-required",
+        "checkpoint-stale",
+        "diverged"
+      ]
+    },
+    "entryErrorCode": {
+      "description": "The codes a stopped entry carries.",
+      "enum": [
+        "invalid-entry",
+        "key-reused",
+        "kind-not-allowed",
+        "store-unavailable"
+      ]
+    },
+    "recordErrorCode": {
+      "description": "The codes a stopped mirrored record carries (a batch of a stream with no binding stops at the first bad record; a checkpoint stream stores none).",
+      "enum": [
+        "chain-broken",
+        "invalid-record",
+        "store-unavailable"
+      ]
+    },
+    "error": {
+      "description": "A batch-level refusal: the body of every non-200 answer. retry_after is on 429 and 503 (integer seconds, also the Retry-After header); max_body is on 413; head is on a 409 gap, fork or ahead-of-records, so the sender can rewind.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "code": {
+          "$ref": "#/$defs/errorCode"
+        },
+        "retry_after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_body": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "head": {
+          "$ref": "#/$defs/streamHead"
+        }
+      }
+    },
+    "auditIdent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "auditEvent": {
+      "description": "The fields of an audit.event, every one claimed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "actor",
+        "result"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$"
+        },
+        "actor": {
+          "$ref": "#/$defs/auditIdent"
+        },
+        "target": {
+          "$ref": "#/$defs/auditIdent"
+        },
+        "before_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "after_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "result": {
+          "enum": [
+            "ok",
+            "refused",
+            "failed"
+          ]
+        },
+        "detail": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "occurred_at": {
+          "$ref": "#/$defs/time"
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "kind",
+        "ts",
+        "record"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[\\x21-\\x7e]{1,200}$"
+        },
+        "kind": {
+          "const": "audit.event"
+        },
+        "ts": {
+          "$ref": "#/$defs/time"
+        },
+        "record": {
+          "$ref": "#/$defs/auditEvent"
+        }
+      }
+    },
+    "entriesRequest": {
+      "description": "POST /v1/sync/entries. The envelope is strict; each entry is decoded and checked on its own by the receiver (an entry with an unknown field is an entry-level invalid-entry at its index, never a batch-wide 400), so entries are typed loosely here and each one is checked against #/$defs/entry.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "entries"
+      ],
+      "properties": {
+        "provider": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]{0,62}$"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "entriesHead": {
+      "description": "The receiver's chain head after the batch.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "hash"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "ackedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "seq",
+        "hash",
+        "duplicate"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "duplicate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "stoppedEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "code",
+        "retryable",
+        "message"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "$ref": "#/$defs/entryErrorCode"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "entriesResponse": {
+      "description": "200 from POST /v1/sync/entries. acked is how many entries from the front are durable and idempotent; entries lists exactly those, in order; stopped is null when all were acked, else the first entry that was not (nothing after it was stored).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "acked",
+        "entries",
+        "stopped",
+        "head",
+        "assurance"
+      ],
+      "properties": {
+        "acked": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "entries": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "$ref": "#/$defs/ackedEntry"
+          }
+        },
+        "stopped": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/stoppedEntry"
+            }
+          ]
+        },
+        "head": {
+          "$ref": "#/$defs/entriesHead"
+        },
+        "assurance": {
+          "description": "The state of the last acked entry at ack time: recorded-not-checkpointed. Never a wait: a request does not hold a writer slot for a witness.",
+          "enum": [
+            "checkpointed",
+            "recorded-not-checkpointed",
+            "not-recorded"
+          ]
+        }
+      }
+    },
+    "streamHead": {
+      "description": "A stream's head: how many records it holds and the hash of the last (the genesis hash, 64 zeros, when it holds none). The highest held sequence is count - 1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "hash"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "sealedRecord": {
+      "description": "One sealed chain record as its writer stored it (clearance.evidence/v1): the receiver keeps it verbatim. Only the chain's own fields are required here; the rest is the evidence schema's.",
+      "type": "object",
+      "required": [
+        "seq",
+        "prev_hash",
+        "hash"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prev_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        }
+      }
+    },
+    "batchCheckpoint": {
+      "description": "What binds a continuation to its sender (a stream registered with binding checkpoint): a sender-signed checkpoint note of size M and the RFC 6962 consistency proof from the batch's end N to M (N at most M; empty when N equals M). Proof hashes are 32-byte lowercase hex, in the order RFC 6962 gives them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "note",
+        "consistency_proof"
+      ],
+      "properties": {
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        },
+        "consistency_proof": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "$ref": "#/$defs/hash"
+          }
+        }
+      }
+    },
+    "recordsRequest": {
+      "description": "POST /v1/sync/records.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "from",
+        "prev_hash",
+        "records"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prev_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "records": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/sealedRecord"
+          }
+        },
+        "checkpoint": {
+          "$ref": "#/$defs/batchCheckpoint"
+        }
+      }
+    },
+    "streamId": {
+      "description": "A short opaque token the stream was registered with.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "stoppedRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "seq",
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "code": {
+          "$ref": "#/$defs/recordErrorCode"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "retryable": {
+          "type": "boolean"
+        }
+      }
+    },
+    "recordsResponse": {
+      "description": "200 from POST /v1/sync/records. accepted is the number of new records now durable, skipped the number already held with an identical hash; head is the stream's head after the call; attested_count is how many leading records a verified checkpoint of the sender's covers. stopped is null unless a stream with no binding stopped at a bad record (a checkpoint stream is all or nothing, and answers a bad record with an error body instead).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "accepted",
+        "skipped",
+        "head",
+        "attested_count",
+        "stopped"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "head": {
+          "$ref": "#/$defs/streamHead"
+        },
+        "attested_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stopped": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/stoppedRecord"
+            }
+          ]
+        }
+      }
+    },
+    "checkpointsRequest": {
+      "description": "POST /v1/sync/checkpoints: a checkpoint that arrives alone, over records already held. note is the signed note text (C2SP tlog-checkpoint).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "note"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16384
+        }
+      }
+    },
+    "checkpointsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "size",
+        "root",
+        "attested_count",
+        "duplicate"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "root": {
+          "$ref": "#/$defs/hash"
+        },
+        "attested_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duplicate": {
+          "type": "boolean"
+        }
+      }
+    },
+    "streamState": {
+      "description": "GET /v1/sync/streams/{id}: the state a sender resumes from. checkpoint is the last verified checkpoint, or null. lag_hint is advisory and optional; its content is not fixed by this version of the protocol. unknown_kinds lists the record kinds held that this receiver does not know (stored as claimed data).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "head",
+        "attested_count",
+        "checkpoint"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "head": {
+          "$ref": "#/$defs/streamHead"
+        },
+        "attested_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "checkpoint": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "size",
+                "root",
+                "received_at"
+              ],
+              "properties": {
+                "size": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "root": {
+                  "$ref": "#/$defs/hash"
+                },
+                "received_at": {
+                  "$ref": "#/$defs/time"
+                }
+              }
+            }
+          ]
+        },
+        "lag_hint": {
+          "type": "object"
+        },
+        "unknown_kinds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      }
+    }
+  }
+}

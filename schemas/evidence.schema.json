@@ -3,7 +3,7 @@
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
   "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass or attempted-refused; every other record is still written as v1.",
-  "x-clearance-revision": 8,
+  "x-clearance-revision": 9,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -1297,6 +1297,82 @@
       },
       "x-clearance-group": "coverage",
       "description": "Revision 4 (O-1): on observation.audit-gap, written by the core when a scope and source's feed went from healthy (or unseen) to degraded or blind: the state, why and the health record that said so. Verified."
+    },
+    "audit": {
+      "type": "object",
+      "required": [
+        "action",
+        "actor",
+        "result"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-z][a-z0-9_-]*(\\.[a-z0-9_-]+)*$"
+        },
+        "actor": {
+          "$ref": "#/$defs/auditIdent"
+        },
+        "target": {
+          "$ref": "#/$defs/auditIdent"
+        },
+        "before_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "after_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "result": {
+          "enum": [
+            "ok",
+            "refused",
+            "failed"
+          ]
+        },
+        "detail": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "occurred_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "x-clearance-group": "source",
+      "description": "Revision 9 (C-23): on audit.event, a generic event about the instance that a registered provider recorded through the sync entries route (docs/sync.md): what happened (action), who did it (actor), to what (target), the hashes of the thing before and after (never the thing), the result and a flat map of short strings. Every field is claimed: the record says the provider said so, not that Clearance decided anything. The fields live in this one object because action, actor and target are other kinds' top-level fields with other types."
+    }
+  },
+  "$defs": {
+    "auditIdent": {
+      "type": "object",
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
     }
   },
   "additionalProperties": true,
