@@ -35,6 +35,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - The GitHub App manifest's default name is `CLEARANCE_ORG Clearance` (homepage `https://CLEARANCE_HOST/`), replaced in
   the manifest flow, instead of Hangar's own App name.
 
+## [0.59.0] - 2026-11-28
+
+This release has **no migration**: the schema and `min_core` are unchanged from 0.58.0, so rolling back to 0.58.0 works.
+
+### Added
+
+- **`clearance-vanta-mock`, a test double of the Vanta API (P-4).** A standalone https service (own image, amd64 and arm64)
+  built on the unit-test fake, with a read-only `GET /mock/resources` to assert the evidence items and their links back,
+  and `X-Mock: clearance-vanta-mock` on every answer. Chart `grc.vanta.caSecret` trusts a private CA for the hub (off by
+  default). `cmd/clearance-vanta-mock/livecheck.sh` is the live check. See docs/grc-push.md, "Testing against the mock".
+
 ## [0.58.0] - 2026-11-28
 
 This release is **expand-only**: its one migration (1, the existing idempotent DDL) is an expand migration, `min_core` stays

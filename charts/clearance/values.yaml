@@ -623,6 +623,12 @@ grc:
     clientId: ""
     evidenceResourceId: ""
     reportResourceId: ""
+    # A Secret holding the CA certificate (PEM) that signed the hub's certificate, for a hub behind a private CA: the
+    # Vanta test double (docs/grc-push.md, "Testing against the mock"). Empty (the default): the container's public roots
+    # verify the real Vanta. Set, it REPLACES them for this service (SSL_CERT_FILE and SSL_CERT_DIR both name the CA, so no public root stays trusted). The https rule is not relaxed.
+    caSecret:
+      name: ""
+      key: ca.crt
   # The environments whose changes are sent, and the control mappings the items name (packet mappings: soc2/2017).
   envs: [prod]
   mappings: [soc2/2017]
