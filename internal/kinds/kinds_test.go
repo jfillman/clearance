@@ -447,7 +447,19 @@ func TestTheDocsExampleKindLoads(t *testing.T) {
 	if j < 0 || k < 0 {
 		t.Fatal("no example")
 	}
-	if _, err := Parse([]byte(s[i+j+8 : i+j+8+k])); err != nil {
+	c, err := Parse([]byte(s[i+j+8 : i+j+8+k]))
+	if err != nil {
 		t.Fatalf("the docs example does not load: %v", err)
+	}
+	// Its fixtures carry the merkle/1 root the code computes for their items and facts.
+	for _, ft := range c.Tests {
+		d, err := describe.Parse(ft.Description)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if computed, err := d.VerifyRoot(); !computed || err != nil {
+			want, _ := describe.Merkle1(d.Items, d.Subject.Facts)
+			t.Errorf("fixture %q: root %s, the code computes %s (%v)", ft.Name, d.Subject.Root, want, err)
+		}
 	}
 }

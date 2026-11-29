@@ -142,7 +142,7 @@ standard library alone, written from this page. A vector is added, never changed
   "tests": [
     {"name": "a drop is tier 3",
      "description": {"subject": {"kind": "io.example.db-migration", "version": 1, "rootFn": "merkle/1",
-                                 "root": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                                 "root": "c04546143ddc8ea0360e4afcae7d8dcab3380d776429c9f22d6645a0c2e8cb90",
                                  "facts": {"engine": "postgres"}},
                      "target": {"environment": "prod"},
                      "items": [{"type": "table", "id": "public.users", "op": "delete"}],
