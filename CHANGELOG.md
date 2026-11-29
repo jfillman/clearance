@@ -9,16 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
-## [0.59.0] - 2026-11-28
-
-This release has **no migration**: the schema and `min_core` are unchanged from 0.58.0, so rolling back to 0.58.0 works.
-
 ### Added
 
-- **`clearance-vanta-mock`, a test double of the Vanta API (P-4).** A standalone https service (own image, amd64 and arm64)
-  built on the unit-test fake, with a read-only `GET /mock/resources` to assert the evidence items and their links back,
-  and `X-Mock: clearance-vanta-mock` on every answer. Chart `grc.vanta.caSecret` trusts a private CA for the hub (off by
-  default). `cmd/clearance-vanta-mock/livecheck.sh` is the live check. See docs/grc-push.md, "Testing against the mock".
 - **The generic change description and `clearance.kind/v1` (SDK-1).** A change of any subject kind is now one shape,
   `subject{kind, version, rootFn, root, facts}`, `target{scope, environment, app}`,
   `items[]{type, id, op, fields, attrs, hash}`, `source`, `describedBy` (`internal/describe`,
@@ -46,6 +38,17 @@ This release has **no migration**: the schema and `min_core` are unchanged from 
   subjects and token subjects. A terraform-plan change now stores the summary the core derives from its resources;
   a caller's summary is still required and still refused when it differs, and its `destroyedAddresses` are stored
   in resource order rather than the order the caller sent.
+
+## [0.59.0] - 2026-11-28
+
+This release has **no migration**: the schema and `min_core` are unchanged from 0.58.0, so rolling back to 0.58.0 works.
+
+### Added
+
+- **`clearance-vanta-mock`, a test double of the Vanta API (P-4).** A standalone https service (own image, amd64 and arm64)
+  built on the unit-test fake, with a read-only `GET /mock/resources` to assert the evidence items and their links back,
+  and `X-Mock: clearance-vanta-mock` on every answer. Chart `grc.vanta.caSecret` trusts a private CA for the hub (off by
+  default). `cmd/clearance-vanta-mock/livecheck.sh` is the live check. See docs/grc-push.md, "Testing against the mock".
 
 ## [0.58.0] - 2026-11-28
 
