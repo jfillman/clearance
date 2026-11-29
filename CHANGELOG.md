@@ -9,6 +9,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-11-28
+
+This release has **no migration**: the schema and `min_core` are unchanged from 0.58.0, so rolling back to 0.58.0 works.
+
 ### Added
 
 - **`clearance-vanta-mock`, a test double of the Vanta API (P-4).** A standalone https service (own image, amd64 and arm64)
