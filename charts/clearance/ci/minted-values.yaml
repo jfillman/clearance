@@ -7,6 +7,9 @@ ledger:
   key:
     source: minted
     origin: example-ledger
+    # C-20: a routine rotation's new key starts 30 minutes after the request, and the key rotates itself after a year.
+    rotationLead: 30m
+    maxAge: 8760h
   witnessPolicy: |
     witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
     quorum lab

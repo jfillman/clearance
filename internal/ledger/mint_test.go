@@ -43,14 +43,15 @@ type mintRig struct {
 	st   *memory.Store
 	ks   *ledger.MemoryKeyStore
 	logs *lockedBuf
+	clk  *testClock
 }
 
 func newRig() *mintRig {
-	return &mintRig{st: memory.New(), ks: &ledger.MemoryKeyStore{}, logs: &lockedBuf{}}
+	return &mintRig{st: memory.New(), ks: &ledger.MemoryKeyStore{}, logs: &lockedBuf{}, clk: &testClock{t: t0}}
 }
 
 func (r *mintRig) cfg() ledger.MintConfig {
-	return ledger.MintConfig{Origin: "test-log", Keys: r.ks, Store: r.st, Clock: func() time.Time { return t0 }, Version: "0.0.0-test",
+	return ledger.MintConfig{Origin: "test-log", Keys: r.ks, Store: r.st, Clock: r.clk.Now, Version: "0.0.0-test",
 		Log: slog.New(slog.NewTextHandler(r.logs, nil))}
 }
 
@@ -168,12 +169,12 @@ func TestAMissingOrForeignPrivateHalfIsRefused(t *testing.T) {
 	if _, err := ledger.EnsureKey(context.Background(), r.cfg()); err != nil {
 		t.Fatal(err)
 	}
-	gone := &mintRig{st: r.st, ks: &ledger.MemoryKeyStore{}, logs: r.logs}
+	gone := &mintRig{st: r.st, ks: &ledger.MemoryKeyStore{}, logs: r.logs, clk: r.clk}
 	if _, err := ledger.EnsureKey(context.Background(), gone.cfg()); err == nil {
 		t.Fatal("started with no private key")
 	}
 	other, _ := ledger.NewKey("test-log")
-	foreign := &mintRig{st: r.st, ks: &ledger.MemoryKeyStore{}, logs: r.logs}
+	foreign := &mintRig{st: r.st, ks: &ledger.MemoryKeyStore{}, logs: r.logs, clk: r.clk}
 	_ = foreign.ks.Create(context.Background(), 1, ledger.StoredKey{KeyID: r.keys(t)[0].KeyID, Secret: other.Secret})
 	if _, err := ledger.EnsureKey(context.Background(), foreign.cfg()); err == nil {
 		t.Fatal("started with another key's private half")
@@ -228,14 +229,14 @@ func TestACheckpointOfARetiredKeyStillVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.st.Atomic(ctx, func(tx store.Tx) error {
-		w := tx.(store.LedgerKeyWriter)
-		if err := w.CloseLedgerKey(ctx, oldID, t0.Add(time.Hour)); err != nil {
-			return err
-		}
-		return w.AddLedgerKey(ctx, store.LedgerKey{KeyID: next.ID, Origin: "test-log", Generation: 2, PublicKey: next.Public, NotBefore: t0.Add(time.Hour)})
+		return tx.(store.LedgerKeyWriter).RotateLedgerKey(ctx, store.LedgerKey{KeyID: next.ID, Origin: "test-log", Generation: 2, PublicKey: next.Public, NotBefore: t0.Add(time.Hour)}, t0)
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if ks := r.keys(t); ks[0].KeyID != oldID || ks[0].NotAfter == nil || !ks[0].NotAfter.Equal(t0.Add(time.Hour)) {
+		t.Fatalf("the old key is closed at the new key's not_before: %+v", ks[0])
+	}
+	r.clk.Set(t0.Add(2 * time.Hour)) // past the switch
 	cur, err := ledger.EnsureKey(ctx, r.cfg())
 	if err != nil {
 		t.Fatal(err)
@@ -582,3 +583,13 @@ func TestTheGenerationIsStoredNotDerivedFromOrder(t *testing.T) {
 		t.Fatalf("log-b again: %v, %d held", err, r.ks.Held())
 	}
 }
+
+// testClock is an injected clock: tests move it, nothing sleeps.
+type testClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *testClock) Now() time.Time      { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *testClock) Set(t time.Time)     { c.mu.Lock(); c.t = t; c.mu.Unlock() }
+func (c *testClock) Add(d time.Duration) { c.mu.Lock(); c.t = c.t.Add(d); c.mu.Unlock() }

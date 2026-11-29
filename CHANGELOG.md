@@ -25,6 +25,22 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   get on secrets) for the core and no key mount. Rotation is C-20; the hosted-recorder preset is C-21. Where the shared
   rule with `clearance keys init` stands: with `source: minted` the core mints the key and `keys init` creates none; with
   `file`, `keys init` does (it does not exist yet).
+- **Ledger key rotation (C-20, `docs/core.md`, Rotating the log key).** With `ledger.key.source: minted`, an admin
+  (`CLEARANCE_ADMINS`) rotates the log key with `POST /v1/ledger/keys/rotate` or `clearance keys rotate --ledger` (the
+  ledger arm of the one key-rotation command; its token and attestation arms come with N-2). The core mints the next key
+  and, in one transaction with a `ledger.key.rotate` chain record, publishes it with `not_before` ahead by
+  `CLEARANCE_LEDGER_KEY_ROTATION_LEAD` (chart `ledger.key.rotationLead`, default 10m) and sets the key in use's `not_after`
+  to that instant. It signs with the old key until `not_before` and then with the new one, with no restart; checkpoints from
+  before the switch verify with the old key and after it with the new one, and every record proves across it. One rotation
+  may be pending (a second answers 409), a log holds at most 1,000 keys, and a rotation past `ledger.key.generations` is
+  refused (the Role can read back no more). `CLEARANCE_LEDGER_KEY_MAX_AGE` (chart `ledger.key.maxAge`, 24h to 8760h,
+  default unset: never) makes the expiry loop rotate a key older than that. `--emergency --reason R` starts the new key now,
+  with no lead. The store enforces the table's invariants (one key with no `not_after`, one pending key, rows immutable
+  except `not_after`, no reused key id or generation) and `CloseLedgerKey` is replaced by `RotateLedgerKey`, the only way a
+  key is closed. `GET /v1/ledger/keys` shows the pending key (a future `not_before`) and the closed old key. A witness that
+  has not learned the new key rejects its checkpoints, as today; the hosted witness learns pending keys from the cloud's
+  key record, never from the core, so `rotationLead` must exceed the cloud's pickup interval plus its minimum notice.
+  A rotation setting with `source: file` or the ledger off is refused. No schema migration: the table and its indexes are C-19's.
 - **Database IAM authentication (C-18, `docs/core.md`, Database authentication).** `CLEARANCE_DB_AUTH` (chart:
   `database.auth`) is `password` (the default: nothing changes, and every default chart render is byte-identical) or `iam`:
   a token minted for each new physical connection, no stored password, for the core, clearance-api's read-only DSN and

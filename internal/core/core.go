@@ -460,11 +460,14 @@ type Core struct {
 	// Attestor signs change attestations (nil: attestations are off).
 	Attestor *attestor.Attestor
 	// Ledger is the evidence ledger (nil: off).
-	Ledger  *ledger.Service
-	clock   func() time.Time
-	log     *slog.Logger
-	closeFn func()
-	once    sync.Once
+	Ledger *ledger.Service
+	// LedgerRotator rotates the minted log key (C-20): the rotate route, the key's maximum age and the switch run through
+	// it. nil unless the log key is minted.
+	LedgerRotator *ledger.Rotator
+	clock         func() time.Time
+	log           *slog.Logger
+	closeFn       func()
+	once          sync.Once
 }
 
 // Build opens the store (memory or Postgres, verified from genesis), loads the policy (a rule that does not compile
@@ -594,11 +597,15 @@ func (c *Core) wire(ctx context.Context) error {
 				}
 				ks = sec
 			}
-			key, err := ledger.EnsureKey(ctx, ledger.MintConfig{Origin: m.Origin, Keys: ks, Store: c.Store, Clock: c.clock, Version: cfg.Version, Log: c.log})
+			mc := ledger.MintConfig{Origin: m.Origin, Keys: ks, Store: c.Store, Clock: c.clock, Version: cfg.Version, Log: c.log}
+			key, err := ledger.EnsureKey(ctx, mc)
 			if err != nil {
 				return fmt.Errorf("core: the ledger key: %w", err)
 			}
 			lc.Log.Key = key
+			if c.LedgerRotator, err = ledger.NewRotator(mc, key.Ring, ledger.RotateOptions{Lead: m.RotationLead, MaxAge: m.MaxAge, Generations: m.Generations}); err != nil {
+				return fmt.Errorf("core: the ledger key rotation: %w", err)
+			}
 		}
 		led, err := ledger.Open(ctx, lc, c.Store, lst, c.clock, c.log)
 		if err != nil {
@@ -647,7 +654,11 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Ledger != nil {
 		led = c.Ledger
 	}
-	srv, err := server.New(ctx, server.Options{Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	var rotator server.LedgerRotator // a nil *Rotator in it would not be a nil interface
+	if c.LedgerRotator != nil {
+		rotator = c.LedgerRotator
+	}
+	srv, err := server.New(ctx, server.Options{Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
@@ -750,7 +761,23 @@ func (c *Core) Loops(ctx context.Context) {
 			c.refresh(ctx)
 			c.reconcile(ctx)
 			c.settleEvidence(ctx)
+			c.rotateLedgerKey(ctx)
 		}
+	}
+}
+
+// rotateLedgerKey is the minted log key's turn in the expiry loop: it loads a key a rotation added, so the switch at the new
+// key's not_before needs no restart, and starts a rotation when the key in use is older than CLEARANCE_LEDGER_KEY_MAX_AGE.
+func (c *Core) rotateLedgerKey(ctx context.Context) {
+	if c.LedgerRotator == nil {
+		return
+	}
+	rot, err := c.LedgerRotator.Tick(ctx)
+	switch {
+	case err != nil && ctx.Err() == nil:
+		c.log.ErrorContext(ctx, "ledger: the log key's turn in the expiry loop failed", "error", err.Error())
+	case rot != nil:
+		c.log.InfoContext(ctx, "ledger: the log key is older than its maximum age: rotation started", "key_id", rot.KeyID)
 	}
 }
 

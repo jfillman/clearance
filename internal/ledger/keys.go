@@ -17,6 +17,9 @@ import (
 type LogKey struct {
 	Signer    note.Signer
 	Verifiers []note.Verifier // the key in use first, then the retired ones
+	// Ring is set for a minted key (C-20): Signer is the ring, which signs with the key in use at the clock's time and
+	// whose verifiers grow with each rotation. Nil for a key read from a file.
+	Ring *Keyring
 }
 
 // Origin is the log's identity: its key name.

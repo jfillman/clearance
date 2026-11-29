@@ -689,7 +689,7 @@ and every old entry is provable against a checkpoint the new key signed (`Log.Pr
 and the tree do not change, only who signs the head.
 
 **`minted` (C-19).** At start, after the database migrated and the writer lock is held, the core looks in
-`clearance_ledger_keys` for the log's open key (no `not_after`).
+`clearance_ledger_keys` for the log's keys.
 
 1. None: it makes an Ed25519 key with `crypto/rand` (no custom crypto), wraps it as a signed-note secret key under the
    origin, **stores the private half first**, then in one transaction inserts the public row and appends a
@@ -700,13 +700,79 @@ and the tree do not change, only who signs the head.
    create-only, and the table refuses a second open key, so even a lock bug cannot mint two.
 2. One exists: it loads the private half from the key store and checks it is that key. A missing or foreign private half
    stops the start; the core never replaces a key quietly.
-3. It signs checkpoints with the open key and verifies with every key in the table (the open key first), so retired
-   keys keep their checkpoints verifiable. `CLEARANCE_LEDGER_RETIRED_KEYS_FILE` is refused with `minted`.
+3. It signs checkpoints with the key in use (the key whose `not_before` has come and whose `not_after` has not; during a
+   rotation the pending key's private half is loaded too, so the switch needs no restart) and verifies with every key in
+   the table, so retired keys keep their checkpoints verifiable. `CLEARANCE_LEDGER_RETIRED_KEYS_FILE` is refused with `minted`.
 
 The private key is never printed, logged, put in a metric or `/readyz`, or returned by a route; errors name the store and
-the key id, not the bytes. Rotation is not part of this release (C-20): until then a minted log has one key. The table's
-rules are enforced in the store's transaction and tested: one open key per origin, a key id is never reused, rows are
-immutable except `not_after`, which is set once.
+the key id, not the bytes. The table's rules are enforced by the store, in its transaction, and each has a test with its
+refusal (the same suite runs on the in-memory store and on PostgreSQL):
+
+- exactly one key has a null `not_after`: the newest (the key in use, or, during a rotation, the pending key);
+- at most one key (the pending one) has a `not_before` in the future, and while it does the key in use already carries
+  `not_after` equal to that `not_before`, so the published periods never overlap and never leave a gap;
+- rows are immutable except `not_after`, which changes once, from null, in the transaction that adds the key replacing it
+  (`RotateLedgerKey`); the store has no other way to change or delete a row;
+- a key id is never reused (it is derived from the key), a generation is never reused or lowered, and the log holds at
+  most 1,000 keys.
+
+### Rotating the log key
+
+Rotation needs `ledger.key.source: minted`; with `file` the route answers `404` saying so and the key is rotated by hand
+(above). It is one operation with three triggers, and one rule: the witnesses learn the new key **before** it signs.
+
+**Routine.** An admin (`CLEARANCE_ADMINS`, or a delegate naming one) calls `POST /v1/ledger/keys/rotate` (body `{}`, or
+`{"reason": "..."}`), or runs the ledger arm of the one rotation command:
+
+```
+clearance keys rotate --ledger [--reason TEXT] [--yes]
+```
+
+The core mints the next key (generation N+1, its private half stored first, as at first start), and in one transaction
+inserts it with `not_before = now + rotationLead` (`CLEARANCE_LEDGER_KEY_ROTATION_LEAD`, chart `ledger.key.rotationLead`,
+default 10m, 1s to 168h), sets the key in use's `not_after` to that same instant, and appends a `ledger.key.rotate` record
+to the chain (the principal, the new and the replaced key id, the verifier key, `not_before`, `emergency`, the trigger;
+never the private half). The answer is the new key id, the replaced one, `not_before` and the record's `seq`.
+
+`GET /v1/ledger/keys` then lists, oldest first, the replaced key with a `not_after`, and the pending key with a
+`not_before` in the future and `not_after: null`; both carry the same instant, which is what the cloud adapter's
+`ApplyCellKey` closes the open key at. The core signs checkpoints with the old key until `not_before` and with the new key
+from it, switched by the clock with no restart and no event (the expiry loop also loads any key another path recorded). A
+checkpoint from before the switch verifies with the old key and one from after it with the new key; the log is one tree
+throughout, so every record, from before and after the switch, proves against a checkpoint of the new key.
+
+**One at a time.** A rotation while another is pending (its key has not started signing) answers `409` naming the pending
+key and when it starts; so does a log that already holds 1,000 keys. A pending key cannot be speeded up: an emergency
+rotation is refused too until it starts.
+
+**Key generations.** The `secret` store's Role reads back generations 1 to `ledger.key.generations` (default 16), so the
+chart passes that number to the core as `CLEARANCE_LEDGER_KEY_GENERATIONS` and a rotation past it is refused with `409`
+before anything is stored: the core could create that Secret and never read it again. Raise the value first (the Role
+follows it).
+
+**On a schedule.** `CLEARANCE_LEDGER_KEY_MAX_AGE` (chart `ledger.key.maxAge`, 24h to 8760h, core default unset: never):
+the expiry loop starts a routine rotation, recorded as `trigger: scheduled` with principal `core`, once the key in use is
+older than that (measured from its `not_before`) and none is pending. A failure (the key store down) is logged and
+retried at the next turn. The hosted cell sets 8760h.
+
+**Emergency.** For a key that may have leaked: `clearance keys rotate --ledger --emergency --reason TEXT` (`POST ...
+{"emergency": true, "reason": "..."}`; the reason is required). The new key's `not_before` is now, with no lead, and the
+old key's `not_after` is the same instant (a key minted in the same second starts the new one a second later). The
+ledger signs with the new key from the next checkpoint. **A witness that has not learned the new key rejects its
+checkpoints until it does**, so the ledger reports `witness-rejected`, nothing is published and tier 3 changes wait per
+`ledger.tier3Wait`: add the new key's vkey (from `GET /v1/ledger/vkeys`) to every witness's logs file first if you can, and
+expect the wait if you cannot. List the replaced key's vkey and its checkpoints as suspect. A revoked-key flow for log keys
+(like `POST /v1/keys/{kid}/revoke` for token keys) is not built.
+
+**Witnesses.** The core makes no call to a witness: a witness that has not learned a key rejects its first checkpoint (403,
+`witness-rejected`, as for any key it does not trust), the core publishes nothing it rejected, and a tier 3 change waits
+per `ledger.tier3Wait`. The lead exists to avoid that. For a self-run witness the lead is the window to add the new vkey to
+its logs file (`clearance-witness --logs-file`, one vkey per line; several lines under one log name are a rotation in
+progress). For a hosted witness the rule is the cloud's: **a hosted witness learns a pending key from the cloud's own record
+of cell keys, never from the core**, and accepts a pending key only while its `not_before` is still at least the minimum
+witness notice away when it learns it. So `rotationLead` must be at least the cloud's key-pickup interval plus that minimum
+notice plus a margin, or a valid rotation can reach its `not_before` before the witness has the key. Emergency rotations
+stay an operator step on a hosted witness.
 
 **The `secret` key store.** A Kubernetes Secret `<prefix>-<N>` (N is the key's generation, 1 for the first, stored with the row in `clearance_ledger_keys.generation` and unique in the table: the Secret is looked up by it, never by the row's place in an ordering) in the core's
 own namespace (the service-account namespace file), written with the core's own token, create-only, labelled, never
@@ -741,7 +807,7 @@ for a multi-tenant host.
 ```
 
 `keys` is oldest first and holds every key that ever signed, retired ones included, so old checkpoints stay verifiable.
-Times are RFC 3339 UTC; `not_after` is `null` for the key in use. The field set is exactly these four (a consumer decodes
+Times are RFC 3339 UTC; `not_after` is `null` for the newest key: the key in use or, during a rotation, the pending key (its `not_before` is still ahead, and the key in use then has that instant as its `not_after`). The field set is exactly these four (a consumer decodes
 it strictly; the origin is in the vkeys form), pinned by a golden file (`internal/server/testdata/ledger-keys.golden.json`)
 and the contract. `GET /v1/ledger/vkeys` is the same keys as `text/plain`, one C2SP vkey per line, oldest first, under
 the origin: the file `clearance verify --log-keys` and a witness's logs file take. Both answer `503

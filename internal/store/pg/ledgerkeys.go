@@ -14,7 +14,7 @@ import (
 // ledgerKeysDDL is migration 2: the ledger's public keys (C-19). The partial unique index is the backstop of the
 // one-open-key-per-origin and one-key-per-generation rules, which AddLedgerKey checks first (store.CheckAddLedgerKey) in the writer's
 // transaction. A row is immutable except not_after: the store has no statement that changes another column, and
-// CloseLedgerKey sets not_after only where it is null.
+// RotateLedgerKey sets not_after only where it is null, and no other statement changes a row.
 const ledgerKeysDDL = `
 CREATE TABLE IF NOT EXISTS clearance_ledger_keys (
   key_id     text        PRIMARY KEY CHECK (key_id ~ '^[A-Za-z0-9._-]{1,64}$'),
@@ -117,8 +117,9 @@ func (t *tx) AddLedgerKey(ctx context.Context, k store.LedgerKey) error {
 	return nil
 }
 
-// CloseLedgerKey sets not_after, once, and nothing else.
-func (t *tx) CloseLedgerKey(ctx context.Context, keyID string, at time.Time) error {
+// RotateLedgerKey adds the pending key and sets the open key's not_after to its not_before, in the one transaction: the
+// update first (it frees the open-key index), then the insert. The update names the one column and only where it is null.
+func (t *tx) RotateLedgerKey(ctx context.Context, next store.LedgerKey, now time.Time) error {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	if err := t.lock(); err != nil {
 		return err
@@ -128,17 +129,32 @@ func (t *tx) CloseLedgerKey(ctx context.Context, keyID string, at time.Time) err
 	if err != nil {
 		return err
 	}
-	if _, err := store.CheckCloseLedgerKey(existing, keyID, at); err != nil {
+	open, err := store.CheckRotateLedgerKey(existing, next, now)
+	if err != nil {
 		return err
 	}
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
-	tag, err := t.tx.Exec(ctx, `UPDATE clearance_ledger_keys SET not_after = $2 WHERE key_id = $1 AND not_after IS NULL`, keyID, at.UTC())
+	tag, err := t.tx.Exec(ctx, `UPDATE clearance_ledger_keys SET not_after = $2 WHERE key_id = $1 AND not_after IS NULL`, open.KeyID, next.NotBefore.UTC())
 	if err != nil {
-		return fmt.Errorf("pg: close ledger key: %w", err)
+		return fmt.Errorf("pg: closing the replaced ledger key: %w", err)
 	}
 	if tag.RowsAffected() != 1 {
-		return store.ErrLedgerKeyClosed
+		return store.ErrLedgerRotationPending // another writer closed it first: the rotation it started stands
+	}
+	if _, err := t.tx.Exec(ctx, `INSERT INTO clearance_ledger_keys (key_id, origin, generation, public_key, not_before) VALUES ($1, $2, $3, $4, $5)`,
+		next.KeyID, next.Origin, next.Generation, next.PublicKey, next.NotBefore.UTC()); err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23505" {
+			switch pe.ConstraintName {
+			case "clearance_ledger_keys_open":
+				return store.ErrLedgerKeyOpen
+			case "clearance_ledger_keys_generation":
+				return store.ErrLedgerGenerationTaken
+			}
+			return store.ErrLedgerKeyExists
+		}
+		return fmt.Errorf("pg: add ledger key: %w", err)
 	}
 	return nil
 }

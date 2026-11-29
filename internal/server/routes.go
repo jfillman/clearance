@@ -367,7 +367,7 @@ var routeTable = []Route{
 		Method: "GET", Path: "/v1/ledger/keys", OperationID: "getLedgerKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "The evidence ledger's log public keys (C-19): every key the log ever signed checkpoints with, oldest first, retired ones " +
 			"included so old checkpoints stay verifiable. key_id is k plus the first 16 hex of the SHA-256 of the raw key, public_key is standard base64 of " +
-			"the raw 32-byte Ed25519 key, not_before and not_after are RFC 3339 UTC, not_after is null for the key in use. Public like GET /v1/keys " +
+			"the raw 32-byte Ed25519 key, not_before and not_after are RFC 3339 UTC, not_after is null for the newest key: the key in use or, during a rotation (C-20), the pending key, whose not_before is still ahead and equals the not_after of the key in use. Public like GET /v1/keys " +
 			"(a deployment guards it with its network policy). 503 {\"error\":\"ledger key not minted\"} until the core has minted its key (a GET never " +
 			"mints); 404 when the ledger key is not minted by the core (CLEARANCE_LEDGER_KEY_SOURCE is file). Cache-Control: no-cache, with an ETag.",
 		Responses: []Response{{200, "the keys", ledger.PublishedKeys{}}, {404, "the core does not mint its ledger key", ErrorResponse{}},
@@ -382,6 +382,20 @@ var routeTable = []Route{
 		Responses: []Response{{200, "text/plain: one vkey per line", PlainText("")}, {404, "the core does not mint its ledger key", ErrorResponse{}},
 			{503, "no key is minted yet, or the store could not be read", ErrorResponse{}}},
 		serve: func(s *Server) http.HandlerFunc { return s.ledgerKeys(true) },
+	},
+	{
+		Method: "POST", Path: "/v1/ledger/keys/rotate", OperationID: "rotateLedgerKey", Auth: AuthBearer, MaxBody: MaxRevokeBody,
+		Summary: "An admin (CLEARANCE_ADMINS, or a delegate naming one) rotates the evidence ledger's minted log key (C-20). The core mints the next " +
+			"key and publishes it in GET /v1/ledger/keys with not_before ahead by CLEARANCE_LEDGER_KEY_ROTATION_LEAD (default 10m), the window for every " +
+			"witness to learn it, and sets the key in use's not_after to that instant, in one transaction with a ledger.key.rotate chain record, written " +
+			"before the answer. The core signs checkpoints with the old key until not_before and then with the new one, with no restart. " +
+			"emergency: true (a reason is required) starts the new key now, with no lead, for a key that may have leaked: a witness that has not " +
+			"learned the new key rejects its checkpoints until it does. 409 while a rotation is already pending (its key has not started signing) " +
+			"or when the log already holds 1,000 keys. 404 when the log key is not minted (CLEARANCE_LEDGER_KEY_SOURCE is file: rotate it by hand).",
+		Request: LedgerKeyRotateRequest{},
+		Responses: append([]Response{{200, "the pending key", LedgerKeyRotated{}}, {404, "the log key is not minted by the core", ErrorResponse{}},
+			{409, "a rotation is already pending, or the log holds the most keys it may", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
+		serve: func(s *Server) http.HandlerFunc { return s.rotateLedgerKey },
 	},
 	{
 		Method: "POST", Path: "/v1/definitions/review", OperationID: "reviewDefinition", Auth: AuthBearer,

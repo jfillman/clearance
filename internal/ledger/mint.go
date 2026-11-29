@@ -191,12 +191,19 @@ func openKey(rows []store.LedgerKey, origin string) *store.LedgerKey {
 	return nil
 }
 
-// mintOne makes (or adopts) the next generation's key and records it.
-func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
-	gen := 1 // the next generation: one past the highest the table holds, never a place in an ordering
+// nextGeneration is one past the highest generation the table holds, never a place in an ordering.
+func nextGeneration(rows []store.LedgerKey) int {
+	gen := 1
 	for _, r := range rows {
 		gen = max(gen, r.Generation+1)
 	}
+	return gen
+}
+
+// prepareKey makes (or adopts) the key for generation gen, stored in the KeyStore first: a stored private key with no row
+// (a crash between the two) is adopted, never a second key made. It returns the key and its raw public half, checked
+// against the origin and the key id. Nothing is recorded in the table: that is the caller's transaction.
+func prepareKey(ctx context.Context, c MintConfig, gen int) (StoredKey, ed25519.PublicKey, error) {
 	var key StoredKey
 	switch held, err := c.Keys.Get(ctx, gen); {
 	case err == nil:
@@ -205,37 +212,47 @@ func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
 	case errors.Is(err, ErrKeyStoreNotFound):
 		m, err := NewKey(c.Origin)
 		if err != nil {
-			return err
+			return StoredKey{}, nil, err
 		}
 		key = StoredKey{KeyID: m.ID, Secret: m.Secret}
 		// Before anything is stored: a name the signed-note format refuses (an origin with Unicode space) would otherwise
 		// leave a stored key no later start can use.
 		if _, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret))); err != nil {
-			return fmt.Errorf("ledger: the new log key %s is not a signed-note key for origin %q: fix CLEARANCE_LEDGER_ORIGIN", m.ID, c.Origin)
+			return StoredKey{}, nil, fmt.Errorf("ledger: the new log key %s is not a signed-note key for origin %q: fix CLEARANCE_LEDGER_ORIGIN", m.ID, c.Origin)
 		}
 		if err := c.Keys.Create(ctx, gen, key); err != nil {
 			if errors.Is(err, ErrKeyStoreExists) {
-				return fmt.Errorf("ledger: the key store gained generation %d while this core minted: another writer?", gen)
+				return StoredKey{}, nil, fmt.Errorf("ledger: the key store gained generation %d while this core minted: another writer?", gen)
 			}
-			return fmt.Errorf("ledger: storing the new log key %s: %w", m.ID, err)
+			return StoredKey{}, nil, fmt.Errorf("ledger: storing the new log key %s: %w", m.ID, err)
 		}
 	default:
-		return fmt.Errorf("ledger: reading the key store: %w", err)
+		return StoredKey{}, nil, fmt.Errorf("ledger: reading the key store: %w", err)
 	}
 	signer, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret)))
 	if err != nil {
-		return fmt.Errorf("ledger: the stored log key %s is not an Ed25519 signed-note secret key", key.KeyID)
+		return StoredKey{}, nil, fmt.Errorf("ledger: the stored log key %s is not an Ed25519 signed-note secret key", key.KeyID)
 	}
 	// The key's name is its origin: a stored key named for another log is refused before a row or a record is written.
 	if signer.Name() != c.Origin {
-		return fmt.Errorf("ledger: the stored log key %s is named for another log than CLEARANCE_LEDGER_ORIGIN (%q): not recorded", key.KeyID, c.Origin)
+		return StoredKey{}, nil, fmt.Errorf("ledger: the stored log key %s is named for another log than CLEARANCE_LEDGER_ORIGIN (%q): not recorded", key.KeyID, c.Origin)
 	}
 	pub, err := publicOfSecret(string(key.Secret))
 	if err != nil {
-		return err
+		return StoredKey{}, nil, err
 	}
 	if id := KeyID(pub); id != key.KeyID {
-		return fmt.Errorf("ledger: the stored log key is recorded as %s but its key id is %s", key.KeyID, id)
+		return StoredKey{}, nil, fmt.Errorf("ledger: the stored log key is recorded as %s but its key id is %s", key.KeyID, id)
+	}
+	return key, pub, nil
+}
+
+// mintOne makes (or adopts) the next generation's key and records it.
+func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
+	gen := nextGeneration(rows)
+	key, pub, err := prepareKey(ctx, c, gen)
+	if err != nil {
+		return err
 	}
 	now := c.Clock().UTC().Truncate(time.Second)
 	row := store.LedgerKey{KeyID: key.KeyID, Origin: c.Origin, Generation: gen, PublicKey: pub, NotBefore: now}
@@ -261,48 +278,4 @@ func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
 	}
 	c.Log.InfoContext(ctx, "ledger: minted the log key", "key_id", key.KeyID, "origin", c.Origin)
 	return nil
-}
-
-// loadMinted builds the LogKey: the signer is the open key's private half, the verifiers are every key's.
-func loadMinted(ctx context.Context, c MintConfig, rows []store.LedgerKey) (LogKey, error) {
-	var out LogKey
-	var cur *store.LedgerKey
-	for i := range rows {
-		if rows[i].Origin == c.Origin && rows[i].NotAfter == nil {
-			cur = &rows[i]
-		}
-	}
-	if cur == nil {
-		return out, errors.New("ledger: the log has no current key")
-	}
-	gen := cur.Generation // the private half is kept under the generation the row records
-	held, err := c.Keys.Get(ctx, gen)
-	if err != nil {
-		return out, fmt.Errorf("ledger: the private half of log key %s: %w", cur.KeyID, err)
-	}
-	if held.KeyID != cur.KeyID {
-		return out, fmt.Errorf("ledger: the key store holds %s where the log's current key is %s", held.KeyID, cur.KeyID)
-	}
-	signer, verifier, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(held.Secret)))
-	if err != nil {
-		return out, fmt.Errorf("ledger: the stored log key %s is not an Ed25519 signed-note secret key", cur.KeyID)
-	}
-	if pub, err := PublicOf(VKey(c.Origin, ed25519.PublicKey(cur.PublicKey))); err != nil || KeyID(pub) != cur.KeyID {
-		return out, fmt.Errorf("ledger: the recorded public key of %s does not match its id", cur.KeyID)
-	}
-	if v, err := note.NewVerifier(VKey(c.Origin, ed25519.PublicKey(cur.PublicKey))); err != nil || v.KeyHash() != verifier.KeyHash() {
-		return out, fmt.Errorf("ledger: the stored private key is not the recorded key %s", cur.KeyID)
-	}
-	out = LogKey{Signer: signer, Verifiers: []note.Verifier{verifier}}
-	for i := len(rows) - 1; i >= 0; i-- { // newest first, after the key in use
-		if rows[i].Origin != c.Origin || rows[i].KeyID == cur.KeyID {
-			continue
-		}
-		v, err := note.NewVerifier(VKey(c.Origin, ed25519.PublicKey(rows[i].PublicKey)))
-		if err != nil {
-			return LogKey{}, fmt.Errorf("ledger: the recorded public key of %s: %w", rows[i].KeyID, err)
-		}
-		out.Verifiers = append(out.Verifiers, v)
-	}
-	return out, nil
 }

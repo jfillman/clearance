@@ -22,7 +22,8 @@ type PublishedKey struct {
 	PublicKey string `json:"public_key"`
 	// NotBefore is when the key starts signing (RFC 3339, UTC).
 	NotBefore string `json:"not_before"`
-	// NotAfter is when it stopped (RFC 3339, UTC): null for the key in use.
+	// NotAfter is when it stops (RFC 3339, UTC): null for the newest key, which is the key in use or, during a rotation, the
+	// pending key (its not_before is ahead; the key in use then has this not_before as its not_after).
 	NotAfter *string `json:"not_after"`
 }
 

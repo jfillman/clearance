@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -17,7 +18,22 @@ type Minted struct {
 	Origin       string
 	Store        string
 	SecretPrefix string
+	// RotationLead is how far ahead a routine rotation's new key starts signing (default DefaultRotationLead); MaxAge, when
+	// not zero, rotates the key once the one in use is older (default never). See RotateOptions.
+	RotationLead time.Duration
+	MaxAge       time.Duration
+	// Generations, when not zero, is how many key generations the core may read back from the key store (the chart's
+	// ledger.key.generations: its Role's `get` names exactly <prefix>-1 to <prefix>-N). A rotation that would make
+	// generation N+1 is refused, because the core could create that Secret and never read it back. Zero: no bound but the
+	// log's own (store.LedgerKeyMax).
+	Generations int
 }
+
+// Bounds of CLEARANCE_LEDGER_KEY_ROTATION_LEAD.
+const (
+	MinRotationLead = time.Second
+	MaxRotationLead = 7 * 24 * time.Hour
+)
 
 // FromEnv reads the ledger's configuration from getenv, or nil when CLEARANCE_LEDGER_DIR is unset: the ledger is
 // off unless configured, and a release that adds it changes nothing in a running deployment.
@@ -31,6 +47,13 @@ type Minted struct {
 //	CLEARANCE_LEDGER_KEY_SECRET_PREFIX    source minted, store secret: the Secrets' name prefix (required); generation N is
 //	                                      <prefix>-<N>
 //	CLEARANCE_LEDGER_ORIGIN               source minted: the log's name (default clearance-ledger)
+//	CLEARANCE_LEDGER_KEY_ROTATION_LEAD    source minted: a Go duration, 1s to 168h (default 10m): how far ahead a routine rotation's
+//	                                      new key starts signing, the window for every witness to learn it first
+//	CLEARANCE_LEDGER_KEY_GENERATIONS      source minted: how many key generations the core may read back from its key store, 1 to
+//	                                      1000 (default unset: no bound; the chart sets it to its Role's reach). A rotation past
+//	                                      it is refused
+//	CLEARANCE_LEDGER_KEY_MAX_AGE          source minted: a Go duration, 24h to 8760h (default unset: never): the core rotates the
+//	                                      key once the one in use is older than this
 //	CLEARANCE_LEDGER_WITNESS_POLICY_FILE  the witness policy (witness lines with the witness's cosignature vkey and
 //	                                      URL, a group line per quorum, a quorum line); at least one witness
 //	CLEARANCE_LEDGER_RETIRED_KEYS_FILE    vkeys of the log's retired signing keys, one per line (default none)
@@ -45,7 +68,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	if dir == "" {
 		for _, k := range []string{"CLEARANCE_LEDGER_KEY_FILE", "CLEARANCE_LEDGER_WITNESS_POLICY_FILE", "CLEARANCE_LEDGER_RETIRED_KEYS_FILE",
 			"CLEARANCE_LEDGER_KEY_SOURCE", "CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN",
-			"CLEARANCE_LEDGER_CHECKPOINT_INTERVAL", "CLEARANCE_LEDGER_TIER3_WAIT", "CLEARANCE_LEDGER_STALL_AFTER"} {
+			"CLEARANCE_LEDGER_KEY_ROTATION_LEAD", "CLEARANCE_LEDGER_KEY_MAX_AGE", "CLEARANCE_LEDGER_KEY_GENERATIONS", "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL", "CLEARANCE_LEDGER_TIER3_WAIT", "CLEARANCE_LEDGER_STALL_AFTER"} {
 			if getenv(k) != "" {
 				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_DIR is not: the ledger is off without its volume", k)
 			}
@@ -60,9 +83,10 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	var minted *Minted
 	switch src := getenv("CLEARANCE_LEDGER_KEY_SOURCE"); src {
 	case "", SourceFile:
-		for _, k := range []string{"CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN"} {
+		for _, k := range []string{"CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN",
+			"CLEARANCE_LEDGER_KEY_ROTATION_LEAD", "CLEARANCE_LEDGER_KEY_MAX_AGE", "CLEARANCE_LEDGER_KEY_GENERATIONS"} {
 			if getenv(k) != "" {
-				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_KEY_SOURCE is not minted: it would silently do nothing (the key file names the log)", k)
+				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_KEY_SOURCE is not minted: it would silently do nothing (the key file names the log, and a key read from a file is rotated by hand)", k)
 			}
 		}
 		keyFile := getenv("CLEARANCE_LEDGER_KEY_FILE")
@@ -83,6 +107,28 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			SecretPrefix: getenv("CLEARANCE_LEDGER_KEY_SECRET_PREFIX")}
 		if minted.Origin == "" {
 			minted.Origin = DefaultOrigin
+		}
+		minted.RotationLead = DefaultRotationLead
+		if v := getenv("CLEARANCE_LEDGER_KEY_ROTATION_LEAD"); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < MinRotationLead || d > MaxRotationLead {
+				return nil, fmt.Errorf("CLEARANCE_LEDGER_KEY_ROTATION_LEAD: %q is not a Go duration from 1s to 168h", v)
+			}
+			minted.RotationLead = d
+		}
+		if v := getenv("CLEARANCE_LEDGER_KEY_GENERATIONS"); v != "" {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > store.LedgerKeyMax {
+				return nil, fmt.Errorf("CLEARANCE_LEDGER_KEY_GENERATIONS: %q is not a number from 1 to %d", v, store.LedgerKeyMax)
+			}
+			minted.Generations = n
+		}
+		if v := getenv("CLEARANCE_LEDGER_KEY_MAX_AGE"); v != "" {
+			d, err := time.ParseDuration(v)
+			if err != nil || d < MinKeyMaxAge || d > MaxKeyMaxAge {
+				return nil, fmt.Errorf("CLEARANCE_LEDGER_KEY_MAX_AGE: %q is not a Go duration from 24h to 8760h (leave it unset to never rotate on a schedule)", v)
+			}
+			minted.MaxAge = d
 		}
 		if minted.Store == "" {
 			minted.Store = StoreSecret
