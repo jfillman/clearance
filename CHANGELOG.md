@@ -9,6 +9,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-11-29
+
+This release is **expand-only**: its new migration (2, `clearance_ledger_keys` for C-19) adds a table and changes no
+existing one, `min_core` stays 0.0.0 and the compatibility row is not no-rollback, so rolling back to 0.59.0 on the
+upgraded schema works (0.59.0 ignores the new table). Every new setting is off by default.
+
 ### Added
 
 - **Cell-minted ledger key and the key-publication endpoint (C-19).** `ledger.key.source` (`CLEARANCE_LEDGER_KEY_SOURCE`)
