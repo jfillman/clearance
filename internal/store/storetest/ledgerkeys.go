@@ -74,8 +74,9 @@ func testLedgerKeys(t *testing.T, open Opener) {
 	}
 	// Negative: malformed keys.
 	for name, k := range map[string]store.LedgerKey{
-		"short key":     {KeyID: "k4", Origin: "log-c", PublicKey: []byte{1, 2}, NotBefore: t0},
-		"zero key":      lk("k4", "log-c", 0, t0),
+		// Each malformed fixture has a valid generation, so it is refused for its own defect only.
+		"short key":     {KeyID: "k4", Origin: "log-c", Generation: 4, PublicKey: []byte{1, 2}, NotBefore: t0},
+		"zero key":      func() store.LedgerKey { k := lk("k4", "log-c", 0, t0); k.Generation = 4; return k }(),
 		"bad id":        lk("a b", "log-c", 4, t0),
 		"no origin":     lk("k4", "", 4, t0),
 		"no not_before": lk("k4", "log-c", 4, time.Time{}),
