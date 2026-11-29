@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/pycompat"
@@ -174,7 +175,9 @@ func IsSHA256(s string) bool { return hexRx.MatchString(s) }
 
 // printable: 1 to max characters (code points), none a control character.
 func printable(s string, max int) bool {
-	if s == "" || pycompat.Len(s) > max {
+	// Invalid UTF-8 first: encoding/json writes every invalid byte as U+FFFD, so two different ids would serialize
+	// alike (and a valid U+FFFD still passes).
+	if s == "" || !utf8.ValidString(s) || pycompat.Len(s) > max {
 		return false
 	}
 	return !strings.ContainsFunc(s, unicode.IsControl)

@@ -437,6 +437,17 @@ func compile(k Kind) (*Compiled, error) {
 		if t.Name == "" || t.Description == nil {
 			return nil, malformed("%s is {name, description, expect}", where)
 		}
+		// A fixture that expects a tier tiers a description of this kind, so it must be one; a refusal fixture may
+		// carry a description that is meant to fail.
+		if t.Expect.Tier != nil {
+			d, err := describe.Parse(t.Description)
+			if err != nil {
+				return nil, malformed("%s.description is not a change description: %v", where, err)
+			}
+			if d.Subject.Kind != k.Name || d.Subject.Version != k.Version || d.Subject.RootFn != k.Root {
+				return nil, malformed("%s.description is %s version %d (%s), not this kind", where, d.Subject.Kind, d.Subject.Version, d.Subject.RootFn)
+			}
+		}
 		if (t.Expect.Tier == nil) == (t.Expect.Refused == "") {
 			return nil, malformed("%s.expect is a tier (and rules) or a refusal", where)
 		}
@@ -502,6 +513,15 @@ func dialectKey(v any) string {
 	}
 	if _, ok := x["$id"]; ok {
 		return "$id"
+	}
+	// Only local references: the validator resolves its own embedded metaschemas before any loader, so an external
+	// $ref would not reach noLoader.
+	for _, k := range []string{"$ref", "$dynamicRef"} {
+		if r, ok := x[k]; ok {
+			if rs, isStr := r.(string); !isStr || !strings.HasPrefix(rs, "#") {
+				return fmt.Sprintf("%s %v (only references within the schema, #...)", k, r)
+			}
+		}
 	}
 	for k, sub := range x {
 		switch k {
@@ -615,8 +635,10 @@ func (c *Compiled) Bind(d *describe.Description) error {
 }
 
 // validate runs a schema over a value, normalized to what the validator takes (numbers as json.Number).
+// It is checked as written, never canonicalized first: canonical JSON prints a float literal by its float64 value,
+// which would round 1.0000000000000001 into an integer.
 func validate(s *jsonschema.Schema, v any) error {
-	b, err := canon.Canonical(v)
+	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}

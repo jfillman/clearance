@@ -136,7 +136,14 @@ standard library alone, written from this page. A vector is added, never changed
     {"name": "db:engine", "expr": "has(change.subject.facts.engine)", "message": "the engine is named"}
   ],
   "tests": [
-    {"name": "a drop is tier 3", "description": {}, "expect": {"tier": 3, "rules": ["db:drop"]}}
+    {"name": "a drop is tier 3",
+     "description": {"subject": {"kind": "io.example.db-migration", "version": 1, "rootFn": "merkle/1",
+                                 "root": "<sha256>", "facts": {"engine": "postgres"}},
+                     "target": {"environment": "prod"},
+                     "items": [{"type": "table", "id": "public.users", "op": "delete"}],
+                     "source": {"repo": "example/migrations", "commit": "<40 hex>"},
+                     "describedBy": {"provider": "example-gate"}},
+     "expect": {"tier": 3, "rules": ["db:drop"]}}
   ]
 }
 ```
@@ -166,7 +173,10 @@ standard library alone, written from this page. A vector is added, never changed
   `{"raise": 1, "floor": 2}`. A change rule never lowers a tier, and the core invariants run last.
 - **`consistency`**: CEL that must hold, or the description is refused with `message`.
 - **`tests`**: fixture tests, a description and the tier and rules it must give, or the refusal it must get. SDK-9
-  runs them.
+  runs them. A fixture that expects a tier must carry a valid description of this kind, its version and its root
+  function (checked at load). A refusal fixture may carry one that is meant to fail.
+- **Schemas** (`subjectSchema`, `attrs`) are draft 2020-12 and refer only to themselves: another `$schema`, an
+  embedded `$id`, or a `$ref` that is not `#...` is refused.
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
   then it has no rules. SDK-6 moves Terraform's tier table into rules and drops it.
 

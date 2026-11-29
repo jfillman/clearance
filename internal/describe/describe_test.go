@@ -102,12 +102,16 @@ func TestTheDescriptionSchemaMatchesTheParser(t *testing.T) {
 		"pr 9007199254740992.0":  body(t, func(m map[string]any) { sub(m, "source")["pr"] = json.Number("9007199254740992.0") }),
 		"one past it":            body(t, func(m map[string]any) { sub(m, "subject")["version"] = json.Number("1048577") }),
 	}
+	// Each case's outcome is named, so a rule moved on both sides at once still fails here.
+	accept := map[string]bool{"valid": true, "no items": true, "no facts": true, "a built-in kind": true, "no scope": true,
+		"an app": true, "a pushed commit": true, "a hash": true, "attrs": true, "a good pointer escape": true,
+		"the largest version": true, "version 1.0": true, "pr 3e0": true, "pr 9007199254740992.0": true}
 	accepted := 0
 	for name, b := range bodies {
 		_, perr := Parse(b)
 		verr := sch.Validate(any(b))
-		if (perr == nil) != (verr == nil) {
-			t.Errorf("%s: parser %v, schema %v", name, perr, verr)
+		if (perr == nil) != accept[name] || (verr == nil) != accept[name] {
+			t.Errorf("%s: want accepted %v; parser %v, schema %v", name, accept[name], perr, verr)
 		}
 		if perr == nil {
 			accepted++
@@ -361,5 +365,19 @@ func TestIntegralLiteralReadsTheExactValue(t *testing.T) {
 		if n, ok := IntegralLiteral(lit); ok {
 			t.Errorf("%s accepted as %d", lit, n)
 		}
+	}
+}
+
+// Invalid UTF-8 is refused before identity is checked: two ids that would both serialize as U+FFFD never pass.
+func TestInvalidUTF8IsRefused(t *testing.T) {
+	d := vectorDescription([]Item{{Type: "t", ID: "\xfe", Op: OpCreate}, {Type: "t", ID: "\xff", Op: OpCreate}}, nil)
+	d.Subject.Root = strings.Repeat("0", 64)
+	if err := d.Validate(); err == nil {
+		t.Fatal("invalid UTF-8 ids accepted")
+	}
+	ok := vectorDescription([]Item{{Type: "t", ID: "a\ufffdb", Op: OpCreate}}, nil)
+	ok.Subject.Root = strings.Repeat("0", 64)
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("a valid U+FFFD: %v", err)
 	}
 }

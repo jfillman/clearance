@@ -36,13 +36,24 @@ func pack() map[string]any {
 			map[string]any{"name": "db:many", "when": "size(change.items) > 50", "tier": 2},
 		},
 		"consistency": []any{map[string]any{"name": "db:engine", "expr": "has(change.subject.facts.engine)", "message": "the engine is named"}},
-		"tests":       []any{map[string]any{"name": "a drop is tier 3", "description": map[string]any{}, "expect": map[string]any{"tier": 3, "rules": []any{"db:drop"}}}},
+		"tests":       []any{map[string]any{"name": "a drop is tier 3", "description": fixtureDescription(), "expect": map[string]any{"tier": 3, "rules": []any{"db:drop"}}}},
 	}
 }
 
 func with(f func(m map[string]any)) map[string]any {
 	m := pack()
 	f(m)
+	// The fixture describes the kind as the case left it (name, version), so a case tests only what it changes.
+	if ts, ok := m["tests"].([]any); ok && len(ts) > 0 {
+		if sub, ok := ts[0].(map[string]any)["description"].(map[string]any)["subject"].(map[string]any); ok {
+			if n, ok := m["name"].(string); ok {
+				sub["kind"] = n
+			}
+			if v, ok := m["version"]; ok {
+				sub["version"] = v
+			}
+		}
+	}
 	return m
 }
 
@@ -164,14 +175,19 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 		}),
 		"a type with a space": with(func(m map[string]any) { at(m, "itemTypes", 0)["type"] = "a table" }),
 	}
+	// Each case's outcome is named, so a rule moved on both sides at once still fails here.
+	accept := map[string]bool{"the example pack": true, "manifest-tree": true, "terraform-plan": true, "a first-party name": true,
+		"a star with defaultTier 2": true, "terraform-plan v2 on merkle/1": true, "no rules": true, "the largest version": true,
+		"a 4096-character multibyte when": true, "a 256-character multibyte type": true, "a ?* with defaultTier 2": true,
+		"version 1.0": true, "version 1e0": true, "a raise of 1.0": true, "an item rule tier of 3e0": true, "version 1048576.0": true}
 	accepted := 0
 	for name, doc := range docs {
 		raw, _ := json.Marshal(doc)
 		_, perr := Parse(raw)
 		inst, _ := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 		verr := sch.Validate(inst)
-		if (perr == nil) != (verr == nil) {
-			t.Errorf("%s: parser %v, schema %v", name, perr, verr)
+		if (perr == nil) != accept[name] || (verr == nil) != accept[name] {
+			t.Errorf("%s: want accepted %v; parser %v, schema %v", name, accept[name], perr, verr)
 		}
 		if perr == nil {
 			accepted++
@@ -324,5 +340,74 @@ func TestDollarIDAsDataIsNotAResource(t *testing.T) {
 	raw, _ := json.Marshal(m)
 	if _, err := Parse(raw); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// fixtureDescription is a change description of the example kind, as a decoded fixture holds it.
+func fixtureDescription() map[string]any {
+	return map[string]any{
+		"subject":     map[string]any{"kind": "io.example.db-migration", "version": 1, "rootFn": "merkle/1", "root": strings.Repeat("0", 64), "facts": map[string]any{"engine": "postgres"}},
+		"target":      map[string]any{"environment": "prod"},
+		"items":       []any{map[string]any{"type": "table", "id": "public.users", "op": "delete"}},
+		"source":      map[string]any{"repo": "example/migrations", "commit": strings.Repeat("a", 40)},
+		"describedBy": map[string]any{"provider": "example-gate"},
+	}
+}
+
+// A fixture that expects a tier carries a valid description of the kind; a refusal fixture may carry anything.
+func TestFixturesDescribeTheirKind(t *testing.T) {
+	for name, f := range map[string]func(d map[string]any){
+		"an empty description": func(d map[string]any) {
+			for k := range d {
+				delete(d, k)
+			}
+		},
+		"another kind":     func(d map[string]any) { d["subject"].(map[string]any)["kind"] = "io.example.other" },
+		"another version":  func(d map[string]any) { d["subject"].(map[string]any)["version"] = 2 },
+		"another root fn":  func(d map[string]any) { d["subject"].(map[string]any)["rootFn"] = "plan/1" },
+		"an unknown field": func(d map[string]any) { d["summary"] = map[string]any{} },
+	} {
+		m := pack()
+		f(at(m, "tests", 0)["description"].(map[string]any))
+		raw, _ := json.Marshal(m)
+		if _, err := Parse(raw); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	m := pack()
+	at(m, "tests", 0)["description"] = map[string]any{}
+	at(m, "tests", 0)["expect"] = map[string]any{"refused": "DG-UNBOUND"}
+	raw, _ := json.Marshal(m)
+	if _, err := Parse(raw); err != nil {
+		t.Fatalf("a refusal fixture: %v", err)
+	}
+}
+
+// A kind's schema refers only to itself: an external $ref (even a metaschema the validator embeds) is refused.
+func TestASchemaRefIsLocal(t *testing.T) {
+	for ref, ok := range map[string]bool{"#/$defs/e": true, "https://json-schema.org/draft/2020-12/schema": false, "other.json#/x": false} {
+		m := pack()
+		ss := m["subjectSchema"].(map[string]any)
+		ss["$defs"] = map[string]any{"e": map[string]any{"enum": []any{"postgres", "mysql"}}}
+		ss["properties"].(map[string]any)["engine"] = map[string]any{"$ref": ref}
+		raw, _ := json.Marshal(m)
+		if _, err := Parse(raw); (err == nil) != ok {
+			t.Errorf("$ref %s: %v", ref, err)
+		}
+	}
+}
+
+// Bind validates attrs and facts by their exact literals: canonicalization never rounds a fraction into an integer.
+func TestBindChecksExactNumbers(t *testing.T) {
+	raw, _ := json.Marshal(pack())
+	k, err := Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for lit, ok := range map[string]bool{"1": true, "1.0": true, "1.0000000000000001": false} {
+		d := desc(describe.Item{Type: "table", ID: "t", Op: describe.OpCreate, Attrs: map[string]any{"rows": json.Number(lit)}})
+		if err := k.Bind(d); (err == nil) != ok {
+			t.Errorf("rows %s: %v", lit, err)
+		}
 	}
 }

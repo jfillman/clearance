@@ -11,7 +11,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
-- **The generic change description and `clearance.kind/v1` (SDK-1).** A change of any subject kind is now one shape,
+- **The generic change description and `clearance.kind/v1` (SDK-1).** A change is now described in one shape, which
+  the core maps the built-in subject kinds `manifest-tree` and `terraform-plan` onto (an agent definition's release,
+  `definition`, is tiered as before and has no description):
   `subject{kind, version, rootFn, root, facts}`, `target{scope, environment, app}`,
   `items[]{type, id, op, fields, attrs, hash}`, `source`, `describedBy` (`internal/describe`,
   `schemas/change-description.schema.json`, and in the core's contract as `DescribeDescription`, drift-tested). A
