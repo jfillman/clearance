@@ -10,7 +10,7 @@ import (
 )
 
 func lk(id, origin string, seed byte, nb time.Time) store.LedgerKey {
-	return store.LedgerKey{KeyID: id, Origin: origin, PublicKey: bytes.Repeat([]byte{seed}, 32), NotBefore: nb}
+	return store.LedgerKey{KeyID: id, Origin: origin, Generation: int(seed), PublicKey: bytes.Repeat([]byte{seed}, 32), NotBefore: nb}
 }
 
 // testLedgerKeys: the rules of the ledger's public key table (C-19), each with its refusal.
@@ -60,6 +60,14 @@ func testLedgerKeys(t *testing.T, open Opener) {
 	if err := write(func(w store.LedgerKeyWriter) error { return w.AddLedgerKey(bg, lk("k1", "log-b", 9, t0)) }); !errors.Is(err, store.ErrLedgerKeyExists) {
 		t.Fatalf("a reused key id: %v", err)
 	}
+	// Negative: a generation another key has (the private half is kept under it).
+	if err := write(func(w store.LedgerKeyWriter) error {
+		k := lk("k7", "log-e", 7, t0)
+		k.Generation = 1
+		return w.AddLedgerKey(bg, k)
+	}); !errors.Is(err, store.ErrLedgerGenerationTaken) {
+		t.Fatalf("a reused generation: %v", err)
+	}
 	// Positive: another origin has its own open key.
 	if err := write(func(w store.LedgerKeyWriter) error { return w.AddLedgerKey(bg, lk("k3", "log-b", 3, t0)) }); err != nil {
 		t.Fatalf("an open key for another origin: %v", err)
@@ -71,6 +79,7 @@ func testLedgerKeys(t *testing.T, open Opener) {
 		"bad id":        lk("a b", "log-c", 4, t0),
 		"no origin":     lk("k4", "", 4, t0),
 		"no not_before": lk("k4", "log-c", 4, time.Time{}),
+		"no generation": {KeyID: "k4", Origin: "log-c", PublicKey: bytes.Repeat([]byte{4}, 32), NotBefore: t0},
 	} {
 		if err := write(func(w store.LedgerKeyWriter) error { return w.AddLedgerKey(bg, k) }); !errors.Is(err, store.ErrLedgerKeyInvalid) {
 			t.Errorf("%s: %v", name, err)

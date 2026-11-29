@@ -193,7 +193,10 @@ func openKey(rows []store.LedgerKey, origin string) *store.LedgerKey {
 
 // mintOne makes (or adopts) the next generation's key and records it.
 func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
-	gen := len(rows) + 1
+	gen := 1 // the next generation: one past the highest the table holds, never a place in an ordering
+	for _, r := range rows {
+		gen = max(gen, r.Generation+1)
+	}
 	var key StoredKey
 	switch held, err := c.Keys.Get(ctx, gen); {
 	case err == nil:
@@ -235,7 +238,7 @@ func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
 		return fmt.Errorf("ledger: the stored log key is recorded as %s but its key id is %s", key.KeyID, id)
 	}
 	now := c.Clock().UTC().Truncate(time.Second)
-	row := store.LedgerKey{KeyID: key.KeyID, Origin: c.Origin, PublicKey: pub, NotBefore: now}
+	row := store.LedgerKey{KeyID: key.KeyID, Origin: c.Origin, Generation: gen, PublicKey: pub, NotBefore: now}
 	err = c.Store.Atomic(ctx, func(tx store.Tx) error {
 		w, ok := tx.(store.LedgerKeyWriter)
 		if !ok {
@@ -272,12 +275,7 @@ func loadMinted(ctx context.Context, c MintConfig, rows []store.LedgerKey) (LogK
 	if cur == nil {
 		return out, errors.New("ledger: the log has no current key")
 	}
-	gen := 0
-	for i := range rows {
-		if rows[i].KeyID == cur.KeyID {
-			gen = i + 1
-		}
-	}
+	gen := cur.Generation // the private half is kept under the generation the row records
 	held, err := c.Keys.Get(ctx, gen)
 	if err != nil {
 		return out, fmt.Errorf("ledger: the private half of log key %s: %w", cur.KeyID, err)

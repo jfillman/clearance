@@ -16,6 +16,9 @@ type LedgerKey struct {
 	KeyID string
 	// Origin is the log's name, the key name of its signed notes.
 	Origin string
+	// Generation numbers the key in the log's life (1 for the first, then 2, ...), unique across the table: the private
+	// half is kept under it, so it is looked up by this number, never by the key's place in an ordering.
+	Generation int
 	// PublicKey is the raw 32-byte Ed25519 key.
 	PublicKey []byte
 	// NotBefore is when the key starts signing; NotAfter (nil for the key in use) when it stopped.
@@ -30,6 +33,8 @@ var (
 	ErrLedgerKeyExists = errors.New("store: a ledger key with this id is already recorded")
 	// ErrLedgerKeyOpen is a second open key (no not_after) for one origin: at most one open key per origin.
 	ErrLedgerKeyOpen = errors.New("store: the origin already has an open ledger key")
+	// ErrLedgerGenerationTaken is a generation another key already has.
+	ErrLedgerGenerationTaken = errors.New("store: a ledger key already has this generation")
 	// ErrLedgerKeyClosed is closing a key that is already closed: not_after is set once.
 	ErrLedgerKeyClosed = errors.New("store: the ledger key is already closed")
 	// ErrLedgerKeyInvalid is a key that is not well formed.
@@ -67,6 +72,8 @@ func CheckLedgerKeyShape(k LedgerKey) error {
 		return fmt.Errorf("%w: the key id is 1 to 64 of A-Z a-z 0-9 . _ -", ErrLedgerKeyInvalid)
 	case k.Origin == "" || len(k.Origin) > LedgerOriginMax:
 		return fmt.Errorf("%w: the origin is 1 to %d characters", ErrLedgerKeyInvalid, LedgerOriginMax)
+	case k.Generation < 1:
+		return fmt.Errorf("%w: the generation is 1 or more", ErrLedgerKeyInvalid)
 	case len(k.PublicKey) != 32:
 		return fmt.Errorf("%w: the public key is the raw 32 bytes of an Ed25519 key", ErrLedgerKeyInvalid)
 	case k.NotBefore.IsZero():
@@ -98,6 +105,11 @@ func CheckAddLedgerKey(existing []LedgerKey, k LedgerKey) error {
 	for _, e := range existing {
 		if e.Origin == k.Origin && e.NotAfter == nil {
 			return ErrLedgerKeyOpen
+		}
+	}
+	for _, e := range existing {
+		if e.Generation == k.Generation {
+			return ErrLedgerGenerationTaken
 		}
 	}
 	return nil

@@ -56,13 +56,13 @@ func fixedKeys(t *testing.T, st store.Store) {
 	end := keyT0.Add(24 * time.Hour)
 	err := st.Atomic(context.Background(), func(tx store.Tx) error {
 		w := tx.(store.LedgerKeyWriter)
-		if err := w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k0a1b2c3d4e5f6071", Origin: "example-log", PublicKey: bytes.Repeat([]byte{0x11}, 32), NotBefore: keyT0}); err != nil {
+		if err := w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k0a1b2c3d4e5f6071", Origin: "example-log", Generation: 1, PublicKey: bytes.Repeat([]byte{0x11}, 32), NotBefore: keyT0}); err != nil {
 			return err
 		}
 		if err := w.CloseLedgerKey(context.Background(), "k0a1b2c3d4e5f6071", end); err != nil {
 			return err
 		}
-		return w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k8f7e6d5c4b3a2910", Origin: "example-log", PublicKey: bytes.Repeat([]byte{0x22}, 32), NotBefore: end})
+		return w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k8f7e6d5c4b3a2910", Origin: "example-log", Generation: 2, PublicKey: bytes.Repeat([]byte{0x22}, 32), NotBefore: end})
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -87,7 +87,7 @@ subjects:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: {{ printf "%s-%s-deny-token-secrets" .Release.Namespace (include "clearance.fullname" .) | trunc 63 | trimSuffix "-" }}
+  name: {{ include "clearance.denyTokenPolicyName" . }}
   labels:
     {{- include "clearance.labels" . | nindent 4 }}
     app.kubernetes.io/component: core
@@ -103,18 +103,18 @@ spec:
     - name: by-the-core
       expression: {{ printf "has(request.userInfo) && has(request.userInfo.username) && request.userInfo.username == 'system:serviceaccount:%s:%s'" .Release.Namespace (include "clearance.coreSA" .) | quote }}
   validations:
-    - expression: "!(has(object) && has(object.type) && object.type == 'kubernetes.io/service-account-token')"
+    - expression: "!(has(object.type) && object.type == 'kubernetes.io/service-account-token')"
       message: "the clearance core may not create a service-account-token Secret"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: {{ printf "%s-%s-deny-token-secrets" .Release.Namespace (include "clearance.fullname" .) | trunc 63 | trimSuffix "-" }}
+  name: {{ include "clearance.denyTokenPolicyName" . }}
   labels:
     {{- include "clearance.labels" . | nindent 4 }}
     app.kubernetes.io/component: core
 spec:
-  policyName: {{ printf "%s-%s-deny-token-secrets" .Release.Namespace (include "clearance.fullname" .) | trunc 63 | trimSuffix "-" }}
+  policyName: {{ include "clearance.denyTokenPolicyName" . }}
   validationActions: [Deny]
   matchResources:
     namespaceSelector:

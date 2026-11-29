@@ -232,7 +232,7 @@ func TestACheckpointOfARetiredKeyStillVerifies(t *testing.T) {
 		if err := w.CloseLedgerKey(ctx, oldID, t0.Add(time.Hour)); err != nil {
 			return err
 		}
-		return w.AddLedgerKey(ctx, store.LedgerKey{KeyID: next.ID, Origin: "test-log", PublicKey: next.Public, NotBefore: t0.Add(time.Hour)})
+		return w.AddLedgerKey(ctx, store.LedgerKey{KeyID: next.ID, Origin: "test-log", Generation: 2, PublicKey: next.Public, NotBefore: t0.Add(time.Hour)})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -544,5 +544,41 @@ func TestAStoredKeyOfAnotherOriginIsNotRecorded(t *testing.T) {
 	_ = r2.ks.Create(ctx, 1, ledger.StoredKey{KeyID: mine.ID, Secret: mine.Secret})
 	if _, err := ledger.EnsureKey(ctx, r2.cfg()); err != nil || len(r2.keys(t)) != 1 || r2.keys(t)[0].KeyID != mine.ID {
 		t.Fatalf("a matching stored key was not adopted: %v", err)
+	}
+}
+
+// The private half is found by the generation the row records, not by the row's place in the ordering: after the origin
+// changes (a new key, with an earlier clock, so it sorts first) and changes back (a rollback), each start gets its own key.
+func TestTheGenerationIsStoredNotDerivedFromOrder(t *testing.T) {
+	ctx := context.Background()
+	r := newRig()
+	cfgAt := func(origin string, at time.Time) ledger.MintConfig {
+		c := r.cfg()
+		c.Origin, c.Clock = origin, func() time.Time { return at }
+		return c
+	}
+	a1, err := ledger.EnsureKey(ctx, cfgAt("log-a", t0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b1, err := ledger.EnsureKey(ctx, cfgAt("log-b", t0.Add(-time.Hour))) // an origin change, on a clock that runs earlier
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := r.keys(t)
+	if len(rows) != 2 || rows[0].Origin != "log-b" || rows[0].Generation != 2 || rows[1].Origin != "log-a" || rows[1].Generation != 1 {
+		t.Fatalf("the new key sorts first and keeps its own generation: %+v", rows)
+	}
+	if a1.Signer.KeyHash() == b1.Signer.KeyHash() {
+		t.Fatal("the origins share a key")
+	}
+	// The rollback: the first origin again must load generation 1's key, which is second in the ordering.
+	a2, err := ledger.EnsureKey(ctx, cfgAt("log-a", t0.Add(time.Hour)))
+	if err != nil || a2.Signer.KeyHash() != a1.Signer.KeyHash() {
+		t.Fatalf("the rollback loaded another log's key: %v", err)
+	}
+	b2, err := ledger.EnsureKey(ctx, cfgAt("log-b", t0.Add(2*time.Hour)))
+	if err != nil || b2.Signer.KeyHash() != b1.Signer.KeyHash() || r.ks.Held() != 2 || len(r.keys(t)) != 2 {
+		t.Fatalf("log-b again: %v, %d held", err, r.ks.Held())
 	}
 }

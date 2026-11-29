@@ -12,19 +12,21 @@ import (
 )
 
 // ledgerKeysDDL is migration 2: the ledger's public keys (C-19). The partial unique index is the backstop of the
-// one-open-key-per-origin rule, which AddLedgerKey checks first (store.CheckAddLedgerKey) in the writer's
+// one-open-key-per-origin and one-key-per-generation rules, which AddLedgerKey checks first (store.CheckAddLedgerKey) in the writer's
 // transaction. A row is immutable except not_after: the store has no statement that changes another column, and
 // CloseLedgerKey sets not_after only where it is null.
 const ledgerKeysDDL = `
 CREATE TABLE IF NOT EXISTS clearance_ledger_keys (
   key_id     text        PRIMARY KEY CHECK (key_id ~ '^[A-Za-z0-9._-]{1,64}$'),
   origin     text        NOT NULL CHECK (char_length(origin) BETWEEN 1 AND 128),
+  generation integer     NOT NULL CHECK (generation >= 1),
   public_key bytea       NOT NULL CHECK (octet_length(public_key) = 32),
   not_before timestamptz NOT NULL,
   not_after  timestamptz NULL CHECK (not_after IS NULL OR not_after >= not_before),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS clearance_ledger_keys_open ON clearance_ledger_keys (origin) WHERE not_after IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS clearance_ledger_keys_generation ON clearance_ledger_keys (generation);
 `
 
 var (
@@ -33,7 +35,7 @@ var (
 	_ store.LedgerKeyWriter = (*tx)(nil)
 )
 
-const ledgerKeyCols = `SELECT key_id, origin, public_key, not_before, not_after, created_at FROM clearance_ledger_keys`
+const ledgerKeyCols = `SELECT key_id, origin, generation, public_key, not_before, not_after, created_at FROM clearance_ledger_keys`
 
 func ledgerKeys(ctx context.Context, q querier, opt Options, forUpdate bool) ([]store.LedgerKey, error) {
 	ctx, cancel := deadline(ctx, opt)
@@ -50,7 +52,7 @@ func ledgerKeys(ctx context.Context, q querier, opt Options, forUpdate bool) ([]
 	out := []store.LedgerKey{}
 	for rows.Next() {
 		var k store.LedgerKey
-		if err := rows.Scan(&k.KeyID, &k.Origin, &k.PublicKey, &k.NotBefore, &k.NotAfter, &k.CreatedAt); err != nil {
+		if err := rows.Scan(&k.KeyID, &k.Origin, &k.Generation, &k.PublicKey, &k.NotBefore, &k.NotAfter, &k.CreatedAt); err != nil {
 			return nil, fmt.Errorf("pg: ledger keys: %w", err)
 		}
 		k.NotBefore, k.CreatedAt = k.NotBefore.UTC(), k.CreatedAt.UTC()
@@ -98,12 +100,15 @@ func (t *tx) AddLedgerKey(ctx context.Context, k store.LedgerKey) error {
 	}
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
-	if _, err := t.tx.Exec(ctx, `INSERT INTO clearance_ledger_keys (key_id, origin, public_key, not_before) VALUES ($1, $2, $3, $4)`,
-		k.KeyID, k.Origin, k.PublicKey, k.NotBefore.UTC()); err != nil {
+	if _, err := t.tx.Exec(ctx, `INSERT INTO clearance_ledger_keys (key_id, origin, generation, public_key, not_before) VALUES ($1, $2, $3, $4, $5)`,
+		k.KeyID, k.Origin, k.Generation, k.PublicKey, k.NotBefore.UTC()); err != nil {
 		var pe *pgconn.PgError
 		if errors.As(err, &pe) && pe.Code == "23505" {
-			if pe.ConstraintName == "clearance_ledger_keys_open" {
+			switch pe.ConstraintName {
+			case "clearance_ledger_keys_open":
 				return store.ErrLedgerKeyOpen
+			case "clearance_ledger_keys_generation":
+				return store.ErrLedgerGenerationTaken
 			}
 			return store.ErrLedgerKeyExists
 		}

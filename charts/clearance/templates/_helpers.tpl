@@ -659,3 +659,13 @@ denyTokenSecrets: {{ default false (get $m "denyTokenSecrets") }}
 
 {{/* The name prefix of the minted ledger key's Secrets (generation N is <prefix>-N) and of the Role that lets the core make them. */}}
 {{- define "clearance.ledgerKeyPrefix" -}}{{ include "clearance.fullname" . }}-ledger-key{{- end -}}
+
+{{/*
+The name of the cluster-scoped token-Secret policy and its binding: namespace and release in the name, then a short hash of
+"<namespace>/<release>" ("/" is in neither, so the encoding is unambiguous), so pairs such as team-prod/service and
+team/prod-service cannot collide. At most 63 characters.
+*/}}
+{{- define "clearance.denyTokenPolicyName" -}}
+{{- $h := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
+{{- printf "%s-%s-%s" (printf "%s-%s" .Release.Namespace (include "clearance.fullname" .) | trunc 40 | trimSuffix "-") $h "deny-tokens" -}}
+{{- end -}}

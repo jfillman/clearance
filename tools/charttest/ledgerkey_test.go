@@ -1,7 +1,11 @@
 package charttest
 
 import (
+	"bytes"
+	"os/exec"
+
 	"fmt"
+	"github.com/google/cel-go/cel"
 	"slices"
 	"strings"
 	"testing"
@@ -214,6 +218,49 @@ func TestTheTokenSecretDenyPolicy(t *testing.T) {
 	if !strings.Contains(val, "has(object.type)") || !strings.Contains(val, "kubernetes.io/service-account-token") {
 		t.Errorf("validation %q", val)
 	}
+	// The expressions COMPILE as CEL (a render-only test cannot see an invalid has()), and behave: the core's create of a token
+	// Secret is denied, anything else is allowed, and a request missing any field is neither an error nor a match.
+	env, err := cel.NewEnv(cel.Variable("request", cel.DynType), cel.Variable("object", cel.DynType))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog := func(expr string) cel.Program {
+		t.Helper()
+		ast, iss := env.Compile(expr)
+		if iss.Err() != nil {
+			t.Fatalf("%q does not compile: %v", expr, iss.Err())
+		}
+		if ast.OutputType() != cel.BoolType {
+			t.Fatalf("%q is not a bool", expr)
+		}
+		p, err := env.Program(ast)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	eval := func(p cel.Program, req, object map[string]any) bool {
+		t.Helper()
+		out, _, err := p.Eval(map[string]any{"request": req, "object": object})
+		if err != nil {
+			t.Fatalf("evaluating over %v %v: %v", req, object, err)
+		}
+		return out.Value().(bool)
+	}
+	match, allow := prog(cond), prog(val)
+	core := map[string]any{"userInfo": map[string]any{"username": "system:serviceaccount:clearance:t-clearance-core"}}
+	if !eval(match, core, nil) || eval(match, map[string]any{"userInfo": map[string]any{"username": "system:serviceaccount:clearance:other"}}, nil) ||
+		eval(match, map[string]any{"userInfo": map[string]any{}}, nil) || eval(match, map[string]any{}, nil) {
+		t.Error("the match condition does not select exactly the core's ServiceAccount, without an error on a missing field")
+	}
+	if eval(allow, core, map[string]any{"type": "kubernetes.io/service-account-token"}) || !eval(allow, core, map[string]any{"type": "Opaque"}) ||
+		!eval(allow, core, map[string]any{}) {
+		t.Error("the validation does not deny exactly a service-account-token Secret")
+	}
+	// Negative: the compile check fails on an unguarded or invalid has(), the mistake a render cannot show.
+	if _, iss := env.Compile("!(has(object) && has(object.type))"); iss.Err() == nil {
+		t.Error("has(object) compiled: this test cannot catch the invalid form")
+	}
 	// Negative: where the key is not minted, or the ledger is off, the setting is refused.
 	for name, args := range map[string][]string{
 		"the file source": {"-f", valuesFile("minimal-values.yaml"), "--set", "ledger.enabled=true", "--set", "ledger.witnessPolicy=quorum none",
@@ -223,5 +270,42 @@ func TestTheTokenSecretDenyPolicy(t *testing.T) {
 		if _, err := helm(t, args...); err == nil {
 			t.Errorf("%s: denyTokenSecrets rendered", name)
 		}
+	}
+}
+
+// The cluster-scoped policy's name carries a hash of an unambiguous namespace/release encoding: pairs whose joined names are
+// the same do not collide, and a name stays within 63 characters.
+func TestTheTokenSecretPolicyNamesDoNotCollide(t *testing.T) {
+	policyName := func(release, ns string) string {
+		t.Helper()
+		bin, err := exec.LookPath("helm")
+		if err != nil {
+			t.Skip("helm is not on PATH")
+		}
+		var out, errb bytes.Buffer
+		cmd := exec.Command(bin, "template", release, chartDir, "--namespace", ns, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.denyTokenSecrets=true")
+		cmd.Stdout, cmd.Stderr = &out, &errb
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("%v\n%s", err, errb.String())
+		}
+		for _, d := range decodeDocs(t, out.String()) {
+			if d["kind"] == "ValidatingAdmissionPolicy" {
+				n := get(d, "metadata", "name").(string)
+				if len(n) > 63 {
+					t.Errorf("%q is over 63 characters", n)
+				}
+				return n
+			}
+		}
+		t.Fatal("no policy")
+		return ""
+	}
+	a, b := policyName("service", "team-prod"), policyName("prod-service", "team")
+	if a == b {
+		t.Fatalf("team-prod/service and team/prod-service share the policy name %q", a)
+	}
+	long := policyName("a-release-with-a-rather-long-name-indeed", "a-namespace-with-a-rather-long-name-indeed")
+	if long == a || len(long) > 63 {
+		t.Errorf("%q", long)
 	}
 }

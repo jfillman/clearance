@@ -708,7 +708,7 @@ the key id, not the bytes. Rotation is not part of this release (C-20): until th
 rules are enforced in the store's transaction and tested: one open key per origin, a key id is never reused, rows are
 immutable except `not_after`, which is set once.
 
-**The `secret` key store.** A Kubernetes Secret `<prefix>-<N>` (N is the key's generation, 1 for the first) in the core's
+**The `secret` key store.** A Kubernetes Secret `<prefix>-<N>` (N is the key's generation, 1 for the first, stored with the row in `clearance_ledger_keys.generation` and unique in the table: the Secret is looked up by it, never by the row's place in an ordering) in the core's
 own namespace (the service-account namespace file), written with the core's own token, create-only, labelled, never
 updated or deleted, and read back by the same name (fields `skey` and `key_id`). The chart renders a namespaced **Role**
 (not a ClusterRole) and RoleBinding only when `ledger.key.source` is `minted`: `create` and `get` on `secrets`, bound to
@@ -716,15 +716,19 @@ the core's ServiceAccount only. Kubernetes cannot narrow `create` by name, but `
 `<prefix>-1` to `<prefix>-N` (`ledger.key.generations`, default 16, at most 1000), so the core can read no other Secret in
 its namespace (the first name is known before the first mint, so a first start and crash recovery can both check it).
 That grant is real: whoever runs code as the core's ServiceAccount can create Secrets in that namespace.
-`create` cannot be narrowed by name or type, so there is a residual risk in it: with the core's token an attacker can create
-`<prefix>-2` as a `kubernetes.io/service-account-token` Secret annotated for another ServiceAccount in the namespace, and
-then read the token back with `get`. Two controls close it. (a) **The core refuses to adopt** any Secret that is not of type
-`Opaque`: it reads generation Secrets only as the ones it made. That protects the log key, not the namespace.
-(b) `ledger.key.denyTokenSecrets: true` renders a ValidatingAdmissionPolicy and binding that deny CREATE of
-`kubernetes.io/service-account-token` Secrets by the core's ServiceAccount (matched on `request.userInfo.username`; every
-CEL field is `has()`-guarded, so an odd request is allowed rather than refused cluster-wide). It is cluster-scoped, so it is off
-by default and bound to the release namespace. A hosted platform should enforce (b) cluster-wide for its tenant namespaces,
-with its own policy if it does not use the chart's. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
+**Plainly: with `create` on secrets, the core can obtain tokens of other ServiceAccounts in its namespace, unless the
+token-Secret admission policy below, or an equivalent cluster policy, is in place.** `create` cannot be narrowed by name or
+type: with the core's token an attacker can create `<prefix>-2` as a `kubernetes.io/service-account-token` Secret annotated
+for another ServiceAccount in the namespace, and read the token back with `get` (the `get` rule's `resourceNames` allow that
+name). The Go-side check does not stop this: the core refuses to adopt any Secret that is not of type `Opaque`, but that
+guards the adoption of a log key only, not this path (an attacker with the token uses the API directly). The control that
+closes the path is admission: `ledger.key.denyTokenSecrets: true` renders a ValidatingAdmissionPolicy and binding that deny
+CREATE of `kubernetes.io/service-account-token` Secrets by the core's ServiceAccount (matched on
+`request.userInfo.username`; every CEL field is `has()`-guarded, so an odd request is allowed rather than refused
+cluster-wide; the names carry a hash of the namespace and release, so they do not collide). It is cluster-scoped, so it is
+off by default and bound to the release namespace. **A production minted install should enable it, or enforce an equivalent
+policy**, and a hosted platform should enforce it cluster-wide for its tenant namespaces, with its own policy if it does not
+use the chart's. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
 alter the chain (the witnesses hold the last checkpoint they cosigned); a non-exportable KMS-held key is the later target
 for a multi-tenant host.
 
@@ -991,7 +995,7 @@ whatever the SDK calls to resolve them.
 - **The ledger's public keys** (C-19) are `clearance_ledger_keys` (key id, origin, 32-byte public key, `not_before`,
   `not_after`), migration 2 (an expand migration: the previous core runs on it). `store.LedgerKeyReader` and
   `store.LedgerKeyWriter` (on a transaction) are the interfaces; the rules (`store.CheckAddLedgerKey`: one open key per
-  origin and a key id never reused, then a partial unique index as the backstop; `CloseLedgerKey` sets `not_after` once
+  origin, a key id and a generation never reused, then a partial unique index as the backstop; `CloseLedgerKey` sets `not_after` once
   and nothing else) are shared by `store/pg` and `store/memory` and run by the conformance suite.
 - `store/memory` is the same interface in memory, for `clearance core --memory` and tests.
 

@@ -21,7 +21,7 @@ func TestLedgerKeysRoutes(t *testing.T) {
 		})
 	})
 	t.Run("with a key", func(t *testing.T) {
-		w := world{lkeys: []store.LedgerKey{{KeyID: "k0a1b2c3d4e5f6071", Origin: "example-log", PublicKey: bytes.Repeat([]byte{0x11}, 32),
+		w := world{lkeys: []store.LedgerKey{{KeyID: "k0a1b2c3d4e5f6071", Origin: "example-log", Generation: 1, PublicKey: bytes.Repeat([]byte{0x11}, 32),
 			NotBefore: time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)}}}
 		each(t, w, func(t *testing.T, h *harness) {
 			r := h.get("/v1/ledger/keys", "") // no token: public
