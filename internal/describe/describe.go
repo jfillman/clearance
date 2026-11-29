@@ -583,7 +583,7 @@ func IntegralLiteral(lit string) (int64, bool) {
 	if e.Sign() < 0 {
 		return 0, false // trimmed ends in a non-zero digit, so a negative power leaves a fraction
 	}
-	if !e.IsInt64() || int64(len(trimmed))+e.Int64() > 19 {
+	if !e.IsInt64() || e.Int64() > 19-int64(len(trimmed)) { // subtraction: no overflow at any exponent
 		return 0, false // more than 19 digits: beyond int64
 	}
 	n, ok := new(big.Int).SetString(trimmed+strings.Repeat("0", int(e.Int64())), 10)
