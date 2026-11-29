@@ -9,6 +9,7 @@ import (
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/githubapp"
 	"github.com/jfillman/clearance/internal/hcprun"
+	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/provenance"
 	"github.com/jfillman/clearance/internal/receipt"
 	"github.com/jfillman/clearance/internal/review"
@@ -361,6 +362,26 @@ var routeTable = []Route{
 			"key in use and keys retired within the last 24 hours, never a revoked one (POST /v1/keys/{kid}/revoke). Public: a verifier checks tokens offline with it.",
 		Responses: append([]Response{{200, "the key set", token.JWKS{}}}, errs(503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.keys },
+	},
+	{
+		Method: "GET", Path: "/v1/ledger/keys", OperationID: "getLedgerKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Summary: "The evidence ledger's log public keys (C-19): every key the log ever signed checkpoints with, oldest first, retired ones " +
+			"included so old checkpoints stay verifiable. key_id is k plus the first 16 hex of the SHA-256 of the raw key, public_key is standard base64 of " +
+			"the raw 32-byte Ed25519 key, not_before and not_after are RFC 3339 UTC, not_after is null for the key in use. Public like GET /v1/keys " +
+			"(a deployment guards it with its network policy). 503 {\"error\":\"ledger key not minted\"} until the core has minted its key (a GET never " +
+			"mints); 404 when the ledger key is not minted by the core (CLEARANCE_LEDGER_KEY_SOURCE is file). Cache-Control: no-cache, with an ETag.",
+		Responses: []Response{{200, "the keys", ledger.PublishedKeys{}}, {404, "the core does not mint its ledger key", ErrorResponse{}},
+			{503, "no key is minted yet, or the store could not be read", ErrorResponse{}}},
+		serve: func(s *Server) http.HandlerFunc { return s.ledgerKeys(false) },
+	},
+	{
+		Method: "GET", Path: "/v1/ledger/vkeys", OperationID: "getLedgerVKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Summary: "The same keys as GET /v1/ledger/keys as text/plain: one C2SP signed-note verifier key per line, oldest first, under the log's " +
+			"origin: the file `clearance verify --log-keys` and a witness's logs file take. The answers are the same (503 before a key is minted, 404 when " +
+			"the core does not mint it).",
+		Responses: []Response{{200, "text/plain: one vkey per line", nil}, {404, "the core does not mint its ledger key", ErrorResponse{}},
+			{503, "no key is minted yet, or the store could not be read", ErrorResponse{}}},
+		serve: func(s *Server) http.HandlerFunc { return s.ledgerKeys(true) },
 	},
 	{
 		Method: "POST", Path: "/v1/definitions/review", OperationID: "reviewDefinition", Auth: AuthBearer,

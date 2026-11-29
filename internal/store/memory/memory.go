@@ -42,6 +42,7 @@ type Store struct {
 	glass   map[string]store.Breakglass
 	trees   map[string]store.TreePeople
 	ledger  *store.LedgerCheckpoint // the latest witnessed checkpoint (C-3), nil when none
+	lkeys   []store.LedgerKey       // the ledger's public keys (C-19), oldest first
 	closed  bool
 }
 
@@ -147,6 +148,9 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	if t.keys != nil {
 		s.keys = t.keys
 	}
+	if t.lkeys != nil {
+		s.lkeys = t.lkeys
+	}
 	return nil
 }
 
@@ -166,6 +170,7 @@ type tx struct {
 	atts    map[string]store.Attestation
 	packets map[string]store.Packet
 	keys    map[string]store.SigningKey // nil: unchanged
+	lkeys   []store.LedgerKey           // nil: unchanged
 	glass   map[string]store.Breakglass
 	trees   map[string]store.TreePeople
 }
@@ -430,6 +435,7 @@ type view struct {
 	glass   map[string]store.Breakglass
 	trees   map[string]store.TreePeople
 	ledger  *store.LedgerCheckpoint
+	lkeys   []store.LedgerKey
 }
 
 func (s *Store) view() (view, error) {
@@ -471,7 +477,7 @@ func (s *Store) view() (view, error) {
 		packets[k] = v
 	}
 	return view{packets: packets, ledger: s.ledger, targets: targets, protect: protect, head: s.head, records: s.records[:len(s.records):len(s.records)], changes: maps(s.changes), defs: s.defs,
-		tokens: tokens, keys: s.keys, feeds: feeds, atts: atts, glass: glass, trees: trees}, nil
+		tokens: tokens, keys: s.keys, lkeys: s.lkeys, feeds: feeds, atts: atts, glass: glass, trees: trees}, nil
 }
 
 func maps(m map[string]store.Change) map[string]store.Change {
@@ -527,6 +533,9 @@ func (t *tx) view() (view, error) {
 	}
 	if t.keys != nil {
 		v.keys = t.keys
+	}
+	if t.lkeys != nil {
+		v.lkeys = t.lkeys
 	}
 	return v, nil
 }

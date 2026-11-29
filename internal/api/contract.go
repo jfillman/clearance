@@ -78,7 +78,12 @@ func ContractDoc(gateway, core string) (map[string]any, error) {
 		if rt.Stream {
 			ctype = "text/event-stream"
 		}
-		ok := g.schema(reflect.TypeOf(rt.Response))
+		var ok map[string]any
+		if rt.Text {
+			ctype, ok = "text/plain", map[string]any{"type": "string"}
+		} else {
+			ok = g.schema(reflect.TypeOf(rt.Response))
+		}
 		if rt.AlsoResponse != nil {
 			ok = map[string]any{"oneOf": []any{ok, g.schema(reflect.TypeOf(rt.AlsoResponse))}}
 		}

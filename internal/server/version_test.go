@@ -32,8 +32,13 @@ func TestVersionAnswersTheCompatTable(t *testing.T) {
 	}
 	c := a.body["compat"].(map[string]any)
 	rows := c["releases"].([]any)
-	last := rows[len(rows)-1].(map[string]any)
-	if last["core"] != "0.58.0" || last["providers"].(map[string]any)["argocd-agent"] == nil {
+	var last map[string]any // the row of the release the core says it is: the table also lists later releases
+	for _, r := range rows {
+		if r.(map[string]any)["core"] == "0.58.0" {
+			last = r.(map[string]any)
+		}
+	}
+	if last == nil || last["providers"].(map[string]any)["argocd-agent"] == nil {
 		t.Fatalf("the table: %v", last)
 	}
 }
@@ -42,10 +47,10 @@ func TestVersionAnswersThePostgresSchema(t *testing.T) {
 	f := versioned(t, pgDSN(t))
 	a := f.do("GET", "/v1/version", "anyone", nil).want(t, 200, "")
 	s := a.body["schema"].(map[string]any)
-	if s["version"] != float64(1) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
+	if s["version"] != float64(2) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
 		t.Fatalf("schema: %v", s)
 	}
-	if ms := s["migrations"].([]any); len(ms) != 1 || ms[0].(map[string]any)["name"] != "baseline" {
+	if ms := s["migrations"].([]any); len(ms) != 2 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" {
 		t.Fatalf("migrations: %v", ms)
 	}
 }

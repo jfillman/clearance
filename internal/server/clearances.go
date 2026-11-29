@@ -9,6 +9,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
@@ -226,4 +227,27 @@ func (s *Server) listBreakglass(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, BreakglassList{Items: items})
+}
+
+// ledgerKeys is GET /v1/ledger/keys (and, with text, /v1/ledger/vkeys): the log's public keys from the key table.
+// Public; it reads, it never mints.
+func (s *Server) ledgerKeys(text bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.opt.LedgerKeys {
+			writeError(w, http.StatusNotFound, "this core does not mint its ledger key")
+			return
+		}
+		rd, ok := s.opt.Store.(store.LedgerKeyReader)
+		if !ok {
+			writeError(w, http.StatusNotFound, "this core does not mint its ledger key")
+			return
+		}
+		rows, err := rd.LedgerKeys(r.Context())
+		if err != nil {
+			s.log.ErrorContext(r.Context(), "ledger keys unreadable", "error", err.Error())
+			writeError(w, http.StatusServiceUnavailable, "the store could not be read")
+			return
+		}
+		ledger.WriteKeys(w, r, rows, text)
+	}
 }

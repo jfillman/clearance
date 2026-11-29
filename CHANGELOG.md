@@ -11,6 +11,20 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Cell-minted ledger key and the key-publication endpoint (C-19).** `ledger.key.source` (`CLEARANCE_LEDGER_KEY_SOURCE`)
+  is `file` (the default: exactly the earlier behaviour) or `minted`. With `minted` the core makes the Ed25519 log key
+  on first start, records it in the chain (`ledger.key.mint`), keeps the private half behind a `KeyStore` (the `secret`
+  store: a create-only Kubernetes Secret in the core's own namespace) and keeps the public half in the new
+  `clearance_ledger_keys` table (migration 2, expand). A restart loads the same key; a crash between storing and recording
+  adopts the stored key instead of minting a second. `GET /v1/ledger/keys` (JSON: `key_id`, `public_key`, `not_before`,
+  `not_after`; oldest first, retired keys included) and `GET /v1/ledger/vkeys` (one signed-note vkey per line) are public
+  like `GET /v1/keys`, on the core and on clearance-api, and answer 503 until a key exists. The chart's `ledger.key` is
+  now a map (`source`, `existingSecret`, `item`, `store`, `origin`); the old `ledger.existingSecret` and a string
+  `ledger.key` still work until the next MAJOR chart version (NOTES says so), and a render-diff test proves the old
+  values render byte-identical manifests. With `minted` the chart renders a namespaced Role and RoleBinding (create and
+  get on secrets) for the core and no key mount. Rotation is C-20; the hosted-recorder preset is C-21. Where the shared
+  rule with `clearance keys init` stands: with `source: minted` the core mints the key and `keys init` creates none; with
+  `file`, `keys init` does (it does not exist yet).
 - **One product-domain setting (N-7, `docs/product-domain.md`).** `internal/product` derives every product name from one
   domain: the ClearanceGrant API group, the gate's label and annotation prefix, the change-attestation predicate type and
   the reserved first-party kind prefix. The setting is `CLEARANCE_PRODUCT_DOMAIN` (charts: `productDomain`), and

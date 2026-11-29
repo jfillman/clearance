@@ -1,4 +1,6 @@
 {{- if .Values.ledger.enabled }}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml }}
+{{- /* The signing key is not here: with ledger.key.source file it is the existing Secret ledger.key.existingSecret; with minted the core makes it (the Role below lets it). */}}
 # The evidence ledger's volume and public configuration (C-3). Off by default: nothing here renders unless
 # ledger.enabled. The signing key is not here: it is the existing Secret ledger.existingSecret.
 apiVersion: v1
@@ -35,4 +37,38 @@ data:
   retired-keys: |
     {{- .Values.ledger.retiredKeys | nindent 4 }}
   {{- end }}
+{{- if eq $lk.source "minted" }}
+---
+# ledger.key.source minted (C-19): the core makes the log key on first start and keeps its private half as a Secret in its
+# own namespace (create-only, never updated). The grant is a namespaced Role, not a ClusterRole: create and get on
+# secrets in this namespace, bound to the core's ServiceAccount only. The Secrets' names do not exist before the first
+# mint, so resourceNames cannot narrow either verb. It needs the cluster's etcd encryption at rest.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "clearance.coreSA" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- end }}

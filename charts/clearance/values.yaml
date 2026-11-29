@@ -201,10 +201,27 @@ attestation:
 # evidence ledger); the core is one replica on a ReadWriteOnce volume, so its Deployment is Recreate (it always is).
 ledger:
   enabled: false
-  # The log's signing key: an existing Secret holding a signed-note Ed25519 secret key, mounted read-only at
-  # /etc/clearance/ledger/<key> (CLEARANCE_LEDGER_KEY_FILE). The chart never creates it; `clearance ledger keygen` does.
+  # The log's signing key (C-19). Where it comes from is key.source:
+  #   file (default): an existing Secret holding a signed-note Ed25519 secret key, mounted read-only at
+  #       /etc/clearance/ledger/<key.item> (CLEARANCE_LEDGER_KEY_FILE). The chart never creates it; `clearance ledger keygen`
+  #       does (and `clearance keys init`, once it exists, creates it when the source is file).
+  #   minted: the core makes the Ed25519 key on first start, records it in the chain, keeps the private half as a Secret
+  #       in its own namespace and publishes the public half (GET /v1/ledger/keys). The chart then renders a namespaced
+  #       Role and RoleBinding (create and get on secrets) for the core, and no key mount. Needs etcd encryption at rest.
+  #       Refused with existingSecret and retiredKeys: the key table is the one source of truth.
+  # ledger.key is a map; it is left unset here (null) on purpose: Helm refuses to replace a default map with the old
+  # string form, and the string form (ledger.key: <item>) has to stay accepted until the next MAJOR chart version.
+  # The keys and their defaults:
+  #   key.source: file               file | minted
+  #   key.existingSecret: ""         source file: the Secret that holds the key (was ledger.existingSecret)
+  #   key.item: ledger-key           source file: the file name in that Secret (was the string ledger.key)
+  #   key.store: ""                  source minted: where the private half lives (CLEARANCE_LEDGER_KEY_STORE; secret, the only one)
+  #   key.origin: ""                 source minted: the log's name (CLEARANCE_LEDGER_ORIGIN; empty: clearance-ledger)
+  # store and origin with source file are refused.
+  key: null
+  # DEPRECATED, accepted until the next MAJOR chart version (NOTES says so when used): ledger.existingSecret is
+  # ledger.key.existingSecret, and a string ledger.key is ledger.key.item.
   existingSecret: ""
-  key: ledger-key
   # The witness policy (CLEARANCE_LEDGER_WITNESS_POLICY_FILE), public text in a ConfigMap the chart makes: a
   # `witness <name> <vkey> <url>` line per witness, a `group` line per quorum and a `quorum` line. At least one witness.
   witnessPolicy: ""

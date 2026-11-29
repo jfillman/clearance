@@ -1,0 +1,1574 @@
+---
+# Source: clearance/templates/networkpolicy.yaml
+# Default deny: every pod of this release, ingress and egress. The policies below open only what each needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-default-deny
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+  policyTypes: [Ingress, Egress]
+---
+# Source: clearance/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-core
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: core
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: autopilot-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: autopilot-gateway
+      ports:
+        - {protocol: TCP, port: 8080}
+    # The web UI forwards the page's calls here (reads to the api, writes to the core).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance
+              app.kubernetes.io/instance: t
+              app.kubernetes.io/component: web
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: 
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # Postgres
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: t-clearance-pg}
+      ports:
+        - {protocol: TCP, port: 5432}
+    # The Kubernetes API server: TokenReview of callers' tokens
+    - to:
+        - ipBlock: {cidr: 10.96.0.1/32}
+        - ipBlock: {cidr: 172.18.0.2/32}
+      ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
+    # The policy bundles' sources (policy.egress)
+    - ports:
+      - port: 8080
+        protocol: TCP
+      to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: platform-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: glidepath-api
+    # The evidence ledger's witnesses (ledger.egress)
+    - ports:
+      - port: 8080
+        protocol: TCP
+      to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: witness-system
+    - ports:
+      - port: 443
+        protocol: TCP
+      to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+---
+# Source: clearance/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: api
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: backstage
+      ports:
+        - {protocol: TCP, port: 8080}
+    # The web UI forwards the page's calls here (reads to the api, writes to the core).
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance
+              app.kubernetes.io/instance: t
+              app.kubernetes.io/component: web
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: 
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # Postgres
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: t-clearance-pg}
+      ports:
+        - {protocol: TCP, port: 5432}
+    # The Kubernetes API server: TokenReview of callers' tokens
+    - to:
+        - ipBlock: {cidr: 10.96.0.1/32}
+        - ipBlock: {cidr: 172.18.0.2/32}
+      ports:
+        - {protocol: TCP, port: 443}
+        - {protocol: TCP, port: 6443}
+    # The policy bundles' sources (policy.egress)
+    - ports:
+      - port: 8080
+        protocol: TCP
+      to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: platform-system
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: glidepath-api
+    - ports:
+      - port: 443
+        protocol: TCP
+      to:
+      - ipBlock:
+          cidr: 0.0.0.0/0
+---
+# Source: clearance/templates/networkpolicy.yaml
+# The web UI: callers are the Gateway only; egress is DNS, the people IdP, clearance-api, the core and (if set) the
+# gateway. No Postgres, no Kubernetes API server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-web
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: web
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: 
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # clearance-api and the core (this release's pods, always; another host is networkPolicy.web.extraEgress)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance
+              app.kubernetes.io/instance: t
+              app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance
+              app.kubernetes.io/instance: t
+              app.kubernetes.io/component: core
+      ports:
+        - {protocol: TCP, port: 8080}
+    # The people IdP (networkPolicy.web.idp)
+    - to:
+        - ipBlock:
+            cidr: 203.0.113.0/24
+      ports:
+        - {protocol: TCP, port: 443}
+    # The gateway's person controls (web.gatewayURL)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: autopilot-system
+      ports:
+        - {protocol: TCP, port: 8080}
+---
+# Source: clearance/templates/networkpolicy.yaml
+# The `helm test` pod: Postgres and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-test
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: test
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: test
+  policyTypes: [Ingress, Egress]
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: 
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # Postgres
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: t-clearance-pg}
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+# Source: clearance/templates/networkpolicy.yaml
+# The chart's Postgres: only the core, the api and the test pod, the instances themselves (replication), and the
+# CNPG operator (its status port).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: t-clearance-pg
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: t-clearance-pg}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/instance, operator: In, values: ["t"]}
+              - {key: app.kubernetes.io/component, operator: In, values: [core, api, test]}
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: t-clearance-pg}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: t-clearance-pg}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+      ports:
+        - {protocol: TCP, port: 8000}
+---
+# Source: clearance/templates/api.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: api
+---
+# Source: clearance/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-clearance-core
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+automountServiceAccountToken: false
+---
+# Source: clearance/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+automountServiceAccountToken: false
+---
+# Source: clearance/templates/serviceaccounts.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: t-clearance-web
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: web
+automountServiceAccountToken: false
+---
+# Source: clearance/templates/hcp-run-task.yaml
+# The HCP Terraform run task's installations (internal/hcprun Config); the HMAC keys are in the Secret, not here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: t-clearance-hcp-run-task
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+data:
+  config.json: |
+    {"installations":[{"environment":"prod","hmacKeyFile":"/etc/clearance/hcp-run-task/acme-hmac-key","organization":"acme"}]}
+---
+# Source: clearance/templates/ledger.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: t-clearance-core-ledger
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+data:
+  witness-policy: |
+    witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
+    quorum lab
+    
+  retired-keys: |
+    clearance-ledger+0a1b2c3d+AY4Qn1kGp2g9fU0y1z5Rz2gk8rrQeE8Gz0g1b9z4cE5L
+---
+# Source: clearance/templates/ledger.yaml
+# The evidence ledger's volume and public configuration (C-3). Off by default: nothing here renders unless
+# ledger.enabled. The signing key is not here: it is the existing Secret ledger.existingSecret.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: t-clearance-core-ledger
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+  annotations:
+    # The tiles are a cache of the chain's record hashes (the core rebuilds them), but a rebuild takes time and the
+    # witnesses hold the last checkpoint: do not delete the claim with a helm uninstall by accident.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: "fast"
+  resources:
+    requests:
+      storage: 2Gi
+---
+# Source: clearance/templates/serviceaccounts.yaml
+# The core and the api authenticate in-cluster callers by TokenReview (internal/authn WorkloadAuthenticator), which
+# needs create on tokenreviews: the built-in system:auth-delegator ClusterRole. Nothing else is granted.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: clearance-t-clearance-auth-delegator
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: t-clearance-core
+    namespace: clearance
+  - kind: ServiceAccount
+    name: t-clearance-api
+    namespace: clearance
+---
+# Source: clearance/templates/api.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/component: api
+  ports:
+    - {name: http, port: 8080, targetPort: http, protocol: TCP}
+---
+# Source: clearance/templates/core.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-clearance-core
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/component: core
+  ports:
+    - {name: http, port: 8080, targetPort: http, protocol: TCP}
+---
+# Source: clearance/templates/web.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-clearance-web
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: web
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/component: web
+  ports:
+    - {name: http, port: 8080, targetPort: http, protocol: TCP}
+---
+# Source: clearance/templates/api.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance
+        app.kubernetes.io/instance: t
+        app.kubernetes.io/component: api
+    spec:
+      serviceAccountName: t-clearance-api
+      # Its own token authorizes the TokenReview of its callers' tokens.
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: ghcr.io/jfillman/clearance@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          args: ["api"]
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - name: GOMEMLIMIT
+              value: "228170137"
+            - name: CLEARANCE_API_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: t-clearance-pg-reader
+                  key: uri
+            - name: CLEARANCE_CORE_URL
+              value: "http://t-clearance-core.clearance.svc:8080"
+            - name: CLEARANCE_GATEWAY_URL
+              value: "http://autopilot-gateway.autopilot-system.svc:8080"
+            - name: CLEARANCE_API_AUDITORS
+              value: "user:auditor"
+            - name: CLEARANCE_API_NOTIFIERS
+              value: "tower/backstage"
+            - name: CLEARANCE_API_OBSERVATION_READERS
+              value: "hangar-prod/observe/poller"
+            - name: CLEARANCE_API_FEED_READERS
+              value: "hangar-prod/clearance-system/clearance-agent=hangar-prod"
+            - name: CLEARANCE_API_ATTEST_KEY
+              value: /etc/clearance/attest-trust/attest-signing.pub
+            - name: CLEARANCE_API_ATTEST_TRUST_ROOT
+              value: /etc/clearance/attest-trust/trusted-root.json
+            - name: CLEARANCE_API_ATTEST_REKOR_KEY
+              value: /etc/clearance/attest-trust/rekor.pub
+            - name: CLEARANCE_API_ATTEST_IDENTITY
+              value: "https://kubernetes.io/namespaces/clearance/serviceaccounts/clearance-core"
+            - name: CLEARANCE_API_ATTEST_ISSUER
+              value: "https://kubernetes.default.svc"
+            - name: CLEARANCE_API_ATTEST_REKOR_URL
+              value: "https://rekor.example.test"
+            - name: CLEARANCE_API_POOL
+              value: "5"
+            - name: CLEARANCE_API_COVERAGE_CONCURRENCY
+              value: "2"
+            - name: CLEARANCE_API_METRICS_LISTEN
+              value: ""
+            - name: CLEARANCE_API_PPROF_LISTEN
+              value: ""
+            - name: CLEARANCE_API_COVERAGE_WAIT_SECONDS
+              value: "3"
+            - name: CLEARANCE_API_COVERAGE_CACHE_SECONDS
+              value: "0"
+            - name: CLEARANCE_API_DEFINITIONS_INTERVAL
+              value: "30"
+            - name: CLEARANCE_LISTEN
+              value: ":8080"
+            - name: CLEARANCE_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_DELEGATES
+              value: "tower/backstage"
+            - name: CLEARANCE_ADMINS
+              value: "user:jfillman"
+            - name: CLEARANCE_BUNDLES
+              value: "/etc/clearance/bundles/hangar/bundle.json"
+            - name: CLEARANCE_BUNDLE_SOURCES
+              value: "{\"glidepath\":{\"tokenFile\":\"/var/run/clearance/sources/glidepath\",\"url\":\"http://glidepath-api.platform-system.svc:8080/v1/contract\"},\"offline\":{\"file\":\"/etc/clearance/sources/offline/contract.json\"}}"
+            - name: CLEARANCE_BUNDLE_SOURCE_WAIT
+              value: "90s"
+            - name: CLEARANCE_ENV_LOWER_NAMES
+              value: "dev,development,sandbox,scratch"
+            - name: CLEARANCE_ENV_LOWER_PREFIXES
+              value: "pr-,agent-"
+            - name: CLEARANCE_ENV_LOWER_PROJECT_SUFFIXES
+              value: "-lower"
+            - name: CLEARANCE_ENV_UPPER_REPO_PREFIXES
+              value: "gitops-"
+            - name: CLEARANCE_GATE_OWNER_FALLBACK
+              value: "group:default/admins"
+            - name: CLEARANCE_ON_BEHALF_OF_HEADER
+              value: "X-Hangar-On-Behalf-Of"
+            - name: CLEARANCE_RUN_IDENTITY_NAMESPACE
+              value: "autopilot-runs"
+            - name: CLEARANCE_TRAILER_PREFIX
+              value: "Hangar-"
+            - name: CLEARANCE_V0_PROVIDER
+              value: "autopilot-gateway/unrecorded"
+            - name: CLEARANCE_AI_COAUTHORS
+              value: "<noreply@anthropic.com>,Acme Agent <agent@acme.dev>"
+            - name: CLEARANCE_APPROVER_ALIASES
+              value: "user:riley=riley@acme.dev"
+            - name: CLEARANCE_AUTOMATION_ISSUERS
+              value: "https://id-jag.acme.dev*"
+            - name: CLEARANCE_AUTOMATION_SUBJECTS
+              value: "*[bot],agent:*"
+            - name: CLEARANCE_BASELINE_DENY_FIELDS
+              value: "/extraManifests,/networkPolicy,/httpRoute,/release,/releaseTracking,/rollout/image"
+            - name: CLEARANCE_BASELINE_DENY_PATHS
+              value: ".tekton/**,**/.tekton/**,CODEOWNERS,**/CODEOWNERS,.github/**,**/appproject*.yaml,**/AppProject*.yaml,release.yaml,**/release.yaml,*.release.yaml,**/*.release.yaml"
+            - name: CLEARANCE_GATE_OUTSIDE_GROUPS
+              value: "group:default/admins"
+            - name: CLEARANCE_GATE_RELEASE_STAMPS
+              value: "/metadata/labels/app.kubernetes.io~1version"
+            - name: CLEARANCE_MONITORING_PROTECTION_OPS
+              value: "StopLogging,DeleteTrail,UpdateTrail,PutEventSelectors,StopConfigurationRecorder,DeleteConfigRule"
+            - name: RUNTIME_IMAGES_EXTRA
+              value: "ghcr.io/jfillman/runtime-*"
+            - name: CLEARANCE_PRODUCT_DOMAIN
+              value: "clearance.example"
+            - name: CLEARANCE_TRUSTED_REGISTRIES
+              value: "ghcr.io/riley-roooo/"
+            - name: CLEARANCE_PROTECTED_ENVIRONMENTS
+              value: "hangar-prod/*"
+            - name: CLEARANCE_BREAKGLASS_MAX_TTL
+              value: "2h"
+            - name: CLEARANCE_FRESH_AUTH_TIER2
+              value: "30m"
+            - name: CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS
+              value: "15m"
+            - name: CLEARANCE_FRESH_AUTH_DELEGATES
+              value: "require"
+            - name: CLEARANCE_DELEGATE_PERSON_ALLOWED
+              value: "user:*@example.com"
+            - name: CLEARANCE_VIAS_EXTRA
+              value: "portal"
+            - name: CLEARANCE_GATE_UNBOUND_TREE
+              value: "refuse"
+            - name: CLEARANCE_VERIFIER_APP_BINDING
+              value: "off"
+            - name: CLEARANCE_AGENTS_DIR
+              value: /etc/clearance/agents
+            - name: CLEARANCE_OIDC_ISSUER
+              value: "https://dex.example.test"
+            - name: CLEARANCE_OIDC_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_OIDC_ALLOWED_USERS
+              value: "*@example.test"
+            - name: CLEARANCE_OIDC_JWKS_URL
+              value: "https://dex.example.test/keys"
+            - name: CLEARANCE_OIDC_USER_CLAIM
+              value: "email"
+            - name: CLEARANCE_FOREIGN_ISSUER
+              value: "https://tower.example.test"
+            - name: CLEARANCE_FOREIGN_CLUSTER
+              value: "hangar-prod"
+            - name: CLEARANCE_FOREIGN_SERVICE_ACCOUNTS
+              value: "backstage/backstage"
+            - name: CLEARANCE_FOREIGN_JWKS_URL
+              value: "https://tower.example.test/openid/v1/jwks"
+            - name: CLEARANCE_FOREIGN_CLUSTERS
+              value: "[{\"cluster\":\"eks-prod\",\"issuer\":\"https://prod.example.test\",\"serviceAccounts\":[\"clearance-system/clearance-argocd-agent\",\"argocd-apps/argocd-apps-repo-server\"]}]"
+            - name: CLEARANCE_GITHUB_OIDC_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_GITHUB_OIDC_ALLOWED
+              value: "repo:jfillman/*"
+            - name: BACKSTAGE_URL
+              value: "http://backstage.backstage.svc:7007"
+            - name: BACKSTAGE_TOKEN_FILE
+              value: /var/run/clearance/backstage-token
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 25m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            
+            - name: bundle-hangar
+              mountPath: /etc/clearance/bundles/hangar
+              readOnly: true
+            - name: source-offline
+              mountPath: /etc/clearance/sources/offline
+              readOnly: true
+            - name: source-tokens
+              mountPath: /var/run/clearance/sources
+              readOnly: true
+            - name: backstage-token
+              mountPath: /var/run/clearance
+              readOnly: true
+            - name: agents
+              mountPath: /etc/clearance/agents
+              readOnly: true
+            - name: attest-trust
+              mountPath: /etc/clearance/attest-trust
+              readOnly: true
+      volumes:
+        
+        - name: bundle-hangar
+          configMap:
+            name: clearance-bundle-hangar
+        - name: source-offline
+          configMap:
+            name: clearance-source-offline
+        - name: source-tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: glidepath
+                  expirationSeconds: 3600
+        - name: backstage-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: backstage-token
+                  audience: "backstage"
+                  expirationSeconds: 3600
+        - name: agents
+          configMap:
+            name: clearance-agents
+        - name: attest-trust
+          configMap:
+            name: clearance-attest-trust
+---
+# Source: clearance/templates/core.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-clearance-core
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+spec:
+  # One writer: the core holds Postgres's advisory writer lock for its life, and a second core fails to start.
+  # Recreate stops the old pod before the new one starts, so an upgrade never runs two.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: core
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance
+        app.kubernetes.io/instance: t
+        app.kubernetes.io/component: core
+    spec:
+      serviceAccountName: t-clearance-core
+      # The core's own token (the API server's audience) authorizes its TokenReview calls.
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: core
+          image: ghcr.io/jfillman/clearance@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          args: ["core"]
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - name: GOMEMLIMIT
+              value: "228170137"
+            - name: CLEARANCE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: t-clearance-pg-app
+                  key: uri
+            - name: CLEARANCE_PROVIDERS
+              value: "[{\"definitions\":true,\"name\":\"autopilot-gateway\",\"principals\":[\"autopilot-system/autopilot-gateway\"],\"version\":\"0.3.27\"},{\"kinds\":[\"deploy.outcome\",\"deploy.exception\"],\"name\":\"argo-gate\",\"principals\":[\"hangar-prod/argocd/clearance-sync\"],\"version\":\"0.1.0\"}]"
+            - name: CLEARANCE_VERIFIERS
+              value: "platform-system/clearance-gate,github:repo:jfillman/*"
+            - name: CLEARANCE_EXPIRE_SECONDS
+              value: "30"
+            - name: CLEARANCE_MAX_CLOCK_SKEW
+              value: "2m"
+            - name: AGENT_LOGINS
+              value: "hangar-autopilot-agents[bot]"
+            - name: MODEL_ROUTES
+              value: "sonnet=claude-sonnet-4-5"
+            - name: CLEARANCE_SIGNING_KEY_FILE
+              value: /etc/clearance/signing/signing-key.pem
+            - name: CLEARANCE_SIGNING_KMS
+              value: "awskms:///arn:aws:kms:us-east-1:000000000000:key/00000000-0000-0000-0000-000000000000"
+            - name: CLEARANCE_ATTEST_FULCIO_URL
+              value: "https://fulcio.example.com"
+            - name: CLEARANCE_ATTEST_OIDC_TOKEN_FILE
+              value: /var/run/clearance-attest/oidc-token
+            - name: CLEARANCE_ATTEST_REKOR_URL
+              value: "https://rekor.example.com"
+            - name: CLEARANCE_LEDGER_DIR
+              value: /var/lib/clearance/ledger
+            - name: CLEARANCE_LEDGER_KEY_FILE
+              value: /etc/clearance/ledger/ledger-key
+            - name: CLEARANCE_LEDGER_WITNESS_POLICY_FILE
+              value: /etc/clearance/ledger-config/witness-policy
+            - name: CLEARANCE_LEDGER_RETIRED_KEYS_FILE
+              value: /etc/clearance/ledger-config/retired-keys
+            - name: CLEARANCE_LEDGER_CHECKPOINT_INTERVAL
+              value: "30s"
+            - name: CLEARANCE_LEDGER_TIER3_WAIT
+              value: "true"
+            - name: CLEARANCE_LEDGER_STALL_AFTER
+              value: "5m"
+            - name: CLEARANCE_TOKEN_TTL
+              value: "10m"
+            - name: CLEARANCE_TOKEN_ISSUER
+              value: "clearance-hangar-dev"
+            - name: CLEARANCE_GITHUB_APP_ID
+              value: "123456"
+            - name: CLEARANCE_GITHUB_APP_KEY_FILE
+              value: /etc/clearance/github-app/private-key.pem
+            - name: CLEARANCE_GITHUB_APP_WEBHOOK_SECRET_FILE
+              value: /etc/clearance/github-app/webhook-secret
+            - name: CLEARANCE_GITHUB_APP_COMMENTS
+              value: "agent-failures"
+            - name: CLEARANCE_GITHUB_API
+              value: "https://api.github.com"
+            - name: CLEARANCE_HCP_RUN_TASK_CONFIG_FILE
+              value: /etc/clearance/hcp-run-task-config/config.json
+            - name: CLEARANCE_LISTEN
+              value: ":8080"
+            - name: CLEARANCE_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_DELEGATES
+              value: "tower/backstage"
+            - name: CLEARANCE_ADMINS
+              value: "user:jfillman"
+            - name: CLEARANCE_BUNDLES
+              value: "/etc/clearance/bundles/hangar/bundle.json"
+            - name: CLEARANCE_BUNDLE_SOURCES
+              value: "{\"glidepath\":{\"tokenFile\":\"/var/run/clearance/sources/glidepath\",\"url\":\"http://glidepath-api.platform-system.svc:8080/v1/contract\"},\"offline\":{\"file\":\"/etc/clearance/sources/offline/contract.json\"}}"
+            - name: CLEARANCE_BUNDLE_SOURCE_WAIT
+              value: "90s"
+            - name: CLEARANCE_ENV_LOWER_NAMES
+              value: "dev,development,sandbox,scratch"
+            - name: CLEARANCE_ENV_LOWER_PREFIXES
+              value: "pr-,agent-"
+            - name: CLEARANCE_ENV_LOWER_PROJECT_SUFFIXES
+              value: "-lower"
+            - name: CLEARANCE_ENV_UPPER_REPO_PREFIXES
+              value: "gitops-"
+            - name: CLEARANCE_GATE_OWNER_FALLBACK
+              value: "group:default/admins"
+            - name: CLEARANCE_ON_BEHALF_OF_HEADER
+              value: "X-Hangar-On-Behalf-Of"
+            - name: CLEARANCE_RUN_IDENTITY_NAMESPACE
+              value: "autopilot-runs"
+            - name: CLEARANCE_TRAILER_PREFIX
+              value: "Hangar-"
+            - name: CLEARANCE_V0_PROVIDER
+              value: "autopilot-gateway/unrecorded"
+            - name: CLEARANCE_AI_COAUTHORS
+              value: "<noreply@anthropic.com>,Acme Agent <agent@acme.dev>"
+            - name: CLEARANCE_APPROVER_ALIASES
+              value: "user:riley=riley@acme.dev"
+            - name: CLEARANCE_AUTOMATION_ISSUERS
+              value: "https://id-jag.acme.dev*"
+            - name: CLEARANCE_AUTOMATION_SUBJECTS
+              value: "*[bot],agent:*"
+            - name: CLEARANCE_BASELINE_DENY_FIELDS
+              value: "/extraManifests,/networkPolicy,/httpRoute,/release,/releaseTracking,/rollout/image"
+            - name: CLEARANCE_BASELINE_DENY_PATHS
+              value: ".tekton/**,**/.tekton/**,CODEOWNERS,**/CODEOWNERS,.github/**,**/appproject*.yaml,**/AppProject*.yaml,release.yaml,**/release.yaml,*.release.yaml,**/*.release.yaml"
+            - name: CLEARANCE_GATE_OUTSIDE_GROUPS
+              value: "group:default/admins"
+            - name: CLEARANCE_GATE_RELEASE_STAMPS
+              value: "/metadata/labels/app.kubernetes.io~1version"
+            - name: CLEARANCE_MONITORING_PROTECTION_OPS
+              value: "StopLogging,DeleteTrail,UpdateTrail,PutEventSelectors,StopConfigurationRecorder,DeleteConfigRule"
+            - name: RUNTIME_IMAGES_EXTRA
+              value: "ghcr.io/jfillman/runtime-*"
+            - name: CLEARANCE_PRODUCT_DOMAIN
+              value: "clearance.example"
+            - name: CLEARANCE_TRUSTED_REGISTRIES
+              value: "ghcr.io/riley-roooo/"
+            - name: CLEARANCE_PROTECTED_ENVIRONMENTS
+              value: "hangar-prod/*"
+            - name: CLEARANCE_BREAKGLASS_MAX_TTL
+              value: "2h"
+            - name: CLEARANCE_FRESH_AUTH_TIER2
+              value: "30m"
+            - name: CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS
+              value: "15m"
+            - name: CLEARANCE_FRESH_AUTH_DELEGATES
+              value: "require"
+            - name: CLEARANCE_DELEGATE_PERSON_ALLOWED
+              value: "user:*@example.com"
+            - name: CLEARANCE_VIAS_EXTRA
+              value: "portal"
+            - name: CLEARANCE_GATE_UNBOUND_TREE
+              value: "refuse"
+            - name: CLEARANCE_VERIFIER_APP_BINDING
+              value: "off"
+            - name: CLEARANCE_AGENTS_DIR
+              value: /etc/clearance/agents
+            - name: CLEARANCE_OIDC_ISSUER
+              value: "https://dex.example.test"
+            - name: CLEARANCE_OIDC_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_OIDC_ALLOWED_USERS
+              value: "*@example.test"
+            - name: CLEARANCE_OIDC_JWKS_URL
+              value: "https://dex.example.test/keys"
+            - name: CLEARANCE_OIDC_USER_CLAIM
+              value: "email"
+            - name: CLEARANCE_FOREIGN_ISSUER
+              value: "https://tower.example.test"
+            - name: CLEARANCE_FOREIGN_CLUSTER
+              value: "hangar-prod"
+            - name: CLEARANCE_FOREIGN_SERVICE_ACCOUNTS
+              value: "backstage/backstage"
+            - name: CLEARANCE_FOREIGN_JWKS_URL
+              value: "https://tower.example.test/openid/v1/jwks"
+            - name: CLEARANCE_FOREIGN_CLUSTERS
+              value: "[{\"cluster\":\"eks-prod\",\"issuer\":\"https://prod.example.test\",\"serviceAccounts\":[\"clearance-system/clearance-argocd-agent\",\"argocd-apps/argocd-apps-repo-server\"]}]"
+            - name: CLEARANCE_GITHUB_OIDC_AUDIENCE
+              value: "clearance"
+            - name: CLEARANCE_GITHUB_OIDC_ALLOWED
+              value: "repo:jfillman/*"
+            - name: BACKSTAGE_URL
+              value: "http://backstage.backstage.svc:7007"
+            - name: BACKSTAGE_TOKEN_FILE
+              value: /var/run/clearance/backstage-token
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            
+            - name: bundle-hangar
+              mountPath: /etc/clearance/bundles/hangar
+              readOnly: true
+            - name: source-offline
+              mountPath: /etc/clearance/sources/offline
+              readOnly: true
+            - name: source-tokens
+              mountPath: /var/run/clearance/sources
+              readOnly: true
+            - name: backstage-token
+              mountPath: /var/run/clearance
+              readOnly: true
+            - name: agents
+              mountPath: /etc/clearance/agents
+              readOnly: true
+            - name: github-app
+              mountPath: /etc/clearance/github-app
+              readOnly: true
+            - name: hcp-run-task
+              mountPath: /etc/clearance/hcp-run-task
+              readOnly: true
+            - name: hcp-run-task-config
+              mountPath: /etc/clearance/hcp-run-task-config
+              readOnly: true
+            - name: signing-key
+              mountPath: /etc/clearance/signing
+              readOnly: true
+            - name: attest-oidc-token
+              mountPath: /var/run/clearance-attest
+              readOnly: true
+            - name: ledger-key
+              mountPath: /etc/clearance/ledger
+              readOnly: true
+            - name: ledger-config
+              mountPath: /etc/clearance/ledger-config
+              readOnly: true
+            - name: ledger
+              mountPath: /var/lib/clearance/ledger
+      volumes:
+        
+        - name: bundle-hangar
+          configMap:
+            name: clearance-bundle-hangar
+        - name: source-offline
+          configMap:
+            name: clearance-source-offline
+        - name: source-tokens
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: glidepath
+                  expirationSeconds: 3600
+        - name: backstage-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: backstage-token
+                  audience: "backstage"
+                  expirationSeconds: 3600
+        - name: agents
+          configMap:
+            name: clearance-agents
+        - name: github-app
+          secret:
+            secretName: t-clearance-github-app
+            defaultMode: 0400
+            items:
+              - {key: "private-key.pem", path: "private-key.pem"}
+              - {key: "webhook-secret", path: "webhook-secret"}
+        - name: hcp-run-task
+          secret:
+            secretName: hcp-run-task-keys
+            defaultMode: 0400
+            items:
+              - {key: "acme-hmac-key", path: "acme-hmac-key"}
+        - name: hcp-run-task-config
+          configMap:
+            name: t-clearance-hcp-run-task
+        - name: signing-key
+          secret:
+            secretName: clearance-signing-key
+            defaultMode: 0400
+            items:
+              - {key: "signing-key.pem", path: "signing-key.pem"}
+        - name: attest-oidc-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: oidc-token
+                  audience: "sigstore"
+                  expirationSeconds: 600
+        - name: ledger-key
+          secret:
+            secretName: clearance-ledger-key
+            defaultMode: 0400
+            items:
+              - {key: "ledger-key", path: "ledger-key"}
+        - name: ledger-config
+          configMap:
+            name: t-clearance-core-ledger
+        - name: ledger
+          persistentVolumeClaim:
+            claimName: t-clearance-core-ledger
+---
+# Source: clearance/templates/web.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: t-clearance-web
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: web
+spec:
+  # One replica: sessions live in memory. Recreate so two pods never overlap (a restart signs everyone out anyway).
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+      app.kubernetes.io/component: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance
+        app.kubernetes.io/instance: t
+        app.kubernetes.io/component: web
+    spec:
+      serviceAccountName: t-clearance-web
+      # The web tier holds no Kubernetes credential: the person's ID token is the only identity it forwards.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ghcr.io/jfillman/clearance@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          args: ["web"]
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          env:
+            - name: GOMEMLIMIT
+              value: "228170137"
+            - name: CLEARANCE_WEB_LISTEN
+              value: ":8080"
+            - name: CLEARANCE_WEB_PUBLIC_URL
+              value: "https://clearance.example.test"
+            - name: CLEARANCE_WEB_ISSUER
+              value: "https://people-dex.example.test"
+            - name: CLEARANCE_WEB_CLIENT_ID
+              value: "clearance-web"
+            - name: CLEARANCE_WEB_CLIENT_SECRET_FILE
+              value: /etc/clearance/web/client-secret
+            - name: CLEARANCE_WEB_API_URL
+              value: "http://t-clearance-api.clearance.svc:8080"
+            - name: CLEARANCE_WEB_CORE_URL
+              value: "http://t-clearance-core.clearance.svc:8080"
+            - name: CLEARANCE_WEB_FRESH_MAX_AGE
+              value: "5m"
+            - name: CLEARANCE_WEB_GATEWAY_URL
+              value: "http://autopilot-gateway.autopilot-system.svc:8080"
+            - name: CLEARANCE_WEB_IDLE_TIMEOUT
+              value: "10m"
+            - name: CLEARANCE_WEB_MAX_BODY_BYTES
+              value: "1048576"
+            - name: CLEARANCE_WEB_MAX_RESPONSE_BYTES
+              value: "33554432"
+            - name: CLEARANCE_WEB_MAX_SESSIONS
+              value: "5000"
+            - name: CLEARANCE_WEB_REQUEST_TIMEOUT
+              value: "60s"
+            - name: CLEARANCE_WEB_SESSION_TTL
+              value: "30m"
+            - name: CLEARANCE_WEB_UPSTREAM_AUDIENCE
+              value: "clearance"
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 25m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: client-secret
+              mountPath: /etc/clearance/web
+              readOnly: true
+      volumes:
+        - name: client-secret
+          secret:
+            secretName: clearance-web-oidc
+            defaultMode: 0400
+            items:
+              - {key: "client-secret", path: client-secret}
+---
+# Source: clearance/templates/networkpolicy.yaml
+# Cilium: the API server is the kube-apiserver entity, which a NetworkPolicy ipBlock does not match
+# (networkPolicy.kubeAPIServer.ciliumEntity). The core and the api may reach it for TokenReview; nothing else here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: t-clearance-kube-apiserver
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance
+      app.kubernetes.io/instance: t
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [core, api]}
+  egress:
+    - toEntities: [kube-apiserver]
+---
+# Source: clearance/templates/cnpg.yaml
+# Clearance's database: one CloudNativePG Cluster. CNPG creates the database and its owner and writes the owner's
+# DSN to <name>-app (key uri), which the core reads as CLEARANCE_DSN; no credential is written by hand.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: t-clearance-pg
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: postgres
+spec:
+  instances: 1
+  storage:
+    size: 2Gi
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+  bootstrap:
+    initdb:
+      database: clearance
+      owner: clearance
+      # The api's read-only role: created here so the owner's default privileges can name it before the core
+      # creates its tables; the managed role below gives it a login and its password.
+      postInitApplicationSQL:
+        - CREATE ROLE clearance_reader NOLOGIN
+        - GRANT CONNECT ON DATABASE clearance TO clearance_reader
+        - GRANT USAGE ON SCHEMA public TO clearance_reader
+        - ALTER DEFAULT PRIVILEGES FOR ROLE clearance IN SCHEMA public GRANT SELECT ON TABLES TO clearance_reader
+  managed:
+    roles:
+      - name: clearance_reader
+        ensure: present
+        login: true
+        inherit: true
+        connectionLimit: 20
+        passwordSecret:
+          name: t-clearance-pg-reader
+---
+# Source: clearance/templates/externalsecrets.yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: t-clearance-github-app
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: infisical, kind: ClusterSecretStore}
+  target:
+    name: t-clearance-github-app
+    creationPolicy: Owner
+  data:
+    - secretKey: private-key.pem
+      remoteRef:
+        key: clearance/github-app
+        property: private-key
+    - secretKey: webhook-secret
+      remoteRef:
+        key: clearance/github-app
+        property: webhook-secret
+---
+# Source: clearance/templates/externalsecrets.yaml
+# The reader role's Secret: basic-auth for CNPG's managed role, and the api's DSN built from the same password.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: t-clearance-pg-reader
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {name: infisical, kind: ClusterSecretStore}
+  target:
+    name: t-clearance-pg-reader
+    creationPolicy: Owner
+    template:
+      type: kubernetes.io/basic-auth
+      data:
+        username: clearance_reader
+        password: "{{ .password }}"
+        uri: "postgresql://clearance_reader:{{ .password | urlquery }}@t-clearance-pg-rw.clearance.svc:5432/clearance"
+  data:
+    - secretKey: password
+      remoteRef:
+        key: clearance/pg-reader
+        property: password
+---
+# Source: clearance/templates/httproutes.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: t-clearance-core
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+spec:
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+  hostnames: 
+    - clearance.example.test
+  rules:
+    -
+      matches: 
+        - path:
+            type: Exact
+            value: /v1/github/webhook
+      backendRefs:
+        - name: t-clearance-core
+          port: 8080
+---
+# Source: clearance/templates/httproutes.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: t-clearance-api
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: api
+spec:
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+  hostnames: 
+    - clearance-api.example.test
+  rules:
+    -
+      backendRefs:
+        - name: t-clearance-api
+          port: 8080
+---
+# Source: clearance/templates/httproutes.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: t-clearance-web
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: web
+spec:
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+  hostnames: 
+    - clearance.example.test
+  rules:
+    -
+      backendRefs:
+        - name: t-clearance-web
+          port: 8080
+---
+# Source: clearance/templates/tests/chain-verify.yaml
+# helm test: the evidence chain verifies from genesis, read-only (the api's DSN).
+apiVersion: v1
+kind: Pod
+metadata:
+  name: t-clearance-chain-verify
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: chain-verify
+      image: ghcr.io/jfillman/clearance@sha256:0000000000000000000000000000000000000000000000000000000000000000
+      imagePullPolicy: IfNotPresent
+      args: ["chain", "verify"]
+      env:
+        - name: CLEARANCE_DSN
+          valueFrom:
+            secretKeyRef:
+              name: t-clearance-pg-reader
+              key: uri
+      resources:
+        requests: {cpu: 10m, memory: 32Mi}
+        limits: {memory: 128Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        privileged: false
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        capabilities:
+          drop: ["ALL"]
+        seccompProfile:
+          type: RuntimeDefault

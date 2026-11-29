@@ -52,6 +52,7 @@ func Run(t *testing.T, open Opener) {
 		{"Protection", testProtection},
 		{"Tokens", testTokens},
 		{"SigningKeys", testSigningKeys},
+		{"LedgerKeys", testLedgerKeys},
 		{"Feeds", testFeeds},
 		{"Attestations", testAttestations},
 		{"Packets", testPackets},

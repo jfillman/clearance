@@ -68,7 +68,15 @@ func releaseRoot(t *testing.T, version, notes string) string {
 func TestTheTagOfTheReleaseThatShipsMigrationOnePasses(t *testing.T) {
 	var out, errb bytes.Buffer
 	root := releaseRoot(t, "0.58.0", "### Added\n\n- versioned migrations\n")
-	if code := run([]string{"-root", root, "-check-tag", "v0.58.0"}, &out, &errb); code != 0 {
+	// The list now has a later migration (ledger-keys, 0.60.0): a tag before its release is refused, which is the check.
+	if code := run([]string{"-root", root, "-check-tag", "v0.58.0"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "labelled for release 0.60.0, after 0.58.0") {
+		t.Fatalf("%d %q", code, errb.String())
+	}
+	// The release that ships the last migration passes.
+	root = releaseRoot(t, "0.60.0", "### Added\n\n- the ledger's public keys table\n")
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"-root", root, "-check-tag", "v0.60.0"}, &out, &errb); code != 0 {
 		t.Fatalf("%d %q", code, errb.String())
 	}
 }

@@ -2772,6 +2772,46 @@
         ],
         "type": "object"
       },
+      "LedgerPublishedKey": {
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_before": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "not_after",
+          "not_before",
+          "public_key"
+        ],
+        "type": "object"
+      },
+      "LedgerPublishedKeys": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerPublishedKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
       "LedgerStatus": {
         "properties": {
           "chain": {
@@ -6722,6 +6762,81 @@
         "summary": "An admin revokes a retired token signing key. A token.key.revoke record and the key's revoked flag commit together before the answer. From then GET /v1/keys no longer lists the key (a verifier that does not find a kid refuses what it signed), no packet credential it signed verifies (a bare 401: the check reads the key table on every request), and the core re-signs the clearance tokens and grant feeds it signed with the key in use. The key in use is refused (409: rotate first). A revoked key is never used again: the core refuses to start with it. A revoked key is revoked for verification statements too: it leaves GET /v1/statement-keys, a statement it signed verifies as failed (signing key revoked; the issuer must reissue), and the answer lists the ids of the statements that stood so the admin can revoke and reissue them. Revoking a revoked key is the same answer and records nothing.",
         "x-clearance-auth": "bearer",
         "x-clearance-max-body": 4096
+      }
+    },
+    "/v1/ledger/keys": {
+      "get": {
+        "operationId": "getLedgerKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPublishedKeys"
+                }
+              }
+            },
+            "description": "the keys"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the core does not mint its ledger key"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no key is minted yet, or the store could not be read"
+          }
+        },
+        "security": [],
+        "summary": "The evidence ledger's log public keys (C-19): every key the log ever signed checkpoints with, oldest first, retired ones included so old checkpoints stay verifiable. key_id is k plus the first 16 hex of the SHA-256 of the raw key, public_key is standard base64 of the raw 32-byte Ed25519 key, not_before and not_after are RFC 3339 UTC, not_after is null for the key in use. Public like GET /v1/keys (a deployment guards it with its network policy). 503 {\"error\":\"ledger key not minted\"} until the core has minted its key (a GET never mints); 404 when the ledger key is not minted by the core (CLEARANCE_LEDGER_KEY_SOURCE is file). Cache-Control: no-cache, with an ETag.",
+        "x-clearance-auth": "none",
+        "x-clearance-max-body": 65536
+      }
+    },
+    "/v1/ledger/vkeys": {
+      "get": {
+        "operationId": "getLedgerVKeys",
+        "responses": {
+          "200": {
+            "description": "text/plain: one vkey per line"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the core does not mint its ledger key"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no key is minted yet, or the store could not be read"
+          }
+        },
+        "security": [],
+        "summary": "The same keys as GET /v1/ledger/keys as text/plain: one C2SP signed-note verifier key per line, oldest first, under the log's origin: the file `clearance verify --log-keys` and a witness's logs file take. The answers are the same (503 before a key is minted, 404 when the core does not mint it).",
+        "x-clearance-auth": "none",
+        "x-clearance-max-body": 65536
       }
     },
     "/v1/observations/resolutions": {

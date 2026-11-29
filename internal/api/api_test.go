@@ -224,6 +224,7 @@ type world struct {
 	targets []store.TargetSet
 	tokens  []store.Token
 	keys    []store.SigningKey
+	lkeys   []store.LedgerKey // the ledger log's public keys, added open
 	feeds   []store.Feed
 	atts    []store.Attestation
 	raw     []map[string]any // stored rows written as they are (v0 fixtures), instead of events
@@ -252,6 +253,7 @@ var backends = []backend{
 		}
 		m.changes, m.defs, m.tokens, m.keys, m.feeds, m.atts = w.changes, w.defs, w.tokens, w.keys, w.feeds, w.atts
 		m.targets = w.targets
+		m.lkeys = w.lkeys
 		appenders.Store(Store(m), appender(func(t *testing.T, evs []store.Event, cs []store.Change) {
 			seed(t, st, evs)
 			n := int64(len(m.recs))
@@ -297,6 +299,11 @@ var backends = []backend{
 			}
 			for _, k := range w.keys {
 				if err := tx.UseSigningKey(bg, k, k.CreatedAt); err != nil {
+					return err
+				}
+			}
+			for _, k := range w.lkeys {
+				if err := tx.(store.LedgerKeyWriter).AddLedgerKey(bg, k); err != nil {
 					return err
 				}
 			}

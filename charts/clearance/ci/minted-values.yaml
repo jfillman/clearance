@@ -1,0 +1,12 @@
+# The ledger with a log key the core mints itself (ledger.key.source minted, C-19): no key Secret and no key mount, a
+# namespaced Role and RoleBinding for the core instead. Example names only.
+database:
+  existingSecret: clearance-db
+ledger:
+  enabled: true
+  key:
+    source: minted
+    origin: example-ledger
+  witnessPolicy: |
+    witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
+    quorum lab

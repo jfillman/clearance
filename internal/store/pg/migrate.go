@@ -67,6 +67,7 @@ var unused = []Unused{}
 // checksum, and a core refuses one that changed): add the next.
 var migrations = []Migration{
 	{Version: 1, Name: "baseline", Kind: KindExpand, Release: "0.58.0", MinCore: "0.0.0", DDL: Schema},
+	{Version: 2, Name: "ledger-keys", Kind: KindExpand, Release: "0.60.0", MinCore: "0.0.0", DDL: ledgerKeysDDL},
 }
 
 // Migrations is a copy of the migration list.

@@ -34,7 +34,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 - GET only; a request with a body is 413, another method on a known path 405, an unknown path 404 (JSON errors).
 - Every query parameter is checked against the route's list: an unknown or a repeated one is 400 (api.py ignored
   them). `limit` is capped at 200 (not refused); `since`/`until` must look like ISO times.
-- Every route but `/healthz`, `/readyz`, `/v1/keys` and `/v1/contract` needs a bearer token (`internal/authn.FromEnv`: TokenReview,
+- Every route but `/healthz`, `/readyz`, `/v1/keys`, `/v1/ledger/keys`, `/v1/ledger/vkeys` and `/v1/contract` needs a bearer token (`internal/authn.FromEnv`: TokenReview,
   people's OIDC, the Tower cluster's foreign workloads). Roles exactly as api.py (Who sees what, below).
 - Server timeouts: read-header 5 s, read 10 s, write 30 s, idle 120 s, a 25 s deadline on every handler, 64 KiB of
   headers (the explainer's `args` are capped at 16 KiB).
@@ -72,6 +72,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | (new) getCoverage | `GET /v1/coverage` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): the three-part coverage statement of a scope and window ([below](#observations-and-the-coverage-statement-o-1)) |
 | (new) listTargets | `GET /v1/targets` | **new** (the Map), any signed-in person, a delegate for one, or an auditor: the declared target registry, the union of every source's published set ([below](#the-coverage-map-and-the-target-registry)) |
 | (new) getMap | `GET /v1/map` | **new** (the Map), same readers: the coverage map in one read, the registry joined with the records ([below](#the-coverage-map-and-the-target-registry)) |
+| (new) getLedgerKeys, getLedgerVKeys | `GET /v1/ledger/keys`, `GET /v1/ledger/vkeys` | **new** (C-19): the evidence ledger's log public keys, from `clearance_ledger_keys` (the core mints the key; [core.md](core.md#keys)); public; `503 {"error":"ledger key not minted"}` until there is one |
 | (new) getKeys | `GET /v1/keys` | **new** (C-1): the clearance token verification keys, a JWKS, from `clearance_signing_keys`; public |
 | (new) getGrantFeed | `GET /v1/grant-feeds/{cluster}` | **new** (C-10): the cluster's **signed** grant feed, for grant-sync (below) |
 | (new) listInstallations | `GET /v1/github/installations` | **new** (C-10): the GitHub App's installations as the records name them |
