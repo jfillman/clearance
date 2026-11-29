@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -427,6 +429,107 @@ func TestAnEmergencyDuringAnEmergencyPending(t *testing.T) {
 	}
 }
 
+// beforeAtomic is a store that runs a hook just before its next transaction, once armed: the clock moves, or a signer
+// starts, between a rotation's decision and its commit.
+type beforeAtomic struct {
+	*memory.Store
+	hook func()
+}
+
+func (b *beforeAtomic) Atomic(ctx context.Context, fn func(store.Tx) error) error {
+	if h := b.hook; h != nil {
+		b.hook = nil
+		h()
+	}
+	return b.Store.Atomic(ctx, fn)
+}
+
+// The pending key's not_before passes between an emergency rotation's decision and its commit: a signer that wakes in that
+// window is held until the rotation is installed, so the superseded key never signs, and closing it at its own start is
+// true. (A pending key that had started before the decision is a plain emergency rotation, below.)
+func TestEmergencyRotationHoldsSigningBetweenTheDecisionAndTheCommit(t *testing.T) {
+	ctx := context.Background()
+	r := newRig()
+	bs := &beforeAtomic{Store: r.st}
+	cfg := r.cfg()
+	cfg.Store = bs
+	key, err := ledger.EnsureKey(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rot, err := ledger.NewRotator(cfg, key.Ring, ledger.RotateOptions{Lead: 10 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	routine, err := rot.Rotate(ctx, ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.clk.Set(routine.NotBefore.Add(-time.Second))
+	signed := make(chan []byte, 1)
+	earlyDone := make(chan bool, 1)
+	bs.hook = func() { // between the decision (the clock was before not_before) and the commit
+		r.clk.Set(routine.NotBefore.Add(time.Second))
+		go func() { signed <- signNote(t, key, "woke in the window\n") }()
+		time.Sleep(50 * time.Millisecond)
+		select {
+		case <-signed:
+			earlyDone <- true
+		default:
+			earlyDone <- false
+		}
+	}
+	em, err := rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if <-earlyDone {
+		t.Fatal("a signer ran between the decision and the commit")
+	}
+	raw := <-signed
+	ks := r.keys(t) // the in-use key, the emergency key, the superseded key
+	if em.Supersedes != routine.KeyID || len(ks) != 3 || ks[2].KeyID != routine.KeyID || !ks[2].NotAfter.Equal(ks[2].NotBefore) {
+		t.Fatalf("%+v %+v", em, ks)
+	}
+	if !opensWith(raw, verifierOf(t, ks[1])) || opensWith(raw, verifierOf(t, ks[2])) {
+		t.Fatal("the signer that woke in the window did not sign with the emergency key alone")
+	}
+}
+
+// A pending key that has already started when the emergency rotation decides is the key in use: the emergency rotation
+// closes it at now, not at its own start, and supersedes nothing.
+func TestEmergencyRotationOverAPendingKeyThatHasStartedClosesItNow(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	routine, err := r.rot.Rotate(ctx, ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := routine.NotBefore.Add(time.Minute)
+	r.clk.Set(now)
+	em, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "x"})
+	if err != nil || em.Supersedes != "" || em.PreviousKeyID != routine.KeyID {
+		t.Fatalf("%+v %v", em, err)
+	}
+	ks := r.keys(t)
+	if len(ks) != 3 || ks[1].KeyID != routine.KeyID || ks[1].NotAfter == nil || !ks[1].NotAfter.Equal(now) || ks[1].NotAfter.Equal(ks[1].NotBefore) {
+		t.Fatalf("the key that signed is closed at now, not at its own start: %+v", ks)
+	}
+}
+
+// The response's seq is the chain record's.
+func TestRotationReportsTheRecordsSequenceNumber(t *testing.T) {
+	r := newRotRig(t, ledger.RotateOptions{})
+	rot, err := r.rot.Rotate(context.Background(), ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := r.records(t, ledger.ToolKeyRotate)[0]
+	if rot.Seq <= 0 || strconv.FormatInt(rot.Seq, 10) != fmt.Sprint(rec["seq"]) || rot.Hash != rec["hash"] {
+		t.Fatalf("seq %d hash %q against the record's %v %v", rot.Seq, rot.Hash, rec["seq"], rec["hash"])
+	}
+}
+
 // failAfterCommit is a store whose key reads fail once a transaction has committed: the rotation must not depend on a read
 // after its commit.
 type failAfterCommit struct {
@@ -626,6 +729,49 @@ func TestAnUnpairedOrDelayedKeyHashCannotMispairOrStall(t *testing.T) {
 	}
 }
 
+// A live pin is never aged out: a pair paused while the clock runs a day on, and while hundreds of other goroutines make
+// their own (some unpaired) KeyHash calls, still signs with the key its hash named.
+func TestALivePinSurvivesTimeAndOtherGoroutines(t *testing.T) {
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	rot, err := r.rot.Rotate(context.Background(), ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := r.keys(t)
+	oldV, newV := verifierOf(t, ks[0]), verifierOf(t, ks[1])
+	ring := r.key.Ring
+	hashed, resume, finished := make(chan uint32), make(chan struct{}), make(chan struct{})
+	var sig []byte
+	msg := []byte("paused\n")
+	go func() {
+		defer close(finished)
+		hashed <- ring.KeyHash()
+		<-resume
+		sig, _ = ring.Sign(msg)
+	}()
+	h := <-hashed
+	r.clk.Set(rot.NotBefore.Add(24 * time.Hour)) // far past any age a cleanup could use
+	var wg sync.WaitGroup
+	for i := 0; i < 300; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_ = ring.KeyHash() // unpaired, from a goroutine of its own
+			if i%3 == 0 {
+				if raw := signNote(t, r.key, "other\n"); !opensWith(raw, newV) {
+					t.Error("another goroutine did not sign with the new key")
+				}
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(resume)
+	<-finished
+	if h != oldV.KeyHash() || !oldV.Verify(msg, sig) {
+		t.Fatal("the paused pair did not sign with the key its hash named")
+	}
+}
+
 // not_before is whole seconds, so the published RFC 3339 time and the instant signing switches are the same.
 func TestNotBeforeIsWholeSeconds(t *testing.T) {
 	r := newRotRig(t, ledger.RotateOptions{Lead: 1500 * time.Millisecond})
@@ -634,17 +780,19 @@ func TestNotBeforeIsWholeSeconds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rot.NotBefore.Nanosecond() != 0 || !rot.NotBefore.Equal(t0.Add(time.Second)) {
+	// The clock is 250ms into a second and the lead 1.5s: the switch is the next whole second at least the lead away, so the
+	// witnesses get the whole lead (1.75s becomes 2s, never 1s).
+	if rot.NotBefore.Nanosecond() != 0 || !rot.NotBefore.Equal(t0.Add(2*time.Second)) {
 		t.Fatalf("not_before %s", rot.NotBefore.Format(time.RFC3339Nano))
 	}
 	if ks := r.keys(t); ks[1].NotBefore.Nanosecond() != 0 || !ks[0].NotAfter.Equal(ks[1].NotBefore) {
 		t.Fatalf("%+v", ks)
 	}
-	r.clk.Set(t0.Add(time.Second - time.Nanosecond))
+	r.clk.Set(t0.Add(2*time.Second - time.Nanosecond))
 	if r.key.Ring.Current() == rot.KeyID {
 		t.Fatal("the new key signs before the published not_before")
 	}
-	r.clk.Set(t0.Add(time.Second))
+	r.clk.Set(t0.Add(2 * time.Second))
 	if r.key.Ring.Current() != rot.KeyID {
 		t.Fatal("the new key does not sign at the published not_before")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -168,20 +169,19 @@ func (r *Rotator) Rotate(ctx context.Context, req RotateRequest) (Rotation, erro
 	return r.rotateLocked(ctx, req)
 }
 
-func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation, error) {
+// plan decides what a rotation at clock time at would do: the pending key it supersedes (an emergency over a pending one),
+// the key it replaces, and the new key's not_before (whole seconds, and at least the lead after at: a rotation never gives
+// the witnesses less than the lead it promised).
+func (r *Rotator) plan(rows []store.LedgerKey, at time.Time, req RotateRequest) (pending, open *store.LedgerKey, notBefore time.Time, err error) {
 	c := r.cfg
-	rows, err := r.rows(ctx)
-	if err != nil {
-		return Rotation{}, err
-	}
-	now := c.Clock().UTC().Truncate(time.Second)
-	pending := pendingOf(rows, c.Origin, now)
+	now := at.UTC().Truncate(time.Second)
+	pending = pendingOf(rows, c.Origin, now)
 	if pending != nil && !req.Emergency {
-		return Rotation{}, &PendingError{KeyID: pending.KeyID, NotBefore: pending.NotBefore}
+		return nil, nil, time.Time{}, &PendingError{KeyID: pending.KeyID, NotBefore: pending.NotBefore}
 	}
 	// open is the key the new one replaces: the open key, or, when an emergency supersedes a pending rotation, the key in
 	// use (the one closed at the pending key's not_before).
-	open := openKey(rows, c.Origin)
+	open = openKey(rows, c.Origin)
 	if open != nil && pending != nil {
 		open = nil
 		for i := range rows {
@@ -191,20 +191,38 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 		}
 	}
 	if open == nil {
-		return Rotation{}, errors.New("ledger: the log has no key to rotate from")
+		return nil, nil, time.Time{}, errors.New("ledger: the log has no key to rotate from")
 	}
 	if len(rows) >= store.LedgerKeyMax {
-		return Rotation{}, ErrKeyLimit
+		return nil, nil, time.Time{}, ErrKeyLimit
 	}
-	notBefore := now.Add(r.opt.Lead).Truncate(time.Second) // whole seconds: the published RFC 3339 time and the signing switch are one instant
 	if req.Emergency {
 		notBefore = now
+	} else {
+		notBefore = at.UTC().Add(r.opt.Lead).Truncate(time.Second)
+		if notBefore.Before(at.UTC().Add(r.opt.Lead)) {
+			notBefore = notBefore.Add(time.Second) // round up: the published switch is never sooner than the lead
+		}
 	}
 	if !notBefore.After(open.NotBefore) { // a key minted this very second: the new one starts a second after it
 		notBefore = open.NotBefore.Add(time.Second)
 	}
 	if pending != nil && !notBefore.Before(pending.NotBefore) { // it would not start before the pending key: nothing to supersede
-		return Rotation{}, &PendingError{KeyID: pending.KeyID, NotBefore: pending.NotBefore}
+		return nil, nil, time.Time{}, &PendingError{KeyID: pending.KeyID, NotBefore: pending.NotBefore}
+	}
+	return pending, open, notBefore, nil
+}
+
+func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation, error) {
+	c := r.cfg
+	rows, err := r.rows(ctx)
+	if err != nil {
+		return Rotation{}, err
+	}
+	now := c.Clock().UTC()
+	pending, open, notBefore, err := r.plan(rows, now, req)
+	if err != nil {
+		return Rotation{}, err
 	}
 	gen := nextGeneration(rows)
 	if r.opt.Generations > 0 && gen > r.opt.Generations {
@@ -224,6 +242,31 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	if err != nil {
 		return Rotation{}, fmt.Errorf("ledger: the new log key %s has no verifier: %w", key.KeyID, err)
 	}
+	// An emergency rotation decides, and commits, with the ring held: no signature can be made from the moment the clock is
+	// read until the new key is installed, so a pending key that is not yet started when it is read cannot start signing
+	// before the commit closes it (a key that did sign is never closed at its own start). If the pending key has started by
+	// then, the plan is a plain emergency rotation over it, which closes it at now.
+	held := false
+	if req.Emergency {
+		now = r.ring.hold().UTC()
+		held = true
+		defer func() {
+			if held {
+				r.ring.release()
+			}
+		}()
+		rows2, err := r.rows(ctx)
+		if err != nil {
+			return Rotation{}, err
+		}
+		if pending, open, notBefore, err = r.plan(rows2, now, req); err != nil {
+			return Rotation{}, err
+		}
+		if nextGeneration(rows2) != gen {
+			return Rotation{}, errors.New("ledger: the log's keys changed during the rotation: try again")
+		}
+	}
+	now = now.Truncate(time.Second)
 	row := store.LedgerKey{KeyID: key.KeyID, Origin: c.Origin, Generation: gen, PublicKey: pub, NotBefore: notBefore}
 	trigger, principal := "admin", req.Principal
 	if req.Scheduled {
@@ -290,8 +333,12 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	}
 	out := Rotation{KeyID: key.KeyID, NotBefore: notBefore, PreviousKeyID: open.KeyID, Emergency: req.Emergency}
 	if rec != nil {
-		out.Seq, _ = seqOf(rec["seq"])
-		out.Hash, _ = rec["hash"].(string)
+		if seq, ok := seqOf(rec["seq"]); ok {
+			out.Seq = seq
+			out.Hash, _ = rec["hash"].(string)
+		} else { // never report a hash with a made-up sequence number
+			c.Log.ErrorContext(ctx, "ledger: the rotation record's sequence number is not a number", "type", fmt.Sprintf("%T", rec["seq"]))
+		}
 	}
 	// The ring learns the new key at once, from what was built before the commit and with no read that could fail: the switch
 	// needs no restart, and an emergency key signs from the next checkpoint.
@@ -299,7 +346,14 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	if pending != nil {
 		out.Supersedes, drop = pending.KeyID, pending.KeyID // the superseded key can never sign
 	}
-	r.ring.add(ringEntry{id: key.KeyID, notBefore: notBefore, signer: newSigner}, newVerifier, drop)
+	entry := ringEntry{id: key.KeyID, notBefore: notBefore, signer: newSigner}
+	if held {
+		r.ring.addHeld(entry, newVerifier, drop)
+		r.ring.release()
+		held = false
+	} else {
+		r.ring.add(entry, newVerifier, drop)
+	}
 	c.Log.InfoContext(ctx, "ledger: log key rotation started", "key_id", key.KeyID, "replaces", open.KeyID, "not_before", pycompat.ISO(notBefore),
 		"emergency", req.Emergency, "trigger", trigger)
 	return out, nil
@@ -318,6 +372,9 @@ func reasonText(req RotateRequest) string {
 
 func seqOf(v any) (int64, bool) {
 	switch n := v.(type) {
+	case json.Number: // what the store returns
+		s, err := n.Int64()
+		return s, err == nil
 	case int64:
 		return n, true
 	case int:

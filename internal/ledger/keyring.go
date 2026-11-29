@@ -3,6 +3,7 @@ package ledger
 import (
 	"bytes"
 	"errors"
+	"log/slog"
 	"runtime"
 	"sort"
 	"strconv"
@@ -27,11 +28,12 @@ type Keyring struct {
 	entries []ringEntry // oldest first
 	all     []note.Verifier
 	pins    map[uint64]pin // by goroutine: the key its KeyHash chose, held for its next Sign
+	pinSeq  uint64
 }
 
 type pin struct {
-	e  ringEntry
-	at time.Time
+	e   ringEntry
+	seq uint64 // the order pins were made in, for the cap
 }
 
 type ringEntry struct {
@@ -42,9 +44,9 @@ type ringEntry struct {
 
 var _ note.Signer = (*Keyring)(nil)
 
-// pinFor is how long a pin of a goroutine that never signed is kept before it is dropped (it only bounds memory: no other
-// goroutine ever waits on or uses it).
-const pinFor = time.Minute
+// maxPins bounds the pins held at once (one per goroutine between its KeyHash and Sign). A pin is removed only by its own
+// goroutine's Sign or KeyHash, never by age; past this many, the oldest is dropped with an error logged.
+const maxPins = 4096
 
 func newKeyring(name string, clock func() time.Time) *Keyring {
 	if clock == nil {
@@ -67,6 +69,21 @@ func (k *Keyring) set(entries []ringEntry, all []note.Verifier) {
 func (k *Keyring) add(e ringEntry, v note.Verifier, drop string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.addHeld(e, v, drop)
+}
+
+// hold stops every KeyHash, Sign and Current until release, and returns the clock's time as of that instant: no signature is
+// made at a later time than the returned one while held. An emergency rotation decides and commits under it.
+func (k *Keyring) hold() time.Time {
+	k.mu.Lock()
+	return k.clock()
+}
+
+// release ends a hold.
+func (k *Keyring) release() { k.mu.Unlock() }
+
+// addHeld is add for a caller that holds the ring (hold).
+func (k *Keyring) addHeld(e ringEntry, v note.Verifier, drop string) {
 	entries := make([]ringEntry, 0, len(k.entries)+1)
 	for _, o := range k.entries {
 		if drop == "" || o.id != drop { // a superseded pending key leaves the signing set (its verifier stays)
@@ -112,8 +129,8 @@ func gid() uint64 {
 // note.Sign calls the two on a signer in a row, on one goroutine, so that the hash and the signature of one note always come
 // from the same key however a switch, a Tick or another goroutine's signing falls between them, however long the pause. The
 // pin is per goroutine, a copy of the entry untouched by set, so goroutines never wait for or disturb each other, and a
-// KeyHash with no Sign after it is only replaced by that goroutine's next KeyHash (stale pins of goroutines that never
-// came back are dropped after pinFor).
+// KeyHash with no Sign after it is only replaced by that goroutine's next KeyHash. A pin is never aged out: only its own
+// goroutine's Sign removes it (see maxPins for the cap).
 func (k *Keyring) KeyHash() uint32 {
 	g := gid()
 	k.mu.Lock()
@@ -125,13 +142,20 @@ func (k *Keyring) KeyHash() uint32 {
 	if k.pins == nil {
 		k.pins = map[uint64]pin{}
 	}
-	now := time.Now()
-	for id, p := range k.pins {
-		if now.Sub(p.at) > pinFor {
-			delete(k.pins, id)
+	if _, again := k.pins[g]; !again && len(k.pins) >= maxPins {
+		// More goroutines hold an unpaired pin than any signer ever has: they leaked. Drop the oldest (by the order pins were
+		// made, never by a clock: a pin in flight is never aged out), and say so.
+		oldest, seq := uint64(0), uint64(0)
+		for id, p := range k.pins {
+			if seq == 0 || p.seq < seq {
+				oldest, seq = id, p.seq
+			}
 		}
+		delete(k.pins, oldest)
+		slog.Error("ledger: the log key ring holds too many unpaired KeyHash calls; the oldest is dropped", "max", maxPins)
 	}
-	k.pins[g] = pin{e: e, at: now}
+	k.pinSeq++
+	k.pins[g] = pin{e: e, seq: k.pinSeq}
 	return e.signer.KeyHash()
 }
 
