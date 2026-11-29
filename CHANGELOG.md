@@ -13,14 +13,22 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 This release is **expand-only**: its new migration (2, `clearance_ledger_keys` for C-19) adds a table and changes no
 existing one, `min_core` stays 0.0.0 and the compatibility row is not no-rollback, so rolling back to 0.59.0 on the
-upgraded schema works (0.59.0 ignores the new table). Every new setting is off by default.
+upgraded schema works (0.59.0 ignores the new table). Every new setting is off by default, and an install that leaves
+them off rolls back to 0.59.0 as before. Three settings, once turned on, close that path:
 
-**One exception: the dual-group migration's step 3.** An agent at step 3 removes the legacy ClearanceGrant objects and
+- **`ledger.key.source: minted` (C-19).** The 0.59.0 chart and core know only a file key: the 0.59.0 chart reads
+  `ledger.key` as a string and requires `ledger.existingSecret`, and the minted key lives in core-created Secrets in a
+  format 0.59.0 was not written to read. A minted install rolls back only to 0.60.0 or later.
+- **`database.auth: iam` (C-18).** The 0.59.0 core connects with a password, and an IAM-only database role has none. Roll
+  back to 0.59.0 only after switching the install back to `password` with a role that has one.
+- **The dual-group migration's step 3**, below.
+
+**The dual-group migration's step 3.** An agent at step 3 removes the legacy ClearanceGrant objects and
 then the legacy CRD (only when nothing on the cluster still depends on them). The 0.59.0 agent chart does not render the
 domain's CRD and writes only to the legacy group, so an install that has reached step 3 cannot roll its agent back to
 0.59.0: the legacy CRD and its grants are gone, and a rollback to the 0.59.0 chart does not restore the CRD. Roll back such an install only to a
 release that has the dual-group migration (0.60.0 or later), or stay at step 2 until you no longer need a rollback to
-0.59.0. Steps 1 and 2 keep both groups and roll back to 0.59.0 as before. The core and schema rollback above is unaffected.
+0.59.0. Steps 1 and 2 keep both groups and roll back to 0.59.0 as before.
 
 ### Added
 
