@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -169,5 +170,58 @@ func TestTheLedgerKeyRefusals(t *testing.T) {
 	// Positive: the minted values render.
 	if out, err := helm(t, minted...); err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+// ledger.key.denyTokenSecrets renders a cluster-scoped admission policy that denies the core's ServiceAccount a token Secret;
+// it is off unless asked for, and refused where it would do nothing.
+func TestTheTokenSecretDenyPolicy(t *testing.T) {
+	for _, o := range render(t, "-f", valuesFile("minted-values.yaml")) {
+		if strings.HasPrefix(o["kind"].(string), "ValidatingAdmissionPolicy") {
+			t.Fatalf("a %s renders by default", o["kind"])
+		}
+	}
+	objs := render(t, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.denyTokenSecrets=true")
+	var pol, bind obj
+	for _, o := range objs {
+		switch o["kind"] {
+		case "ValidatingAdmissionPolicy":
+			pol = o
+		case "ValidatingAdmissionPolicyBinding":
+			bind = o
+		}
+	}
+	if pol == nil || bind == nil {
+		t.Fatalf("policy %v binding %v", pol != nil, bind != nil)
+	}
+	name := get(pol, "metadata", "name")
+	cond := fmt.Sprint(get(pol, "spec", "matchConditions", 0, "expression"))
+	val := fmt.Sprint(get(pol, "spec", "validations", 0, "expression"))
+	if get(bind, "spec", "policyName") != name || get(bind, "spec", "validationActions", 0) != "Deny" ||
+		get(bind, "spec", "matchResources", "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name") != "clearance" {
+		t.Errorf("binding %v", bind["spec"])
+	}
+	// Only CREATE of secrets, only by the core's own ServiceAccount, and every field is has()-guarded.
+	if fmt.Sprint(get(pol, "spec", "matchConstraints", "resourceRules", 0, "operations")) != "[CREATE]" ||
+		fmt.Sprint(get(pol, "spec", "matchConstraints", "resourceRules", 0, "resources")) != "[secrets]" {
+		t.Errorf("rules %v", get(pol, "spec", "matchConstraints"))
+	}
+	for _, want := range []string{"has(request.userInfo)", "has(request.userInfo.username)", "== 'system:serviceaccount:clearance:t-clearance-core'"} {
+		if !strings.Contains(cond, want) {
+			t.Errorf("matchCondition %q lacks %q", cond, want)
+		}
+	}
+	if !strings.Contains(val, "has(object.type)") || !strings.Contains(val, "kubernetes.io/service-account-token") {
+		t.Errorf("validation %q", val)
+	}
+	// Negative: where the key is not minted, or the ledger is off, the setting is refused.
+	for name, args := range map[string][]string{
+		"the file source": {"-f", valuesFile("minimal-values.yaml"), "--set", "ledger.enabled=true", "--set", "ledger.witnessPolicy=quorum none",
+			"--set", "ledger.key.existingSecret=k", "--set", "ledger.key.denyTokenSecrets=true"},
+		"the ledger off": {"-f", valuesFile("minimal-values.yaml"), "--set", "ledger.key.denyTokenSecrets=true"},
+	} {
+		if _, err := helm(t, args...); err == nil {
+			t.Errorf("%s: denyTokenSecrets rendered", name)
+		}
 	}
 }

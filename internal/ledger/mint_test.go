@@ -498,3 +498,51 @@ func TestARefusedOriginStoresNothing(t *testing.T) {
 		t.Fatalf("the corrected origin does not mint: %v", err)
 	}
 }
+
+// A Secret under a generation's name that is not Opaque was not made by the core: Get refuses it, so it is never adopted.
+func TestTheSecretStoreRefusesASecretThatIsNotOpaque(t *testing.T) {
+	ctx := context.Background()
+	s, fk := secretRig(t)
+	m, _ := ledger.NewKey("test-log")
+	if err := s.Create(ctx, 1, ledger.StoredKey{KeyID: m.ID, Secret: m.Secret}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Get(ctx, 1); err != nil {
+		t.Fatalf("the core's own Opaque Secret: %v", err)
+	}
+	fk.secrets["rel-ledger-key-1"]["type"] = "kubernetes.io/service-account-token"
+	_, err := s.Get(ctx, 1)
+	if err == nil || !strings.Contains(err.Error(), "not Opaque") || strings.Contains(err.Error(), "PRIVATE") {
+		t.Fatalf("a service-account-token Secret was adopted: %v", err)
+	}
+	// And through the mint: the foreign Secret in the first generation's slot stops the start and records nothing.
+	st := memory.New()
+	cfg := ledger.MintConfig{Origin: "test-log", Keys: s, Store: st, Clock: func() time.Time { return t0 }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	if _, err := ledger.EnsureKey(ctx, cfg); err == nil {
+		t.Fatal("started with a foreign Secret in the key's slot")
+	}
+	if ks, _ := st.LedgerKeys(ctx); len(ks) != 0 {
+		t.Fatal("a row was recorded for a foreign Secret")
+	}
+}
+
+// A stored key named for another log than the configured origin is refused before a row is written; one whose name matches is adopted.
+func TestAStoredKeyOfAnotherOriginIsNotRecorded(t *testing.T) {
+	ctx := context.Background()
+	other, _ := ledger.NewKey("another-log")
+	r := newRig()
+	_ = r.ks.Create(ctx, 1, ledger.StoredKey{KeyID: other.ID, Secret: other.Secret})
+	if _, err := ledger.EnsureKey(ctx, r.cfg()); err == nil || !strings.Contains(err.Error(), "another log") {
+		t.Fatalf("a key of another origin was adopted: %v", err)
+	}
+	if len(r.keys(t)) != 0 || len(r.mintRecords(t)) != 0 {
+		t.Fatal("a row or a record was written for a key of another origin")
+	}
+	// Positive: a stored key whose origin matches is adopted.
+	r2 := newRig()
+	mine, _ := ledger.NewKey("test-log")
+	_ = r2.ks.Create(ctx, 1, ledger.StoredKey{KeyID: mine.ID, Secret: mine.Secret})
+	if _, err := ledger.EnsureKey(ctx, r2.cfg()); err != nil || len(r2.keys(t)) != 1 || r2.keys(t)[0].KeyID != mine.ID {
+		t.Fatalf("a matching stored key was not adopted: %v", err)
+	}
+}

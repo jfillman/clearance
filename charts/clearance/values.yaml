@@ -203,8 +203,9 @@ ledger:
   enabled: false
   # The log's signing key (C-19). Where it comes from is key.source:
   #   file (default): an existing Secret holding a signed-note Ed25519 secret key, mounted read-only at
-  #       /etc/clearance/ledger/<key.item> (CLEARANCE_LEDGER_KEY_FILE). The chart never creates it; `clearance ledger keygen`
-  #       does (and `clearance keys init`, once it exists, creates it when the source is file).
+  #       /etc/clearance/ledger/<key.item> (CLEARANCE_LEDGER_KEY_FILE). The chart never creates the Secret. `clearance ledger
+  #       keygen` only writes the key to a file (and `clearance keys init`, once it exists, will create the key when the source
+  #       is file): you create the Secret from that file yourself, see key.existingSecret below.
   #   minted: the core makes the Ed25519 key on first start, records it in the chain, keeps the private half as a Secret
   #       in its own namespace and publishes the public half (GET /v1/ledger/keys). The chart then renders a namespaced
   #       Role and RoleBinding (create and get on secrets) for the core, and no key mount. Needs etcd encryption at rest.
@@ -223,7 +224,10 @@ ledger:
   #   key.origin: ""                 source minted: the log's name (CLEARANCE_LEDGER_ORIGIN; empty: clearance-ledger)
   #   key.generations: 16            source minted: how many key generations the core may read back: its Role's `get` is
   #                                  limited to the Secrets <prefix>-1 to <prefix>-N (1 to 1000); it can read no other Secret
-  # store, origin and generations with source file are refused.
+  #   key.denyTokenSecrets: false    source minted: render a ValidatingAdmissionPolicy and binding (cluster-scoped, so off by
+  #                                  default) denying the core's ServiceAccount CREATE of Secrets of type
+  #                                  kubernetes.io/service-account-token, which `create` on secrets could otherwise make and read back
+  # store, origin, generations and denyTokenSecrets with source file are refused.
   key: null
   # DEPRECATED, accepted until the next MAJOR chart version (NOTES says so when used): ledger.existingSecret is
   # ledger.key.existingSecret, and a string ledger.key is ledger.key.item.

@@ -207,6 +207,11 @@ func (s *SecretStore) Get(ctx context.Context, gen int) (StoredKey, error) {
 	if err := json.Unmarshal(raw, &o); err != nil {
 		return StoredKey{}, fmt.Errorf("ledger: Secret %s is not readable", name)
 	}
+	// The core made this Secret Opaque. Any other type (a kubernetes.io/service-account-token someone with create on
+	// secrets made under this name, say) was not made by the core: it is never adopted.
+	if o.Type != "Opaque" {
+		return StoredKey{}, fmt.Errorf("ledger: Secret %s is of type %q, not Opaque: not a key the core made, not adopted", name, o.Type)
+	}
 	skey, e1 := base64.StdEncoding.DecodeString(o.Data[secretKeyField])
 	id, e2 := base64.StdEncoding.DecodeString(o.Data[secretIDField])
 	if e1 != nil || e2 != nil || len(skey) == 0 || len(id) == 0 {

@@ -715,7 +715,16 @@ updated or deleted, and read back by the same name (fields `skey` and `key_id`).
 the core's ServiceAccount only. Kubernetes cannot narrow `create` by name, but `get` is limited with `resourceNames` to
 `<prefix>-1` to `<prefix>-N` (`ledger.key.generations`, default 16, at most 1000), so the core can read no other Secret in
 its namespace (the first name is known before the first mint, so a first start and crash recovery can both check it).
-That grant is real: whoever runs code as the core's ServiceAccount can create Secrets in that namespace. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
+That grant is real: whoever runs code as the core's ServiceAccount can create Secrets in that namespace.
+`create` cannot be narrowed by name or type, so there is a residual risk in it: with the core's token an attacker can create
+`<prefix>-2` as a `kubernetes.io/service-account-token` Secret annotated for another ServiceAccount in the namespace, and
+then read the token back with `get`. Two controls close it. (a) **The core refuses to adopt** any Secret that is not of type
+`Opaque`: it reads generation Secrets only as the ones it made. That protects the log key, not the namespace.
+(b) `ledger.key.denyTokenSecrets: true` renders a ValidatingAdmissionPolicy and binding that deny CREATE of
+`kubernetes.io/service-account-token` Secrets by the core's ServiceAccount (matched on `request.userInfo.username`; every
+CEL field is `has()`-guarded, so an odd request is allowed rather than refused cluster-wide). It is cluster-scoped, so it is off
+by default and bound to the release namespace. A hosted platform should enforce (b) cluster-wide for its tenant namespaces,
+with its own policy if it does not use the chart's. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
 alter the chain (the witnesses hold the last checkpoint they cosigned); a non-exportable KMS-held key is the later target
 for a multi-tenant host.
 

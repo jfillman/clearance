@@ -219,9 +219,13 @@ func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
 	default:
 		return fmt.Errorf("ledger: reading the key store: %w", err)
 	}
-	_, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret)))
+	signer, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret)))
 	if err != nil {
 		return fmt.Errorf("ledger: the stored log key %s is not an Ed25519 signed-note secret key", key.KeyID)
+	}
+	// The key's name is its origin: a stored key named for another log is refused before a row or a record is written.
+	if signer.Name() != c.Origin {
+		return fmt.Errorf("ledger: the stored log key %s is named for another log than CLEARANCE_LEDGER_ORIGIN (%q): not recorded", key.KeyID, c.Origin)
 	}
 	pub, err := publicOfSecret(string(key.Secret))
 	if err != nil {
