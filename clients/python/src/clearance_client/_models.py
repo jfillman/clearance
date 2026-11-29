@@ -18,7 +18,7 @@ CONTRACT_VERSION = "1.0.0"
 
 RECORD_KINDS: tuple[str, ...] = ("session.open", "run.launch", "run.delete", "run.finish", "human.answer", "session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome", "deploy.exception", "deploy.degraded", "federated.decision", "observation", "assessment", "resolution", "observation.health", "observation.verification", "grc.push", "grc.report")
 
-__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
+__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -1661,6 +1661,44 @@ class IndexStatus(Model):
     receipts: bool
     revocations: bool
     warm: bool
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class LedgerKeyRotateRequest(Model):
+    """Contract schema LedgerKeyRotateRequest (a request type: unknown keys are refused by the core)."""
+
+    _STRICT: ClassVar[bool] = True
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("emergency", "emergency", ("bool",), False),
+        Field("reason", "reason", ("str",), False),
+    )
+
+    emergency: bool | None = None
+    reason: str | None = None
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class LedgerKeyRotated(Model):
+    """Contract schema LedgerKeyRotated."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("emergency", "emergency", ("bool",), True),
+        Field("hash", "hash", ("str",), False),
+        Field("key_id", "key_id", ("str",), True),
+        Field("not_before", "not_before", ("str",), True),
+        Field("previous_key_id", "previous_key_id", ("str",), True),
+        Field("seq", "seq", ("nullable", ("int",)), True),
+        Field("supersedes", "supersedes", ("str",), False),
+    )
+
+    emergency: bool
+    hash: str | None = None
+    key_id: str
+    not_before: str
+    previous_key_id: str
+    seq: int | None
+    supersedes: str | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -3441,6 +3479,8 @@ MODELS: dict[str, type[Model]] = {
     "Health": Health,
     "Hold": Hold,
     "IndexStatus": IndexStatus,
+    "LedgerKeyRotateRequest": LedgerKeyRotateRequest,
+    "LedgerKeyRotated": LedgerKeyRotated,
     "LedgerPublishedKey": LedgerPublishedKey,
     "LedgerPublishedKeys": LedgerPublishedKeys,
     "LedgerStatus": LedgerStatus,
@@ -3546,6 +3586,7 @@ OPERATIONS: dict[str, Operation] = {
     "getKeys": Operation("GET", "/v1/keys", "none", 65536, None, TokenJWKS),
     "revokeKey": Operation("POST", "/v1/keys/{kid}/revoke", "bearer", 4096, RevokeRequest, TokenKeyRevoked),
     "getLedgerKeys": Operation("GET", "/v1/ledger/keys", "none", 65536, None, LedgerPublishedKeys),
+    "rotateLedgerKey": Operation("POST", "/v1/ledger/keys/rotate", "bearer", 4096, LedgerKeyRotateRequest, LedgerKeyRotated),
     "getLedgerVKeys": Operation("GET", "/v1/ledger/vkeys", "none", 65536, None, None, True),
     "setObservationResolutions": Operation("POST", "/v1/observations/resolutions", "bearer", 65536, GateBulkResolutionRequest, GateBulkResolutionResult),
     "setObservationResolution": Operation("POST", "/v1/observations/{seq}/resolution", "bearer", 16384, GateResolutionRequest, GateResolutionRecorded),

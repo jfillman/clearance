@@ -59,10 +59,8 @@ func fixedKeys(t *testing.T, st store.Store) {
 		if err := w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k0a1b2c3d4e5f6071", Origin: "example-log", Generation: 1, PublicKey: bytes.Repeat([]byte{0x11}, 32), NotBefore: keyT0}); err != nil {
 			return err
 		}
-		if err := w.CloseLedgerKey(context.Background(), "k0a1b2c3d4e5f6071", end); err != nil {
-			return err
-		}
-		return w.AddLedgerKey(context.Background(), store.LedgerKey{KeyID: "k8f7e6d5c4b3a2910", Origin: "example-log", Generation: 2, PublicKey: bytes.Repeat([]byte{0x22}, 32), NotBefore: end})
+		// A rotation: the second key is the pending one, and the first is closed at its not_before in the same transaction.
+		return w.RotateLedgerKey(context.Background(), store.LedgerKey{KeyID: "k8f7e6d5c4b3a2910", Origin: "example-log", Generation: 2, PublicKey: bytes.Repeat([]byte{0x22}, 32), NotBefore: end}, keyT0)
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -178,6 +176,39 @@ func TestLedgerKeysMatchTheAdapterDecoderFixture(t *testing.T) {
 	bad, _ := jsonschema.UnmarshalJSON(strings.NewReader(`{"keys":[{"key_id":"k1","public_key":"x","not_before":"x"}]}`))
 	if sch.Validate(bad) == nil {
 		t.Fatal("the schema accepted a key with no not_after")
+	}
+}
+
+// A rotation in progress (C-20): the key in use is closed at the pending key's not_before, which is still ahead of the core's
+// clock. The cloud adapter's strict decoder accepts a future not_before, and the two instants are the same.
+func TestLedgerKeysShowAPendingKey(t *testing.T) {
+	st := memory.New()
+	fixedKeys(t, st) // the second key starts a day after keyT0, the server's clock: it is pending
+	rec := getPath(ledgerKeysServer(t, st, true), "/v1/ledger/keys")
+	var got struct {
+		Keys []struct {
+			KeyID     string  `json:"key_id"`
+			NotBefore string  `json:"not_before"`
+			NotAfter  *string `json:"not_after"`
+		} `json:"keys"`
+	}
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &got) != nil || len(got.Keys) != 2 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if err := strictDecode(rec.Body.Bytes()); err != nil {
+		t.Fatalf("the adapter's decoder refused a pending key: %v", err)
+	}
+	old, next := got.Keys[0], got.Keys[1]
+	if nb, _ := time.Parse(time.RFC3339, next.NotBefore); !nb.After(keyT0) {
+		t.Fatalf("the pending key starts %s, not after the clock %s", next.NotBefore, keyT0)
+	}
+	if old.NotAfter == nil || *old.NotAfter != next.NotBefore || next.NotAfter != nil {
+		t.Fatalf("the key in use is closed at the pending key's not_before: %+v", got.Keys)
+	}
+	// Negative: the decoder still refuses a pending key that starts before the key it replaces (periods may not overlap).
+	if err := strictDecode([]byte(`{"keys":[{"key_id":"k1","public_key":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32)) + `","not_before":"2026-11-29T10:00:00Z","not_after":null},` +
+		`{"key_id":"k2","public_key":"` + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32)) + `","not_before":"2026-11-29T09:00:00Z","not_after":null}]}`)); err == nil {
+		t.Fatal("the decoder accepted keys out of order")
 	}
 }
 

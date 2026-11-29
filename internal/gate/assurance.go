@@ -43,3 +43,14 @@ func (s *Service) Credentials() (token.Signer, string, error) {
 	}
 	return s.Tokens.Signer, s.Tokens.issuer(), nil
 }
+
+// LedgerAdmin is the person behind p when they are an admin: the standing rotating the evidence ledger's log key needs
+// (C-20), the same as publishing a packet. Otherwise an *Error (DG-LEDGER-ADMIN 403, DG-DELEGATE, DG-PERSON).
+func (s *Service) LedgerAdmin(ctx context.Context, p authn.Principal, onBehalfOf string) (Subscriber, error) {
+	person, via, who, err := s.admin(ctx, p, onBehalfOf, "DG-LEDGER-ADMIN",
+		"Only an admin, or a delegate naming one, may rotate the evidence ledger's log key.")
+	if err != nil {
+		return Subscriber{}, err
+	}
+	return Subscriber{Person: person, Via: via, Sub: who.sub, Iss: who.iss}, nil
+}

@@ -471,6 +471,33 @@ func TestRevokeCommands(t *testing.T) {
 	}
 }
 
+func TestKeysRotateLedgerArm(t *testing.T) {
+	core, coreURL := serveCore(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){
+		"POST /v1/ledger/keys/rotate": answer(200, map[string]any{"key_id": "k0000000000000002", "previous_key_id": "k0000000000000001",
+			"not_before": "2026-11-29T10:10:00Z", "emergency": false, "seq": 12})})
+	h := newHarness(t, "https://api.invalid")
+	h.setenv("CLEARANCE_URL", coreURL)
+	h.env.IsTTY = true
+	if code, out, errs := h.run((*Env).KeyRotate, "--ledger", "--yes"); code != 0 || !strings.Contains(out, "k0000000000000002 replaces k0000000000000001 from 2026-11-29T10:10:00Z") ||
+		core.reqs[0].Body["emergency"] != false || core.reqs[0].Header.Get("X-Clearance-Via") != "cli" {
+		t.Fatalf("%d %q %q", code, out, errs)
+	}
+	if code, _, errs := h.run((*Env).KeyRotate, "--ledger", "--emergency", "--reason", "key exposed", "--yes"); code != 0 ||
+		core.reqs[1].Body["emergency"] != true || core.reqs[1].Body["reason"] != "key exposed" {
+		t.Fatalf("%d %q", code, errs)
+	}
+	// Negatives: no arm named, an emergency without a reason, a stray argument. Nothing is sent for any of them.
+	n := core.n()
+	for _, args := range [][]string{{"--yes"}, {"--ledger", "--emergency", "--yes"}, {"--ledger", "extra", "--yes"}} {
+		if code, _, _ := h.run((*Env).KeyRotate, args...); code != ExitUsage {
+			t.Errorf("%v: exit %d, want usage", args, code)
+		}
+	}
+	if core.n() != n {
+		t.Fatal("a rotation that was refused as a usage error was sent")
+	}
+}
+
 func TestRevokeKeyBackdateAsksAndSaysHowManyReceiptsItWouldFail(t *testing.T) {
 	core, coreURL := serveCore(t, map[string]func(http.ResponseWriter, *http.Request, map[string]any){
 		"POST /v1/assurance/recipients/firm/keys/kid1/revoke": func(w http.ResponseWriter, r *http.Request, body map[string]any) {

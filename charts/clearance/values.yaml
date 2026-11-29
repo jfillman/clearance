@@ -227,7 +227,16 @@ ledger:
   #   key.denyTokenSecrets: false    source minted: render a ValidatingAdmissionPolicy and binding (cluster-scoped, so off by
   #                                  default) denying the core's ServiceAccount CREATE of Secrets of type
   #                                  kubernetes.io/service-account-token, which `create` on secrets could otherwise make and read back
-  # store, origin, generations and denyTokenSecrets with source file are refused.
+  #   key.rotationLead: ""           source minted: how far ahead a rotation's new key starts signing (CLEARANCE_LEDGER_KEY_ROTATION_LEAD,
+  #                                  a Go duration, 1s to 168h; empty: 10m). It is the window for every witness to learn the new key
+  #                                  first, so it must be at least the time a witness takes to learn a pending key (a hosted witness:
+  #                                  the cloud's cell-key interval plus its minimum notice, plus a margin: docs/core.md, Witnesses).
+  #                                  `clearance keys rotate --ledger` (POST /v1/ledger/keys/rotate) starts a rotation; --emergency has no lead
+  #   key.maxAge: ""                 source minted: rotate the key on a schedule, once the key in use is older than this
+  #                                  (CLEARANCE_LEDGER_KEY_MAX_AGE, a Go duration, 24h to 8760h; empty: never)
+  # The core refuses a rotation past key.generations (default 16): its Role can read back no more Secrets than that, so a key made
+  # past it could be created and never read again. Raise key.generations before the log gets there.
+  # store, origin, generations, denyTokenSecrets, rotationLead and maxAge with source file are refused.
   key: null
   # DEPRECATED, accepted until the next MAJOR chart version (NOTES says so when used): ledger.existingSecret is
   # ledger.key.existingSecret, and a string ledger.key is ledger.key.item.

@@ -83,6 +83,9 @@ type Options struct {
 	// LedgerKeys serves GET /v1/ledger/keys and /v1/ledger/vkeys from the store's key table: the ledger's log key is
 	// minted by the core (C-19). Off, both answer 404.
 	LedgerKeys bool
+	// LedgerRotator rotates that minted key (POST /v1/ledger/keys/rotate, C-20); nil answers the route 404 (the key is not
+	// minted: a key read from a file is rotated by hand).
+	LedgerRotator LedgerRotator
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64

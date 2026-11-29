@@ -75,22 +75,54 @@ func (t *tx) AddLedgerKey(ctx context.Context, k store.LedgerKey) error {
 	return nil
 }
 
-func (t *tx) CloseLedgerKey(ctx context.Context, keyID string, at time.Time) error {
+func (t *tx) RotateLedgerKey(ctx context.Context, next store.LedgerKey, now time.Time) error {
 	v, err := t.view()
 	if err != nil {
 		return err
 	}
-	if _, err := store.CheckCloseLedgerKey(v.lkeys, keyID, at); err != nil {
+	open, err := store.CheckRotateLedgerKey(v.lkeys, next, now)
+	if err != nil {
 		return err
 	}
 	if err := t.lock(); err != nil {
 		return err
 	}
 	defer t.mu.Unlock()
-	next := cloneLedgerKeys(v.lkeys)
-	i := slices.IndexFunc(next, func(k store.LedgerKey) bool { return k.KeyID == keyID })
-	end := at.UTC()
-	next[i].NotAfter = &end
-	t.lkeys = next
+	rows := cloneLedgerKeys(v.lkeys)
+	i := slices.IndexFunc(rows, func(k store.LedgerKey) bool { return k.KeyID == open.KeyID })
+	end := next.NotBefore.UTC()
+	rows[i].NotAfter = &end
+	next.PublicKey = bytes.Clone(next.PublicKey)
+	next.NotBefore, next.CreatedAt = end, time.Now().UTC()
+	rows = append(rows, next)
+	sortLedgerKeys(rows)
+	t.lkeys = rows
+	return nil
+}
+
+func (t *tx) SupersedeLedgerKey(ctx context.Context, next store.LedgerKey, now time.Time) error {
+	v, err := t.view()
+	if err != nil {
+		return err
+	}
+	pending, inUse, err := store.CheckSupersedeLedgerKey(v.lkeys, next, now)
+	if err != nil {
+		return err
+	}
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	rows := cloneLedgerKeys(v.lkeys)
+	start, end := pending.NotBefore.UTC(), next.NotBefore.UTC()
+	i := slices.IndexFunc(rows, func(k store.LedgerKey) bool { return k.KeyID == pending.KeyID })
+	rows[i].NotAfter = &start // zero length: never used
+	j := slices.IndexFunc(rows, func(k store.LedgerKey) bool { return k.KeyID == inUse.KeyID })
+	rows[j].NotAfter = &end
+	next.PublicKey = bytes.Clone(next.PublicKey)
+	next.NotBefore, next.CreatedAt = end, time.Now().UTC()
+	rows = append(rows, next)
+	sortLedgerKeys(rows)
+	t.lkeys = rows
 	return nil
 }

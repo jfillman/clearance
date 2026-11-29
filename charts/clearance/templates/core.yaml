@@ -327,6 +327,17 @@ spec:
             - name: CLEARANCE_LEDGER_ORIGIN
               value: {{ . | quote }}
             {{- end }}
+            {{- /* The Role reads back exactly generations 1 to N, so the core refuses a rotation past N (C-20). */}}
+            - name: CLEARANCE_LEDGER_KEY_GENERATIONS
+              value: {{ default 16 $lk.generations | int | quote }}
+            {{- with $lk.rotationLead }}
+            - name: CLEARANCE_LEDGER_KEY_ROTATION_LEAD
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $lk.maxAge }}
+            - name: CLEARANCE_LEDGER_KEY_MAX_AGE
+              value: {{ . | quote }}
+            {{- end }}
             {{- else }}
             - name: CLEARANCE_LEDGER_KEY_FILE
               value: /etc/clearance/ledger/{{ $lk.item }}

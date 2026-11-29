@@ -177,6 +177,38 @@ func TestTheLedgerKeyRefusals(t *testing.T) {
 	}
 }
 
+// C-20: the rotation settings reach the core as environment; unset they add only the generations bound (the Role's reach).
+func TestTheLedgerKeyRotationSettings(t *testing.T) {
+	e := env(container(t, find(render(t, "-f", valuesFile("minted-values.yaml")), "Deployment", "t-clearance-core")))
+	if e["CLEARANCE_LEDGER_KEY_ROTATION_LEAD"] != "30m" || e["CLEARANCE_LEDGER_KEY_MAX_AGE"] != "8760h" {
+		t.Errorf("the minted example's rotation settings: %v", e)
+	}
+	e = env(container(t, find(render(t, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.rotationLead=", "--set", "ledger.key.maxAge="), "Deployment", "t-clearance-core")))
+	if e["CLEARANCE_LEDGER_KEY_GENERATIONS"] != "16" {
+		t.Errorf("the generations bound is %q, want the Role's 16", e["CLEARANCE_LEDGER_KEY_GENERATIONS"])
+	}
+	for _, k := range []string{"CLEARANCE_LEDGER_KEY_ROTATION_LEAD", "CLEARANCE_LEDGER_KEY_MAX_AGE"} {
+		if _, ok := e[k]; ok {
+			t.Errorf("%s is set by default: the core's defaults (10m lead, never) apply", k)
+		}
+	}
+	set := render(t, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.rotationLead=30m", "--set", "ledger.key.maxAge=8760h", "--set", "ledger.key.generations=4")
+	e = env(container(t, find(set, "Deployment", "t-clearance-core")))
+	if e["CLEARANCE_LEDGER_KEY_ROTATION_LEAD"] != "30m" || e["CLEARANCE_LEDGER_KEY_MAX_AGE"] != "8760h" || e["CLEARANCE_LEDGER_KEY_GENERATIONS"] != "4" {
+		t.Errorf("the rotation env: %v", e)
+	}
+	// Negatives: with the file source, or the ledger off, each would silently do nothing.
+	file := []string{"-f", valuesFile("minimal-values.yaml"), "--set", "ledger.enabled=true", "--set", "ledger.witnessPolicy=quorum none", "--set", "ledger.key.existingSecret=k"}
+	for _, s := range []string{"ledger.key.rotationLead=30m", "ledger.key.maxAge=8760h"} {
+		if out, err := helm(t, append(slices.Clone(file), "--set", s)...); err == nil || !strings.Contains(out, "go with ledger.key.source minted") {
+			t.Errorf("%s with the file source: %v %s", s, err, out)
+		}
+		if out, err := helm(t, "-f", valuesFile("minimal-values.yaml"), "--set", s); err == nil || !strings.Contains(out, "need ledger.enabled") {
+			t.Errorf("%s with the ledger off: %v %s", s, err, out)
+		}
+	}
+}
+
 // ledger.key.denyTokenSecrets renders a cluster-scoped admission policy that denies the core's ServiceAccount a token Secret;
 // it is off unless asked for, and refused where it would do nothing.
 func TestTheTokenSecretDenyPolicy(t *testing.T) {

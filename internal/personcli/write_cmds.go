@@ -871,3 +871,52 @@ func (e *Env) KeyRevoke(ctx context.Context, args []string) int {
 		return nil
 	}())
 }
+
+// KeyRotate is `clearance keys rotate --ledger [--emergency --reason R]`: the ledger arm of the one rotation command
+// (C-20). An admin asks the core to rotate the evidence ledger's minted log key: the new key is published with its
+// not_before ahead by the core's rotation lead and takes over then, with no restart. --emergency starts it now. The
+// token and attestation arms of the same command (N-2) are not built yet, so --ledger is required.
+func (e *Env) KeyRotate(ctx context.Context, args []string) int {
+	var ledger, emergency, yes bool
+	var reason string
+	s, pos, ee := e.begin("keys rotate", "--ledger [--emergency --reason TEXT] [--yes]", args, func(fs *flag.FlagSet) {
+		fs.BoolVar(&ledger, "ledger", false, "rotate the evidence ledger's log key (the core must mint it: CLEARANCE_LEDGER_KEY_SOURCE=minted)")
+		fs.BoolVar(&emergency, "emergency", false, "the new key signs from now, with no lead: for a key that may have leaked (needs --reason); witnesses that have not learned the key reject its checkpoints")
+		fs.StringVar(&reason, "reason", "", "why (1 to 200 printable characters; recorded in the chain; required with --emergency)")
+		fs.BoolVar(&yes, "yes", false, "do not ask for confirmation")
+	})
+	if ee != nil {
+		return e.finish("keys rotate", ee)
+	}
+	if len(pos) != 0 || !ledger || (emergency && reason == "") {
+		return e.finish("keys rotate", s.usageErr())
+	}
+	return e.finish("keys rotate", func() error {
+		core, err := s.coreClient()
+		if err != nil {
+			return err
+		}
+		prompt := "Rotate the evidence ledger's log key? The new key is published now and signs checkpoints after the core's rotation lead; every witness must learn it before then."
+		if emergency {
+			prompt = "EMERGENCY: rotate the evidence ledger's log key now, with no lead? Every witness that has not learned the new key rejects the ledger's checkpoints until it does, and tier 3 changes wait."
+		}
+		if ee := s.confirm(yes, false, prompt, ""); ee != nil {
+			return ee
+		}
+		body := map[string]any{"emergency": emergency}
+		if reason != "" {
+			body["reason"] = reason
+		}
+		var raw json.RawMessage
+		if err := core.Post(ctx, "/v1/ledger/keys/rotate", body, viaHeaders, &raw); err != nil {
+			return err
+		}
+		if wrote, err := emit(e.Stdout, s.format, raw, ""); wrote || err != nil {
+			return err
+		}
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		fmt.Fprintf(e.Stdout, "ledger key %s replaces %s from %s (record %v, emergency: %v)\n", str(out, "key_id"), str(out, "previous_key_id"), str(out, "not_before"), out["seq"], out["emergency"])
+		return nil
+	}())
+}

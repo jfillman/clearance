@@ -216,9 +216,8 @@ func OpenLog(ctx context.Context, cfg LogConfig, chain Chain) (*Log, error) {
 		return nil, fmt.Errorf("ledger: the volume: %w", err)
 	}
 	l := &Log{cfg: cfg, origin: cfg.Key.Origin(), group: group}
-	l.verifier = append(l.verifier, cfg.Key.Verifiers...)
 	for _, v := range group.Endpoints() {
-		l.verifier = append(l.verifier, v)
+		l.verifier = append(l.verifier, v) // the witnesses'; the log's own are logVerifiers
 	}
 
 	driver, err := posix.New(ctx, posix.Config{Path: cfg.Dir, HTTPClient: cfg.HTTPClient})
@@ -357,7 +356,16 @@ type Checkpoint struct {
 // ParseCheckpoint verifies a checkpoint note: the log's signature under one of the log's keys (the one in use or a
 // retired one) and the witnesses' countersignatures under the policy.
 func (l *Log) ParseCheckpoint(raw []byte) (Checkpoint, error) {
-	return parseCheckpoint(raw, l.verifier, l.origin, l.group)
+	return parseCheckpoint(raw, append(l.logVerifiers(), l.verifier...), l.origin, l.group)
+}
+
+// logVerifiers are the log's own keys' verifiers: for a minted key the ring's, which grow when a rotation adds a key (a
+// checkpoint signed by the new key verifies the moment it is signed, no restart), else the ones the log opened with.
+func (l *Log) logVerifiers() []note.Verifier {
+	if l.cfg.Key.Ring != nil {
+		return l.cfg.Key.Ring.Verifiers()
+	}
+	return append([]note.Verifier(nil), l.cfg.Key.Verifiers...)
 }
 
 func parseCheckpoint(raw []byte, verifiers []note.Verifier, origin string, group tessera.WitnessGroup) (Checkpoint, error) {
