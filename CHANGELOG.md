@@ -15,6 +15,13 @@ This release is **expand-only**: its new migration (2, `clearance_ledger_keys` f
 existing one, `min_core` stays 0.0.0 and the compatibility row is not no-rollback, so rolling back to 0.59.0 on the
 upgraded schema works (0.59.0 ignores the new table). Every new setting is off by default.
 
+**One exception: the dual-group migration's step 3.** An agent at step 3 removes the legacy ClearanceGrant objects and
+then the legacy CRD (only when nothing on the cluster still depends on them). The 0.59.0 agent chart does not render the
+domain's CRD and writes only to the legacy group, so an install that has reached step 3 cannot roll its agent back to
+0.59.0: the legacy CRD and its grants are gone, and a rollback to the 0.59.0 chart does not restore the CRD. Roll back such an install only to a
+release that has the dual-group migration (0.60.0 or later), or stay at step 2 until you no longer need a rollback to
+0.59.0. Steps 1 and 2 keep both groups and roll back to 0.59.0 as before. The core and schema rollback above is unaffected.
+
 ### Added
 
 - **Cell-minted ledger key and the key-publication endpoint (C-19).** `ledger.key.source` (`CLEARANCE_LEDGER_KEY_SOURCE`)
