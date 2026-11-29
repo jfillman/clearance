@@ -158,3 +158,54 @@ func (t *tx) RotateLedgerKey(ctx context.Context, next store.LedgerKey, now time
 	}
 	return nil
 }
+
+// SupersedeLedgerKey is an emergency rotation over a pending one, in one transaction: the pending key is closed at its own
+// not_before (this frees the open-key index), the key in use's not_after is shortened (the only statement that changes a
+// not_after that is set, and it names the value it expects), and the emergency key is inserted open.
+func (t *tx) SupersedeLedgerKey(ctx context.Context, next store.LedgerKey, now time.Time) error {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	existing, err := ledgerKeys(ctx, t.tx, t.s.opt, true)
+	if err != nil {
+		return err
+	}
+	pending, inUse, err := store.CheckSupersedeLedgerKey(existing, next, now)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := deadline(ctx, t.s.opt)
+	defer cancel()
+	tag, err := t.tx.Exec(ctx, `UPDATE clearance_ledger_keys SET not_after = not_before WHERE key_id = $1 AND not_after IS NULL`, pending.KeyID)
+	if err != nil {
+		return fmt.Errorf("pg: closing the superseded ledger key: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return store.ErrLedgerRotationPending
+	}
+	tag, err = t.tx.Exec(ctx, `UPDATE clearance_ledger_keys SET not_after = $3 WHERE key_id = $1 AND not_after = $2`,
+		inUse.KeyID, pending.NotBefore.UTC(), next.NotBefore.UTC())
+	if err != nil {
+		return fmt.Errorf("pg: shortening the ledger key in use: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return store.ErrLedgerRotationPending
+	}
+	if _, err := t.tx.Exec(ctx, `INSERT INTO clearance_ledger_keys (key_id, origin, generation, public_key, not_before) VALUES ($1, $2, $3, $4, $5)`,
+		next.KeyID, next.Origin, next.Generation, next.PublicKey, next.NotBefore.UTC()); err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "23505" {
+			switch pe.ConstraintName {
+			case "clearance_ledger_keys_open":
+				return store.ErrLedgerKeyOpen
+			case "clearance_ledger_keys_generation":
+				return store.ErrLedgerGenerationTaken
+			}
+			return store.ErrLedgerKeyExists
+		}
+		return fmt.Errorf("pg: add ledger key: %w", err)
+	}
+	return nil
+}

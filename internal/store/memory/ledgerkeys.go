@@ -99,3 +99,30 @@ func (t *tx) RotateLedgerKey(ctx context.Context, next store.LedgerKey, now time
 	t.lkeys = rows
 	return nil
 }
+
+func (t *tx) SupersedeLedgerKey(ctx context.Context, next store.LedgerKey, now time.Time) error {
+	v, err := t.view()
+	if err != nil {
+		return err
+	}
+	pending, inUse, err := store.CheckSupersedeLedgerKey(v.lkeys, next, now)
+	if err != nil {
+		return err
+	}
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	rows := cloneLedgerKeys(v.lkeys)
+	start, end := pending.NotBefore.UTC(), next.NotBefore.UTC()
+	i := slices.IndexFunc(rows, func(k store.LedgerKey) bool { return k.KeyID == pending.KeyID })
+	rows[i].NotAfter = &start // zero length: never used
+	j := slices.IndexFunc(rows, func(k store.LedgerKey) bool { return k.KeyID == inUse.KeyID })
+	rows[j].NotAfter = &end
+	next.PublicKey = bytes.Clone(next.PublicKey)
+	next.NotBefore, next.CreatedAt = end, time.Now().UTC()
+	rows = append(rows, next)
+	sortLedgerKeys(rows)
+	t.lkeys = rows
+	return nil
+}

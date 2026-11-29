@@ -55,6 +55,7 @@ func Run(t *testing.T, open Opener) {
 		{"LedgerKeys", testLedgerKeys},
 		{"LedgerKeyRotation", testLedgerKeyRotation},
 		{"LedgerKeyLimit", testLedgerKeyLimit},
+		{"LedgerKeySupersede", testLedgerKeySupersede},
 		{"Feeds", testFeeds},
 		{"Attestations", testAttestations},
 		{"Packets", testPackets},

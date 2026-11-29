@@ -390,7 +390,9 @@ var routeTable = []Route{
 			"witness to learn it, and sets the key in use's not_after to that instant, in one transaction with a ledger.key.rotate chain record, written " +
 			"before the answer. The core signs checkpoints with the old key until not_before and then with the new one, with no restart. " +
 			"emergency: true (a reason is required) starts the new key now, with no lead, for a key that may have leaked: a witness that has not " +
-			"learned the new key rejects its checkpoints until it does. 409 while a rotation is already pending (its key has not started signing) " +
+			"learned the new key rejects its checkpoints until it does. An emergency rotation while a routine one is pending supersedes it: the pending key is " +
+			"closed at its own not_before (a zero-length period, never used, still listed), the key in use is closed now, and the answer names it in supersedes. " +
+			"409 for a routine rotation while another is pending (its key has not started signing) " +
 			"or when the log already holds 1,000 keys. 404 when the log key is not minted (CLEARANCE_LEDGER_KEY_SOURCE is file: rotate it by hand).",
 		Request: LedgerKeyRotateRequest{},
 		Responses: append([]Response{{200, "the pending key", LedgerKeyRotated{}}, {404, "the log key is not minted by the core", ErrorResponse{}},

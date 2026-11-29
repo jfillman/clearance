@@ -173,6 +173,45 @@ func TestEmergencyRotateRouteStartsTheKeyNow(t *testing.T) {
 	}
 }
 
+// An emergency over a pending routine rotation: the route answers 200 naming what it superseded, a routine one is still 409,
+// and the endpoint lists all three keys, the superseded one with a zero-length period.
+func TestEmergencyRotateRouteSupersedesAPendingOne(t *testing.T) {
+	c, clk, _ := rotCore(t, nil)
+	var routine map[string]any
+	if rec := call(c, "POST", "/v1/ledger/keys/rotate", "user:admin", `{}`); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &routine) != nil {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := call(c, "POST", "/v1/ledger/keys/rotate", "user:admin", `{}`); rec.Code != 409 {
+		t.Fatalf("a routine rotation during a pending one: %d", rec.Code)
+	}
+	if rec := call(c, "POST", "/v1/ledger/keys/rotate", "user:dana", `{"emergency":true,"reason":"x"}`); rec.Code != 403 {
+		t.Fatalf("a non-admin emergency: %d", rec.Code)
+	}
+	clk.Add(2 * time.Minute)
+	var em map[string]any
+	rec := call(c, "POST", "/v1/ledger/keys/rotate", "user:admin", `{"emergency":true,"reason":"key exposed"}`)
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &em) != nil || em["supersedes"] != routine["key_id"] || em["previous_key_id"] != routine["previous_key_id"] ||
+		em["not_before"] != "2026-11-29T09:02:00Z" {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	got := publishedKeys(t, c)
+	if len(got.Keys) != 3 {
+		t.Fatalf("%+v", got)
+	}
+	inUse, emergency, superseded := got.Keys[0], got.Keys[1], got.Keys[2]
+	if inUse.KeyID != em["previous_key_id"] || inUse.NotAfter == nil || *inUse.NotAfter != "2026-11-29T09:02:00Z" ||
+		emergency.KeyID != em["key_id"] || emergency.NotBefore != "2026-11-29T09:02:00Z" || emergency.NotAfter != nil ||
+		superseded.KeyID != routine["key_id"] || superseded.NotAfter == nil || *superseded.NotAfter != superseded.NotBefore || superseded.NotBefore != "2026-11-29T09:10:00Z" {
+		t.Fatalf("the three keys: %+v", got)
+	}
+	if vk := call(c, "GET", "/v1/ledger/vkeys", "", ""); strings.Count(vk.Body.String(), "\n") != 3 {
+		t.Fatalf("vkeys: %q", vk.Body)
+	}
+	if recs := rotateRecords(t, c); len(recs) != 2 || recs[1]["ledger_key"].(map[string]any)["supersedes"] != routine["key_id"] {
+		t.Fatalf("%v", recs)
+	}
+}
+
 // A core whose key is a file refuses a rotation with a clear error, after the admin check.
 func TestRotateRouteRefusesAFileKey(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())

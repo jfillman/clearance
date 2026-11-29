@@ -156,10 +156,6 @@ func TestASecondRotationWhilePendingIsRefused(t *testing.T) {
 			t.Fatalf("at +%s: %v", at, err)
 		}
 	}
-	// An emergency rotation is not exempt: there is one pending rotation at a time.
-	if _, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "x"}); err == nil {
-		t.Fatal("an emergency rotation went through while one was pending")
-	}
 	if len(r.keys(t)) != 2 || r.ks.Held() != 2 || len(r.records(t, ledger.ToolKeyRotate)) != 1 {
 		t.Fatalf("a refused rotation left %d keys, %d private keys, %d records", len(r.keys(t)), r.ks.Held(), len(r.records(t, ledger.ToolKeyRotate)))
 	}
@@ -318,6 +314,119 @@ func TestRotationStopsAtTheKeyLimit(t *testing.T) {
 	}
 }
 
+// An emergency rotation over a pending routine one (A-35): the pending key is closed at its own not_before and never signs,
+// the key in use is closed now, and the emergency key signs at once.
+func TestEmergencyRotationSupersedesAPendingOne(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	oldID := r.key.Ring.Current()
+	routine, err := r.rot.Rotate(ctx, ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A routine rotation during the pending one is still refused.
+	if _, err := r.rot.Rotate(ctx, ledger.RotateRequest{}); err == nil {
+		t.Fatal("a routine rotation went through while one was pending")
+	}
+	now := t0.Add(2 * time.Minute)
+	r.clk.Set(now)
+	em, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "key exposed", Principal: "user:admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !em.Emergency || em.Supersedes != routine.KeyID || em.PreviousKeyID != oldID || !em.NotBefore.Equal(now) {
+		t.Fatalf("%+v", em)
+	}
+	ks := r.keys(t) // oldest first: the key in use, the emergency key, the superseded key
+	if len(ks) != 3 || ks[0].KeyID != oldID || ks[1].KeyID != em.KeyID || ks[2].KeyID != routine.KeyID {
+		t.Fatalf("%+v", ks)
+	}
+	if ks[0].NotAfter == nil || !ks[0].NotAfter.Equal(now) || ks[1].NotAfter != nil || !ks[1].NotBefore.Equal(now) ||
+		ks[2].NotAfter == nil || !ks[2].NotAfter.Equal(ks[2].NotBefore) || !ks[2].NotBefore.Equal(routine.NotBefore) {
+		t.Fatalf("the periods: %+v", ks)
+	}
+	open := 0
+	for _, k := range ks {
+		if k.NotAfter == nil {
+			open++
+		}
+	}
+	if open != 1 {
+		t.Fatalf("%d keys without a not_after", open)
+	}
+	// The emergency key signs now, and the superseded key never does, not even at its original not_before.
+	oldV, emV, supV := verifierOf(t, ks[0]), verifierOf(t, ks[1]), verifierOf(t, ks[2])
+	for _, at := range []time.Time{now, routine.NotBefore.Add(-time.Second), routine.NotBefore, routine.NotBefore.Add(time.Hour)} {
+		r.clk.Set(at)
+		raw := signNote(t, r.key, "x\n")
+		if !opensWith(raw, emV) || opensWith(raw, oldV) || opensWith(raw, supV) || r.key.Ring.Current() != em.KeyID {
+			t.Fatalf("at %s the ring does not sign with the emergency key alone", at)
+		}
+	}
+	if got := len(r.key.Ring.Verifiers()); got != 3 {
+		t.Fatalf("%d verifiers: the superseded key stays verifiable", got)
+	}
+	// The chain record says what it superseded.
+	recs := r.records(t, ledger.ToolKeyRotate)
+	lk := recs[len(recs)-1]["ledger_key"].(map[string]any)
+	if len(recs) != 2 || lk["emergency"] != true || lk["supersedes"] != routine.KeyID || lk["previous_key_id"] != oldID || lk["key_id"] != em.KeyID {
+		t.Fatalf("%v", recs)
+	}
+	if _, has := recs[0]["ledger_key"].(map[string]any)["supersedes"]; has {
+		t.Fatal("a routine rotation's record says it supersedes something")
+	}
+	// A tick changes nothing: it does not bring the superseded key back.
+	if _, err := r.rot.Tick(ctx); err != nil || r.key.Ring.Current() != em.KeyID {
+		t.Fatalf("%v %s", err, r.key.Ring.Current())
+	}
+	raw := signNote(t, r.key, "after tick\n")
+	if !opensWith(raw, emV) || opensWith(raw, supV) {
+		t.Fatal("after a tick the superseded key signs")
+	}
+	// A restart in the middle of it (before the superseded key's original not_before) loads the emergency key and not the
+	// superseded one.
+	r.clk.Set(now.Add(time.Minute))
+	restarted, err := ledger.EnsureKey(ctx, r.cfg())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restarted.Ring.Current() != em.KeyID || len(restarted.Verifiers) != 3 {
+		t.Fatalf("after a restart: %s, %d verifiers", restarted.Ring.Current(), len(restarted.Verifiers))
+	}
+	r.clk.Set(routine.NotBefore.Add(time.Minute))
+	if raw := signNote(t, restarted, "y\n"); !opensWith(raw, emV) || opensWith(raw, supV) {
+		t.Fatal("the restarted core signs with the superseded key")
+	}
+	// The superseded key is not pending: a routine rotation can follow.
+	r.clk.Set(now.Add(time.Minute))
+	if _, err := r.rot.Rotate(ctx, ledger.RotateRequest{}); err != nil {
+		t.Fatalf("a rotation after a supersede: %v", err)
+	}
+}
+
+// An emergency rotation whose key would only start a second later (the key in use was minted this very second) leaves a
+// pending key for that second; a second emergency in it has nothing to shorten and is refused like any pending rotation.
+func TestAnEmergencyDuringAnEmergencyPending(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{})
+	first, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "x"})
+	if err != nil || !first.NotBefore.Equal(t0.Add(time.Second)) {
+		t.Fatalf("%+v %v", first, err)
+	}
+	_, err = r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "again"})
+	var pe *ledger.PendingError
+	if !errors.As(err, &pe) || pe.KeyID != first.KeyID {
+		t.Fatalf("%v", err)
+	}
+	if len(r.keys(t)) != 2 || r.ks.Held() != 2 {
+		t.Fatal("the refused emergency left something behind")
+	}
+	r.clk.Add(time.Second)
+	if _, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "again"}); err != nil {
+		t.Fatalf("an emergency once the first has started: %v", err)
+	}
+}
+
 // failAfterCommit is a store whose key reads fail once a transaction has committed: the rotation must not depend on a read
 // after its commit.
 type failAfterCommit struct {
@@ -396,6 +505,7 @@ func TestConcurrentSigningAcrossTheSwitchPairsHashAndSignature(t *testing.T) {
 	var wg sync.WaitGroup
 	var signed, byNew atomic.Int64
 	newID := rot.KeyID
+	newHash := verifierOf(t, r.keys(t)[1]).KeyHash() // a verifier's hash is stored: asking it pairs nothing
 	for g := 0; g < 8; g++ {
 		wg.Add(1)
 		go func() {
@@ -417,7 +527,7 @@ func TestConcurrentSigningAcrossTheSwitchPairsHashAndSignature(t *testing.T) {
 					return
 				}
 				signed.Add(1)
-				if len(n.Sigs) == 1 && n.Sigs[0].Hash == r.key.Signer.KeyHash() && r.key.Ring.Current() == newID {
+				if len(n.Sigs) == 1 && n.Sigs[0].Hash == newHash {
 					byNew.Add(1)
 				}
 			}
@@ -444,8 +554,75 @@ func TestConcurrentSigningAcrossTheSwitchPairsHashAndSignature(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
-	if signed.Load() == 0 || r.key.Ring.Current() != newID {
-		t.Fatalf("signed %d notes, current %s", signed.Load(), r.key.Ring.Current())
+	if signed.Load() == 0 || r.key.Ring.Current() != newID || byNew.Load() == 0 {
+		t.Fatalf("signed %d notes (%d by the new key), current %s", signed.Load(), byNew.Load(), r.key.Ring.Current())
+	}
+}
+
+// A KeyHash with no Sign after it stalls nobody, and a pair whose goroutine pauses across the switch (however long) still
+// signs with the key its own KeyHash named, while other goroutines sign with the key in use.
+func TestAnUnpairedOrDelayedKeyHashCannotMispairOrStall(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	rot, err := r.rot.Rotate(ctx, ledger.RotateRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := r.keys(t)
+	oldV, newV := verifierOf(t, ks[0]), verifierOf(t, ks[1])
+	ring := r.key.Ring
+
+	// An unpaired KeyHash on one goroutine: other goroutines are not held up, and its own goroutine's next pair is right.
+	done := make(chan struct{})
+	go func() { defer close(done); _ = ring.KeyHash() }()
+	<-done
+	start := time.Now()
+	for i := 0; i < 20; i++ {
+		raw := signNote(t, r.key, "x\n")
+		if !opensWith(raw, oldV) {
+			t.Fatal("a note after an unpaired KeyHash is not the key in use's")
+		}
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("signing after an unpaired KeyHash took %s", d)
+	}
+	r.clk.Set(t0)
+	pairedTwice := make(chan struct{})
+	go func() {
+		defer close(pairedTwice)
+		_ = ring.KeyHash() // unpaired
+		if raw := signNote(t, r.key, "same goroutine\n"); !opensWith(raw, oldV) {
+			t.Error("a goroutine's next pair after its own unpaired KeyHash is wrong")
+		}
+	}()
+	<-pairedTwice
+
+	// A delayed pair: this goroutine reads the old key's hash, pauses across the switch while others sign with the new key,
+	// then signs: the signature is the old key's, matching its hash.
+	hashed, resume, finished := make(chan uint32), make(chan struct{}), make(chan struct{})
+	var sig []byte
+	msg := []byte("delayed\n")
+	go func() {
+		defer close(finished)
+		h := ring.KeyHash()
+		hashed <- h
+		<-resume
+		var err error
+		if sig, err = ring.Sign(msg); err != nil {
+			t.Error(err)
+		}
+	}()
+	h := <-hashed
+	r.clk.Set(rot.NotBefore.Add(time.Hour)) // far past the switch, and past any timeout a pin might have had
+	for i := 0; i < 5; i++ {
+		if raw := signNote(t, r.key, "other\n"); !opensWith(raw, newV) {
+			t.Fatal("another goroutine did not sign with the new key")
+		}
+	}
+	close(resume)
+	<-finished
+	if h != oldV.KeyHash() || !oldV.Verify(msg, sig) || newV.Verify(msg, sig) {
+		t.Fatal("the delayed pair's signature is not from the key its hash named")
 	}
 }
 

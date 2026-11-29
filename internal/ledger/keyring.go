@@ -1,8 +1,11 @@
 package ledger
 
 import (
+	"bytes"
 	"errors"
+	"runtime"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -23,8 +26,12 @@ type Keyring struct {
 	mu      sync.Mutex
 	entries []ringEntry // oldest first
 	all     []note.Verifier
-	pin     *ringEntry // the key a KeyHash call chose, held for the Sign that follows it
-	pinAt   time.Time
+	pins    map[uint64]pin // by goroutine: the key its KeyHash chose, held for its next Sign
+}
+
+type pin struct {
+	e  ringEntry
+	at time.Time
 }
 
 type ringEntry struct {
@@ -35,9 +42,9 @@ type ringEntry struct {
 
 var _ note.Signer = (*Keyring)(nil)
 
-// pinFor is how long a KeyHash call's choice is held for the Sign that follows it. note.Sign asks for the hash and then the
-// signature of each signer, in a row; a stale pin (a KeyHash with no Sign after it) is taken over after this.
-const pinFor = 2 * time.Second
+// pinFor is how long a pin of a goroutine that never signed is kept before it is dropped (it only bounds memory: no other
+// goroutine ever waits on or uses it).
+const pinFor = time.Minute
 
 func newKeyring(name string, clock func() time.Time) *Keyring {
 	if clock == nil {
@@ -55,12 +62,18 @@ func (k *Keyring) set(entries []ringEntry, all []note.Verifier) {
 	k.entries, k.all = entries, all
 }
 
-// add makes the ring know a new key, with no read of anything: it cannot fail, so a rotation that is recorded is a
+// add makes the ring know a new key (and forget the superseded pending key, when drop names one), with no read of anything: it cannot fail, so a rotation that is recorded is a
 // rotation the ring signs with at not_before.
-func (k *Keyring) add(e ringEntry, v note.Verifier) {
+func (k *Keyring) add(e ringEntry, v note.Verifier, drop string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	entries := append(append([]ringEntry(nil), k.entries...), e)
+	entries := make([]ringEntry, 0, len(k.entries)+1)
+	for _, o := range k.entries {
+		if drop == "" || o.id != drop { // a superseded pending key leaves the signing set (its verifier stays)
+			entries = append(entries, o)
+		}
+	}
+	entries = append(entries, e)
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].notBefore.Before(entries[j].notBefore) })
 	k.entries = entries
 	k.all = append(append([]note.Verifier(nil), k.all...), v)
@@ -86,36 +99,51 @@ func (k *Keyring) pickLocked(now time.Time) (ringEntry, bool) {
 // Name is the log's name, the signed-note key name.
 func (k *Keyring) Name() string { return k.name }
 
-// KeyHash is the hash of the key in use now, and it pins that key until the Sign that follows. note.Sign calls the two on a
-// signer in a row; so that the hash and the signature of one note always come from the same key, however a switch, a Tick or
-// another signing falls between them, pairs are serialized: a KeyHash waits while another pair holds the pin, and the
-// pinned key is a copy, untouched by set.
-func (k *Keyring) KeyHash() uint32 {
-	for {
-		k.mu.Lock()
-		if k.pin == nil || time.Since(k.pinAt) > pinFor {
-			e, ok := k.pickLocked(k.clock())
-			if !ok {
-				k.mu.Unlock()
-				return 0
-			}
-			k.pin, k.pinAt = &e, time.Now()
-			k.mu.Unlock()
-			return e.signer.KeyHash()
-		}
-		k.mu.Unlock()
-		time.Sleep(50 * time.Microsecond)
-	}
+// gid is the calling goroutine's id, read from its stack header ("goroutine 123 [running]:"). It is how a Sign finds the key
+// its own goroutine's KeyHash chose: note.Sign makes the two calls in a row on one goroutine.
+func gid() uint64 {
+	var buf [64]byte
+	b := bytes.TrimPrefix(buf[:runtime.Stack(buf[:], false)], []byte("goroutine "))
+	n, _ := strconv.ParseUint(string(b[:bytes.IndexByte(b, ' ')]), 10, 64)
+	return n
 }
 
-// Sign signs with the key the preceding KeyHash pinned (and releases the pin), or, with none pinned, the key in use now.
+// KeyHash is the hash of the key in use now, and it pins that key for the calling goroutine until its next Sign.
+// note.Sign calls the two on a signer in a row, on one goroutine, so that the hash and the signature of one note always come
+// from the same key however a switch, a Tick or another goroutine's signing falls between them, however long the pause. The
+// pin is per goroutine, a copy of the entry untouched by set, so goroutines never wait for or disturb each other, and a
+// KeyHash with no Sign after it is only replaced by that goroutine's next KeyHash (stale pins of goroutines that never
+// came back are dropped after pinFor).
+func (k *Keyring) KeyHash() uint32 {
+	g := gid()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	e, ok := k.pickLocked(k.clock())
+	if !ok {
+		return 0
+	}
+	if k.pins == nil {
+		k.pins = map[uint64]pin{}
+	}
+	now := time.Now()
+	for id, p := range k.pins {
+		if now.Sub(p.at) > pinFor {
+			delete(k.pins, id)
+		}
+	}
+	k.pins[g] = pin{e: e, at: now}
+	return e.signer.KeyHash()
+}
+
+// Sign signs with the key this goroutine's KeyHash pinned (and releases the pin), or, with none pinned, the key in use now.
 func (k *Keyring) Sign(msg []byte) ([]byte, error) {
+	g := gid()
 	k.mu.Lock()
 	var e ringEntry
 	ok := false
-	if k.pin != nil {
-		e, ok = *k.pin, true
-		k.pin = nil
+	if p, held := k.pins[g]; held {
+		e, ok = p.e, true
+		delete(k.pins, g)
 	} else {
 		e, ok = k.pickLocked(k.clock())
 	}

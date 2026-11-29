@@ -1689,6 +1689,7 @@ class LedgerKeyRotated(Model):
         Field("not_before", "not_before", ("str",), True),
         Field("previous_key_id", "previous_key_id", ("str",), True),
         Field("seq", "seq", ("nullable", ("int",)), True),
+        Field("supersedes", "supersedes", ("str",), False),
     )
 
     emergency: bool
@@ -1697,6 +1698,7 @@ class LedgerKeyRotated(Model):
     not_before: str
     previous_key_id: str
     seq: int | None
+    supersedes: str | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)

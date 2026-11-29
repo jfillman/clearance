@@ -36,6 +36,8 @@ type LedgerKeyRotated struct {
 	// NotBefore is when the new key starts signing, and the previous key's not_after (RFC 3339, UTC).
 	NotBefore string `json:"not_before" contract:"required"`
 	Emergency bool   `json:"emergency" contract:"required"`
+	// Supersedes is the pending key an emergency rotation replaced: it never signs, and stays listed with a zero-length period.
+	Supersedes string `json:"supersedes,omitempty"`
 	// Seq and Hash are the chain record (ledger.key.rotate) written before this answer.
 	Seq  *int64 `json:"seq"`
 	Hash string `json:"hash,omitempty"`
@@ -97,7 +99,7 @@ func (s *Server) rotateLedgerKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the rotation could not be recorded")
 		return
 	}
-	out := LedgerKeyRotated{KeyID: rot.KeyID, PreviousKeyID: rot.PreviousKeyID, NotBefore: pycompat.ISO(rot.NotBefore), Emergency: rot.Emergency, Hash: rot.Hash}
+	out := LedgerKeyRotated{KeyID: rot.KeyID, PreviousKeyID: rot.PreviousKeyID, NotBefore: pycompat.ISO(rot.NotBefore), Emergency: rot.Emergency, Supersedes: rot.Supersedes, Hash: rot.Hash}
 	if rot.Hash != "" {
 		seq := rot.Seq
 		out.Seq = &seq

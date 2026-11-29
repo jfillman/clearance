@@ -40,7 +40,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   key is closed. `GET /v1/ledger/keys` shows the pending key (a future `not_before`) and the closed old key. A witness that
   has not learned the new key rejects its checkpoints, as today; the hosted witness learns pending keys from the cloud's
   key record, never from the core, so `rotationLead` must exceed the cloud's pickup interval plus its minimum notice.
-  A rotation setting with `source: file` or the ledger off is refused. No schema migration: the table and its indexes are C-19's.
+  An emergency rotation during a pending routine one supersedes it (`SupersedeLedgerKey`, one transaction): the pending key
+  gets a zero-length period and never signs, the key in use is closed now, the chain record carries `supersedes`, and a
+  routine rotation during a pending one is still 409. A rotation setting with `source: file` or the ledger off is refused.
+  No schema migration: the table and its indexes are C-19's.
 - **Database IAM authentication (C-18, `docs/core.md`, Database authentication).** `CLEARANCE_DB_AUTH` (chart:
   `database.auth`) is `password` (the default: nothing changes, and every default chart render is byte-identical) or `iam`:
   a token minted for each new physical connection, no stored password, for the core, clearance-api's read-only DSN and

@@ -742,8 +742,8 @@ checkpoint from before the switch verifies with the old key and one from after i
 throughout, so every record, from before and after the switch, proves against a checkpoint of the new key.
 
 **One at a time.** A rotation while another is pending (its key has not started signing) answers `409` naming the pending
-key and when it starts; so does a log that already holds 1,000 keys. A pending key cannot be speeded up: an emergency
-rotation is refused too until it starts.
+key and when it starts; so does a log that already holds 1,000 keys. A routine rotation cannot be speeded up, but an
+emergency one can supersede it (below).
 
 **Key generations.** The `secret` store's Role reads back generations 1 to `ledger.key.generations` (default 16), so the
 chart passes that number to the core as `CLEARANCE_LEDGER_KEY_GENERATIONS` and a rotation past it is refused with `409`
@@ -763,6 +763,18 @@ checkpoints until it does**, so the ledger reports `witness-rejected`, nothing i
 `ledger.tier3Wait`: add the new key's vkey (from `GET /v1/ledger/vkeys`) to every witness's logs file first if you can, and
 expect the wait if you cannot. List the replaced key's vkey and its checkpoints as suspect. A revoked-key flow for log keys
 (like `POST /v1/keys/{kid}/revoke` for token keys) is not built.
+
+**Emergency over a pending rotation.** An emergency rotation while a routine one is pending supersedes it (a routine one
+still gets `409`). In one transaction: the pending key's `not_after` becomes its own `not_before` (a zero-length period: it
+never signs, and the row stays for the record, so `GET /v1/ledger/keys` and `/vkeys` still list it); the key in use's
+`not_after` is shortened from the pending key's `not_before` to now (the one place a `not_after` that is set ever changes,
+and only to an earlier instant in this path); and the emergency key is added with `not_before` now. The chain record is
+`ledger.key.rotate` with `emergency: true` and `supersedes: <the pending key id>`, and the answer carries `supersedes`. The
+signing ring drops the superseded key at once and a restart loads the same state, so it can never sign. An emergency
+while an emergency key is itself still pending (only possible for the one second when the key in use was minted that same
+second) has nothing to shorten and answers `409`. **The cloud adapter refuses the zero-length period**: it requires
+`not_after` after `not_before`, so until it accepts equality, a cell's key list that includes a superseded key cannot be
+recorded by it.
 
 **Witnesses.** The core makes no call to a witness: a witness that has not learned a key rejects its first checkpoint (403,
 `witness-rejected`, as for any key it does not trust), the core publishes nothing it rejected, and a tier 3 change waits
