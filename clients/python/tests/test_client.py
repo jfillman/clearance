@@ -49,6 +49,21 @@ def test_every_corpus_request_decodes_strictly_into_the_generated_types():
     assert n > 100
 
 
+def test_a_text_answer_is_returned_as_text_not_parsed_as_json():
+    from clearance_client._models import OPERATIONS
+
+    op = OPERATIONS["getLedgerVKeys"]
+    assert op.text and op.response is None
+    client = object.__new__(cc.CoreClient)
+    vkeys = "example-log+0a1b2c3d+AAAA\n"
+    assert client._answer("getLedgerVKeys", op, 200, vkeys.encode(), "") == vkeys
+    # A JSON operation is still parsed, and an answer that is not JSON is still refused.
+    json_op = OPERATIONS["getLedgerKeys"]
+    assert not json_op.text
+    with pytest.raises(cc.BadResponse):
+        client._answer("getLedgerKeys", json_op, 200, vkeys.encode(), "")
+
+
 def test_strict_decoding_refuses_what_the_contract_does_not_say():
     good = {"seq": 1, "hash": "h"}
     assert cc.RecordRef.from_dict(good) == cc.RecordRef(seq=1, hash="h")

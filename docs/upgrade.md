@@ -97,6 +97,16 @@ migrations, is `TestUpgradeAndRollBackAcrossExpandMigrations` and
 database with no DDL change is `TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange` (a catalog snapshot before and
 after).
 
+## Chart value renames
+
+The chart accepts the old form of a renamed value until the next MAJOR chart version, and says so in its NOTES.
+`ledger.existingSecret` is now `ledger.key.existingSecret`, and a string `ledger.key` (the file name inside that Secret) is
+now `ledger.key.item`; `ledger.key` is a map with `source` (`file` by default, or `minted`), `existingSecret`, `item`,
+`store` and `origin` ([core.md](core.md#keys)). A values file that sets neither renders the same manifests as the release
+before, and one that sets the old names does too: `tools/charttest` holds the previous chart's render as golden files and
+compares them byte for byte. Migration 2 (`clearance_ledger_keys`) is an expand migration: a core of the release before
+runs on it, and nothing reads it unless `ledger.key.source` is `minted`.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

@@ -1,7 +1,9 @@
 {{- if .Values.core.replicas }}{{ fail "core.replicas is not a setting: the core is always one replica (the one writer of the evidence chain)" }}{{ end -}}
 {{- range .Values.gate.trustedRegistries }}{{ if not (hasSuffix "/" .) }}{{ fail (printf "gate.trustedRegistries: %q must end in \"/\"" .) }}{{ end }}{{ end -}}
 {{- range .Values.gate.protectedEnvironments }}{{ if ne (len (splitList "/" .)) 2 }}{{ fail (printf "gate.protectedEnvironments: %q is not <cluster>/<env>" .) }}{{ end }}{{ end -}}
-{{- if .Values.ledger.enabled }}{{ if not .Values.ledger.existingSecret }}{{ fail "ledger.enabled needs ledger.existingSecret (the log's signing key: make it with `clearance ledger keygen`)" }}{{ end }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
+{{- if .Values.ledger.enabled }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
+{{- include "clearance.ledgerKeyGuards" . -}}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
 {{- include "clearance.tlsGuards" . -}}
 {{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
@@ -108,9 +110,11 @@ spec:
               readOnly: true
             {{- end }}
             {{- if .Values.ledger.enabled }}
+            {{- if eq $lk.source "file" }}
             - name: ledger-key
               mountPath: /etc/clearance/ledger
               readOnly: true
+            {{- end }}
             - name: ledger-config
               mountPath: /etc/clearance/ledger-config
               readOnly: true
@@ -181,12 +185,14 @@ spec:
                   expirationSeconds: {{ .Values.attestation.keyless.tokenExpirationSeconds }}
         {{- end }}
         {{- if .Values.ledger.enabled }}
+        {{- if eq $lk.source "file" }}
         - name: ledger-key
           secret:
-            secretName: {{ .Values.ledger.existingSecret }}
+            secretName: {{ $lk.existingSecret }}
             defaultMode: 0400
             items:
-              - {key: {{ .Values.ledger.key | quote }}, path: {{ .Values.ledger.key | quote }}}
+              - {key: {{ $lk.item | quote }}, path: {{ $lk.item | quote }}}
+        {{- end }}
         - name: ledger-config
           configMap:
             name: {{ include "clearance.coreName" . }}-ledger
@@ -236,6 +242,7 @@ spec:
 {{- define "clearance.core.env" }}
 {{- $out := include "clearance.core.envList" . }}{{ include "clearance.uniqueEnv" (dict "component" "core" "env" $out) }}{{- end }}
 {{- define "clearance.core.envList" }}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml }}
             {{- with include "clearance.goMemLimitEnv" (dict "ctx" $ "resources" .Values.core.resources "override" .Values.core.goMemLimit "extraEnv" .Values.core.extraEnv) }}
             {{- . | nindent 12 }}
             {{- end }}
@@ -309,8 +316,21 @@ spec:
             {{- if .Values.ledger.enabled }}
             - name: CLEARANCE_LEDGER_DIR
               value: /var/lib/clearance/ledger
+            {{- if eq $lk.source "minted" }}
+            - name: CLEARANCE_LEDGER_KEY_SOURCE
+              value: minted
+            - name: CLEARANCE_LEDGER_KEY_STORE
+              value: {{ default "secret" $lk.store | quote }}
+            - name: CLEARANCE_LEDGER_KEY_SECRET_PREFIX
+              value: {{ include "clearance.ledgerKeyPrefix" . | quote }}
+            {{- with $lk.origin }}
+            - name: CLEARANCE_LEDGER_ORIGIN
+              value: {{ . | quote }}
+            {{- end }}
+            {{- else }}
             - name: CLEARANCE_LEDGER_KEY_FILE
-              value: /etc/clearance/ledger/{{ .Values.ledger.key }}
+              value: /etc/clearance/ledger/{{ $lk.item }}
+            {{- end }}
             - name: CLEARANCE_LEDGER_WITNESS_POLICY_FILE
               value: /etc/clearance/ledger-config/witness-policy
             {{- if .Values.ledger.retiredKeys }}

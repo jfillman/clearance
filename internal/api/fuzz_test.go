@@ -27,6 +27,9 @@ func FuzzQuery(f *testing.F) {
 			req.Header.Set("Authorization", "Bearer audit")
 			rec := httptest.NewRecorder()
 			h.srv.Handler().ServeHTTP(rec, req)
+			if rec.Code == 503 && strings.Contains(rec.Body.String(), "ledger key not minted") {
+				continue // the answer before a key is minted: a documented 503
+			}
 			if rec.Code >= 500 {
 				t.Fatalf("%s?%s: %d %s", path, q, rec.Code, rec.Body)
 			}

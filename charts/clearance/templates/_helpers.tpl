@@ -617,3 +617,55 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/*
+The ledger's log key settings as YAML (read with fromYaml). ledger.key is a map (source, existingSecret, item, store,
+origin); a plain string is the old form and still accepted until the next MAJOR chart version: it is the item (file name)
+in the Secret that ledger.existingSecret names. ledger.existingSecret is the old name of ledger.key.existingSecret.
+*/}}
+{{- define "clearance.ledgerKey" -}}
+{{- $k := .Values.ledger.key -}}
+{{- $legacy := kindIs "string" $k -}}
+{{- $m := dict -}}
+{{- if and (not $legacy) $k }}{{ $m = $k }}{{ end -}}
+legacy: {{ or $legacy (not (empty .Values.ledger.existingSecret)) }}
+legacyItem: {{ $legacy }}
+source: {{ default "file" (get $m "source") | quote }}
+existingSecret: {{ default (default "" .Values.ledger.existingSecret) (get $m "existingSecret") | quote }}
+item: {{ if $legacy }}{{ $k | quote }}{{ else }}{{ default "ledger-key" (get $m "item") | quote }}{{ end }}
+store: {{ get $m "store" | quote }}
+origin: {{ get $m "origin" | quote }}
+generations: {{ int (default 0 (get $m "generations")) }}
+denyTokenSecrets: {{ default false (get $m "denyTokenSecrets") }}
+{{- end -}}
+
+{{/* The ledger key's refusals: values that would silently do nothing, and the two sources mixed. */}}
+{{- define "clearance.ledgerKeyGuards" -}}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
+{{- if not (has $lk.source (list "file" "minted")) }}{{ fail "ledger.key.source is file or minted" }}{{ end -}}
+{{- if not .Values.ledger.enabled }}
+{{- if or (ne $lk.source "file") $lk.store $lk.origin (ne (int $lk.generations) 0) $lk.denyTokenSecrets }}{{ fail "ledger.key.source, store, origin, generations and denyTokenSecrets need ledger.enabled (CLEARANCE_LEDGER_KEY_* with the ledger off would silently do nothing)" }}{{ end -}}
+{{- end -}}
+{{- if and .Values.ledger.enabled (eq $lk.source "minted") }}
+{{- if or $lk.existingSecret .Values.ledger.retiredKeys $lk.legacyItem }}{{ fail "ledger.key.source minted makes the key in the core: it takes no ledger.key.existingSecret, ledger.existingSecret, ledger.key item or ledger.retiredKeys (the key table is the one source of truth)" }}{{ end -}}
+{{- if and $lk.store (ne $lk.store "secret") }}{{ fail "ledger.key.store is secret" }}{{ end -}}
+{{- if and (ne (int $lk.generations) 0) (or (lt (int $lk.generations) 1) (gt (int $lk.generations) 1000)) }}{{ fail "ledger.key.generations is 1 to 1000" }}{{ end -}}
+{{- end -}}
+{{- if and .Values.ledger.enabled (eq $lk.source "file") }}
+{{- if or $lk.store $lk.origin (ne (int $lk.generations) 0) $lk.denyTokenSecrets }}{{ fail "ledger.key.store, ledger.key.origin, ledger.key.generations and ledger.key.denyTokenSecrets go with ledger.key.source minted (the key file names the log)" }}{{ end -}}
+{{- if not $lk.existingSecret }}{{ fail "ledger.enabled needs ledger.key.existingSecret (formerly ledger.existingSecret; the log's signing key: make it with `clearance ledger keygen`), or ledger.key.source minted" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The name prefix of the minted ledger key's Secrets (generation N is <prefix>-N) and of the Role that lets the core make them. */}}
+{{- define "clearance.ledgerKeyPrefix" -}}{{ include "clearance.fullname" . }}-ledger-key{{- end -}}
+
+{{/*
+The name of the cluster-scoped token-Secret policy and its binding: namespace and release in the name, then a short hash of
+"<namespace>/<release>" ("/" is in neither, so the encoding is unambiguous), so pairs such as team-prod/service and
+team/prod-service cannot collide. At most 63 characters.
+*/}}
+{{- define "clearance.denyTokenPolicyName" -}}
+{{- $h := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
+{{- printf "%s-%s-%s" (printf "%s-%s" .Release.Namespace (include "clearance.fullname" .) | trunc 40 | trimSuffix "-") $h "deny-tokens" -}}
+{{- end -}}

@@ -32,8 +32,13 @@ func TestVersionAnswersTheCompatTable(t *testing.T) {
 	}
 	c := a.body["compat"].(map[string]any)
 	rows := c["releases"].([]any)
-	last := rows[len(rows)-1].(map[string]any)
-	if last["core"] != "0.58.0" || last["providers"].(map[string]any)["argocd-agent"] == nil {
+	var last map[string]any // the row of the release the core says it is: the table also lists later releases
+	for _, r := range rows {
+		if r.(map[string]any)["core"] == "0.58.0" {
+			last = r.(map[string]any)
+		}
+	}
+	if last == nil || last["providers"].(map[string]any)["argocd-agent"] == nil {
 		t.Fatalf("the table: %v", last)
 	}
 }
@@ -42,10 +47,10 @@ func TestVersionAnswersThePostgresSchema(t *testing.T) {
 	f := versioned(t, pgDSN(t))
 	a := f.do("GET", "/v1/version", "anyone", nil).want(t, 200, "")
 	s := a.body["schema"].(map[string]any)
-	if s["version"] != float64(1) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
+	if s["version"] != float64(2) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
 		t.Fatalf("schema: %v", s)
 	}
-	if ms := s["migrations"].([]any); len(ms) != 1 || ms[0].(map[string]any)["name"] != "baseline" {
+	if ms := s["migrations"].([]any); len(ms) != 2 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" {
 		t.Fatalf("migrations: %v", ms)
 	}
 }
@@ -89,19 +94,19 @@ func TestACoreOlderThanTheSchemaRefusesToBuild(t *testing.T) {
 	defer conn.Close(context.Background())
 	// What a later release's contract migration leaves behind.
 	if _, err := conn.Exec(context.Background(), `INSERT INTO clearance_schema (version, name, kind, release, min_core, checksum, core)
-VALUES (2, 'drop-x', 'contract', '0.59.0', '0.59.0', 'x', '0.59.0')`); err != nil {
+VALUES (3, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config(t, dsn)
 	cfg.Version = "0.58.0"
 	_, err = core.Build(context.Background(), cfg, nil, quiet)
 	if !errors.Is(err, pg.ErrCoreTooOld) || !strings.Contains(err.Error(), "schema_requires_newer_core:") {
-		t.Fatalf("a 0.58.0 core on a schema that needs 0.59.0: %v", err)
+		t.Fatalf("a 0.58.0 core on a schema that needs 0.61.0: %v", err)
 	}
-	cfg.Version = "0.59.0"
+	cfg.Version = "0.61.0"
 	c, err := core.Build(context.Background(), cfg, nil, quiet)
 	if err != nil {
-		t.Fatalf("a 0.59.0 core: %v", err)
+		t.Fatalf("a 0.61.0 core: %v", err)
 	}
 	c.Close()
 }

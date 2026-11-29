@@ -2542,6 +2542,46 @@
         ],
         "type": "object"
       },
+      "LedgerPublishedKey": {
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_before": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "not_after",
+          "not_before",
+          "public_key"
+        ],
+        "type": "object"
+      },
+      "LedgerPublishedKeys": {
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerPublishedKey"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "keys"
+        ],
+        "type": "object"
+      },
       "ListedChange": {
         "properties": {
           "admission": {
@@ -6171,6 +6211,70 @@
         },
         "security": [],
         "summary": "The clearance token verification keys, a JWKS (EC P-256, ES256, kid = the RFC 7638 thumbprint): the key the core signs with and keys retired within the last 24 hours. Public",
+        "x-clearance-roles": [
+          "any"
+        ]
+      }
+    },
+    "/v1/ledger/keys": {
+      "get": {
+        "operationId": "getLedgerKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LedgerPublishedKeys"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [],
+        "summary": "The evidence ledger's log public keys (C-19), read from the core's key table: every key the log ever signed checkpoints with, oldest first, retired ones included; key_id, public_key (base64 of the raw 32-byte Ed25519 key), not_before, not_after (null for the key in use). Public. 503 {\"error\":\"ledger key not minted\"} until the core has minted one",
+        "x-clearance-roles": [
+          "any"
+        ]
+      }
+    },
+    "/v1/ledger/vkeys": {
+      "get": {
+        "operationId": "getLedgerVKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [],
+        "summary": "The same keys as text/plain, one C2SP signed-note verifier key per line, oldest first (the file `clearance verify --log-keys` takes). Public. 503 until the core has minted a key",
         "x-clearance-roles": [
           "any"
         ]

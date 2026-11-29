@@ -6,14 +6,31 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/jfillman/clearance/internal/store"
 )
+
+// Minted is the configuration of the minted key source: the log key is made and kept by the core (EnsureKey), so
+// Config.Log.Key is empty until the core has opened its store and resolved it.
+type Minted struct {
+	Origin       string
+	Store        string
+	SecretPrefix string
+}
 
 // FromEnv reads the ledger's configuration from getenv, or nil when CLEARANCE_LEDGER_DIR is unset: the ledger is
 // off unless configured, and a release that adds it changes nothing in a running deployment.
 //
 //	CLEARANCE_LEDGER_DIR                  the Tessera volume (a mounted, writable, single-writer directory). Setting it
 //	                                      turns the ledger on; the three below are then required
-//	CLEARANCE_LEDGER_KEY_FILE             the log's signing key: a signed-note Ed25519 secret key, read from the file
+//	CLEARANCE_LEDGER_KEY_SOURCE           file (default) | minted: where the log's signing key comes from
+//	CLEARANCE_LEDGER_KEY_FILE             source file: the log's signing key, a signed-note Ed25519 secret key, read from the file
+//	CLEARANCE_LEDGER_KEY_STORE            source minted: where the core keeps the private half: secret (default), a Kubernetes
+//	                                      Secret in the core's own namespace
+//	CLEARANCE_LEDGER_KEY_SECRET_PREFIX    source minted, store secret: the Secrets' name prefix (required); generation N is
+//	                                      <prefix>-<N>
+//	CLEARANCE_LEDGER_ORIGIN               source minted: the log's name (default clearance-ledger)
 //	CLEARANCE_LEDGER_WITNESS_POLICY_FILE  the witness policy (witness lines with the witness's cosignature vkey and
 //	                                      URL, a group line per quorum, a quorum line); at least one witness
 //	CLEARANCE_LEDGER_RETIRED_KEYS_FILE    vkeys of the log's retired signing keys, one per line (default none)
@@ -27,6 +44,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	dir := getenv("CLEARANCE_LEDGER_DIR")
 	if dir == "" {
 		for _, k := range []string{"CLEARANCE_LEDGER_KEY_FILE", "CLEARANCE_LEDGER_WITNESS_POLICY_FILE", "CLEARANCE_LEDGER_RETIRED_KEYS_FILE",
+			"CLEARANCE_LEDGER_KEY_SOURCE", "CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN",
 			"CLEARANCE_LEDGER_CHECKPOINT_INTERVAL", "CLEARANCE_LEDGER_TIER3_WAIT", "CLEARANCE_LEDGER_STALL_AFTER"} {
 			if getenv(k) != "" {
 				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_DIR is not: the ledger is off without its volume", k)
@@ -34,19 +52,58 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		}
 		return nil, nil
 	}
-	keyFile, policyFile := getenv("CLEARANCE_LEDGER_KEY_FILE"), getenv("CLEARANCE_LEDGER_WITNESS_POLICY_FILE")
-	if keyFile == "" || policyFile == "" {
-		return nil, errors.New("CLEARANCE_LEDGER_DIR needs CLEARANCE_LEDGER_KEY_FILE and CLEARANCE_LEDGER_WITNESS_POLICY_FILE")
+	policyFile := getenv("CLEARANCE_LEDGER_WITNESS_POLICY_FILE")
+	if policyFile == "" {
+		return nil, errors.New("CLEARANCE_LEDGER_DIR needs CLEARANCE_LEDGER_WITNESS_POLICY_FILE")
 	}
-	key, err := LoadLogKey(keyFile, getenv("CLEARANCE_LEDGER_RETIRED_KEYS_FILE"))
-	if err != nil {
-		return nil, err
+	var key LogKey
+	var minted *Minted
+	switch src := getenv("CLEARANCE_LEDGER_KEY_SOURCE"); src {
+	case "", SourceFile:
+		for _, k := range []string{"CLEARANCE_LEDGER_KEY_STORE", "CLEARANCE_LEDGER_KEY_SECRET_PREFIX", "CLEARANCE_LEDGER_ORIGIN"} {
+			if getenv(k) != "" {
+				return nil, fmt.Errorf("%s is set but CLEARANCE_LEDGER_KEY_SOURCE is not minted: it would silently do nothing (the key file names the log)", k)
+			}
+		}
+		keyFile := getenv("CLEARANCE_LEDGER_KEY_FILE")
+		if keyFile == "" {
+			return nil, errors.New("CLEARANCE_LEDGER_DIR needs CLEARANCE_LEDGER_KEY_FILE (or CLEARANCE_LEDGER_KEY_SOURCE=minted)")
+		}
+		var err error
+		if key, err = LoadLogKey(keyFile, getenv("CLEARANCE_LEDGER_RETIRED_KEYS_FILE")); err != nil {
+			return nil, err
+		}
+	case SourceMinted:
+		for _, k := range []string{"CLEARANCE_LEDGER_KEY_FILE", "CLEARANCE_LEDGER_RETIRED_KEYS_FILE"} {
+			if getenv(k) != "" {
+				return nil, fmt.Errorf("%s is set with CLEARANCE_LEDGER_KEY_SOURCE=minted: a minted key has one source of truth (the store's key table), not a file", k)
+			}
+		}
+		minted = &Minted{Origin: getenv("CLEARANCE_LEDGER_ORIGIN"), Store: getenv("CLEARANCE_LEDGER_KEY_STORE"),
+			SecretPrefix: getenv("CLEARANCE_LEDGER_KEY_SECRET_PREFIX")}
+		if minted.Origin == "" {
+			minted.Origin = DefaultOrigin
+		}
+		if minted.Store == "" {
+			minted.Store = StoreSecret
+		}
+		if minted.Store != StoreSecret {
+			return nil, fmt.Errorf("CLEARANCE_LEDGER_KEY_STORE: %q is not a key store (secret)", minted.Store)
+		}
+		if minted.SecretPrefix == "" {
+			return nil, errors.New("CLEARANCE_LEDGER_KEY_SOURCE=minted with the secret store needs CLEARANCE_LEDGER_KEY_SECRET_PREFIX")
+		}
+		if len(minted.Origin) > store.LedgerOriginMax || strings.ContainsAny(minted.Origin, "+") || strings.IndexFunc(minted.Origin, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+			return nil, errors.New("CLEARANCE_LEDGER_ORIGIN is a log name: no spaces or '+', at most 128 characters")
+		}
+	default:
+		return nil, fmt.Errorf("CLEARANCE_LEDGER_KEY_SOURCE: %q is file or minted", src)
 	}
 	policy, err := os.ReadFile(policyFile)
 	if err != nil {
 		return nil, fmt.Errorf("CLEARANCE_LEDGER_WITNESS_POLICY_FILE: %w", err)
 	}
-	cfg := &Config{Log: LogConfig{Dir: dir, Key: key, Policy: policy}, Tier3Wait: true}
+	cfg := &Config{Log: LogConfig{Dir: dir, Key: key, Policy: policy}, Minted: minted, Tier3Wait: true}
 	if v := getenv("CLEARANCE_LEDGER_CHECKPOINT_INTERVAL"); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d < time.Second || d > time.Hour {

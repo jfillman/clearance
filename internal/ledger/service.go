@@ -36,6 +36,9 @@ const (
 // Config is the service's configuration.
 type Config struct {
 	Log LogConfig
+	// Minted, when set, says the log key is minted by the core (CLEARANCE_LEDGER_KEY_SOURCE=minted): Log.Key is filled
+	// in by EnsureKey before Open.
+	Minted *Minted
 	// Tier3Wait is the outage knob: while evidence cannot be checkpointed, a tier 3 change waits (Hold). The
 	// zero value is off; the core's environment turns it on by default.
 	Tier3Wait bool

@@ -80,6 +80,9 @@ type Options struct {
 	Ledger interface {
 		Status(context.Context) ledger.Status
 	}
+	// LedgerKeys serves GET /v1/ledger/keys and /v1/ledger/vkeys from the store's key table: the ledger's log key is
+	// minted by the core (C-19). Off, both answer 404.
+	LedgerKeys bool
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
@@ -225,7 +228,8 @@ func (s *Server) mountServices() {
 // unauthenticated are the requests no bearer token is asked of.
 func unauthenticated(r *http.Request) bool {
 	switch {
-	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" || r.URL.Path == "/v1/statement-keys"):
+	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" || r.URL.Path == "/v1/statement-keys" ||
+		r.URL.Path == "/v1/ledger/keys" || r.URL.Path == "/v1/ledger/vkeys"):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/github/webhook":
 		return true // the payload's HMAC signature authenticates it (githubapp.App.Accept)

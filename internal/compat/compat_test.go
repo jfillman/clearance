@@ -59,3 +59,18 @@ func TestParseHeader(t *testing.T) {
 		}
 	}
 }
+
+// The release row 0.60.0 keeps the provider bounds of 0.58.0: a row does not inherit them.
+func TestTheEmbeddedTableKeepsProviderBoundsAcrossRows(t *testing.T) {
+	tab := Embedded()
+	for _, core := range []string{"0.58.0", "0.60.0"} {
+		for _, p := range []string{"argocd-agent", "observe-k8s", "observe-aws"} {
+			if ok, _ := tab.Accepts(core, p, "0.56.0"); ok {
+				t.Errorf("core %s accepts %s 0.56.0", core, p)
+			}
+			if ok, why := tab.Accepts(core, p, "0.57.0"); !ok {
+				t.Errorf("core %s refuses %s 0.57.0: %s", core, p, why)
+			}
+		}
+	}
+}

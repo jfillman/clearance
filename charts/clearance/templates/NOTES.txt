@@ -20,5 +20,14 @@ NOTE: the api uses the core's database credentials (opened read-only). Prefer a 
 {{- if not .Values.backstage.url }}
 NOTE: no backstage.url, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
 {{- end }}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml }}
+{{- if or (kindIs "string" .Values.ledger.key) .Values.ledger.existingSecret }}
+DEPRECATED: ledger.existingSecret is now ledger.key.existingSecret, and a string ledger.key is now ledger.key.item. The old
+            forms still work, until the next MAJOR chart version.
+{{- end }}
+{{- if and .Values.ledger.enabled (eq $lk.source "minted") }}
+NOTE: the core makes the ledger's log key and keeps its private half as a Secret in {{ .Release.Namespace }} (a namespaced Role lets it).
+      The cluster must encrypt Secrets at rest. The public keys are served at GET /v1/ledger/keys.
+{{- end }}
 
 Verify the evidence chain:  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs

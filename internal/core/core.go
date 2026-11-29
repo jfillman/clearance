@@ -171,6 +171,9 @@ type Config struct {
 	Product product.Migration
 	// Ledger is the evidence ledger (C-3); nil: off, and nothing about it runs.
 	Ledger *ledger.Config
+	// LedgerKeys is where the minted ledger key's private half lives (nil: the secret store of the core's namespace,
+	// built from Ledger.Minted). Tests set a fake.
+	LedgerKeys ledger.KeyStore
 	// VerifyListen is the verify page's own listen address (CLEARANCE_VERIFY_LISTEN, P-3). "" (the default): there is no such
 	// listener, no route and no port: the public page does not exist. Statements: its settings and the statement checks'
 	// trust inputs.
@@ -581,7 +584,23 @@ func (c *Core) wire(ctx context.Context) error {
 		if !ok {
 			return errors.New("core: the store cannot hold the evidence ledger's checkpoints")
 		}
-		led, err := ledger.Open(ctx, *cfg.Ledger, c.Store, lst, c.clock, c.log)
+		lc := *cfg.Ledger
+		if m := lc.Minted; m != nil {
+			ks := cfg.LedgerKeys
+			if ks == nil {
+				sec, err := ledger.NewSecretStore(m.SecretPrefix)
+				if err != nil {
+					return fmt.Errorf("core: the ledger key store: %w", err)
+				}
+				ks = sec
+			}
+			key, err := ledger.EnsureKey(ctx, ledger.MintConfig{Origin: m.Origin, Keys: ks, Store: c.Store, Clock: c.clock, Version: cfg.Version, Log: c.log})
+			if err != nil {
+				return fmt.Errorf("core: the ledger key: %w", err)
+			}
+			lc.Log.Key = key
+		}
+		led, err := ledger.Open(ctx, lc, c.Store, lst, c.clock, c.log)
 		if err != nil {
 			return fmt.Errorf("core: the evidence ledger: %w", err)
 		}
@@ -628,7 +647,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Ledger != nil {
 		led = c.Ledger
 	}
-	srv, err := server.New(ctx, server.Options{Ledger: led, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

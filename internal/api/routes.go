@@ -6,6 +6,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/attest"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -19,6 +20,8 @@ type Route struct {
 	Response                  any   // a value of the 200 answer's Go type, for the contract's schema
 	Errors                    []int // the other statuses it answers
 	// AlsoResponse is a second Go type the 200 answer may be (a query switch): the contract then says oneOf Response, AlsoResponse.
+	// Text says the 200 is text/plain (Response is nil).
+	Text         bool
 	AlsoResponse any
 	// Stream is a route that answers text/event-stream (Response is one event's data): no handler deadline, its own
 	// write deadlines, and a portal's buffered proxy does not forward it.
@@ -291,6 +294,15 @@ var routeTable = []Route{
 		Summary: "The clearance token verification keys, a JWKS (EC P-256, ES256, kid = the RFC 7638 thumbprint): " +
 			"the key the core signs with and keys retired within the last 24 hours. Public",
 		Response: token.JWKS{}, Errors: []int{503}, serve: (*Server).getKeys},
+	{OperationID: "getLedgerKeys", Method: "GET", Path: "/v1/ledger/keys", Roles: []string{RoleAny}, Params: []string{},
+		Summary: "The evidence ledger's log public keys (C-19), read from the core's key table: every key the log ever signed " +
+			"checkpoints with, oldest first, retired ones included; key_id, public_key (base64 of the raw 32-byte Ed25519 key), " +
+			"not_before, not_after (null for the key in use). Public. 503 {\"error\":\"ledger key not minted\"} until the core has minted one",
+		Response: ledger.PublishedKeys{}, Errors: []int{503}, serve: (*Server).getLedgerKeys},
+	{OperationID: "getLedgerVKeys", Method: "GET", Path: "/v1/ledger/vkeys", Roles: []string{RoleAny}, Params: []string{},
+		Summary: "The same keys as text/plain, one C2SP signed-note verifier key per line, oldest first (the file `clearance verify " +
+			"--log-keys` takes). Public. 503 until the core has minted a key",
+		Text: true, Errors: []int{503}, serve: (*Server).getLedgerVKeys},
 	{OperationID: "getGrantFeed", Method: "GET", Path: "/v1/grant-feeds/{cluster}", Roles: []string{RoleFeed, RoleAuditor},
 		Params: []string{},
 		Summary: "The cluster's signed grant feed: a DSSE envelope (application/vnd.clearance.grant-feed.v1+json, the " +

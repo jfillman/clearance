@@ -29,6 +29,7 @@ class Operation(NamedTuple):
     max_body: int
     request: type[Model] | None
     response: type[Model] | None
+    text: bool = False  # the 200 answer is text/plain: returned decoded, not parsed as JSON
 
 
 class Model:

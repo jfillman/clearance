@@ -24,6 +24,7 @@ type memStore struct {
 	targets []store.TargetSet
 	tokens  []store.Token
 	keys    []store.SigningKey
+	lkeys   []store.LedgerKey
 	feeds   []store.Feed
 	atts    []store.Attestation
 	fail    error
@@ -681,6 +682,10 @@ func (m *memStore) live(ids []string, now time.Time) map[string]store.Token {
 
 func (m *memStore) Tokens(_ context.Context, ids []string, now time.Time) (map[string]store.Token, error) {
 	return m.live(ids, now), m.fail
+}
+
+func (m *memStore) LedgerKeys(_ context.Context) ([]store.LedgerKey, error) {
+	return append([]store.LedgerKey{}, m.lkeys...), m.fail
 }
 
 func (m *memStore) SigningKeys(_ context.Context, since time.Time) ([]store.SigningKey, error) {

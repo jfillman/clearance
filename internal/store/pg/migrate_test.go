@@ -107,17 +107,24 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if info.Version != 1 || info.MinCore != "0.0.0" || info.NoRollback || len(info.Migrations) != 1 {
+	if info.Version != 2 || info.MinCore != "0.0.0" || info.NoRollback || len(info.Migrations) != 2 {
 		t.Fatalf("schema info: %+v", info)
 	}
 	if m := info.Migrations[0]; !m.Adopted || m.Name != "baseline" || m.Kind != KindExpand || m.CoreVersion != "0.58.0" {
 		t.Fatalf("migration 1 was not adopted: %+v", m)
+	}
+	// Migration 2 is real DDL (a new table), not an adoption: it is the only change to the catalog below.
+	if m := info.Migrations[1]; m.Adopted || m.Name != "ledger-keys" || m.Kind != KindExpand {
+		t.Fatalf("migration 2: %+v", m)
 	}
 	// The Map's indexes are built by the core in the background, after start and not by the migration (indexes.go): they
 	// are not migration 1's, and they are not DDL of the adoption.
 	after := catalog(t, dsn)
 	var changed []string
 	for _, d := range diff(before, after) {
+		if strings.Contains(d, "clearance_ledger_keys") {
+			continue // migration 2's own table, key constraints and index
+		}
 		if !strings.Contains(d, "clearance_evidence_") || !isMapIndex(d) {
 			changed = append(changed, d)
 		}
@@ -143,7 +150,7 @@ func TestAnIncompleteLegacyDatabaseRunsMigrationOne(t *testing.T) {
 	exec(t, dsn, schemaV0573+"; DROP TABLE clearance_packets; ALTER TABLE clearance_signing_keys DROP COLUMN revoked_at")
 	s := open(t, dsn)
 	info, _ := s.SchemaInfo(bg)
-	if len(info.Migrations) != 1 || info.Migrations[0].Adopted {
+	if len(info.Migrations) != 2 || info.Migrations[0].Adopted {
 		t.Fatalf("an incomplete database was adopted without DDL: %+v", info.Migrations)
 	}
 	exec(t, dsn, "SELECT count(*) FROM clearance_packets; SELECT revoked_at FROM clearance_signing_keys")
@@ -155,7 +162,7 @@ func TestAFreshDatabaseRunsMigrationOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Version != 1 || info.Migrations[0].Adopted {
+	if info.Version != 2 || len(info.Migrations) != 2 || info.Migrations[0].Adopted || info.Migrations[1].Adopted {
 		t.Fatalf("%+v", info)
 	}
 	// A second start applies nothing.
@@ -163,7 +170,7 @@ func TestAFreshDatabaseRunsMigrationOne(t *testing.T) {
 	s2 := open(t, dsn2)
 	s2.Close()
 	s3 := open(t, dsn2)
-	if i, _ := s3.SchemaInfo(bg); len(i.Migrations) != 1 {
+	if i, _ := s3.SchemaInfo(bg); len(i.Migrations) != 2 {
 		t.Fatalf("%+v", i)
 	}
 }

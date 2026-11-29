@@ -13,6 +13,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/provenance"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/store"
@@ -667,6 +668,25 @@ func (s *Server) getKeys(w http.ResponseWriter, r *http.Request, _ *Viewer) {
 	}
 	w.Header().Set("Cache-Control", "max-age=300")
 	writeJSON(w, 200, out)
+}
+
+// getLedgerKeys is the ledger log's public keys, read from the core's store: the same bytes as the core's route.
+func (s *Server) getLedgerKeys(w http.ResponseWriter, r *http.Request, _ *Viewer) {
+	s.ledgerKeys(w, r, false)
+}
+
+// getLedgerVKeys is getLedgerKeys as one signed-note vkey per line.
+func (s *Server) getLedgerVKeys(w http.ResponseWriter, r *http.Request, _ *Viewer) {
+	s.ledgerKeys(w, r, true)
+}
+
+func (s *Server) ledgerKeys(w http.ResponseWriter, r *http.Request, text bool) {
+	rows, err := s.opt.Store.LedgerKeys(r.Context())
+	if err != nil {
+		s.readFailed(w, r, err)
+		return
+	}
+	ledger.WriteKeys(w, r, rows, text)
 }
 
 func (s *Server) countClearances(w http.ResponseWriter, r *http.Request, v *Viewer) {

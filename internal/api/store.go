@@ -148,6 +148,8 @@ type Store interface {
 	Attestation(ctx context.Context, changeID string) (*store.Attestation, error)
 	// SigningKeys are the token verification keys in use or retired after since (clearance_signing_keys).
 	SigningKeys(ctx context.Context, since time.Time) ([]store.SigningKey, error)
+	// LedgerKeys are the ledger log's public keys, oldest first (clearance_ledger_keys, C-19).
+	LedgerKeys(ctx context.Context) ([]store.LedgerKey, error)
 	// Targets are the declared target sets, one per source (clearance_targets).
 	Targets(ctx context.Context) ([]store.TargetSet, error)
 	// GateActivity groups the gate records (deploy.* and the core's runtime decisions) of [from, to) the viewer may

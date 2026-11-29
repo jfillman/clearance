@@ -661,6 +661,8 @@ func (s *PG) Tokens(ctx context.Context, ids []string, now time.Time) (map[strin
 	return out, rows.Err()
 }
 
+func (s *PG) LedgerKeys(ctx context.Context) ([]store.LedgerKey, error) { return s.R.LedgerKeys(ctx) }
+
 func (s *PG) SigningKeys(ctx context.Context, since time.Time) ([]store.SigningKey, error) {
 	return s.R.SigningKeys(ctx, since)
 }

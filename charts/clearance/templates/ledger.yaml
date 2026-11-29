@@ -1,4 +1,6 @@
 {{- if .Values.ledger.enabled }}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml }}
+{{- /* The signing key is not here: with ledger.key.source file it is the existing Secret ledger.key.existingSecret; with minted the core makes it (the Role below lets it). */}}
 # The evidence ledger's volume and public configuration (C-3). Off by default: nothing here renders unless
 # ledger.enabled. The signing key is not here: it is the existing Secret ledger.existingSecret.
 apiVersion: v1
@@ -35,4 +37,89 @@ data:
   retired-keys: |
     {{- .Values.ledger.retiredKeys | nindent 4 }}
   {{- end }}
+{{- if eq $lk.source "minted" }}
+---
+# ledger.key.source minted (C-19): the core makes the log key on first start and keeps its private half as a Secret in its
+# own namespace (create-only, never updated). The grant is a namespaced Role, not a ClusterRole, bound to the core's
+# ServiceAccount only: create on secrets (Kubernetes cannot narrow a create by name) and get on exactly the names of
+# the key generations, <prefix>-1 to <prefix>-N (ledger.key.generations), so the core cannot read any other Secret in the
+# namespace. It needs the cluster's etcd encryption at rest.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames:
+      {{- range $i := until (int (default 16 $lk.generations | int)) }}
+      - {{ printf "%s-%d" (include "clearance.ledgerKeyPrefix" $) (add1 $i) | quote }}
+      {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "clearance.ledgerKeyPrefix" . }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "clearance.coreSA" . }}
+    namespace: {{ .Release.Namespace }}
+{{- if $lk.denyTokenSecrets }}
+---
+# ledger.key.denyTokenSecrets: `create` on secrets cannot be limited by name or type, so the core's token could make a
+# kubernetes.io/service-account-token Secret under a generation's name, annotated for another ServiceAccount, and read it
+# with `get`. This policy denies exactly that, for requests by the core's own ServiceAccount only. It is cluster-scoped
+# (off by default); every CEL field is has()-guarded, so an odd request is allowed, never refused cluster-wide.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: {{ include "clearance.denyTokenPolicyName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["secrets"]
+  matchConditions:
+    - name: by-the-core
+      expression: {{ printf "has(request.userInfo) && has(request.userInfo.username) && request.userInfo.username == 'system:serviceaccount:%s:%s'" .Release.Namespace (include "clearance.coreSA" .) | quote }}
+  validations:
+    - expression: "!(has(object.type) && object.type == 'kubernetes.io/service-account-token')"
+      message: "the clearance core may not create a service-account-token Secret"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ include "clearance.denyTokenPolicyName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+spec:
+  policyName: {{ include "clearance.denyTokenPolicyName" . }}
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
