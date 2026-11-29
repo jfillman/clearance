@@ -328,6 +328,25 @@ backstage:
 # -- Postgres ------------------------------------------------------------------------------------------------------
 # The core is the only writer of the database (an advisory writer lock); the api reads with a read-only role.
 database:
+  # How the pools authenticate: password (the DSN's password, from the Secrets below) or iam (a token minted per connection,
+  # no stored password: docs/core.md, Database authentication). iam builds the DSNs from connection below, pins the CA from
+  # tls.caConfigMap and refuses existingSecret, cnpg and externalSecrets.database.dsn.
+  auth: password
+  iam:
+    # CLEARANCE_DB_IAM_PROVIDER: the token mechanism (aws-rds). It reads the ambient credentials (a pod-level role binding).
+    provider: aws-rds
+    # CLEARANCE_DB_IAM_REGION: "" reads the region from the database host name.
+    region: ""
+  # iam only: the endpoint and roles. The DSN is postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full.
+  connection:
+    host: ""
+    port: 5432
+    name: ""
+    user: ""        # the core's role (the one writer)
+    readerUser: ""  # the api's read-only role (its connections stay default_transaction_read_only)
+  tls:
+    # iam only: a ConfigMap holding the database's CA bundle (PEM) under the key ca.pem. It is the only trust root.
+    caConfigMap: ""
   # A Secret holding the core's DSN (CLEARANCE_DSN). Default with cnpg.enabled: <fullname>-pg-app, key uri.
   existingSecret: ""
   key: uri

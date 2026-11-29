@@ -1,0 +1,14 @@
+# database.auth=iam: the DSNs carry no password; a token is minted for each connection and the CA is pinned from a ConfigMap
+# (render tests, helm lint and kubeconform).
+database:
+  auth: iam
+  iam:
+    region: region-a
+  connection:
+    host: db.example.invalid
+    port: 5432
+    name: clearance
+    user: clearance_app
+    readerUser: clearance_reader
+  tls:
+    caConfigMap: clearance-db-ca

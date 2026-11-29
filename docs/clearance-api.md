@@ -478,6 +478,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | Variable | Default | |
 |---|---|---|
 | `CLEARANCE_API_DSN` | (required) | the read-only role's DSN |
+| `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `password` | `iam` mints a token per connection instead of reading a password from the DSN, with the pinned CA and the refusals of [core.md](core.md#database-authentication); the connection stays read-only |
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |

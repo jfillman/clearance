@@ -25,6 +25,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   get on secrets) for the core and no key mount. Rotation is C-20; the hosted-recorder preset is C-21. Where the shared
   rule with `clearance keys init` stands: with `source: minted` the core mints the key and `keys init` creates none; with
   `file`, `keys init` does (it does not exist yet).
+- **Database IAM authentication (C-18, `docs/core.md`, Database authentication).** `CLEARANCE_DB_AUTH` (chart:
+  `database.auth`) is `password` (the default: nothing changes, and every default chart render is byte-identical) or `iam`:
+  a token minted for each new physical connection, no stored password, for the core, clearance-api's read-only DSN and
+  clearance-slack. `iam` refuses a password (URL, `PGPASSWORD`, passfile), a unix socket, several hosts, any `sslmode` but
+  `verify-full` and a missing pinned CA (`CLEARANCE_DB_SSL_ROOT_CERT_FILE`, the only trust root, TLS 1.2 or later). The
+  writer's lock connection mints a fresh token on every reconnect. The `aws-rds` provider lives in
+  `internal/store/pg/iamauth` behind a `TokenSource` interface, the only package that imports the AWS SDK. The chart
+  renders the DSNs without a password and mounts the CA from `database.tls.caConfigMap`.
+
 - **One product-domain setting (N-7, `docs/product-domain.md`).** `internal/product` derives every product name from one
   domain: the ClearanceGrant API group, the gate's label and annotation prefix, the change-attestation predicate type and
   the reserved first-party kind prefix. The setting is `CLEARANCE_PRODUCT_DOMAIN` (charts: `productDomain`), and

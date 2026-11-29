@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 )
 
 // Transports.
@@ -45,6 +47,8 @@ type Config struct {
 	IdPAllowed                                                        []string
 
 	DSN string
+	// DBAuth is CLEARANCE_DB_AUTH and its settings: the pool authenticates with the DSN's password or with iam tokens.
+	DBAuth dbauth.Config
 
 	APIURL, CoreURL string
 	// SATokenFile is the projected service-account token (audience CLEARANCE_AUDIENCE), read on every call.
@@ -181,6 +185,10 @@ func ConfigFromEnv(env func(string) string) (Config, error) {
 			return c, errors.New("CLEARANCE_SLACK_CLEAR_MAX_TIER is 0 to 2 (a tier 3 clear needs a fresh sign-in, which Slack cannot give)")
 		}
 		c.ClearMaxTier = n
+	}
+	var derr error
+	if c.DBAuth, derr = dbauth.FromEnv(env); derr != nil && firstErr == nil {
+		firstErr = derr
 	}
 	if firstErr != nil {
 		return c, firstErr

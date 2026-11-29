@@ -238,6 +238,21 @@ func TestMinimal(t *testing.T) {
 	}
 }
 
+// iamFullEnv is the set of CLEARANCE_DB_* variables a Deployment gets when full-values.yaml also selects database.auth=iam:
+// they are alternatives to the Secret-based DSN the full render uses (the chart refuses both), so the coverage tests below
+// look for them in that second render. Only the database variables are looked up there.
+func iamFullEnv(t *testing.T, deployment string) map[string]bool {
+	t.Helper()
+	objs := render(t, "-f", valuesFile("full-values.yaml"), "-f", valuesFile("iam-values.yaml"), "--set", "cnpg.enabled=false")
+	out := map[string]bool{}
+	for k := range env(container(t, find(objs, "Deployment", deployment))) {
+		if strings.HasPrefix(k, "CLEARANCE_DB_") {
+			out[k] = true
+		}
+	}
+	return out
+}
+
 // Every variable the core reads (internal/core's package doc and authn.EnvVars) is a chart value: the full render
 // sets each of them.
 func TestFullCoversEveryCoreVariable(t *testing.T) {
@@ -263,7 +278,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	// A static attestation key and Fulcio are alternatives (the chart refuses both): full sets Fulcio.
 	delete(names, "CLEARANCE_ATTEST_KEY_FILE")
 	for n := range names {
-		if _, ok := e[n]; !ok {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-core")[n] {
 			t.Errorf("CLEARANCE core variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}
@@ -380,7 +395,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}

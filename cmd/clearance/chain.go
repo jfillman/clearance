@@ -16,6 +16,7 @@ import (
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store/pg"
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 )
 
 // maxLine caps one record line in --file mode.
@@ -128,8 +129,19 @@ func verifyFile(path string, each func(int64, string)) (evidence.Checkpoint, err
 	return v.Checkpoint(), nil
 }
 
+// dbOptions are the store options the environment sets: CLEARANCE_DB_AUTH and its settings, the same as the core's, so a
+// read-only command reaches an iam database the way the services do (its own ambient credentials, no password).
+func dbOptions() (pg.Options, error) {
+	a, err := dbauth.FromEnv(os.Getenv)
+	return pg.Options{Auth: a}, err
+}
+
 func verifyDSN(ctx context.Context, dsn string, each func(int64, string)) (evidence.Checkpoint, error) {
-	r, err := pg.OpenReader(ctx, dsn, pg.Options{})
+	opt, err := dbOptions()
+	if err != nil {
+		return evidence.Checkpoint{}, err
+	}
+	r, err := pg.OpenReader(ctx, dsn, opt)
 	if err != nil {
 		return evidence.Checkpoint{}, err
 	}

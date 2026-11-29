@@ -1,84 +1,15 @@
 package charttest
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
-	"errors"
-	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
-// previousChart unpacks the chart as it was before C-19 (testdata/chart-before-c19.tgz: `git archive` of charts/clearance at the
-// parent commit) and returns its directory. Both charts are rendered by the one helm the test runs, so a helm version's own
-// output differences (it renders a few bytes differently across versions) cancel out.
-func previousChart(t *testing.T) string {
-	t.Helper()
-	// C-18 freezes the last release's chart at testdata/lastrelease/clearance; once that has merged, use it and drop the archive.
-	if st, err := os.Stat("testdata/lastrelease/clearance/Chart.yaml"); err == nil && !st.IsDir() {
-		return "testdata/lastrelease/clearance"
-	}
-	f, err := os.Open("testdata/chart-before-c19.tgz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		t.Fatal(err)
-	}
-	root := t.TempDir()
-	tr := tar.NewReader(gz)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		if h.Typeflag != tar.TypeReg || strings.Contains(h.Name, "..") {
-			continue
-		}
-		dst := filepath.Join(root, filepath.FromSlash(h.Name))
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		b, err := io.ReadAll(tr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(dst, b, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return filepath.Join(root, "clearance")
-}
-
-func helmIn(t *testing.T, dir string, args ...string) (string, error) {
-	t.Helper()
-	bin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm is not on PATH")
-	}
-	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, append([]string{"template", "t", dir, "--namespace", "clearance"}, args...)...)
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
-		return errb.String(), err
-	}
-	return out.String(), nil
-}
-
 // C-19: ledger.key became a map. The old values (a string ledger.key, ledger.existingSecret) render byte for byte what the
 // previous chart renders, both rendered by the same helm.
 func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
-	old := previousChart(t)
+	old := lastRelease
 	for name, args := range map[string][]string{
 		"minimal": {"-f", valuesFile("minimal-values.yaml")},
 		"full":    {"-f", valuesFile("full-values.yaml")},
@@ -86,7 +17,7 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 		"full with a key item": {"-f", valuesFile("full-values.yaml"), "--set", "ledger.key=my-item"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			want, err := helmIn(t, old, args...)
+			want, err := helmDir(t, old, args...)
 			if err != nil {
 				t.Fatalf("previous chart: %v\n%s", err, want)
 			}
@@ -103,7 +34,7 @@ func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
 		})
 	}
 	// Negative: the comparison can fail (a changed item is a different render).
-	want, _ := helmIn(t, old, "-f", valuesFile("full-values.yaml"))
+	want, _ := helmDir(t, old, "-f", valuesFile("full-values.yaml"))
 	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "--set", "ledger.key=other-item")
 	if got == want {
 		t.Fatal("a changed key item rendered the same: the comparison cannot fail")

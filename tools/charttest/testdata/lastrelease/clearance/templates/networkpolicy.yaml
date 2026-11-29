@@ -1,0 +1,358 @@
+{{- define "clearance.npEgressDNS" -}}
+{{- $np := .Values.networkPolicy -}}
+# DNS
+- to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: {{ $np.dns.namespace }}}
+      podSelector:
+        matchLabels: {{ toYaml $np.dns.podSelector | nindent 10 }}
+  ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+{{- end -}}
+{{- define "clearance.npEgress" -}}
+{{- $np := .Values.networkPolicy -}}
+{{- include "clearance.npEgressDNS" . }}
+# Postgres
+{{- if or $np.postgres.to .Values.cnpg.enabled }}
+- to:
+    {{- with $np.postgres.to }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if .Values.cnpg.enabled }}
+    - podSelector:
+        matchLabels: {cnpg.io/cluster: {{ include "clearance.pgName" . }}}
+    {{- end }}
+  ports:
+    - {protocol: TCP, port: {{ $np.postgres.port }}}
+{{- end }}
+{{- end -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+# Default deny: every pod of this release, ingress and egress. The policies below open only what each needs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-default-deny
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "clearance.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+{{- range $component := list "core" "api" }}
+{{- if or (eq $component "core") $.Values.api.enabled }}
+{{- $from := index $np $component "from" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" $ }}-{{ $component }}
+  labels:
+    {{- include "clearance.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" $ "component" $component) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if or $from $.Values.slack.enabled $.Values.grc.enabled }}
+    - from:
+        {{- with $from }}{{ toYaml . | nindent 8 }}{{ end }}
+        {{- if $.Values.grc.enabled }}
+        # clearance-grc, this release's own pod
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" $ "component" "grc") | nindent 14 }}
+        {{- end }}
+        {{- if $.Values.slack.enabled }}
+        # clearance-slack, this release's own pod
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" $ "component" "slack") | nindent 14 }}
+        {{- end }}
+      ports:
+        {{- include "clearance.tlsPorts" $ | trim | nindent 8 }}
+    {{- end }}
+    {{- if and (eq $component "api") $.Values.api.metricsListen $np.api.metricsFrom }}
+    # Prometheus scrapes /metrics: the named peers, that port only (api.metricsListen, networkPolicy.api.metricsFrom).
+    - from:
+        {{- toYaml $np.api.metricsFrom | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: {{ regexFind "[0-9]+$" $.Values.api.metricsListen | int }}}
+    {{- end }}
+    {{- if $.Values.web.enabled }}
+    # The web UI forwards the page's calls here (reads to the api, writes to the core).
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" $ "component" "web") | nindent 14 }}
+      ports:
+        {{- include "clearance.tlsPorts" $ | trim | nindent 8 }}
+    {{- end }}
+  egress:
+    {{- include "clearance.npEgress" $ | nindent 4 }}
+    # The Kubernetes API server: TokenReview of callers' tokens
+    - to:
+        {{- range $np.kubeAPIServer.cidrs }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+      ports:
+        {{- range $np.kubeAPIServer.ports }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- with $.Values.policy.egress }}
+    # The policy bundles' sources (policy.egress)
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- if and (eq $component "core") $.Values.ledger.enabled }}
+    {{- with $.Values.ledger.egress }}
+    # The evidence ledger's witnesses (ledger.egress)
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.web.enabled }}
+---
+# The web UI: callers are the Gateway only; egress is DNS, the people IdP, clearance-api, the core and (if set) the
+# gateway. No Postgres, no Kubernetes API server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-web
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "web") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- with $np.web.from }}
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    {{- end }}
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ $np.dns.namespace }}}
+          podSelector:
+            matchLabels: {{ toYaml $np.dns.podSelector | nindent 14 }}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    # clearance-api and the core (this release's pods, always; another host is networkPolicy.web.extraEgress)
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    {{- with $np.web.idp.to }}
+    # The people IdP (networkPolicy.web.idp)
+    - to:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        {{- range $np.web.idp.ports }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- if and .Values.web.gatewayURL $np.web.gateway.to }}
+    # The gateway's person controls (web.gatewayURL)
+    - to:
+        {{- toYaml $np.web.gateway.to | nindent 8 }}
+      ports:
+        {{- range $np.web.gateway.ports }}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
+    {{- end }}
+    {{- with $np.web.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if .Values.slack.enabled }}
+---
+# clearance-slack: ingress only from networkPolicy.slack.from (the link pages), egress to DNS, Postgres, the core and the
+# api of this release, Slack (443 outside the private ranges), and what networkPolicy.slack.extraEgress adds (the IdP).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-slack
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: slack
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "slack") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if $np.slack.from }}
+    - from:
+        {{- toYaml $np.slack.from | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    {{- end }}
+  egress:
+    {{- include "clearance.npEgress" . | nindent 4 }}
+    # The core (writes) and the api (reads)
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 14 }}
+        {{- if .Values.api.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "api") | nindent 14 }}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    {{- if $np.slack.internet }}
+    # Slack: the Web API and the Socket Mode websocket, on the internet
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports:
+        - {protocol: TCP, port: 443}
+    {{- end }}
+    {{- with $np.slack.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if .Values.grc.enabled }}
+---
+# clearance-grc: no ingress (the probes are the kubelet's), egress to DNS, the core and the api of this release, and the
+# hub: 443 to any public address by default, or to networkPolicy.grc.cidrs when you pin it, plus extraEgress. No Postgres
+# rule at all (it keeps no state), whatever cnpg.enabled is.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-grc
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: grc
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "grc") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "clearance.npEgressDNS" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "api") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: 8080}
+    {{- if $np.grc.cidrs }}
+    # The hub's API, pinned to the addresses you named
+    - to:
+        {{- range $np.grc.cidrs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      ports:
+        - {protocol: TCP, port: 443}
+    {{- else if $np.grc.internet }}
+    # The hub's API, on the internet
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports:
+        - {protocol: TCP, port: 443}
+    {{- end }}
+    {{- with $np.grc.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if $np.kubeAPIServer.ciliumEntity }}
+---
+# Cilium: the API server is the kube-apiserver entity, which a NetworkPolicy ipBlock does not match
+# (networkPolicy.kubeAPIServer.ciliumEntity). The core and the api may reach it for TokenReview; nothing else here.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-kube-apiserver
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "clearance.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - {key: app.kubernetes.io/component, operator: In, values: [core, api]}
+  egress:
+    - toEntities: [kube-apiserver]
+{{- end }}
+{{- if .Values.tests.chainVerify }}
+---
+# The `helm test` pod: Postgres and DNS only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-test
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "test") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  egress:
+    {{- include "clearance.npEgress" . | nindent 4 }}
+{{- end }}
+{{- if .Values.cnpg.enabled }}
+---
+# The chart's Postgres: only the core, the api and the test pod, the instances themselves (replication), and the
+# CNPG operator (its status port).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.pgName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: {{ include "clearance.pgName" . }}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+              - {key: app.kubernetes.io/component, operator: In, values: [core, api, test{{ if .Values.slack.enabled }}, slack{{ end }}]}
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: {{ include "clearance.pgName" . }}}
+      ports:
+        - {protocol: TCP, port: 5432}
+    - from:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: {{ include "clearance.pgName" . }}}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: {{ .Values.cnpg.operatorNamespace }}}
+      ports:
+        - {protocol: TCP, port: 8000}
+{{- end }}
+{{- end }}

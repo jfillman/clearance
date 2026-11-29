@@ -36,7 +36,7 @@ func run(ctx context.Context) int {
 		fmt.Fprintln(os.Stderr, "clearance-slack:", err)
 		return 2
 	}
-	pg, err := slack.OpenPG(ctx, cfg.DSN)
+	pg, err := slack.OpenPG(ctx, cfg.DSN, cfg.DBAuth)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "clearance-slack: the database:", err)
 		return 1

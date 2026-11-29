@@ -71,6 +71,9 @@ spec:
               mountPath: /etc/clearance/attest-trust
               readOnly: true
             {{- end }}
+            {{- if include "clearance.dbIAM" . }}
+            {{- include "clearance.dbCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with .Values.api.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -83,6 +86,9 @@ spec:
         - name: attest-trust
           configMap:
             name: {{ .Values.api.attest.configMap }}
+        {{- end }}
+        {{- if include "clearance.dbIAM" . }}
+        {{- include "clearance.dbCAVolume" . | nindent 8 }}
         {{- end }}
         {{- with .Values.api.extraVolumes }}
         {{- toYaml . | nindent 8 }}
@@ -140,11 +146,17 @@ spec:
             {{- with include "clearance.goMemLimitEnv" (dict "ctx" $ "resources" .Values.api.resources "override" .Values.api.goMemLimit "extraEnv" .Values.api.extraEnv) }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- if include "clearance.dbIAM" . }}
+            - name: CLEARANCE_API_DSN
+              value: {{ include "clearance.dbDSN" (dict "ctx" . "user" .Values.database.connection.readerUser) | quote }}
+            {{- include "clearance.dbAuthEnv" . | nindent 12 }}
+            {{- else }}
             - name: CLEARANCE_API_DSN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "clearance.readerSecretName" . }}
                   key: {{ include "clearance.readerSecretKey" . }}
+            {{- end }}
             - name: CLEARANCE_CORE_URL
               value: {{ if include "clearance.plainOff" . }}{{ printf "https://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.tls.port | quote }}{{ else }}{{ printf "http://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.service.port | quote }}{{ end }}
             {{- with .Values.api.gatewayURL }}

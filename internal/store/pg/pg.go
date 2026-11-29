@@ -29,6 +29,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
@@ -200,6 +202,10 @@ type Options struct {
 	MigrateTimeout time.Duration
 	// Migrations replaces the migration list; for tests of the upgrade path only.
 	Migrations []Migration
+	// Auth is how connections authenticate: the zero value is a password in the DSN, as always. With Auth.Mode iam, every
+	// physical connection (the pool's, and the writer's lock connection on every reconnect) mints its own token, and the
+	// DSN is refused unless it is safe to send one (internal/store/pg/dbauth).
+	Auth dbauth.Config
 }
 
 func (o Options) withDefaults() Options {
@@ -249,10 +255,18 @@ type Reader struct {
 
 var _ store.Reader = (*Reader)(nil)
 
-func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, error) {
+func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, dbauth.Hook, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("pg: dsn: %w", err) // pgx's message does not carry the password
+		return nil, nil, fmt.Errorf("pg: dsn: %w", err) // pgx's message does not carry the password
+	}
+	hook, err := opt.Auth.Prepare(dsn, cfg.ConnConfig)
+	if err != nil {
+		return nil, nil, fmt.Errorf("pg: %w", err)
+	}
+	if hook != nil {
+		cfg.BeforeConnect = hook
+		dbauth.CapPool(cfg)
 	}
 	rp := cfg.ConnConfig.RuntimeParams
 	rp["statement_timeout"] = strconv.FormatInt(opt.StatementTimeout.Milliseconds(), 10)
@@ -266,13 +280,13 @@ func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, error)
 	if opt.MaxConns > 0 {
 		cfg.MaxConns = opt.MaxConns
 	}
-	return cfg, nil
+	return cfg, hook, nil
 }
 
 // OpenReader opens the read-only store. It neither locks nor migrates, and does not verify the chain (Verify does).
 func OpenReader(ctx context.Context, dsn string, opt Options) (*Reader, error) {
 	opt = opt.withDefaults()
-	cfg, err := poolConfig(dsn, opt, true)
+	cfg, _, err := poolConfig(dsn, opt, true)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +327,9 @@ func deadline(ctx context.Context, opt Options) (context.Context, context.Cancel
 type Store struct {
 	*Reader
 	cfg *pgx.ConnConfig
+	// hook mints a token for each connection made outside the pool (nil: the DSN's password). pgx.ConnectConfig does not
+	// run a pool's BeforeConnect, so the lock connection and the index build go through dbauth.Connect with it.
+	hook dbauth.Hook
 
 	mu     sync.Mutex // one Atomic at a time; guards conn and stale
 	conn   *pgx.Conn  // holds the advisory lock; every write runs here
@@ -331,11 +348,11 @@ var _ store.Store = (*Store)(nil)
 // the chain from genesis and reads its head.
 func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	opt = opt.withDefaults()
-	cfg, err := poolConfig(dsn, opt, false)
+	cfg, hook, err := poolConfig(dsn, opt, false)
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Reader: &Reader{opt: opt}, cfg: cfg.ConnConfig.Copy()}
+	s := &Store{Reader: &Reader{opt: opt}, cfg: cfg.ConnConfig.Copy(), hook: hook}
 	if err := s.lock(ctx); err != nil {
 		return nil, err
 	}
@@ -371,7 +388,9 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 func (s *Store) lock(ctx context.Context) error {
 	ctx, cancel := deadline(ctx, s.opt)
 	defer cancel()
-	conn, err := pgx.ConnectConfig(ctx, s.cfg.Copy())
+	// A reconnect after a dropped lock connection comes through here too: with iam it mints a fresh token each time, and a
+	// failed mint is a failed reconnect (ErrWriterLost, not ready, retried), never a password.
+	conn, err := dbauth.Connect(ctx, s.cfg, s.hook)
 	if err != nil {
 		return fmt.Errorf("pg: %w", err)
 	}
