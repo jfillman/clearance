@@ -38,15 +38,18 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | Gate label and annotation prefix | `clearance.hangar.io/` | `D/` (`clearance.example/rendered`, `/active`, ...) |
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
 | Reserved first-party kind prefix (SDK) | `dev.clearance.` (the SDK-1 placeholder) | the reverse of `D` plus a dot (`example.clearance.`) |
+| The SDK-1 schemas' `$id` base | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
 | Admission policies | `clearance-protected-writes`, `clearance-grant-writer` | the same names with `.D` appended |
 
 `D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
 product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one
 exception to the core's no-Hangar-names check.
 
-**SDK-1 (clearance#240).** That PR keeps the schema base URL and `kinds.FirstPartyPrefix` in `schemas/naming.go` as
-placeholders. Once both are merged, `schemas.FirstPartyPrefix` should be `product.Default().KindPrefix()` and the schema
-base should derive from the same domain (`"https://" + domain + "/schemas/"`), so the cutover stays one constant.
+**SDK-1 (clearance#240).** `kinds.FirstPartyPrefix` is `product.Default().KindPrefix()`, and `schemas.SchemaBase` is
+`product.Default().SchemaBase()`, so the cutover stays one constant (`DefaultDomain`). The two SDK-1 schema files carry
+their `$id` as text. After the cutover sets `DefaultDomain`, run `go test ./schemas -update` (it rewrites both `$id`)
+and `go generate ./internal/server` (the contract's `x-clearance-published-schemas`). `TestTheSchemaIDsComeFromTheBase`
+and `TestContractIsCurrent` fail until both are done.
 
 ### The predicate type
 

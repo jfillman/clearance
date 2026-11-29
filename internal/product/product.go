@@ -32,6 +32,7 @@ const (
 	LegacyDomain        = "clearance.hangar.io"
 	LegacyPredicateType = "https://clearance.hangarplatform.dev/change-attestation/v1"
 	LegacyKindPrefix    = "dev.clearance."
+	LegacySchemaBase    = "https://clearance.hangarplatform.dev/schemas/"
 )
 
 // DefaultDomain is the product domain compiled in. Empty: the legacy names. The cutover (docs/product-domain.md,
@@ -97,6 +98,16 @@ func (n Names) PredicateType() string {
 		return LegacyPredicateType
 	}
 	return "https://" + n.Domain + predicatePath
+}
+
+// SchemaBase is the base URL of the schemas SDK-1 publishes (schemas/change-description.schema.json and
+// schemas/kind.schema.json): a schema's $id is SchemaBase() + name + "/v" + version + ".json" (schemas.SchemaID). The
+// published files carry the compiled-in default's (Default), held to it by schemas' TestTheSchemaIDsComeFromTheBase.
+func (n Names) SchemaBase() string {
+	if n.Legacy() {
+		return LegacySchemaBase
+	}
+	return "https://" + n.Domain + "/schemas/"
 }
 
 // KindPrefix is the reverse-DNS prefix reserved for first-party subject kinds (SDK refinement 2).
