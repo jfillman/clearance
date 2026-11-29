@@ -297,6 +297,18 @@ person is the verified `principal`, `initiator` and approval `sub`/`iss`. A writ
 A delegate (a portal's backend) sends its own configured name for the person it names. A clear's optional `reason` is
 recorded on `deploy.clear`, also claimed.
 
+## The audit.event kind (C-23)
+
+One optional Source-group field, additive (`x-clearance-revision` is 9; the `schema` string is unchanged, so a record is
+still `clearance.evidence/v1`): `audit`, on a record whose `tool` is `audit.event`. It is a generic event about the
+instance that a registered provider recorded: `audit` is `{action, actor {type, id}, target {type, id}, before_sha256,
+after_sha256, result (ok, refused, failed), detail, occurred_at}`, all claimed, with the provider's name and its idempotency
+key in `source` `{name, event_id}`. The fields sit in one object because `action`, `actor` and `target` are other kinds'
+top-level fields with other types. It carries no coverage, tier or decision: it says a provider said something, never that
+Clearance decided. It is written through the sync entries route ([sync.md](sync.md)); `POST /v1/records` does not accept it
+in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the lab-shaped chain with audit.event records and
+verifies it whole against this schema.
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field

@@ -16,6 +16,7 @@ nav:
   - The change description and subject kinds (clearance.kind/v1): change-description.md
   - The product domain (N-7) and its migration: product-domain.md
   - The evidence record (clearance.evidence/v1): evidence.md
+  - The sync protocol and its verifier (C-23): sync.md
   - The evidence packet (C-5): packet.md
   - Verifying a packet offline (C-4): verify.md
   - Assurance providers and receipts (P-1): assurance.md

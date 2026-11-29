@@ -54,6 +54,18 @@ const (
 	KindVerification = "observation.verification"
 )
 
+// KindAuditEvent is the generic record of an event about the instance, recorded by a registered provider (C-23,
+// docs/sync.md): a person was added, a key policy drifted, a thing was provisioned. Every field of it is claimed
+// but provider and ts. It carries its fields in one object, audit {action, actor, target, before_sha256,
+// after_sha256, result, detail, occurred_at}, because the flat names action, actor and target are already other
+// kinds' fields with other types. It is additive and still says clearance.evidence/v1, so SchemaFor is unchanged and
+// a chain verifies across it as across any record. It is not an observation kind and says nothing about coverage; it
+// is accepted on the sync entries route (docs/sync.md) and cannot write a decision.
+const KindAuditEvent = "audit.event"
+
+// AuditField is the one field an audit.event carries its claimed fields in.
+const AuditField = "audit"
+
 // ObservedKinds are the kinds a record says v1.1 for.
 var ObservedKinds = []string{KindObservation, KindAssessment, KindResolution, KindHealth, KindAuditGap, KindVerification}
 
@@ -546,6 +558,10 @@ func Stored(r map[string]any) map[string]any {
 	}
 	return out
 }
+
+// CheckStorable is the storability rule of Seal for a record someone else sealed (the sync verifier): ErrNotStorable
+// when Postgres jsonb would not hold it as hashed.
+func CheckStorable(r map[string]any) error { return storable(r) }
 
 // storable walks a parsed record for values jsonb would change (ErrNotStorable).
 func storable(v any) error {

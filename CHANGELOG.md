@@ -9,6 +9,18 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **The sync protocol and its exported verifier (C-23).** `docs/sync.md` is the wire contract for receiving batches of
+  claimed events (`POST /v1/sync/entries`) and for holding a verified copy of another chain (`POST /v1/sync/records`,
+  `POST /v1/sync/checkpoints`, `GET /v1/sync/streams/{id}`), with one JSON schema (`contract/sync.schema.json`,
+  `clearance.sync/v1`) and one error vocabulary. `pkg/syncverify` is the shared verifier, exported so a program in another
+  module can import it: hash-chain continuity from a held head, RFC 6962 root recomputation with an anchor frontier,
+  consistency-proof verification and signed-note checkpoint verification, on the Merkle and signed-note modules the ledger
+  already imports (no new dependency). No receive route, mirrored stream or sender client ships yet (C-24, C-25, C-26).
+- **The `audit.event` record kind (C-23).** A generic event about the instance, additive to `clearance.evidence/v1`
+  (revision 9, field `audit`); it is accepted on the sync entries route when that ships, not on `POST /v1/records`.
+
 ## [0.60.0] - 2026-11-29
 
 This release is **expand-only**: its new migration (2, `clearance_ledger_keys` for C-19) adds a table and changes no
