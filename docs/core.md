@@ -764,6 +764,16 @@ checkpoints until it does**, so the ledger reports `witness-rejected`, nothing i
 expect the wait if you cannot. List the replaced key's vkey and its checkpoints as suspect. A revoked-key flow for log keys
 (like `POST /v1/keys/{kid}/revoke` for token keys) is not built.
 
+**The cutover rule.** An emergency rotation is a cutover of the signing key, and it follows one rule: *a signature whose
+key hash was taken before the cutover completes with that same key; every key hash taken after it gets the new key.* So a
+checkpoint being signed at that instant is a valid signature of the old key (the old key's verifier stays published, and
+the old key is already suspect), and a hash and signature from different keys never happen. The cutover blocks new
+signatures, waits up to 2 seconds of real time for the ones in flight (the clock is injected elsewhere, but a signature in
+flight is a goroutine between two calls that take microseconds), reads the clock, commits the rotation and installs the new
+key before signing resumes. If a signature is still in flight when the bound passes, the rotation commits anyway, a warning
+is logged, and that signature still completes with its own key. The rotation's chain record (`ledger.key.rotate`,
+`emergency: true`, its `not_before`) marks the cutover.
+
 **Emergency over a pending rotation.** An emergency rotation while a routine one is pending supersedes it (a routine one
 still gets `409`). In one transaction: the pending key's `not_after` becomes its own `not_before` (a zero-length period: it
 never signs, and the row stays for the record, so `GET /v1/ledger/keys` and `/vkeys` still list it); the key in use's

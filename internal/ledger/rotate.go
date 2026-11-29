@@ -348,9 +348,8 @@ func (r *Rotator) rotateLocked(ctx context.Context, req RotateRequest) (Rotation
 	}
 	entry := ringEntry{id: key.KeyID, notBefore: notBefore, signer: newSigner}
 	if held {
-		r.ring.addHeld(entry, newVerifier, drop)
-		r.ring.release()
 		held = false
+		r.ring.commit(entry, newVerifier, drop)
 	} else {
 		r.ring.add(entry, newVerifier, drop)
 	}

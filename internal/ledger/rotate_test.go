@@ -466,33 +466,153 @@ func TestEmergencyRotationHoldsSigningBetweenTheDecisionAndTheCommit(t *testing.
 		t.Fatal(err)
 	}
 	r.clk.Set(routine.NotBefore.Add(-time.Second))
-	signed := make(chan []byte, 1)
-	earlyDone := make(chan bool, 1)
+	type signedNote struct {
+		raw []byte
+		err error
+	}
+	signed := make(chan signedNote, 1)
+	atHold := make(chan struct{}, 1)
+	key.Ring.SetCutoverHooks(func() {
+		select {
+		case atHold <- struct{}{}:
+		default:
+		}
+	}, nil)
+	early := false
 	bs.hook = func() { // between the decision (the clock was before not_before) and the commit
 		r.clk.Set(routine.NotBefore.Add(time.Second))
-		go func() { signed <- signNote(t, key, "woke in the window\n") }()
-		time.Sleep(50 * time.Millisecond)
+		go func() {
+			raw, err := note.Sign(&note.Note{Text: "woke in the window\n"}, key.Signer)
+			signed <- signedNote{raw, err}
+		}()
+		select { // the signer has reached the ring and is blocked at the cutover: no sleeping, a bounded wait on the ring itself
+		case <-atHold:
+		case <-time.After(10 * time.Second):
+			t.Error("the signer never reached the ring's cutover")
+		}
 		select {
 		case <-signed:
-			earlyDone <- true
+			early = true
 		default:
-			earlyDone <- false
 		}
 	}
 	em, err := rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if <-earlyDone {
+	if early {
 		t.Fatal("a signer ran between the decision and the commit")
 	}
-	raw := <-signed
+	res := <-signed
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	raw := res.raw
 	ks := r.keys(t) // the in-use key, the emergency key, the superseded key
 	if em.Supersedes != routine.KeyID || len(ks) != 3 || ks[2].KeyID != routine.KeyID || !ks[2].NotAfter.Equal(ks[2].NotBefore) {
 		t.Fatalf("%+v %+v", em, ks)
 	}
 	if !opensWith(raw, verifierOf(t, ks[1])) || opensWith(raw, verifierOf(t, ks[2])) {
 		t.Fatal("the signer that woke in the window did not sign with the emergency key alone")
+	}
+}
+
+// pausedPair starts a goroutine that takes a KeyHash and waits to be resumed before its Sign: a pair paused before a cutover.
+type pausedPair struct {
+	hash   uint32
+	resume chan struct{}
+	done   chan struct{}
+	sig    []byte
+	err    error
+}
+
+func startPausedPair(ring *ledger.Keyring, msg []byte) *pausedPair {
+	p := &pausedPair{resume: make(chan struct{}), done: make(chan struct{})}
+	hashed := make(chan struct{})
+	go func() {
+		defer close(p.done)
+		p.hash = ring.KeyHash()
+		close(hashed)
+		<-p.resume
+		p.sig, p.err = ring.Sign(msg)
+	}()
+	<-hashed
+	return p
+}
+
+// THE RULE of a cutover: a signature whose KeyHash was taken before it completes with that same key (a valid signature of the
+// old key, never a mismatch), and a KeyHash after it gets the new key. The emergency rotation waits for such a pair to finish
+// (the drain), here released while it waits.
+func TestAPairPausedBeforeAnEmergencyCutoverCompletesWithTheOldKey(t *testing.T) {
+	ctx := context.Background()
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	r.clk.Add(time.Minute)
+	oldV := verifierOf(t, r.keys(t)[0])
+	msg := []byte("paused before the cutover\n")
+	p := startPausedPair(r.key.Ring, msg)
+
+	draining := make(chan struct{}, 1)
+	r.key.Ring.SetCutoverHooks(nil, func() {
+		select {
+		case draining <- struct{}{}:
+		default:
+		}
+	})
+	type result struct {
+		rot ledger.Rotation
+		err error
+	}
+	rotated := make(chan result, 1)
+	go func() {
+		rot, err := r.rot.Rotate(ctx, ledger.RotateRequest{Emergency: true, Reason: "exposed"})
+		rotated <- result{rot, err}
+	}()
+	select { // the cutover is waiting for the pair in flight
+	case <-draining:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the cutover never waited for the pair in flight")
+	}
+	select {
+	case <-rotated:
+		t.Fatal("the cutover finished while a pair was in flight")
+	default:
+	}
+	close(p.resume)
+	<-p.done
+	res := <-rotated
+	if res.err != nil {
+		t.Fatal(res.err)
+	}
+	if p.err != nil || p.hash != oldV.KeyHash() || !oldV.Verify(msg, p.sig) {
+		t.Fatalf("the paused pair is not the old key's, matching its hash: %v", p.err)
+	}
+	// After the cutover, a new KeyHash gets the new key.
+	newV := verifierOf(t, r.keys(t)[1])
+	raw, err := note.Sign(&note.Note{Text: "after\n"}, r.key.Signer)
+	if err != nil || !opensWith(raw, newV) || opensWith(raw, oldV) || r.key.Ring.Current() != res.rot.KeyID {
+		t.Fatalf("after the cutover: %v", err)
+	}
+}
+
+// If the pair never finishes within the bound, the cutover commits anyway; the pair still signs with its own key later.
+func TestACutoverCommitsAfterTheDrainBoundAndThePausedPairStillMatches(t *testing.T) {
+	defer ledger.SetDrainBound(ledger.SetDrainBound(50 * time.Millisecond))
+	r := newRotRig(t, ledger.RotateOptions{Lead: 10 * time.Minute})
+	r.clk.Add(time.Minute)
+	oldV := verifierOf(t, r.keys(t)[0])
+	msg := []byte("paused through the cutover\n")
+	p := startPausedPair(r.key.Ring, msg)
+	em, err := r.rot.Rotate(context.Background(), ledger.RotateRequest{Emergency: true, Reason: "exposed"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.key.Ring.Current() != em.KeyID {
+		t.Fatal("the cutover did not install the new key after the bound")
+	}
+	close(p.resume)
+	<-p.done
+	if p.err != nil || p.hash != oldV.KeyHash() || !oldV.Verify(msg, p.sig) {
+		t.Fatalf("the pair paused through the cutover mismatched: %v", p.err)
 	}
 }
 
@@ -694,8 +814,9 @@ func TestAnUnpairedOrDelayedKeyHashCannotMispairOrStall(t *testing.T) {
 	go func() {
 		defer close(pairedTwice)
 		_ = ring.KeyHash() // unpaired
-		if raw := signNote(t, r.key, "same goroutine\n"); !opensWith(raw, oldV) {
-			t.Error("a goroutine's next pair after its own unpaired KeyHash is wrong")
+		raw, err := note.Sign(&note.Note{Text: "same goroutine\n"}, r.key.Signer)
+		if err != nil || !opensWith(raw, oldV) {
+			t.Errorf("a goroutine's next pair after its own unpaired KeyHash is wrong: %v", err)
 		}
 	}()
 	<-pairedTwice
@@ -758,8 +879,9 @@ func TestALivePinSurvivesTimeAndOtherGoroutines(t *testing.T) {
 			defer wg.Done()
 			_ = ring.KeyHash() // unpaired, from a goroutine of its own
 			if i%3 == 0 {
-				if raw := signNote(t, r.key, "other\n"); !opensWith(raw, newV) {
-					t.Error("another goroutine did not sign with the new key")
+				raw, err := note.Sign(&note.Note{Text: "other\n"}, r.key.Signer)
+				if err != nil || !opensWith(raw, newV) {
+					t.Errorf("another goroutine did not sign with the new key: %v", err)
 				}
 			}
 		}(i)

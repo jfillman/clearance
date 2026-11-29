@@ -29,6 +29,12 @@ type Keyring struct {
 	all     []note.Verifier
 	pins    map[uint64]pin // by goroutine: the key its KeyHash chose, held for its next Sign
 	pinSeq  uint64
+
+	cond *sync.Cond // on mu: signals a cutover's start, end and a pair finishing
+	held bool       // a cutover (hold) is in progress
+	// onBlocked and onDrain are test hooks: called, with mu held, when a goroutine starts waiting at a hold and when hold
+	// starts waiting for pairs in flight. They must not block.
+	onBlocked, onDrain func()
 }
 
 type pin struct {
@@ -52,7 +58,9 @@ func newKeyring(name string, clock func() time.Time) *Keyring {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Keyring{name: name, clock: clock}
+	k := &Keyring{name: name, clock: clock}
+	k.cond = sync.NewCond(&k.mu)
+	return k
 }
 
 // set replaces the keys the ring signs with and verifies: entries are those with a private half (oldest first), all the
@@ -72,17 +80,70 @@ func (k *Keyring) add(e ringEntry, v note.Verifier, drop string) {
 	k.addHeld(e, v, drop)
 }
 
-// hold stops every KeyHash, Sign and Current until release, and returns the clock's time as of that instant: no signature is
-// made at a later time than the returned one while held. An emergency rotation decides and commits under it.
+// drainBound is how long hold waits for the pairs in flight to finish. It is a real-time bound (a pair is a goroutine
+// between two calls that take microseconds; the injected clock does not move while it waits), and it only makes the cutover
+// tidy: see hold.
+var drainBound = 2 * time.Second // a variable only so a test can shorten it
+
+// hold is the cutover of an emergency rotation. THE RULE: a signature whose KeyHash was taken before the cutover completes
+// with that same key (a valid signature of the old key, which stays published and verifiable; the hash and the signature of
+// one note never come from different keys), and every KeyHash after the cutover gets the new key. So hold blocks new KeyHash
+// (and unpinned Sign) calls, waits for the pairs in flight to finish, at most drainBound (if the bound passes it commits
+// anyway, logs it, and each pair still pending signs with its own pinned key), and returns the clock's time as of then. No
+// pair starts between that reading and the commit, so a pending key that had not started at the reading cannot have signed.
+// The rotation's chain record marks the cutover. Every hold ends with commit or release.
 func (k *Keyring) hold() time.Time {
 	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.held = true
+	timedOut := false
+	timer := time.AfterFunc(drainBound, func() {
+		k.mu.Lock()
+		timedOut = true
+		k.cond.Broadcast()
+		k.mu.Unlock()
+	})
+	defer timer.Stop()
+	for len(k.pins) > 0 && !timedOut {
+		if k.onDrain != nil {
+			k.onDrain()
+		}
+		k.cond.Wait()
+	}
+	if len(k.pins) > 0 {
+		slog.Warn("ledger: the key cutover did not wait for every signature in progress; each signs with the key it chose", "pending_pairs", len(k.pins), "waited", drainBound.String())
+	}
 	return k.clock()
 }
 
-// release ends a hold.
-func (k *Keyring) release() { k.mu.Unlock() }
+// release ends a hold without a new key (the rotation was refused).
+func (k *Keyring) release() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.held = false
+	k.cond.Broadcast()
+}
 
-// addHeld is add for a caller that holds the ring (hold).
+// commit installs the new key and ends the hold, in one step: the first KeyHash after it gets the new key.
+func (k *Keyring) commit(e ringEntry, v note.Verifier, drop string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.addHeld(e, v, drop)
+	k.held = false
+	k.cond.Broadcast()
+}
+
+// waitHeldLocked blocks while a cutover holds the ring.
+func (k *Keyring) waitHeldLocked() {
+	for k.held {
+		if k.onBlocked != nil {
+			k.onBlocked()
+		}
+		k.cond.Wait()
+	}
+}
+
+// addHeld is add for a caller that holds k.mu.
 func (k *Keyring) addHeld(e ringEntry, v note.Verifier, drop string) {
 	entries := make([]ringEntry, 0, len(k.entries)+1)
 	for _, o := range k.entries {
@@ -135,6 +196,7 @@ func (k *Keyring) KeyHash() uint32 {
 	g := gid()
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	k.waitHeldLocked() // a cutover in progress: the pair starts after it, with the new key
 	e, ok := k.pickLocked(k.clock())
 	if !ok {
 		return 0
@@ -166,9 +228,11 @@ func (k *Keyring) Sign(msg []byte) ([]byte, error) {
 	var e ringEntry
 	ok := false
 	if p, held := k.pins[g]; held {
-		e, ok = p.e, true
+		e, ok = p.e, true // a pair that began before a cutover completes with its own key
 		delete(k.pins, g)
+		k.cond.Broadcast() // a cutover may be waiting for the pairs in flight
 	} else {
+		k.waitHeldLocked()
 		e, ok = k.pickLocked(k.clock())
 	}
 	k.mu.Unlock()
