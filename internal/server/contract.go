@@ -52,6 +52,9 @@ const ContractPath = "contract/clearance-core.json"
 // reflection, the Go request and response types: a struct's JSON-tagged fields, the strictness of request bodies
 // (additionalProperties false; required from a `contract:"required"` tag) and the always-present fields of
 // responses (required: no omitempty).
+// PlainText as a Response's Body says the answer is text/plain (a string), not JSON.
+type PlainText string
+
 func Contract() ([]byte, error) {
 	g := &schemaGen{defs: map[string]any{}, strict: map[reflect.Type]bool{}}
 	// Request types first: a type reachable from a request body is decoded strictly wherever it appears.
@@ -109,7 +112,9 @@ func Contract() ([]byte, error) {
 		resps := map[string]any{}
 		for _, r := range rt.Responses {
 			resp := map[string]any{"description": r.Description}
-			if r.Body != nil {
+			if _, text := r.Body.(PlainText); text {
+				resp["content"] = map[string]any{"text/plain": map[string]any{"schema": map[string]any{"type": "string"}}}
+			} else if r.Body != nil {
 				resp["content"] = map[string]any{"application/json": map[string]any{"schema": g.schema(reflect.TypeOf(r.Body))}}
 			}
 			resps[strconv.Itoa(r.Status)] = resp

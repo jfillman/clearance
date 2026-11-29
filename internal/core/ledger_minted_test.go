@@ -30,14 +30,15 @@ func TestMintedKeySourceConfig(t *testing.T) {
 	}
 	// Negative: each of these is a refusal, not a quiet default.
 	for name, edit := range map[string]func(map[string]string){
-		"a key file with minted":     func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_FILE"] = "/k" },
-		"retired keys with minted":   func(m map[string]string) { m["CLEARANCE_LEDGER_RETIRED_KEYS_FILE"] = "/r" },
-		"minted without a prefix":    func(m map[string]string) { delete(m, "CLEARANCE_LEDGER_KEY_SECRET_PREFIX") },
-		"an unknown store":           func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_STORE"] = "kms" },
-		"an unknown source":          func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_SOURCE"] = "generated" },
-		"a spaced origin":            func(m map[string]string) { m["CLEARANCE_LEDGER_ORIGIN"] = "my log" },
-		"a plus in the origin":       func(m map[string]string) { m["CLEARANCE_LEDGER_ORIGIN"] = "my+log" },
-		"minted and the file source": func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_SOURCE"] = "file" },
+		"a key file with minted":         func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_FILE"] = "/k" },
+		"retired keys with minted":       func(m map[string]string) { m["CLEARANCE_LEDGER_RETIRED_KEYS_FILE"] = "/r" },
+		"minted without a prefix":        func(m map[string]string) { delete(m, "CLEARANCE_LEDGER_KEY_SECRET_PREFIX") },
+		"an unknown store":               func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_STORE"] = "kms" },
+		"an unknown source":              func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_SOURCE"] = "generated" },
+		"a spaced origin":                func(m map[string]string) { m["CLEARANCE_LEDGER_ORIGIN"] = "my log" },
+		"a no-break space in the origin": func(m map[string]string) { m["CLEARANCE_LEDGER_ORIGIN"] = "my\u00a0log" },
+		"a plus in the origin":           func(m map[string]string) { m["CLEARANCE_LEDGER_ORIGIN"] = "my+log" },
+		"minted and the file source":     func(m map[string]string) { m["CLEARANCE_LEDGER_KEY_SOURCE"] = "file" },
 	} {
 		m := mintedEnv(t)
 		edit(m)

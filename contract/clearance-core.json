@@ -6810,6 +6810,13 @@
         "operationId": "getLedgerVKeys",
         "responses": {
           "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "description": "text/plain: one vkey per line"
           },
           "404": {

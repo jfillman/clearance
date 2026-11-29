@@ -26,14 +26,27 @@ import (
 
 var t0 = time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 
+// lockedBuf is a log sink that concurrent mints write (each EnsureKey call gets its own handler over it).
+type lockedBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *lockedBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
 type mintRig struct {
 	st   *memory.Store
 	ks   *ledger.MemoryKeyStore
-	logs *bytes.Buffer
+	logs *lockedBuf
 }
 
 func newRig() *mintRig {
-	return &mintRig{st: memory.New(), ks: &ledger.MemoryKeyStore{}, logs: &bytes.Buffer{}}
+	return &mintRig{st: memory.New(), ks: &ledger.MemoryKeyStore{}, logs: &lockedBuf{}}
 }
 
 func (r *mintRig) cfg() ledger.MintConfig {
@@ -174,13 +187,27 @@ func TestAMissingOrForeignPrivateHalfIsRefused(t *testing.T) {
 func TestConcurrentMintsProduceOneKey(t *testing.T) {
 	r := newRig()
 	var wg sync.WaitGroup
-	for range 8 {
+	hashes := make([]uint32, 8)
+	errs := make([]error, 8)
+	for i := range hashes {
 		wg.Add(1)
-		go func() { defer wg.Done(); _, _ = ledger.EnsureKey(context.Background(), r.cfg()) }()
+		go func() {
+			defer wg.Done()
+			k, err := ledger.EnsureKey(context.Background(), r.cfg())
+			errs[i] = err
+			if err == nil {
+				hashes[i] = k.Signer.KeyHash()
+			}
+		}()
 	}
 	wg.Wait()
-	if n := len(r.keys(t)); n != 1 {
-		t.Fatalf("%d open keys after concurrent mints", n)
+	for i, err := range errs {
+		if err != nil || hashes[i] != hashes[0] {
+			t.Fatalf("caller %d: %v, key %x against %x: every concurrent start gets the one key", i, err, hashes[i], hashes[0])
+		}
+	}
+	if n := len(r.keys(t)); n != 1 || r.ks.Held() != 1 || len(r.mintRecords(t)) != 1 {
+		t.Fatalf("%d keys, %d held, %d records after concurrent mints", n, r.ks.Held(), len(r.mintRecords(t)))
 	}
 }
 
@@ -263,7 +290,7 @@ func TestThePrivateKeyIsNeverPublishedOrLogged(t *testing.T) {
 	}
 	held, _ := r.ks.Get(context.Background(), 1)
 	secret := string(held.Secret)
-	seed := secret[strings.LastIndex(secret, "+")+1:]
+	seed := strings.SplitN(strings.TrimSpace(secret), "+", 5)[4] // the base64 may itself hold a "+"
 	recs, _ := r.st.Records(context.Background(), 0, 100)
 	chain, _ := json.Marshal(recs)
 	pub, _ := json.Marshal(ledger.Publish(r.keys(t)))
@@ -453,5 +480,21 @@ func TestPublishAndWriteKeys(t *testing.T) {
 	ledger.WriteKeys(rec4, httptest.NewRequest("GET", "/v1/ledger/keys", nil), nil, false)
 	if rec4.Code != 503 || strings.TrimSpace(rec4.Body.String()) != `{"error":"ledger key not minted"}` {
 		t.Fatalf("before the mint: %d %q", rec4.Code, rec4.Body.String())
+	}
+}
+
+// An origin the signed-note format refuses fails before anything is stored: no Secret, no row, so a corrected origin mints.
+func TestARefusedOriginStoresNothing(t *testing.T) {
+	r := newRig()
+	c := r.cfg()
+	c.Origin = "bad\u00a0name"
+	if _, err := ledger.EnsureKey(context.Background(), c); err == nil {
+		t.Fatal("a key was minted for an origin the signed-note format refuses")
+	}
+	if r.ks.Held() != 0 || len(r.keys(t)) != 0 {
+		t.Fatalf("a refused origin left %d stored keys and %d rows", r.ks.Held(), len(r.keys(t)))
+	}
+	if _, err := ledger.EnsureKey(context.Background(), r.cfg()); err != nil {
+		t.Fatalf("the corrected origin does not mint: %v", err)
 	}
 }

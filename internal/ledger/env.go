@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -92,7 +93,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		if minted.SecretPrefix == "" {
 			return nil, errors.New("CLEARANCE_LEDGER_KEY_SOURCE=minted with the secret store needs CLEARANCE_LEDGER_KEY_SECRET_PREFIX")
 		}
-		if len(minted.Origin) > store.LedgerOriginMax || strings.ContainsAny(minted.Origin, " \t\r\n+") {
+		if len(minted.Origin) > store.LedgerOriginMax || strings.ContainsAny(minted.Origin, "+") || strings.IndexFunc(minted.Origin, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
 			return nil, errors.New("CLEARANCE_LEDGER_ORIGIN is a log name: no spaces or '+', at most 128 characters")
 		}
 	default:

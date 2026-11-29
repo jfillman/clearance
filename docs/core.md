@@ -710,9 +710,10 @@ immutable except `not_after`, which is set once.
 own namespace (the service-account namespace file), written with the core's own token, create-only, labelled, never
 updated or deleted, and read back by the same name (fields `skey` and `key_id`). The chart renders a namespaced **Role**
 (not a ClusterRole) and RoleBinding only when `ledger.key.source` is `minted`: `create` and `get` on `secrets`, bound to
-the core's ServiceAccount only. The Secrets' names do not exist before the first mint, so `resourceNames` cannot narrow
-either verb. That grant is real: whoever runs code as the core's ServiceAccount can create Secrets in that namespace, and
-read any Secret in it by name. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
+the core's ServiceAccount only. Kubernetes cannot narrow `create` by name, but `get` is limited with `resourceNames` to
+`<prefix>-1` to `<prefix>-N` (`ledger.key.generations`, default 16, at most 1000), so the core can read no other Secret in
+its namespace (the first name is known before the first mint, so a first start and crash recovery can both check it).
+That grant is real: whoever runs code as the core's ServiceAccount can create Secrets in that namespace. The cluster must encrypt Secrets at rest. The key lets an attacker forge checkpoints, not
 alter the chain (the witnesses hold the last checkpoint they cosigned); a non-exportable KMS-held key is the later target
 for a multi-tenant host.
 

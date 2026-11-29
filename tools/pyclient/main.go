@@ -183,6 +183,7 @@ func Models(contract []byte) ([]byte, error) {
 	type op struct {
 		id, method, path, auth, request, response string
 		maxBody                                   int64
+		text                                      bool // the 200 is text/plain
 	}
 	var ops []op
 	for _, path := range sortedKeys(d.Paths) {
@@ -200,6 +201,9 @@ func Models(contract []byte) ([]byte, error) {
 				}
 				if s, ok := o.Responses[code].Content["application/json"]; ok && x.response == "" {
 					x.response = g.responseName(s.Schema)
+				}
+				if _, ok := o.Responses[code].Content["text/plain"]; ok && x.response == "" {
+					x.text = true
 				}
 			}
 			ops = append(ops, x)
@@ -264,7 +268,7 @@ that is None.
 	for _, o := range ops {
 		b.WriteString("    " + strconv.Quote(o.id) + ": Operation(" + strconv.Quote(o.method) + ", " + strconv.Quote(o.path) +
 			", " + strconv.Quote(o.auth) + ", " + strconv.FormatInt(o.maxBody, 10) + ", " + pyOptName(o.request) + ", " +
-			pyOptName(o.response) + "),\n")
+			pyOptName(o.response) + map[bool]string{true: ", True", false: ""}[o.text] + "),\n")
 	}
 	b.WriteString("}\n")
 	return []byte(b.String()), nil

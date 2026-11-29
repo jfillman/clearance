@@ -22,7 +22,12 @@
       "core": "0.60.0",
       "schema_version": 2,
       "min_core": "0.0.0",
-      "no_rollback": false
+      "no_rollback": false,
+      "providers": {
+        "argocd-agent": {"min": "0.57.0"},
+        "observe-k8s": {"min": "0.57.0"},
+        "observe-aws": {"min": "0.57.0"}
+      }
     }
   ]
 }

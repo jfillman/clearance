@@ -94,19 +94,19 @@ func TestACoreOlderThanTheSchemaRefusesToBuild(t *testing.T) {
 	defer conn.Close(context.Background())
 	// What a later release's contract migration leaves behind.
 	if _, err := conn.Exec(context.Background(), `INSERT INTO clearance_schema (version, name, kind, release, min_core, checksum, core)
-VALUES (2, 'drop-x', 'contract', '0.59.0', '0.59.0', 'x', '0.59.0')`); err != nil {
+VALUES (3, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config(t, dsn)
 	cfg.Version = "0.58.0"
 	_, err = core.Build(context.Background(), cfg, nil, quiet)
 	if !errors.Is(err, pg.ErrCoreTooOld) || !strings.Contains(err.Error(), "schema_requires_newer_core:") {
-		t.Fatalf("a 0.58.0 core on a schema that needs 0.59.0: %v", err)
+		t.Fatalf("a 0.58.0 core on a schema that needs 0.61.0: %v", err)
 	}
-	cfg.Version = "0.59.0"
+	cfg.Version = "0.61.0"
 	c, err := core.Build(context.Background(), cfg, nil, quiet)
 	if err != nil {
-		t.Fatalf("a 0.59.0 core: %v", err)
+		t.Fatalf("a 0.61.0 core: %v", err)
 	}
 	c.Close()
 }

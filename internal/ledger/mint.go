@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	f_note "github.com/transparency-dev/formats/note"
@@ -138,6 +139,8 @@ type MintConfig struct {
 	Log     *slog.Logger
 }
 
+var mintMu sync.Mutex
+
 // EnsureKey is the minted key source at start. It finds the log's current key in the store's table and loads its
 // private half from the KeyStore, or, when there is none, makes one: the private half is stored first, then the public
 // row and the chain record commit in one transaction. A start that finds a stored private key with no row (a crash
@@ -147,6 +150,10 @@ type MintConfig struct {
 //
 // The returned LogKey signs with the current key and verifies with every key the table holds, current first.
 func EnsureKey(ctx context.Context, c MintConfig) (LogKey, error) {
+	// One mint at a time in a process: the writer lock keeps a second core out, and this keeps a second caller in this one
+	// from racing the read-then-create below (it would find the row the first wrote).
+	mintMu.Lock()
+	defer mintMu.Unlock()
 	if c.Origin == "" {
 		c.Origin = DefaultOrigin
 	}
@@ -198,6 +205,11 @@ func mintOne(ctx context.Context, c MintConfig, rows []store.LedgerKey) error {
 			return err
 		}
 		key = StoredKey{KeyID: m.ID, Secret: m.Secret}
+		// Before anything is stored: a name the signed-note format refuses (an origin with Unicode space) would otherwise
+		// leave a stored key no later start can use.
+		if _, _, err := f_note.NewEd25519SignerVerifier(strings.TrimSpace(string(key.Secret))); err != nil {
+			return fmt.Errorf("ledger: the new log key %s is not a signed-note key for origin %q: fix CLEARANCE_LEDGER_ORIGIN", m.ID, c.Origin)
+		}
 		if err := c.Keys.Create(ctx, gen, key); err != nil {
 			if errors.Is(err, ErrKeyStoreExists) {
 				return fmt.Errorf("ledger: the key store gained generation %d while this core minted: another writer?", gen)

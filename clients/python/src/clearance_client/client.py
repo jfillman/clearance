@@ -376,6 +376,11 @@ class CoreClient:
         headers["Authorization"] = "Bearer " + tok
 
     def _answer(self, op_id: str, op, status: int, raw: bytes, retry: str):
+        if status == 200 and getattr(op, "text", False):
+            try:
+                return raw.decode("utf-8")
+            except UnicodeDecodeError as e:
+                raise BadResponse(op_id, status, f"not UTF-8 text: {e}") from None
         if status == 200:
             try:
                 data = json.loads(raw)

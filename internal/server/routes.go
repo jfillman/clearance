@@ -379,7 +379,7 @@ var routeTable = []Route{
 		Summary: "The same keys as GET /v1/ledger/keys as text/plain: one C2SP signed-note verifier key per line, oldest first, under the log's " +
 			"origin: the file `clearance verify --log-keys` and a witness's logs file take. The answers are the same (503 before a key is minted, 404 when " +
 			"the core does not mint it).",
-		Responses: []Response{{200, "text/plain: one vkey per line", nil}, {404, "the core does not mint its ledger key", ErrorResponse{}},
+		Responses: []Response{{200, "text/plain: one vkey per line", PlainText("")}, {404, "the core does not mint its ledger key", ErrorResponse{}},
 			{503, "no key is minted yet, or the store could not be read", ErrorResponse{}}},
 		serve: func(s *Server) http.HandlerFunc { return s.ledgerKeys(true) },
 	},

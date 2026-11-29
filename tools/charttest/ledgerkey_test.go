@@ -1,46 +1,112 @@
 package charttest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
+// previousChart unpacks the chart as it was before C-19 (testdata/chart-before-c19.tgz: `git archive` of charts/clearance at the
+// parent commit) and returns its directory. Both charts are rendered by the one helm the test runs, so a helm version's own
+// output differences (it renders a few bytes differently across versions) cancel out.
+func previousChart(t *testing.T) string {
+	t.Helper()
+	// C-18 freezes the last release's chart at testdata/lastrelease/clearance; once that has merged, use it and drop the archive.
+	if st, err := os.Stat("testdata/lastrelease/clearance/Chart.yaml"); err == nil && !st.IsDir() {
+		return "testdata/lastrelease/clearance"
+	}
+	f, err := os.Open("testdata/chart-before-c19.tgz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag != tar.TypeReg || strings.Contains(h.Name, "..") {
+			continue
+		}
+		dst := filepath.Join(root, filepath.FromSlash(h.Name))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dst, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return filepath.Join(root, "clearance")
+}
+
+func helmIn(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	var out, errb bytes.Buffer
+	cmd := exec.Command(bin, append([]string{"template", "t", dir, "--namespace", "clearance"}, args...)...)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return errb.String(), err
+	}
+	return out.String(), nil
+}
+
 // C-19: ledger.key became a map. The old values (a string ledger.key, ledger.existingSecret) render byte for byte what the
-// chart rendered before the change: the golden files are `helm template` of the previous chart over the same values.
+// previous chart renders, both rendered by the same helm.
 func TestOldLedgerKeyValuesRenderTheSameManifests(t *testing.T) {
-	for _, c := range []struct {
-		golden string
-		args   []string
-	}{
-		{"ledger-key-before-minimal.golden.yaml", []string{"-f", valuesFile("minimal-values.yaml")}},
-		{"ledger-key-before-full.golden.yaml", []string{"-f", valuesFile("full-values.yaml")}},
+	old := previousChart(t)
+	for name, args := range map[string][]string{
+		"minimal": {"-f", valuesFile("minimal-values.yaml")},
+		"full":    {"-f", valuesFile("full-values.yaml")},
 		// A string ledger.key other than the default is the item (file name) in the Secret, as it always was.
-		{"ledger-key-before-full-item.golden.yaml", []string{"-f", valuesFile("full-values.yaml"), "--set", "ledger.key=my-item"}},
+		"full with a key item": {"-f", valuesFile("full-values.yaml"), "--set", "ledger.key=my-item"},
 	} {
-		t.Run(c.golden, func(t *testing.T) {
-			want, err := os.ReadFile("testdata/" + c.golden)
+		t.Run(name, func(t *testing.T) {
+			want, err := helmIn(t, old, args...)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("previous chart: %v\n%s", err, want)
 			}
-			got, err := helm(t, c.args...)
+			got, err := helm(t, args...)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
 			if len(want) < 1000 {
-				t.Fatal("the golden is empty: the comparison would be vacuous")
+				t.Fatal("the previous render is empty: the comparison would be vacuous")
 			}
-			if got != string(want) {
+			if got != want {
 				t.Fatalf("the render differs from the previous chart's (%d bytes against %d)", len(got), len(want))
 			}
 		})
 	}
 	// Negative: the comparison can fail (a changed item is a different render).
+	want, _ := helmIn(t, old, "-f", valuesFile("full-values.yaml"))
 	got, _ := helm(t, "-f", valuesFile("full-values.yaml"), "--set", "ledger.key=other-item")
-	want, _ := os.ReadFile("testdata/ledger-key-before-full.golden.yaml")
-	if got == string(want) {
-		t.Fatal("a changed key item rendered the same: the golden test cannot fail")
+	if got == want {
+		t.Fatal("a changed key item rendered the same: the comparison cannot fail")
 	}
 }
 
@@ -90,9 +156,20 @@ func TestAMintedLedgerKeyRendersNoKeyMountAndANamespacedRole(t *testing.T) {
 		t.Fatalf("no Role: %v", kinds(objs))
 	}
 	rules, _ := role["rules"].([]any)
-	if len(rules) != 1 || get(rules[0], "resources", 0) != "secrets" || len(get(rules[0], "verbs").([]any)) != 2 ||
-		get(rules[0], "verbs", 0) != "create" || get(rules[0], "verbs", 1) != "get" || get(rules[0], "apiGroups", 0) != "" {
-		t.Errorf("the Role's rules are not exactly create and get on secrets: %v", rules)
+	if len(rules) != 2 || get(rules[0], "resources", 0) != "secrets" || get(rules[0], "verbs", 0) != "create" || len(get(rules[0], "verbs").([]any)) != 1 ||
+		get(rules[0], "resourceNames") != nil || get(rules[1], "resources", 0) != "secrets" || get(rules[1], "verbs", 0) != "get" ||
+		len(get(rules[1], "verbs").([]any)) != 1 || get(rules[0], "apiGroups", 0) != "" || get(rules[1], "apiGroups", 0) != "" {
+		t.Fatalf("the Role's rules are not exactly create on secrets and get on named secrets: %v", rules)
+	}
+	// get is limited to the key generations' names: it cannot read another Secret (the API's own credential, say).
+	names, _ := get(rules[1], "resourceNames").([]any)
+	if len(names) != 16 || names[0] != "t-clearance-ledger-key-1" || names[15] != "t-clearance-ledger-key-16" {
+		t.Fatalf("get is limited to %v", names)
+	}
+	for _, n := range names {
+		if !strings.HasPrefix(n.(string), "t-clearance-ledger-key-") {
+			t.Errorf("get may read %v", n)
+		}
 	}
 	rb := find(objs, "RoleBinding", "t-clearance-ledger-key")
 	subjects, _ := get(rb, "subjects").([]any)
@@ -145,6 +222,18 @@ func TestTheLedgerKeyRefusals(t *testing.T) {
 				t.Fatalf("want a refusal naming %q: err %v\n%s", c.want, err, out)
 			}
 		})
+	}
+	// generations bounds the readable names; with the file source it is refused.
+	for _, g := range []string{"1001", "-1"} {
+		if _, err := helm(t, append(slices.Clone(minted), "--set", "ledger.key.generations="+g)...); err == nil {
+			t.Errorf("generations %s rendered", g)
+		}
+	}
+	if out, err := helm(t, append(slices.Clone(on), "--set", "ledger.key.existingSecret=k", "--set", "ledger.key.generations=4")...); err == nil || !strings.Contains(out, "go with ledger.key.source minted") {
+		t.Errorf("generations with the file source: %v %s", err, out)
+	}
+	if out, err := helm(t, append(slices.Clone(minted), "--set", "ledger.key.generations=4")...); err != nil || strings.Count(out, "t-clearance-ledger-key-4") < 1 || strings.Contains(out, "t-clearance-ledger-key-5\"") {
+		t.Errorf("four generations: %v", err)
 	}
 	// Positive: the minted values render.
 	if out, err := helm(t, minted...); err != nil {

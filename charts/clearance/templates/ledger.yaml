@@ -40,9 +40,10 @@ data:
 {{- if eq $lk.source "minted" }}
 ---
 # ledger.key.source minted (C-19): the core makes the log key on first start and keeps its private half as a Secret in its
-# own namespace (create-only, never updated). The grant is a namespaced Role, not a ClusterRole: create and get on
-# secrets in this namespace, bound to the core's ServiceAccount only. The Secrets' names do not exist before the first
-# mint, so resourceNames cannot narrow either verb. It needs the cluster's etcd encryption at rest.
+# own namespace (create-only, never updated). The grant is a namespaced Role, not a ClusterRole, bound to the core's
+# ServiceAccount only: create on secrets (Kubernetes cannot narrow a create by name) and get on exactly the names of
+# the key generations, <prefix>-1 to <prefix>-N (ledger.key.generations), so the core cannot read any other Secret in the
+# namespace. It needs the cluster's etcd encryption at rest.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -53,7 +54,14 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: ["secrets"]
-    verbs: ["create", "get"]
+    verbs: ["create"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get"]
+    resourceNames:
+      {{- range $i := until (int (default 16 $lk.generations | int)) }}
+      - {{ printf "%s-%d" (include "clearance.ledgerKeyPrefix" $) (add1 $i) | quote }}
+      {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

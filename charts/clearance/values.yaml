@@ -213,11 +213,17 @@ ledger:
   # string form, and the string form (ledger.key: <item>) has to stay accepted until the next MAJOR chart version.
   # The keys and their defaults:
   #   key.source: file               file | minted
-  #   key.existingSecret: ""         source file: the Secret that holds the key (was ledger.existingSecret)
+  #   key.existingSecret: ""         source file: the Secret that holds the key (was ledger.existingSecret). The chart never
+  #                                  creates it, and `clearance ledger keygen --name <origin> --out <file>` only writes the
+  #                                  private key to that file: create the Secret from it before installing, with the file as
+  #                                  the data key named by key.item, e.g.
+  #                                    kubectl create secret generic <name> -n <namespace> --from-file=ledger-key=<file>
   #   key.item: ledger-key           source file: the file name in that Secret (was the string ledger.key)
   #   key.store: ""                  source minted: where the private half lives (CLEARANCE_LEDGER_KEY_STORE; secret, the only one)
   #   key.origin: ""                 source minted: the log's name (CLEARANCE_LEDGER_ORIGIN; empty: clearance-ledger)
-  # store and origin with source file are refused.
+  #   key.generations: 16            source minted: how many key generations the core may read back: its Role's `get` is
+  #                                  limited to the Secrets <prefix>-1 to <prefix>-N (1 to 1000); it can read no other Secret
+  # store, origin and generations with source file are refused.
   key: null
   # DEPRECATED, accepted until the next MAJOR chart version (NOTES says so when used): ledger.existingSecret is
   # ledger.key.existingSecret, and a string ledger.key is ledger.key.item.

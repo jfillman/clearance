@@ -3546,7 +3546,7 @@ OPERATIONS: dict[str, Operation] = {
     "getKeys": Operation("GET", "/v1/keys", "none", 65536, None, TokenJWKS),
     "revokeKey": Operation("POST", "/v1/keys/{kid}/revoke", "bearer", 4096, RevokeRequest, TokenKeyRevoked),
     "getLedgerKeys": Operation("GET", "/v1/ledger/keys", "none", 65536, None, LedgerPublishedKeys),
-    "getLedgerVKeys": Operation("GET", "/v1/ledger/vkeys", "none", 65536, None, None),
+    "getLedgerVKeys": Operation("GET", "/v1/ledger/vkeys", "none", 65536, None, None, True),
     "setObservationResolutions": Operation("POST", "/v1/observations/resolutions", "bearer", 65536, GateBulkResolutionRequest, GateBulkResolutionResult),
     "setObservationResolution": Operation("POST", "/v1/observations/{seq}/resolution", "bearer", 16384, GateResolutionRequest, GateResolutionRecorded),
     "publishPacket": Operation("POST", "/v1/packets", "bearer", 67112960, None, PacketPublished),
