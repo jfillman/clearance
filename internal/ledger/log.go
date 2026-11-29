@@ -461,6 +461,45 @@ func (l *Log) Prove(ctx context.Context, seq int64, hash []byte) (Proof, error) 
 	return Proof{Seq: seq, LeafHash: rfc6962.DefaultHasher.HashLeaf(hash), Hashes: hs, Checkpoint: cp}, nil
 }
 
+// Consistency is an RFC 6962 consistency proof that the tree of the log's first From entries is a prefix of the tree
+// the latest signed checkpoint commits to, with that checkpoint (its signed note included).
+type Consistency struct {
+	From       int64    // the smaller tree's size (N)
+	Hashes     [][]byte // the proof: empty when From equals the checkpoint's size
+	Checkpoint Checkpoint
+}
+
+// ErrNoCheckpoint is returned by ConsistencyTo when the log has published no checkpoint yet.
+var ErrNoCheckpoint = errors.New("ledger: the log has published no checkpoint yet")
+
+// ConsistencyTo builds the consistency proof from size n (1 or more) to the latest signed checkpoint's size M, and
+// returns it with that checkpoint. n above M is an error: a record under no checkpoint cannot be proved yet. It is what
+// a sender of this chain gives a receiver beside a batch that ends at n (docs/sync.md, Binding a continuation).
+func (l *Log) ConsistencyTo(ctx context.Context, n int64) (Consistency, error) {
+	cp, ok, err := l.Latest(ctx)
+	if err != nil {
+		return Consistency{}, err
+	}
+	if !ok {
+		return Consistency{}, ErrNoCheckpoint
+	}
+	if n < 1 || n > cp.Size {
+		return Consistency{}, fmt.Errorf("ledger: no consistency proof from %d to the checkpoint of %d", n, cp.Size)
+	}
+	if n == cp.Size {
+		return Consistency{From: n, Checkpoint: cp}, nil
+	}
+	pb, err := client.NewProofBuilder(ctx, uint64(cp.Size), l.lr.ReadTile)
+	if err != nil {
+		return Consistency{}, err
+	}
+	hs, err := pb.ConsistencyProof(ctx, uint64(n), uint64(cp.Size))
+	if err != nil {
+		return Consistency{}, err
+	}
+	return Consistency{From: n, Hashes: hs, Checkpoint: cp}, nil
+}
+
 // VerifyProof checks that the proof's leaf is entry seq of the tree the checkpoint commits to.
 func VerifyProof(p Proof) error {
 	return proof.VerifyInclusion(rfc6962.DefaultHasher, uint64(p.Seq), uint64(p.Checkpoint.Size), p.LeafHash, p.Hashes, p.Checkpoint.Root)

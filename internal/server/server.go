@@ -44,6 +44,7 @@ import (
 	"github.com/jfillman/clearance/internal/provenance"
 	"github.com/jfillman/clearance/internal/review"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/syncsend"
 )
 
 // Server timeouts. Reads allow the largest body (a 25 MiB webhook) over a slow link; handlers are cut at
@@ -79,6 +80,10 @@ type Options struct {
 	// Ledger is the evidence ledger (C-3), whose status /readyz reports; nil: the ledger is off.
 	Ledger interface {
 		Status(context.Context) ledger.Status
+	}
+	// Sync is the sync sender (C-26), whose status /readyz reports; nil: the sender is off.
+	Sync interface {
+		Status() syncsend.Status
 	}
 	// LedgerKeys serves GET /v1/ledger/keys and /v1/ledger/vkeys from the store's key table: the ledger's log key is
 	// minted by the core (C-19). Off, both answer 404.
@@ -495,6 +500,10 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		st := s.opt.Ledger.Status(ctx)
 		ready.Ledger = &st
 	}
+	if s.opt.Sync != nil {
+		st := s.opt.Sync.Status()
+		ready.Sync = &st
+	}
 	writeJSON(w, http.StatusOK, ready)
 }
 
@@ -517,6 +526,10 @@ type Ready struct {
 	// whether a tier 3 change would wait. Absent when the ledger is off. Never unready: an outage of the ledger holds
 	// tier 3 changes, it does not take the core out of service.
 	Ledger *ledger.Status `json:"ledger,omitempty"`
+	// Sync is the sync sender's progress and errors (C-26): the receiver's head against this chain's, the lag, the
+	// counters, and why it stopped if it did. Absent when the sender is off. Never unready: a receiver that is down leaves
+	// decisions and records as they are.
+	Sync *syncsend.Status `json:"sync,omitempty"`
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read. Until they have, those routes answer
 	// 503 with Retry-After, but the core stays ready (it is one replica and serves everything else); a warm-up that never finishes shows
 	// here as warm false and a growing failed_attempts, and in the log at error level after the first minute.

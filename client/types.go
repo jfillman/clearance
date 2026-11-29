@@ -990,6 +990,8 @@ type Ready struct {
 	Attestation Attestation `json:"attestation"`
 	// Ledger is the evidence ledger's status (C-3); absent when the ledger is off.
 	Ledger *LedgerStatus `json:"ledger,omitempty"`
+	// Sync is the sync sender's progress and errors (C-26); absent when the sender is off.
+	Sync *SyncStatus `json:"sync,omitempty"`
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read; until they have those routes
 	// answer 503 with Retry-After while the core stays ready.
 	Indexes *IndexStatus `json:"indexes,omitempty"`
@@ -1001,6 +1003,35 @@ type IndexStatus struct {
 	Revocations    bool  `json:"revocations"`
 	Receipts       bool  `json:"receipts"`
 	FailedAttempts int64 `json:"failed_attempts"`
+}
+
+// SyncStatus is the sync sender's status in GET /readyz (C-26).
+type SyncStatus struct {
+	Enabled bool   `json:"enabled"`
+	Stream  string `json:"stream"`
+	Binding string `json:"binding"`
+	// State is current, sending, waiting-for-checkpoint, backoff or stopped.
+	State string `json:"state"`
+	// Chain is how many records this core's chain holds, Sent how many the receiver holds, Attested how many a verified
+	// checkpoint of ours covers, as the receiver last said.
+	Chain    int64 `json:"chain"`
+	Sent     int64 `json:"sent"`
+	Attested int64 `json:"attested"`
+	// LagRecords is the records the receiver does not hold yet; LagSeconds how long it has been behind.
+	LagRecords int64 `json:"lag_records"`
+	LagSeconds int64 `json:"lag_seconds"`
+	Batches    int64 `json:"batches"`
+	Records    int64 `json:"records"`
+	Throttled  int64 `json:"throttled"`
+	Halvings   int64 `json:"halvings"`
+	Retries    int64 `json:"retries"`
+	Refusals   int64 `json:"refusals"`
+	// LastSuccess is when the receiver last acknowledged a batch (RFC 3339).
+	LastSuccess string `json:"last_success,omitempty"`
+	LastError   string `json:"last_error,omitempty"`
+	// StoppedCode and StoppedMessage say why the sender stopped.
+	StoppedCode    string `json:"stopped_code,omitempty"`
+	StoppedMessage string `json:"stopped_message,omitempty"`
 }
 
 // LedgerStatus is the evidence ledger's status in GET /readyz (C-3).

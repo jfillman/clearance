@@ -641,6 +641,19 @@ rotationLead: {{ get $m "rotationLead" | default "" | quote }}
 maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- end -}}
 
+{{/* The sync sender's refusals (C-26): values that would silently do nothing, and the ones it cannot run without. */}}
+{{- define "clearance.syncSendGuards" -}}
+{{- $s := .Values.sync.send -}}
+{{- if not $s.enabled }}
+{{- if or $s.url $s.stream $s.audience $s.cursorFile $s.maxRecords $s.maxBody $s.interval $s.maxBackoff $s.egress (ne (toString $s.binding) "checkpoint") (ne (int $s.tokenExpirationSeconds) 3600) }}{{ fail "sync.send.* settings need sync.send.enabled (CLEARANCE_SYNC_SEND_* with the sender off would silently do nothing)" }}{{ end -}}
+{{- else }}
+{{- if not (and $s.url $s.stream $s.audience) }}{{ fail "sync.send.enabled needs sync.send.url, sync.send.stream and sync.send.audience (the receiver's CLEARANCE_AUDIENCE the projected token is bound to)" }}{{ end -}}
+{{- if not (has (toString $s.binding) (list "checkpoint" "none")) }}{{ fail "sync.send.binding is checkpoint or none" }}{{ end -}}
+{{- if and (eq (toString $s.binding) "checkpoint") (not .Values.ledger.enabled) }}{{ fail "sync.send.binding checkpoint needs ledger.enabled (a checkpoint stream is bound by the log's signed checkpoint); register the stream with binding none and set sync.send.binding none to send without it" }}{{ end -}}
+{{- if or (lt (int $s.tokenExpirationSeconds) 600) (gt (int $s.tokenExpirationSeconds) 86400) }}{{ fail "sync.send.tokenExpirationSeconds is 600 to 86400" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The ledger key's refusals: values that would silently do nothing, and the two sources mixed. */}}
 {{- define "clearance.ledgerKeyGuards" -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}

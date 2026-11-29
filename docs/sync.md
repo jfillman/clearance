@@ -10,7 +10,7 @@ checks it. Three generic ideas, each off by default and each useful to a self-ho
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
 A central collector for several self-hosted installs is a legitimate use of all three. The receiving routes are not built
-by this package (they are C-24 and C-25), and neither is the sending client (C-26). C-23 is the protocol, the schemas and
+by this package (they are C-24 and C-25); the sending client is C-26, [below](#the-sender). C-23 is the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 
@@ -444,6 +444,62 @@ content: no token, claimed `detail` value or key material is in an error, a log 
 per (stream or provider, code) per hour, counting the suppressed repeats in the next record; an unauthenticated request is
 counted and never recorded. That is the receiver's work (C-24, C-25); the codes above are its vocabulary.
 
+## The sender
+
+A core sends its own chain with `CLEARANCE_SYNC_SEND=true` (chart `sync.send.enabled`; settings in
+[core.md](core.md#the-sync-sender-c-26)). It is off by default, and a `CLEARANCE_SYNC_SEND_*` setting with it off is an
+error, not a no-op. The package is `internal/syncsend`; it reads the chain, never writes it, and runs in its own goroutine,
+so it can neither slow nor block a decision or a record write.
+
+**What it sends, and in what order.** It asks the receiver where it is (`GET /v1/sync/streams/{id}`), checks that head
+against its own chain (a receiver that holds more records than this chain does, or a hash at its head that this chain does
+not have, is a fork: the sender stops and sends nothing), then sends batches from the receiver's head with
+`POST /v1/sync/records`. If the receiver cannot be asked at start, it resumes from a cursor it kept
+(`CLEARANCE_SYNC_SEND_CURSOR_FILE`), if any; the receiver's own answer always wins. For a stream with no binding it then
+sends the ledger's latest checkpoint alone (`POST /v1/sync/checkpoints`) when it covers records the receiver holds.
+
+**Batches** are bounded by count (`MAX_RECORDS`, default 500, at most 2000) and by encoded bytes (`MAX_BODY`, default
+4 MiB, at most 16 MiB), with room kept for the checkpoint and proof. A `413` halves the batch and sends it again (and takes
+the receiver's `max_body` as the new limit); a `413` on a single record stops the sender, since halving cannot mend it.
+After a success the batch grows back toward the configured size.
+
+**A `checkpoint` stream.** Every batch carries the ledger's latest signed checkpoint `M` and the consistency proof from the
+batch's end `N` to `M`, from `Log.ConsistencyTo(N)`. A batch ends at `N <= M`, so a backlog of 30 days drains in bounded
+batches against one checkpoint, each below `M` with a proof, and the last ends at `M`. Records past `M` wait: the sender
+reports `waiting-for-checkpoint` until the ledger signs a checkpoint over them. The sender never sends a record the local
+chain does not hold, and never a size past its own chain.
+
+**The self-check.** Before a batch leaves, the sender runs the receiver's own checks from `pkg/syncverify` on it:
+`ParseRecord` and `VerifyBatch` from the head it believes the receiver holds, and, for a checkpoint stream, `VerifyBinding`
+over a Merkle accumulator it keeps (built from the chain's hashes at start, extended with each acknowledged batch). A batch
+that fails its own check is not sent, and the sender stops with that code: it is a fault in this core's chain or ledger, and
+a retry cannot mend it.
+
+**Answers.**
+
+| Answer | The sender |
+| --- | --- |
+| `200`, head equal to what was sent | Moves on; `attested_count` is reported |
+| `200` with `stopped` (no binding) | Keeps the prefix; retries a `retryable` stop, stops on the rest |
+| `429`, `503` | Waits `Retry-After` (at most an hour), else `1s * 2^(n-1)` up to `MAX_BACKOFF`; nothing was stored |
+| `409 gap` | Rewinds to the `head` in the body, after the same check against its chain as at start (three in a row is a failure) |
+| `413` | Halves the batch |
+| network error, `408`, `401`, other `5xx` | Backs off and tries again (the token is read again on every request) |
+| any other refusal (`fork`, `bad-proof`, `chain-broken`, `unknown-stream`, `403`, ...) | **Stops**, reports the code, and sends nothing more until the core restarts |
+
+**Authentication.** A bearer token read from `CLEARANCE_SYNC_SEND_TOKEN_FILE` on every request: in the chart a projected
+ServiceAccount token whose audience is the receiver's (`sync.send.audience`), which the kubelet renews. The sender follows
+no redirect, sends the token only to an https URL (or a loopback address), and never logs, stores or reports it. The
+receiver's side of that (its verifier of the token) is C-22; the sender sends the token and nothing else.
+
+**Reporting.** `GET /readyz` carries a `sync` object (core.md): state, the chain's size, the receiver's, the attested
+count, the lag in records and seconds, counters of batches, records, throttles, halvings, retries and refusals, the time of
+the last success and the last error, in words that name no token, URL or record content. It never makes the core unready.
+
+**Not built.** The counters are in `/readyz` only: the core has no `/metrics` listener, and an exception or an
+observation-health record on a refusal is not raised yet. A stream that starts at an anchor (a trimmed or restored chain)
+needs the frontier of the anchor and is not sent: the sender always starts a stream from the genesis record.
+
 ## The verifier: `pkg/syncverify`
 
 The checks above are one Go package, `github.com/jfillman/clearance/pkg/syncverify`, **exported** (not `internal/`)
@@ -470,9 +526,8 @@ note is `golang.org/x/mod/sumdb/note` with `github.com/transparency-dev/formats/
 the ledger's. The leaf of the tree is the RFC 6962 leaf hash of the record's 32-byte hash, exactly as the ledger builds it,
 so a root computed here equals the root of a checkpoint the ledger signed. The `go.mod` and `go.sum` change is empty.
 
-**Producing proofs (the sender).** Verification is here; producing a consistency proof is the sender's, C-26. The existing
-ledger can produce one: it holds a Tessera tile reader and already builds inclusion proofs with Tessera's
-`client.ProofBuilder`, which also has `ConsistencyProof(smaller, larger)`. What the ledger package does not have is an
-exported method that asks for it (`Log.Prove` is inclusion only, and the offline `ledger.Tree` has inclusion proofs only),
-so C-26 adds a small method on the log that returns the proof from a batch end to the latest checkpoint. The root of the
-tree at the batch end comes from `ledger.Roots`.
+**Producing proofs (the sender).** Verification is here; producing a consistency proof is the sender's, C-26. The ledger
+holds a Tessera tile reader and builds inclusion proofs with Tessera's `client.ProofBuilder`, which also has
+`ConsistencyProof(smaller, larger)`. C-26 added the method that asks for it: `Log.ConsistencyTo(n)` returns the proof from
+`n` to the latest signed checkpoint, with that checkpoint (`ledger.Consistency`). The root of the tree at the batch end is
+what `VerifyBinding` recomputes from the record hashes, as the receiver does.

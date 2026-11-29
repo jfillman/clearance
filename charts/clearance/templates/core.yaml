@@ -4,6 +4,7 @@
 {{- if .Values.ledger.enabled }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
 {{- include "clearance.ledgerKeyGuards" . -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
+{{- include "clearance.syncSendGuards" . -}}
 {{- include "clearance.tlsGuards" . -}}
 {{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
@@ -121,6 +122,11 @@ spec:
             - name: ledger
               mountPath: /var/lib/clearance/ledger
             {{- end }}
+            {{- if .Values.sync.send.enabled }}
+            - name: sync-token
+              mountPath: /var/run/secrets/clearance-sync
+              readOnly: true
+            {{- end }}
             {{- if and .Values.verifyPage.enabled .Values.verifyPage.logKeys }}
             - name: verify-config
               mountPath: /etc/clearance/verify
@@ -199,6 +205,15 @@ spec:
         - name: ledger
           persistentVolumeClaim:
             claimName: {{ include "clearance.coreName" . }}-ledger
+        {{- end }}
+        {{- if .Values.sync.send.enabled }}
+        - name: sync-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.sync.send.audience | quote }}
+                  expirationSeconds: {{ int .Values.sync.send.tokenExpirationSeconds }}
         {{- end }}
         {{- if and .Values.verifyPage.enabled .Values.verifyPage.logKeys }}
         - name: verify-config
@@ -357,6 +372,40 @@ spec:
             {{- with .Values.ledger.stallAfter }}
             - name: CLEARANCE_LEDGER_STALL_AFTER
               value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.sync.send }}
+            {{- if .enabled }}
+            - name: CLEARANCE_SYNC_SEND
+              value: "true"
+            - name: CLEARANCE_SYNC_SEND_URL
+              value: {{ .url | quote }}
+            - name: CLEARANCE_SYNC_SEND_STREAM
+              value: {{ .stream | quote }}
+            - name: CLEARANCE_SYNC_SEND_BINDING
+              value: {{ .binding | quote }}
+            - name: CLEARANCE_SYNC_SEND_TOKEN_FILE
+              value: /var/run/secrets/clearance-sync/token
+            {{- with .cursorFile }}
+            - name: CLEARANCE_SYNC_SEND_CURSOR_FILE
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .maxRecords }}
+            - name: CLEARANCE_SYNC_SEND_MAX_RECORDS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .maxBody }}
+            - name: CLEARANCE_SYNC_SEND_MAX_BODY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .interval }}
+            - name: CLEARANCE_SYNC_SEND_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .maxBackoff }}
+            - name: CLEARANCE_SYNC_SEND_MAX_BACKOFF
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- with .Values.token.ttl }}

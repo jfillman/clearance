@@ -1,0 +1,20 @@
+# The sync sender (C-26): the core mirrors its chain to a receiver, bound by the ledger's signed checkpoint, with a projected
+# ServiceAccount token for the receiver's audience. Example names only.
+database:
+  existingSecret: clearance-db
+ledger:
+  enabled: true
+  key:
+    source: minted
+    origin: example-ledger
+  witnessPolicy: |
+    witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
+    quorum lab
+sync:
+  send:
+    enabled: true
+    url: https://receiver.example.test
+    stream: site-a
+    audience: receiver.example.test
+    maxRecords: 250
+    interval: 10s

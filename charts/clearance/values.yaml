@@ -261,6 +261,35 @@ ledger:
     accessMode: ReadWriteOnce
   # Egress rules (NetworkPolicy) to the witnesses, added to the core's when networkPolicy.enabled.
   egress: []
+# The sync sender (C-26, docs/sync.md): mirrors this core's sealed evidence chain to a receiver you name. Off by default, and
+# every sync.send.* setting with it off is refused. It only reads the chain, so a receiver that is down changes no decision.
+# It authenticates with a projected ServiceAccount token bound to sync.send.audience, which the kubelet rotates and the core
+# reads on every request; the chart creates no Secret and no cluster-scoped object.
+sync:
+  send:
+    enabled: false
+    # CLEARANCE_SYNC_SEND_URL: the receiver's base URL (https). CLEARANCE_SYNC_SEND_STREAM: the stream id the receiver
+    # registered this chain under.
+    url: ""
+    stream: ""
+    # CLEARANCE_SYNC_SEND_BINDING: checkpoint (the stream's batches carry this core's signed checkpoint and a consistency
+    # proof; needs ledger.enabled) or none (records only, then the ledger's checkpoint alone if the ledger is on).
+    binding: checkpoint
+    # The token's audience: the receiver's own CLEARANCE_AUDIENCE. Required with enabled.
+    audience: ""
+    # How long the projected token lives before the kubelet renews it (600 to 86400).
+    tokenExpirationSeconds: 3600
+    # CLEARANCE_SYNC_SEND_CURSOR_FILE: keep the receiver's head here between runs, so a sender whose receiver cannot be asked
+    # at start can resume. Empty: the receiver is asked (it always wins). The path must be writable (core.extraVolumes).
+    cursorFile: ""
+    # CLEARANCE_SYNC_SEND_MAX_RECORDS (0: 500, at most 2000) and _MAX_BODY (0: 4194304 bytes, at most 16 MiB).
+    maxRecords: 0
+    maxBody: 0
+    # CLEARANCE_SYNC_SEND_INTERVAL (a Go duration, 1s to 1h; empty: 5s) and _MAX_BACKOFF (1s to 6h; empty: 15m).
+    interval: ""
+    maxBackoff: ""
+    # Egress rules (NetworkPolicy) to the receiver, added to the core's when networkPolicy.enabled.
+    egress: []
 token:
   # CLEARANCE_TOKEN_TTL: each token's life, a Go duration (empty: 15m; 1m to 24h, at least 4 x gate.expireSeconds).
   ttl: ""
