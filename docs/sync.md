@@ -455,7 +455,12 @@ so it can neither slow nor block a decision or a record write.
 against its own chain (a receiver that holds more records than this chain does, or a hash at its head that this chain does
 not have, is a fork: the sender stops and sends nothing), then sends batches from the receiver's head with
 `POST /v1/sync/records`. If the receiver cannot be asked at start, it resumes from a cursor it kept
-(`CLEARANCE_SYNC_SEND_CURSOR_FILE`), if any; the receiver's own answer always wins. For a stream with no binding it then
+(`CLEARANCE_SYNC_SEND_CURSOR_FILE`), if any; the receiver's own answer always wins. The cursor is a hint, and **only a stream
+with no binding sends from it** (the receiver skips a replayed overlap). A `checkpoint` stream never sends a batch that may
+start behind the receiver's held head: it waits, with back-off and any `Retry-After`, for a successful stream read to
+confirm the head. The receiver therefore never sees an overlapping checkpoint-bound batch from this sender, and the rule it
+applies stays the one above: for a batch ending at `N`, `root(N)` is the root of the stream's first `N` records once the
+batch is applied (the held prefix plus the batch's new records), and the proof is checked from `N` to the signed `M`. For a stream with no binding it then
 sends the ledger's latest checkpoint alone (`POST /v1/sync/checkpoints`) when it covers records the receiver holds.
 
 **Batches** are bounded by count (`MAX_RECORDS`, default 500, at most 2000) and by encoded bytes (`MAX_BODY`, default

@@ -229,7 +229,7 @@ func (c Config) Resolved() (Config, error) {
 	}
 	u, err := url.Parse(c.URL)
 	switch {
-	case err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
+	case err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(c.URL, "#"):
 		return c, errors.New("syncsend: the URL is the receiver's base URL, with a host and no credentials, query or fragment")
 	case u.Scheme == "https":
 	case u.Scheme == "http" && isLoopback(u.Hostname()):
@@ -504,12 +504,23 @@ func transient(status int) bool {
 		status >= 500
 }
 
+// cursorFallback is the cursor when the receiver cannot be asked. It is a hint, and only a stream with no binding may send
+// from it (a replayed overlap is skipped by the receiver). A checkpoint stream never sends a batch that may start behind the
+// receiver's held head: the receiver binds a batch by the root of its first N records, and a stale cursor would make that
+// the wrong prefix, so it waits for a successful stream read (and for any Retry-After on it).
+func (s *Sender) cursorFallback() (syncverify.Head, bool) {
+	if s.cfg.Binding != BindingNone {
+		return syncverify.Head{}, false
+	}
+	return s.readCursor()
+}
+
 // resume learns where the receiver is (GET /v1/sync/streams/{id}), or falls back to the cursor when it cannot be asked.
 func (s *Sender) resume(ctx context.Context) outcome {
 	a, err := s.do(ctx, http.MethodGet, "/v1/sync/streams/"+url.PathEscape(s.cfg.Stream), nil)
 	switch {
 	case err != nil:
-		if h, ok := s.readCursor(); ok {
+		if h, ok := s.cursorFallback(); ok {
 			s.log.Warn("sync: the receiver cannot be asked; resuming from the cursor", "error", err.Error())
 			return s.adopt(ctx, h)
 		}
@@ -529,7 +540,7 @@ func (s *Sender) resume(ctx context.Context) outcome {
 	case transient(a.status):
 		// A receiver that said how long to wait is waited for: the cursor is the fallback for one that cannot answer, not a
 		// way past a Retry-After.
-		if h, ok := s.readCursor(); ok && a.status != http.StatusUnauthorized && a.retryAfter == 0 {
+		if h, ok := s.cursorFallback(); ok && a.status != http.StatusUnauthorized && a.retryAfter == 0 {
 			s.log.Warn("sync: the receiver cannot answer; resuming from the cursor", "status", a.status)
 			return s.adopt(ctx, h)
 		}

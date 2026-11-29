@@ -90,6 +90,7 @@ func newChain(t testing.TB, withLedger bool) *chain {
 		ctx, cancel := context.WithTimeout(bg, 10*time.Second)
 		defer cancel()
 		_ = c.led.Close(ctx)
+		time.Sleep(300 * time.Millisecond) // Tessera's publisher may still be finishing a write into the volume
 	})
 	return c
 }

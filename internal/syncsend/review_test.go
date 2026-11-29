@@ -131,6 +131,43 @@ func TestAReceiverHeadBeyondTheBatchIsTaken(t *testing.T) {
 	}
 }
 
+// A checkpoint stream never sends a batch that may start behind the receiver's head: with the stream read throttled, a
+// cursor behind the held head is not used, the sender waits out the Retry-After, and sends nothing until the head is confirmed.
+func TestACheckpointStreamDoesNotSendFromACursorBehindTheHead(t *testing.T) {
+	c := newChain(t, true)
+	c.add(100, 0)
+	c.witnessed()
+	rc := newReceiver(t, "checkpoint", c.vkey)
+	drain(t, newSender(t, c, rc, func(cfg *syncsend.Config) { cfg.MaxRecords = 25 }))
+	wantHead(t, rc, c)
+	cursor := filepath.Join(t.TempDir(), "cursor.json")
+	writeCursor(t, c, cursor, 50)
+	rc.getStatus, rc.getRetryAfter = http.StatusServiceUnavailable, "9"
+	first := len(rc.posts)
+	s := newSender(t, c, rc, func(cfg *syncsend.Config) { cfg.CursorFile = cursor; cfg.MaxRecords = 25 })
+	if d, done := drain(t, s); done || d != 9*time.Second || len(rc.posts) != first {
+		t.Fatalf("delay %v done %v, %d batches sent from the cursor", d, done, len(rc.posts)-first)
+	}
+	rc.getStatus = 0
+	if _, done := drain(t, s); done {
+		t.Fatalf("stopped: %+v", s.Status())
+	}
+	if st := s.Status(); st.State != syncsend.StateCurrent || st.Sent != 100 || st.Refusals != 0 || len(rc.posts) != first {
+		t.Fatalf("status %+v, %d batches", st, len(rc.posts)-first)
+	}
+}
+
+// A path may hold an encoded #; a bare one in the base URL is refused.
+func TestBaseURLFragmentDelimiter(t *testing.T) {
+	c := newChain(t, false)
+	if _, err := syncsend.New(syncsend.Config{URL: "https://r.example.invalid/a%23b", Stream: stream, Binding: "none"}, syncsend.Options{Chain: c.st}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := syncsend.New(syncsend.Config{URL: "https://r.example.invalid/a#", Stream: stream, Binding: "none"}, syncsend.Options{Chain: c.st}); err == nil {
+		t.Fatal("accepted a URL with a fragment delimiter")
+	}
+}
+
 // Past the gap limit the sender forgets its head and asks the receiver again after the wait.
 func TestTooManyGapsMakeTheSenderAskAgain(t *testing.T) {
 	c := newChain(t, false)

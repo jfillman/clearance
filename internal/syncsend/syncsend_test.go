@@ -165,6 +165,11 @@ func TestResumeFromTheCursorWhenTheReceiverCannotBeAsked(t *testing.T) {
 	rc.getStatus = http.StatusServiceUnavailable
 	first := len(rc.posts)
 	restarted := newSender(t, c, rc, withCursor)
+	// A checkpoint stream does not send from a cursor: the receiver's head must be confirmed first.
+	if d, done := drain(t, restarted); done || d <= 0 || len(rc.posts) != first {
+		t.Fatalf("a checkpoint stream sent from a cursor: delay %v, %d batches", d, len(rc.posts)-first)
+	}
+	rc.getStatus = 0
 	drain(t, restarted)
 	wantHead(t, rc, c)
 	if got := rc.posts[first]; got.From != 60 || len(rc.posts) != first+1 {
@@ -175,6 +180,7 @@ func TestResumeFromTheCursorWhenTheReceiverCannotBeAsked(t *testing.T) {
 	c.add(5, 0)
 	c.witnessed()
 	n := len(rc.posts)
+	rc.getStatus = http.StatusServiceUnavailable
 	blind := newSender(t, c, rc, nil)
 	if d, done := drain(t, blind); done || d <= 0 {
 		t.Fatalf("delay %v done %v", d, done)
@@ -496,6 +502,7 @@ func TestNewRefusesWhatWouldBeUnsafeOrSilent(t *testing.T) {
 		"no stream":              {URL: "https://receiver.example.invalid"},
 		"a bad stream":           {URL: "https://receiver.example.invalid", Stream: "a b"},
 		"a trailing query mark":  {URL: "https://receiver.example.invalid?", Stream: stream},
+		"an empty fragment":      {URL: "https://receiver.example.invalid#", Stream: stream},
 		"a bad binding":          {URL: "https://receiver.example.invalid", Stream: stream, Binding: "x"},
 		"too many records":       {URL: "https://receiver.example.invalid", Stream: stream, Binding: "none", MaxRecords: 2001},
 		"checkpoint, no ledger":  {URL: "https://receiver.example.invalid", Stream: stream},
