@@ -146,9 +146,9 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Meaning |
 |---|---|
-| `database.existingSecret`, `database.key` | The core's DSN (`CLEARANCE_DSN`), key `uri`. Default with `cnpg.enabled`: `<release>-pg-app`. With `externalSecrets.database.dsn`: `<release>-db`. One of the three is required. |
+| `database.existingSecret`, `database.key` | The core's DSN (`CLEARANCE_DSN`), key `uri`. Default with `cnpg.enabled`: `<release>-pg-app`. With `externalSecrets.database.dsn`: `<release>-db`. With `database.auth: password`, one of the three is required; with `iam` the chart refuses all three. |
 | `database.auth`, `database.iam.provider`, `database.iam.region` | `password` (default) or `iam`: a token minted per connection and no stored password ([core.md](core.md#database-authentication)). With `iam`, the Secret-based values below are refused. |
-| `database.connection.{host,port,name,user,readerUser}`, `database.tls.caConfigMap` | `iam` only: the DSNs (`postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full`, the api's with `readerUser`) and the ConfigMap (key `ca.pem`) that holds the pinned CA. Both required. |
+| `database.connection.{host,port,name,user,readerUser}`, `database.tls.caConfigMap` | `iam` only: the DSNs (`postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full`, the api's with `readerUser`) and the ConfigMap (key `ca.pem`) that holds the pinned CA. `host`, `name`, `user` and `caConfigMap` are required; `readerUser` only while `api.enabled` (a core-only install needs no reader role). |
 | `database.reader.existingSecret`, `database.reader.key` | The api's read-only DSN (`CLEARANCE_API_DSN`). Default with the CNPG reader: `<release>-pg-reader`; otherwise the core's Secret, opened read-only (prefer a reader role). |
 | `cnpg.enabled`, `cnpg.instances`, `cnpg.imageName`, `cnpg.database`, `cnpg.owner`, `cnpg.storage.*`, `cnpg.resources` | A CloudNativePG `Cluster` named `<release>-pg` (needs the CNPG operator). |
 | `cnpg.reader.enabled`, `cnpg.reader.name`, `cnpg.reader.passwordSecret` | The read-only role (`clearance_reader`): created at initdb with `SELECT` on the owner's tables by default privileges; CNPG manages its login from a basic-auth Secret that also carries `uri` (the api's DSN). |

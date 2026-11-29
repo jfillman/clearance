@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jfillman/clearance/internal/store/pg/iamauth"
 )
@@ -78,6 +79,13 @@ func FromEnv(get func(string) string) (Config, error) {
 	return c, nil
 }
 
+// CapPool bounds a pool's connection lifetime, jitter included, to MaxConnLifetime: a shorter configured lifetime stays, and
+// the jitter pgx adds on top is cut to what is left under the cap. Call it for an iam pool.
+func CapPool(cfg *pgxpool.Config) {
+	cfg.MaxConnLifetime = min(cfg.MaxConnLifetime, MaxConnLifetime)
+	cfg.MaxConnLifetimeJitter = min(cfg.MaxConnLifetimeJitter, MaxConnLifetime-cfg.MaxConnLifetime)
+}
+
 // Hook is a pgxpool BeforeConnect: it runs before each new physical connection.
 type Hook func(ctx context.Context, cc *pgx.ConnConfig) error
 
@@ -124,7 +132,7 @@ func (c Config) Prepare(dsn string, cc *pgx.ConnConfig) (Hook, error) {
 		}
 		return refuse("sslmode is %s; only verify-full is allowed, so a token reaches only a server whose certificate chain and name were verified", mode)
 	}
-	if len(cc.Fallbacks) > 0 || strings.Contains(p.hostParam(), ",") || strings.Contains(getenv("PGHOST"), ",") {
+	if len(cc.Fallbacks) > 0 || strings.Contains(p.hostParam(), ",") || (!p.host && strings.Contains(getenv("PGHOST"), ",")) {
 		return refuse("the DSN names more than one host; no fallbacks are allowed")
 	}
 	if cc.User == "" {
@@ -167,6 +175,7 @@ func (c Config) Prepare(dsn string, cc *pgx.ConnConfig) (Hook, error) {
 	tc := &tls.Config{RootCAs: pool, ServerName: cc.Host, MinVersion: tls.VersionTLS12}
 	if cc.TLSConfig != nil {
 		tc.Certificates = cc.TLSConfig.Certificates
+		tc.NextProtos = cc.TLSConfig.NextProtos // ALPN "postgresql" for sslnegotiation=direct
 	}
 	cc.TLSConfig = tc
 	cc.Fallbacks = nil

@@ -1,0 +1,571 @@
+{{/* Names */}}
+{{- define "clearance.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "clearance.fullname" -}}
+{{- if .Values.fullnameOverride -}}
+{{- .Values.fullnameOverride | trunc 50 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default .Chart.Name .Values.nameOverride -}}
+{{- if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 50 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 50 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "clearance.coreName" -}}{{ include "clearance.fullname" . }}-core{{- end -}}
+{{- define "clearance.apiName" -}}{{ include "clearance.fullname" . }}-api{{- end -}}
+{{- define "clearance.webName" -}}{{ include "clearance.fullname" . }}-web{{- end -}}
+{{- define "clearance.slackName" -}}{{ include "clearance.fullname" . }}-slack{{- end -}}
+{{- define "clearance.grcName" -}}{{ include "clearance.fullname" . }}-grc{{- end -}}
+{{- define "clearance.pgName" -}}{{ include "clearance.fullname" . }}-pg{{- end -}}
+
+{{- define "clearance.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+app.kubernetes.io/name: {{ include "clearance.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/part-of: clearance
+{{- with .Values.commonLabels }}
+{{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{/* selector labels: (dict "ctx" $ "component" "core") */}}
+{{- define "clearance.selector" -}}
+app.kubernetes.io/name: {{ include "clearance.name" .ctx }}
+app.kubernetes.io/instance: {{ .ctx.Release.Name }}
+app.kubernetes.io/component: {{ .component }}
+{{- end -}}
+
+{{- define "clearance.coreSA" -}}
+{{- if .Values.core.serviceAccount.create -}}{{ default (include "clearance.coreName" .) .Values.core.serviceAccount.name }}{{- else -}}{{ required "core.serviceAccount.name is required when core.serviceAccount.create is false" .Values.core.serviceAccount.name }}{{- end -}}
+{{- end -}}
+{{- define "clearance.apiSA" -}}
+{{- if .Values.api.serviceAccount.create -}}{{ default (include "clearance.apiName" .) .Values.api.serviceAccount.name }}{{- else -}}{{ required "api.serviceAccount.name is required when api.serviceAccount.create is false" .Values.api.serviceAccount.name }}{{- end -}}
+{{- end -}}
+
+{{- define "clearance.webSA" -}}
+{{- if .Values.web.serviceAccount.create -}}{{ default (include "clearance.webName" .) .Values.web.serviceAccount.name }}{{- else -}}{{ required "web.serviceAccount.name is required when web.serviceAccount.create is false" .Values.web.serviceAccount.name }}{{- end -}}
+{{- end -}}
+
+{{- define "clearance.slackSA" -}}
+{{- if .Values.slack.serviceAccount.create -}}{{ default (include "clearance.slackName" .) .Values.slack.serviceAccount.name }}{{- else -}}{{ required "slack.serviceAccount.name is required when slack.serviceAccount.create is false" .Values.slack.serviceAccount.name }}{{- end -}}
+{{- end -}}
+{{/* The service's principal at the core and the api: <namespace>/<service account>. */}}
+{{- define "clearance.slackPrincipal" -}}{{ .Release.Namespace }}/{{ include "clearance.slackSA" . }}{{- end -}}
+{{/* A principal list with clearance-slack added when it is on: (dict "ctx" $ "list" .Values.delegates) */}}
+{{- define "clearance.withSlack" -}}
+{{- $l := .list | default list -}}
+{{- if .ctx.Values.slack.enabled }}{{ $l = append $l (include "clearance.slackPrincipal" .ctx) }}{{ end -}}
+{{- join "," $l -}}
+{{- end -}}
+
+{{- define "clearance.slackImage" -}}
+{{- $repo := required "slack.image.repository is required" .Values.slack.image.repository -}}
+{{- if .Values.slack.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.slack.image.digest) -}}{{- fail "slack.image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.slack.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.slack.image.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "clearance.image" -}}
+{{- $repo := required "image.repository is required" .Values.image.repository -}}
+{{- if .Values.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) -}}{{- fail "image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.image.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The core's DSN Secret: (list name key) */}}
+{{- define "clearance.dbSecretName" -}}
+{{- if .Values.database.existingSecret -}}{{ .Values.database.existingSecret }}
+{{- else if .Values.cnpg.enabled -}}{{ include "clearance.pgName" . }}-app
+{{- else if and .Values.externalSecrets.enabled .Values.externalSecrets.database.dsn.key -}}{{ include "clearance.fullname" . }}-db
+{{- else -}}{{ fail "the core needs a database: set database.existingSecret, cnpg.enabled, or externalSecrets.database.dsn" }}
+{{- end -}}
+{{- end -}}
+{{- define "clearance.dbSecretKey" -}}
+{{- if or .Values.database.existingSecret (not .Values.cnpg.enabled) -}}{{ .Values.database.key }}{{- else -}}uri{{- end -}}
+{{- end -}}
+
+{{/* The api's read-only DSN Secret */}}
+{{- define "clearance.readerSecretName" -}}
+{{- if .Values.database.reader.existingSecret -}}{{ .Values.database.reader.existingSecret }}
+{{- else if and .Values.cnpg.enabled .Values.cnpg.reader.enabled -}}{{ default (printf "%s-reader" (include "clearance.pgName" .)) .Values.cnpg.reader.passwordSecret }}
+{{- else -}}{{ include "clearance.dbSecretName" . }}
+{{- end -}}
+{{- end -}}
+{{- define "clearance.readerSecretKey" -}}
+{{- if .Values.database.reader.existingSecret -}}{{ .Values.database.reader.key }}
+{{- else if and .Values.cnpg.enabled .Values.cnpg.reader.enabled -}}uri
+{{- else -}}{{ include "clearance.dbSecretKey" . }}
+{{- end -}}
+{{- end -}}
+
+{{- define "clearance.githubAppSecret" -}}
+{{- if .Values.githubApp.existingSecret -}}{{ .Values.githubApp.existingSecret }}
+{{- else if and .Values.externalSecrets.enabled .Values.externalSecrets.githubApp.privateKey.key -}}{{ include "clearance.fullname" . }}-github-app
+{{- else -}}{{ fail "githubApp.enabled needs githubApp.existingSecret or externalSecrets.githubApp" }}
+{{- end -}}
+{{- end -}}
+
+{{- define "clearance.csv" -}}{{ join "," . }}{{- end -}}
+
+{{/* api.feedReaders as CLEARANCE_API_FEED_READERS: <principal>=<cluster>, comma-separated. */}}
+{{- define "clearance.feedReaders" -}}
+{{- $out := list -}}
+{{- range . -}}
+{{- $out = append $out (printf "%s=%s" (required "api.feedReaders[].principal is required" .principal) (required "api.feedReaders[].cluster is required" .cluster)) -}}
+{{- end -}}
+{{- join "," $out -}}
+{{- end -}}
+
+{{/* env entries shared by the core and the api: identity, Backstage, definitions. Empty values are omitted. */}}
+{{- define "clearance.sharedEnv" -}}
+- name: CLEARANCE_LISTEN
+  value: {{ if include "clearance.plainOff" . }}"off"{{ else }}":8080"{{ end }}
+- name: CLEARANCE_AUDIENCE
+  value: {{ .Values.audience | quote }}
+{{- $delegates := include "clearance.withSlack" (dict "ctx" $ "list" .Values.delegates) }}
+{{- if $delegates }}
+- name: CLEARANCE_DELEGATES
+  value: {{ $delegates | quote }}
+{{- end }}
+{{- with .Values.admins }}
+- name: CLEARANCE_ADMINS
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- with .Values.policy.bundles }}
+- name: CLEARANCE_BUNDLES
+  value: {{ include "clearance.bundleFiles" $ | quote }}
+{{- end }}
+{{- with .Values.policy.sources }}
+- name: CLEARANCE_BUNDLE_SOURCES
+  value: {{ include "clearance.bundleSources" $ | quote }}
+{{- end }}
+{{- with .Values.policy.sourceWait }}
+- name: CLEARANCE_BUNDLE_SOURCE_WAIT
+  value: {{ . | quote }}
+{{- end }}
+{{- range $k, $env := dict "lowerNames" "CLEARANCE_ENV_LOWER_NAMES" "lowerPrefixes" "CLEARANCE_ENV_LOWER_PREFIXES" "lowerProjectSuffixes" "CLEARANCE_ENV_LOWER_PROJECT_SUFFIXES" "upperRepoPrefixes" "CLEARANCE_ENV_UPPER_REPO_PREFIXES" }}
+{{- with index $.Values.policy.environments $k }}
+- name: {{ $env }}
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- end }}
+{{- range $k, $env := dict "onBehalfOfHeader" "CLEARANCE_ON_BEHALF_OF_HEADER" "trailerPrefix" "CLEARANCE_TRAILER_PREFIX" "runIdentityNamespace" "CLEARANCE_RUN_IDENTITY_NAMESPACE" "gateOwnerFallback" "CLEARANCE_GATE_OWNER_FALLBACK" "v0Provider" "CLEARANCE_V0_PROVIDER" }}
+{{- with index $.Values.vocabulary $k }}
+- name: {{ $env }}
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- /* vocabulary.aiCoauthors: unset (null) keeps the core's default matchers; a list, even an empty one, is set
+     (empty: "none", the check is off). */}}
+{{- if kindIs "slice" .Values.vocabulary.aiCoauthors }}
+- name: CLEARANCE_AI_COAUTHORS
+  value: {{ (empty .Values.vocabulary.aiCoauthors | ternary "none" (include "clearance.csv" .Values.vocabulary.aiCoauthors)) | quote }}
+{{- end }}
+{{- with .Values.vocabulary.approverAliases }}
+- name: CLEARANCE_APPROVER_ALIASES
+  value: {{ join ";" . | quote }}
+{{- end }}
+{{- range $k, $env := dict "baselineDenyPaths" "CLEARANCE_BASELINE_DENY_PATHS" "baselineDenyFields" "CLEARANCE_BASELINE_DENY_FIELDS" "gateOutsideGroups" "CLEARANCE_GATE_OUTSIDE_GROUPS" "gateReleaseStamps" "CLEARANCE_GATE_RELEASE_STAMPS" "automationSubjects" "CLEARANCE_AUTOMATION_SUBJECTS" "automationIssuers" "CLEARANCE_AUTOMATION_ISSUERS" "monitoringProtectionOps" "CLEARANCE_MONITORING_PROTECTION_OPS" }}
+{{- with index $.Values.vocabulary $k }}
+- name: {{ $env }}
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- end }}
+{{- with .Values.gate.runtimeImagesExtra }}
+- name: RUNTIME_IMAGES_EXTRA
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- /* N-7 (docs/product-domain.md): the product domain. Unset: the legacy names, and no variable. */}}
+{{- with .Values.productDomain }}
+- name: CLEARANCE_PRODUCT_DOMAIN
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.trustedRegistries }}
+- name: CLEARANCE_TRUSTED_REGISTRIES
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- with .Values.gate.protectedEnvironments }}
+- name: CLEARANCE_PROTECTED_ENVIRONMENTS
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- with .Values.gate.breakglassMaxTTL }}
+- name: CLEARANCE_BREAKGLASS_MAX_TTL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.freshAuthTier2 }}
+- name: CLEARANCE_FRESH_AUTH_TIER2
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.freshAuthTier3Breakglass }}
+- name: CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.freshAuthDelegates }}
+- name: CLEARANCE_FRESH_AUTH_DELEGATES
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.delegatePersonAllowed }}
+- name: CLEARANCE_DELEGATE_PERSON_ALLOWED
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- with .Values.gate.viasExtra }}
+- name: CLEARANCE_VIAS_EXTRA
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- with .Values.gate.unboundTree }}
+- name: CLEARANCE_GATE_UNBOUND_TREE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.gate.verifierAppBinding }}
+- name: CLEARANCE_VERIFIER_APP_BINDING
+  value: {{ . | quote }}
+{{- end }}
+{{- if .Values.agents.configMap }}
+- name: CLEARANCE_AGENTS_DIR
+  value: /etc/clearance/agents
+{{- end }}
+{{- if or .Values.oidc.issuer .Values.oidc.audience }}
+- name: CLEARANCE_OIDC_ISSUER
+  value: {{ required "oidc.issuer is set together with oidc.audience" .Values.oidc.issuer | quote }}
+- name: CLEARANCE_OIDC_AUDIENCE
+  value: {{ required "oidc.audience is set together with oidc.issuer" .Values.oidc.audience | quote }}
+- name: CLEARANCE_OIDC_ALLOWED_USERS
+  value: {{ required "oidc.allowedUsers is required with an issuer (an issuer that federates GitHub signs in anyone)" (include "clearance.csv" .Values.oidc.allowedUsers) | quote }}
+{{- with .Values.oidc.jwksURL }}
+- name: CLEARANCE_OIDC_JWKS_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.oidc.userClaim }}
+- name: CLEARANCE_OIDC_USER_CLAIM
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- if .Values.foreignCluster.issuer }}
+- name: CLEARANCE_FOREIGN_ISSUER
+  value: {{ .Values.foreignCluster.issuer | quote }}
+- name: CLEARANCE_FOREIGN_CLUSTER
+  value: {{ required "foreignCluster.cluster is required with foreignCluster.issuer" .Values.foreignCluster.cluster | quote }}
+- name: CLEARANCE_FOREIGN_SERVICE_ACCOUNTS
+  value: {{ required "foreignCluster.serviceAccounts is required with foreignCluster.issuer" (include "clearance.csv" .Values.foreignCluster.serviceAccounts) | quote }}
+{{- with .Values.foreignCluster.jwksURL }}
+- name: CLEARANCE_FOREIGN_JWKS_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- with .Values.foreignClusters }}
+{{- range $i, $c := . }}
+{{- if not $c.cluster }}{{ fail (printf "foreignClusters[%d].cluster is required" $i) }}{{ end }}
+{{- if not $c.issuer }}{{ fail (printf "foreignClusters[%d].issuer is required" $i) }}{{ end }}
+{{- if not (hasPrefix "https://" $c.issuer) }}{{ fail (printf "foreignClusters[%d].issuer must be an https URL" $i) }}{{ end }}
+{{- if not $c.serviceAccounts }}{{ fail (printf "foreignClusters[%d].serviceAccounts is required" $i) }}{{ end }}
+{{- end }}
+- name: CLEARANCE_FOREIGN_CLUSTERS
+  value: {{ toJson . | quote }}
+{{- end }}
+{{- with .Values.githubActions.audience }}
+- name: CLEARANCE_GITHUB_OIDC_AUDIENCE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.githubActions.allowed }}
+- name: CLEARANCE_GITHUB_OIDC_ALLOWED
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
+{{- if .Values.backstage.url }}
+- name: BACKSTAGE_URL
+  value: {{ .Values.backstage.url | quote }}
+- name: BACKSTAGE_TOKEN_FILE
+  value: /var/run/clearance/backstage-token
+{{- end }}
+{{- end -}}
+
+{{/* CLEARANCE_BUNDLES: each bundle's file, mounted from its ConfigMap */}}
+{{- define "clearance.bundleFiles" -}}
+{{- $out := list -}}
+{{- range .Values.policy.bundles -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,40}$" (.name | default "")) }}{{ fail (printf "policy.bundles: name %q must be [a-z0-9-], at most 41 characters" .name) }}{{ end -}}
+{{- $_ := required (printf "policy.bundles: %s needs a configMap" .name) .configMap -}}
+{{- $out = append $out (printf "/etc/clearance/bundles/%s/%s" .name (.key | default "bundle.json")) -}}
+{{- end -}}
+{{- join "," $out -}}
+{{- end -}}
+
+{{/* CLEARANCE_BUNDLE_SOURCES as JSON: a url (with this pod's projected token when sendToken) or a ConfigMap file */}}
+{{- define "clearance.bundleSources" -}}
+{{- $out := dict -}}
+{{- range $name, $s := .Values.policy.sources -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,40}$" $name) }}{{ fail (printf "policy.sources: name %q must be [a-z0-9-], at most 41 characters" $name) }}{{ end -}}
+{{- if and $s.url $s.configMap }}{{ fail (printf "policy.sources.%s: url or configMap, not both" $name) }}{{ end -}}
+{{- if $s.url -}}
+{{- if $s.sendToken -}}
+{{- $_ := set $out $name (dict "url" $s.url "tokenFile" (printf "/var/run/clearance/sources/%s" $name)) -}}
+{{- else -}}
+{{- $_ := set $out $name (dict "url" $s.url) -}}
+{{- end -}}
+{{- else if $s.configMap -}}
+{{- $_ := set $out $name (dict "file" (printf "/etc/clearance/sources/%s/%s" $name ($s.key | default "contract.json"))) -}}
+{{- else -}}
+{{- fail (printf "policy.sources.%s: give a url or a configMap" $name) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{- define "clearance.sourceTokens" -}}
+{{- range $name, $s := .Values.policy.sources }}{{ if and $s.url $s.sendToken }}{{ $name }} {{ end }}{{ end -}}
+{{- end -}}
+
+{{/* volumes shared by the core and the api */}}
+{{- define "clearance.sharedVolumes" -}}
+{{- range .Values.policy.bundles }}
+- name: bundle-{{ .name }}
+  configMap:
+    name: {{ .configMap }}
+{{- end }}
+{{- range $name, $s := .Values.policy.sources }}
+{{- if $s.configMap }}
+- name: source-{{ $name }}
+  configMap:
+    name: {{ $s.configMap }}
+{{- end }}
+{{- end }}
+{{- if include "clearance.sourceTokens" . }}
+- name: source-tokens
+  projected:
+    sources:
+      {{- range $name, $s := .Values.policy.sources }}
+      {{- if and $s.url $s.sendToken }}
+      - serviceAccountToken:
+          path: {{ $name }}
+          {{- with $s.tokenAudience }}
+          audience: {{ . | quote }}
+          {{- end }}
+          expirationSeconds: {{ $s.tokenExpirationSeconds | default 3600 }}
+      {{- end }}
+      {{- end }}
+{{- end }}
+{{- if .Values.backstage.url }}
+- name: backstage-token
+  projected:
+    sources:
+      - serviceAccountToken:
+          path: backstage-token
+          audience: {{ .Values.backstage.tokenAudience | quote }}
+          expirationSeconds: {{ .Values.backstage.tokenExpirationSeconds }}
+{{- end }}
+{{- if .Values.agents.configMap }}
+- name: agents
+  configMap:
+    name: {{ .Values.agents.configMap }}
+{{- end }}
+{{- end -}}
+{{- define "clearance.sharedMounts" -}}
+{{- range .Values.policy.bundles }}
+- name: bundle-{{ .name }}
+  mountPath: /etc/clearance/bundles/{{ .name }}
+  readOnly: true
+{{- end }}
+{{- range $name, $s := .Values.policy.sources }}
+{{- if $s.configMap }}
+- name: source-{{ $name }}
+  mountPath: /etc/clearance/sources/{{ $name }}
+  readOnly: true
+{{- end }}
+{{- end }}
+{{- if include "clearance.sourceTokens" . }}
+- name: source-tokens
+  mountPath: /var/run/clearance/sources
+  readOnly: true
+{{- end }}
+{{- if .Values.backstage.url }}
+- name: backstage-token
+  mountPath: /var/run/clearance
+  readOnly: true
+{{- end }}
+{{- if .Values.agents.configMap }}
+- name: agents
+  mountPath: /etc/clearance/agents
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{- define "clearance.podSecurityContext" -}}
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+fsGroup: 65532
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+{{- define "clearance.securityContext" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+privileged: false
+runAsNonRoot: true
+runAsUser: 65532
+runAsGroup: 65532
+capabilities:
+  drop: ["ALL"]
+seccompProfile:
+  type: RuntimeDefault
+{{- end -}}
+
+{{- define "clearance.probes" -}}
+{{- /* (dict "startupSeconds" n "tlsOnly" bool): with the plain listener gone the kubelet probes the https port (it does not verify the certificate) */}}
+{{- $port := "http" }}{{ if .tlsOnly }}{{ $port = "https, scheme: HTTPS" }}{{ end -}}
+startupProbe:
+  httpGet: {path: /healthz, port: {{ $port }}}
+  periodSeconds: 5
+  failureThreshold: {{ max 1 (div .startupSeconds 5) }}
+livenessProbe:
+  httpGet: {path: /healthz, port: {{ $port }}}
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+readinessProbe:
+  httpGet: {path: /readyz, port: {{ $port }}}
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+{{- end -}}
+
+{{/* clearance-grc (P-4): its service account and principal at the core and the api, and its image. */}}
+{{- define "clearance.grcSA" -}}
+{{- if .Values.grc.serviceAccount.create -}}{{ default (include "clearance.grcName" .) .Values.grc.serviceAccount.name }}{{- else -}}{{ required "grc.serviceAccount.name is required when grc.serviceAccount.create is false" .Values.grc.serviceAccount.name }}{{- end -}}
+{{- end -}}
+{{- define "clearance.grcPrincipal" -}}{{ .Release.Namespace }}/{{ include "clearance.grcSA" . }}{{- end -}}
+{{/* A principal list with clearance-grc added when it is on: (dict "ctx" $ "list" .Values.api.notifiers) */}}
+{{- define "clearance.withGRC" -}}
+{{- $l := .list | default list -}}
+{{- if .ctx.Values.grc.enabled }}{{ $l = append $l (include "clearance.grcPrincipal" .ctx) }}{{ end -}}
+{{- join "," $l -}}
+{{- end -}}
+{{- define "clearance.grcImage" -}}
+{{- $repo := required "grc.image.repository is required" .Values.grc.image.repository -}}
+{{- if .Values.grc.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.grc.image.digest) -}}{{- fail "grc.image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.grc.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.grc.image.tag) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+GOMEMLIMIT for a Go container: the soft limit the runtime holds its heap under, so the garbage collector works harder
+as the heap nears the container's memory limit instead of waiting for the kernel to OOM-kill the pod. Called with
+{ctx: $, resources: <the component's resources>, override: <the component's goMemLimit>}. Renders a list item, or nothing.
+- override "off": nothing (the runtime's default, no soft limit).
+- override any other text: that value, as given (a Go size: 200MiB, 1GiB, or bytes).
+- no override, goMemLimit.enabled: goMemLimit.percent of resources.limits.memory (a whole number with Ki/Mi/Gi/Ti,
+  K/M/G/T or no suffix), in bytes. With no memory limit, or one in another form, nothing: GOMEMLIMIT is never guessed.
+A GOMEMLIMIT in the component's extraEnv (passed as extraEnv) wins: nothing is rendered here, so the container's env list
+names it once. An env list that names a variable twice is refused (clearance.uniqueEnv): Kubernetes and Argo CD patch a
+container's env by name, and a repeated name breaks that patch.
+*/}}
+{{- define "clearance.goMemLimitEnv" -}}
+{{- $val := "" -}}
+{{- $own := false -}}
+{{- range (.extraEnv | default list) -}}{{- if eq (toString .name) "GOMEMLIMIT" -}}{{- $own = true -}}{{- end -}}{{- end -}}
+{{- if $own -}}
+{{- else if .override -}}
+{{- if ne (toString .override) "off" -}}{{- $val = toString .override -}}{{- end -}}
+{{- else if .ctx.Values.goMemLimit.enabled -}}
+{{- $raw := dig "limits" "memory" "" (.resources | default dict) -}}
+{{- /* A bare number from a values file decodes as float64 (268435456 would print as 2.68435456e+08): an integral one is written out in full. */ -}}
+{{- $lim := toString $raw -}}
+{{- if and (kindIs "float64" $raw) (eq $raw (floor $raw)) -}}{{- $lim = printf "%.0f" $raw -}}{{- end -}}
+{{- if regexMatch "^[0-9]+(Ki|Mi|Gi|Ti|K|M|G|T)?$" $lim -}}
+{{- $n := int64 (regexFind "^[0-9]+" $lim) -}}
+{{- $unit := regexFind "[A-Za-z]+$" $lim -}}
+{{- $mult := dict "" 1 "K" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- $pct := int64 .ctx.Values.goMemLimit.percent -}}
+{{- $bytes := div (mul (mul $n (int64 (get $mult $unit))) $pct) 100 -}}
+{{- if gt $bytes 0 -}}{{- $val = toString $bytes -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $val -}}
+- name: GOMEMLIMIT
+  value: {{ $val | quote }}
+{{- end -}}
+{{- end -}}
+{{/*
+A container's rendered env list, refused if it names one variable twice. Called with {component, env: <the YAML list>};
+renders the list unchanged. Env entries merge by name in a strategic-merge patch (kubectl apply, Argo CD's server-side
+dry run), so a repeated name fails there with "order in patch list ... doesn't match $setElementOrder list", and which of
+the two the container sees is not something to rely on. A value set twice is a values mistake: set it in one place.
+*/}}
+{{- define "clearance.uniqueEnv" -}}
+{{- $seen := dict -}}
+{{- range (fromYamlArray .env) -}}
+{{- if not (kindIs "map" .) -}}{{- fail (printf "%s env: the rendered env list is not a list of entries: %v" $.component .) -}}{{- end -}}
+{{- if hasKey $seen (toString .name) -}}{{- fail (printf "%s env: %s is set twice (a chart default and extraEnv, or two settings); set it in one place" $.component .name) -}}{{- end -}}
+{{- $_ := set $seen (toString .name) true -}}
+{{- end -}}
+{{- .env -}}
+{{- end -}}
+{{/* TLS (I-43): the core and the api serve https on tls.port beside plain http, from a cert-manager Certificate. All of it is
+     off unless tls.enabled. tls.plainHttp false drops the plain listener, the last step of a rollout. */}}
+{{- define "clearance.tlsOn" -}}{{ if .Values.tls.enabled }}true{{ end }}{{- end -}}
+{{- define "clearance.plainOff" -}}{{ if and .Values.tls.enabled (not .Values.tls.plainHttp) }}true{{ end }}{{- end -}}
+{{- define "clearance.tlsSecret" -}}{{ include "clearance.fullname" .ctx }}-{{ .component }}-tls{{- end -}}
+{{- define "clearance.tlsIssuerName" -}}
+{{- if .Values.tls.certManager.issuerRef.name -}}{{ .Values.tls.certManager.issuerRef.name }}{{- else -}}{{ include "clearance.fullname" . }}-ca{{- end -}}
+{{- end -}}
+{{/* the CA file a client trusts: the ca.crt of the serving Secret, mounted with the certificate */}}
+{{- define "clearance.tlsEnv" -}}
+{{- if include "clearance.tlsOn" .ctx }}
+- {name: CLEARANCE_TLS_LISTEN, value: {{ printf ":%v" .ctx.Values.tls.port | quote }}}
+- {name: CLEARANCE_TLS_CERT_FILE, value: /etc/clearance/tls/tls.crt}
+- {name: CLEARANCE_TLS_KEY_FILE, value: /etc/clearance/tls/tls.key}
+{{- end }}
+{{- end -}}
+{{- define "clearance.tlsMount" -}}
+{{- if include "clearance.tlsOn" .ctx }}
+- name: tls
+  mountPath: /etc/clearance/tls
+  readOnly: true
+{{- end }}
+{{- end -}}
+{{- define "clearance.tlsVolume" -}}
+{{- if include "clearance.tlsOn" .ctx }}
+- name: tls
+  secret:
+    secretName: {{ if .ctx.Values.tls.certManager.enabled }}{{ include "clearance.tlsSecret" . }}{{ else }}{{ required "tls.existingSecrets.<component> is required with tls.enabled and tls.certManager.enabled false" (index .ctx.Values.tls.existingSecrets .component) }}{{ end }}
+    defaultMode: 0440
+    items:
+      - {key: tls.crt, path: tls.crt}
+      - {key: tls.key, path: tls.key}
+{{- end }}
+{{- end -}}
+{{- define "clearance.tlsPorts" -}}
+{{- if not (include "clearance.plainOff" .) }}
+- {protocol: TCP, port: 8080}
+{{- end }}
+{{- if include "clearance.tlsOn" . }}
+- {protocol: TCP, port: {{ .Values.tls.port }}}
+{{- end }}
+{{- end -}}
+{{/* What tls refuses. Dropping plain http is only for an install whose every caller is a verifying https client. */}}
+{{- define "clearance.tlsGuards" -}}
+{{- if .Values.tls.enabled }}
+{{- if and (not .Values.tls.certManager.enabled) (not (and .Values.tls.existingSecrets.core (or .Values.tls.existingSecrets.api (not .Values.api.enabled)))) }}{{ fail "tls.enabled needs tls.certManager.enabled (cert-manager makes the certificates) or tls.existingSecrets.core and .api (kubernetes.io/tls Secrets you manage)" }}{{ end }}
+{{- if eq (int .Values.tls.port) 8080 }}{{ fail "tls.port must differ from the plain port 8080" }}{{ end }}
+{{- if and (not (include "clearance.plainOff" .)) (eq (int .Values.tls.port) (int .Values.service.port)) }}{{ fail "tls.port must differ from service.port while plain http is on (two Service ports cannot share a number)" }}{{ end }}
+{{- if not .Values.tls.plainHttp }}
+{{- range $c := list "web" "slack" "grc" }}{{ if index $.Values $c "enabled" }}{{ fail (printf "tls.plainHttp false is not supported with %s.enabled: that component calls the core and the api over plain http and has no CA setting yet" $c) }}{{ end }}{{ end }}
+{{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end -}}

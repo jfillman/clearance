@@ -266,7 +266,7 @@ func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, dbauth
 	}
 	if hook != nil {
 		cfg.BeforeConnect = hook
-		cfg.MaxConnLifetime = min(cfg.MaxConnLifetime, dbauth.MaxConnLifetime)
+		dbauth.CapPool(cfg)
 	}
 	rp := cfg.ConnConfig.RuntimeParams
 	rp["statement_timeout"] = strconv.FormatInt(opt.StatementTimeout.Milliseconds(), 10)

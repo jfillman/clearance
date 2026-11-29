@@ -135,7 +135,7 @@ app.kubernetes.io/component: {{ .component }}
 {{/* The DSN of a role in iam mode: no password, verify-full. (dict "ctx" . "user" name) */}}
 {{- define "clearance.dbDSN" -}}
 {{- $c := .ctx.Values.database.connection -}}
-{{- printf "postgresql://%s@%s:%v/%s?sslmode=verify-full" (urlquery .user) $c.host $c.port (urlquery $c.name) -}}
+{{- printf "postgresql://%s@%s:%v/%s?sslmode=verify-full" (urlquery .user | replace "+" "%20") $c.host $c.port (urlquery $c.name | replace "+" "%20") -}}
 {{- end -}}
 {{/* The env that selects iam mode, for the core, the api and clearance-slack. */}}
 {{- define "clearance.dbAuthEnv" -}}

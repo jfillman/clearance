@@ -457,3 +457,43 @@ func TestKeywordParser(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectTLSKeepsItsALPNProtocol(t *testing.T) {
+	clean(t)
+	ca := writeCA(t)
+	_, cc, err := prep(t, iam(&fakeSource{}, ca), good+"&sslnegotiation=direct")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cc.TLSConfig.NextProtos) != 1 || cc.TLSConfig.NextProtos[0] != "postgresql" {
+		t.Fatalf("NextProtos = %v", cc.TLSConfig.NextProtos)
+	}
+	_, cc, err = prep(t, iam(&fakeSource{}, ca), good)
+	if err != nil || len(cc.TLSConfig.NextProtos) != 0 {
+		t.Fatalf("ordinary negotiation: %v %v", cc.TLSConfig.NextProtos, err)
+	}
+}
+
+func TestAnInheritedPGHOSTTheDSNOverridesIsIgnored(t *testing.T) {
+	clean(t)
+	ca := writeCA(t)
+	t.Setenv("PGHOST", "a.example.invalid,b.example.invalid")
+	if _, _, err := prep(t, iam(&fakeSource{}, ca), good); err != nil {
+		t.Fatalf("a DSN host was refused because of an overridden PGHOST: %v", err)
+	}
+}
+
+func TestCapPoolBoundsLifetimeAndJitter(t *testing.T) {
+	for _, c := range []struct{ life, jitter, wantLife, wantJitter time.Duration }{
+		{time.Hour, 0, MaxConnLifetime, 0},
+		{time.Hour, 10 * time.Minute, MaxConnLifetime, 0},
+		{4 * time.Minute, 10 * time.Minute, 4 * time.Minute, 6 * time.Minute},
+		{4 * time.Minute, time.Minute, 4 * time.Minute, time.Minute},
+	} {
+		cfg := &pgxpool.Config{MaxConnLifetime: c.life, MaxConnLifetimeJitter: c.jitter}
+		CapPool(cfg)
+		if cfg.MaxConnLifetime != c.wantLife || cfg.MaxConnLifetimeJitter != c.wantJitter {
+			t.Errorf("%v+%v: got %v+%v, want %v+%v", c.life, c.jitter, cfg.MaxConnLifetime, cfg.MaxConnLifetimeJitter, c.wantLife, c.wantJitter)
+		}
+	}
+}

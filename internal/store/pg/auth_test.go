@@ -74,15 +74,15 @@ func TestPoolConfigIAMSetsTheHookAndCapsLifetime(t *testing.T) {
 	src := &countingSource{}
 	opt := iamOptions(dbauth.Config{Mode: dbauth.ModeIAM, Region: "region-a", RootCertFile: ca, Source: src}).withDefaults()
 	for _, readOnly := range []bool{false, true} {
-		cfg, hook, err := poolConfig("postgres://u@db.example.invalid:5432/d?sslmode=verify-full", opt, readOnly)
+		cfg, hook, err := poolConfig("postgres://u@db.example.invalid:5432/d?sslmode=verify-full&pool_max_conn_lifetime_jitter=10m", opt, readOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if hook == nil || cfg.BeforeConnect == nil {
 			t.Fatal("iam mode set no BeforeConnect hook")
 		}
-		if cfg.MaxConnLifetime > 10*time.Minute {
-			t.Fatalf("MaxConnLifetime = %v, want at most 10m", cfg.MaxConnLifetime)
+		if cfg.MaxConnLifetime+cfg.MaxConnLifetimeJitter > 10*time.Minute {
+			t.Fatalf("MaxConnLifetime %v + jitter %v, want at most 10m", cfg.MaxConnLifetime, cfg.MaxConnLifetimeJitter)
 		}
 		if got := cfg.ConnConfig.RuntimeParams["default_transaction_read_only"]; (got == "on") != readOnly {
 			t.Fatalf("readOnly=%v but default_transaction_read_only=%q", readOnly, got)

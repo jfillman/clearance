@@ -1,38 +1,73 @@
 package charttest
 
 import (
-	"os"
+	"bytes"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// The default render is byte-identical to the previous release's: testdata/dbauth-default holds `helm template` of every
-// ci values file as rendered by the chart before database.auth existed (v0.59.0). A chart that adds a setting must not
-// change what an install that does not set it renders.
-func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
-	goldens, err := filepath.Glob("testdata/dbauth-default/*.golden.yaml")
-	if err != nil || len(goldens) < 8 {
-		t.Fatalf("goldens: %v (%d): the check is vacuous", err, len(goldens))
+// helmDir is helm template of any chart directory, with the same release name and namespace as helm().
+func helmDir(t *testing.T, dir string, args ...string) (string, error) {
+	t.Helper()
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
 	}
-	for _, g := range goldens {
-		name := strings.TrimSuffix(filepath.Base(g), ".golden.yaml")
+	var out, errb bytes.Buffer
+	cmd := exec.Command(bin, append([]string{"template", "t", dir, "--namespace", "clearance"}, args...)...)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return errb.String(), err
+	}
+	return out.String(), nil
+}
+
+// lastRelease is the chart of the previous release (v0.59.0), frozen under testdata, before database.auth existed.
+const lastRelease = "testdata/lastrelease/clearance"
+
+// The default render is byte-identical to the previous release's. Both charts are rendered here, by the same helm, so a
+// difference between helm versions (CI's helm is not the one on a developer's PATH) cannot show up as a chart change. A chart
+// that adds a setting must not change what an install that does not set it renders.
+func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(lastRelease, "ci", "*-values.yaml"))
+	if err != nil || len(files) < 8 {
+		t.Fatalf("last release's values files: %v (%d): the check is vacuous", err, len(files))
+	}
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), "-values.yaml")
 		t.Run(name, func(t *testing.T) {
-			want, err := os.ReadFile(g)
+			old, err := helmDir(t, lastRelease, "-f", f)
 			if err != nil {
-				t.Fatal(err)
+				t.Fatalf("%v\n%s", err, old)
 			}
-			if len(want) < 1000 {
-				t.Fatalf("golden is %d bytes", len(want))
+			if len(old) < 1000 {
+				t.Fatalf("the last release rendered %d bytes", len(old))
 			}
 			got, err := helm(t, "-f", valuesFile(name+"-values.yaml"))
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
-			if got != string(want) {
-				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d); diff it against %s", name, len(got), len(want), g)
+			if got != old {
+				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d)", name, len(got), len(old))
 			}
 		})
+	}
+}
+
+// The comparison above can fail: the same two charts, one with database.auth=iam, do not render alike.
+func TestTheLastReleaseComparisonCanFail(t *testing.T) {
+	old, err := helmDir(t, lastRelease, "-f", filepath.Join(lastRelease, "ci", "minimal-values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	iam, err := helm(t, "-f", valuesFile("iam-values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if iam == old {
+		t.Fatal("an iam render equals the last release's: the comparison cannot fail")
 	}
 }
 
@@ -70,7 +105,7 @@ func TestIAMRendersNoPasswordAndPinsTheCA(t *testing.T) {
 			}
 		}
 		for _, v := range get(c.d, "spec", "template", "spec", "volumes").([]any) {
-			if get(v, "name") == "db-ca" && get(v, "configMap", "name") == "clearance-db-ca" && get(v, "configMap", "items", 0, "key") == "ca.pem" {
+			if get(v, "name") == "db-ca" && get(v, "configMap", "name") == "clearance-db-ca" && get(v, "configMap", "items", 0, "key") == "ca.pem" && get(v, "configMap", "items", 0, "path") == "ca.pem" {
 				vol = true
 			}
 		}
@@ -105,8 +140,14 @@ func TestIAMReachesTheSlackServiceToo(t *testing.T) {
 			vol = true
 		}
 	}
-	if !vol {
-		t.Error("slack does not mount the CA")
+	var mounted bool
+	for _, m := range get(container(t, d), "volumeMounts").([]any) {
+		if get(m, "name") == "db-ca" && get(m, "mountPath") == "/etc/clearance/db-ca" && get(m, "readOnly") == true {
+			mounted = true
+		}
+	}
+	if !vol || !mounted {
+		t.Errorf("slack does not mount the CA (volume %v, container mount %v)", vol, mounted)
 	}
 }
 
@@ -140,5 +181,13 @@ func TestIAMRefusals(t *testing.T) {
 	// With the api off, no reader role is needed.
 	if _, err := helm(t, append(append([]string{}, base...), "--set", "api.enabled=false", "--set", "database.connection.readerUser=")...); err != nil {
 		t.Errorf("api.enabled=false still needs a reader role: %v", err)
+	}
+}
+
+func TestIAMEncodesSpacesAndPlusesInTheDSN(t *testing.T) {
+	objs := render(t, "-f", valuesFile("iam-values.yaml"), "--set", "database.connection.name=clearance prod+x", "--set", "database.connection.user=app user")
+	got := env(container(t, find(objs, "Deployment", "t-clearance-core")))["CLEARANCE_DSN"]
+	if want := "postgresql://app%20user@db.example.invalid:5432/clearance%20prod%2Bx?sslmode=verify-full"; got != want {
+		t.Fatalf("CLEARANCE_DSN = %q, want %q", got, want)
 	}
 }

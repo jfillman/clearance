@@ -63,7 +63,7 @@ type AWSRDS struct {
 
 var _ TokenSource = (*AWSRDS)(nil)
 
-func (a *AWSRDS) credentials(ctx context.Context) (aws.CredentialsProvider, error) {
+func (a *AWSRDS) credentials(ctx context.Context, region string) (aws.CredentialsProvider, error) {
 	if a.Credentials != nil {
 		return a.Credentials, nil
 	}
@@ -72,7 +72,7 @@ func (a *AWSRDS) credentials(ctx context.Context) (aws.CredentialsProvider, erro
 	if a.chain != nil {
 		return a.chain, nil
 	}
-	cfg, err := config.LoadDefaultConfig(ctx)
+	cfg, err := config.LoadDefaultConfig(ctx, config.WithDefaultRegion(region)) // the SDK's own region, if any, wins
 	if err != nil {
 		return nil, fmt.Errorf("iamauth: loading the AWS credential chain: %w", err)
 	}
@@ -85,7 +85,7 @@ func (a *AWSRDS) Token(ctx context.Context, endpoint, region, user string) (stri
 	if endpoint == "" || region == "" || user == "" {
 		return "", errors.New("iamauth: aws-rds needs an endpoint, a region and a user")
 	}
-	creds, err := a.credentials(ctx)
+	creds, err := a.credentials(ctx, region)
 	if err != nil {
 		return "", err
 	}

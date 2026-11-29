@@ -27,7 +27,7 @@ func OpenPG(ctx context.Context, dsn string, auth dbauth.Config) (*PG, error) {
 	}
 	if hook != nil {
 		cfg.BeforeConnect = hook
-		cfg.MaxConnLifetime = min(cfg.MaxConnLifetime, dbauth.MaxConnLifetime)
+		dbauth.CapPool(cfg)
 	}
 	cfg.MaxConns = 4
 	p, err := pgxpool.NewWithConfig(ctx, cfg)
