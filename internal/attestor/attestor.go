@@ -33,8 +33,11 @@ type Attestor struct {
 	Store   store.Store
 	Gate    *gate.Service
 	Issuer  string // the token issuer the predicate's clearance block was decided under (gate.Tokens.Issuer)
-	Clock   func() time.Time
-	Log     *slog.Logger
+	// PredicateType is the predicate type signed with: the product domain's (product.Names.PredicateType, N-7).
+	// Empty: the legacy type (attest.PredicateType).
+	PredicateType string
+	Clock         func() time.Time
+	Log           *slog.Logger
 
 	mu      sync.Mutex
 	pending map[string]*item
@@ -245,7 +248,7 @@ func (a *Attestor) Process(ctx context.Context, id string, seq int64) error {
 	if err != nil || len(recs) != 1 {
 		return fmt.Errorf("attest: the outcome record %d: %v", seq, err)
 	}
-	st, err := BuildStatement(c, recs[0], a.Issuer)
+	st, err := BuildStatementAs(c, recs[0], a.Issuer, a.PredicateType)
 	if err != nil {
 		return err
 	}

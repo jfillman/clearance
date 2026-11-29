@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // Core is the Clearance core as the agent uses it: its own records, and the break-glass windows open now.
@@ -68,6 +69,10 @@ type Config struct {
 	// (one status patch per grant per heartbeat), so the age of checkedAt says whether the expiry pass still runs
 	// (I-44, option 0: the alert on it). Zero, the default, writes status only when valid changes, as before.
 	StatusHeartbeat time.Duration
+	// Product is the product-domain migration (N-7, docs/product-domain.md; CLEARANCE_PRODUCT_DOMAIN and
+	// CLEARANCE_DOMAIN_STEP). The zero value is the legacy names and no migration: the agent behaves as before. The
+	// caller gives the agent the primary group's Kube and the other groups through SetGrantGroups.
+	Product product.Migration
 }
 
 // Defaults fills in what is unset.
@@ -100,7 +105,10 @@ func (c *Config) Defaults() {
 		c.Ignore = []string{"ConfigMap/kube-root-ca.crt", "ServiceAccount/default"}
 	}
 	if c.PolicyMarkers == nil {
-		c.PolicyMarkers = []string{"ValidatingAdmissionPolicy", "clearance.hangar.io"}
+		c.PolicyMarkers = []string{"ValidatingAdmissionPolicy", product.LegacyDomain}
+		if c.Product.Active() {
+			c.PolicyMarkers = append(c.PolicyMarkers, c.Product.Names.Group())
+		}
 	}
 }
 
@@ -161,6 +169,11 @@ type Agent struct {
 	protMu   sync.Mutex // the protected-namespace cache of handleApp
 	prot     map[string]map[string]string
 	protUpTo time.Time
+
+	// The product-domain migration's other groups (domain.go): mirror is written with the same grants, retiring is
+	// removed under the guard at step 3. nil: none.
+	mirror   GrantStore
+	retiring RetiringGroup
 }
 
 // New builds an agent. now and log may be nil.
@@ -298,6 +311,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	tick(a.cfg.GrantInterval, "grants", a.SyncGrants)
 	tick(a.cfg.ScanInterval, "exceptions", a.ScanExceptions)
+	if a.cfg.Product.Active() {
+		tick(a.cfg.ScanInterval, "product-domain", func(ctx context.Context) error { _, err := a.DomainPass(ctx); return err })
+	}
 	wg.Add(1)
 	go func() { defer wg.Done(); a.RunOutcomes(ctx) }()
 	if a.cfg.OptIn.Enabled {

@@ -21,6 +21,26 @@ rules:
   - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}]
     resources: [clearancegrants/status]
     verbs: [get, patch, update]
+  {{- with include "agent.domain" . }}
+  # N-7 (docs/product-domain.md): the product domain's grants, written beside the legacy ones (steps 1 and 2) and alone at step 3.
+  - apiGroups: [{{ . | quote }}]
+    resources: [clearancegrants]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: [{{ . | quote }}]
+    resources: [clearancegrants/status]
+    verbs: [get, patch, update]
+  {{- if eq (int (include "agent.domainStep" $)) 3 }}
+  # Step 3: the guarded removal of the legacy CRD (that one CRD, by name), and the admission policies it reads to check
+  # none still takes its parameters from the legacy grants. Read only, apart from that one delete.
+  - apiGroups: [apiextensions.k8s.io]
+    resources: [customresourcedefinitions]
+    verbs: [get, delete]
+    resourceNames: [{{ printf "clearancegrants.%s" (include "agent.legacyGroup" $) | quote }}]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies]
+    verbs: [list]
+  {{- end }}
+  {{- end }}
   {{- if .Values.optIn.enabled }}
   {{- if eq .Values.scope "cluster" }}
   # scope=cluster: the opt-in labels a namespace protected (and takes its own label off): get and patch, on ANY namespace.
@@ -41,7 +61,7 @@ rules:
   - apiGroups: [apiextensions.k8s.io]
     resources: [customresourcedefinitions]
     verbs: [get]
-    resourceNames: [{{ printf "clearancegrants.%s" (split "/" .Values.grantAPI)._0 | quote }}]
+    resourceNames: [{{ printf "clearancegrants.%s" (include "agent.primaryGroup" .) | quote }}]
   {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

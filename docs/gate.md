@@ -444,6 +444,10 @@ Status: **Built** (manifests in [`providers/argocd/crd/`](../providers/argocd/cr
 kube-apiserver); **not yet applied** anywhere. Apron renders them into an upper cluster
 (`56-clearance-gate/`, `clearance.gate.enabled`), in Warn until `clearance.gate.enforce`.
 
+The group `clearance.hangar.io` and the gate's label and annotation prefix are the legacy names. A product domain
+moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
+[product-domain.md](product-domain.md) (N-7).
+
 - **`ClearanceGrant`** (`clearancegrants.clearance.hangar.io/v1`, namespaced in the protected namespace):
   `spec.subject` (`commit`, `tree`: the [manifest-tree digest](#the-manifest-tree-digest-built) root),
   `spec.objects` (a **map** keyed `<group>/<kind>/<name>`, core group empty, each `{rendered, changed}`: every object of the

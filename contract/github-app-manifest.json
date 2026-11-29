@@ -1,6 +1,6 @@
 {
-  "name": "Hangar Clearance",
-  "url": "https://hangarplatform.dev/clearance/",
+  "name": "CLEARANCE_ORG Clearance",
+  "url": "https://CLEARANCE_HOST/",
   "description": "Clearance's own checks on pull requests (agent-identity, agent-scope) and its deployment protection rule: a GitHub Actions deployment to a protected environment waits until Clearance clears the change. Read-only on code.",
   "hook_attributes": {
     "url": "https://CLEARANCE_HOST/v1/github/webhook",

@@ -47,6 +47,21 @@ protectedNamespaces: []
 # The ClearanceGrant CRD's group/version (G-ARGO-2).
 grantAPI: clearance.hangar.io/v1
 
+# The product domain (N-7, docs/product-domain.md): the API group and the label and annotation prefix the gate moves to
+# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes. Set
+# (a lower-case DNS name, e.g. clearance.example), the chart installs the ClearanceGrant CRD under that group beside the
+# legacy one (kept on uninstall), the agent writes every grant to both groups from the signed feed and reads a stamp
+# under either prefix, and the grant-expiry webhook follows. Set the same domain on the core, the CMP sidecar and the
+# collector (CLEARANCE_PRODUCT_DOMAIN), and render the domain's admission policies with `clearance product-domain policy`.
+productDomain: ""
+domainMigration:
+  # 1: both groups written, the legacy stamp, the legacy policy governs. 2: both stamps, the domain's group is primary,
+  # the legacy group still written and read. 3: the legacy group is no longer written; the agent removes the legacy grants
+  # and then the legacy CRD only when no object on the cluster is stamped only with the legacy prefix and no admission
+  # policy reads the legacy CRD (it gets delete on that one CRD and list on admission policies). Roll back by setting
+  # the step back. Ignored without productDomain.
+  step: 1
+
 # The gate's own PreSync wait Job: the same three values the admission policy's exemption is rendered with, so the
 # exception scan recognises that Job and nothing that merely copies its name. image empty: the Job is reported as
 # out-of-band on every held release. url empty: coreURL. hostAlias is ip=host[,host], empty when the waiter has none.

@@ -1,0 +1,198 @@
+# The product domain (N-7)
+
+Clearance still carries the names of the platform it was built in: the ClearanceGrant API group and the gate's label and
+annotation prefix `clearance.hangar.io`, and the change-attestation predicate type
+`https://clearance.hangarplatform.dev/change-attestation/v1`. The owner decided (N-Q2, 2026-11-28) that Clearance gets a
+domain of its own, used for the API group, the predicate type and the SDK's reserved first-party kind prefix. The
+domain itself is not chosen yet.
+
+This page is the setting that carries that domain, how every name is derived from it, the three-step migration of a
+running install, and the cutover that remains once the domain is chosen.
+
+**Status: Built** (the setting, the dual-group machinery, both-accepting verifiers, the guard), tested with the example
+domain `clearance.example`. **The cutover is not done**: every install, Hangar's included, runs on the legacy names until
+it sets a domain.
+
+## One setting
+
+| Where | Setting | Default |
+| --- | --- | --- |
+| Go | `product.DefaultDomain` (`internal/product`) | `""`: the legacy names |
+| Every component's environment | `CLEARANCE_PRODUCT_DOMAIN`, and `CLEARANCE_DOMAIN_STEP` (1, 2 or 3; default 1) | unset: `DefaultDomain` |
+| The core and api chart (`charts/clearance`) | `productDomain` | `""` |
+| The agent chart (`charts/clearance-argocd-agent`) | `productDomain`, `domainMigration.step` | `""`, `1` |
+| The Argo CD plugin sidecar | `CLEARANCE_PRODUCT_DOMAIN`, `CLEARANCE_DOMAIN_STEP` ([install-argocd-plugin.md](install-argocd-plugin.md)) | unset |
+| The CLIs (`clearance verify`, `clearance attest verify`) | `--product-domain` (default `$CLEARANCE_PRODUCT_DOMAIN`) | unset |
+
+Unset everywhere, nothing changes: every render of every chart is byte-identical to the release before N-7, and the
+code takes exactly the paths it took. `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` (the legacy group itself) also
+means no migration.
+
+### How each name is derived
+
+From the domain `D` (`clearance product-domain names --domain D` prints them):
+
+| Name | Legacy (no domain) | With `D` (`clearance.example`) |
+| --- | --- | --- |
+| API group of the ClearanceGrant CRD | `clearance.hangar.io` | `D` (`clearancegrants.clearance.example`) |
+| Gate label and annotation prefix | `clearance.hangar.io/` | `D/` (`clearance.example/rendered`, `/active`, ...) |
+| Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
+| Reserved first-party kind prefix (SDK) | `dev.clearance.` (the SDK-1 placeholder) | the reverse of `D` plus a dot (`example.clearance.`) |
+| Admission policies | `clearance-protected-writes`, `clearance-grant-writer` | the same names with `.D` appended |
+
+`D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
+product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one
+exception to the core's no-Hangar-names check.
+
+**SDK-1 (clearance#240).** That PR keeps the schema base URL and `kinds.FirstPartyPrefix` in `schemas/naming.go` as
+placeholders. Once both are merged, `schemas.FirstPartyPrefix` should be `product.Default().KindPrefix()` and the schema
+base should derive from the same domain (`"https://" + domain + "/schemas/"`), so the cutover stays one constant.
+
+### The predicate type
+
+The core signs with `https://D/change-attestation/v1` once its `productDomain` is set, and with the legacy type until
+then. Every verifier accepts the legacy type forever, because packets already signed carry it. It also accepts the
+compiled-in default's type, and the type of a domain it is given: the api's `CLEARANCE_PRODUCT_DOMAIN`, and the CLIs'
+`--product-domain`. A statement under any other domain's type is refused. The person form,
+`clearance attest verify <change-id>`, takes no `--product-domain`: the api verifies under its own setting, and the
+offline route (`--trust-root`, `--key`) reads `CLEARANCE_PRODUCT_DOMAIN`. The schema
+(`schemas/change-attestation.schema.json`) takes any `https://<dns name>/change-attestation/v1`.
+
+### The GitHub App manifest
+
+`contract/github-app-manifest.json` is named `CLEARANCE_ORG Clearance`, with the homepage `https://CLEARANCE_HOST/`.
+`CLEARANCE_ORG` is replaced in the manifest flow, as `CLEARANCE_HOST` is. The plain name `Clearance` is taken on
+GitHub ([provenance-app.md](provenance-app.md)).
+
+## The migration of a running install
+
+A CRD has exactly one group, so the move runs two CRDs side by side. Each step is its own release (a value change), and
+each can be rolled back to the one before it by setting the step back.
+
+| | Step 1 | Step 2 | Step 3 |
+| --- | --- | --- | --- |
+| CRDs | legacy (the installer's) and `D` (the agent chart's) | both | `D`. The legacy one is removed by the agent, guarded |
+| Grants | the agent writes both groups from one pass over the signed feed | both. `D` is the primary | `D` only |
+| Stamp (the plugin) | legacy | both, one value | `D` only |
+| Admission | legacy policies, plus `D`'s, which check only objects carrying `D/rendered` | the same | `D`'s alone, checking every object |
+| Grant-expiry webhook | reads the legacy grants | reads `D`'s | reads `D`'s |
+| An unstamped object | refused (legacy policy) | refused (legacy policy) | refused (`D`'s policy) |
+
+**Grants are a projection of the feed.** Through step 2 the agent writes every grant to both groups. The same desired
+set, from the same verified pass over the core's signed grant feed, is reconciled into each group (`reconcile` in
+`providers/argocd/agent/grants.go`). Expiry runs on both. No object is copied from one group to the other, and no grant
+is migrated by hand. The `D` group's grants carry their labels under `D/` (the agent's REST layer translates at the
+boundary). A failure writing the second group never holds the first.
+
+**The stamp is read under either prefix.** The agent's exception scan and outcomes, and the grant-expiry webhook, read
+an object's stamp under the primary prefix first, then the other. The plugin strips both prefixes before it hashes, so
+an object's hash is the same at every step.
+
+**Why `D`'s policy checks only what carries its stamp (steps 1 and 2).** The legacy policy stays exactly the installer's
+file, and it checks every object's legacy stamp, which the plugin writes through step 2. `D`'s policy adds a second
+check on objects stamped under `D`, and its binding's `parameterNotFoundAction` is `Allow`, so a namespace whose `D`
+grant the agent has not written yet is governed by the legacy policy alone, not frozen. The legacy policy was
+deliberately not given the matching "skip what carries only `D`'s stamp" condition. With that condition, a cluster that
+had the legacy policy but lost `D`'s would admit any object stamped `D`-only, unchecked (fail open). As built, a
+`D`-only object before step 3 is refused (fail closed). The plugin never makes one before step 3.
+
+### Step 3's removal, and its guard
+
+At step 3 the agent stops writing the legacy group. It removes the legacy grants, then the legacy CRD, **only when it
+finds, at that moment on its own cluster**:
+
+1. no object stamped only with the legacy prefix (the legacy `rendered` annotation and not `D`'s), in any protected
+   namespace or any namespace a grant of either group is in, over the kinds its exception scan reads; and
+2. no ValidatingAdmissionPolicy that takes its parameters from the legacy ClearanceGrant (a policy still bound to it would
+   refuse every write once its grants were gone).
+
+It makes both checks again **before each delete**: every grant, then the CRD. A check that fails, or cannot be made (a
+list that errors), leaves everything in place: an unknown count is never zero. This is what makes a rollback safe. If
+the plugin goes back to step 1 after doctor passed, it stamps legacy-only objects again, and this check, not the earlier
+doctor run, stops the removal. Its chart rules (step 3 only) are `delete` on that one CRD by name and `list` on admission
+policies.
+
+### What doctor reads (N-3)
+
+N-3 is not built. Until it is, the agent publishes what N-3's doctor check needs in its state ConfigMap
+(`clearance-argocd-agent-state`), under the key `product-domain.json`, on every exception-scan interval:
+
+```json
+{"domain": "clearance.example", "step": 3, "primaryGroup": "clearance.example", "legacyGroup": "clearance.hangar.io",
+ "legacyCRDPresent": true, "legacyOnlyObjects": 1, "legacyOnlyExamples": ["app-a/Deployment/old"],
+ "retire": "waiting: 1 object(s) stamped only with the legacy prefix, e.g. [app-a/Deployment/old]",
+ "checkedAt": "2026-11-28T12:00:00Z"}
+```
+
+`legacyOnlyObjects` is null when the count could not be made (`error` says why). N-3's check per cluster is: at step 1,
+both grant sets present; before step 3, `legacyOnlyObjects` falling to 0 after the plugin moves to step 2; at step 3,
+`legacyCRDPresent` false.
+
+### Rollbacks
+
+- **3 to 2.** The installer renders the legacy CRD and policies again. The agent, at step 2, re-creates every legacy
+  grant from the signed feed on its next pass. Until it has, the legacy policy finds no grant and refuses (fail closed,
+  Argo CD retries). Nothing is restored by hand.
+- **2 to 1.** The primary is the legacy group again, which the agent kept written at step 2. The plugin stamps the
+  legacy prefix only. `D`'s policy stays in its step-1 form.
+- **1 to no domain.** `D`'s CRD stays: the chart keeps it on uninstall (`helm.sh/resource-policy: keep`, Argo CD
+  `Prune=false`), because deleting a CRD deletes every grant in it. Delete it by hand once nothing reads it.
+
+### What the installer does
+
+The legacy CRD and policies stay the installer's (Apron renders them from `providers/argocd/crd/`). For a domain, the
+installer also renders:
+
+- `D`'s admission policies, from its own rendered legacy file, for the step:
+  `clearance product-domain policy --domain D --step N --policy admission.yaml`. The command refuses a file it does not
+  recognise rather than emit a policy that checks less.
+- At step 3: the legacy policies and the legacy CRD are no longer rendered. The legacy CRD is marked `Prune=false` first,
+  so dropping it from git leaves it in the cluster for the agent's guarded removal instead of Argo CD deleting it.
+
+`clearance product-domain crd --domain D` prints `D`'s CRD, which the agent chart already renders.
+
+### Not migrated in this package
+
+These keys keep the legacy prefix at every step, and are follow-ups:
+
+- the namespace labels the policies select on and the agent writes (`clearance.hangar.io/protected`, `/environment`,
+  `/protected-by`);
+- the Application opt-in annotations tenants write (`clearance.hangar.io/protect`, `/switched`);
+- the wait Job's `clearance.hangar.io/injected` label;
+- the grant-expiry webhook's name (the audit annotation's prefix) and the chart's pod annotation
+  `clearance.hangar.io/gate-rule-checksum`;
+- observe-k8s: its `grantAPI` and `annotations` values are already explicit. Set them to `D/v1` and `D/...` at step 2,
+  before step 3 removes the legacy grants;
+- the published schemas' `$id` (`https://clearance.hangarplatform.dev/schemas/...`): SDK-1's schema base.
+
+## The cutover (when the owner picks the domain)
+
+1. **Decide `D`** (Strip Board Y-55). The decision is permanent.
+2. **Clearance release.** Set `product.DefaultDomain = "D"`. Point SDK-1's schema base and `FirstPartyPrefix` at it
+   (above). Shrink `tools/namecheck/allow.txt`. Release notes: verifiers accept both predicate types.
+3. **Core and api.** Set `productDomain: D` on the clearance chart. New attestations carry `https://D/change-attestation/v1`.
+   Check that a packet signed before the change still verifies (`clearance verify` on an old packet; the unit test is
+   `internal/attest/product_test.go`).
+4. **Step 1, per protected cluster.** Agent chart `productDomain: D`, `domainMigration.step: 1`. The installer renders
+   `D`'s policies for step 1. Wait until `product-domain.json` shows both grant sets (the agent logs no mirror error and
+   `D`'s grants match the legacy ones).
+5. **Step 2.** The plugin sidecar `CLEARANCE_PRODUCT_DOMAIN=D`, `CLEARANCE_DOMAIN_STEP=2`. The agent chart's step is 2,
+   and `D`'s policies are rendered for step 2. Move observe-k8s's values to `D`. Sync every protected app once (the hard
+   refresh re-stamps), until `legacyOnlyObjects` is 0.
+6. **Step 3.** The plugin and agent go to step 3. `D`'s policies are rendered for step 3. The installer stops rendering
+   the legacy policies and (after marking it `Prune=false`) the legacy CRD. Watch `retire` reach `removed`, then `done`.
+7. **Evidence, on eks-dev.** On eks-dev, the gate holds and admits through the switch, live (no unstamped admission).
+   `kubectl get crd` there shows only `clearancegrants.D`. A packet signed before the change still verifies. eks-prod
+   follows once eks-dev has passed.
+
+The tests in CI cover every step with the example domain: `providers/argocd/crd/test_domain.py` (a real kube-apiserver:
+steps 1, 2 and 3, the rollbacks, the guard refusing while a legacy-only object exists and while a policy reads the
+legacy CRD), the agent's unit tests (`providers/argocd/agent/domain_test.go`), the plugin's
+(`providers/argocd/cmp/domain_test.go`), the webhook's and the chart's.
+
+## The guard against new Hangar names
+
+`tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) outside the
+docs, the changelog and the test fixtures, beyond `tools/namecheck/allow.txt`. That file lists the legacy defaults and
+the references that predate the guard, as a line count per file. It only ever shrinks. A new legacy name goes through
+`internal/product`, never as a new literal.

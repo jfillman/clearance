@@ -104,3 +104,23 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{- /* The gate rule file (W-42): the gateRule value as YAML. */ -}}
 {{- define "agent.gateRuleFile" -}}{{ toYaml .Values.gateRule }}{{- end -}}
+
+{{- /* N-7 (docs/product-domain.md): the product domain and the migration step. agent.domain is "" with no migration
+(productDomain empty or the legacy domain itself), so every product-domain template renders nothing. */ -}}
+{{- define "agent.legacyGroup" -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
+{{- define "agent.domain" -}}
+{{- $d := toString (.Values.productDomain | default "") -}}
+{{- if and $d (ne $d (include "agent.legacyGroup" .)) -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
+{{- $d -}}
+{{- end -}}
+{{- end -}}
+{{- define "agent.domainStep" -}}
+{{- $s := int (.Values.domainMigration.step | default 1) -}}
+{{- if or (lt $s 1) (gt $s 3) -}}{{ fail "domainMigration.step is 1, 2 or 3" }}{{- end -}}
+{{- $s -}}
+{{- end -}}
+{{- /* The group the agent's passes and the grant-expiry webhook read: the legacy group until step 2. */ -}}
+{{- define "agent.primaryGroup" -}}
+{{- if and (include "agent.domain" .) (ge (int (include "agent.domainStep" .)) 2) -}}{{ include "agent.domain" . }}{{- else -}}{{ include "agent.legacyGroup" . }}{{- end -}}
+{{- end -}}

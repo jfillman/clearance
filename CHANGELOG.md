@@ -11,6 +11,24 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **One product-domain setting (N-7, `docs/product-domain.md`).** `internal/product` derives every product name from one
+  domain: the ClearanceGrant API group, the gate's label and annotation prefix, the change-attestation predicate type and
+  the reserved first-party kind prefix. The setting is `CLEARANCE_PRODUCT_DOMAIN` (charts: `productDomain`), and
+  `CLEARANCE_DOMAIN_STEP` (agent chart: `domainMigration.step`) sets the migration step. **Unset, nothing changes**: the
+  legacy names, and every chart render is byte-identical. The cutover is not done.
+- **The dual-group migration, steps 1 to 3, behind the setting.** The agent chart installs the ClearanceGrant CRD under
+  the domain beside the legacy one (kept on uninstall). The agent writes every grant to both groups from one pass over
+  the signed feed, and reads a stamp under either prefix. The plugin stamps the legacy prefix (step 1), both (step 2) or
+  the domain's (step 3). The grant-expiry webhook follows. `clearance product-domain policy` renders the domain's
+  admission policies from an installer's own legacy file. At step 3 the agent removes the legacy grants and then the
+  legacy CRD only when no object on its cluster is stamped only with the legacy prefix and no admission policy reads the
+  legacy CRD, re-checking before each delete. It publishes the count and the CRD's presence for doctor (N-3) in its
+  state ConfigMap (`product-domain.json`).
+- **Verifiers accept both predicate types.** The legacy `https://clearance.hangarplatform.dev/change-attestation/v1`
+  always verifies, and so does a configured domain's (`--product-domain`, the api's `CLEARANCE_PRODUCT_DOMAIN`). The core
+  signs with the domain's type once it is set.
+- **A CI guard against new Hangar names** (`tools/namecheck`): any new line naming Hangar outside the docs, the changelog
+  and the test fixtures fails, beyond an allow-list of the legacy defaults that only shrinks.
 - **The generic change description and `clearance.kind/v1` (SDK-1).** A change is now described in one shape, which
   the core maps the built-in subject kinds `manifest-tree` and `terraform-plan` onto (an agent definition's release,
   `definition`, is tiered as before and has no description):
@@ -26,14 +44,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   plan's sha256, unchanged) for the built-in kinds. Golden vectors for the canonicalization and `merkle/1` are in
   `schemas/vectors`, checked in Go and, independently, in Python. Loading kinds from policy bundles and running their
   CEL is SDK-2 (not built). See docs/change-description.md.
-- **One place for the product names the new schemas bake in.** `schemas/naming.go` holds `SchemaBase` (the `$id`
-  base of the two SDK-1 schemas, still `https://clearance.hangarplatform.dev/schemas/`) and `FirstPartyPrefix`
-  (`dev.clearance.`, which `kinds.FirstPartyPrefix` reads). Both are placeholders until the product domain is decided
-  (Y-55). `TestTheSchemaIDsComeFromTheBase` holds the files' `$id` to the constant, and the contract reads the ids
+- **The SDK-1 names come from the product domain.** `schemas.SchemaBase` (the `$id` base of the two SDK-1 schemas, still
+  `https://clearance.hangarplatform.dev/schemas/`) is `product.Default().SchemaBase()`, and `kinds.FirstPartyPrefix`
+  (`dev.clearance.`) is `product.Default().KindPrefix()`. Both are placeholders until the product domain is decided
+  (Y-55). `TestTheSchemaIDsComeFromTheBase` holds the files' `$id` to the setting, and the contract reads the ids
   from the files.
 
 ### Changed
 
+- The GitHub App manifest's default name is `CLEARANCE_ORG Clearance` (homepage `https://CLEARANCE_HOST/`), replaced in
+  the manifest flow, instead of Hangar's own App name.
 - **manifest-tree and terraform-plan are tiered through the description, with no change in behaviour (SDK-1).** The
   core maps each request onto the description and tiers its items. `testdata/golden/subjects.jsonl`, 56
   registrations recorded at v0.57.3 before the change, replays with identical tiers, decisions, reasons, change ids,

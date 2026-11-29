@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	agent "github.com/jfillman/clearance/providers/argocd/agent"
 	"github.com/jfillman/clearance/providers/argocd/grantexpiry"
@@ -60,7 +61,9 @@ func run() error {
 		mode          = fs.String("mode", env("CLEARANCE_GRANT_EXPIRY_MODE", "audit"), "audit (always allow; warn and annotate what enforce would refuse) or enforce (refuse)")
 		argoUser      = fs.String("argocd-user", env("CLEARANCE_ARGOCD_USER", "system:serviceaccount:argocd:argocd-application-controller"), "the Argo CD application controller's username, as the admission policy's matchConditions name it")
 		skew          = fs.Duration("skew", 0, "a grant entry stays live this long past its expiresAt (clock-skew allowance; default 0, none)")
-		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", "clearance.hangar.io/v1"), "the ClearanceGrant CRD's group/version")
+		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain from step 2 the domain's group is read, at this version)")
+		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md); empty: the legacy names")
+		domainStep    = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step, 1, 2 or 3 (default 1)")
 		listen        = fs.String("listen", env("CLEARANCE_GRANT_EXPIRY_LISTEN", ":8443"), "the https address the API server calls (POST /validate)")
 		probe         = fs.String("probe-listen", env("CLEARANCE_GRANT_EXPIRY_PROBE_LISTEN", ":8080"), "plain http for the kubelet and Prometheus: /healthz, /readyz, /metrics (no admission)")
 		certFile      = fs.String("tls-cert-file", env("CLEARANCE_TLS_CERT_FILE", "/etc/clearance/tls/tls.crt"), "the serving certificate (re-read when it changes)")
@@ -101,6 +104,10 @@ func run() error {
 	} else {
 		return fmt.Errorf("--grant-api is <group>/<version>")
 	}
+	pm, err := product.NewMigration(*domain, *domainStep)
+	if err != nil {
+		return err
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", "grant-expiry", "version", version)
 	var kube *agent.API
 	if *kubeAPI == "" {
@@ -121,6 +128,10 @@ func run() error {
 		}
 		kube = &agent.API{Base: *kubeAPI, TokenFile: *kubeToken, Client: &http.Client{Transport: &http.Transport{TLSClientConfig: tc}}, Grants: grants}
 	}
+	// N-7: the active grants are read from the migration's primary group (the legacy one until step 2), with its labels.
+	if pm.Active() && !pm.Primary().Legacy() {
+		kube = kube.ForGroup(pm.Primary())
+	}
 	tlsSrv, err := tlsutil.NewServer(*certFile, *keyFile)
 	if err != nil {
 		return err
@@ -130,7 +141,7 @@ func run() error {
 	metrics.SetSynced(cache.Synced)
 	h, err := grantexpiry.NewHandler(grantexpiry.Config{Mode: m, ArgoCDUser: *argoUser, Skew: *skew,
 		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, HostAlias: *waitAlias, CAConfigMap: *waitCA},
-			PreviousURL: *waitPrev}}, cache, metrics, log)
+			PreviousURL: *waitPrev}, Product: pm}, cache, metrics, log)
 	if err != nil {
 		return err
 	}

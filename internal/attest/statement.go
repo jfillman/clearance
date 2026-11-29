@@ -13,16 +13,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/token"
 )
 
 // StatementType is the in-toto Statement v1 _type.
 const StatementType = "https://in-toto.io/Statement/v1"
 
-// PredicateType identifies the predicate's schema (schemas/change-attestation.schema.json).
-const PredicateType = "https://clearance.hangarplatform.dev/change-attestation/v1"
+// PredicateType identifies the predicate's schema (schemas/change-attestation.schema.json): the legacy type, which the
+// core signs with until its product domain is set (N-7). With one set the core signs with that domain's type
+// (product.Names.PredicateType), and every verifier still accepts this one, because packets already signed carry it.
+const PredicateType = product.LegacyPredicateType
 
 // PayloadType is the DSSE payloadType an in-toto statement carries.
 const PayloadType = "application/vnd.in-toto+json"
@@ -77,13 +81,16 @@ type Outcome struct {
 	At               string `json:"at"`
 }
 
-// Check is the statement's shape: Verify and the signer both hold it.
-func (s *Statement) Check() error {
+// Check is the statement's shape: Verify and the signer both hold it. The predicate type must be one of
+// product.AcceptedPredicateTypes (the legacy type, the compiled-in default's) or one of accept (a configured
+// product domain's).
+func (s *Statement) Check(accept ...string) error {
+	known := append(product.AcceptedPredicateTypes(), accept...)
 	switch {
 	case s.Type != StatementType:
 		return fmt.Errorf("attest: _type is %q, want %s", s.Type, StatementType)
-	case s.PredicateType != PredicateType:
-		return fmt.Errorf("attest: predicateType is %q, want %s", s.PredicateType, PredicateType)
+	case !slices.Contains(known, s.PredicateType):
+		return fmt.Errorf("attest: predicateType is %q, want one of %s", s.PredicateType, strings.Join(known, ", "))
 	case len(s.Subject) == 0:
 		return errors.New("attest: no subject")
 	case s.Predicate.Clearance.ID == "":
@@ -114,12 +121,12 @@ func (s *Statement) HasSubject(digest string) bool {
 }
 
 // decodeStatement parses payload as a Statement, strictly (unknown fields refused), and checks it.
-func decodeStatement(payload []byte) (*Statement, error) {
+func decodeStatement(payload []byte, accept ...string) (*Statement, error) {
 	var st Statement
 	if err := strictJSON(payload, &st); err != nil {
 		return nil, fmt.Errorf("attest: the statement: %w", err)
 	}
-	if err := st.Check(); err != nil {
+	if err := st.Check(accept...); err != nil {
 		return nil, err
 	}
 	return &st, nil

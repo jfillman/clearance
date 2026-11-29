@@ -20,6 +20,7 @@ import (
 	"github.com/jfillman/clearance/internal/bundles"
 	"github.com/jfillman/clearance/internal/directory/backstage"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
 	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/token"
@@ -206,6 +207,14 @@ func attestTrustFromEnv(getenv func(string) string) (*AttestTrust, error) {
 	}
 	t := &AttestTrust{Identity: getenv("CLEARANCE_API_ATTEST_IDENTITY"), Issuer: getenv("CLEARANCE_API_ATTEST_ISSUER"),
 		RekorURL: getenv("CLEARANCE_API_ATTEST_REKOR_URL")}
+	// The product domain's predicate type is accepted beside the legacy one (N-7).
+	pm, err := product.FromGetenv(getenv)
+	if err != nil {
+		return nil, err
+	}
+	if pm.Active() {
+		t.PredicateTypes = []string{pm.Names.PredicateType()}
+	}
 	read := func(name string) ([]byte, error) {
 		path := getenv(name)
 		f, err := os.Open(path)

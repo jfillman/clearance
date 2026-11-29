@@ -252,7 +252,7 @@ func renderTree(ctx context.Context, d Deps, cfg Config, srcDir string) (tree *T
 	if err != nil {
 		return nil, nil, classifyRender(rctx, err, chartLookup(cfg), cfg.Sources != "")
 	}
-	tree, err = Canonicalize(r.Manifests, cfg.Destination, cfg.ExtraCluster)
+	tree, err = CanonicalizeFor(r.Manifests, cfg.Destination, cfg.ExtraCluster, cfg.Product)
 	if err != nil {
 		return nil, nil, newErr(CodeRenderTree, "the render cannot be hashed", err)
 	}

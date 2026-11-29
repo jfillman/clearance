@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -87,10 +88,11 @@ func renderKey(cfg Config) string {
 		KubeVersion                                 string
 		APIVersions                                 []string
 		CoreURL, Netns                              string
+		Stamp                                       string `json:",omitempty"`
 	}{renderKeyVersion, build, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
 		cfg.SourcePath, cfg.Project, cfg.App, cfg.Env, cfg.Cluster,
 		cfg.ChartRepo, cfg.ChartRev, cfg.ChartPath, cfg.chartCommit,
-		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns})
+		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns, stampKey(cfg)})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -377,4 +379,13 @@ func serveRender(ctx context.Context, d Deps, cfg Config, e renderEntry, out io.
 func outageHold(tree string, err error) *CmpError {
 	return newErr(CodeRefusedOutageHold, "the core is unreachable and this tree has no cleared, allow-and-record entry",
 		fmt.Errorf("clearance outage hold: the core is unreachable and tree %s has no cleared, allow-and-record entry: %w", shortRes(tree), err))
+}
+
+// stampKey is the product-domain migration a cached stream was stamped under (N-7): a stream stamped at one step is not
+// served at another. "" with no migration, so the keys of an install with none are what they were.
+func stampKey(cfg Config) string {
+	if !cfg.Product.Active() {
+		return ""
+	}
+	return cfg.Product.Names.Domain + "/" + strconv.Itoa(int(cfg.Product.Step))
 }

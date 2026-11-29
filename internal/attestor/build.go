@@ -19,6 +19,11 @@ var ErrNoAttestation = errors.New("attest: no attestation for this change")
 // ErrNoAttestation (wrapped, with the reason) when the change was never cleared, the outcome says the deploy did not
 // apply, or what it applied is not what was cleared: an approved change that never synced gets none.
 func BuildStatement(c *gate.Change, rec store.Record, issuer string) (*attest.Statement, error) {
+	return BuildStatementAs(c, rec, issuer, "")
+}
+
+// BuildStatementAs is BuildStatement under predicate type pt (a product domain's, N-7); "" is the legacy type.
+func BuildStatementAs(c *gate.Change, rec store.Record, issuer, pt string) (*attest.Statement, error) {
 	no := func(f string, a ...any) error { return fmt.Errorf("%w: %s", ErrNoAttestation, fmt.Sprintf(f, a...)) }
 	if c.ClearedBy == nil || c.DecidedAt == nil {
 		return nil, no("the change was never cleared")
@@ -80,6 +85,9 @@ func BuildStatement(c *gate.Change, rec store.Record, issuer string) (*attest.St
 	}
 
 	st := &attest.Statement{Type: attest.StatementType, PredicateType: attest.PredicateType}
+	if pt != "" {
+		st.PredicateType = pt
+	}
 	switch claims.Subjects.Kind {
 	case gate.KindTerraformPlan:
 		st.Subject = append(st.Subject, attest.Subject{Name: "terraform-plan:" + c.Repo + "/" + c.App + "/" + c.Env,
@@ -128,7 +136,7 @@ func BuildStatement(c *gate.Change, rec store.Record, issuer string) (*attest.St
 	if id != "" {
 		st.Predicate.Release = &attest.Release{ID: id}
 	}
-	if err := st.Check(); err != nil {
+	if err := st.Check(st.PredicateType); err != nil {
 		return nil, err
 	}
 	return st, nil
