@@ -461,7 +461,7 @@ vocabulary, the index and sequence, a reason and whether a retry could succeed.
 | `CheckAgainstHeld`, `CheckMonotonic` | A checkpoint held to the head, the anchor and the last accepted one |
 | `CheckEntry(index, entry, limits)` | An entries-route entry: key, kind, time, size and the exact `audit.event` shape |
 | `ParseEntry(index, raw, limits)` | One item of an entries batch decoded on its own: a null, a non-object or an unknown field is `invalid-entry` at its index, then `CheckEntry` |
-| `ParseRecord(raw, limits)` | One mirrored record read as the chain reads it (exact numbers), size-capped |
+| `ParseRecord(index, raw, limits)` | One mirrored record, at its position in the batch, read as the chain reads it (exact numbers), size-capped; a refusal names the index |
 
 **The Merkle and signed-note dependencies.** None is new. The tree is
 [`github.com/transparency-dev/merkle`](https://github.com/transparency-dev/merkle) v0.0.2 (`rfc6962` hashing, `compact`

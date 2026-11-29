@@ -162,13 +162,26 @@ func TestANullAfterAValidItemIsRefusedAtItsIndex(t *testing.T) {
 	}
 	// Records: the first is a real record, the second is null.
 	recs := chain(t, 1, "a")
-	if _, f := sv.ParseRecord([]byte(`null`), sv.Limits{}); f == nil || f.Code != sv.CodeInvalidRecord {
-		t.Fatalf("a null record: %v", f)
+	_, f := sv.ParseRecord(1, []byte(`null`), sv.Limits{})
+	wantFail(t, f, sv.CodeInvalidRecord, 1)
+	// A valid sealed record at index 0, then a record with no hash at index 1: refused at 1, the prefix is kept.
+	sealed, _, err := evidence.Seal(evidence.Start, map[string]any{"ts": "2026-11-29T10:00:00Z", "tool": "session.open", "session": "s-0"}, writer)
+	if err != nil {
+		t.Fatal(err)
 	}
-	noHash := clone(t, recs[0])
+	second := chainFrom(t, evidence.Checkpoint{Count: 1, Head: sealed["hash"].(string)}, 1, "s")[0]
+	noHash := clone(t, second)
 	delete(noHash, "hash")
+	heldNone, hhNone := heldOf(nil)
+	res, f := sv.VerifyBatch(heldNone, sv.Batch{From: 0, PrevHash: sv.Genesis, Records: []map[string]any{clone(t, sealed), noHash}}, hhNone, sv.Limits{})
+	wantFail(t, f, sv.CodeChainBroken, 1)
+	if res.Accepted != 1 || res.Head != (sv.Head{Count: 1, Hash: sealed["hash"].(string)}) {
+		t.Fatalf("the valid prefix is kept: %+v", res)
+	}
+	noHash0 := clone(t, recs[0])
+	delete(noHash0, "hash")
 	held, hh := heldOf(nil)
-	_, f := sv.VerifyBatch(held, sv.Batch{From: 0, PrevHash: sv.Genesis, Records: []map[string]any{noHash}}, hh, sv.Limits{})
+	_, f = sv.VerifyBatch(held, sv.Batch{From: 0, PrevHash: sv.Genesis, Records: []map[string]any{noHash0}}, hh, sv.Limits{})
 	wantFail(t, f, sv.CodeChainBroken, 0)
 }
 
@@ -313,13 +326,13 @@ func TestAnOversizeRecordIsRefusedNotTruncated(t *testing.T) {
 	if res.Accepted != 0 {
 		t.Fatal("nothing accepted")
 	}
-	if _, f := sv.ParseRecord(bytes.Repeat([]byte("x"), 70<<10), sv.Limits{}); f == nil || f.Code != sv.CodeInvalidRecord {
+	if _, f := sv.ParseRecord(0, bytes.Repeat([]byte("x"), 70<<10), sv.Limits{}); f == nil || f.Code != sv.CodeInvalidRecord {
 		t.Fatalf("a 70 KiB record is over the 64 KiB default: %v", f)
 	}
-	if _, f := sv.ParseRecord([]byte(`[1]`), sv.Limits{}); f == nil {
+	if _, f := sv.ParseRecord(0, []byte(`[1]`), sv.Limits{}); f == nil {
 		t.Fatal("a record is an object")
 	}
-	r, f := sv.ParseRecord([]byte(`{"seq":1.0}`), sv.Limits{})
+	r, f := sv.ParseRecord(0, []byte(`{"seq":1.0}`), sv.Limits{})
 	if f != nil || fmt.Sprintf("%T", r["seq"]) != "json.Number" {
 		t.Fatalf("numbers stay exact: %v %T", f, r["seq"])
 	}
@@ -340,7 +353,7 @@ func TestLimitsHaveCeilings(t *testing.T) {
 func FuzzVerifyBatch(f *testing.F) {
 	f.Add(int64(0), strings.Repeat("0", 64), []byte(`{"seq":0,"prev_hash":"00","hash":"x"}`))
 	f.Fuzz(func(t *testing.T, from int64, prev string, rec []byte) {
-		r, fl := sv.ParseRecord(rec, sv.Limits{})
+		r, fl := sv.ParseRecord(0, rec, sv.Limits{})
 		if fl != nil {
 			return
 		}

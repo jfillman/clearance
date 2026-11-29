@@ -123,18 +123,20 @@ func prefix(res Result, held Head, v *evidence.Verifier, overlap int64, i int) R
 
 // ParseRecord reads one mirrored record from its JSON as the chain reads it: numbers stay exact (json.Number), so the
 // record hashes as it was sealed. It refuses a record over lim.MaxRecordBytes, which is not a record a core wrote.
-func ParseRecord(raw []byte, lim Limits) (map[string]any, *Failure) {
+//
+// index is the record's position in its batch: a refusal names it, as ParseEntry's does.
+func ParseRecord(index int, raw []byte, lim Limits) (map[string]any, *Failure) {
 	lim = lim.Defaulted()
 	if len(raw) > lim.MaxRecordBytes {
-		return nil, fail(0, -1, CodeInvalidRecord, false, "the record is over %d bytes", lim.MaxRecordBytes)
+		return nil, fail(index, -1, CodeInvalidRecord, false, "the record is over %d bytes", lim.MaxRecordBytes)
 	}
 	v, err := canon.Parse(raw)
 	if err != nil {
-		return nil, fail(0, -1, CodeInvalidRecord, false, "the record is not JSON the chain can hold")
+		return nil, fail(index, -1, CodeInvalidRecord, false, "the record is not JSON the chain can hold")
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return nil, fail(0, -1, CodeInvalidRecord, false, "a record is a JSON object")
+		return nil, fail(index, -1, CodeInvalidRecord, false, "a record is a JSON object")
 	}
 	return m, nil
 }
