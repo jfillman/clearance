@@ -62,6 +62,8 @@
 //	CLEARANCE_TOKEN_TTL           each token's life, a Go duration (default 15m, 1m to 24h, at least four expiry
 //	                              intervals); tokens are re-issued at half-life while their change stays cleared
 //	CLEARANCE_TOKEN_ISSUER        the tokens' iss, which verifiers check (default clearance)
+//	CLEARANCE_PRODUCT_DOMAIN      the product domain (N-7, docs/product-domain.md): attestations are signed with its
+//	                              predicate type; unset: the legacy names
 //	CLEARANCE_ATTEST_KEY_FILE     change attestations, static backend (tests, labs): a PEM ECDSA P-256 private key
 //	CLEARANCE_ATTEST_FULCIO_URL   change attestations, keyless backend: the Fulcio URL (needs CLEARANCE_ATTEST_REKOR_URL)
 //	CLEARANCE_ATTEST_REKOR_URL    the Rekor URL: required with Fulcio, optional with a key
@@ -104,6 +106,7 @@ import (
 	"github.com/jfillman/clearance/internal/githubapp"
 	"github.com/jfillman/clearance/internal/hcprun"
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
 	"github.com/jfillman/clearance/internal/provenance"
 	"github.com/jfillman/clearance/internal/review"
@@ -158,6 +161,9 @@ type Config struct {
 	TokenIssuer string
 	// Attest signs change attestations after a deploy.outcome (C-2); nil: attestations are off (/readyz says so).
 	Attest attest.Backend
+	// Product is the product domain (CLEARANCE_PRODUCT_DOMAIN, N-7): attestations are signed with its predicate type.
+	// The zero value is the legacy names.
+	Product product.Migration
 	// Ledger is the evidence ledger (C-3); nil: off, and nothing about it runs.
 	Ledger *ledger.Config
 	// VerifyListen is the verify page's own listen address (CLEARANCE_VERIFY_LISTEN, P-3). "" (the default): there is no such
@@ -309,6 +315,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.TokenTTL, err = ParseTokenTTL(get("CLEARANCE_TOKEN_TTL", ""), cfg.ExpireEvery); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_TOKEN_TTL: %w", err)
+	}
+	if cfg.Product, err = product.FromGetenv(getenv); err != nil {
+		return cfg, err
 	}
 	if cfg.Attest, err = attest.FromEnv(getenv); err != nil {
 		return cfg, err
@@ -598,6 +607,9 @@ func (c *Core) wire(ctx context.Context) error {
 		status.Detail = "off: the deployment gate is off, so there are no changes to attest"
 	case cfg.Attest != nil:
 		c.Attestor = &attestor.Attestor{Backend: cfg.Attest, Store: c.Store, Gate: g, Issuer: cfg.TokenIssuer, Clock: c.clock, Log: c.log}
+		if cfg.Product.Active() {
+			c.Attestor.PredicateType = cfg.Product.Names.PredicateType()
+		}
 		g.OnOutcome = c.Attestor.Notify
 		onOutcome = c.Attestor.NotifyRecord
 		status = server.Attestation{Enabled: true, Backend: cfg.Attest.Name()}

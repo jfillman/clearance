@@ -148,9 +148,11 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
 - **Route**: `POST /v1/github/webhook` on the gateway (`create_http_app(github_app=)`), signature-authenticated, 404
   when no App is configured.
 - **Registration**: `contract/github-app-manifest.json`, the App manifest for GitHub's manifest flow (replace
-  `CLEARANCE_HOST`): private, the permissions and events above. A GitHub App's name is unique across all of GitHub
-  and `Clearance` is taken (reserved for the account `clearance`), so the manifest names Hangar's `Hangar Clearance`;
-  a customer registering their own names it after themselves (`<Org> Clearance`). The check runs keep their names
+  `CLEARANCE_HOST` and `CLEARANCE_ORG`): private, the permissions and events above. A GitHub App's name is unique
+  across all of GitHub and `Clearance` is taken (reserved for the account `clearance`), so the manifest's neutral
+  default is `CLEARANCE_ORG Clearance`: the subscriber registering their own App names it after themselves
+  (`<Org> Clearance`). Until N-7 the manifest carried Hangar's own name (`Hangar Clearance`), which is the App Hangar
+  registered and still runs; renaming a registered App is a setting on GitHub and changes nothing here. The check runs keep their names
   (`Clearance / agent-identity`, `Clearance / agent-scope`) whatever the App is called: Clearance sets them, not GitHub.
 - **Live on Hangar, 2026-11-01**: `Hangar Clearance` (app 5561694), installed on 25 Hangar repos, webhooks through
   `clearance-webhook.hangarplatform.dev` (a Cloudflare tunnel that forwards only `POST /v1/github/webhook`) to the

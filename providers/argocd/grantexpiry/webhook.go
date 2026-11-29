@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/providers/argocd/agent"
 )
 
@@ -64,6 +65,9 @@ type Config struct {
 	Skew       time.Duration // an entry is live until its expiry plus Skew (default 0, never negative)
 	Pins       Pins
 	Now        func() time.Time
+	// Product is the product-domain migration (N-7): the stamp is read under either prefix, the primary's first, and
+	// the product domain's grants are excluded as the legacy ones are. The zero value is the legacy names only.
+	Product product.Migration
 }
 
 // Handler serves POST /validate (AdmissionReview admission.k8s.io/v1).
@@ -154,6 +158,9 @@ func (h *Handler) inScope(r *request) bool {
 				return false
 			}
 		}
+		if h.cfg.Product.Active() && r.Resource.Group == h.cfg.Product.Names.Group() && r.Resource.Resource == "clearancegrants" {
+			return false
+		}
 	}
 	return true
 }
@@ -188,7 +195,7 @@ func (h *Handler) Review(r *request) *response {
 		v = Verdict{Reason: "the grant cache is not synced with the API server"}
 	} else {
 		o := Object{APIVersion: obj.APIVersion, Kind: obj.Kind, Name: obj.Metadata.Name, Labels: obj.Metadata.Labels,
-			Annotations: obj.Metadata.Annotations, Spec: obj.Spec}
+			Annotations: stampUnderLegacyKey(obj.Metadata.Annotations, h.cfg.Product), Spec: obj.Spec}
 		v = Decide(o, grants, h.cfg.Now(), h.cfg.Skew, h.cfg.Pins)
 	}
 	h.metrics.decided(v)
@@ -255,4 +262,30 @@ func Ready(mode Mode, synced func() bool) http.HandlerFunc {
 			fmt.Fprintf(w, "ok mode=%s\n", mode)
 		}
 	}
+}
+
+// stampUnderLegacyKey is ann with the stamp (rendered) read under either prefix, the primary's first, and kept under
+// the legacy key Decide reads (N-7). With no migration it is ann.
+func stampUnderLegacyKey(ann map[string]string, m product.Migration) map[string]string {
+	if !m.Active() || len(ann) == 0 {
+		return ann
+	}
+	out := make(map[string]string, len(ann))
+	for k, v := range ann {
+		out[k] = v
+	}
+	v := ""
+	for _, k := range m.StampKeys("rendered") {
+		if x := out[k]; x != "" {
+			v = x
+			break
+		}
+	}
+	delete(out, m.Names.Key("rendered"))
+	if v != "" {
+		out[agent.AnnRendered] = v
+	} else {
+		delete(out, agent.AnnRendered)
+	}
+	return out
 }

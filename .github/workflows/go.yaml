@@ -154,6 +154,12 @@ jobs:
           test -n "$assets"
           test -x "$assets/kube-apiserver"
           KUBEBUILDER_ASSETS="$assets" python3 providers/argocd/crd/test_admission.py
+      # N-7: the product-domain migration, steps 1 -> 2 -> 3 and back, with the gate holding at each step, and step 3's
+      # removal guard through the agent's REST code (it refuses while an object is stamped only with the legacy prefix).
+      - run: |
+          set -euo pipefail
+          assets="$("$(go env GOPATH)/bin/setup-envtest" use 1.36.2 -p path)"
+          KUBEBUILDER_ASSETS="$assets" python3 providers/argocd/crd/test_domain.py
       # I-44: the grant-expiry webhook binary, called by the same kind of real kube-apiserver through the chart's own
       # ValidatingWebhookConfiguration (matchConditions, exclusions, the clock, failurePolicy Fail and Ignore, the audit annotation).
       - uses: azure/setup-helm@v4.3.0

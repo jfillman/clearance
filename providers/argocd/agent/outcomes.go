@@ -117,7 +117,7 @@ func (a *Agent) handleApp(ctx context.Context, app Application, force bool) erro
 func (a *Agent) tracked(ctx context.Context, app Application) ([]ObjectDetail, error) {
 	var out []ObjectDetail
 	for _, r := range a.cfg.Resources {
-		objs, err := a.kube.ListObjects(ctx, r, app.DestNS)
+		objs, err := a.listObjects(ctx, r, app.DestNS)
 		if err != nil {
 			return nil, fmt.Errorf("listing %s in %s: %w", r.Plural, app.DestNS, err)
 		}

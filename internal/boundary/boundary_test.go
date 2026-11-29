@@ -139,6 +139,9 @@ var hangarDataExceptions = map[string]string{
 	"internal/profile/agent-definition.schema.json": "Autopilot's agent-definition schema (profile.glidepath/airframe, " +
 		"glidepath event sources), embedded byte for byte so the gate can tier a definition change; reading it from " +
 		"configuration is the follow-up to R-5",
+	"internal/product/product.go": "N-7: the one place the legacy product names (the clearance.hangar.io API group and " +
+		"the hangarplatform.dev predicate type) are spelled, as the default until the owner's product domain is set and " +
+		"as what verifiers keep accepting after; every other file derives them from this package",
 }
 
 func TestTheCoreContainsNoHangarNames(t *testing.T) {

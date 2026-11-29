@@ -24,7 +24,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: {{ $ge.syncWaves.certificate | quote }}}
 rules:
   # The grants the admission policy reads (the active ones, every namespace): read only.
-  - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}]
+  - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}{{ with include "agent.domain" . }}, {{ . | quote }}{{ end }}]
     resources: [clearancegrants]
     verbs: [get, list, watch]
 ---
@@ -138,6 +138,10 @@ spec:
             - --argocd-user={{ include "agent.ge.argocdUser" . }}
             - --skew={{ $ge.skew }}
             - --grant-api={{ .Values.grantAPI }}
+            {{- with include "agent.domain" . }}
+            - --product-domain={{ . }}
+            - --domain-step={{ include "agent.domainStep" $ }}
+            {{- end }}
             - --max-cache-age={{ $ge.maxCacheAge }}
             {{- with .Values.waitJob.image }}
             - --wait-image={{ . }}
@@ -266,7 +270,7 @@ webhooks:
           (!has(request.subResource) || request.subResource == '')
       - name: not-clearancegrants
         expression: >-
-          !(has(request.resource) && has(request.resource.group) && request.resource.group == {{ (split "/" .Values.grantAPI)._0 | squote }} &&
+          !(has(request.resource) && has(request.resource.group) && {{ with include "agent.domain" . }}request.resource.group in [{{ (split "/" $.Values.grantAPI)._0 | squote }}, {{ . | squote }}]{{ else }}request.resource.group == {{ (split "/" .Values.grantAPI)._0 | squote }}{{ end }} &&
             has(request.resource.resource) && request.resource.resource == 'clearancegrants')
       - name: not-core-events-or-endpoints
         expression: >-

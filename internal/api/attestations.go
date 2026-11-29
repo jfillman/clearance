@@ -38,11 +38,13 @@ type AttestTrust struct {
 	Issuer   string
 	// RekorURL is Rekor's public base URL (CLEARANCE_API_ATTEST_REKOR_URL), for "open in Rekor" links.
 	RekorURL string
+	// PredicateTypes are accepted beside the legacy predicate type: the product domain's (N-7).
+	PredicateTypes []string
 }
 
 func (t *AttestTrust) options(subject string) attest.VerifyOptions {
 	return attest.VerifyOptions{Subjects: []string{subject}, Keys: t.Keys, Trust: t.Trust, Roots: t.Roots,
-		RekorKey: t.RekorKey, Identity: t.Identity, Issuer: t.Issuer}
+		RekorKey: t.RekorKey, Identity: t.Identity, Issuer: t.Issuer, PredicateTypes: t.PredicateTypes}
 }
 
 func (t *AttestTrust) keyless() bool { return t != nil && (t.Trust != nil || t.Roots != nil) }

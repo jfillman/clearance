@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/providers/argocd/agent"
 )
 
@@ -56,7 +57,9 @@ func run() error {
 	fs := flag.NewFlagSet("argocd-agent", flag.ContinueOnError)
 	var (
 		cluster       = fs.String("cluster", env("CLEARANCE_CLUSTER", ""), "the protected cluster's name (its grant feed, every record's destination)")
-		environ       = fs.String("environment", env("CLEARANCE_ENVIRONMENT", "prod"), "the environment of a namespace that has no clearance.hangar.io/environment label")
+		environ       = fs.String("environment", env("CLEARANCE_ENVIRONMENT", "prod"), "the environment of a namespace that has no "+agent.LabelEnvironment+" label")
+		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md): the API group and prefix the gate moves to; empty: the legacy names, no migration")
+		domainStep    = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step, 1, 2 or 3 (default 1; ignored without --product-domain)")
 		apiURL        = fs.String("api-url", env("CLEARANCE_API_URL", ""), "clearance-api's URL (the grant feed, the keys)")
 		coreURL       = fs.String("core-url", env("CLEARANCE_CORE_URL", ""), "the core's URL (records, break-glass windows)")
 		tokenFile     = fs.String("token-file", env("CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance"), "the projected service-account token, audience clearance")
@@ -64,7 +67,7 @@ func run() error {
 		argoNS        = fs.String("argocd-namespace", env("ARGOCD_NAMESPACE", "argocd"), "where the Applications live")
 		projects      = fs.String("projects", env("CLEARANCE_PROTECTED_PROJECTS", ""), "the protected Argo CD projects, comma-separated (* for all)")
 		stateNS       = fs.String("state-namespace", env("POD_NAMESPACE", ""), "the namespace of the agent's state ConfigMap")
-		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", "clearance.hangar.io/v1"), "the ClearanceGrant CRD's group/version")
+		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain the new group is the domain, at this version)")
 		grantEvry     = fs.Duration("grant-interval", 30*time.Second, "grant sync interval")
 		scanEvry      = fs.Duration("scan-interval", time.Minute, "exception scan interval")
 		repost        = fs.Bool("repost-on-start", false, "post each Application's last operation again on start (the core de-duplicates only on source.event_id, which the agent does not send yet)")
@@ -116,10 +119,26 @@ func run() error {
 	} else {
 		return fmt.Errorf("--grant-api is <group>/<version>")
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	kube, err := agent.InCluster(grants, *argoNS)
+	pm, err := product.NewMigration(*domain, *domainStep)
 	if err != nil {
 		return err
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	legacyKube, err := agent.InCluster(grants, *argoNS)
+	if err != nil {
+		return err
+	}
+	// N-7: the primary group is the legacy one with no migration and at step 1, the product domain's from step 2
+	// (product.Migration.Primary); the other group is mirrored (steps 1 and 2) or retired under the guard (step 3).
+	kube := legacyKube
+	var newKube *agent.API
+	if pm.Active() {
+		newKube = legacyKube.ForGroup(pm.Names)
+		if !pm.Primary().Legacy() {
+			kube = newKube
+		}
+		grants = kube.Grants
+		log.Info("product domain", "domain", pm.Names.Domain, "step", int(pm.Step), "primary", kube.Grants.Group)
 	}
 	tok := client.FileToken(*tokenFile)
 	cc, err := client.New(client.Options{BaseURL: *coreURL, Token: tok, Provider: agent.ProviderName, ProviderVersion: version, Timeout: 10 * time.Second,
@@ -143,7 +162,7 @@ func run() error {
 			RenewDeadline: *leaseRen, RetryPeriod: *leaseTry, Log: log}
 		writer = agent.Fenced(kube, e)
 	}
-	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Cluster: *cluster, Environment: *environ, Issuer: *issuer, Version: version,
+	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, Issuer: *issuer, Version: version,
 		GrantInterval: *grantEvry, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
 		StateNS: *stateNS, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
@@ -155,6 +174,27 @@ func run() error {
 		log)
 	if err != nil {
 		return err
+	}
+	if pm.Active() {
+		fence := func(k *agent.API) agent.Kube {
+			if e != nil {
+				return agent.Fenced(k, e)
+			}
+			return k
+		}
+		var groups agent.GrantGroups
+		switch {
+		case pm.RemoveLegacy():
+			groups.Retiring = legacyKube
+			if e != nil {
+				groups.Retiring = agent.FencedRetiring(legacyKube, legacyKube, e)
+			}
+		case pm.Primary().Legacy():
+			groups.Mirror = fence(newKube)
+		default:
+			groups.Mirror = fence(legacyKube)
+		}
+		a.SetGrantGroups(groups)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

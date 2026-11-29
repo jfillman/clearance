@@ -9,6 +9,32 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **One product-domain setting (N-7, `docs/product-domain.md`).** `internal/product` derives every product name from one
+  domain: the ClearanceGrant API group, the gate's label and annotation prefix, the change-attestation predicate type and
+  the reserved first-party kind prefix. The setting is `CLEARANCE_PRODUCT_DOMAIN` (charts: `productDomain`), and
+  `CLEARANCE_DOMAIN_STEP` (agent chart: `domainMigration.step`) sets the migration step. **Unset, nothing changes**: the
+  legacy names, and every chart render is byte-identical. The cutover is not done.
+- **The dual-group migration, steps 1 to 3, behind the setting.** The agent chart installs the ClearanceGrant CRD under
+  the domain beside the legacy one (kept on uninstall). The agent writes every grant to both groups from one pass over
+  the signed feed, and reads a stamp under either prefix. The plugin stamps the legacy prefix (step 1), both (step 2) or
+  the domain's (step 3). The grant-expiry webhook follows. `clearance product-domain policy` renders the domain's
+  admission policies from an installer's own legacy file. At step 3 the agent removes the legacy grants and then the
+  legacy CRD only when no object on its cluster is stamped only with the legacy prefix and no admission policy reads the
+  legacy CRD, re-checking before each delete. It publishes the count and the CRD's presence for doctor (N-3) in its
+  state ConfigMap (`product-domain.json`).
+- **Verifiers accept both predicate types.** The legacy `https://clearance.hangarplatform.dev/change-attestation/v1`
+  always verifies, and so does a configured domain's (`--product-domain`, the api's `CLEARANCE_PRODUCT_DOMAIN`). The core
+  signs with the domain's type once it is set.
+- **A CI guard against new Hangar names** (`tools/namecheck`): any new line naming Hangar outside the docs, the changelog
+  and the test fixtures fails, beyond an allow-list of the legacy defaults that only shrinks.
+
+### Changed
+
+- The GitHub App manifest's default name is `CLEARANCE_ORG Clearance` (homepage `https://CLEARANCE_HOST/`), replaced in
+  the manifest flow, instead of Hangar's own App name.
+
 ## [0.59.0] - 2026-11-28
 
 This release has **no migration**: the schema and `min_core` are unchanged from 0.58.0, so rolling back to 0.58.0 works.

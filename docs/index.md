@@ -45,7 +45,7 @@ where each module went.
 
 ## On GitHub
 
-The [provenance App](provenance-app.md) is built and live on Hangar as **Hangar Clearance**: Clearance's own GitHub
+The [provenance App](provenance-app.md) is built and live on Hangar as Hangar's registered App (the manifest's neutral default name is `CLEARANCE_ORG Clearance`): Clearance's own GitHub
 App posting its own check runs (`Clearance / agent-identity`, `Clearance / agent-scope`, phase 1, v0.21.0), answering
 GitHub Actions deployments from the deployment gate as a custom deployment protection rule (phase 2a, v0.22.0), with
 `clearance register` as the CI step that registers what a workflow deploys (phase 2b, v0.23.0). On Hangar it runs

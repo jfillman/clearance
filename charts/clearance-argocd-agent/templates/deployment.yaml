@@ -61,6 +61,10 @@ spec:
             - --argocd-namespace={{ .Values.argocd.namespace }}
             - --projects={{ join "," .Values.argocd.projects }}
             - --grant-api={{ .Values.grantAPI }}
+            {{- with include "agent.domain" . }}
+            - --product-domain={{ . }}
+            - --domain-step={{ include "agent.domainStep" $ }}
+            {{- end }}
             - --grant-interval={{ .Values.grantInterval }}
             - --scan-interval={{ .Values.scanInterval }}
             {{- if .Values.optIn.enabled }}

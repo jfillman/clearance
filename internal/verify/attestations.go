@@ -39,7 +39,7 @@ func (c *ctx) attestationsCheck() {
 		}
 		return
 	}
-	opts := attest.VerifyOptions{Identity: c.opts.Identity, Issuer: c.opts.Issuer}
+	opts := attest.VerifyOptions{Identity: c.opts.Identity, Issuer: c.opts.Issuer, PredicateTypes: c.opts.PredicateTypes}
 	var setupErr error
 	if len(c.opts.TrustRoot) > 0 {
 		if strings.HasPrefix(strings.TrimSpace(string(c.opts.TrustRoot)), "{") {

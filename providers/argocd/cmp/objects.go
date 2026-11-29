@@ -14,6 +14,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/gate/render"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // Annotations the plugin stamps on every object it emits (docs/gate.md, Phase 2 design pass, (b)).
@@ -44,6 +45,8 @@ type Tree struct {
 	Emitted []map[string]any // the objects to emit, parsed as Kubernetes parses them, in key order
 	Keys    []render.Key     // parallel to Emitted
 	Release string           // the release id the tree carries ("" = none): see SetRelease
+	// Product is the product-domain migration the tree was read under (N-7): which prefixes Stamp writes.
+	Product product.Migration
 }
 
 // SetRelease sets the tree's release id: the one every object that carries hangar.io/release-id agrees on, else
@@ -76,6 +79,13 @@ func (t *Tree) SetRelease(fromValues string) {
 // because Argo CD adds that namespace on apply and the agent must be able to reproduce the stamp. What is emitted
 // is a second parse by a YAML 1.2 reader (what Argo CD itself uses), matched to the hashed objects by identity.
 func Canonicalize(rendered []byte, destination string, extraCluster []string) (*Tree, error) {
+	return CanonicalizeFor(rendered, destination, extraCluster, product.Migration{})
+}
+
+// CanonicalizeFor is Canonicalize under a product-domain migration (N-7): the gate's annotations under the product
+// domain are stripped before hashing as the legacy ones are, so the hash does not depend on the prefix, and Stamp
+// stamps the prefixes the step says.
+func CanonicalizeFor(rendered []byte, destination string, extraCluster []string, m product.Migration) (*Tree, error) {
 	set := render.Set{}
 	if err := render.Add(set, rendered); err != nil {
 		return nil, fmt.Errorf("the render is not YAML: %w", err)
@@ -88,7 +98,7 @@ func Canonicalize(rendered []byte, destination string, extraCluster []string) (*
 	}
 	withNS := render.Set{}
 	for k, d := range set {
-		stripGate(asMap(d.Value))
+		stripGate(asMap(d.Value), m)
 		if k[2] == "" && !isClusterScoped(k[1], extraCluster) {
 			k[2] = destination
 			if md, ok := asMap(d.Value)["metadata"].(map[string]any); ok {
@@ -100,11 +110,11 @@ func Canonicalize(rendered []byte, destination string, extraCluster []string) (*
 	if len(withNS) != len(set) {
 		return nil, errors.New("two objects of one identity once the destination namespace is set")
 	}
-	t := &Tree{Root: render.TreeDigest(withNS), Set: withNS, Hashes: map[render.Key]string{}}
+	t := &Tree{Root: render.TreeDigest(withNS), Set: withNS, Hashes: map[render.Key]string{}, Product: m}
 	for k, d := range withNS {
 		t.Hashes[k] = render.ObjectDigest(d)
 	}
-	emitted, err := parseEmit(rendered, destination, extraCluster)
+	emitted, err := parseEmit(rendered, destination, extraCluster, m)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +148,7 @@ func keyOf(o map[string]any) render.Key {
 // parseEmit reads the stream as Argo CD would, flattens a *List, drops what render.Add drops (no kind, apiVersion
 // or name), sets the namespace and returns the objects sorted by identity (a later document of one identity
 // replaces an earlier one, as render.Add does).
-func parseEmit(data []byte, destination string, extraCluster []string) ([]map[string]any, error) {
+func parseEmit(data []byte, destination string, extraCluster []string, pm product.Migration) ([]map[string]any, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	byKey := map[render.Key]map[string]any{}
 	add := func(m map[string]any) {
@@ -146,7 +156,7 @@ func parseEmit(data []byte, destination string, extraCluster []string) ([]map[st
 		if m["kind"] == nil || m["apiVersion"] == nil || md == nil || md["name"] == nil || md["name"] == "" {
 			return
 		}
-		stripGate(m)
+		stripGate(m, pm)
 		if ns, _ := md["namespace"].(string); ns == "" {
 			if kind, _ := m["kind"].(string); !isClusterScoped(kind, extraCluster) {
 				md["namespace"] = destination
@@ -196,8 +206,19 @@ func parseEmit(data []byte, destination string, extraCluster []string) ([]map[st
 	return out, nil
 }
 
-// Stamp annotates every object: its hash and the tree root, and, for a cleared change, the clearance id.
+// Stamp annotates every object: its hash and the tree root, and, for a cleared change, the clearance id. Under a
+// product-domain migration (N-7) it stamps the prefixes the step says: the legacy one with no migration and at step 1,
+// both at step 2 (one value, so the legacy policy and the product domain's both admit it), the product domain's only
+// at step 3. A gate annotation of a prefix it does not stamp is removed: a tenant-written one is never trusted.
 func (t *Tree) Stamp(grant string) {
+	type prefix struct {
+		n     product.Names
+		stamp bool
+	}
+	prefixes := []prefix{{product.Names{}, t.Product.StampLegacy()}}
+	if t.Product.Active() {
+		prefixes = append(prefixes, prefix{t.Product.Names, t.Product.StampNew()})
+	}
 	for i, o := range t.Emitted {
 		md := asMap(o["metadata"])
 		ann, _ := md["annotations"].(map[string]any)
@@ -205,17 +226,21 @@ func (t *Tree) Stamp(grant string) {
 			ann = map[string]any{}
 			md["annotations"] = ann
 		}
-		ann[AnnRendered] = t.Hashes[t.Keys[i]]
-		ann[AnnTree] = t.Root
-		if grant != "" {
-			ann[AnnGrant] = grant
-		} else {
-			delete(ann, AnnGrant)
+		for _, p := range prefixes {
+			set := func(name, v string) {
+				if p.stamp && v != "" {
+					ann[p.n.Key(name)] = v
+				} else {
+					delete(ann, p.n.Key(name))
+				}
+			}
+			set("rendered", t.Hashes[t.Keys[i]])
+			set("tree", t.Root)
+			set("grant", grant)
+			set("release", t.Release)
 		}
-		if t.Release != "" {
-			ann[AnnRelease] = t.Release
-		} else {
-			delete(ann, AnnRelease) // a tenant-written one is never trusted
+		if len(ann) == 0 {
+			delete(md, "annotations")
 		}
 	}
 }
@@ -253,7 +278,7 @@ func sameValue(hashed, emitted any) bool {
 // stripGate removes the gate's own annotations from an object before it is hashed, and an annotations map that is
 // then empty. The agent hashes a live object's last-applied configuration the same way (it strips these four and
 // Argo CD's tracking id, deleting an empty map), so the stamp and the agent's check agree whatever a chart wrote.
-func stripGate(o map[string]any) {
+func stripGate(o map[string]any, m product.Migration) {
 	md := asMap(o["metadata"])
 	ann, ok := md["annotations"].(map[string]any)
 	if !ok {
@@ -261,6 +286,11 @@ func stripGate(o map[string]any) {
 	}
 	for _, k := range []string{AnnRendered, AnnGrant, AnnTree, AnnRelease} {
 		delete(ann, k)
+	}
+	if m.Active() {
+		for _, n := range []string{"rendered", "grant", "tree", "release"} {
+			delete(ann, m.Names.Key(n))
+		}
 	}
 	if len(ann) == 0 {
 		delete(md, "annotations")

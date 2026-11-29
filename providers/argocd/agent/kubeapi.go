@@ -16,6 +16,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // ErrWatchGone is a watch whose resourceVersion the API server no longer holds (410).
@@ -48,6 +50,58 @@ type API struct {
 	Client    *http.Client
 	Grants    GrantAPI
 	ArgoNS    string // where the Applications are
+	// Keys is the product domain of the grants' own labels (N-7): the agent's code names every grant label under the
+	// legacy prefix (LabelActive, LabelChange, ...), and this API stores and reads them under Keys' prefix instead. The
+	// zero value is the legacy names, stored as they are named. Only grant labels are translated: namespace labels and
+	// every other object are read and written as named.
+	Keys product.Names
+}
+
+// ForGroup is a copy of a that reads and writes the grants of names' group (its CRD at version and plural of
+// a.Grants), with the grant labels under names' prefix: the same cluster, credentials and Argo CD namespace.
+func (a *API) ForGroup(names product.Names) *API {
+	b := *a
+	b.Grants = GrantAPI{Group: names.Group(), Version: a.Grants.Version, Plural: a.Grants.Plural}
+	b.Keys = names
+	return &b
+}
+
+// legacyKeyPrefix is the prefix every grant label is named under in the agent's code.
+var legacyKeyPrefix = product.Names{}.Key("")
+
+// labelKey is the stored key of a grant label named k.
+func (a *API) labelKey(k string) string {
+	if a.Keys.Legacy() || !strings.HasPrefix(k, legacyKeyPrefix) {
+		return k
+	}
+	return a.Keys.Key(strings.TrimPrefix(k, legacyKeyPrefix))
+}
+
+// labelsOut are grant labels as stored; labelsIn as named. Keys outside either prefix pass unchanged.
+func (a *API) labelsOut(l map[string]string) map[string]string {
+	if a.Keys.Legacy() || l == nil {
+		return l
+	}
+	out := make(map[string]string, len(l))
+	for k, v := range l {
+		out[a.labelKey(k)] = v
+	}
+	return out
+}
+
+func (a *API) labelsIn(l map[string]string) map[string]string {
+	if a.Keys.Legacy() || l == nil {
+		return l
+	}
+	prefix := a.Keys.Key("")
+	out := make(map[string]string, len(l))
+	for k, v := range l {
+		if strings.HasPrefix(k, prefix) {
+			k = legacyKeyPrefix + strings.TrimPrefix(k, prefix)
+		}
+		out[k] = v
+	}
+	return out
 }
 
 const (
@@ -191,6 +245,13 @@ func (w grantWire) grant() Grant {
 		Valid: w.Status.Valid, CheckedAt: w.Status.CheckedAt}
 }
 
+// grantOf is w as the agent names it (its labels under the legacy prefix).
+func (a *API) grantOf(w grantWire) Grant {
+	g := w.grant()
+	g.Labels = a.labelsIn(g.Labels)
+	return g
+}
+
 // ListGrants implements Kube.
 func (a *API) ListGrants(ctx context.Context) ([]Grant, error) {
 	var l struct {
@@ -201,7 +262,7 @@ func (a *API) ListGrants(ctx context.Context) ([]Grant, error) {
 	}
 	out := make([]Grant, 0, len(l.Items))
 	for _, w := range l.Items {
-		out = append(out, w.grant())
+		out = append(out, a.grantOf(w))
 	}
 	return out, nil
 }
@@ -209,7 +270,7 @@ func (a *API) ListGrants(ctx context.Context) ([]Grant, error) {
 // CreateGrant implements Kube: a POST for a grant that is absent. On a conflict (something created it since the
 // list) it reads the grant, and patches only if spec or labels differ.
 func (a *API) CreateGrant(ctx context.Context, g Grant) error {
-	meta := map[string]any{"name": g.Name, "namespace": g.Namespace, "labels": g.Labels}
+	meta := map[string]any{"name": g.Name, "namespace": g.Namespace, "labels": a.labelsOut(g.Labels)}
 	obj := map[string]any{"apiVersion": a.Grants.Group + "/" + a.Grants.Version, "kind": "ClearanceGrant",
 		"metadata": meta, "spec": g.Spec}
 	err := a.call(ctx, "POST", a.grantPath(g.Namespace, ""), "application/json", obj, nil)
@@ -221,7 +282,7 @@ func (a *API) CreateGrant(ctx context.Context, g Grant) error {
 	if err := a.call(ctx, "GET", a.grantPath(g.Namespace, g.Name), "", nil, &cur); err != nil {
 		return err
 	}
-	have := Grant{Namespace: g.Namespace, Name: g.Name, Labels: cur.Metadata.Labels, Spec: cur.Spec}
+	have := Grant{Namespace: g.Namespace, Name: g.Name, Labels: a.labelsIn(cur.Metadata.Labels), Spec: cur.Spec}
 	if reflect.DeepEqual(have.Spec, g.Spec) && sameLabels(have.Labels, g.Labels) {
 		return nil
 	}
@@ -232,9 +293,9 @@ func (a *API) CreateGrant(ctx context.Context, g Grant) error {
 // patch names every label the agent owns; spec.objects keys the new spec lacks are sent as null (a merge patch only
 // adds and replaces keys), so the stored map ends up exactly the token's objects.
 func (a *API) UpdateGrant(ctx context.Context, g, cur Grant) error {
-	labels := map[string]any{LabelActive: nil}
+	labels := map[string]any{a.labelKey(LabelActive): nil}
 	for k, v := range g.Labels {
-		labels[k] = v
+		labels[a.labelKey(k)] = v
 	}
 	spec := map[string]any{}
 	_ = json.Unmarshal(rawJSON(g.Spec), &spec)
@@ -814,4 +875,59 @@ func (a *API) GrantSchemaFields(ctx context.Context) (map[string]bool, error) {
 		return out, nil
 	}
 	return nil, fmt.Errorf("the CRD has no version %s", a.Grants.Version)
+}
+
+func (a *API) grantCRDPath() string {
+	return "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/" + url.PathEscape(a.Grants.Plural+"."+a.Grants.Group)
+}
+
+// GrantCRDPresent implements RetiringGroup.
+func (a *API) GrantCRDPresent(ctx context.Context) (bool, error) {
+	err := a.call(ctx, "GET", a.grantCRDPath(), "", nil, nil)
+	if isNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// DeleteGrantCRD implements RetiringGroup. The chart grants delete on exactly this CRD's name, at step 3 only.
+func (a *API) DeleteGrantCRD(ctx context.Context) error {
+	err := a.call(ctx, "DELETE", a.grantCRDPath(), "", nil, nil)
+	if isNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// PoliciesReadingGrants implements RetiringGroup: the ValidatingAdmissionPolicies whose spec.paramKind names this
+// group's ClearanceGrant (any version).
+func (a *API) PoliciesReadingGrants(ctx context.Context) ([]string, error) {
+	var l struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec struct {
+				ParamKind *struct {
+					APIVersion string `json:"apiVersion"`
+					Kind       string `json:"kind"`
+				} `json:"paramKind"`
+			} `json:"spec"`
+		} `json:"items"`
+	}
+	if err := a.call(ctx, "GET", "/apis/admissionregistration.k8s.io/v1/validatingadmissionpolicies", "", nil, &l); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range l.Items {
+		pk := p.Spec.ParamKind
+		if pk == nil {
+			continue
+		}
+		group, _, _ := strings.Cut(pk.APIVersion, "/")
+		if group == a.Grants.Group && pk.Kind == "ClearanceGrant" {
+			out = append(out, p.Metadata.Name)
+		}
+	}
+	return out, nil
 }

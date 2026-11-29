@@ -188,6 +188,11 @@ app.kubernetes.io/component: {{ .component }}
 - name: RUNTIME_IMAGES_EXTRA
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
+{{- /* N-7 (docs/product-domain.md): the product domain. Unset: the legacy names, and no variable. */}}
+{{- with .Values.productDomain }}
+- name: CLEARANCE_PRODUCT_DOMAIN
+  value: {{ . | quote }}
+{{- end }}
 {{- with .Values.gate.trustedRegistries }}
 - name: CLEARANCE_TRUSTED_REGISTRIES
   value: {{ include "clearance.csv" . | quote }}

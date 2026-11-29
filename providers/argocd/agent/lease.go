@@ -395,3 +395,30 @@ func (k fencedKube) SetNamespaceProtected(ctx context.Context, ns string, protec
 func (k fencedKube) PutData(ctx context.Context, ns, name string, data map[string]string) error {
 	return k.fenced(ctx, func(c context.Context) error { return k.Kube.PutData(c, ns, name, data) })
 }
+
+// FencedRetiring is the legacy group at step 3 (N-7) behind f's fence: its grant writes as Fenced's, and the CRD's
+// delete too. Reads pass through.
+func FencedRetiring(r RetiringGroup, k Kube, f Fencer) RetiringGroup {
+	return fencedRetiring{r, fencedKube{k, f}}
+}
+
+type fencedRetiring struct {
+	RetiringGroup
+	k fencedKube
+}
+
+func (r fencedRetiring) CreateGrant(ctx context.Context, g Grant) error {
+	return r.k.CreateGrant(ctx, g)
+}
+func (r fencedRetiring) UpdateGrant(ctx context.Context, g, cur Grant) error {
+	return r.k.UpdateGrant(ctx, g, cur)
+}
+func (r fencedRetiring) SetGrantValid(ctx context.Context, ns, name string, valid bool, reason string, at time.Time) error {
+	return r.k.SetGrantValid(ctx, ns, name, valid, reason, at)
+}
+func (r fencedRetiring) DeleteGrant(ctx context.Context, ns, name string) error {
+	return r.k.DeleteGrant(ctx, ns, name)
+}
+func (r fencedRetiring) DeleteGrantCRD(ctx context.Context) error {
+	return r.k.fenced(ctx, func(c context.Context) error { return r.RetiringGroup.DeleteGrantCRD(c) })
+}
