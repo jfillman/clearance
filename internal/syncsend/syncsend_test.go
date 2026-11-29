@@ -463,8 +463,8 @@ func TestAWrongTokenPathSendsNothing(t *testing.T) {
 	if st.State != syncsend.StateBackoff || !strings.Contains(st.LastError, "token file") || st.Retries != 1 {
 		t.Fatalf("status %+v", st)
 	}
-	if rc.gets != 0 || len(rc.posts) != 0 {
-		t.Fatalf("the receiver heard from a sender with no token: %d reads, %d batches", rc.gets, len(rc.posts))
+	if rc.arrivals != 0 {
+		t.Fatalf("the receiver heard from a sender with no token: %d requests", rc.arrivals)
 	}
 	// A token the receiver does not accept is a 401: reported and retried (the token is read again), never a stop.
 	path := tokenFile(t, "not-the-token")
@@ -474,6 +474,9 @@ func TestAWrongTokenPathSendsNothing(t *testing.T) {
 	}
 	if st := bad.Status(); st.State != syncsend.StateBackoff || strings.Contains(st.LastError, "not-the-token") {
 		t.Fatalf("status %+v", st)
+	}
+	if rc.arrivals != 1 {
+		t.Fatalf("the rejected token made %d requests, want 1", rc.arrivals)
 	}
 	// The same sender sends once the token file holds the right token: it is read on every request.
 	if err := os.WriteFile(path, []byte(secret), 0o600); err != nil {
@@ -492,6 +495,7 @@ func TestNewRefusesWhatWouldBeUnsafeOrSilent(t *testing.T) {
 		"a URL with credentials": {URL: "https://u:p@receiver.example.invalid", Stream: stream},
 		"no stream":              {URL: "https://receiver.example.invalid"},
 		"a bad stream":           {URL: "https://receiver.example.invalid", Stream: "a b"},
+		"a trailing query mark":  {URL: "https://receiver.example.invalid?", Stream: stream},
 		"a bad binding":          {URL: "https://receiver.example.invalid", Stream: stream, Binding: "x"},
 		"too many records":       {URL: "https://receiver.example.invalid", Stream: stream, Binding: "none", MaxRecords: 2001},
 		"checkpoint, no ledger":  {URL: "https://receiver.example.invalid", Stream: stream},

@@ -17,6 +17,7 @@ package syncsend
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,9 +30,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
@@ -226,7 +229,7 @@ func (c Config) Resolved() (Config, error) {
 	}
 	u, err := url.Parse(c.URL)
 	switch {
-	case err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "":
+	case err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 		return c, errors.New("syncsend: the URL is the receiver's base URL, with a host and no credentials, query or fragment")
 	case u.Scheme == "https":
 	case u.Scheme == "http" && isLoopback(u.Hostname()):
@@ -412,7 +415,16 @@ type apiError struct {
 func (a answer) apiError() apiError {
 	var e apiError
 	_ = json.Unmarshal(a.body, &e)
+	e.Code = knownCode(e.Code)
 	return e
+}
+
+// knownCode is code if it is in the protocol's vocabulary, else "": a receiver's text never becomes the sender's status.
+func knownCode(code string) string {
+	if slices.Contains(syncverify.Codes, code) {
+		return code
+	}
+	return ""
 }
 
 // do sends one request. A failure to read the token or to reach the receiver is err (retryable); any HTTP answer is an
@@ -439,16 +451,15 @@ func (s *Sender) do(ctx context.Context, method, path string, body []byte) (answ
 	}
 	resp, err := s.http.Do(req)
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
-			err = ue.Err // the URL is configuration, not news; keep the cause
-		}
-		return answer{}, fmt.Errorf("the receiver could not be reached: %w", err)
+		// The cause names the receiver's address; /readyz is read without authentication, so only a class of failure
+		// reaches the status. The detail stays in the log.
+		s.log.Debug("sync: request failed", "error", err.Error())
+		return answer{}, errors.New("the receiver could not be reached (" + reachClass(err) + ")")
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
 	if err != nil {
-		return answer{}, fmt.Errorf("the receiver's answer could not be read: %w", err)
+		return answer{}, errors.New("the receiver's answer could not be read (" + reachClass(err) + ")")
 	}
 	a := answer{status: resp.StatusCode, body: b}
 	if v := resp.Header.Get("Retry-After"); v != "" {
@@ -462,6 +473,29 @@ func (s *Sender) do(ctx context.Context, method, path string, body []byte) (answ
 		}
 	}
 	return a, nil
+}
+
+// reachClass names why a request failed without the address it failed against.
+func reachClass(err error) string {
+	var ne net.Error
+	var cv *tls.CertificateVerificationError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
+		return "timed out"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.As(err, &cv):
+		return "certificate not trusted"
+	case errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET):
+		return "connection closed"
+	}
+	return "connection failed"
+}
+
+// internal fails a round for a cause that is not the receiver's (the chain, the ledger): the status says what failed, the log says why.
+func (s *Sender) internal(public string, err error) outcome {
+	s.log.Warn("sync: "+public, "error", err.Error())
+	return s.fail(public, 0)
 }
 
 // transient says whether a status is one a retry can mend, which a refusal is not.
@@ -479,7 +513,7 @@ func (s *Sender) resume(ctx context.Context) outcome {
 			s.log.Warn("sync: the receiver cannot be asked; resuming from the cursor", "error", err.Error())
 			return s.adopt(ctx, h)
 		}
-		return s.fail(err.Error(), 0)
+		return s.fail(err.Error(), 0) // do's errors name a class of failure, never an address
 	case a.status == http.StatusOK:
 		var st struct {
 			Stream        string          `json:"stream"`
@@ -493,7 +527,9 @@ func (s *Sender) resume(ctx context.Context) outcome {
 		s.update(func(x *Status) { x.Attested = st.AttestedCount })
 		return s.adopt(ctx, st.Head)
 	case transient(a.status):
-		if h, ok := s.readCursor(); ok && a.status != http.StatusUnauthorized {
+		// A receiver that said how long to wait is waited for: the cursor is the fallback for one that cannot answer, not a
+		// way past a Retry-After.
+		if h, ok := s.readCursor(); ok && a.status != http.StatusUnauthorized && a.retryAfter == 0 {
 			s.log.Warn("sync: the receiver cannot answer; resuming from the cursor", "status", a.status)
 			return s.adopt(ctx, h)
 		}
@@ -514,7 +550,7 @@ func (s *Sender) resume(ctx context.Context) outcome {
 func (s *Sender) adopt(ctx context.Context, h syncverify.Head) outcome {
 	seq, _, err := s.opt.Chain.Head(ctx)
 	if err != nil {
-		return s.fail("the chain could not be read: "+err.Error(), 0)
+		return s.internal("the chain could not be read", err)
 	}
 	local := seq + 1
 	if h.Count > local {
@@ -524,7 +560,7 @@ func (s *Sender) adopt(ctx context.Context, h syncverify.Head) outcome {
 	if s.cfg.Binding == BindingCheckpoint {
 		acc, err = syncverify.NewAccumulator(syncverify.Frontier{})
 		if err != nil {
-			return s.fail(err.Error(), 0)
+			return s.internal("the Merkle accumulator could not be started", err)
 		}
 	}
 	last := syncverify.Genesis
@@ -591,14 +627,14 @@ func encode(v any) ([]byte, error) {
 func (s *Sender) sendBatch(ctx context.Context) outcome {
 	seq, _, err := s.opt.Chain.Head(ctx)
 	if err != nil {
-		return s.fail("the chain could not be read: "+err.Error(), 0)
+		return s.internal("the chain could not be read", err)
 	}
 	local := seq + 1
 	limit := local // the end of what may be sent: the chain, or for a checkpoint stream its latest signed checkpoint
 	if s.cfg.Binding == BindingCheckpoint {
 		cp, ok, err := s.opt.Ledger.Latest(ctx)
 		if err != nil {
-			return s.fail("the ledger's latest checkpoint could not be read: "+err.Error(), 0)
+			return s.internal("the ledger's latest checkpoint could not be read", err)
 		}
 		if !ok {
 			limit = 0
@@ -615,7 +651,7 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 	n := int(min(int64(s.cap), limit-s.head.Count))
 	recs, err := s.opt.Chain.Records(ctx, s.head.Count, n)
 	if err != nil || len(recs) != n {
-		return s.fail("the chain could not be read at record "+strconv.FormatInt(s.head.Count, 10), 0)
+		return s.internal("the chain could not be read at record "+strconv.FormatInt(s.head.Count, 10), errors.Join(err, fmt.Errorf("%d of %d records", len(recs), n)))
 	}
 	// Fill the batch by bytes: the records, then room for the checkpoint and proof.
 	reserve := 1024 + syncverify.DefaultMaxNoteBytes + 128*68
@@ -626,14 +662,13 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 		if err != nil {
 			return s.stop(syncverify.CodeInvalidRecord, "a record of this chain is not canonicalizable")
 		}
-		if used+len(c)+1+reserve > s.maxBody {
+		// The estimate trims a batch, never the first record: one record is built into a request and the exact encoded
+		// size decides whether it fits (below).
+		if len(raws) > 0 && used+len(c)+1+reserve > s.maxBody {
 			break
 		}
 		raws = append(raws, c)
 		used += len(c) + 1
-	}
-	if len(raws) == 0 {
-		return s.stop(syncverify.CodeTooLarge, fmt.Sprintf("record %d alone does not fit the %d byte request limit", s.head.Count, s.maxBody))
 	}
 	recs = recs[:len(raws)]
 	end := s.head.Count + int64(len(raws))
@@ -656,7 +691,7 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 	if s.cfg.Binding == BindingCheckpoint {
 		c, err := s.opt.Ledger.ConsistencyTo(ctx, end)
 		if err != nil {
-			return s.fail("the consistency proof could not be built: "+err.Error(), 0)
+			return s.internal("the consistency proof could not be built", err)
 		}
 		if c.Checkpoint.Size > local {
 			return s.fail(fmt.Sprintf("the ledger holds %d records and the chain %d", c.Checkpoint.Size, local), 0)
@@ -693,7 +728,7 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 	}
 	switch {
 	case a.status == http.StatusOK:
-		return s.acked(a, end, lastHash, hashesOf(recs), len(raws))
+		return s.acked(ctx, a, end, lastHash, hashesOf(recs), len(raws))
 	case a.status == http.StatusTooManyRequests || a.status == http.StatusServiceUnavailable:
 		s.update(func(st *Status) { st.Throttled++ })
 		return s.fail(fmt.Sprintf("the receiver answered %d", a.status), a.retryAfter)
@@ -731,7 +766,7 @@ func hashesOf(recs []store.Record) []string {
 }
 
 // acked takes the receiver's 200 and moves the head.
-func (s *Sender) acked(a answer, end int64, lastHash string, hashes []string, sent int) outcome {
+func (s *Sender) acked(ctx context.Context, a answer, end int64, lastHash string, hashes []string, sent int) outcome {
 	var r struct {
 		Stream        string          `json:"stream"`
 		Accepted      int             `json:"accepted"`
@@ -752,10 +787,30 @@ func (s *Sender) acked(a answer, end int64, lastHash string, hashes []string, se
 		if r.Head.Count > s.head.Count && r.Head.Count < end {
 			s.moveHead(r.Head, nil, r.AttestedCount, int(r.Head.Count-s.head.Count))
 		}
-		if r.Stopped.Retryable {
-			return s.fail("the receiver stopped the batch: "+r.Stopped.Code, a.retryAfter)
+		// The receiver's words stay out of the status and the log: its code, if it is one of the protocol's, and ours.
+		code := knownCode(r.Stopped.Code)
+		if code == "" {
+			code = "refused"
 		}
-		return s.stop(r.Stopped.Code, "the receiver stopped the batch at one of its records: "+r.Stopped.Message)
+		if r.Stopped.Retryable {
+			return s.fail("the receiver stopped the batch ("+code+")", a.retryAfter)
+		}
+		return s.stop(code, "the receiver stopped the batch at one of its records")
+	}
+	if r.Head.Count > end {
+		// A receiver that already held records past this batch (a replay from a cursor) skips the overlap and answers its
+		// own head: take it, once it is checked against this chain.
+		if !syncverify.IsHash(r.Head.Hash) {
+			return s.fail("the receiver's answer is not what the protocol says", 0)
+		}
+		o := s.adopt(ctx, r.Head)
+		if o.act == actMore {
+			s.writeCursor(r.Head)
+			s.update(func(st *Status) {
+				st.Attested, st.LastSuccess, st.LastError = r.AttestedCount, s.clk().UTC().Format(time.RFC3339), ""
+			})
+		}
+		return o
 	}
 	if r.Head.Count != end || r.Head.Hash != lastHash {
 		return s.stop(syncverify.CodeFork, fmt.Sprintf("the receiver's head after the batch is %d records, not the %d sent", r.Head.Count, end))
@@ -793,6 +848,8 @@ func (s *Sender) moveHead(h syncverify.Head, hashes []string, attested int64, se
 func (s *Sender) rewind(ctx context.Context, e apiError) outcome {
 	s.gaps++
 	if s.gaps > 3 || e.Head == nil || e.Head.Count < 0 || !syncverify.IsHash(e.Head.Hash) {
+		// Start over: ask the receiver where it is after the wait, instead of sending from the same stale head.
+		s.known, s.acc, s.gaps = false, nil, 0
 		return s.fail("the receiver keeps answering gap", 0)
 	}
 	s.log.Warn("sync: the receiver holds less than the sender thought; rewinding", "held", e.Head.Count)
@@ -804,6 +861,8 @@ func (s *Sender) rewind(ctx context.Context, e apiError) outcome {
 
 // noteLag records how far behind the receiver is.
 func (s *Sender) noteLag(local int64) {
+	s.mu.Lock() // behindSince is read by Status, from the /readyz handler: it and the counts change together
+	defer s.mu.Unlock()
 	lag := local - s.head.Count
 	if lag > 0 && s.behindSince.IsZero() {
 		s.behindSince = s.clk()
@@ -811,7 +870,7 @@ func (s *Sender) noteLag(local int64) {
 	if lag <= 0 {
 		s.behindSince = time.Time{}
 	}
-	s.update(func(st *Status) { st.Chain, st.Sent, st.LagRecords = local, s.head.Count, max(lag, 0) })
+	s.st.Chain, s.st.Sent, s.st.LagRecords = local, s.head.Count, max(lag, 0)
 }
 
 // caughtUp is the end of a pass: the receiver holds all the sender may send. A stream with no binding is also given the
@@ -856,11 +915,18 @@ func (s *Sender) sendCheckpoint(ctx context.Context) (outcome, bool) {
 		var r struct {
 			AttestedCount int64 `json:"attested_count"`
 		}
-		_ = json.Unmarshal(a.body, &r)
-		s.update(func(st *Status) { st.Attested = r.AttestedCount })
+		if json.Unmarshal(a.body, &r) == nil { // a 200 is committed either way; only a readable count is reported
+			s.update(func(st *Status) { st.Attested = r.AttestedCount })
+		}
 		return outcome{act: actIdle}, true
 	case a.status == http.StatusConflict && a.apiError().Code == syncverify.CodeAheadOfRecords:
-		return outcome{act: actIdle}, true
+		// The receiver holds fewer records than the sender thought (restored from an older copy): take its head, check it
+		// against the chain, and send what it lacks before the checkpoint is tried again.
+		h := a.apiError().Head
+		if h == nil || h.Count < 0 || h.Count >= cp.Size || !syncverify.IsHash(h.Hash) {
+			return s.fail("the receiver's ahead-of-records answer has no head below the checkpoint", 0), true
+		}
+		return s.adopt(ctx, *h), true
 	case a.status == http.StatusConflict && a.apiError().Code == syncverify.CodeCheckpointStale:
 		s.cpSent = cp.Size
 		return outcome{act: actIdle}, true
@@ -911,7 +977,8 @@ func (s *Sender) writeCursor(h syncverify.Head) {
 		return
 	}
 	defer os.Remove(f.Name())
-	if _, err := f.Write(raw); err != nil || f.Close() != nil {
+	_, werr := f.Write(raw)
+	if cerr := f.Close(); werr != nil || cerr != nil { // always closed, even when the write failed
 		s.log.Warn("sync: the cursor could not be written")
 		return
 	}

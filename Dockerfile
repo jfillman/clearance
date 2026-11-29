@@ -23,6 +23,7 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
+COPY pkg/ pkg/
 COPY client/ client/
 COPY schemas/ schemas/
 # The gate's CRD and admission policy as data (`clearance product-domain`, N-7).

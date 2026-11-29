@@ -161,12 +161,14 @@ type receiver struct {
 	attested int64
 	cpSizes  []int64
 
-	posts     []postLog
-	gets      int
-	cpPosts   int
-	getStatus int                                                 // non-zero: GET answers this
-	script    []func(w http.ResponseWriter, r *http.Request) bool // consulted in order for each records POST; true: handled
-	always    func(w http.ResponseWriter, r *http.Request) bool   // consulted for every records POST first
+	posts         []postLog
+	arrivals      int
+	gets          int
+	getRetryAfter string
+	cpPosts       int
+	getStatus     int                                                 // non-zero: GET answers this
+	script        []func(w http.ResponseWriter, r *http.Request) bool // consulted in order for each records POST; true: handled
+	always        func(w http.ResponseWriter, r *http.Request) bool   // consulted for every records POST first
 }
 
 func newReceiver(t testing.TB, binding string, vkeys ...string) *receiver {
@@ -194,6 +196,7 @@ func (rc *receiver) refuse(w http.ResponseWriter, status int, code, msg string, 
 func (rc *receiver) serve(w http.ResponseWriter, r *http.Request) {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
+	rc.arrivals++ // every request, before it is authenticated
 	if r.Header.Get("Authorization") != "Bearer "+secret {
 		rc.refuse(w, http.StatusUnauthorized, "", "a bearer token is required", nil)
 		return
@@ -202,6 +205,9 @@ func (rc *receiver) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/sync/streams/"+stream:
 		rc.gets++
 		if rc.getStatus != 0 {
+			if rc.getRetryAfter != "" {
+				w.Header().Set("Retry-After", rc.getRetryAfter)
+			}
 			rc.refuse(w, rc.getStatus, "", "no", nil)
 			return
 		}
