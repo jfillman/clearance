@@ -98,9 +98,11 @@ admission, holds only the item and its proof. Per-item enforcement itself is not
 
 ## Canonicalization and the golden vectors
 
-Everything that hashes uses `internal/canon`, the canonical JSON the evidence chain already uses: Python's
+`merkle/1` (item digests and the facts digest) and the evidence chain hash `internal/canon`'s canonical JSON: Python's
 `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, keys sorted by code point, floats as
-Python's `repr`, only `"`, `\` and control characters escaped. It is the reference.
+Python's `repr`, only `"`, `\` and control characters escaped. It is the reference. The built-in roots do not use it:
+`tree/1` hashes each object's ASCII-escaped canonical JSON ([the manifest-tree digest](gate.md#the-manifest-tree-digest-built)),
+and `plan/1` hashes the saved plan file's bytes.
 
 `schemas/vectors/canon-v1.json` and `schemas/vectors/merkle-v1.json` are the golden vectors every SDK, in any
 language, must reproduce byte for byte: canonical JSON and its sha256 for inputs given as JSON text (number literals

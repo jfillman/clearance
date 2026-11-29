@@ -449,6 +449,9 @@ func compile(k Kind) (*Compiled, error) {
 			if d.Subject.Kind != k.Name || d.Subject.Version != k.Version || d.Subject.RootFn != k.Root {
 				return nil, malformed("%s.description is %s version %d (%s), not this kind", where, d.Subject.Kind, d.Subject.Version, d.Subject.RootFn)
 			}
+			if err := c.Bind(d); err != nil {
+				return nil, malformed("%s.description does not bind to this kind, so it cannot give a tier: %v", where, err)
+			}
 		}
 		if (t.Expect.Tier == nil) == (t.Expect.Refused == "") {
 			return nil, malformed("%s.expect is a tier (and rules) or a refusal", where)

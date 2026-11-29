@@ -553,55 +553,48 @@ func intOf(v any) (int64, bool) {
 }
 
 // IntegralLiteral says whether a JSON number literal is an integer by its exact decimal value, and which: "1.0",
-// "1e0", "1.5e1" and "9007199254740992.0" are; "1.0000000000000001" and "1.5" are not. It reads the literal as
-// written, never through float64 (which rounds), and refuses a non-zero value with an exponent beyond ±400 (no int64
-// needs one, and a huge exponent would cost an unbounded big-number expansion); zero is 0 whatever its exponent. Values outside int64 are refused.
+// "1e0", "1.5e1", "9007199254740992.0" and "1000e-3" are; "1.0000000000000001" and "1.5" are not. It reads the literal
+// as written, never through float64 (which rounds): the digits and the exponent, with trailing zeros folded into the
+// exponent, so the work is bounded by the literal's length whatever its exponent. Values outside int64 are refused.
 func IntegralLiteral(lit string) (int64, bool) {
 	if !canon.IsFloatLiteral(lit) {
 		n, err := strconv.ParseInt(lit, 10, 64)
 		return n, err == nil
 	}
-	mant, exps := lit, ""
+	mant, exps := lit, "0"
 	if i := strings.IndexAny(lit, "eE"); i >= 0 {
 		mant, exps = lit[:i], lit[i+1:]
 	}
-	r, ok := new(big.Rat).SetString(mant)
+	neg := strings.HasPrefix(mant, "-")
+	mant = strings.TrimPrefix(mant, "-")
+	intPart, frac, _ := strings.Cut(mant, ".")
+	digits := strings.TrimLeft(intPart+frac, "0")
+	if digits == "" {
+		return 0, true // zero, whatever its exponent
+	}
+	exp, ok := new(big.Int).SetString(strings.TrimPrefix(exps, "+"), 10)
 	if !ok {
 		return 0, false
 	}
-	if r.Sign() == 0 { // zero is an integer whatever its exponent, and needs no expansion
-		if exps != "" {
-			if _, err := strconv.ParseInt(exps, 10, 64); err != nil {
-				return 0, false
-			}
-		}
-		return 0, true
+	// value = digits × 10^(exp - len(frac)); each trailing zero of digits moves one power of ten into the exponent.
+	trimmed := strings.TrimRight(digits, "0")
+	e := new(big.Int).Sub(exp, big.NewInt(int64(len(frac))))
+	e.Add(e, big.NewInt(int64(len(digits)-len(trimmed))))
+	if e.Sign() < 0 {
+		return 0, false // trimmed ends in a non-zero digit, so a negative power leaves a fraction
 	}
-	exp := int64(0)
-	if exps != "" {
-		e, err := strconv.ParseInt(exps, 10, 64)
-		if err != nil || e > 400 || e < -400 {
-			return 0, false
-		}
-		exp = e
+	if !e.IsInt64() || int64(len(trimmed))+e.Int64() > 19 {
+		return 0, false // more than 19 digits: beyond int64
 	}
-	if exp != 0 {
-		p := new(big.Int).Exp(big.NewInt(10), big.NewInt(abs64(exp)), nil)
-		if exp > 0 {
-			r.Mul(r, new(big.Rat).SetInt(p))
-		} else {
-			r.Quo(r, new(big.Rat).SetInt(p))
-		}
-	}
-	if !r.IsInt() || !r.Num().IsInt64() {
+	n, ok := new(big.Int).SetString(trimmed+strings.Repeat("0", int(e.Int64())), 10)
+	if !ok {
 		return 0, false
 	}
-	return r.Num().Int64(), true
-}
-
-func abs64(n int64) int64 {
-	if n < 0 {
-		return -n
+	if neg {
+		n.Neg(n)
 	}
-	return n
+	if !n.IsInt64() {
+		return 0, false
+	}
+	return n.Int64(), true
 }

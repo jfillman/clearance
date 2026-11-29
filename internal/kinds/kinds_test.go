@@ -54,6 +54,14 @@ func with(f func(m map[string]any)) map[string]any {
 				sub["version"] = v
 			}
 		}
+		// ... and its item has the case's first item type when that is a plain type (a glob already covers "table").
+		if its, ok := m["itemTypes"].([]any); ok && len(its) > 0 {
+			if typ, ok := its[0].(map[string]any)["type"].(string); ok && !strings.ContainsAny(typ, "*?[") {
+				if items, ok := ts[0].(map[string]any)["description"].(map[string]any)["items"].([]any); ok && len(items) > 0 {
+					items[0].(map[string]any)["type"] = typ
+				}
+			}
+		}
 	}
 	return m
 }
@@ -158,10 +166,13 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 			m["defaultTier"] = 2
 			m["itemTypes"] = []any{map[string]any{"type": "?*"}}
 		}),
-		"version 1.0":                with(func(m map[string]any) { m["version"] = json.Number("1.0") }),
-		"version 1e0":                with(func(m map[string]any) { m["version"] = json.Number("1e0") }),
-		"version 1.5":                with(func(m map[string]any) { m["version"] = json.Number("1.5") }),
-		"a raise of 1.0":             with(func(m map[string]any) { at(m, "changeRules", 0)["raise"] = json.Number("1.0") }),
+		"version 1.0":    with(func(m map[string]any) { m["version"] = json.Number("1.0") }),
+		"version 1e0":    with(func(m map[string]any) { m["version"] = json.Number("1e0") }),
+		"version 1.5":    with(func(m map[string]any) { m["version"] = json.Number("1.5") }),
+		"a raise of 1.0": with(func(m map[string]any) { at(m, "changeRules", 0)["raise"] = json.Number("1.0") }),
+		"a floor of 1 as 10^401e-401": with(func(m map[string]any) {
+			at(m, "changeRules", 0)["floor"] = json.Number("1" + strings.Repeat("0", 401) + "e-401")
+		}),
 		"an item rule tier of 3e0":   with(func(m map[string]any) { at(m, "itemRules", 0)["tier"] = json.Number("3e0") }),
 		"version 1.0000000000000001": with(func(m map[string]any) { m["version"] = json.Number("1.0000000000000001") }),
 		"version 1048576.0":          with(func(m map[string]any) { m["version"] = json.Number("1048576.0") }),
@@ -180,7 +191,8 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 	accept := map[string]bool{"the example pack": true, "manifest-tree": true, "terraform-plan": true, "a first-party name": true,
 		"a star with defaultTier 2": true, "terraform-plan v2 on merkle/1": true, "no rules": true, "the largest version": true,
 		"a 4096-character multibyte when": true, "a 256-character multibyte type": true, "a ?* with defaultTier 2": true,
-		"version 1.0": true, "version 1e0": true, "a raise of 1.0": true, "an item rule tier of 3e0": true, "version 1048576.0": true}
+		"version 1.0": true, "version 1e0": true, "a raise of 1.0": true, "an item rule tier of 3e0": true, "version 1048576.0": true,
+		"a floor of 1 as 10^401e-401": true}
 	accepted := 0
 	for name, doc := range docs {
 		raw, _ := json.Marshal(doc)
@@ -194,8 +206,8 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 16 {
-		t.Errorf("%d of %d accepted, want 16 (the comparison would be vacuous)", accepted, len(docs))
+	if accepted != 17 {
+		t.Errorf("%d of %d accepted, want 17 (the comparison would be vacuous)", accepted, len(docs))
 	}
 	// What only the parser checks.
 	for name, doc := range map[string]map[string]any{
@@ -337,7 +349,7 @@ func TestDollarIDAsDataIsNotAResource(t *testing.T) {
 	m := pack()
 	props := m["subjectSchema"].(map[string]any)["properties"].(map[string]any)
 	props["$id"] = map[string]any{"type": "string"}
-	props["engine"] = map[string]any{"const": map[string]any{"$id": "x"}}
+	props["meta"] = map[string]any{"const": map[string]any{"$id": "x"}}
 	raw, _ := json.Marshal(m)
 	if _, err := Parse(raw); err != nil {
 		t.Fatal(err)
@@ -367,6 +379,12 @@ func TestFixturesDescribeTheirKind(t *testing.T) {
 		"another version":  func(d map[string]any) { d["subject"].(map[string]any)["version"] = 2 },
 		"another root fn":  func(d map[string]any) { d["subject"].(map[string]any)["rootFn"] = "plan/1" },
 		"an unknown field": func(d map[string]any) { d["summary"] = map[string]any{} },
+		"an op the type refuses": func(d map[string]any) {
+			d["items"] = []any{map[string]any{"type": "index", "id": "users_email", "op": "update"}}
+		},
+		"an undeclared fact": func(d map[string]any) {
+			d["subject"].(map[string]any)["facts"] = map[string]any{"engine": "postgres", "x": true}
+		},
 	} {
 		m := pack()
 		f(at(m, "tests", 0)["description"].(map[string]any))

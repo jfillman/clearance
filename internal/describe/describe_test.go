@@ -168,14 +168,20 @@ func TestMerkle1BindsEveryMemberAndNoOrder(t *testing.T) {
 		t.Errorf("the facts do not enter the root (%v)", err)
 	}
 	// No facts is {}: absent and empty facts are one root.
-	a, _ := Merkle1(items, nil)
-	b, _ := Merkle1(items, map[string]any{})
+	a, errA := Merkle1(items, nil)
+	b, errB := Merkle1(items, map[string]any{})
+	if errA != nil || errB != nil {
+		t.Fatal(errA, errB)
+	}
 	if a != b || a == root {
 		t.Fatal("absent and empty facts differ, or facts are ignored")
 	}
 	// An absent and an empty member hash the same.
-	x, _ := ItemDigest(Item{Type: "t", ID: "i", Op: OpCreate})
-	y, _ := ItemDigest(Item{Type: "t", ID: "i", Op: OpCreate, Fields: []string{}, Attrs: map[string]any{}})
+	x, errX := ItemDigest(Item{Type: "t", ID: "i", Op: OpCreate})
+	y, errY := ItemDigest(Item{Type: "t", ID: "i", Op: OpCreate, Fields: []string{}, Attrs: map[string]any{}})
+	if errX != nil || errY != nil || len(x) == 0 {
+		t.Fatal(errX, errY)
+	}
 	if !bytes.Equal(x, y) {
 		t.Fatal("absent and empty members hash differently")
 	}
@@ -356,12 +362,13 @@ func TestHashesUseTheSerializedForm(t *testing.T) {
 
 func TestIntegralLiteralReadsTheExactValue(t *testing.T) {
 	for lit, want := range map[string]int64{"1": 1, "1.0": 1, "1e0": 1, "1.5e1": 15, "-2.000": -2, "9007199254740992.0": 9007199254740992,
-		"9007199254740993.0": 9007199254740993, "120e-1": 12, "0.0": 0, "9223372036854775807.0": 9223372036854775807, "0e401": 0, "0.000e-99999": 0, "-0.0e5": 0} {
+		"9007199254740993.0": 9007199254740993, "120e-1": 12, "0.0": 0, "9223372036854775807.0": 9223372036854775807, "0e401": 0, "0.000e-99999": 0, "-0.0e5": 0,
+		"1" + strings.Repeat("0", 401) + "e-401": 1, "0.000000000000000000000000000000000000000000012e45": 12} {
 		if n, ok := IntegralLiteral(lit); !ok || n != want {
 			t.Errorf("%s: %d %v, want %d", lit, n, ok, want)
 		}
 	}
-	for _, lit := range []string{"1.0000000000000001", "1.5", "1e-1", "9223372036854775808.0", "1e401", "1e-401", "1e19"} {
+	for _, lit := range []string{"1.0000000000000001", "1.5", "1e-1", "9223372036854775808.0", "1e401", "1e-401", "1e19", "-15e-1", "1e9999999999999999999", "-9223372036854775809"} {
 		if n, ok := IntegralLiteral(lit); ok {
 			t.Errorf("%s accepted as %d", lit, n)
 		}
