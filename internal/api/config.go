@@ -23,6 +23,7 @@ import (
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
 	"github.com/jfillman/clearance/internal/store/pg"
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 	"github.com/jfillman/clearance/internal/token"
 	"github.com/jfillman/clearance/internal/vocab"
 )
@@ -30,6 +31,7 @@ import (
 // Config is clearance-api's deployment, read by FromEnv:
 //
 //	CLEARANCE_API_DSN                   the read-only role's DSN (required)
+//	CLEARANCE_DB_AUTH, CLEARANCE_DB_IAM_PROVIDER, CLEARANCE_DB_IAM_REGION, CLEARANCE_DB_SSL_ROOT_CERT_FILE   as the core's: password or iam
 //	CLEARANCE_API_AUDITORS              principal globs, comma-separated: every read, the chain check, full=1
 //	CLEARANCE_API_NOTIFIERS             principal globs: the notifier role (every change of the gate: the list, the counts and
 //	                                    the stream's clearance events; no token, no evidence)
@@ -67,6 +69,7 @@ import (
 // An empty variable is an unset one.
 type Config struct {
 	DSN                            string
+	DBAuth                         dbauth.Config // CLEARANCE_DB_AUTH and its settings, as the core reads them
 	Listen                         string
 	Auditors, Notifiers, Delegates []string
 	ObservationReaders             []string
@@ -117,6 +120,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, errors.New("CLEARANCE_API_DSN is required (the read-only role's DSN)")
 	}
 	var err error
+	if cfg.DBAuth, err = dbauth.FromEnv(getenv); err != nil {
+		return cfg, err
+	}
 	if cfg.FeedReaders, err = ParseFeedReaders(get("CLEARANCE_API_FEED_READERS", "")); err != nil {
 		return cfg, err
 	}
@@ -305,7 +311,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			return fmt.Errorf("api: CLEARANCE_AGENTS_DIR: %w", err)
 		}
 	}
-	rd, err := pg.OpenReader(ctx, cfg.DSN, pg.Options{MaxConns: cfg.Pool, Logger: log})
+	rd, err := pg.OpenReader(ctx, cfg.DSN, pg.Options{MaxConns: cfg.Pool, Logger: log, Auth: cfg.DBAuth})
 	if err != nil {
 		return fmt.Errorf("api: opening the store: %w", err)
 	}

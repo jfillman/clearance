@@ -77,6 +77,9 @@ spec:
             - {name: secrets, mountPath: /etc/clearance-slack/secrets, readOnly: true}
             - {name: routes, mountPath: /etc/clearance-slack/routes, readOnly: true}
             - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+            {{- if include "clearance.dbIAM" . }}
+            {{- include "clearance.dbCAMount" . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: secrets
           secret:
@@ -94,6 +97,9 @@ spec:
                   path: clearance
                   audience: {{ .Values.audience | quote }}
                   expirationSeconds: 3600
+        {{- if include "clearance.dbIAM" . }}
+        {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
       {{- with $s.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}
@@ -152,6 +158,10 @@ spec:
             - {name: CLEARANCE_SLACK_IDP_CLIENT_SECRET_FILE, value: /etc/clearance-slack/secrets/idp-client-secret}
             {{- end }}
             - {name: CLEARANCE_SLACK_DSN_FILE, value: /etc/clearance-slack/secrets/dsn}
+            {{- if include "clearance.dbIAM" . }}
+            {{- /* The DSN in the Secret must hold no password: the service refuses one at start. */}}
+            {{- include "clearance.dbAuthEnv" . | nindent 12 }}
+            {{- end }}
             - {name: CLEARANCE_API_URL, value: {{ printf "http://%s.%s.svc:%v" (include "clearance.apiName" .) .Release.Namespace .Values.service.port | quote }}}
             - {name: CLEARANCE_URL, value: {{ printf "http://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.service.port | quote }}}
             - {name: CLEARANCE_SLACK_SA_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}

@@ -5,6 +5,8 @@
 // # Environment
 //
 //	CLEARANCE_DSN                 the Postgres DSN (required unless Memory)
+//	CLEARANCE_DB_AUTH             password (default: the DSN's password) or iam (a token per connection; docs/core.md, Database authentication)
+//	CLEARANCE_DB_IAM_PROVIDER, CLEARANCE_DB_IAM_REGION, CLEARANCE_DB_SSL_ROOT_CERT_FILE   iam only: the token provider, its region, the pinned CA
 //	CLEARANCE_LISTEN              listen address (default :8080)
 //	CLEARANCE_PROVIDERS           the registered providers, JSON (server.Provider; required to serve decisions)
 //	CLEARANCE_BUNDLES, CLEARANCE_BUNDLE_SOURCES, CLEARANCE_BUNDLE_SOURCE_WAIT, CLEARANCE_ENV_*
@@ -114,6 +116,7 @@ import (
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/store/pg"
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/internal/token"
 	"github.com/jfillman/clearance/internal/vocab"
@@ -124,7 +127,9 @@ const ShutdownTimeout = 20 * time.Second
 
 // Config is the core's deployment.
 type Config struct {
-	DSN    string
+	DSN string
+	// DBAuth is how the pools authenticate (CLEARANCE_DB_AUTH and its settings): a password in the DSN, or iam tokens.
+	DBAuth dbauth.Config
 	Memory bool // store/memory instead of Postgres: tests and `clearance core --memory`
 	Listen string
 	// Version is the build version: the provider version of the core's own records.
@@ -187,6 +192,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{DSN: get("CLEARANCE_DSN", ""), Listen: get("CLEARANCE_LISTEN", ":8080"),
 		AgentsDir: get("CLEARANCE_AGENTS_DIR", "")}
 	var err error
+	if cfg.DBAuth, err = dbauth.FromEnv(getenv); err != nil {
+		return cfg, err
+	}
 	if cfg.TLS, err = tlsutil.ListenerFromEnv(getenv, cfg.Listen); err != nil {
 		return cfg, err
 	}
@@ -487,7 +495,7 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	case cfg.DSN == "":
 		return nil, errors.New("core: CLEARANCE_DSN is required (or --memory for an in-memory store, tests only)")
 	default:
-		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version})
+		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth})
 		if err != nil {
 			return nil, fmt.Errorf("core: opening the store: %w", err)
 		}

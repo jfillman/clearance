@@ -1,0 +1,200 @@
+# Every optional piece on: render tests only (CNPG, ESO and Gateway API CRDs are not in the test cluster).
+image:
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+providers:
+  - {name: autopilot-gateway, version: "0.3.27", principals: ["autopilot-system/autopilot-gateway"], definitions: true}
+  - {name: argo-gate, version: "0.1.0", principals: ["hangar-prod/argocd/clearance-sync"], kinds: [deploy.outcome, deploy.exception]}
+verifiers: ["platform-system/clearance-gate", "github:repo:jfillman/*"]
+delegates: ["tower/backstage"]
+admins: ["user:jfillman"]
+productDomain: clearance.example
+policy:
+  bundles:
+    - {name: hangar, configMap: clearance-bundle-hangar, key: bundle.json}
+  sources:
+    glidepath:
+      url: http://glidepath-api.platform-system.svc:8080/v1/contract
+      sendToken: true
+    offline:
+      configMap: clearance-source-offline
+      key: contract.json
+  sourceWait: 90s
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: platform-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: glidepath-api}}
+      ports: [{protocol: TCP, port: 8080}]
+  environments:
+    lowerNames: [dev, development, sandbox, scratch]
+    lowerPrefixes: [pr-, agent-]
+    lowerProjectSuffixes: [-lower]
+    upperRepoPrefixes: [gitops-]
+vocabulary:
+  onBehalfOfHeader: X-Hangar-On-Behalf-Of
+  trailerPrefix: Hangar-
+  runIdentityNamespace: autopilot-runs
+  baselineDenyPaths: [".tekton/**", "**/.tekton/**", "CODEOWNERS", "**/CODEOWNERS", ".github/**", "**/appproject*.yaml", "**/AppProject*.yaml", "release.yaml", "**/release.yaml", "*.release.yaml", "**/*.release.yaml"]
+  baselineDenyFields: [/extraManifests, /networkPolicy, /httpRoute, /release, /releaseTracking, /rollout/image]
+  gateOutsideGroups: ["group:default/admins"]
+  gateReleaseStamps: ["/metadata/labels/app.kubernetes.io~1version"]
+  gateOwnerFallback: "group:default/admins"
+  monitoringProtectionOps: ["StopLogging", "DeleteTrail", "UpdateTrail", "PutEventSelectors", "StopConfigurationRecorder", "DeleteConfigRule"]
+  automationSubjects: ["*[bot]", "agent:*"]
+  automationIssuers: ["https://id-jag.acme.dev*"]
+  approverAliases: ["user:riley=riley@acme.dev"]
+  v0Provider: autopilot-gateway/unrecorded
+  aiCoauthors: ["<noreply@anthropic.com>", "Acme Agent <agent@acme.dev>"]
+gate:
+  expireSeconds: 30
+  agentLogins: ["hangar-autopilot-agents[bot]"]
+  modelRoutes: ["sonnet=claude-sonnet-4-5"]
+  runtimeImagesExtra: ["ghcr.io/jfillman/runtime-*"]
+  trustedRegistries: ["ghcr.io/riley-roooo/"]
+  protectedEnvironments: ["hangar-prod/*"]
+  breakglassMaxTTL: 2h
+  freshAuthTier2: 30m
+  freshAuthTier3Breakglass: 15m
+  freshAuthDelegates: require
+  delegatePersonAllowed: ["user:*@example.com"]
+  viasExtra: ["portal"]
+  unboundTree: refuse
+  verifierAppBinding: "off"
+agents:
+  configMap: clearance-agents
+signing:
+  existingSecret: clearance-signing-key
+  key: signing-key.pem
+  # Render only: the core refuses a KMS reference until the KMS signer is built.
+  kms: awskms:///arn:aws:kms:us-east-1:000000000000:key/00000000-0000-0000-0000-000000000000
+ledger:
+  enabled: true
+  existingSecret: clearance-ledger-key
+  key: ledger-key
+  witnessPolicy: |
+    witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
+    quorum lab
+  retiredKeys: |
+    clearance-ledger+0a1b2c3d+AY4Qn1kGp2g9fU0y1z5Rz2gk8rrQeE8Gz0g1b9z4cE5L
+  checkpointInterval: 30s
+  tier3Wait: true
+  stallAfter: 5m
+  persistence: {size: 2Gi, storageClass: fast}
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: witness-system}}
+      ports: [{protocol: TCP, port: 8080}]
+token:
+  ttl: 10m
+  issuer: clearance-hangar-dev
+oidc:
+  issuer: https://dex.example.test
+  audience: clearance
+  allowedUsers: ["*@example.test"]
+  userClaim: email
+  jwksURL: https://dex.example.test/keys
+foreignCluster:
+  issuer: https://tower.example.test
+  cluster: hangar-prod
+  serviceAccounts: ["backstage/backstage"]
+  jwksURL: https://tower.example.test/openid/v1/jwks
+foreignClusters:
+  - cluster: eks-prod
+    issuer: https://prod.example.test
+    serviceAccounts: ["clearance-system/clearance-argocd-agent", "argocd-apps/argocd-apps-repo-server"]
+githubActions:
+  audience: clearance
+  allowed: ["repo:jfillman/*"]
+githubApp:
+  enabled: true
+  appId: "123456"
+  comments: agent-failures
+  api: https://api.github.com
+hcpRunTask:
+  enabled: true
+  existingSecret: hcp-run-task-keys
+  installations:
+    - {organization: acme, environment: prod, secretKey: acme-hmac-key}
+backstage:
+  url: http://backstage.backstage.svc:7007
+cnpg:
+  enabled: true
+externalSecrets:
+  enabled: true
+  secretStoreRef: {name: infisical, kind: ClusterSecretStore}
+  githubApp:
+    privateKey: {key: clearance/github-app, property: private-key}
+    webhookSecret: {key: clearance/github-app, property: webhook-secret}
+  reader:
+    password: {key: clearance/pg-reader, property: password}
+api:
+  auditors: ["user:auditor"]
+  notifiers: ["tower/backstage"]
+  observationReaders: ["hangar-prod/observe/poller"]
+  feedReaders:
+    - {principal: "hangar-prod/clearance-system/clearance-agent", cluster: hangar-prod}
+  gatewayURL: http://autopilot-gateway.autopilot-system.svc:8080
+  attest:
+    configMap: clearance-attest-trust
+    key: attest-signing.pub
+    trustRoot: trusted-root.json
+    rekorKey: rekor.pub
+    identity: https://kubernetes.io/namespaces/clearance/serviceaccounts/clearance-core
+    issuer: https://kubernetes.default.svc
+    rekorUrl: https://rekor.example.test
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: autopilot-system}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: autopilot-gateway}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: backstage}}
+  kubeAPIServer:
+    cidrs: ["10.96.0.1/32", "172.18.0.2/32"]
+    ciliumEntity: true
+  web:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik}}
+    idp:
+      to: [{ipBlock: {cidr: 203.0.113.0/24}}]
+    gateway:
+      to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: autopilot-system}}
+  extraEgress:
+    - to: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports: [{protocol: TCP, port: 443}]
+httpRoutes:
+  core:
+    enabled: true
+    parentRefs: [{name: traefik-gateway, namespace: traefik}]
+    hostnames: [clearance.example.test]
+    matches: [{path: {type: Exact, value: /v1/github/webhook}}]
+  api:
+    enabled: true
+    parentRefs: [{name: traefik-gateway, namespace: traefik}]
+    hostnames: [clearance-api.example.test]
+  web:
+    enabled: true
+    parentRefs: [{name: traefik-gateway, namespace: traefik}]
+    hostnames: [clearance.example.test]
+core:
+  maxClockSkew: 2m
+
+attestation:
+  rekorUrl: https://rekor.example.com
+  keyless:
+    fulcioUrl: https://fulcio.example.com
+web:
+  enabled: true
+  publicURL: https://clearance.example.test
+  issuer: https://people-dex.example.test
+  clientSecret: {existingSecret: clearance-web-oidc}
+  gatewayURL: http://autopilot-gateway.autopilot-system.svc:8080
+  upstreamAudience: clearance
+  sessionTTL: 30m
+  idleTimeout: 10m
+  freshMaxAge: 5m
+  requestTimeout: 60s
+  maxSessions: 5000
+  maxBodyBytes: 1048576
+  maxResponseBytes: 33554432

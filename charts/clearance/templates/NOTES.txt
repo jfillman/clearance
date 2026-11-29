@@ -13,7 +13,7 @@ WARNING: no providers are registered (values: providers), so nobody may evaluate
 {{- if and .Values.networkPolicy.enabled (not .Values.networkPolicy.core.from) }}
 WARNING: networkPolicy.core.from is empty, so no pod can reach the core.
 {{- end }}
-{{- if and .Values.api.enabled (not .Values.database.reader.existingSecret) (not (and .Values.cnpg.enabled .Values.cnpg.reader.enabled)) }}
+{{- if and .Values.api.enabled (not (include "clearance.dbIAM" .)) (not .Values.database.reader.existingSecret) (not (and .Values.cnpg.enabled .Values.cnpg.reader.enabled)) }}
 NOTE: the api uses the core's database credentials (opened read-only). Prefer a read-only role:
       database.reader.existingSecret.
 {{- end }}

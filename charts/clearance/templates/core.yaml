@@ -3,6 +3,7 @@
 {{- range .Values.gate.protectedEnvironments }}{{ if ne (len (splitList "/" .)) 2 }}{{ fail (printf "gate.protectedEnvironments: %q is not <cluster>/<env>" .) }}{{ end }}{{ end -}}
 {{- if .Values.ledger.enabled }}{{ if not .Values.ledger.existingSecret }}{{ fail "ledger.enabled needs ledger.existingSecret (the log's signing key: make it with `clearance ledger keygen`)" }}{{ end }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
 {{- include "clearance.tlsGuards" . -}}
+{{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
 apiVersion: apps/v1
 kind: Deployment
@@ -121,6 +122,9 @@ spec:
               mountPath: /etc/clearance/verify
               readOnly: true
             {{- end }}
+            {{- if include "clearance.dbIAM" . }}
+            {{- include "clearance.dbCAMount" . | nindent 12 }}
+            {{- end }}
             {{- with .Values.core.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -195,6 +199,9 @@ spec:
           configMap:
             name: {{ include "clearance.coreName" . }}-verify
         {{- end }}
+        {{- if include "clearance.dbIAM" . }}
+        {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
         {{- with .Values.core.extraVolumes }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -232,11 +239,17 @@ spec:
             {{- with include "clearance.goMemLimitEnv" (dict "ctx" $ "resources" .Values.core.resources "override" .Values.core.goMemLimit "extraEnv" .Values.core.extraEnv) }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- if include "clearance.dbIAM" . }}
+            - name: CLEARANCE_DSN
+              value: {{ include "clearance.dbDSN" (dict "ctx" . "user" .Values.database.connection.user) | quote }}
+            {{- include "clearance.dbAuthEnv" . | nindent 12 }}
+            {{- else }}
             - name: CLEARANCE_DSN
               valueFrom:
                 secretKeyRef:
                   name: {{ include "clearance.dbSecretName" . }}
                   key: {{ include "clearance.dbSecretKey" . }}
+            {{- end }}
             {{- $providers := .Values.providers | default list }}
             {{- if .Values.grc.enabled }}
             {{- /* clearance-grc registers itself for its own two record kinds and nothing else (docs/grc-push.md). */}}

@@ -3,9 +3,12 @@ package slack
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 )
 
 // PG is the Store in Postgres. It uses its own tables (clearance_slack_*) and, in a deployment, its own role: the
@@ -13,10 +16,18 @@ import (
 type PG struct{ Pool *pgxpool.Pool }
 
 // OpenPG connects to dsn.
-func OpenPG(ctx context.Context, dsn string) (*PG, error) {
+func OpenPG(ctx context.Context, dsn string, auth dbauth.Config) (*PG, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, errors.New("slack: the DSN does not parse")
+	}
+	hook, err := auth.Prepare(dsn, cfg.ConnConfig)
+	if err != nil {
+		return nil, fmt.Errorf("slack: %w", err)
+	}
+	if hook != nil {
+		cfg.BeforeConnect = hook
+		dbauth.CapPool(cfg)
 	}
 	cfg.MaxConns = 4
 	p, err := pgxpool.NewWithConfig(ctx, cfg)

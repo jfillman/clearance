@@ -138,7 +138,11 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return fail(err)
 		}
 	} else {
-		pr, err := pg.OpenReader(ctx, *dsn, pg.Options{})
+		opt, err := dbOptions()
+		if err != nil {
+			return fail(err)
+		}
+		pr, err := pg.OpenReader(ctx, *dsn, opt)
 		if err != nil {
 			return fail(err)
 		}

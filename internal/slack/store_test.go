@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jfillman/clearance/internal/store/pg/dbauth"
 )
 
 func storeConformance(t *testing.T, st Store) {
@@ -77,7 +79,7 @@ func TestPGStore(t *testing.T) {
 	if dsn == "" {
 		t.Skip("CLEARANCE_TEST_DSN is not set")
 	}
-	pg, err := OpenPG(bg, dsn)
+	pg, err := OpenPG(bg, dsn, dbauth.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}
