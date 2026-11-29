@@ -356,7 +356,7 @@ func TestHashesUseTheSerializedForm(t *testing.T) {
 
 func TestIntegralLiteralReadsTheExactValue(t *testing.T) {
 	for lit, want := range map[string]int64{"1": 1, "1.0": 1, "1e0": 1, "1.5e1": 15, "-2.000": -2, "9007199254740992.0": 9007199254740992,
-		"9007199254740993.0": 9007199254740993, "120e-1": 12, "0.0": 0, "9223372036854775807.0": 9223372036854775807} {
+		"9007199254740993.0": 9007199254740993, "120e-1": 12, "0.0": 0, "9223372036854775807.0": 9223372036854775807, "0e401": 0, "0.000e-99999": 0, "-0.0e5": 0} {
 		if n, ok := IntegralLiteral(lit); !ok || n != want {
 			t.Errorf("%s: %d %v, want %d", lit, n, ok, want)
 		}

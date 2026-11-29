@@ -554,24 +554,36 @@ func intOf(v any) (int64, bool) {
 
 // IntegralLiteral says whether a JSON number literal is an integer by its exact decimal value, and which: "1.0",
 // "1e0", "1.5e1" and "9007199254740992.0" are; "1.0000000000000001" and "1.5" are not. It reads the literal as
-// written, never through float64 (which rounds), and refuses an exponent beyond ±400 (no int64 needs one, and a
-// huge exponent would cost an unbounded big-number expansion). Values outside int64 are refused.
+// written, never through float64 (which rounds), and refuses a non-zero value with an exponent beyond ±400 (no int64
+// needs one, and a huge exponent would cost an unbounded big-number expansion); zero is 0 whatever its exponent. Values outside int64 are refused.
 func IntegralLiteral(lit string) (int64, bool) {
 	if !canon.IsFloatLiteral(lit) {
 		n, err := strconv.ParseInt(lit, 10, 64)
 		return n, err == nil
 	}
-	mant, exp := lit, int64(0)
+	mant, exps := lit, ""
 	if i := strings.IndexAny(lit, "eE"); i >= 0 {
-		e, err := strconv.ParseInt(lit[i+1:], 10, 64)
-		if err != nil || e > 400 || e < -400 {
-			return 0, false
-		}
-		mant, exp = lit[:i], e
+		mant, exps = lit[:i], lit[i+1:]
 	}
 	r, ok := new(big.Rat).SetString(mant)
 	if !ok {
 		return 0, false
+	}
+	if r.Sign() == 0 { // zero is an integer whatever its exponent, and needs no expansion
+		if exps != "" {
+			if _, err := strconv.ParseInt(exps, 10, 64); err != nil {
+				return 0, false
+			}
+		}
+		return 0, true
+	}
+	exp := int64(0)
+	if exps != "" {
+		e, err := strconv.ParseInt(exps, 10, 64)
+		if err != nil || e > 400 || e < -400 {
+			return 0, false
+		}
+		exp = e
 	}
 	if exp != 0 {
 		p := new(big.Int).Exp(big.NewInt(10), big.NewInt(abs64(exp)), nil)

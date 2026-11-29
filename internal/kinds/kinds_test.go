@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -409,5 +410,26 @@ func TestBindChecksExactNumbers(t *testing.T) {
 		if err := k.Bind(d); (err == nil) != ok {
 			t.Errorf("rows %s: %v", lit, err)
 		}
+	}
+}
+
+// The worked kind in docs/change-description.md loads as written, so a reader who copies it gets a kind.
+func TestTheDocsExampleKindLoads(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/change-description.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(doc)
+	i := strings.Index(s, "## `clearance.kind/v1`")
+	if i < 0 {
+		t.Fatal("no kind section")
+	}
+	j := strings.Index(s[i:], "```json\n")
+	k := strings.Index(s[i+j+8:], "```")
+	if j < 0 || k < 0 {
+		t.Fatal("no example")
+	}
+	if _, err := Parse([]byte(s[i+j+8 : i+j+8+k])); err != nil {
+		t.Fatalf("the docs example does not load: %v", err)
 	}
 }

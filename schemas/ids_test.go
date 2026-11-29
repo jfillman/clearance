@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-var update = flag.Bool("update", false, "rewrite the SDK-1 schemas' $id from schemas/naming.go")
+var update = flag.Bool("update", false, "rewrite the SDK-1 schemas' $id from internal/product")
 
 // TestTheSchemaIDsComeFromTheBase: each SDK-1 schema's $id is SchemaID, so the product domain is one edit
-// (schemas/naming.go, then this test with -update and go generate ./internal/server).
+// (internal/product DefaultDomain, then this test with -update and go generate ./internal/server).
 func TestTheSchemaIDsComeFromTheBase(t *testing.T) {
 	for _, s := range SDK1Schemas {
 		raw, err := os.ReadFile(s.File)

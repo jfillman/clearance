@@ -87,3 +87,17 @@ func TestAcceptedPredicateTypes(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The SDK-1 schema base derives from the same domain: the legacy base by default, https://D/schemas/ with D set.
+func TestSchemaBaseFollowsTheDomain(t *testing.T) {
+	if got := (Names{}).SchemaBase(); got != LegacySchemaBase {
+		t.Fatal(got)
+	}
+	n, err := New("clearance.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := n.SchemaBase(); got != "https://clearance.example/schemas/" {
+		t.Fatal(got)
+	}
+}

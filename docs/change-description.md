@@ -15,17 +15,19 @@ executable.
 
 ## Placeholder names
 
-Two names in this format wait for Clearance's own product domain (Y-55; N-7 renames the API group and predicate
-domain), and both are set in one file, `schemas/naming.go`:
+Two names in this format wait for Clearance's own product domain (Y-55). Both derive from N-7's one product-domain
+setting, `internal/product` ([the product domain](product-domain.md)):
 
-- **The schema base URL**, `SchemaBase`, now `https://clearance.hangarplatform.dev/schemas/`. It is a **placeholder**.
-  The `$id` of `change-description.schema.json` and `kind.schema.json` is `SchemaBase + name + "/v1.json"`, and the
-  contract's `x-clearance-published-schemas` is read from those files. `TestTheSchemaIDsComeFromTheBase` and
-  `TestContractIsCurrent` fail when either drifts from the constant.
-- **The first-party kind prefix**, `FirstPartyPrefix`, now `dev.clearance.`. It is a **placeholder**.
+- **The schema base URL**, `schemas.SchemaBase` = `product.Default().SchemaBase()`, now
+  `https://clearance.hangarplatform.dev/schemas/`. It is a **placeholder**. The `$id` of
+  `change-description.schema.json` and `kind.schema.json` is `SchemaBase + name + "/v1.json"`, and the contract's
+  `x-clearance-published-schemas` is read from those files. `TestTheSchemaIDsComeFromTheBase` and
+  `TestContractIsCurrent` fail when either drifts from the setting.
+- **The first-party kind prefix**, `kinds.FirstPartyPrefix` = `product.Default().KindPrefix()`, now `dev.clearance.`.
+  It is a **placeholder**.
 
-The switch: edit `schemas/naming.go`, run `go test ./schemas -update` (it rewrites the two `$id`s), then
-`go generate ./internal/server`. The schemas published before SDK-1 keep their own `$id` until N-7.
+The switch is N-7's cutover: set `product.DefaultDomain`, run `go test ./schemas -update` (it rewrites the two
+`$id`s), then `go generate ./internal/server`. The schemas published before SDK-1 keep their own `$id`.
 
 ## The description
 
@@ -138,10 +140,11 @@ standard library alone, written from this page. A vector is added, never changed
   "tests": [
     {"name": "a drop is tier 3",
      "description": {"subject": {"kind": "io.example.db-migration", "version": 1, "rootFn": "merkle/1",
-                                 "root": "<sha256>", "facts": {"engine": "postgres"}},
+                                 "root": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                                 "facts": {"engine": "postgres"}},
                      "target": {"environment": "prod"},
                      "items": [{"type": "table", "id": "public.users", "op": "delete"}],
-                     "source": {"repo": "example/migrations", "commit": "<40 hex>"},
+                     "source": {"repo": "example/migrations", "commit": "0123456789abcdef0123456789abcdef01234567"},
                      "describedBy": {"provider": "example-gate"}},
      "expect": {"tier": 3, "rules": ["db:drop"]}}
   ]
@@ -149,8 +152,8 @@ standard library alone, written from this page. A vector is added, never changed
 ```
 
 - **`name`** is reverse-DNS. `dev.clearance.*` is reserved for first-party kinds. **It is a placeholder** for the
-  reversed product domain, which the owner has not decided yet (`kinds.FirstPartyPrefix`, set in
-  `schemas/naming.go`).
+  reversed product domain, which the owner has not decided yet (`kinds.FirstPartyPrefix`, from
+  `internal/product`).
   `manifest-tree` and `terraform-plan` are the built-in kinds' names.
 - **`root`** is `merkle/1` for every kind but the built-ins: `manifest-tree` version 1 declares `tree/1`, and
   `terraform-plan` version 1 declares `plan/1`.

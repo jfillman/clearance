@@ -38,8 +38,8 @@ var ChangeDescriptionV1 []byte
 //go:embed kind.schema.json
 var KindV1 []byte
 
-// SDK1Schemas are the schemas whose $id comes from internal/naming (SchemaBase), by name and version:
-// TestTheSchemaIDsComeFromTheBase holds each file's $id to naming.SchemaID, and -update rewrites it.
+// SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version:
+// TestTheSchemaIDsComeFromTheBase holds each file's $id to SchemaID, and -update rewrites it.
 var SDK1Schemas = []struct {
 	File    string
 	Name    string
