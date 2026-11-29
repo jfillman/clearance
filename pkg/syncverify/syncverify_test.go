@@ -134,6 +134,45 @@ func TestAnOverlapIsSkippedAndAResendChangesNothing(t *testing.T) {
 	}
 }
 
+func TestABatchInsideTheOverlapKeepsTheHeldHead(t *testing.T) {
+	recs := chain(t, 10, "a")
+	held, hh := heldOf(recs)
+	res, f := sv.VerifyBatch(held, sv.Batch{From: 2, PrevHash: prevOf(recs, 2), Records: clones(t, recs[2:5])}, hh, sv.Limits{})
+	if f != nil || res.Head != held || res.Skipped != 3 || res.Accepted != 0 {
+		t.Fatalf("the head must stay %+v: %+v %v", held, res, f)
+	}
+}
+
+func TestARecordJsonbWouldChangeIsInvalid(t *testing.T) {
+	recs := clones(t, chain(t, 3, "a"))
+	recs[1]["session"] = "a\u0000b"
+	held, hh := heldOf(nil)
+	_, f := sv.VerifyBatch(held, sv.Batch{From: 0, PrevHash: sv.Genesis, Records: recs}, hh, sv.Limits{})
+	wantFail(t, f, sv.CodeInvalidRecord, 1)
+}
+
+func TestRootIsPureAndDoesNotChangeTheFrontier(t *testing.T) {
+	hs := hashes(chain(t, 13, "a"))
+	f, _ := sv.FrontierOf(hs)
+	before := make([][]byte, len(f.Hashes))
+	for i, h := range f.Hashes {
+		before[i] = bytes.Clone(h)
+	}
+	r1, err1 := f.Root()
+	r2, err2 := f.Root()
+	if err1 != nil || err2 != nil || !bytes.Equal(r1, r2) {
+		t.Fatalf("two calls differ: %x %x %v %v", r1, r2, err1, err2)
+	}
+	for i := range before {
+		if !bytes.Equal(before[i], f.Hashes[i]) {
+			t.Fatal("Root rewrote the frontier")
+		}
+	}
+	if x, _ := sv.Root(f, nil); !bytes.Equal(x, r1) {
+		t.Fatal("Root over a frontier alone is its root")
+	}
+}
+
 func TestAGapIsRefusedWithTheHeadToRewindTo(t *testing.T) {
 	recs := chain(t, 10, "a")
 	held, hh := heldOf(recs[:4])
@@ -701,6 +740,10 @@ func TestEntries(t *testing.T) {
 		"no actor":             {mut(func(e *sv.Entry) { delete(e.Record, "actor") }), sv.CodeInvalidEntry},
 		"an actor with an extra field": {mut(func(e *sv.Entry) {
 			e.Record["actor"] = map[string]any{"type": "a", "id": "b", "name": "c"}
+		}), sv.CodeInvalidEntry},
+		"an explicit null target": {mut(func(e *sv.Entry) { e.Record["target"] = nil }), sv.CodeInvalidEntry},
+		"a 129 rune actor id": {mut(func(e *sv.Entry) {
+			e.Record["actor"] = map[string]any{"type": "a", "id": strings.Repeat("é", 129)}
 		}), sv.CodeInvalidEntry},
 		"a target that is a string": {mut(func(e *sv.Entry) { e.Record["target"] = "k-1" }), sv.CodeInvalidEntry},
 		"a bad result":              {mut(func(e *sv.Entry) { e.Record["result"] = "allowed" }), sv.CodeInvalidEntry},

@@ -41,7 +41,12 @@ func rangeOf(f Frontier) (*compact.Range, error) {
 			return nil, fmt.Errorf("syncverify: a frontier hash is %d bytes, want %d", len(h), hasher.Size())
 		}
 	}
-	return rangeFactory.NewRange(0, uint64(f.Count), f.Hashes)
+	// The range keeps and rewrites the slice it is given, so it gets a copy: a Frontier stays what the caller holds.
+	hs := make([][]byte, len(f.Hashes))
+	for i, h := range f.Hashes {
+		hs[i] = bytes.Clone(h)
+	}
+	return rangeFactory.NewRange(0, uint64(f.Count), hs)
 }
 
 // Validate checks that the frontier is one: its hashes are the subtrees the first Count leaves decompose into.

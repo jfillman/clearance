@@ -424,7 +424,7 @@ A batch-level refusal has an HTTP status and this body; a `stopped` entry or rec
 | `too-large` | `413` | Over a size limit; the body carries `max_body` | no, send less |
 | `unknown-stream` | `404` | The stream id is not registered here | no |
 | `chain-broken` | stopped, `409` | A record's `seq`, `prev_hash` or hash is wrong, with the verifier's reason | no |
-| `invalid-record` | stopped, `400` | A record's schema, size or storability is wrong | no |
+| `invalid-record` | stopped, `400` | A record is not canonical JSON, is over the size limit, or would not survive Postgres jsonb unchanged (the checks `VerifyBatch` makes). The receiver adds the kind-specific schema of the kinds it knows; an unknown kind is held as claimed data | no |
 | `gap` | `409` | The batch starts above what is held; the body carries `head` | after rewinding |
 | `fork` | `409` | The batch disagrees with a record already held | no |
 | `bad-proof` | `409` | The consistency proof does not link the batch to the signed root | no |

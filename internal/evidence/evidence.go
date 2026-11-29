@@ -559,6 +559,10 @@ func Stored(r map[string]any) map[string]any {
 	return out
 }
 
+// CheckStorable is the storability rule of Seal for a record someone else sealed (the sync verifier): ErrNotStorable
+// when Postgres jsonb would not hold it as hashed.
+func CheckStorable(r map[string]any) error { return storable(r) }
+
 // storable walks a parsed record for values jsonb would change (ErrNotStorable).
 func storable(v any) error {
 	switch x := v.(type) {

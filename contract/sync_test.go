@@ -16,7 +16,7 @@ import (
 	"github.com/jfillman/clearance/pkg/syncverify"
 )
 
-const syncURL = "https://clearance.hangarplatform.dev/schemas/sync/v1.json"
+const syncURL = "urn:clearance:schema:sync:v1"
 
 // def compiles one definition of the sync schema.
 func def(t *testing.T, name string) *jsonschema.Schema {

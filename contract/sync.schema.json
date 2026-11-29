@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/sync/v1.json",
+  "$id": "urn:clearance:schema:sync:v1",
   "title": "clearance.sync/v1",
   "description": "The sync protocol (docs/sync.md, C-23): every request and response of POST /v1/sync/entries, POST /v1/sync/records, POST /v1/sync/checkpoints and GET /v1/sync/streams/{id}, and the error body and code vocabulary they share. One document, one definition per message under $defs; a message is validated by the definition of its name (contract/sync.go, ByName). Hashes are lowercase hex SHA-256, times RFC 3339 UTC. Requests are strict: an unknown field is refused by the receiver, so the definitions say additionalProperties false; a response is what a receiver of this version sends, and a client ignores a field it does not know.",
   "$defs": {
@@ -194,9 +194,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 500,
-          "items": {
-            "type": "object"
-          }
+          "items": true
         }
       }
     },

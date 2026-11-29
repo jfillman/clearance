@@ -35,6 +35,10 @@ type Result struct {
 //     fork. heldHash answers for them (it may be nil when From is not below held.Count).
 //   - A record that is not the next link of the chain from held (a wrong seq, a prev_hash that does not name the
 //     record before, a hash that is not the record's) is chain-broken, with internal/evidence's own message.
+//   - A record that is not canonical JSON, or that would not survive Postgres jsonb unchanged (evidence.CheckStorable,
+//     the rule Seal applies), is invalid-record. That is everything the shared verifier checks of a record's content:
+//     the kind-specific schema of the kinds a receiver knows is the receiver's, so a front and a cell that both run
+//     this function agree on it, and neither refuses a record of a kind only the other knows.
 //   - A record over lim.MaxRecordBytes canonical is invalid-record: a record that large cannot have been written by a
 //     core, so it is refused, never truncated.
 //
@@ -80,6 +84,9 @@ func VerifyBatch(held Head, b Batch, heldHash HeldHash, lim Limits) (Result, *Fa
 		if c, err := canon.Canonical(r); err != nil || len(c) > lim.MaxRecordBytes {
 			return prefix(res, held, v, overlap, i), fail(i, seq, CodeInvalidRecord, false, "the record is not canonicalizable or is over %d bytes", lim.MaxRecordBytes)
 		}
+		if err := evidence.CheckStorable(r); err != nil {
+			return prefix(res, held, v, overlap, i), fail(i, seq, CodeInvalidRecord, false, "the record would not survive Postgres jsonb unchanged")
+		}
 		if err := v.Add(r); err != nil {
 			var bad *evidence.BadRecord
 			if errors.As(err, &bad) {
@@ -97,8 +104,11 @@ func VerifyBatch(held Head, b Batch, heldHash HeldHash, lim Limits) (Result, *Fa
 			}
 		}
 	}
-	at := v.Checkpoint()
-	return Result{Skipped: int(overlap), Accepted: len(b.Records) - int(overlap), Head: Head{Count: at.Count, Hash: at.Head}}, nil
+	res.Skipped, res.Accepted = int(overlap), len(b.Records)-int(overlap)
+	if at := v.Checkpoint(); at.Count > held.Count { // a batch that ends inside the overlap leaves the head where it was
+		res.Head = Head{Count: at.Count, Hash: at.Head}
+	}
+	return res, nil
 }
 
 // prefix is the Result of the first i records of a batch that failed at record i.

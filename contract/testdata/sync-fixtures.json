@@ -2,6 +2,8 @@
   {"def": "entriesRequest", "valid": true, "name": "one entry",
    "doc": {"provider": "control-plane", "entries": [{"key": "t-1/42", "kind": "audit.event", "ts": "2026-11-29T10:00:00Z",
      "record": {"action": "key.rotated", "actor": {"type": "workload", "id": "drain"}, "result": "ok"}}]}},
+  {"def": "entriesRequest", "valid": true, "name": "a null item is the entry check's to refuse at its index, not the envelope's",
+   "doc": {"provider": "control-plane", "entries": [{"key": "k"}, null]}},
   {"def": "entriesRequest", "valid": false, "name": "no entries",
    "doc": {"provider": "control-plane", "entries": []}},
   {"def": "entriesRequest", "valid": false, "name": "an unknown envelope field",

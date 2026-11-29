@@ -76,14 +76,16 @@ func checkAuditEvent(index int, r map[string]any) *Failure {
 		}
 	}
 	act, ok := r["action"].(string)
-	if !ok || len(act) > maxAuditAction || !auditAction.MatchString(act) {
+	if !ok || utf8.RuneCountInString(act) > maxAuditAction || !auditAction.MatchString(act) {
 		return bad("action is a dotted lowercase name of at most %d characters", maxAuditAction)
 	}
 	if err := checkIdent(r["actor"], true); err != nil {
 		return bad("actor %v", err)
 	}
-	if err := checkIdent(r["target"], false); err != nil {
-		return bad("target %v", err)
+	if v, present := r["target"]; present { // omitted is allowed; an explicit null is not
+		if err := checkIdent(v, true); err != nil {
+			return bad("target %v", err)
+		}
 	}
 	for _, k := range []string{"before_sha256", "after_sha256"} {
 		if v, present := r[k]; present {
@@ -133,7 +135,7 @@ func checkIdent(v any, required bool) error {
 	}
 	for _, k := range []string{"type", "id"} {
 		s, ok := m[k].(string)
-		if !ok || s == "" || len(s) > maxAuditIdent || !text(s) {
+		if !ok || s == "" || utf8.RuneCountInString(s) > maxAuditIdent || !text(s) {
 			return fmt.Errorf("is {type, id}: two strings of 1 to %d characters", maxAuditIdent)
 		}
 	}
