@@ -66,6 +66,53 @@ func CheckEntry(index int, e Entry, lim Limits) *Failure {
 	return checkAuditEvent(index, e.Record)
 }
 
+// ParseEntry decodes one item of an entries batch as the receiver does, on its own, so a bad item is an entry-level
+// invalid-entry at its index and never a batch-wide refusal: a null or a non-object, an unknown entry field or a
+// wrong type is refused here, and the rest is CheckEntry's.
+func ParseEntry(index int, raw []byte, lim Limits) (Entry, *Failure) {
+	bad := func(format string, a ...any) (Entry, *Failure) {
+		return Entry{}, fail(index, -1, CodeInvalidEntry, false, format, a...)
+	}
+	v, err := canon.Parse(raw)
+	if err != nil {
+		return bad("the entry is not JSON the chain can hold")
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return bad("an entry is a JSON object")
+	}
+	var e Entry
+	for k, x := range m {
+		switch k {
+		case "key", "kind", "ts":
+			s, ok := x.(string)
+			if !ok {
+				return bad("%s is a string", k)
+			}
+			switch k {
+			case "key":
+				e.Key = s
+			case "kind":
+				e.Kind = s
+			default:
+				e.TS = s
+			}
+		case "record":
+			r, ok := x.(map[string]any)
+			if !ok {
+				return bad("record is an object")
+			}
+			e.Record = r
+		default:
+			return bad("the entry has a field an entry does not: %s", boundedName(k))
+		}
+	}
+	if f := CheckEntry(index, e, lim); f != nil {
+		return Entry{}, f
+	}
+	return e, nil
+}
+
 func checkAuditEvent(index int, r map[string]any) *Failure {
 	bad := func(format string, a ...any) *Failure { return fail(index, -1, CodeInvalidEntry, false, format, a...) }
 	for k := range r {

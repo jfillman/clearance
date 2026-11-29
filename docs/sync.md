@@ -460,6 +460,7 @@ vocabulary, the index and sequence, a reason and whether a retry could succeed.
 | `VerifyCheckpointNote(note, origin, vkeys, limits)` | Signed-note checkpoint verification against the stream's registered keys and origin |
 | `CheckAgainstHeld`, `CheckMonotonic` | A checkpoint held to the head, the anchor and the last accepted one |
 | `CheckEntry(index, entry, limits)` | An entries-route entry: key, kind, time, size and the exact `audit.event` shape |
+| `ParseEntry(index, raw, limits)` | One item of an entries batch decoded on its own: a null, a non-object or an unknown field is `invalid-entry` at its index, then `CheckEntry` |
 | `ParseRecord(raw, limits)` | One mirrored record read as the chain reads it (exact numbers), size-capped |
 
 **The Merkle and signed-note dependencies.** None is new. The tree is

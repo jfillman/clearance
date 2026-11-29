@@ -151,6 +151,52 @@ func TestARecordJsonbWouldChangeIsInvalid(t *testing.T) {
 	wantFail(t, f, sv.CodeInvalidRecord, 1)
 }
 
+func TestANullAfterAValidItemIsRefusedAtItsIndex(t *testing.T) {
+	validEntry := `{"key":"k-1","kind":"audit.event","ts":"2026-11-29T10:00:00Z","record":{"action":"a.b","actor":{"type":"x","id":"y"},"result":"ok"}}`
+	if _, f := sv.ParseEntry(0, []byte(validEntry), sv.Limits{}); f != nil {
+		t.Fatal(f)
+	}
+	for _, raw := range []string{`null`, `[]`, `"x"`, `{"key":"k","kind":"audit.event","ts":"2026-11-29T10:00:00Z","extra":1,"record":{}}`} {
+		_, f := sv.ParseEntry(1, []byte(raw), sv.Limits{})
+		wantFail(t, f, sv.CodeInvalidEntry, 1)
+	}
+	// Records: the first is a real record, the second is null.
+	recs := chain(t, 1, "a")
+	if _, f := sv.ParseRecord([]byte(`null`), sv.Limits{}); f == nil || f.Code != sv.CodeInvalidRecord {
+		t.Fatalf("a null record: %v", f)
+	}
+	noHash := clone(t, recs[0])
+	delete(noHash, "hash")
+	held, hh := heldOf(nil)
+	_, f := sv.VerifyBatch(held, sv.Batch{From: 0, PrevHash: sv.Genesis, Records: []map[string]any{noHash}}, hh, sv.Limits{})
+	wantFail(t, f, sv.CodeChainBroken, 0)
+}
+
+func TestExtendingAFrontierTwiceLeavesItUnchanged(t *testing.T) {
+	hs := hashes(chain(t, 8, "a"))
+	f, _ := sv.FrontierOf(hs[:3])
+	snap := make([][]byte, len(f.Hashes))
+	for i, h := range f.Hashes {
+		snap[i] = bytes.Clone(h)
+	}
+	r1, err := sv.Root(f, hs[3:6])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r2, err := sv.Root(f, hs[3:6])
+	if err != nil || !bytes.Equal(r1, r2) || !bytes.Equal(r1, reference(hs[:6]).Hash()) {
+		t.Fatalf("two extensions differ: %x %x %v", r1, r2, err)
+	}
+	if f.Count != 3 || len(f.Hashes) != len(snap) {
+		t.Fatal("the frontier changed shape")
+	}
+	for i := range snap {
+		if !bytes.Equal(snap[i], f.Hashes[i]) {
+			t.Fatal("extending rewrote the frontier")
+		}
+	}
+}
+
 func TestRootIsPureAndDoesNotChangeTheFrontier(t *testing.T) {
 	hs := hashes(chain(t, 13, "a"))
 	f, _ := sv.FrontierOf(hs)

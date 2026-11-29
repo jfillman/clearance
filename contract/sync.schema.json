@@ -378,7 +378,7 @@
       }
     },
     "recordsRequest": {
-      "description": "POST /v1/sync/records.",
+      "description": "POST /v1/sync/records. The envelope is strict; the items are not typed here: each record is judged at its own index (syncverify.ParseRecord, VerifyBatch; a record with no hash or a null is invalid-record or chain-broken at its index, never a batch-wide 400). A record is checked against #/$defs/sealedRecord and the evidence schema.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -402,9 +402,7 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 2000,
-          "items": {
-            "$ref": "#/$defs/sealedRecord"
-          }
+          "items": true
         },
         "checkpoint": {
           "$ref": "#/$defs/batchCheckpoint"
