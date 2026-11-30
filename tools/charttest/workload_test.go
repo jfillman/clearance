@@ -109,7 +109,8 @@ func TestJWKSEnvironment(t *testing.T) {
 	for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
 		e := env(container(t, find(objs, "Deployment", d)))
 		for k, v := range map[string]string{"CLEARANCE_WORKLOAD_AUTH": "jwks", "CLEARANCE_WORKLOAD_ISSUER": "https://kubernetes.default.svc.cluster.local",
-			"CLEARANCE_WORKLOAD_MAX_TOKEN_AGE": "45m", "CLEARANCE_AUDIENCE": "clearance"} {
+			"CLEARANCE_WORKLOAD_MAX_TOKEN_AGE": "45m", "CLEARANCE_WORKLOAD_KEY_REFRESH": "2m",
+			"CLEARANCE_WORKLOAD_KEY_MAX_STALE": "30m", "CLEARANCE_AUDIENCE": "clearance"} {
 			if e[k] != v {
 				t.Errorf("%s: %s = %q, want %q", d, k, e[k], v)
 			}
@@ -224,7 +225,7 @@ func TestEveryWorkloadVariableIsAChartValue(t *testing.T) {
 			names = append(names, n)
 		}
 	}
-	if len(names) != 3 {
+	if len(names) != 5 {
 		t.Fatalf("authn.EnvVars has %v", names)
 	}
 	for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
@@ -302,6 +303,63 @@ func TestMaxTokenAgeIsNotDefaultedOrWrapped(t *testing.T) {
 	for _, set := range [][]string{{"--set", "auth.workload.maxTokenAge=null"}, {"--set-string", "auth.workload.maxTokenAge="}} {
 		if _, err := helm(t, append(append([]string{}, base...), set...)...); err != nil {
 			t.Errorf("%v refused: %v", set, err)
+		}
+	}
+}
+
+// The signing key settings are checked like maxTokenAge: type, size of each part, bounds, and against each other.
+func TestKeyCacheSettings(t *testing.T) {
+	base := []string{"-f", valuesFile("jwks-values.yaml")}
+	set := func(kv ...string) []string {
+		out := append([]string{}, base...)
+		for i := 0; i < len(kv); i += 2 {
+			out = append(out, kv[i], kv[i+1])
+		}
+		return out
+	}
+	// defaults: nothing is emitted, the core's 5m and 1h apply
+	objs := render(t, "-f", valuesFile("jwks-values.yaml"), "--set", "auth.workload.keyRefresh=", "--set", "auth.workload.keyMaxStale=")
+	for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
+		e := env(container(t, find(objs, "Deployment", d)))
+		if _, ok := e["CLEARANCE_WORKLOAD_KEY_REFRESH"]; ok {
+			t.Errorf("%s: an empty keyRefresh is set", d)
+		}
+		if _, ok := e["CLEARANCE_WORKLOAD_KEY_MAX_STALE"]; ok {
+			t.Errorf("%s: an empty keyMaxStale is set", d)
+		}
+	}
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"numeric zero":                    {set("--set", "auth.workload.keyRefresh=0"), "auth.workload.keyRefresh"},
+		"numeric":                         {set("--set", "auth.workload.keyMaxStale=3600"), "auth.workload.keyMaxStale"},
+		"wrapping hours":                  {set("--set", "auth.workload.keyMaxStale=5124095576030433h"), "auth.workload.keyMaxStale"},
+		"a refresh under a minute":        {set("--set", "auth.workload.keyRefresh=59s"), "auth.workload.keyRefresh"},
+		"a refresh over an hour":          {set("--set", "auth.workload.keyRefresh=61m", "--set", "auth.workload.keyMaxStale=2h"), "auth.workload.keyRefresh"},
+		"a max stale over a day":          {set("--set", "auth.workload.keyMaxStale=25h"), "auth.workload.keyMaxStale"},
+		"a max stale under a minute":      {set("--set", "auth.workload.keyMaxStale=30s", "--set", "auth.workload.keyRefresh=1m"), "auth.workload.keyMaxStale"},
+		"not a duration":                  {set("--set", "auth.workload.keyRefresh=often"), "auth.workload.keyRefresh"},
+		"stale below refresh":             {set("--set", "auth.workload.keyRefresh=10m", "--set", "auth.workload.keyMaxStale=5m"), "shorter than"},
+		"stale below the default refresh": {set("--set", "auth.workload.keyRefresh=", "--set", "auth.workload.keyMaxStale=2m"), "shorter than"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := helm(t, c.args...)
+			if err == nil || !strings.Contains(out, c.want) {
+				t.Fatalf("%v\n%.300s", err, out)
+			}
+		})
+	}
+	for _, kv := range [][2]string{{"1m", "1m"}, {"1h", "1h"}, {"1h", "24h"}, {"5m", "1440m"}, {"90s", "1h30m"}} {
+		if _, err := helm(t, set("--set", "auth.workload.keyRefresh="+kv[0], "--set", "auth.workload.keyMaxStale="+kv[1])...); err != nil {
+			t.Errorf("%v refused: %v", kv, err)
+		}
+	}
+	// without jwks they are refused, not ignored
+	for _, a := range []string{"auth.workload.keyRefresh=5m", "auth.workload.keyMaxStale=1h", "auth.workload.keyRefresh=0"} {
+		out, err := helm(t, "-f", valuesFile("minimal-values.yaml"), "--set", a)
+		if err == nil || !strings.Contains(out, "need auth.workload.mode=jwks") {
+			t.Errorf("tokenreview with %s: %v\n%.200s", a, err, out)
 		}
 	}
 }

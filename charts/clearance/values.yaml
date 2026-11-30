@@ -852,6 +852,13 @@ auth:
     # jwks only: the longest exp - iat a token may have: hours, minutes and seconds in that order ("1h", "45m", "1h30m"),
     # above 0 and up to 24h. Empty: the core's default, 1h.
     maxTokenAge: ""
+    # jwks only: how the cluster's signing keys are kept. They are fetched again every keyRefresh (1m to 1h, default 5m), even
+    # while every token names a key already cached, so a key the cluster has removed stops being accepted within keyRefresh
+    # plus one fetch. If the API server cannot be reached, the last good keys stay in use (and a warning is logged at most
+    # once a minute) for keyMaxStale after their last successful fetch (keyRefresh to 24h, default 1h); after that no workload
+    # token is accepted and /readyz is 503 until a fetch succeeds. Hours, minutes and seconds such as "5m" or "1h30m"; empty: the default.
+    keyRefresh: ""
+    keyMaxStale: ""
 
 # The core and the api authenticate in-cluster callers by TokenReview, which needs the system:auth-delegator
 # ClusterRole. Unset (null): bound with auth.workload.mode=tokenreview, not bound with jwks (which needs no cluster-scoped

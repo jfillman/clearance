@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -20,9 +21,10 @@ const DefaultMaxTokenAge = time.Hour
 // MaxMaxTokenAge is the longest CLEARANCE_WORKLOAD_MAX_TOKEN_AGE may be set to.
 const MaxMaxTokenAge = 24 * time.Hour
 
-// The cluster's signing keys are fetched again at least every DefaultKeyRefresh, so a key the cluster has retired stops
-// being accepted within that time (plus one fetch) while the API server answers, and within DefaultKeyMaxStale of its last
-// answer when it does not: after that no token is accepted until it answers again.
+// The cluster's signing keys are fetched again at least every KeyRefresh (default DefaultKeyRefresh), so a key the cluster has
+// retired stops being accepted within that time (plus one fetch) while the API server answers, and within KeyMaxStale (default
+// DefaultKeyMaxStale) of its last answer when it does not: after that no token is accepted, and /readyz is 503, until a fetch
+// succeeds. While the keys in use are older than KeyRefresh a warning is logged, at most once a minute.
 const (
 	DefaultKeyRefresh  = 5 * time.Minute
 	DefaultKeyMaxStale = time.Hour
@@ -67,11 +69,18 @@ type LocalWorkloadAuthenticator struct {
 	probe    func(ctx context.Context) error // the key set check run with discovery
 }
 
-// NewLocalWorkloadAuthenticator verifies tokens of issuer (the cluster's service-account issuer, exactly as its tokens
-// carry it) for audience, with the keys the in-cluster API server publishes.
-func NewLocalWorkloadAuthenticator(audience, issuer string, maxAge time.Duration) *LocalWorkloadAuthenticator {
+// NewLocalWorkloadAuthenticator verifies tokens of cfg.Issuer (the cluster's service-account issuer, exactly as its tokens
+// carry it) for audience, with the keys the in-cluster API server publishes, refreshed as cfg says (zero: the defaults).
+func NewLocalWorkloadAuthenticator(audience string, cfg WorkloadConfig) *LocalWorkloadAuthenticator {
 	g := &clusterGetter{WorkloadAuthenticator{API: "https://kubernetes.default.svc", TokenFile: SADir + "/token", CAFile: SADir + "/ca.crt", Timeout: 10 * time.Second}}
-	return newLocal(audience, issuer, maxAge, g)
+	a := newLocal(audience, cfg.Issuer, cfg.MaxAge, g)
+	if cfg.KeyRefresh > 0 {
+		a.Keys.RefreshEvery = cfg.KeyRefresh
+	}
+	if cfg.KeyMaxStale > 0 {
+		a.Keys.MaxStale = cfg.KeyMaxStale
+	}
+	return a
 }
 
 func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *LocalWorkloadAuthenticator {
@@ -80,7 +89,8 @@ func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *
 	if err != nil {
 		panic(err) // a constant: cannot happen
 	}
-	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.get}
+	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.get,
+		Log: slog.Default(), Name: "workload signing keys"}
 	a := &LocalWorkloadAuthenticator{Issuer: issuer, Audience: audience, MaxTokenAge: maxAge, Leeway: DefaultLeeway, Keys: keys,
 		Discover: func(ctx context.Context) ([]byte, error) { return g.get(ctx, issuerkeys.DiscoveryURL(g.API)) }}
 	// The key set that proves readiness is the one in use: it goes into Keys, so the first caller does not fetch it again.
@@ -158,8 +168,18 @@ func (a *LocalWorkloadAuthenticator) check(ctx context.Context) error {
 	return nil
 }
 
-// Ready is nil once the issuer has been checked (see ensure).
-func (a *LocalWorkloadAuthenticator) Ready(ctx context.Context) error { return a.ensure(ctx) }
+// Ready is nil once the issuer has been checked (see ensure) and the signing keys are not older than KeyMaxStale. A probe
+// that finds them past KeyRefresh starts the fetch, and one that finds them past KeyMaxStale waits for it, so an authenticator
+// that went unready comes back by itself when the API server answers, with no traffic needed.
+func (a *LocalWorkloadAuthenticator) Ready(ctx context.Context) error {
+	if err := a.ensure(ctx); err != nil {
+		return err
+	}
+	if err := a.Keys.Fresh(ctx); err != nil {
+		return fmt.Errorf("%w: %v", ErrWorkloadNotReady, err)
+	}
+	return nil
+}
 
 func (a *LocalWorkloadAuthenticator) now() time.Time {
 	if a.Now != nil {

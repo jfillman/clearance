@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"sync"
@@ -40,6 +41,10 @@ type JWKS struct {
 	RefreshEvery time.Duration
 	// MaxStale is how old the key set may be before it is no longer used at all (0: no limit).
 	MaxStale time.Duration
+	// Log, when set, gets a warning each time a fetch fails while a key set is in use, at most once per MinRefresh (a fetch
+	// cannot start more often), naming the set by Name and how old it is.
+	Log  *slog.Logger
+	Name string
 	// Fetch returns the JWKS document; nil means an HTTP GET with Client.
 	Fetch  func(ctx context.Context, url string) ([]byte, error)
 	Client *http.Client
@@ -173,12 +178,62 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 		if err == nil {
 			j.keys, j.okAt = keys, now
 		}
+		inUse, since := len(j.keys) > 0, j.okAt
 		j.inflight = nil
 		j.mu.Unlock()
+		if err != nil && inUse && j.Log != nil {
+			// Every failed fetch passes here, and fetches are at least MinRefresh apart, so this is the rate limit.
+			stale := "no limit"
+			if j.MaxStale > 0 {
+				stale = j.MaxStale.String()
+			}
+			j.Log.Warn("signing key refresh failed: the last good key set is still in use", "keys", j.Name, "error", err.Error(),
+				"key_set_age", now.Sub(since).Round(time.Second).String(), "max_stale", stale)
+		}
 		r.err = err
 		close(r.done)
 	}()
 	return r
+}
+
+// Fresh is nil while the key set may be used: it is not older than MaxStale. A set past RefreshEvery is fetched again in the
+// background; one past MaxStale is fetched now, waiting for it (or ctx), and is an error if that fetch fails. A set that
+// has not been fetched yet is not this method's business (Key fetches it).
+func (j *JWKS) Fresh(ctx context.Context) error {
+	j.mu.Lock()
+	now := j.now()
+	if j.okAt.IsZero() {
+		j.mu.Unlock()
+		return nil
+	}
+	age := now.Sub(j.okAt)
+	due := j.RefreshEvery > 0 && age >= j.RefreshEvery
+	tooOld := j.MaxStale > 0 && age >= j.MaxStale
+	mayFetch := now.Sub(j.fetchedAt) >= j.MinRefresh
+	if !due {
+		j.mu.Unlock()
+		return nil
+	}
+	r := j.inflight
+	if r == nil && mayFetch {
+		r = j.start(ctx, now)
+	}
+	j.mu.Unlock()
+	if !tooOld {
+		return nil
+	}
+	if r == nil {
+		return fmt.Errorf("the signing keys are %s old, past the %s limit, and cannot be fetched yet", age.Round(time.Second), j.MaxStale)
+	}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+		return fmt.Errorf("the signing keys are %s old, past the %s limit: %w", age.Round(time.Second), j.MaxStale, ctx.Err())
+	}
+	if r.err != nil {
+		return fmt.Errorf("the signing keys are %s old, past the %s limit, and the fetch failed", age.Round(time.Second), j.MaxStale)
+	}
+	return nil
 }
 
 // fetchKeys fetches and parses the set; a set with no usable key is an error, so it never replaces a working one.

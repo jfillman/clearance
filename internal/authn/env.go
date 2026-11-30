@@ -36,6 +36,9 @@ import (
 //	                                issuer keys; no cluster-scoped binding; docs/core.md, Workload authentication)
 //	CLEARANCE_WORKLOAD_ISSUER       jwks only, required: this cluster's service-account issuer, exactly as its tokens carry it (https)
 //	CLEARANCE_WORKLOAD_MAX_TOKEN_AGE  jwks only: the longest exp - iat a token may have (Go duration, up to 24h; default 1h)
+//	CLEARANCE_WORKLOAD_KEY_REFRESH  jwks only: how often the cluster's signing keys are fetched again (Go duration, 1m to 1h; default 5m)
+//	CLEARANCE_WORKLOAD_KEY_MAX_STALE  jwks only: how long after the last successful fetch the keys are still trusted, after which no
+//	                                workload token is accepted until a fetch succeeds (Go duration, from the refresh up to 24h; default 1h)
 //	CLEARANCE_GITHUB_OIDC_AUDIENCE  GitHub Actions tokens' audience; GitHub Actions callers are off when unset
 //	CLEARANCE_GITHUB_OIDC_ALLOWED   comma-separated globs on the sub by name (default "repo:*")
 var EnvVars = []string{
@@ -45,6 +48,7 @@ var EnvVars = []string{
 	"CLEARANCE_FOREIGN_ISSUER", "CLEARANCE_FOREIGN_CLUSTER", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "CLEARANCE_FOREIGN_JWKS_URL",
 	"CLEARANCE_FOREIGN_CLUSTERS",
 	"CLEARANCE_WORKLOAD_AUTH", "CLEARANCE_WORKLOAD_ISSUER", "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE",
+	"CLEARANCE_WORKLOAD_KEY_REFRESH", "CLEARANCE_WORKLOAD_KEY_MAX_STALE",
 	"CLEARANCE_GITHUB_OIDC_AUDIENCE", "CLEARANCE_GITHUB_OIDC_ALLOWED",
 }
 
@@ -140,19 +144,29 @@ func defaultKeys(issuer string, issuerType issuerkeys.Type) string {
 
 // WorkloadConfig is CLEARANCE_WORKLOAD_AUTH and its settings.
 type WorkloadConfig struct {
-	JWKS   bool          // CLEARANCE_WORKLOAD_AUTH=jwks
-	Issuer string        // CLEARANCE_WORKLOAD_ISSUER
-	MaxAge time.Duration // CLEARANCE_WORKLOAD_MAX_TOKEN_AGE
+	JWKS        bool          // CLEARANCE_WORKLOAD_AUTH=jwks
+	Issuer      string        // CLEARANCE_WORKLOAD_ISSUER
+	MaxAge      time.Duration // CLEARANCE_WORKLOAD_MAX_TOKEN_AGE
+	KeyRefresh  time.Duration // CLEARANCE_WORKLOAD_KEY_REFRESH
+	KeyMaxStale time.Duration // CLEARANCE_WORKLOAD_KEY_MAX_STALE
 }
 
-// parseWorkload reads the three CLEARANCE_WORKLOAD_* variables. jwks needs an https issuer, which is not trimmed (a
-// token's iss must equal it byte for byte); the issuer and the age mean nothing without jwks and are refused then,
-// so a setting is never silently ignored.
-func parseWorkload(mode, issuer, maxAge string) (WorkloadConfig, error) {
+// The bounds of the signing key settings: a refresh no more often than the one-minute floor the key cache keeps between
+// fetches, nor less often than hourly; keys trusted past their last fetch for at least one refresh and at most a day.
+const (
+	MinKeyRefresh = time.Minute
+	MaxKeyRefresh = time.Hour
+	MaxKeyStale   = 24 * time.Hour
+)
+
+// parseWorkload reads the CLEARANCE_WORKLOAD_* variables. jwks needs an https issuer, which is not trimmed (a
+// token's iss must equal it byte for byte); the issuer and the other settings mean nothing without jwks and are refused
+// then, so a setting is never silently ignored.
+func parseWorkload(mode, issuer, maxAge, keyRefresh, keyMaxStale string) (WorkloadConfig, error) {
 	switch mode {
 	case "", "tokenreview":
-		if issuer != "" || maxAge != "" {
-			return WorkloadConfig{}, errors.New("CLEARANCE_WORKLOAD_ISSUER and CLEARANCE_WORKLOAD_MAX_TOKEN_AGE need CLEARANCE_WORKLOAD_AUTH=jwks")
+		if issuer != "" || maxAge != "" || keyRefresh != "" || keyMaxStale != "" {
+			return WorkloadConfig{}, errors.New("CLEARANCE_WORKLOAD_ISSUER, _MAX_TOKEN_AGE, _KEY_REFRESH and _KEY_MAX_STALE need CLEARANCE_WORKLOAD_AUTH=jwks")
 		}
 		return WorkloadConfig{}, nil
 	case "jwks":
@@ -169,13 +183,30 @@ func parseWorkload(mode, issuer, maxAge string) (WorkloadConfig, error) {
 	if strings.ContainsAny(issuer, "?#") {
 		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q has a query or fragment: an issuer URL has neither", issuer)
 	}
-	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge}
-	if maxAge != "" {
-		d, err := time.ParseDuration(maxAge)
-		if err != nil || d <= 0 || d > MaxMaxTokenAge {
-			return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE %q is not a Go duration above 0 and up to %s", maxAge, MaxMaxTokenAge)
+	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge, KeyRefresh: DefaultKeyRefresh, KeyMaxStale: DefaultKeyMaxStale}
+	span := func(name, v string, min, max time.Duration, into *time.Duration) error {
+		if v == "" {
+			return nil
 		}
-		cfg.MaxAge = d
+		d, err := time.ParseDuration(v)
+		if err != nil || d < min || d > max {
+			return fmt.Errorf("%s %q is not a Go duration from %s to %s", name, v, min, max)
+		}
+		*into = d
+		return nil
+	}
+	if err := span("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", maxAge, time.Nanosecond, MaxMaxTokenAge, &cfg.MaxAge); err != nil {
+		return WorkloadConfig{}, err
+	}
+	if err := span("CLEARANCE_WORKLOAD_KEY_REFRESH", keyRefresh, MinKeyRefresh, MaxKeyRefresh, &cfg.KeyRefresh); err != nil {
+		return WorkloadConfig{}, err
+	}
+	if err := span("CLEARANCE_WORKLOAD_KEY_MAX_STALE", keyMaxStale, MinKeyRefresh, MaxKeyStale, &cfg.KeyMaxStale); err != nil {
+		return WorkloadConfig{}, err
+	}
+	if cfg.KeyMaxStale < cfg.KeyRefresh {
+		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_KEY_MAX_STALE %s is shorter than CLEARANCE_WORKLOAD_KEY_REFRESH %s: the keys would expire before they are fetched again",
+			cfg.KeyMaxStale, cfg.KeyRefresh)
 	}
 	return cfg, nil
 }
@@ -212,7 +243,8 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	if singleIssuer != "" {
 		single = &ForeignCluster{Cluster: singleCluster, Issuer: singleIssuer}
 	}
-	wl, err := parseWorkload(getenv("CLEARANCE_WORKLOAD_AUTH"), getenv("CLEARANCE_WORKLOAD_ISSUER"), getenv("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE"))
+	wl, err := parseWorkload(getenv("CLEARANCE_WORKLOAD_AUTH"), getenv("CLEARANCE_WORKLOAD_ISSUER"), getenv("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE"),
+		getenv("CLEARANCE_WORKLOAD_KEY_REFRESH"), getenv("CLEARANCE_WORKLOAD_KEY_MAX_STALE"))
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +290,7 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	}
 	var workload Authenticator = NewWorkloadAuthenticator(audience)
 	if wl.JWKS {
-		workload = NewLocalWorkloadAuthenticator(audience, wl.Issuer, wl.MaxAge)
+		workload = NewLocalWorkloadAuthenticator(audience, wl)
 	}
 	return NewCachingAuthenticator(&RoutingAuthenticator{ByIssuer: byIssuer, Workload: workload}), nil
 }
