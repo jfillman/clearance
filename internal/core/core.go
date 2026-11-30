@@ -75,6 +75,8 @@
 //	                              Neither a key nor Fulcio: attestations are off, and /readyz says so (docs/core.md)
 //	CLEARANCE_LEDGER_DIR, _KEY_FILE, _WITNESS_POLICY_FILE, _RETIRED_KEYS_FILE, _CHECKPOINT_INTERVAL, _TIER3_WAIT,
 //	_STALL_AFTER                  the evidence ledger (C-3, ledger.FromEnv): off unless CLEARANCE_LEDGER_DIR is set
+//	CLEARANCE_SYNC_SEND, CLEARANCE_SYNC_SEND_URL, _STREAM, _BINDING, _TOKEN_FILE, _CURSOR_FILE, _MAX_RECORDS, _MAX_BODY,
+//	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
 // CLEARANCE_GITHUB_OIDC_*), and the deployment's vocabulary (vocab.EnvVars).
@@ -117,6 +119,7 @@ import (
 	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"github.com/jfillman/clearance/internal/syncsend"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/internal/token"
 	"github.com/jfillman/clearance/internal/vocab"
@@ -171,6 +174,8 @@ type Config struct {
 	Product product.Migration
 	// Ledger is the evidence ledger (C-3); nil: off, and nothing about it runs.
 	Ledger *ledger.Config
+	// SyncSend is the sync sender (C-26); nil: off, and nothing about it runs.
+	SyncSend *syncsend.Config
 	// LedgerKeys is where the minted ledger key's private half lives (nil: the secret store of the core's namespace,
 	// built from Ledger.Minted). Tests set a fake.
 	LedgerKeys ledger.KeyStore
@@ -336,6 +341,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.Ledger, err = ledger.FromEnv(getenv); err != nil {
 		return cfg, err
 	}
+	if cfg.SyncSend, err = syncsend.FromEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if cfg.SyncSend != nil && cfg.Ledger == nil && cfg.SyncSend.Binding != syncsend.BindingNone {
+		return cfg, errors.New("CLEARANCE_SYNC_SEND with binding checkpoint (the default) needs the evidence ledger (CLEARANCE_LEDGER_DIR): " +
+			"a checkpoint stream is bound by the log's signed checkpoint; register the stream with binding none and set CLEARANCE_SYNC_SEND_BINDING=none to send without it")
+	}
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
@@ -464,10 +476,12 @@ type Core struct {
 	// LedgerRotator rotates the minted log key (C-20): the rotate route, the key's maximum age and the switch run through
 	// it. nil unless the log key is minted.
 	LedgerRotator *ledger.Rotator
-	clock         func() time.Time
-	log           *slog.Logger
-	closeFn       func()
-	once          sync.Once
+	// Sender mirrors the chain to a receiver (C-26); nil: off.
+	Sender  *syncsend.Sender
+	clock   func() time.Time
+	log     *slog.Logger
+	closeFn func()
+	once    sync.Once
 }
 
 // Build opens the store (memory or Postgres, verified from genesis), loads the policy (a rule that does not compile
@@ -618,6 +632,18 @@ func (c *Core) wire(ctx context.Context) error {
 	} else {
 		c.log.InfoContext(ctx, "ledger: the evidence ledger is off")
 	}
+	if cfg.SyncSend != nil {
+		var lg syncsend.Ledger // a nil *Log in it would not be a nil interface
+		if c.Ledger != nil {
+			lg = c.Ledger.Log()
+		}
+		snd, err := syncsend.New(*cfg.SyncSend, syncsend.Options{Chain: c.Store, Ledger: lg, Clock: c.clock, Log: c.log})
+		if err != nil {
+			return fmt.Errorf("core: the sync sender: %w", err)
+		}
+		c.Sender = snd
+		c.log.InfoContext(ctx, "sync: the sender is on", "stream", cfg.SyncSend.Stream, "binding", snd.Status().Binding)
+	}
 	c.Gate = g
 	prov := &provenance.Service{Config: provenance.Config{Verifiers: cfg.Gate.Verifiers, AgentLogins: cfg.AgentLogins},
 		Store: c.Store, Clock: c.clock, Defs: reg, Writer: writer}
@@ -658,7 +684,11 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.LedgerRotator != nil {
 		rotator = c.LedgerRotator
 	}
-	srv, err := server.New(ctx, server.Options{Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	var snd interface{ Status() syncsend.Status } // likewise
+	if c.Sender != nil {
+		snd = c.Sender
+	}
+	srv, err := server.New(ctx, server.Options{Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
@@ -727,6 +757,11 @@ func (c *Core) Loops(ctx context.Context) {
 		ledgered := make(chan struct{})
 		go func() { c.Ledger.Run(ctx); close(ledgered) }()
 		defer func() { <-ledgered }()
+	}
+	if c.Sender != nil {
+		sent := make(chan struct{})
+		go func() { c.Sender.Run(ctx); close(sent) }()
+		defer func() { <-sent }()
 	}
 	// A degraded policy bundle loads once its source answers (bundles.Watch); the gate and records never wait on it.
 	watched := make(chan struct{})

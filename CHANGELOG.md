@@ -11,6 +11,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **The sync sender (C-26).** `CLEARANCE_SYNC_SEND=true` (chart `sync.send.*`, off by default) mirrors the core's sealed
+  chain to a receiver over `POST /v1/sync/records` and `/v1/sync/checkpoints`, resuming from the receiver's
+  `GET /v1/sync/streams/{id}` head or a kept cursor, in batches bounded by count and bytes. For a `checkpoint` stream each
+  batch ends at or below the ledger's latest signed checkpoint and carries it with an RFC 6962 consistency proof
+  (`Log.ConsistencyTo`, new). It honours `429`/`503` `Retry-After`, halves on `413`, rewinds on `gap`, and stops and reports
+  on any refusal; every batch is checked with `pkg/syncverify` before it is sent. It authenticates with a projected
+  ServiceAccount token (audience `sync.send.audience`) read on every request. `GET /readyz` gains an optional `sync` object.
+  It only reads the chain: a receiver that is down changes no decision.
 - **The sync protocol and its exported verifier (C-23).** `docs/sync.md` is the wire contract for receiving batches of
   claimed events (`POST /v1/sync/entries`) and for holding a verified copy of another chain (`POST /v1/sync/records`,
   `POST /v1/sync/checkpoints`, `GET /v1/sync/streams/{id}`), with one JSON schema (`contract/sync.schema.json`,

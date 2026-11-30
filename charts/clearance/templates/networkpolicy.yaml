@@ -114,6 +114,12 @@ spec:
     {{- toYaml . | nindent 4 }}
     {{- end }}
     {{- end }}
+    {{- if and (eq $component "core") $.Values.sync.send.enabled }}
+    {{- with $.Values.sync.send.egress }}
+    # The sync receiver (sync.send.egress)
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    {{- end }}
     {{- with $np.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

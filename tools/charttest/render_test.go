@@ -278,7 +278,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	// A static attestation key and Fulcio are alternatives (the chart refuses both): full sets Fulcio.
 	delete(names, "CLEARANCE_ATTEST_KEY_FILE")
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-core")[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-core")[n] && !syncFullEnv(t)[n] {
 			t.Errorf("CLEARANCE core variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}

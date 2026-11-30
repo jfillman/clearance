@@ -260,6 +260,14 @@ The evidence ledger is **off unless `CLEARANCE_LEDGER_DIR` is set** ([The eviden
 | `CLEARANCE_LEDGER_CHECKPOINT_INTERVAL` | A Go duration, 1s to 1h: how often a grown log is checkpointed and sent to the witnesses, and how often the witnesses are asked again when it has not grown. | `1m` |
 | `CLEARANCE_LEDGER_TIER3_WAIT` | `true` or `false`: a tier 3 change waits while evidence cannot be checkpointed. | `true` |
 | `CLEARANCE_LEDGER_STALL_AFTER` | A Go duration: how long records may wait for a witnessed checkpoint before the ledger counts as stalled. | three intervals plus the 20 s witness timeout |
+| `CLEARANCE_SYNC_SEND` | `true` turns the [sync sender](#the-sync-sender-c-26) on. Every other `CLEARANCE_SYNC_SEND_*` variable with it off is an error. | off |
+| `CLEARANCE_SYNC_SEND_URL`, `CLEARANCE_SYNC_SEND_STREAM` | The receiver's base URL (https, or http on a loopback address) and the stream id it registered this chain under. Required with the sender. | |
+| `CLEARANCE_SYNC_SEND_BINDING` | `checkpoint` (needs the ledger) or `none`. | `checkpoint` |
+| `CLEARANCE_SYNC_SEND_TOKEN_FILE` | The audience-bound token, read on every request. | `/var/run/secrets/clearance-sync/token` |
+| `CLEARANCE_SYNC_SEND_CURSOR_FILE` | Where to keep the receiver's head between runs, for a start when the receiver cannot be asked. | none |
+| `CLEARANCE_SYNC_SEND_MAX_RECORDS`, `CLEARANCE_SYNC_SEND_MAX_BODY` | Records per batch (at most 2000) and bytes per request (at most 16 MiB). | 500, 4 MiB |
+| `CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES` | The largest canonical record the sender sends (at most 256 KiB). A record above it stops the sender with that reason; a receiver with a smaller limit refuses what it cannot take. | 256 KiB |
+| `CLEARANCE_SYNC_SEND_INTERVAL`, `CLEARANCE_SYNC_SEND_MAX_BACKOFF` | How often an idle sender looks for new records (1s to 1h) and the longest wait between failed attempts (1s to 6h). | `5s`, `15m` |
 
 The source of truth is the package documentation of `internal/core`, `internal/bundles`, `internal/vocab` and
 `authn.EnvVars`. `clearance register`
@@ -871,6 +879,27 @@ work. Retiring them is a decision for a release after the ledger has been on in 
   fetch a proof from Clearance (`Log.Prove` is in process). The evidence packet ([packet.md](packet.md)) gets round this
   without serving the log: entry *i* is chain record *i*'s hash, so `ledger.Tree` builds the same inclusion proof from the
   chain's hashes alone (tested equal to `Log.Prove`), and `ledger.ParseCheckpointNote` verifies a checkpoint without a log.
+
+## The sync sender (C-26)
+
+A core can mirror its sealed chain to a receiver of the [sync protocol](sync.md#the-sender): a second Clearance core, or
+anything in front of one that speaks the same routes. It is **off by default** (`CLEARANCE_SYNC_SEND`, chart
+`sync.send.enabled`), and it only reads. The chain is the queue, so the sender takes no lock the decide path takes, writes
+no row, and a receiver that is down, slow or refusing changes no decision and no record. Where it is, what it has sent and
+why it stopped (if it did) are in `GET /readyz` under `sync`, which never makes the core unready:
+
+```json
+"sync": {"enabled": true, "stream": "site-a", "binding": "checkpoint", "state": "sending",
+  "chain": 9120, "sent": 7500, "attested": 7500, "lag_records": 1620, "lag_seconds": 42,
+  "batches": 15, "records": 7500, "throttled": 1, "halvings": 0, "retries": 2, "refusals": 0,
+  "last_success": "2026-11-29T10:00:00Z"}
+```
+
+`state` is `current`, `sending`, `waiting-for-checkpoint`, `backoff` or `stopped` (with `stopped_code`). The counters and
+the lag are the sender's metrics; the core has no `/metrics` listener, so they are read here. A binding of `checkpoint`
+needs the [evidence ledger](#the-evidence-ledger-c-3): the core refuses to start with the sender on and the ledger off
+unless the binding is `none`. The ledger's part is `Log.ConsistencyTo(n)`: the RFC 6962 consistency proof from size `n` to
+the latest signed checkpoint, with that checkpoint.
 
 ## The decision engine (`internal/decide`)
 

@@ -3823,6 +3823,16 @@
           },
           "policy": {
             "$ref": "#/components/schemas/DecidePolicyRef"
+          },
+          "sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncsendStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4657,6 +4667,85 @@
           "min_core",
           "no_rollback",
           "version"
+        ],
+        "type": "object"
+      },
+      "SyncsendStatus": {
+        "properties": {
+          "attested": {
+            "type": "integer"
+          },
+          "batches": {
+            "type": "integer"
+          },
+          "binding": {
+            "type": "string"
+          },
+          "chain": {
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "halvings": {
+            "type": "integer"
+          },
+          "lag_records": {
+            "type": "integer"
+          },
+          "lag_seconds": {
+            "type": "integer"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "last_success": {
+            "type": "string"
+          },
+          "records": {
+            "type": "integer"
+          },
+          "refusals": {
+            "type": "integer"
+          },
+          "retries": {
+            "type": "integer"
+          },
+          "sent": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "stopped_code": {
+            "type": "string"
+          },
+          "stopped_message": {
+            "type": "string"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "throttled": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attested",
+          "batches",
+          "binding",
+          "chain",
+          "enabled",
+          "halvings",
+          "lag_records",
+          "lag_seconds",
+          "records",
+          "refusals",
+          "retries",
+          "sent",
+          "state",
+          "stream",
+          "throttled"
         ],
         "type": "object"
       },
