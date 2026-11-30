@@ -68,7 +68,7 @@ func NewLocalWorkloadAuthenticator(audience, issuer string, maxAge time.Duration
 
 func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *LocalWorkloadAuthenticator {
 	// The key set URL comes from the one issuer-to-JWKS derivation: the API server is a kubeadm-style issuer.
-	jwksURL, err := issuerkeys.JWKSURL(g.API, issuerkeys.TypeKubeadm, "")
+	jwksURL, err := issuerkeys.Issuer{URL: g.API, Type: issuerkeys.TypeKubeadm}.KeySetURL()
 	if err != nil {
 		panic(err) // a constant: cannot happen
 	}

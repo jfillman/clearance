@@ -1148,10 +1148,10 @@ accept the other's callers: **a shared issuer is not supported.** For the same r
 | Issuer | Key set |
 |---|---|
 | An EKS issuer (`https://oidc.eks.<region>.amazonaws.com/id/<hex>`) | `<issuer>/keys` |
-| A people's OIDC issuer, as a default (type `keys`) | `<issuer>/keys` with no discovery (Dex): the default of `CLEARANCE_OIDC_JWKS_URL` |
-| A generic OIDC provider (type `oidc`) | its discovery document: `<issuer>/.well-known/openid-configuration`, then `jwks_uri` (`issuerkeys.Resolve`; the document's `issuer` must equal the issuer) |
+| A people's OIDC issuer, as a default (type `keys`, kept for this default; new consumers use `eks`, `oidc`, `kubeadm` or an explicit URL) | `<issuer>/keys` with no discovery (Dex): the default of `CLEARANCE_OIDC_JWKS_URL` |
+| A generic OIDC provider (type `oidc`) | its discovery document: `<issuer>/.well-known/openid-configuration`, then `jwks_uri` (`issuerkeys.Issuer.Resolve`; the document's `issuer` must equal the issuer) |
 | A kubeadm or in-cluster API server (type `kubeadm`) | `<issuer>/openid/v1/jwks` |
-| A public issuer whose key set is published by hand (type `published`) | `<issuer>/jwks.json`: the default of `CLEARANCE_FOREIGN_JWKS_URL` and of a `CLEARANCE_FOREIGN_CLUSTERS` entry with no `jwksURL` |
+| A public issuer whose key set is published by hand (type `published`, kept for the foreign default likewise) | `<issuer>/jwks.json`: the default of `CLEARANCE_FOREIGN_JWKS_URL` and of a `CLEARANCE_FOREIGN_CLUSTERS` entry with no `jwksURL` |
 | An explicit URL | itself, always, whatever the type |
 | Any other type, or no type on a non-EKS issuer, or type `explicit` with no URL | refused |
 

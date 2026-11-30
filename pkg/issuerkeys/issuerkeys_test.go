@@ -9,58 +9,74 @@ import (
 
 const eks = "https://oidc.eks.region-a.amazonaws.com/id/ABCDEF0123456789"
 
-func TestJWKSURL(t *testing.T) {
+func TestKeySetURL(t *testing.T) {
 	for _, c := range []struct {
-		name, issuer, typ, explicit, want string
+		name string
+		in   Issuer
+		want string
 	}{
-		{"eks by type", "https://x.example/a/", "eks", "", "https://x.example/a/keys"},
-		{"eks by shape", eks, "", "", eks + "/keys"},
-		{"keys (Dex)", "https://dex.example/dex/", "keys", "", "https://dex.example/dex/keys"},
-		{"kubeadm", "https://10.0.0.1:6443", "kubeadm", "", "https://10.0.0.1:6443/openid/v1/jwks"},
-		{"in-cluster issuer", "https://kubernetes.default.svc", "kubeadm", "", "https://kubernetes.default.svc/openid/v1/jwks"},
-		{"published", "https://pub.example/oidc/a/", "published", "", "https://pub.example/oidc/a/jwks.json"},
-		{"explicit", "https://i.example", "explicit", "https://i.example/custom/keys", "https://i.example/custom/keys"},
-		{"explicit beats the type", eks, "eks", "https://k.example/jwks", "https://k.example/jwks"},
-		{"explicit with no issuer", "", "", "http://k.example/jwks", "http://k.example/jwks"},
-		{"surrounding blanks", " https://x.example/a/ ", " eks ", " ", "https://x.example/a/keys"},
-		{"no issuer", "", "", "", ""},
+		{"eks by type", Issuer{URL: "https://x.example/a/", Type: TypeEKS}, "https://x.example/a/keys"},
+		{"eks by shape", Issuer{URL: eks}, eks + "/keys"},
+		{"keys (Dex)", Issuer{URL: "https://dex.example/dex/", Type: TypeKeys}, "https://dex.example/dex/keys"},
+		{"kubeadm", Issuer{URL: "https://10.0.0.1:6443", Type: TypeKubeadm}, "https://10.0.0.1:6443/openid/v1/jwks"},
+		{"in-cluster issuer", Issuer{URL: "https://kubernetes.default.svc", Type: TypeKubeadm}, "https://kubernetes.default.svc/openid/v1/jwks"},
+		{"published", Issuer{URL: "https://pub.example/oidc/a/", Type: TypePublished}, "https://pub.example/oidc/a/jwks.json"},
+		{"explicit", Issuer{URL: "https://i.example", Type: TypeExplicit, ExplicitURL: "https://i.example/custom/keys"}, "https://i.example/custom/keys"},
+		{"explicit beats the type", Issuer{URL: eks, Type: TypeEKS, ExplicitURL: "https://k.example/jwks"}, "https://k.example/jwks"},
+		{"explicit beats an unknown type", Issuer{URL: "https://i", Type: "weird", ExplicitURL: "https://k.example/jwks"}, "https://k.example/jwks"},
+		{"explicit with no issuer", Issuer{ExplicitURL: "http://k.example/jwks"}, "http://k.example/jwks"},
+		{"surrounding blanks", Issuer{URL: " https://x.example/a/ ", Type: " eks ", ExplicitURL: " "}, "https://x.example/a/keys"},
+		{"no issuer", Issuer{}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := JWKSURL(c.issuer, c.typ, c.explicit)
+			got, err := c.in.KeySetURL()
 			if err != nil || got != c.want {
-				t.Fatalf("JWKSURL(%q, %q, %q) = %q, %v; want %q", c.issuer, c.typ, c.explicit, got, err, c.want)
+				t.Fatalf("%+v: %q, %v; want %q", c.in, got, err, c.want)
 			}
 		})
 	}
 }
 
-func TestJWKSURLRefusals(t *testing.T) {
+func TestKeySetURLRefusals(t *testing.T) {
 	for _, c := range []struct {
-		name, issuer, typ, explicit, want string
+		name string
+		in   Issuer
+		want error
 	}{
-		{"an unknown type with no explicit URL", "https://idp.example/x", "weird", "", "not one of"},
-		{"no type on a non-EKS issuer", "https://idp.example/x", "", "", "not an EKS issuer"},
-		{"explicit without a URL", "https://idp.example/x", "explicit", "", "needs a JWKS URL"},
-		{"an explicit URL that is not a URL", "https://idp.example/x", "", "ftp:/nope", "http(s) URL"},
-		{"an explicit URL with a space", "https://idp.example/x", "", "https://a.example/a b", "http(s) URL"},
-		{"a near-EKS issuer is not EKS", "https://oidc.eks.region-a.amazonaws.com.example/id/AB", "", "", "not an EKS issuer"},
-		{"an EKS issuer with a path after the id", eks + "/x", "", "", "not an EKS issuer"},
+		{"an unknown type with no explicit URL", Issuer{URL: "https://idp.example/x", Type: "weird"}, ErrUnknownType},
+		{"no type on a non-EKS issuer", Issuer{URL: "https://idp.example/x"}, ErrUnknownIssuer},
+		{"explicit without a URL", Issuer{URL: "https://idp.example/x", Type: TypeExplicit}, ErrNoExplicitURL},
+		{"an explicit URL that is not a URL", Issuer{URL: "https://idp.example/x", ExplicitURL: "ftp:/nope"}, ErrBadURL},
+		{"an explicit URL with a space", Issuer{URL: "https://idp.example/x", ExplicitURL: "https://a.example/a b"}, ErrBadURL},
+		{"a near-EKS issuer is not EKS", Issuer{URL: "https://oidc.eks.region-a.amazonaws.com.example/id/AB"}, ErrUnknownIssuer},
+		{"an EKS issuer with a path after the id", Issuer{URL: eks + "/x"}, ErrUnknownIssuer},
+		{"an oidc issuer needs discovery", Issuer{URL: "https://dex.example/dex", Type: TypeOIDC}, ErrDiscoveryRequired},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got, err := JWKSURL(c.issuer, c.typ, c.explicit)
-			if err == nil || got != "" || !strings.Contains(err.Error(), c.want) {
-				t.Fatalf("JWKSURL = %q, %v; want a refusal mentioning %q", got, err, c.want)
+			got, err := c.in.KeySetURL()
+			if got != "" || !errors.Is(err, c.want) {
+				t.Fatalf("%+v: %q, %v; want %v", c.in, got, err, c.want)
 			}
 		})
+	}
+	// the message lists the types by name
+	_, err := Issuer{URL: "https://idp.example/x"}.KeySetURL()
+	if !strings.Contains(err.Error(), "eks, oidc, keys, kubeadm, published, explicit") {
+		t.Fatal(err)
+	}
+}
+
+func TestTypesIsACopy(t *testing.T) {
+	a := Types()
+	a[0] = "tampered"
+	if Types()[0] != TypeEKS || len(Types()) != 6 {
+		t.Fatal("Types shares its slice")
 	}
 }
 
 func TestOIDCNeedsDiscovery(t *testing.T) {
-	if _, err := JWKSURL("https://dex.example/dex", "oidc", ""); !errors.Is(err, ErrDiscoveryRequired) {
-		t.Fatalf("err = %v", err)
-	}
 	// an explicit URL still wins over discovery
-	if got, err := JWKSURL("https://dex.example/dex", "oidc", "https://dex.example/k"); err != nil || got != "https://dex.example/k" {
+	if got, err := (Issuer{URL: "https://dex.example/dex", Type: TypeOIDC, ExplicitURL: "https://dex.example/k"}).KeySetURL(); err != nil || got != "https://dex.example/k" {
 		t.Fatalf("explicit: %q, %v", got, err)
 	}
 	if got := DiscoveryURL("https://dex.example/dex/"); got != "https://dex.example/dex/.well-known/openid-configuration" {
@@ -69,13 +85,14 @@ func TestOIDCNeedsDiscovery(t *testing.T) {
 }
 
 func TestResolve(t *testing.T) {
-	serve := func(doc string, err error) (func(context.Context, string) ([]byte, error), *[]string) {
+	serve := func(doc string, err error) (Fetcher, *[]string) {
 		var asked []string
 		return func(_ context.Context, u string) ([]byte, error) { asked = append(asked, u); return []byte(doc), err }, &asked
 	}
 	ctx := context.Background()
+	dex := Issuer{URL: "https://dex.example/dex", Type: TypeOIDC}
 	fetch, asked := serve(`{"issuer":"https://dex.example/dex","jwks_uri":"https://dex.example/dex/keys"}`, nil)
-	if got, err := Resolve(ctx, "https://dex.example/dex", "oidc", "", fetch); err != nil || got != "https://dex.example/dex/keys" {
+	if got, err := dex.Resolve(ctx, fetch); err != nil || got != "https://dex.example/dex/keys" {
 		t.Fatalf("oidc: %q, %v", got, err)
 	}
 	if len(*asked) != 1 || (*asked)[0] != "https://dex.example/dex/.well-known/openid-configuration" {
@@ -83,13 +100,18 @@ func TestResolve(t *testing.T) {
 	}
 	// the other types and an explicit URL never fetch
 	fetch, asked = serve("", errors.New("must not be called"))
-	for _, c := range [][3]string{{eks, "", ""}, {"https://k", "kubeadm", ""}, {"https://p", "published", ""}, {"https://d", "oidc", "https://d/k"}} {
-		if _, err := Resolve(ctx, c[0], c[1], c[2], fetch); err != nil {
-			t.Errorf("%v: %v", c, err)
+	for _, in := range []Issuer{{URL: eks}, {URL: "https://k", Type: TypeKubeadm}, {URL: "https://p", Type: TypePublished}, {URL: "https://d", Type: TypeKeys},
+		{URL: "https://d", Type: TypeOIDC, ExplicitURL: "https://d/k"}} {
+		if _, err := in.Resolve(ctx, fetch); err != nil {
+			t.Errorf("%+v: %v", in, err)
 		}
 	}
 	if len(*asked) != 0 {
 		t.Fatalf("fetched %v", *asked)
+	}
+	// a refusal of KeySetURL passes through unchanged
+	if _, err := (Issuer{URL: "https://x"}).Resolve(ctx, nil); !errors.Is(err, ErrUnknownIssuer) {
+		t.Errorf("err = %v", err)
 	}
 	for name, c := range map[string]struct {
 		doc string
@@ -108,7 +130,7 @@ func TestResolve(t *testing.T) {
 		if !c.f {
 			f = nil
 		}
-		if got, err := Resolve(ctx, "https://dex.example/dex", "oidc", "", f); err == nil || got != "" {
+		if got, err := dex.Resolve(ctx, f); !errors.Is(err, ErrDiscovery) || got != "" {
 			t.Errorf("%s: %q, %v", name, got, err)
 		}
 	}
@@ -120,8 +142,8 @@ func TestParseDiscovery(t *testing.T) {
 	}
 	for _, bad := range []string{``, `null`, `[]`, `{}`, `{"issuer":""}`, `{"issuer":"a"} x`, `{"issuer":"a","jwks_uri":"x"}`, `{"issuer":["a"]}`,
 		`{"issuer":"` + strings.Repeat("a", MaxDiscoveryBytes) + `"}`} {
-		if _, err := ParseDiscovery([]byte(bad)); err == nil {
-			t.Errorf("accepted %.40q", bad)
+		if _, err := ParseDiscovery([]byte(bad)); !errors.Is(err, ErrDiscovery) {
+			t.Errorf("%.40q: %v", bad, err)
 		}
 	}
 }
@@ -133,6 +155,9 @@ func FuzzParseDiscovery(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		d, err := ParseDiscovery(raw)
 		if err != nil {
+			if !errors.Is(err, ErrDiscovery) {
+				t.Fatalf("an error outside the contract: %v", err)
+			}
 			return
 		}
 		if d.Issuer == "" || (d.JWKSURI != "" && !httpURL.MatchString(d.JWKSURI)) {
@@ -141,21 +166,30 @@ func FuzzParseDiscovery(f *testing.F) {
 	})
 }
 
-func FuzzJWKSURL(f *testing.F) {
+func FuzzKeySetURL(f *testing.F) {
 	f.Add(eks, "", "")
 	f.Add("https://a", "kubeadm", "")
 	f.Add("https://a", "weird", "")
 	f.Add("", "", "ftp://x")
 	f.Fuzz(func(t *testing.T, issuer, typ, explicit string) {
-		u, err := JWKSURL(issuer, typ, explicit)
+		in := Issuer{URL: issuer, Type: Type(typ), ExplicitURL: explicit}
+		u, err := in.KeySetURL()
 		if err != nil {
 			if u != "" {
 				t.Fatalf("a refusal with URL %q", u)
 			}
+			ok := false
+			for _, e := range []error{ErrDiscoveryRequired, ErrUnknownType, ErrUnknownIssuer, ErrNoExplicitURL, ErrBadURL} {
+				ok = ok || errors.Is(err, e)
+			}
+			if !ok {
+				t.Fatalf("an error outside the contract: %v", err)
+			}
 			return
 		}
-		// no explicit URL and no usable type is never answered with a guess
-		if strings.TrimSpace(explicit) == "" && strings.TrimSpace(issuer) != "" && !known(strings.TrimSpace(typ)) && strings.TrimSpace(typ) != "" {
+		// an unknown type is never answered with a guess, unless an explicit URL was given
+		tt := Type(strings.TrimSpace(typ))
+		if strings.TrimSpace(explicit) == "" && strings.TrimSpace(issuer) != "" && tt != "" && !known(tt) {
 			t.Fatalf("an unknown type %q answered %q", typ, u)
 		}
 	})
