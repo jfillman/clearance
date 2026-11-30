@@ -17,8 +17,10 @@ path for a while:
 
 - **A pending ledger key rotation (C-20).** A 0.60.0 core signs with the one key whose `not_after` is unset. During a
   rotation's lead time that is the pending key, which a 0.60.0 core would use at once, before its `not_before`, so a
-  witness that has not yet learned it rejects those checkpoints. Roll back to 0.60.0 only when no rotation is pending
-  (`GET /v1/ledger/keys` shows no key with a future `not_before`). An install that never rotates is unaffected.
+  witness that has not yet learned it rejects those checkpoints. Roll back to 0.60.0 only when no rotation is pending,
+  checked after the 0.61.0 core has stopped (its expiry loop can start a rotation until then): in the database, no row of
+  `clearance_ledger_keys` has a future `not_before` and an unset `not_after`. A key an emergency rotation superseded has
+  a zero-length period, never signs and does not count. An install that never rotates is unaffected.
 
 The C-20 entry below was filed under 0.60.0 on main by mistake (#248 merged after v0.60.0 was tagged; the v0.60.0
 release notes are correct). It is moved here, where it shipped.
