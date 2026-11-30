@@ -27,6 +27,9 @@ func TestKeySetURL(t *testing.T) {
 		{"explicit with no issuer", Issuer{ExplicitURL: "http://k.example/jwks"}, "http://k.example/jwks"},
 		{"surrounding blanks", Issuer{URL: " https://x.example/a/ ", Type: " eks ", ExplicitURL: " "}, "https://x.example/a/keys"},
 		{"no issuer", Issuer{}, ""},
+		{"no issuer, a type but no demand for a URL", Issuer{Type: TypeEKS}, ""},
+		{"a valid override with a port, a path and a query", Issuer{ExplicitURL: "http://10.0.0.1:8080/jwks?x=1"}, "http://10.0.0.1:8080/jwks?x=1"},
+		{"an IPv6 override", Issuer{ExplicitURL: "https://[::1]:8443/keys"}, "https://[::1]:8443/keys"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, err := c.in.KeySetURL()
@@ -50,6 +53,11 @@ func TestKeySetURLRefusals(t *testing.T) {
 		{"an explicit URL with a space", Issuer{URL: "https://idp.example/x", ExplicitURL: "https://a.example/a b"}, ErrBadURL},
 		{"a near-EKS issuer is not EKS", Issuer{URL: "https://oidc.eks.region-a.amazonaws.com.example/id/AB"}, ErrUnknownIssuer},
 		{"an EKS issuer with a path after the id", Issuer{URL: eks + "/x"}, ErrUnknownIssuer},
+		{"an explicit URL with a bad authority", Issuer{URL: "https://idp.example/x", ExplicitURL: "https://["}, ErrBadURL},
+		{"an explicit URL with no host", Issuer{URL: "https://idp.example/x", ExplicitURL: "https:///keys"}, ErrBadURL},
+		{"an explicit URL with a bad port", Issuer{ExplicitURL: "https://a.example:port/k"}, ErrBadURL},
+		{"explicit type with nothing at all", Issuer{Type: TypeExplicit}, ErrNoExplicitURL},
+		{"explicit type, blank URLs", Issuer{URL: " ", Type: " explicit ", ExplicitURL: " "}, ErrNoExplicitURL},
 		{"an oidc issuer needs discovery", Issuer{URL: "https://dex.example/dex", Type: TypeOIDC}, ErrDiscoveryRequired},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -140,7 +148,7 @@ func TestParseDiscovery(t *testing.T) {
 	if d, err := ParseDiscovery([]byte(`{"issuer":"https://a","jwks_uri":"https://a/k","extra":[1]}`)); err != nil || d.Issuer != "https://a" || d.JWKSURI != "https://a/k" {
 		t.Fatalf("%+v, %v", d, err)
 	}
-	for _, bad := range []string{``, `null`, `[]`, `{}`, `{"issuer":""}`, `{"issuer":"a"} x`, `{"issuer":"a","jwks_uri":"x"}`, `{"issuer":["a"]}`,
+	for _, bad := range []string{``, `null`, `[]`, `{}`, `{"issuer":""}`, `{"issuer":"a"} x`, `{"issuer":"a","jwks_uri":"x"}`, `{"issuer":"a","jwks_uri":"https://["}`, `{"issuer":"a","jwks_uri":"https:///k"}`, `{"issuer":["a"]}`,
 		`{"issuer":"` + strings.Repeat("a", MaxDiscoveryBytes) + `"}`} {
 		if _, err := ParseDiscovery([]byte(bad)); !errors.Is(err, ErrDiscovery) {
 			t.Errorf("%.40q: %v", bad, err)
@@ -160,7 +168,7 @@ func FuzzParseDiscovery(f *testing.F) {
 			}
 			return
 		}
-		if d.Issuer == "" || (d.JWKSURI != "" && !httpURL.MatchString(d.JWKSURI)) {
+		if d.Issuer == "" || (d.JWKSURI != "" && !isHTTPURL(d.JWKSURI)) {
 			t.Fatalf("accepted %+v from %q", d, raw)
 		}
 	})
@@ -171,6 +179,8 @@ func FuzzKeySetURL(f *testing.F) {
 	f.Add("https://a", "kubeadm", "")
 	f.Add("https://a", "weird", "")
 	f.Add("", "", "ftp://x")
+	f.Add("", "", "https://[")
+	f.Add("", "explicit", "")
 	f.Fuzz(func(t *testing.T, issuer, typ, explicit string) {
 		in := Issuer{URL: issuer, Type: Type(typ), ExplicitURL: explicit}
 		u, err := in.KeySetURL()
@@ -186,6 +196,9 @@ func FuzzKeySetURL(f *testing.F) {
 				t.Fatalf("an error outside the contract: %v", err)
 			}
 			return
+		}
+		if strings.TrimSpace(explicit) != "" && !isHTTPURL(u) {
+			t.Fatalf("explicit %q answered with %q", explicit, u)
 		}
 		// an unknown type is never answered with a guess, unless an explicit URL was given
 		tt := Type(strings.TrimSpace(typ))

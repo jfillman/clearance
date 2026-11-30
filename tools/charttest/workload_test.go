@@ -271,3 +271,37 @@ func TestMaxTokenAgeAgainstTheChartsOwnCallers(t *testing.T) {
 		t.Error("the grc caller does not project 3600-second tokens any more: the 1h floor above is stale")
 	}
 }
+
+// Numeric and out-of-range ages are refused, not defaulted or wrapped: Sprig's default treats a numeric 0 as empty and its
+// arithmetic wraps, so the chart checks the type and the size of each part before it multiplies.
+func TestMaxTokenAgeIsNotDefaultedOrWrapped(t *testing.T) {
+	base := []string{"-f", valuesFile("jwks-values.yaml")}
+	for _, set := range [][]string{
+		{"--set", "auth.workload.maxTokenAge=0"}, {"--set", "auth.workload.maxTokenAge=3600"}, {"--set", "auth.workload.maxTokenAge=false"},
+		{"--set-string", "auth.workload.maxTokenAge=0"}, {"--set", "auth.workload.maxTokenAge=5124095576030433h"},
+		{"--set", "auth.workload.maxTokenAge=999999h"}, {"--set", "auth.workload.maxTokenAge=100000m"}, {"--set", "auth.workload.maxTokenAge=1h1000000s"},
+	} {
+		out, err := helm(t, append(append([]string{}, base...), set...)...)
+		if err == nil || !strings.Contains(out, "auth.workload.maxTokenAge") {
+			t.Errorf("%v accepted: %v\n%.200s", set, err, out)
+		}
+	}
+	// without jwks the age and a numeric zero are refused too, not ignored
+	for _, set := range [][]string{{"--set", "auth.workload.maxTokenAge=0"}, {"--set", "auth.workload.maxTokenAge=1h"}} {
+		out, err := helm(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, set...)...)
+		if err == nil || !strings.Contains(out, "need auth.workload.mode=jwks") {
+			t.Errorf("tokenreview with %v: %v\n%.200s", set, err, out)
+		}
+	}
+	// large but valid spellings are fine, and null and "" are the default
+	for _, age := range []string{"24h", "1440m", "86400s", "23h59m59s", "00001h"} {
+		if _, err := helm(t, append(append([]string{}, base...), "--set", "auth.workload.maxTokenAge="+age)...); err != nil {
+			t.Errorf("%s refused: %v", age, err)
+		}
+	}
+	for _, set := range [][]string{{"--set", "auth.workload.maxTokenAge=null"}, {"--set-string", "auth.workload.maxTokenAge="}} {
+		if _, err := helm(t, append(append([]string{}, base...), set...)...); err != nil {
+			t.Errorf("%v refused: %v", set, err)
+		}
+	}
+}

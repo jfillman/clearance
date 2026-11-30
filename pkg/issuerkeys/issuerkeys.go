@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -94,16 +95,19 @@ func DiscoveryURL(issuer string) string {
 }
 
 // KeySetURL is the URL of the issuer's key set, without fetching anything. An explicit URL always wins (it must be http or
-// https: ErrBadURL). Otherwise the type picks the path; with no type an EKS issuer is recognised by its shape and anything
+// https with a host: ErrBadURL). Otherwise the type picks the path; with no type an EKS issuer is recognised by its shape and anything
 // else is refused (ErrUnknownIssuer). An empty issuer and no explicit URL has no key set: "" and no error. An oidc issuer
 // needs its discovery document: ErrDiscoveryRequired.
 func (i Issuer) KeySetURL() (string, error) {
 	issuer, t, explicit := strings.TrimSpace(i.URL), Type(strings.TrimSpace(string(i.Type))), strings.TrimSpace(i.ExplicitURL)
 	if issuer == "" && explicit == "" {
+		if t == TypeExplicit {
+			return "", ErrNoExplicitURL
+		}
 		return "", nil
 	}
 	if explicit != "" {
-		if !httpURL.MatchString(explicit) {
+		if !isHTTPURL(explicit) {
 			return "", fmt.Errorf("%w: the explicit key set URL is %q", ErrBadURL, explicit)
 		}
 		return explicit, nil
@@ -154,6 +158,15 @@ func (i Issuer) Resolve(ctx context.Context, fetch Fetcher) (string, error) {
 	return d.JWKSURI, nil
 }
 
+// isHTTPURL is a URL that parses, has the scheme http or https, no blank, and a host: "https://[" and "https:///x" are not.
+func isHTTPURL(s string) bool {
+	if !httpURL.MatchString(s) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != ""
+}
+
 func known(t Type) bool {
 	for _, k := range Types() {
 		if k == t {
@@ -191,7 +204,7 @@ func ParseDiscovery(raw []byte) (Discovery, error) {
 	if d.Issuer == "" {
 		return Discovery{}, fmt.Errorf("%w: document has no issuer", ErrDiscovery)
 	}
-	if d.JWKSURI != "" && !httpURL.MatchString(d.JWKSURI) {
+	if d.JWKSURI != "" && !isHTTPURL(d.JWKSURI) {
 		return Discovery{}, fmt.Errorf("%w: jwks_uri %q is not an http(s) URL", ErrDiscovery, d.JWKSURI)
 	}
 	return d, nil

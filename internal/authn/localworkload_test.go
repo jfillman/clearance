@@ -411,20 +411,24 @@ func TestWorkloadFromEnv(t *testing.T) {
 		e    func(string) string
 		want string
 	}{
-		"jwks without an issuer":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks"), "needs CLEARANCE_WORKLOAD_ISSUER"},
-		"an http issuer":          {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "http://k.example"), "not an https URL"},
-		"an issuer with a blank":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example "), "not an https URL"},
-		"not a URL":               {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "kubernetes"), "not an https URL"},
-		"another mode":            {env("CLEARANCE_WORKLOAD_AUTH", "jwt"), "tokenreview or jwks"},
-		"an issuer without jwks":  {env("CLEARANCE_WORKLOAD_ISSUER", localIss), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
-		"an age without jwks":     {env("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "1h"), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
-		"an age that is no span":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "soon"), "Go duration"},
-		"a zero age":              {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "0s"), "Go duration"},
-		"a negative age":          {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "-1h"), "Go duration"},
-		"an age over a day":       {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "25h"), "Go duration"},
-		"the people's issuer":     {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_OIDC_ISSUER", localIss+"/", "CLEARANCE_OIDC_AUDIENCE", "a", "CLEARANCE_OIDC_ALLOWED_USERS", "*"), "shared issuer"},
-		"the foreign issuer":      {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*"), "shared issuer"},
-		"a listed foreign issuer": {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTERS", `[{"cluster":"c","issuer":"`+localIss+`","serviceAccounts":["*/*"]}]`), "already the CLEARANCE_WORKLOAD_ISSUER"},
+		"jwks without an issuer":           {env("CLEARANCE_WORKLOAD_AUTH", "jwks"), "needs CLEARANCE_WORKLOAD_ISSUER"},
+		"an http issuer":                   {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "http://k.example"), "not an https URL"},
+		"an issuer with a blank":           {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example "), "not an https URL"},
+		"not a URL":                        {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "kubernetes"), "not an https URL"},
+		"an issuer with a query":           {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example/cluster?region=west"), "query or fragment"},
+		"an issuer with a fragment":        {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example/cluster#a"), "query or fragment"},
+		"an issuer with an empty query":    {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example/cluster?"), "query or fragment"},
+		"an issuer with an empty fragment": {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example/cluster#"), "query or fragment"},
+		"another mode":                     {env("CLEARANCE_WORKLOAD_AUTH", "jwt"), "tokenreview or jwks"},
+		"an issuer without jwks":           {env("CLEARANCE_WORKLOAD_ISSUER", localIss), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
+		"an age without jwks":              {env("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "1h"), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
+		"an age that is no span":           {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "soon"), "Go duration"},
+		"a zero age":                       {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "0s"), "Go duration"},
+		"a negative age":                   {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "-1h"), "Go duration"},
+		"an age over a day":                {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "25h"), "Go duration"},
+		"the people's issuer":              {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_OIDC_ISSUER", localIss+"/", "CLEARANCE_OIDC_AUDIENCE", "a", "CLEARANCE_OIDC_ALLOWED_USERS", "*"), "shared issuer"},
+		"the foreign issuer":               {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*"), "shared issuer"},
+		"a listed foreign issuer":          {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTERS", `[{"cluster":"c","issuer":"`+localIss+`","serviceAccounts":["*/*"]}]`), "already the CLEARANCE_WORKLOAD_ISSUER"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := FromEnv(c.e)
@@ -489,13 +493,15 @@ func FuzzParseWorkload(f *testing.F) {
 	f.Add("tokenreview", "x", "y")
 	f.Add("jwks", "http://a", "-5s")
 	f.Add("jwks", "HTTPS://k.example", "1h")
+	f.Add("jwks", "https://k.example/c?x=1", "1h")
+	f.Add("jwks", "https://k.example/c#x", "1h")
 	f.Fuzz(func(t *testing.T, mode, issuer, age string) {
 		c, err := parseWorkload(mode, issuer, age)
 		if err != nil {
 			return
 		}
 		// The scheme is the parsed one (url.Parse folds HTTPS to https); the issuer itself stays exactly as given.
-		if u, perr := url.Parse(c.Issuer); c.JWKS && (perr != nil || u.Scheme != "https" || u.Host == "" || c.Issuer != issuer || c.MaxAge <= 0 || c.MaxAge > MaxMaxTokenAge) {
+		if u, perr := url.Parse(c.Issuer); c.JWKS && (perr != nil || u.Scheme != "https" || u.Host == "" || c.Issuer != issuer || strings.ContainsAny(c.Issuer, "?#") || c.MaxAge <= 0 || c.MaxAge > MaxMaxTokenAge) {
 			t.Fatalf("accepted %q %q %q as %+v", mode, issuer, age, c)
 		}
 		if !c.JWKS && (issuer != "" || age != "") {
@@ -504,24 +510,45 @@ func FuzzParseWorkload(f *testing.F) {
 	})
 }
 
+// within runs fn in a goroutine and fails the test, instead of hanging it, if fn has not returned after d.
+func within(t *testing.T, d time.Duration, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() { defer close(done); fn() }()
+	select {
+	case <-done:
+	case <-time.After(d):
+		t.Fatalf("%s did not return within %v", what, d)
+	}
+}
+
 // A caller waiting on a discovery check that is slow gives up with its own context, and the check goes on for the others.
 func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	k, _ := keys(t)
 	f := newLocalFixture(t)
 	f.block = make(chan struct{})
+	var once sync.Once
+	release := func() { once.Do(func() { close(f.block) }) }
+	t.Cleanup(release) // a failure must not leave the stub's request waiting
 	for i := 0; i < 3; i++ {
-		ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
-		start := time.Now()
-		err := f.Ready(ctx)
-		cancel()
-		if !errors.Is(err, ErrWorkloadNotReady) || time.Since(start) > 2*time.Second {
-			t.Fatalf("Ready = %v after %v", err, time.Since(start))
+		var err error
+		within(t, 2*time.Second, "Ready with a 50ms context", func() {
+			ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+			defer cancel()
+			err = f.Ready(ctx)
+		})
+		if !errors.Is(err, ErrWorkloadNotReady) {
+			t.Fatalf("Ready = %v", err)
 		}
 	}
 	// a request deadline is honoured the same way
-	ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
-	defer cancel()
-	if _, err := f.Authenticate(ctx, localToken(t, k, "k1", nil)); err == nil {
+	var err error
+	within(t, 2*time.Second, "Authenticate with a 50ms context", func() {
+		ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+		defer cancel()
+		_, err = f.Authenticate(ctx, localToken(t, k, "k1", nil))
+	})
+	if err == nil {
 		t.Fatal("accepted while discovery is still running")
 	}
 	f.mu.Lock()
@@ -530,15 +557,22 @@ func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("%d discovery requests for callers that waited on one", n)
 	}
-	close(f.block)
-	deadline := time.Now().Add(5 * time.Second)
-	for f.Ready(bg) != nil {
-		if time.Now().After(deadline) {
-			t.Fatal("never became ready after discovery answered")
-		}
-		time.Sleep(10 * time.Millisecond)
+	release()
+	ready := false
+	for deadline := time.Now().Add(5 * time.Second); !ready && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		within(t, 2*time.Second, "Ready after discovery answered", func() {
+			ctx, cancel := context.WithTimeout(bg, time.Second)
+			defer cancel()
+			ready = f.Ready(ctx) == nil
+		})
 	}
-	if _, err := f.Authenticate(bg, localToken(t, k, "k1", nil)); err != nil {
+	if !ready {
+		t.Fatal("never became ready after discovery answered")
+	}
+	within(t, 2*time.Second, "Authenticate once ready", func() {
+		_, err = f.Authenticate(bg, localToken(t, k, "k1", nil))
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 }

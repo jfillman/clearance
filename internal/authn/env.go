@@ -165,6 +165,10 @@ func parseWorkload(mode, issuer, maxAge string) (WorkloadConfig, error) {
 	if u, err := url.Parse(issuer); err != nil || u.Scheme != "https" || u.Host == "" || issuer != strings.TrimSpace(issuer) {
 		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q is not an https URL", issuer)
 	}
+	// A service-account issuer is a URL without a query or fragment, so a discovery document never carries one that matches.
+	if strings.ContainsAny(issuer, "?#") {
+		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q has a query or fragment: an issuer URL has neither", issuer)
+	}
 	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge}
 	if maxAge != "" {
 		d, err := time.ParseDuration(maxAge)
