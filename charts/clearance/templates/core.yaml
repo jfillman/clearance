@@ -394,6 +394,10 @@ spec:
             - name: CLEARANCE_SYNC_SEND_MAX_RECORDS
               value: {{ . | quote }}
             {{- end }}
+            {{- with .maxRecordBytes }}
+            - name: CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .maxBody }}
             - name: CLEARANCE_SYNC_SEND_MAX_BODY
               value: {{ . | quote }}

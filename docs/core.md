@@ -266,6 +266,7 @@ The evidence ledger is **off unless `CLEARANCE_LEDGER_DIR` is set** ([The eviden
 | `CLEARANCE_SYNC_SEND_TOKEN_FILE` | The audience-bound token, read on every request. | `/var/run/secrets/clearance-sync/token` |
 | `CLEARANCE_SYNC_SEND_CURSOR_FILE` | Where to keep the receiver's head between runs, for a start when the receiver cannot be asked. | none |
 | `CLEARANCE_SYNC_SEND_MAX_RECORDS`, `CLEARANCE_SYNC_SEND_MAX_BODY` | Records per batch (at most 2000) and bytes per request (at most 16 MiB). | 500, 4 MiB |
+| `CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES` | The largest canonical record the sender sends (at most 256 KiB). A record above it stops the sender with that reason; a receiver with a smaller limit refuses what it cannot take. | 256 KiB |
 | `CLEARANCE_SYNC_SEND_INTERVAL`, `CLEARANCE_SYNC_SEND_MAX_BACKOFF` | How often an idle sender looks for new records (1s to 1h) and the longest wait between failed attempts (1s to 6h). | `5s`, `15m` |
 
 The source of truth is the package documentation of `internal/core`, `internal/bundles`, `internal/vocab` and

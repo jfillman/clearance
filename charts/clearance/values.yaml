@@ -284,6 +284,8 @@ sync:
     cursorFile: ""
     # CLEARANCE_SYNC_SEND_MAX_RECORDS (0: 500, at most 2000) and _MAX_BODY (0: 4194304 bytes, at most 16 MiB).
     maxRecords: 0
+    # CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES: the largest record sent (0: 262144, the protocol ceiling).
+    maxRecordBytes: 0
     maxBody: 0
     # CLEARANCE_SYNC_SEND_INTERVAL (a Go duration, 1s to 1h; empty: 5s) and _MAX_BACKOFF (1s to 6h; empty: 15m).
     interval: ""

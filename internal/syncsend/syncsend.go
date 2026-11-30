@@ -96,6 +96,9 @@ type Config struct {
 	CursorFile string
 	// MaxRecords is records per batch (default DefaultMaxRecords, at most the verifier's ceiling).
 	MaxRecords int
+	// MaxRecordBytes is the largest canonical record the sender will send (default the protocol ceiling, 256 KiB). A record
+	// above it stops the sender with a reason; a receiver with a smaller limit refuses what it cannot take.
+	MaxRecordBytes int
 	// MaxBody is the largest request body the sender will make (default DefaultMaxBody, at most CeilingMaxBody). A 413
 	// lowers it to what the receiver says its limit is.
 	MaxBody int
@@ -208,7 +211,7 @@ func New(cfg Config, opt Options) (*Sender, error) {
 		opt.Log = slog.Default()
 	}
 	s := &Sender{cfg: cfg, opt: opt, http: &hc, log: opt.Log, clk: opt.Clock, cap: cfg.MaxRecords, maxBody: cfg.MaxBody,
-		lim: syncverify.Limits{MaxRecords: cfg.MaxRecords}.Defaulted()}
+		lim: syncverify.Limits{MaxRecords: cfg.MaxRecords, MaxRecordBytes: cfg.MaxRecordBytes}.Defaulted()}
 	s.st = Status{Enabled: true, Stream: cfg.Stream, Binding: cfg.Binding, State: StateSending}
 	return s, nil
 }
@@ -245,6 +248,12 @@ func (c Config) Resolved() (Config, error) {
 	}
 	if c.MaxRecords < 1 || c.MaxRecords > syncverify.CeilingMaxRecords {
 		return c, fmt.Errorf("syncsend: records per batch is 1 to %d", syncverify.CeilingMaxRecords)
+	}
+	if c.MaxRecordBytes == 0 {
+		c.MaxRecordBytes = syncverify.CeilingMaxRecordBytes // the most any receiver accepts; a smaller receiver refuses what it cannot take
+	}
+	if c.MaxRecordBytes < 1 || c.MaxRecordBytes > syncverify.CeilingMaxRecordBytes {
+		return c, fmt.Errorf("syncsend: the record limit is 1 to %d bytes", syncverify.CeilingMaxRecordBytes)
 	}
 	if c.MaxBody == 0 {
 		c.MaxBody = DefaultMaxBody
@@ -607,8 +616,16 @@ func (s *Sender) adopt(ctx context.Context, h syncverify.Head) outcome {
 
 // stopSelfCheck stops the sender on a refusal of its own check, which is never a thing to retry.
 func (s *Sender) stopSelfCheck(f *syncverify.Failure) outcome {
-	return s.stop(f.Code, "the sender's own check of the batch refused it, so nothing was sent: "+f.Message)
+	msg := "the sender's own check of the batch refused it, so nothing was sent: " + f.Message
+	if f.Code == syncverify.CodeInvalidRecord {
+		msg += fmt.Sprintf(" (the sender's record limit is %d bytes: CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES, at most %d, and the receiver's must be as large)",
+			s.lim.MaxRecordBytes, syncverify.CeilingMaxRecordBytes)
+	}
+	return s.stop(f.Code, msg)
 }
+
+// forgetHead drops what the sender believes the receiver holds, so the next round asks the receiver.
+func (s *Sender) forgetHead() { s.known, s.acc = false, nil }
 
 // batchRequest is POST /v1/sync/records.
 type batchRequest struct {
@@ -735,6 +752,9 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 
 	a, err := s.do(ctx, http.MethodPost, "/v1/sync/records", body)
 	if err != nil {
+		// The batch may have been committed and only its answer lost: the head is no longer known. The next attempt reads
+		// the receiver's head first and never resends from the old one.
+		s.forgetHead()
 		return s.fail(err.Error(), 0)
 	}
 	switch {
@@ -757,6 +777,9 @@ func (s *Sender) sendBatch(ctx context.Context) outcome {
 	case a.status == http.StatusConflict && a.apiError().Code == syncverify.CodeGap:
 		return s.rewind(ctx, a.apiError())
 	case transient(a.status):
+		if a.status != http.StatusTooManyRequests { // a 5xx or 408 does not say the batch was not committed
+			s.forgetHead()
+		}
 		return s.fail(fmt.Sprintf("the receiver answered %d", a.status), a.retryAfter)
 	default:
 		e := a.apiError()
@@ -794,9 +817,18 @@ func (s *Sender) acked(ctx context.Context, a answer, end int64, lastHash string
 		return s.fail("the receiver's answer is not what the protocol says", 0)
 	}
 	if r.Stopped != nil {
-		// A stream with no binding keeps the valid prefix and names the first bad record.
-		if r.Head.Count > s.head.Count && r.Head.Count < end {
-			s.moveHead(r.Head, nil, r.AttestedCount, int(r.Head.Count-s.head.Count))
+		// Only a stream with no binding keeps a valid prefix; a checkpoint batch is all or nothing, so a partial answer to one
+		// is not trusted and the head is read again.
+		if s.cfg.Binding != BindingNone {
+			s.forgetHead()
+			return s.fail("the receiver answered a checkpoint batch with a partial result", 0)
+		}
+		if k := r.Head.Count - s.head.Count; k > 0 && r.Head.Count < end {
+			// The head is the sender's own record there, or it is not taken.
+			if r.Head.Hash != hashes[k-1] {
+				return s.stop(syncverify.CodeFork, "the receiver's head after a partial batch is not this chain's record")
+			}
+			s.moveHead(r.Head, nil, r.AttestedCount, int(k))
 		}
 		// The receiver's words stay out of the status and the log: its code, if it is one of the protocol's, and ours.
 		code := knownCode(r.Stopped.Code)

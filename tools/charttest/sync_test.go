@@ -11,7 +11,7 @@ func syncFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, "-f", valuesFile("full-values.yaml"), "--set", "sync.send.enabled=true", "--set", "sync.send.url=https://receiver.example.test",
 		"--set", "sync.send.stream=site-a", "--set", "sync.send.audience=receiver.example.test", "--set", "sync.send.cursorFile=/var/lib/clearance/sync/cursor",
-		"--set", "sync.send.maxRecords=100", "--set", "sync.send.maxBody=1048576", "--set", "sync.send.interval=10s", "--set", "sync.send.maxBackoff=5m")
+		"--set", "sync.send.maxRecords=100", "--set", "sync.send.maxBody=1048576", "--set", "sync.send.maxRecordBytes=131072", "--set", "sync.send.interval=10s", "--set", "sync.send.maxBackoff=5m")
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
 		if strings.HasPrefix(k, "CLEARANCE_SYNC_SEND") {

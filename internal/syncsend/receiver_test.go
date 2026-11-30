@@ -164,6 +164,7 @@ type receiver struct {
 
 	posts         []postLog
 	arrivals      int
+	dropNext      bool // the next records POST is committed and its connection closed before the answer
 	gets          int
 	getRetryAfter string
 	cpPosts       int
@@ -342,12 +343,24 @@ func (rc *receiver) records(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lg.CPSize, lg.ProofLen = cp.Size, len(proof)
-		n, f := syncverify.VerifyBinding(rc.acc, newHashes, cp, proof)
+		// root(N) is the root of the stream's first N records once the batch is applied: the held prefix before the batch
+		// (never the full held tree, for a replay that ends before the head) and then the batch's own hashes.
+		prefix, err := syncverify.NewAccumulator(syncverify.Frontier{})
+		if err == nil {
+			for _, h := range rc.hashes[:min(req.From, int64(len(rc.hashes)))] {
+				_ = prefix.Add(h)
+			}
+		}
+		all := make([]string, len(parsed))
+		for i, m := range parsed {
+			all[i] = m["hash"].(string)
+		}
+		n, f := syncverify.VerifyBinding(prefix, all, cp, proof)
 		if f != nil {
 			fail(409, f, nil)
 			return
 		}
-		attested = n
+		attested = max(rc.attested, n)
 	}
 	for _, h := range newHashes {
 		_ = rc.acc.Add(h)
@@ -357,6 +370,13 @@ func (rc *receiver) records(w http.ResponseWriter, r *http.Request) {
 	rc.attested = attested
 	lg.Status = 200
 	rc.posts = append(rc.posts, lg)
+	if rc.dropNext { // committed, and the answer is lost
+		rc.dropNext = false
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			_ = conn.Close()
+		}
+		return
+	}
 	rc.reply(w, 200, map[string]any{"stream": stream, "accepted": res.Accepted, "skipped": res.Skipped, "head": rc.head,
 		"attested_count": rc.attested, "stopped": nil})
 }

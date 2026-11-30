@@ -645,7 +645,7 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- define "clearance.syncSendGuards" -}}
 {{- $s := .Values.sync.send -}}
 {{- if not $s.enabled }}
-{{- if or $s.url $s.stream $s.audience $s.cursorFile $s.maxRecords $s.maxBody $s.interval $s.maxBackoff $s.egress (ne (toString $s.binding) "checkpoint") (ne (int $s.tokenExpirationSeconds) 3600) }}{{ fail "sync.send.* settings need sync.send.enabled (CLEARANCE_SYNC_SEND_* with the sender off would silently do nothing)" }}{{ end -}}
+{{- if or $s.url $s.stream $s.audience $s.cursorFile $s.maxRecords $s.maxRecordBytes $s.maxBody $s.interval $s.maxBackoff $s.egress (ne (toString $s.binding) "checkpoint") (ne (int $s.tokenExpirationSeconds) 3600) }}{{ fail "sync.send.* settings need sync.send.enabled (CLEARANCE_SYNC_SEND_* with the sender off would silently do nothing)" }}{{ end -}}
 {{- else }}
 {{- if not (and $s.url $s.stream $s.audience) }}{{ fail "sync.send.enabled needs sync.send.url, sync.send.stream and sync.send.audience (the receiver's CLEARANCE_AUDIENCE the projected token is bound to)" }}{{ end -}}
 {{- if not (has (toString $s.binding) (list "checkpoint" "none")) }}{{ fail "sync.send.binding is checkpoint or none" }}{{ end -}}

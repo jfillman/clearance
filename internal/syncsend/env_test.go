@@ -17,7 +17,7 @@ func TestFromEnvIsOffUnlessSwitchedOn(t *testing.T) {
 			t.Fatalf("%v: %+v, %v", m, cfg, err)
 		}
 	}
-	for _, k := range []string{"URL", "STREAM", "BINDING", "TOKEN_FILE", "CURSOR_FILE", "MAX_RECORDS", "MAX_BODY", "INTERVAL", "MAX_BACKOFF"} {
+	for _, k := range []string{"URL", "STREAM", "BINDING", "TOKEN_FILE", "CURSOR_FILE", "MAX_RECORDS", "MAX_RECORD_BYTES", "MAX_BODY", "INTERVAL", "MAX_BACKOFF"} {
 		_, err := syncsend.FromEnv(env(map[string]string{"CLEARANCE_SYNC_SEND_" + k: "x"}))
 		if err == nil || !strings.Contains(err.Error(), "CLEARANCE_SYNC_SEND_"+k) {
 			t.Errorf("%s with the switch off: %v", k, err)

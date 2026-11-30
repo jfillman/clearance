@@ -16,12 +16,13 @@ import (
 //	CLEARANCE_SYNC_SEND_TOKEN_FILE   the audience-bound token, read on every request (default DefaultTokenFile)
 //	CLEARANCE_SYNC_SEND_CURSOR_FILE  where to keep the receiver's head between runs (default: none; the receiver is asked)
 //	CLEARANCE_SYNC_SEND_MAX_RECORDS  records per batch (default 500, at most 2000)
+//	CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES  the largest record sent (default and ceiling 256 KiB)
 //	CLEARANCE_SYNC_SEND_MAX_BODY     bytes per request (default 4 MiB, at most 16 MiB)
 //	CLEARANCE_SYNC_SEND_INTERVAL     how often an idle sender looks for new records (a Go duration, default 5s)
 //	CLEARANCE_SYNC_SEND_MAX_BACKOFF  the longest wait between failed attempts (a Go duration, default 15m)
 var envNames = []string{"CLEARANCE_SYNC_SEND_URL", "CLEARANCE_SYNC_SEND_STREAM", "CLEARANCE_SYNC_SEND_BINDING",
 	"CLEARANCE_SYNC_SEND_TOKEN_FILE", "CLEARANCE_SYNC_SEND_CURSOR_FILE", "CLEARANCE_SYNC_SEND_MAX_RECORDS",
-	"CLEARANCE_SYNC_SEND_MAX_BODY", "CLEARANCE_SYNC_SEND_INTERVAL", "CLEARANCE_SYNC_SEND_MAX_BACKOFF"}
+	"CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES", "CLEARANCE_SYNC_SEND_MAX_BODY", "CLEARANCE_SYNC_SEND_INTERVAL", "CLEARANCE_SYNC_SEND_MAX_BACKOFF"}
 
 // FromEnv reads the sender's Config. It returns nil, nil when the sender is off.
 func FromEnv(getenv func(string) string) (*Config, error) {
@@ -62,6 +63,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	}
 	for _, f := range []func() error{
 		func() error { return num("CLEARANCE_SYNC_SEND_MAX_RECORDS", &c.MaxRecords) },
+		func() error { return num("CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES", &c.MaxRecordBytes) },
 		func() error { return num("CLEARANCE_SYNC_SEND_MAX_BODY", &c.MaxBody) },
 		func() error { return dur("CLEARANCE_SYNC_SEND_INTERVAL", &c.Interval) },
 		func() error { return dur("CLEARANCE_SYNC_SEND_MAX_BACKOFF", &c.MaxBackoff) },

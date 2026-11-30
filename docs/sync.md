@@ -463,6 +463,13 @@ applies stays the one above: for a batch ending at `N`, `root(N)` is the root of
 batch is applied (the held prefix plus the batch's new records), and the proof is checked from `N` to the signed `M`. For a stream with no binding it then
 sends the ledger's latest checkpoint alone (`POST /v1/sync/checkpoints`) when it covers records the receiver holds.
 
+**A lost answer.** If a records request fails at the transport level, or is answered `408` or `5xx`, the batch may have been
+committed. The sender forgets its head and reads the receiver's again before it sends anything, so it never resends from the
+old head. A head the receiver reports is taken only after its hash is checked against this chain; a partial result is taken
+only for a stream with no binding (a `checkpoint` batch is all or nothing, and a partial answer to one is not trusted).
+`CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES` (default and ceiling 256 KiB) is the largest record the sender sends; a record above it
+stops the sender with that reason.
+
 **Batches** are bounded by count (`MAX_RECORDS`, default 500, at most 2000) and by encoded bytes (`MAX_BODY`, default
 4 MiB, at most 16 MiB), with room kept for the checkpoint and proof. A `413` halves the batch and sends it again (and takes
 the receiver's `max_body` as the new limit); a `413` on a single record stops the sender, since halving cannot mend it.
