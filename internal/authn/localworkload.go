@@ -168,6 +168,10 @@ func (a *LocalWorkloadAuthenticator) check(ctx context.Context) error {
 	return nil
 }
 
+// Start refreshes the cluster's signing keys on their own schedule until ctx ends (JWKS.Run), so a retired key is dropped
+// within KeyRefresh without a token or a readiness probe to trigger it.
+func (a *LocalWorkloadAuthenticator) Start(ctx context.Context) { go a.Keys.Run(ctx) }
+
 // Ready is nil once the issuer has been checked (see ensure) and the signing keys are not older than KeyMaxStale. A probe
 // that finds them past KeyRefresh starts the fetch, and one that finds them past KeyMaxStale waits for it, so an authenticator
 // that went unready comes back by itself when the API server answers, with no traffic needed.

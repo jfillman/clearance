@@ -876,6 +876,9 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	if log == nil {
 		log = slog.Default()
 	}
+	if s, ok := cfg.Auth.(authn.Starter); ok {
+		s.Start(ctx) // the workload signing keys' refresh timer, until ctx ends
+	}
 	tlsLn, err := cfg.TLS.Listen()
 	if err != nil {
 		return fmt.Errorf("core: %w", err)

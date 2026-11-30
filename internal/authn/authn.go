@@ -4,6 +4,12 @@ package authn
 
 import "context"
 
+// Starter is an authenticator with something to keep running (a key refresh): Start runs it until ctx ends. The core and the
+// api call it once they run.
+type Starter interface {
+	Start(ctx context.Context)
+}
+
 // The kinds of caller. Python's Principal.kind was "user" for a person and "workload" for everything else.
 const (
 	KindServiceAccount  = "service-account"

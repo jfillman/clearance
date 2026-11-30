@@ -879,3 +879,118 @@ func TestTheConfiguredKeyBoundIsUsed(t *testing.T) {
 		t.Fatalf("zero config: %+v", a.Keys)
 	}
 }
+
+// A principal the cache holds is not served once the verifier's keys are past their limit: it goes to the verifier, which
+// refuses it, however much of its cache time is left.
+func TestACachedWorkloadPrincipalHonoursFailClosed(t *testing.T) {
+	k, _ := keys(t)
+	f := newLocalFixture(t)
+	var clock atomic.Int64
+	clock.Store(localNow.Unix())
+	now := func() time.Time { return time.Unix(clock.Load(), 0) }
+	f.Now, f.Keys.Now = now, now
+	f.Keys.RefreshEvery, f.Keys.MaxStale = 5*time.Minute, 10*time.Minute
+	cache := NewCachingAuthenticator(&RoutingAuthenticator{Workload: f.LocalWorkloadAuthenticator})
+	cache.Now = now
+	token := func() string {
+		n := clock.Load()
+		return localToken(t, k, "k1", map[string]any{"iat": n - 10, "exp": n + 3590, "nbf": n - 10, "jti": fmt.Sprint(n)})
+	}
+	advance := func(d time.Duration) { clock.Add(int64(d / time.Second)) }
+	if _, err := cache.Authenticate(bg, token()); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.jwksErr = errors.New("api server unreachable")
+	f.mu.Unlock()
+	advance(9*time.Minute + 50*time.Second) // inside the limit, the refresh fails
+	tok := token()
+	if _, err := cache.Authenticate(bg, tok); err != nil {
+		t.Fatalf("refused inside the limit: %v", err)
+	}
+	// still cached for 60s; a hit inside the limit is served from the cache
+	advance(5 * time.Second)
+	if _, err := cache.Authenticate(bg, tok); err != nil {
+		t.Fatalf("a cached principal inside the limit is refused: %v", err)
+	}
+	// 30 s later the keys are past the limit and the cache entry has ~25 s left: it must not be served
+	advance(30 * time.Second)
+	if _, err := cache.Authenticate(bg, tok); err == nil {
+		t.Fatal("a cached workload principal was served after the keys went past the limit")
+	}
+	if err := cache.Ready(bg); !errors.Is(err, ErrWorkloadNotReady) {
+		t.Fatalf("Ready = %v", err)
+	}
+	// once a fetch succeeds the same token is accepted again
+	f.mu.Lock()
+	f.jwksErr = nil
+	f.mu.Unlock()
+	advance(2 * time.Minute)
+	tok = token()
+	if _, err := cache.Authenticate(bg, tok); err != nil {
+		t.Fatalf("not accepted after a successful fetch: %v", err)
+	}
+}
+
+// Other principals are cached as before, and tokenreview mode (no readiness to consult) too.
+func TestTheCacheStillServesOtherPrincipals(t *testing.T) {
+	var calls atomic.Int32
+	inner := AuthenticatorFunc(func(context.Context, string) (Principal, error) {
+		calls.Add(1)
+		return Principal{ID: "user:a", Kind: KindPerson}, nil
+	})
+	k, _ := keys(t)
+	tok := localToken(t, k, "k1", map[string]any{"iat": time.Now().Unix(), "exp": time.Now().Unix() + 600})
+	c := NewCachingAuthenticator(&RoutingAuthenticator{Workload: inner})
+	for i := 0; i < 3; i++ {
+		if _, err := c.Authenticate(bg, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("%d verifier calls for 3 cached lookups", calls.Load())
+	}
+	o := &opener{status: map[string]any{"authenticated": true, "audiences": []string{"clearance"}, "user": map[string]any{"username": "system:serviceaccount:a:b"}}}
+	tr := NewCachingAuthenticator(&RoutingAuthenticator{Workload: workload(t, o)})
+	for i := 0; i < 3; i++ {
+		if _, err := tr.Authenticate(bg, tok); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(o.calls) != 1 {
+		t.Fatalf("%d token reviews for 3 cached lookups", len(o.calls))
+	}
+}
+
+// Start runs the key refresh through the cache and the router, and a context ends it.
+func TestStartReachesTheKeyRefresh(t *testing.T) {
+	f := newLocalFixture(t)
+	if err := f.Ready(bg); err != nil {
+		t.Fatal(err)
+	}
+	f.Keys.RefreshEvery, f.Keys.MinRefresh = 40*time.Millisecond, 5*time.Millisecond
+	f.Keys.Now = time.Now
+	var a Authenticator = NewCachingAuthenticator(&RoutingAuthenticator{Workload: f.LocalWorkloadAuthenticator})
+	s, ok := a.(Starter)
+	if !ok {
+		t.Fatal("the cache is not a Starter")
+	}
+	ctx, cancel := context.WithCancel(bg)
+	s.Start(ctx)
+	before := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.jwksN }
+	n0 := before()
+	f.Keys.mu.Lock()
+	f.Keys.okAt = time.Now().Add(-time.Second) // the set is older than RefreshEvery
+	f.Keys.fetchedAt = f.Keys.okAt
+	f.Keys.mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for before() <= n0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if before() <= n0 {
+		t.Fatal("Start did not refresh the keys")
+	}
+	cancel()
+	// nothing to start in tokenreview mode
+	NewCachingAuthenticator(&RoutingAuthenticator{Workload: NewWorkloadAuthenticator("c")}).Start(bg)
+}

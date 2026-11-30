@@ -2,7 +2,13 @@ package authn
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
 	"errors"
+	"math/big"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -261,5 +267,137 @@ func TestTheLocalIssuerKeysRefreshOnABound(t *testing.T) {
 	f := newLocalFixture(t)
 	if f.Keys.RefreshEvery != DefaultKeyRefresh || f.Keys.MaxStale != DefaultKeyMaxStale || DefaultKeyRefresh >= DefaultKeyMaxStale {
 		t.Fatalf("refresh %v, stale %v", f.Keys.RefreshEvery, f.Keys.MaxStale)
+	}
+}
+
+// A set of keys that cannot verify anything is an unusable set: it never replaces the working keys or advances their clock.
+func TestInvalidKeysAreNotAUsableSet(t *testing.T) {
+	a, b, doc := twoKeys(t)
+	small, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offCurve := jwkOf(&ec.PublicKey, "off")
+	offCurve["y"] = base64.RawURLEncoding.EncodeToString(make([]byte, 32)) // (x, 0) is not on P-256 for this x
+	k, _ := keys(t)
+	evenN := jwkOf(&k.PublicKey, "even")
+	evenN["n"] = base64.RawURLEncoding.EncodeToString(new(big.Int).Lsh(k.N, 1).Bytes()) // 2n: even, and 2049 bits
+	for name, bad := range map[string]map[string]any{
+		"zero modulus":     {"kty": "RSA", "kid": "z", "n": "AA", "e": "Aw"},
+		"tiny modulus":     {"kty": "RSA", "kid": "t", "n": "AQAB", "e": "AQAB"},
+		"1024-bit modulus": jwkOf(&small.PublicKey, "s"),
+		"even modulus":     evenN,
+		"exponent 1":       {"kty": "RSA", "kid": "e1", "n": jwkOf(&k.PublicKey, "x")["n"], "e": "AQ"},
+		"even exponent":    {"kty": "RSA", "kid": "e2", "n": jwkOf(&k.PublicKey, "x")["n"], "e": "Ag"},
+		"point off curve":  offCurve,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRefreshFixture(t, doc(a))
+			if _, err := f.Key(bg, "A"); err != nil {
+				t.Fatal(err)
+			}
+			okAt := f.okAt
+			f.set(doc(bad), nil)
+			f.advance(2 * time.Minute)
+			_, err := f.Key(bg, bad["kid"].(string))
+			mustRefuse(t, err, "unavailable")
+			if _, err := f.Key(bg, "A"); err != nil {
+				t.Fatalf("the working key was replaced by an invalid-only set: %v", err)
+			}
+			if !f.okAt.Equal(okAt) {
+				t.Fatal("an invalid-only set advanced the freshness clock")
+			}
+			// a mixed set with a valid key succeeds, and only the valid key is kept
+			f.set(doc(bad, b), nil)
+			f.advance(2 * time.Minute)
+			if _, err := f.Key(bg, "B"); err != nil {
+				t.Fatalf("a mixed set is refused: %v", err)
+			}
+			if _, err := f.Key(bg, bad["kid"].(string)); err == nil {
+				t.Fatal("the invalid key is usable")
+			}
+		})
+	}
+	// and the first fetch of only invalid keys is no set at all
+	f := newRefreshFixture(t, doc(map[string]any{"kty": "RSA", "kid": "z", "n": "AA", "e": "Aw"}))
+	_, err = f.Key(bg, "z")
+	mustRefuse(t, err, "unavailable")
+}
+
+// Run refreshes the keys on a timer, with no lookup, and stops with its context.
+func TestRunRefreshesWithoutLookupsAndStops(t *testing.T) {
+	a, b, doc := twoKeys(t)
+	var n atomic.Int32
+	var mu sync.Mutex
+	cur := doc(a)
+	j := &JWKS{URL: "x", MinRefresh: 10 * time.Millisecond, RefreshEvery: 60 * time.Millisecond, MaxStale: time.Hour,
+		Fetch: func(context.Context, string) ([]byte, error) { n.Add(1); mu.Lock(); defer mu.Unlock(); return cur, nil }}
+	if _, err := j.Key(bg, "A"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(bg)
+	done := make(chan struct{})
+	go func() { j.Run(ctx); close(done) }()
+	mu.Lock()
+	cur = doc(b) // the issuer retires A
+	mu.Unlock()
+	deadline := time.Now().Add(5 * time.Second)
+	for n.Load() < 3 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if n.Load() < 3 {
+		t.Fatalf("%d fetches with no lookups", n.Load())
+	}
+	// no lookup was made, yet the retired key is already gone from the set
+	j.mu.Lock()
+	_, stillThere := j.keys["A"]
+	j.mu.Unlock()
+	if stillThere {
+		t.Fatal("the retired key is still cached after timer-driven refreshes")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not stop with its context")
+	}
+	after := n.Load()
+	time.Sleep(150 * time.Millisecond)
+	if n.Load() > after+1 { // at most one fetch that was already in flight
+		t.Fatalf("fetches went on after the context ended: %d -> %d", after, n.Load())
+	}
+	// without RefreshEvery there is nothing to run
+	idle := &JWKS{URL: "x"}
+	within(t, time.Second, "Run without RefreshEvery", func() { idle.Run(bg) })
+}
+
+// A failing fetch is retried no more often than MinRefresh by the timer.
+func TestRunRetriesAtMinRefreshAtMost(t *testing.T) {
+	a, _, doc := twoKeys(t)
+	var n atomic.Int32
+	var fail atomic.Bool
+	j := &JWKS{URL: "x", MinRefresh: 80 * time.Millisecond, RefreshEvery: 20 * time.Millisecond, MaxStale: time.Hour,
+		Fetch: func(context.Context, string) ([]byte, error) {
+			n.Add(1)
+			if fail.Load() {
+				return nil, errors.New("down")
+			}
+			return doc(a), nil
+		}}
+	if _, err := j.Key(bg, "A"); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	base := n.Load()
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	go j.Run(ctx)
+	time.Sleep(500 * time.Millisecond)
+	if got := n.Load() - base; got < 2 || got > 7 { // about every 80ms: 6, never every 20ms: 25
+		t.Fatalf("%d fetches in 500ms with MinRefresh 80ms", got)
 	}
 }

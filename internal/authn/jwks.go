@@ -17,6 +17,9 @@ import (
 	"time"
 )
 
+// MinRSABits is the smallest RSA modulus a key set may carry; a smaller key is skipped like any unusable one.
+const MinRSABits = 2048
+
 // MaxJWKSBytes caps an issuer's JWKS response.
 const MaxJWKSBytes = 1 << 20
 
@@ -236,6 +239,41 @@ func (j *JWKS) Fresh(ctx context.Context) error {
 	return nil
 }
 
+// Run keeps the key set fresh by itself until ctx ends: it fetches the set again when it is RefreshEvery old, with no lookup
+// needed, so the bound on a retired key holds without traffic. After a fetch that failed it asks again once MinRefresh has
+// passed. Without RefreshEvery there is nothing to do and it returns at once. It does not fetch a set that was never
+// fetched: that is the first lookup's (or the readiness probe's) job.
+func (j *JWKS) Run(ctx context.Context) {
+	if j.RefreshEvery <= 0 {
+		return
+	}
+	for {
+		j.mu.Lock()
+		now := j.now()
+		wait := 5 * time.Second // never fetched yet: look again soon
+		if !j.okAt.IsZero() {
+			next := j.okAt.Add(j.RefreshEvery)
+			if min := j.fetchedAt.Add(j.MinRefresh); next.Before(min) {
+				next = min
+			}
+			wait = next.Sub(now)
+		}
+		j.mu.Unlock()
+		if wait < time.Millisecond {
+			wait = time.Millisecond
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		// Past RefreshEvery this starts the fetch; past MaxStale it waits for it, which a stopped ctx ends.
+		_ = j.Fresh(ctx)
+	}
+}
+
 // fetchKeys fetches and parses the set; a set with no usable key is an error, so it never replaces a working one.
 func (j *JWKS) fetchKeys(ctx context.Context, fetch func(context.Context, string) ([]byte, error)) (map[string]crypto.PublicKey, error) {
 	raw, err := fetch(ctx, j.URL)
@@ -314,6 +352,10 @@ func (k jwk) public() (crypto.PublicKey, error) {
 	case "RSA":
 		n, err := b64(k.N)
 		if err != nil || len(n) == 0 {
+			return nil, fmt.Errorf("bad n")
+		}
+		// A modulus that cannot be an RSA key (zero, even) or is too small to trust verifies nothing safely.
+		if mod := new(big.Int).SetBytes(n); mod.BitLen() < MinRSABits || mod.Bit(0) == 0 {
 			return nil, fmt.Errorf("bad n")
 		}
 		e, err := b64(k.E)

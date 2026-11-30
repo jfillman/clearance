@@ -35,6 +35,14 @@ func (r *RoutingAuthenticator) Authenticate(ctx context.Context, token string) (
 	return v.Authenticate(ctx, token)
 }
 
+// Start runs what the workload verifier keeps up on its own (its key refresh) until ctx ends; a verifier with nothing to run is
+// not started.
+func (r *RoutingAuthenticator) Start(ctx context.Context) {
+	if s, ok := r.Workload.(Starter); ok {
+		s.Start(ctx)
+	}
+}
+
 // Ready asks the workload verifier, when it can say it is not ready (the local issuer's, CLEARANCE_WORKLOAD_AUTH=jwks).
 func (r *RoutingAuthenticator) Ready(ctx context.Context) error {
 	if rd, ok := r.Workload.(Readier); ok {
@@ -72,6 +80,13 @@ func (c *CachingAuthenticator) now() time.Time {
 	return time.Now()
 }
 
+// Start starts Inner, when it has something to run.
+func (c *CachingAuthenticator) Start(ctx context.Context) {
+	if s, ok := c.Inner.(Starter); ok {
+		s.Start(ctx)
+	}
+}
+
 // Ready asks Inner, when it can say it is not ready.
 func (c *CachingAuthenticator) Ready(ctx context.Context) error {
 	if rd, ok := c.Inner.(Readier); ok {
@@ -87,9 +102,17 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 	c.mu.Lock()
 	if hit, ok := c.cache[key]; ok && hit.until.After(now) {
 		c.mu.Unlock()
-		return hit.p, nil
+		// A workload principal is only as good as the keys that verified it: once the verifier is not ready (its signing keys
+		// are past their limit) a cached one is not served, and the token goes to the verifier, which refuses it.
+		if hit.p.Kind != KindServiceAccount {
+			return hit.p, nil
+		}
+		if rd, isReadier := c.Inner.(Readier); !isReadier || rd.Ready(ctx) == nil {
+			return hit.p, nil
+		}
+	} else {
+		c.mu.Unlock()
 	}
-	c.mu.Unlock()
 	p, err := c.Inner.Authenticate(ctx, token)
 	if err != nil {
 		return Principal{}, err
