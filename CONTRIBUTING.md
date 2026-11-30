@@ -23,8 +23,9 @@ This adds a `Signed-off-by: Your Name <you@example.com>` trailer to the commit m
 Use a real name and an address you control. The trailer must match the commit's author name and email.
 
 The rule is enforced by the `dco` check on every pull request from 2026-11-30. It checks every commit in the
-pull request except merge commits, and it does not exempt bots. Commits made before that date are not rewritten.
-To fix a pull request that fails:
+pull request except merge commits, and it does not exempt bots. Commits already on `main` before that date are
+not rewritten, and the check never looks at them. It has no date exemption: an unsigned commit in an open pull
+request fails whenever it was made, so sign off every commit a pull request adds. To fix a pull request that fails:
 
 ```
 git commit --amend -s --no-edit        # the last commit only
