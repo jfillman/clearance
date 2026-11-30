@@ -416,7 +416,7 @@ type answer struct {
 type apiError struct {
 	Error      string           `json:"error"`
 	Code       string           `json:"code"`
-	RetryAfter int              `json:"retry_after"`
+	RetryAfter int64            `json:"retry_after"`
 	MaxBody    int              `json:"max_body"`
 	Head       *syncverify.Head `json:"head"`
 }
@@ -472,14 +472,12 @@ func (s *Sender) do(ctx context.Context, method, path string, body []byte) (answ
 	}
 	a := answer{status: resp.StatusCode, body: b}
 	if v := resp.Header.Get("Retry-After"); v != "" {
-		if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 {
-			a.retryAfter = min(time.Duration(n)*time.Second, maxRetryAfter)
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+			a.retryAfter = seconds(n)
 		}
 	}
 	if a.retryAfter == 0 && (a.status == http.StatusTooManyRequests || a.status == http.StatusServiceUnavailable) {
-		if n := a.apiError().RetryAfter; n > 0 {
-			a.retryAfter = min(time.Duration(n)*time.Second, maxRetryAfter)
-		}
+		a.retryAfter = seconds(a.apiError().RetryAfter)
 	}
 	return a, nil
 }
@@ -544,7 +542,7 @@ func (s *Sender) resume(ctx context.Context) outcome {
 			(st.Head.Count == 0) != (st.Head.Hash == syncverify.Genesis) {
 			return s.fail("the receiver's stream state is not what the protocol says", 0)
 		}
-		s.update(func(x *Status) { x.Attested = st.AttestedCount })
+		s.update(func(x *Status) { x.Attested = s.clampAttested(st.AttestedCount, st.Head.Count) })
 		return s.adopt(ctx, st.Head)
 	case transient(a.status):
 		// A receiver that said how long to wait is waited for: the cursor is the fallback for one that cannot answer, not a
@@ -568,6 +566,9 @@ func (s *Sender) resume(ctx context.Context) outcome {
 // core wrote, and the record at its head must be the one this chain has there. A head that is not on this chain is a fork,
 // and the sender stops rather than send a continuation of another chain.
 func (s *Sender) adopt(ctx context.Context, h syncverify.Head) outcome {
+	if h.Count < 0 || !syncverify.IsHash(h.Hash) {
+		return s.stop(CodeBadAnswer, "the receiver's head is not a head")
+	}
 	seq, _, err := s.opt.Chain.Head(ctx)
 	if err != nil {
 		return s.internal("the chain could not be read", err)
@@ -622,6 +623,24 @@ func (s *Sender) stopSelfCheck(f *syncverify.Failure) outcome {
 			s.lim.MaxRecordBytes, syncverify.CeilingMaxRecordBytes)
 	}
 	return s.stop(f.Code, msg)
+}
+
+// CodeBadAnswer is the stop code for an answer whose numbers cannot be true (outside the batch, negative, past the chain).
+const CodeBadAnswer = "bad-receiver-answer"
+
+// clampAttested bounds a receiver-reported attested count to what it can be: from 0 to the records it holds.
+func (s *Sender) clampAttested(n, held int64) int64 { return max(0, min(n, held)) }
+
+// seconds is a receiver-supplied number of seconds as a wait: negative is none, and a huge one is the cap, without the
+// multiplication that would overflow.
+func seconds(n int64) time.Duration {
+	if n <= 0 {
+		return 0
+	}
+	if n >= int64(maxRetryAfter/time.Second) {
+		return maxRetryAfter
+	}
+	return time.Duration(n) * time.Second
 }
 
 // forgetHead drops what the sender believes the receiver holds, so the next round asks the receiver.
@@ -823,12 +842,17 @@ func (s *Sender) acked(ctx context.Context, a answer, end int64, lastHash string
 			s.forgetHead()
 			return s.fail("the receiver answered a checkpoint batch with a partial result", 0)
 		}
-		if k := r.Head.Count - s.head.Count; k > 0 && r.Head.Count < end {
+		// The count is checked before any arithmetic or index: a receiver may send any integer. It can hold nothing of this
+		// batch (the head is unchanged) or a prefix of it, and nothing else.
+		if r.Head.Count < s.head.Count || r.Head.Count > end {
+			return s.stop(CodeBadAnswer, "the receiver's head after a partial batch is outside the batch")
+		}
+		if k := r.Head.Count - s.head.Count; k > 0 {
 			// The head is the sender's own record there, or it is not taken.
 			if r.Head.Hash != hashes[k-1] {
 				return s.stop(syncverify.CodeFork, "the receiver's head after a partial batch is not this chain's record")
 			}
-			s.moveHead(r.Head, nil, r.AttestedCount, int(k))
+			s.moveHead(r.Head, nil, s.clampAttested(r.AttestedCount, r.Head.Count), int(k))
 		}
 		// The receiver's words stay out of the status and the log: its code, if it is one of the protocol's, and ours.
 		code := knownCode(r.Stopped.Code)
@@ -850,7 +874,7 @@ func (s *Sender) acked(ctx context.Context, a answer, end int64, lastHash string
 		if o.act == actMore {
 			s.writeCursor(r.Head)
 			s.update(func(st *Status) {
-				st.Attested, st.LastSuccess, st.LastError = r.AttestedCount, s.clk().UTC().Format(time.RFC3339), ""
+				st.Attested, st.LastSuccess, st.LastError = s.clampAttested(r.AttestedCount, r.Head.Count), s.clk().UTC().Format(time.RFC3339), ""
 			})
 		}
 		return o
@@ -858,7 +882,7 @@ func (s *Sender) acked(ctx context.Context, a answer, end int64, lastHash string
 	if r.Head.Count != end || r.Head.Hash != lastHash {
 		return s.stop(syncverify.CodeFork, fmt.Sprintf("the receiver's head after the batch is %d records, not the %d sent", r.Head.Count, end))
 	}
-	s.moveHead(r.Head, hashes, r.AttestedCount, sent)
+	s.moveHead(r.Head, hashes, s.clampAttested(r.AttestedCount, r.Head.Count), sent)
 	return outcome{act: actMore}
 }
 
@@ -959,7 +983,7 @@ func (s *Sender) sendCheckpoint(ctx context.Context) (outcome, bool) {
 			AttestedCount int64 `json:"attested_count"`
 		}
 		if json.Unmarshal(a.body, &r) == nil { // a 200 is committed either way; only a readable count is reported
-			s.update(func(st *Status) { st.Attested = r.AttestedCount })
+			s.update(func(st *Status) { st.Attested = s.clampAttested(r.AttestedCount, s.head.Count) })
 		}
 		return outcome{act: actIdle}, true
 	case a.status == http.StatusConflict && a.apiError().Code == syncverify.CodeAheadOfRecords:

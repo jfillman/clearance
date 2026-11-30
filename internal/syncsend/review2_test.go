@@ -5,9 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/syncsend"
@@ -183,5 +185,56 @@ func TestAPartialHeadMustBeOnThisChain(t *testing.T) {
 				t.Fatalf("status %+v", s.Status())
 			}
 		})
+	}
+}
+
+// A receiver may send any integer as a head count, an attested count or a retry-after: none panics or wraps. A partial head
+// outside [the head, the batch end] stops the sender; one equal to the head moves nothing.
+func TestReceiverIntegersAreBounded(t *testing.T) {
+	c := newChain(t, false)
+	c.add(10, 0)
+	recs, _ := c.st.Records(bg, 0, 10)
+	h := func(i int) string { return recs[i]["hash"].(string) }
+	for name, tc := range map[string]struct {
+		count int64
+		hash  string
+		stop  bool
+	}{
+		"MinInt64":           {math.MinInt64, h(0), true},
+		"negative":           {-1, h(0), true},
+		"MaxInt64":           {math.MaxInt64, h(0), true},
+		"one past the batch": {11, h(9), true},
+		"equal to the head":  {0, syncverify.Genesis, false},
+		"inside the batch":   {4, h(3), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rc := newReceiver(t, "none")
+			rc.always = func(w http.ResponseWriter, _ *http.Request) bool {
+				rc.reply(w, 200, map[string]any{"stream": stream, "accepted": 0, "skipped": 0, "head": map[string]any{"count": tc.count, "hash": tc.hash},
+					"attested_count": math.MinInt64, "stopped": map[string]any{"index": 0, "seq": 0, "code": "chain-broken", "message": "x", "retryable": true}})
+				return true
+			}
+			s := newSender(t, c, rc, func(cfg *syncsend.Config) { cfg.MaxRecords = 10 })
+			_, done := drain(t, s)
+			st := s.Status()
+			if done != tc.stop || (tc.stop && st.StoppedCode != syncsend.CodeBadAnswer) || st.Attested < 0 {
+				t.Fatalf("done %v: %+v", done, st)
+			}
+		})
+	}
+}
+
+// A retry-after that would overflow a duration is capped; a negative one is none.
+func TestHugeRetryAfterIsCapped(t *testing.T) {
+	c := newChain(t, false)
+	c.add(3, 0)
+	for _, v := range []string{"9223372036854775807", "-5", "99999999999999999999"} {
+		rc := newReceiver(t, "none")
+		rc.getStatus, rc.getRetryAfter = http.StatusServiceUnavailable, v
+		s := newSender(t, c, rc, nil)
+		d, done := drain(t, s)
+		if done || d <= 0 || d > 2*time.Hour {
+			t.Fatalf("%s: delay %v", v, d)
+		}
 	}
 }
