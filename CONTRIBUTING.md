@@ -20,8 +20,19 @@ git commit -s
 ```
 
 This adds a `Signed-off-by: Your Name <you@example.com>` trailer to the commit message.
-Use a real name and an address you control. Pull requests with unsigned commits will be
-asked to add the sign-off before review.
+Use a real name and an address you control. The trailer must match the commit's author name and email.
+
+The rule is enforced by the `dco` check on every pull request from 2026-11-30. It checks every commit in the
+pull request except merge commits, and it does not exempt bots. Commits made before that date are not rewritten.
+To fix a pull request that fails:
+
+```
+git commit --amend -s --no-edit        # the last commit only
+git rebase --signoff origin/main       # every commit in the branch
+git push --force-with-lease
+```
+
+You can run the same check locally with `tools/dco/check.sh origin/main HEAD`.
 
 ## Third-party code
 

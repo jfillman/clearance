@@ -1,0 +1,28 @@
+name: dco
+# Developer Certificate of Origin: every commit in a pull request must carry a Signed-off-by trailer that matches its
+# author's name and email (CONTRIBUTING.md). The job reads only the base and head SHAs from the event payload; it never
+# uses the PR title or body. tools/dco/check.sh does the work and tools/dco/check_test.sh tests it.
+#
+# Merge commits (more than one parent, such as GitHub's "update branch" merge from the base) are skipped, because
+# git does not sign them off; every non-merge commit in base..head is checked.
+# Bot commits are NOT exempt: a bot that commits to a pull request must sign off like anyone else. There are none today.
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v4.2.2, pinned by full commit SHA
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the checker
+        run: tools/dco/check_test.sh
+      - name: Check sign-offs
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: tools/dco/check.sh "$BASE_SHA" "$HEAD_SHA"
