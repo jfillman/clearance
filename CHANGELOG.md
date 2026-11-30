@@ -9,6 +9,22 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-11-30
+
+This release has **no schema migration**: `schema_version` stays 2 and the compatibility table gains no row, so an install
+that turns nothing new on rolls back to 0.60.0 as before. Every new setting is off by default. One case closes that
+path for a while:
+
+- **A pending ledger key rotation (C-20).** A 0.60.0 core signs with the one key whose `not_after` is unset. During a
+  rotation's lead time that is the pending key, which a 0.60.0 core would use at once, before its `not_before`, so a
+  witness that has not yet learned it rejects those checkpoints. Roll back to 0.60.0 only when no rotation is pending,
+  checked after the 0.61.0 core has stopped (its expiry loop can start a rotation until then): in the database, no row of
+  `clearance_ledger_keys` has a future `not_before` and an unset `not_after`. A key an emergency rotation superseded has
+  a zero-length period, never signs and does not count. An install that never rotates is unaffected.
+
+The C-20 entry below was filed under 0.60.0 on main by mistake (#248 merged after v0.60.0 was tagged; the v0.60.0
+release notes are correct). It is moved here, where it shipped.
+
 ### Added
 
 - **The sync sender (C-26).** `CLEARANCE_SYNC_SEND=true` (chart `sync.send.*`, off by default) mirrors the core's sealed
@@ -25,9 +41,28 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `clearance.sync/v1`) and one error vocabulary. `pkg/syncverify` is the shared verifier, exported so a program in another
   module can import it: hash-chain continuity from a held head, RFC 6962 root recomputation with an anchor frontier,
   consistency-proof verification and signed-note checkpoint verification, on the Merkle and signed-note modules the ledger
-  already imports (no new dependency). No receive route, mirrored stream or sender client ships yet (C-24, C-25, C-26).
+  already imports (no new dependency). No receive route or mirrored stream ships yet (C-24, C-25); the sender is C-26, above.
 - **The `audit.event` record kind (C-23).** A generic event about the instance, additive to `clearance.evidence/v1`
   (revision 9, field `audit`); it is accepted on the sync entries route when that ships, not on `POST /v1/records`.
+- **Ledger key rotation (C-20, `docs/core.md`, Rotating the log key).** With `ledger.key.source: minted`, an admin
+  (`CLEARANCE_ADMINS`) rotates the log key with `POST /v1/ledger/keys/rotate` or `clearance keys rotate --ledger` (the
+  ledger arm of the one key-rotation command; its token and attestation arms come with N-2). The core mints the next key
+  and, in one transaction with a `ledger.key.rotate` chain record, publishes it with `not_before` ahead by
+  `CLEARANCE_LEDGER_KEY_ROTATION_LEAD` (chart `ledger.key.rotationLead`, default 10m) and sets the key in use's `not_after`
+  to that instant. It signs with the old key until `not_before` and then with the new one, with no restart; checkpoints from
+  before the switch verify with the old key and after it with the new one, and every record proves across it. One rotation
+  may be pending (a second answers 409), a log holds at most 1,000 keys, and a rotation past `ledger.key.generations` is
+  refused (the Role can read back no more). `CLEARANCE_LEDGER_KEY_MAX_AGE` (chart `ledger.key.maxAge`, 24h to 8760h,
+  default unset: never) makes the expiry loop rotate a key older than that. `--emergency --reason R` starts the new key now,
+  with no lead. The store enforces the table's invariants (one key with no `not_after`, one pending key, rows immutable
+  except `not_after`, no reused key id or generation) and `CloseLedgerKey` is replaced by `RotateLedgerKey`, the only way a
+  key is closed. `GET /v1/ledger/keys` shows the pending key (a future `not_before`) and the closed old key. A witness that
+  has not learned the new key rejects its checkpoints, as today; the hosted witness learns pending keys from the cloud's
+  key record, never from the core, so `rotationLead` must exceed the cloud's pickup interval plus its minimum notice.
+  An emergency rotation during a pending routine one supersedes it (`SupersedeLedgerKey`, one transaction): the pending key
+  gets a zero-length period and never signs, the key in use is closed now, the chain record carries `supersedes`, and a
+  routine rotation during a pending one is still 409. A rotation setting with `source: file` or the ledger off is refused.
+  No schema migration: the table and its indexes are C-19's.
 
 ## [0.60.0] - 2026-11-29
 
@@ -66,25 +101,6 @@ release that has the dual-group migration (0.60.0 or later), or stay at step 2 u
   get on secrets) for the core and no key mount. Rotation is C-20; the hosted-recorder preset is C-21. Where the shared
   rule with `clearance keys init` stands: with `source: minted` the core mints the key and `keys init` creates none; with
   `file`, `keys init` does (it does not exist yet).
-- **Ledger key rotation (C-20, `docs/core.md`, Rotating the log key).** With `ledger.key.source: minted`, an admin
-  (`CLEARANCE_ADMINS`) rotates the log key with `POST /v1/ledger/keys/rotate` or `clearance keys rotate --ledger` (the
-  ledger arm of the one key-rotation command; its token and attestation arms come with N-2). The core mints the next key
-  and, in one transaction with a `ledger.key.rotate` chain record, publishes it with `not_before` ahead by
-  `CLEARANCE_LEDGER_KEY_ROTATION_LEAD` (chart `ledger.key.rotationLead`, default 10m) and sets the key in use's `not_after`
-  to that instant. It signs with the old key until `not_before` and then with the new one, with no restart; checkpoints from
-  before the switch verify with the old key and after it with the new one, and every record proves across it. One rotation
-  may be pending (a second answers 409), a log holds at most 1,000 keys, and a rotation past `ledger.key.generations` is
-  refused (the Role can read back no more). `CLEARANCE_LEDGER_KEY_MAX_AGE` (chart `ledger.key.maxAge`, 24h to 8760h,
-  default unset: never) makes the expiry loop rotate a key older than that. `--emergency --reason R` starts the new key now,
-  with no lead. The store enforces the table's invariants (one key with no `not_after`, one pending key, rows immutable
-  except `not_after`, no reused key id or generation) and `CloseLedgerKey` is replaced by `RotateLedgerKey`, the only way a
-  key is closed. `GET /v1/ledger/keys` shows the pending key (a future `not_before`) and the closed old key. A witness that
-  has not learned the new key rejects its checkpoints, as today; the hosted witness learns pending keys from the cloud's
-  key record, never from the core, so `rotationLead` must exceed the cloud's pickup interval plus its minimum notice.
-  An emergency rotation during a pending routine one supersedes it (`SupersedeLedgerKey`, one transaction): the pending key
-  gets a zero-length period and never signs, the key in use is closed now, the chain record carries `supersedes`, and a
-  routine rotation during a pending one is still 409. A rotation setting with `source: file` or the ledger off is refused.
-  No schema migration: the table and its indexes are C-19's.
 - **Database IAM authentication (C-18, `docs/core.md`, Database authentication).** `CLEARANCE_DB_AUTH` (chart:
   `database.auth`) is `password` (the default: nothing changes, and every default chart render is byte-identical) or `iam`:
   a token minted for each new physical connection, no stored password, for the core, clearance-api's read-only DSN and
