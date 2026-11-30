@@ -11,6 +11,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **The DCO sign-off is enforced (`dco` workflow, `tools/dco`).** A `dco` job on every pull request fails when a commit
+  in the pull request has no `Signed-off-by:` trailer matching its author's name and email. Merge commits are skipped,
+  bots are not exempt, and commits before 2026-11-30 are not rewritten (`CONTRIBUTING.md`).
+
 - **Workload authentication without a cluster-scoped binding (C-22, `docs/core.md`, Workload authentication).**
   `CLEARANCE_WORKLOAD_AUTH` (chart: `auth.workload.mode`) is `tokenreview` (the default: nothing changes, and every default
   chart render is byte-identical) or `jwks`: the core and clearance-api verify an in-cluster caller's projected
