@@ -95,7 +95,7 @@ spec:
     {{- end }}
   egress:
     {{- include "clearance.npEgress" $ | nindent 4 }}
-    # The Kubernetes API server: TokenReview of callers' tokens
+    # The Kubernetes API server: {{ if eq (include "clearance.workloadMode" $) "jwks" }}TokenReview or issuer discovery of callers' tokens{{ else }}TokenReview of callers' tokens{{ end }}
     - to:
         {{- range $np.kubeAPIServer.cidrs }}
         - ipBlock: {cidr: {{ . }}}

@@ -9,6 +9,27 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **Workload authentication without a cluster-scoped binding (C-22, `docs/core.md`, Workload authentication).**
+  `CLEARANCE_WORKLOAD_AUTH` (chart: `auth.workload.mode`) is `tokenreview` (the default: nothing changes, and every default
+  chart render is byte-identical) or `jwks`: the core and clearance-api verify an in-cluster caller's projected
+  service-account token locally, as a JWT, against the cluster's own issuer keys, read from the API server's issuer
+  discovery endpoints with the pod's own token. No authentication API is called and the chart renders no ClusterRole and no
+  ClusterRoleBinding (`rbac.authDelegator` is now unset by default: bound with `tokenreview`, not with `jwks`, refused if
+  `true` with `jwks`), so a namespace-scoped install authenticates callers. The principal is the same
+  `<namespace>/<serviceaccount>`. `CLEARANCE_WORKLOAD_ISSUER` is required and pinned; a token with no `exp`, or an
+  `exp - iat` over `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE` (default 1h), is refused, because a JWT check cannot see that the
+  token's pod is gone: an install that needs instant revocation stays on `tokenreview`. Until the cluster's discovery
+  document names the pinned issuer and its key set has a key, every workload token is refused and `/readyz` is 503. The new
+  exported Go package `pkg/issuerkeys` is the one issuer-to-key-set derivation (EKS `/keys`, generic OIDC discovery,
+  in-cluster `/openid/v1/jwks`, an explicit URL always wins, an unknown type is refused), importable by other modules.
+  Its types `keys` and `published` exist only to keep the core's offline default key-set URLs; new consumers use `eks`,
+  `oidc`, `kubeadm` or an explicit URL. The core's existing defaults (`<issuer>/keys` for people's OIDC,
+  `<issuer>/jwks.json` for another cluster) now come from it, unchanged, with one fix: a default issuer with surrounding
+  blanks is now trimmed (before, it gave a broken URL). The chart refuses `auth.workload.maxTokenAge` below 1h while `grc`
+  or `slack` is enabled (they project 3600-second tokens).
+
 ## [0.61.0] - 2026-11-30
 
 This release has **no schema migration**: `schema_version` stays 2 and the compatibility table gains no row, so an install

@@ -8,6 +8,9 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/jfillman/clearance/pkg/issuerkeys"
 )
 
 // EnvVars are the variables FromEnv reads (autopilot serve.py's config_from_env and build_auth). An empty value is
@@ -28,6 +31,11 @@ import (
 //	                                [{"cluster":"c","issuer":"https://...","serviceAccounts":["ns/sa"],"jwksURL":"optional"}];
 //	                                each needs cluster, an https issuer and serviceAccounts; no two share an issuer or a
 //	                                cluster name, and none repeats the CLEARANCE_FOREIGN_ISSUER one. The single form above stays.
+//	CLEARANCE_WORKLOAD_AUTH         tokenreview (default: the API server reviews each token; the service accounts need the
+//	                                system:auth-delegator ClusterRole) or jwks (tokens verified locally against this cluster's
+//	                                issuer keys; no cluster-scoped binding; docs/core.md, Workload authentication)
+//	CLEARANCE_WORKLOAD_ISSUER       jwks only, required: this cluster's service-account issuer, exactly as its tokens carry it (https)
+//	CLEARANCE_WORKLOAD_MAX_TOKEN_AGE  jwks only: the longest exp - iat a token may have (Go duration, up to 24h; default 1h)
 //	CLEARANCE_GITHUB_OIDC_AUDIENCE  GitHub Actions tokens' audience; GitHub Actions callers are off when unset
 //	CLEARANCE_GITHUB_OIDC_ALLOWED   comma-separated globs on the sub by name (default "repo:*")
 var EnvVars = []string{
@@ -36,6 +44,7 @@ var EnvVars = []string{
 	"CLEARANCE_OIDC_ALLOWED_USERS",
 	"CLEARANCE_FOREIGN_ISSUER", "CLEARANCE_FOREIGN_CLUSTER", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "CLEARANCE_FOREIGN_JWKS_URL",
 	"CLEARANCE_FOREIGN_CLUSTERS",
+	"CLEARANCE_WORKLOAD_AUTH", "CLEARANCE_WORKLOAD_ISSUER", "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE",
 	"CLEARANCE_GITHUB_OIDC_AUDIENCE", "CLEARANCE_GITHUB_OIDC_ALLOWED",
 }
 
@@ -118,6 +127,59 @@ func parseForeignClusters(raw string, single *ForeignCluster, reserved map[strin
 	return list, nil
 }
 
+// defaultKeys is an issuer's key set URL when none is configured, from the one derivation (pkg/issuerkeys): a people's
+// OIDC issuer serves it at <issuer>/keys and another cluster's at <issuer>/jwks.json, as they always have. issuer is
+// never empty here, and the types are known, so the derivation cannot refuse.
+func defaultKeys(issuer string, issuerType issuerkeys.Type) string {
+	u, err := issuerkeys.Issuer{URL: issuer, Type: issuerType}.KeySetURL()
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
+// WorkloadConfig is CLEARANCE_WORKLOAD_AUTH and its settings.
+type WorkloadConfig struct {
+	JWKS   bool          // CLEARANCE_WORKLOAD_AUTH=jwks
+	Issuer string        // CLEARANCE_WORKLOAD_ISSUER
+	MaxAge time.Duration // CLEARANCE_WORKLOAD_MAX_TOKEN_AGE
+}
+
+// parseWorkload reads the three CLEARANCE_WORKLOAD_* variables. jwks needs an https issuer, which is not trimmed (a
+// token's iss must equal it byte for byte); the issuer and the age mean nothing without jwks and are refused then,
+// so a setting is never silently ignored.
+func parseWorkload(mode, issuer, maxAge string) (WorkloadConfig, error) {
+	switch mode {
+	case "", "tokenreview":
+		if issuer != "" || maxAge != "" {
+			return WorkloadConfig{}, errors.New("CLEARANCE_WORKLOAD_ISSUER and CLEARANCE_WORKLOAD_MAX_TOKEN_AGE need CLEARANCE_WORKLOAD_AUTH=jwks")
+		}
+		return WorkloadConfig{}, nil
+	case "jwks":
+	default:
+		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_AUTH is tokenreview or jwks, not %q", mode)
+	}
+	if issuer == "" {
+		return WorkloadConfig{}, errors.New("CLEARANCE_WORKLOAD_AUTH=jwks needs CLEARANCE_WORKLOAD_ISSUER: a cluster that shares its issuer with another would accept the other's tokens")
+	}
+	if u, err := url.Parse(issuer); err != nil || u.Scheme != "https" || u.Host == "" || issuer != strings.TrimSpace(issuer) {
+		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q is not an https URL", issuer)
+	}
+	// A service-account issuer is a URL without a query or fragment, so a discovery document never carries one that matches.
+	if strings.ContainsAny(issuer, "?#") {
+		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q has a query or fragment: an issuer URL has neither", issuer)
+	}
+	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge}
+	if maxAge != "" {
+		d, err := time.ParseDuration(maxAge)
+		if err != nil || d <= 0 || d > MaxMaxTokenAge {
+			return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE %q is not a Go duration above 0 and up to %s", maxAge, MaxMaxTokenAge)
+		}
+		cfg.MaxAge = d
+	}
+	return cfg, nil
+}
+
 // FromEnv builds the authenticator serve.py's build_auth builds: a CachingAuthenticator over a
 // RoutingAuthenticator whose issuers are the people's OIDC issuer, the Tower cluster's issuer and GitHub Actions
 // (each only when configured, a later one replacing an earlier one with the same issuer), falling back to
@@ -140,19 +202,34 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 		return nil, errors.New("CLEARANCE_OIDC_ISSUER needs CLEARANCE_OIDC_ALLOWED_USERS: an issuer that federates GitHub " +
 			"signs in anyone with a GitHub account")
 	}
-	towerIssuer := strings.TrimRight(get("CLEARANCE_FOREIGN_ISSUER", ""), "/")
-	towerCluster, towerSAs := get("CLEARANCE_FOREIGN_CLUSTER", ""), splitList(get("CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", ""))
-	if towerIssuer != "" && (towerCluster == "" || len(towerSAs) == 0) {
+	singleIssuer := strings.TrimRight(get("CLEARANCE_FOREIGN_ISSUER", ""), "/")
+	singleCluster, singleSAs := get("CLEARANCE_FOREIGN_CLUSTER", ""), splitList(get("CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", ""))
+	if singleIssuer != "" && (singleCluster == "" || len(singleSAs) == 0) {
 		return nil, errors.New("CLEARANCE_FOREIGN_ISSUER needs CLEARANCE_FOREIGN_CLUSTER and CLEARANCE_FOREIGN_SERVICE_ACCOUNTS (namespace/name globs): the " +
 			"issuer signs a token for every pod of that cluster")
 	}
 	var single *ForeignCluster
-	if towerIssuer != "" {
-		single = &ForeignCluster{Cluster: towerCluster, Issuer: towerIssuer}
+	if singleIssuer != "" {
+		single = &ForeignCluster{Cluster: singleCluster, Issuer: singleIssuer}
+	}
+	wl, err := parseWorkload(getenv("CLEARANCE_WORKLOAD_AUTH"), getenv("CLEARANCE_WORKLOAD_ISSUER"), getenv("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE"))
+	if err != nil {
+		return nil, err
 	}
 	reserved := map[string]string{GitHubActionsIssuer: "GitHub Actions"}
 	if issuer != "" {
 		reserved[issuer] = "CLEARANCE_OIDC_ISSUER"
+	}
+	if wl.JWKS {
+		// Two issuers of one name cannot be told apart by their tokens: a sub carries no cluster.
+		key := strings.TrimRight(wl.Issuer, "/")
+		if what, ok := reserved[key]; ok {
+			return nil, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q is already the %s issuer: a shared issuer is not supported", wl.Issuer, what)
+		}
+		if single != nil && key == single.Issuer {
+			return nil, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q is already the CLEARANCE_FOREIGN_ISSUER: a shared issuer is not supported", wl.Issuer)
+		}
+		reserved[key] = "CLEARANCE_WORKLOAD_ISSUER"
 	}
 	foreign, err := parseForeignClusters(getenv("CLEARANCE_FOREIGN_CLUSTERS"), single, reserved)
 	if err != nil {
@@ -160,18 +237,18 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	}
 	byIssuer := map[string]Authenticator{}
 	if issuer != "" {
-		o := NewOIDCAuthenticator(issuer, oidcAud, NewJWKS(get("CLEARANCE_OIDC_JWKS_URL", issuer+"/keys")), allowed)
+		o := NewOIDCAuthenticator(issuer, oidcAud, NewJWKS(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys))), allowed)
 		o.UserClaim = get("CLEARANCE_OIDC_USER_CLAIM", "email")
 		byIssuer[issuer] = o
 	}
-	if towerIssuer != "" {
-		byIssuer[towerIssuer] = NewForeignWorkloadAuthenticator(towerCluster, towerIssuer, audience,
-			NewJWKS(get("CLEARANCE_FOREIGN_JWKS_URL", towerIssuer+"/jwks.json")), towerSAs)
+	if singleIssuer != "" {
+		byIssuer[singleIssuer] = NewForeignWorkloadAuthenticator(singleCluster, singleIssuer, audience,
+			NewJWKS(get("CLEARANCE_FOREIGN_JWKS_URL", defaultKeys(singleIssuer, issuerkeys.TypePublished))), singleSAs)
 	}
 	for _, c := range foreign {
 		jwks := c.JWKSURL
 		if jwks == "" {
-			jwks = c.Issuer + "/jwks.json"
+			jwks = defaultKeys(c.Issuer, issuerkeys.TypePublished)
 		}
 		byIssuer[c.Issuer] = NewForeignWorkloadAuthenticator(c.Cluster, c.Issuer, audience, NewJWKS(jwks), c.ServiceAccounts)
 	}
@@ -179,5 +256,9 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 		byIssuer[GitHubActionsIssuer] = NewGitHubActionsAuthenticator(ghAud, NewJWKS(GitHubActionsJWKS),
 			splitList(get("CLEARANCE_GITHUB_OIDC_ALLOWED", "repo:*")))
 	}
-	return NewCachingAuthenticator(&RoutingAuthenticator{ByIssuer: byIssuer, Workload: NewWorkloadAuthenticator(audience)}), nil
+	var workload Authenticator = NewWorkloadAuthenticator(audience)
+	if wl.JWKS {
+		workload = NewLocalWorkloadAuthenticator(audience, wl.Issuer, wl.MaxAge)
+	}
+	return NewCachingAuthenticator(&RoutingAuthenticator{ByIssuer: byIssuer, Workload: workload}), nil
 }

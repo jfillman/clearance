@@ -486,6 +486,14 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "no policy loaded", Policy: pol})
 		return
 	}
+	// jwks workload authentication refuses every caller until the cluster's issuer is checked: not ready, never open.
+	if rd, ok := s.opt.Auth.(authn.Readier); ok {
+		if err := rd.Ready(ctx); err != nil {
+			s.log.WarnContext(r.Context(), "readyz: workload authentication", "error", err.Error())
+			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready", Policy: pol})
+			return
+		}
+	}
 	// A degraded policy bundle does not make the core unready: the core is one replica that also serves the gate,
 	// records and the GitHub App, and a 503 would take it out of its Service. The bundle's own calls are denied
 	// (R000) instead; readyz names it.

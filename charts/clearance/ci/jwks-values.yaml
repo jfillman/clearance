@@ -1,0 +1,9 @@
+# auth.workload.mode=jwks: callers' tokens are verified locally against the cluster's own issuer keys, so the chart renders
+# no ClusterRoleBinding (render tests, helm lint and kubeconform).
+database:
+  existingSecret: clearance-db
+auth:
+  workload:
+    mode: jwks
+    issuer: https://kubernetes.default.svc.cluster.local
+    maxTokenAge: 45m

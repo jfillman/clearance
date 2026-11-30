@@ -203,7 +203,8 @@ unset, so the core's default applies. Lists are joined with commas.
 | `networkPolicy.web.from` | | NetworkPolicyPeers that may call the web UI on 8080 (your Gateway). |
 | `networkPolicy.web.idp.{to,ports}`, `.gateway.{to,ports}`, `.extraEgress` | none, `[443]`; none, `[8080]` | The web pod's egress to the people IdP and the gateway (peers, not host names), and extra rules. DNS, the api and the core are always allowed. |
 | `httpRoutes.web.{enabled,parentRefs,hostnames,matches}` | | An HTTPRoute to the web UI, every path. |
-| `rbac.authDelegator` | true | Binds `system:auth-delegator` (TokenReview) to the core's and the api's service accounts. |
+| `rbac.authDelegator` | unset | Binds `system:auth-delegator` (TokenReview) to the core's and the api's service accounts: unset is bound with `auth.workload.mode: tokenreview`, not bound with `jwks`; `true` with `jwks` is refused. |
+| `auth.workload.mode`, `auth.workload.issuer`, `auth.workload.maxTokenAge` | `tokenreview`, none, `1h` | `jwks` verifies callers' tokens locally against the cluster's own issuer keys, so the chart renders **no cluster-scoped object** and a namespace-scoped install authenticates callers. It needs `issuer` (this cluster's service-account issuer, exactly as in its tokens). The cost: a deleted pod's token is not refused until it expires, so tokens longer-lived than `maxTokenAge` are refused; an install that needs instant revocation stays on `tokenreview` ([core.md](core.md#workload-authentication)). |
 
 The api is also given `CLEARANCE_CORE_URL` (the core's Service, where writes go) and the shared identity, Backstage,
 pack and definition variables above.
@@ -215,7 +216,7 @@ pack and definition variables above.
 | `networkPolicy.enabled` | true: default-deny for the release, then the allows below. |
 | `networkPolicy.core.from`, `networkPolicy.api.from` | NetworkPolicyPeers allowed to call each on 8080: providers, verifiers, your Gateway's namespace (for the webhook), a portal. |
 | `networkPolicy.dns.{namespace,podSelector}` | `kube-system`, `k8s-app: kube-dns`. |
-| `networkPolicy.kubeAPIServer.{cidrs,ports}` | The API server for TokenReview. Default `0.0.0.0/0` on 443 and 6443: narrow it to `kubectl get endpoints kubernetes`. |
+| `networkPolicy.kubeAPIServer.{cidrs,ports}` | The API server for TokenReview (or, with `auth.workload.mode: jwks`, its issuer discovery endpoints). Default `0.0.0.0/0` on 443 and 6443: narrow it to `kubectl get endpoints kubernetes`. |
 | `networkPolicy.kubeAPIServer.ciliumEntity` | Default false. **On Cilium set it true**: an ipBlock never matches the API server there (it is the `kube-apiserver` entity unless the agent runs with `policy-cidr-match-mode: nodes`), so TokenReview times out and every caller answers 401. true also renders a `CiliumNetworkPolicy` (`<fullname>-kube-apiserver`, cilium.io/v2) letting the core and the api reach `toEntities: [kube-apiserver]`, nothing else. Leave it false on any other CNI (the CRD would not exist). |
 | `networkPolicy.postgres.{to,port}` | Your Postgres; the chart's CNPG instances are added automatically. With `cnpg.enabled`, a policy on the instances admits only the core, the api, the test pod, each other and the operator. |
 | `networkPolicy.extraEgress` | NetworkPolicyEgressRules: the OIDC JWKS, Backstage, the GitHub API. |

@@ -229,6 +229,14 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "store unreachable"})
 		return
 	}
+	// jwks workload authentication refuses every caller until the cluster's issuer is checked: not ready, never open.
+	if rd, ok := s.opt.Auth.(authn.Readier); ok {
+		if err := rd.Ready(ctx); err != nil {
+			s.log.WarnContext(r.Context(), "readyz: workload authentication", "error", err.Error())
+			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready"})
+			return
+		}
+	}
 	// A degraded policy bundle leaves the api ready (200): only /v1/policy and the explainer read the policy, and
 	// they show the bundle's state. readyz names it.
 	var degraded []string

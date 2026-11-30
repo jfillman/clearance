@@ -790,6 +790,35 @@ func TestTheStoreFailingIs503(t *testing.T) {
 	}
 }
 
+// waitingAuth is an authenticator that says it cannot authenticate yet (jwks workload authentication before its issuer check).
+type waitingAuth struct {
+	authn.Authenticator
+	ready atomic.Bool
+}
+
+func (w *waitingAuth) Ready(context.Context) error {
+	if !w.ready.Load() {
+		return authn.ErrWorkloadNotReady
+	}
+	return nil
+}
+
+func TestReadinessWaitsForTheWorkloadIssuer(t *testing.T) {
+	a := &waitingAuth{Authenticator: fakeAuth}
+	srv, _ := New(Options{Store: &memStore{}, Auth: a, Log: quiet, Access: &Access{Auditors: []string{"user:auditor"}}})
+	h := &harness{t: t, srv: srv}
+	if r := h.get("/readyz", ""); r.status != 503 || !strings.Contains(string(r.body), "workload authentication not ready") {
+		t.Errorf("not ready: %d %s", r.status, r.body)
+	}
+	if r := h.get("/healthz", ""); r.status != 200 {
+		t.Errorf("healthz: %d", r.status)
+	}
+	a.ready.Store(true)
+	if r := h.get("/readyz", ""); r.status != 200 {
+		t.Errorf("ready: %d %s", r.status, r.body)
+	}
+}
+
 func TestCountsAreScopedAndGrouped(t *testing.T) {
 	each(t, world{events: fixtureEvents()}, func(t *testing.T, h *harness) {
 		got := h.ok("/v1/evidence/counts?by=agent", "audit")

@@ -177,12 +177,67 @@ app.kubernetes.io/component: {{ .component }}
 {{- join "," $out -}}
 {{- end -}}
 
+{{/* auth.workload.maxTokenAge in seconds: h, m and s parts in that order ("1h", "45m", "1h30m"), above 0 and up to 24h; empty is the
+core's default, 1h. The longest token lifetime the core accepts with jwks. */}}
+{{- define "clearance.workloadMaxAgeSeconds" -}}
+{{- $age := .Values.auth.workload.maxTokenAge -}}
+{{- /* Sprig's default treats a numeric 0 as empty: only null and "" mean the default; any other non-string is refused. */ -}}
+{{- if or (kindIs "invalid" $age) (and (kindIs "string" $age) (eq $age "")) }}{{ $age = "1h" }}{{ end -}}
+{{- if not (kindIs "string" $age) }}{{ fail (printf "auth.workload.maxTokenAge %v must be a string such as 1h, 45m or 1h30m" $age) }}{{ end -}}
+{{- /* At most 5 digits a part: the parts are multiplied below with unchecked 64-bit arithmetic. */ -}}
+{{- if not (regexMatch "^([0-9]{1,5}h)?([0-9]{1,5}m)?([0-9]{1,5}s)?$" $age) }}{{ fail (printf "auth.workload.maxTokenAge %q is not hours, minutes and seconds (up to 5 digits each) such as 1h, 45m or 1h30m" $age) }}{{ end -}}
+{{- $secs := 0 -}}
+{{- range regexFindAll "[0-9]+[hms]" $age -1 -}}
+{{- $n := atoi (regexFind "[0-9]+" .) -}}
+{{- $unit := regexFind "[hms]" . -}}
+{{- if eq $unit "h" }}{{ $secs = add $secs (mul $n 3600) }}{{ else if eq $unit "m" }}{{ $secs = add $secs (mul $n 60) }}{{ else }}{{ $secs = add $secs $n }}{{ end -}}
+{{- end -}}
+{{- if or (le $secs 0) (gt $secs 86400) }}{{ fail (printf "auth.workload.maxTokenAge %q must be above 0 and at most 24h" $age) }}{{ end -}}
+{{- $secs -}}
+{{- end -}}
+
+{{/* auth.workload.mode: tokenreview (default) or jwks, checked once for every use. jwks needs the pinned issuer; the issuer and
+the age mean nothing without it, so they are refused then rather than ignored. */}}
+{{- define "clearance.workloadMode" -}}
+{{- $w := .Values.auth.workload -}}
+{{- $mode := $w.mode | default "tokenreview" -}}
+{{- if not (has $mode (list "tokenreview" "jwks")) }}{{ fail (printf "auth.workload.mode is tokenreview or jwks, not %q" $mode) }}{{ end -}}
+{{- if eq $mode "jwks" -}}
+{{- $secs := int (include "clearance.workloadMaxAgeSeconds" .) -}}
+{{- /* The chart's own callers (grc, slack) project tokens of 3600 s: a lower limit would refuse them. */ -}}
+{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc and slack project to the core; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
+{{- if not (hasPrefix "https://" ($w.issuer | default "")) }}{{ fail "auth.workload.issuer is required with auth.workload.mode=jwks and must be an https URL: this cluster's service-account issuer, exactly as its tokens carry it (kubectl get --raw /.well-known/openid-configuration)" }}{{ end -}}
+{{- else if or $w.issuer (not (or (kindIs "invalid" $w.maxTokenAge) (and (kindIs "string" $w.maxTokenAge) (eq $w.maxTokenAge "")))) }}{{ fail "auth.workload.issuer and auth.workload.maxTokenAge need auth.workload.mode=jwks" }}{{ end -}}
+{{- $mode -}}
+{{- end -}}
+
+{{/* "true" when the chart binds the core's and the api's service accounts to system:auth-delegator (a ClusterRoleBinding):
+rbac.authDelegator unset (null) is true with tokenreview and false with jwks, which verifies callers' tokens locally and
+needs no cluster-scoped object; an explicit true with jwks is refused so the grant cannot be left behind. */}}
+{{- define "clearance.authDelegator" -}}
+{{- $v := .Values.rbac.authDelegator -}}
+{{- if eq (include "clearance.workloadMode" .) "jwks" -}}
+{{- if and (kindIs "bool" $v) $v }}{{ fail "rbac.authDelegator=true with auth.workload.mode=jwks: jwks needs no ClusterRoleBinding; leave rbac.authDelegator unset or false" }}{{ end -}}
+{{- else if or (kindIs "invalid" $v) $v -}}true
+{{- end -}}
+{{- end -}}
+
 {{/* env entries shared by the core and the api: identity, Backstage, definitions. Empty values are omitted. */}}
 {{- define "clearance.sharedEnv" -}}
 - name: CLEARANCE_LISTEN
   value: {{ if include "clearance.plainOff" . }}"off"{{ else }}":8080"{{ end }}
 - name: CLEARANCE_AUDIENCE
   value: {{ .Values.audience | quote }}
+{{- if eq (include "clearance.workloadMode" .) "jwks" }}
+- name: CLEARANCE_WORKLOAD_AUTH
+  value: "jwks"
+- name: CLEARANCE_WORKLOAD_ISSUER
+  value: {{ .Values.auth.workload.issuer | quote }}
+{{- with .Values.auth.workload.maxTokenAge }}
+- name: CLEARANCE_WORKLOAD_MAX_TOKEN_AGE
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
 {{- $delegates := include "clearance.withSlack" (dict "ctx" $ "list" .Values.delegates) }}
 {{- if $delegates }}
 - name: CLEARANCE_DELEGATES

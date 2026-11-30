@@ -35,6 +35,14 @@ func (r *RoutingAuthenticator) Authenticate(ctx context.Context, token string) (
 	return v.Authenticate(ctx, token)
 }
 
+// Ready asks the workload verifier, when it can say it is not ready (the local issuer's, CLEARANCE_WORKLOAD_AUTH=jwks).
+func (r *RoutingAuthenticator) Ready(ctx context.Context) error {
+	if rd, ok := r.Workload.(Readier); ok {
+		return rd.Ready(ctx)
+	}
+	return nil
+}
+
 // CachingAuthenticator remembers a verified token by its SHA-256 for TTL, never past its own exp. Failures are not
 // cached. Bounded: once MaxEntries is reached the quarter of the entries that expire soonest go first.
 type CachingAuthenticator struct {
@@ -62,6 +70,14 @@ func (c *CachingAuthenticator) now() time.Time {
 		return c.Now()
 	}
 	return time.Now()
+}
+
+// Ready asks Inner, when it can say it is not ready.
+func (c *CachingAuthenticator) Ready(ctx context.Context) error {
+	if rd, ok := c.Inner.(Readier); ok {
+		return rd.Ready(ctx)
+	}
+	return nil
 }
 
 // Authenticate answers from the cache or from Inner.
