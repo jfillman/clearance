@@ -25,6 +25,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/core"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/githubapp"
@@ -226,6 +227,30 @@ func TestHealthAndReadiness(t *testing.T) {
 	f.core.Store.Close()
 	f.do("GET", "/readyz", "", nil).want(t, 503, "store unreachable")
 	f.do("POST", "/healthz", "user:x", nil).want(t, 405, "")
+}
+
+// notReady is an authenticator that says it cannot authenticate yet (jwks workload authentication before its issuer check).
+type notReady struct {
+	authn.Authenticator
+	ready atomic.Bool
+}
+
+func (n *notReady) Ready(context.Context) error {
+	if !n.ready.Load() {
+		return authn.ErrWorkloadNotReady
+	}
+	return nil
+}
+
+func TestReadinessWaitsForTheWorkloadIssuer(t *testing.T) {
+	cfg := config(t, "")
+	a := &notReady{Authenticator: core.DevAuthenticator()}
+	cfg.Auth = a
+	f := newFixture(t, cfg)
+	f.do("GET", "/readyz", "", nil).want(t, 503, "workload authentication not ready")
+	f.do("GET", "/healthz", "", nil).want(t, 200, "")
+	a.ready.Store(true)
+	f.do("GET", "/readyz", "", nil).want(t, 200, "")
 }
 
 func TestEveryRouteIsServedAndAnswersJSON(t *testing.T) {

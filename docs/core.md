@@ -213,7 +213,8 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_HCP_RUN_TASK_CONFIG_FILE` | The HCP Terraform run task (G-TF-6): a JSON file of installations `{organization, host, hmacKeyFile, environment}` ([docs/terraform-gate.md](terraform-gate.md#the-hcp-terraform-run-task-g-tf-6-built-not-live-verified)). Unset: `POST /v1/terraform/run-task` answers 404. Needs `hcp-run-task:*` in `CLEARANCE_VERIFIERS`. |
 | `CLEARANCE_GITHUB_APP_COMMENTS` | `off` (default) or `agent-failures`. |
 | `CLEARANCE_GITHUB_API` | The GitHub API base (default `https://api.github.com`). |
-| `CLEARANCE_AUDIENCE` | The TokenReview audience for this cluster's workloads, and the audience of the foreign cluster's tokens (default `clearance`). |
+| `CLEARANCE_AUDIENCE` | The audience of this cluster's workloads' tokens (TokenReview, or the `aud` of a `jwks` check), and the audience of the foreign cluster's tokens (default `clearance`). |
+| `CLEARANCE_WORKLOAD_AUTH`, `CLEARANCE_WORKLOAD_ISSUER`, `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE` | `tokenreview` (default) or `jwks`: verify callers' service-account tokens locally against the cluster's own issuer keys, with no cluster-scoped binding. See [Workload authentication](#workload-authentication). |
 | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and their ID tokens' audience. Set both or neither. |
 | `CLEARANCE_OIDC_JWKS_URL` | Default `<issuer>/keys`. |
 | `CLEARANCE_OIDC_USER_CLAIM` | Default `email`. |
@@ -1080,6 +1081,84 @@ fails the render if `database.existingSecret`, `database.reader.existingSecret`,
 identity). clearance-slack still reads its DSN from `slack.existingSecret`; with `iam` that DSN must hold no password.
 The pods need the credentials the provider reads (for `aws-rds`, a role bound to the ServiceAccount) and a network path to
 whatever the SDK calls to resolve them.
+
+## Workload authentication
+
+An in-cluster caller (a provider, a verifier, a delegate, an agent) sends its projected service-account token as the bearer
+token, for the audience `CLEARANCE_AUDIENCE`. `CLEARANCE_WORKLOAD_AUTH` (chart: `auth.workload.mode`) chooses how the core and
+clearance-api check it. The caller is the same principal either way, `<namespace>/<serviceaccount>`, so providers,
+verifiers, delegates and admin globs work unchanged.
+
+- **`tokenreview`** (the default) posts the token to the API server's `TokenReview`, authorizing that call with the pod's
+  own token. `create` on `tokenreviews` is a cluster-scoped permission, which is why the chart binds the core's and the
+  api's service accounts to the built-in `system:auth-delegator` ClusterRole with a ClusterRoleBinding. Nothing in this
+  mode changed, and a chart render with the default values is byte-identical to the previous release's.
+- **`jwks`** verifies the token **locally**, as a JWT, against this cluster's own service-account issuer keys, and calls no
+  authentication API at all. The keys come from the API server's issuer discovery endpoints
+  (`/.well-known/openid-configuration` and `/openid/v1/jwks`), fetched with the pod's own token and the cluster CA. Kubernetes'
+  default RBAC lets every service account read those two paths (the built-in `system:service-account-issuer-discovery`
+  binding), so this needs **no RBAC at all**: the chart renders no ClusterRole and no ClusterRoleBinding, and a
+  namespace-scoped install authenticates callers.
+
+### What `jwks` checks
+
+Signature (RS256 or ES256, never `none` or HMAC), `iss` equal to `CLEARANCE_WORKLOAD_ISSUER`, `aud` containing
+`CLEARANCE_AUDIENCE`, `exp`, `iat` and `nbf` (30 seconds of clock skew), and a `sub` of exactly
+`system:serviceaccount:<namespace>:<name>`. An unknown `kid` refreshes the key set at most once a minute. The keys are
+read with the one issuer-to-key-set derivation in [`pkg/issuerkeys`](../pkg/issuerkeys/issuerkeys.go) (below); this mode
+adds no second one.
+
+| Variable (chart value) | Meaning |
+|---|---|
+| `CLEARANCE_WORKLOAD_AUTH` (`auth.workload.mode`) | `tokenreview` (default) or `jwks`. |
+| `CLEARANCE_WORKLOAD_ISSUER` (`auth.workload.issuer`) | Required with `jwks`: this cluster's service-account issuer exactly as its tokens carry it in `iss`, an https URL (`kubectl get --raw /.well-known/openid-configuration`, field `issuer`). Pinned: the core never takes it from a discovery response. Refused with `tokenreview`. |
+| `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE` (`auth.workload.maxTokenAge`) | `jwks` only: the longest `exp - iat` a token may have, a Go duration above 0 and up to 24h. Default `1h`. |
+
+### The difference from `tokenreview`
+
+`TokenReview` also asks the API server whether the token's bound object (the pod) still exists, so the token of a deleted
+pod is refused at once. A JWT check cannot see that. `jwks` keeps the difference small instead of hiding it: it requires
+expiring tokens, and refuses a token with no `exp` or with `exp - iat` over `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE`, so a stolen
+token of a deleted pod works for at most its remaining lifetime. That is the same exposure as a token from another cluster
+(`CLEARANCE_FOREIGN_*`) and of every federated caller. **An install that needs instant revocation of pod tokens stays on
+`tokenreview`.** Callers must project tokens no longer-lived than the limit (`serviceAccountToken.expirationSeconds`
+at most 3600 with the default): a token with a longer life, including a legacy token with none, is refused.
+
+### Discovery, readiness and a shared issuer
+
+The core and the api check the cluster's discovery document before they authenticate anyone: its `issuer` must equal
+`CLEARANCE_WORKLOAD_ISSUER` and the key set must hold a usable key. Until both are true every token is refused and
+`/readyz` answers 503 (`workload authentication not ready`), so a discovery failure takes the pod out of service and never
+opens it. The check is retried at most every 5 seconds and remembered once it passes.
+
+The token's `sub` carries no cluster. Two clusters that share one issuer therefore cannot be told apart, and each would
+accept the other's callers: **a shared issuer is not supported.** For the same reason the core refuses a
+`CLEARANCE_WORKLOAD_ISSUER` that is also the people's OIDC issuer, GitHub Actions or a foreign cluster's issuer.
+
+### One issuer-to-key-set derivation
+
+`pkg/issuerkeys` (importable by other modules) is the only place an issuer becomes the URL of its key set:
+
+| Issuer | Key set |
+|---|---|
+| An EKS issuer (`https://oidc.eks.<region>.amazonaws.com/id/<hex>`) | `<issuer>/keys` |
+| A generic OIDC provider (type `oidc`) | its discovery document: `<issuer>/.well-known/openid-configuration`, then `jwks_uri` (`issuerkeys.Resolve`; the document's `issuer` must equal the issuer) |
+| A kubeadm or in-cluster API server (type `kubeadm`) | `<issuer>/openid/v1/jwks` |
+| A public issuer whose key set is published by hand (type `published`) | `<issuer>/jwks.json` |
+| An explicit URL | itself, always, whatever the type |
+| Any other type, or no type on a non-EKS issuer, or type `explicit` with no URL | refused |
+
+`jwks` mode uses the `kubeadm` rule on the API server's address. The defaults of `CLEARANCE_OIDC_JWKS_URL` and
+`CLEARANCE_FOREIGN_JWKS_URL` are unchanged.
+
+### Chart
+
+With `auth.workload.mode: jwks` the chart sets the three variables on the core and the api, requires
+`auth.workload.issuer`, and does not render the `system:auth-delegator` ClusterRoleBinding. `rbac.authDelegator` is unset
+(null) by default, which means bound with `tokenreview` and not bound with `jwks`; setting it to `true` with `jwks` fails the
+render, so the unnecessary grant cannot be left behind. The pods keep their service-account token and the NetworkPolicy
+keeps its API-server egress rule (discovery uses the same endpoint). A render test asserts that the chart renders no
+cluster-scoped object with `jwks`, alone and together with `database.auth: iam` and `ledger.key.source: minted`.
 
 ## The store (`internal/store`)
 

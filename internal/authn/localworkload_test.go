@@ -1,0 +1,491 @@
+package authn
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const (
+	localIss = "https://kubernetes.default.svc.cluster.local"
+	localAud = "clearance"
+)
+
+var localNow = time.Unix(1_800_000_000, 0)
+
+// localFixture is a LocalWorkloadAuthenticator at a fixed clock whose discovery document and key set are served from
+// memory, and the number of times each was asked for.
+type localFixture struct {
+	*LocalWorkloadAuthenticator
+	mu        sync.Mutex
+	discovery []byte
+	discErr   error
+	jwks      []byte
+	discoverN int
+	jwksN     int
+}
+
+func newLocalFixture(t *testing.T) *localFixture {
+	t.Helper()
+	k, _ := keys(t)
+	f := &localFixture{
+		discovery: []byte(`{"issuer":"` + localIss + `","jwks_uri":"https://elsewhere.example/keys"}`),
+		jwks:      jwksDoc(jwkOf(&k.PublicKey, "k1")),
+	}
+	g := &clusterGetter{WorkloadAuthenticator{API: "https://kubernetes.default.svc", TokenFile: filepath.Join(t.TempDir(), "token")}}
+	if err := os.WriteFile(g.TokenFile, []byte("own-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.Do = func(r *http.Request) (*http.Response, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if r.Header.Get("Authorization") != "Bearer own-token" {
+			return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+		}
+		var body []byte
+		switch r.URL.String() {
+		case "https://kubernetes.default.svc/.well-known/openid-configuration":
+			f.discoverN++
+			if f.discErr != nil {
+				return nil, f.discErr
+			}
+			body = f.discovery
+		case "https://kubernetes.default.svc/openid/v1/jwks":
+			f.jwksN++
+			body = f.jwks
+		default:
+			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(body))), Header: http.Header{}}, nil
+	}
+	f.LocalWorkloadAuthenticator = newLocal(localAud, localIss, time.Hour, g)
+	f.Now = func() time.Time { return localNow }
+	f.Keys.Now = f.Now
+	return f
+}
+
+func localClaims(over map[string]any) map[string]any {
+	now := localNow.Unix()
+	c := map[string]any{"iss": localIss, "aud": []any{localAud}, "sub": "system:serviceaccount:team-a:caller",
+		"iat": now - 10, "exp": now + 3590, "nbf": now - 10}
+	for k, v := range over {
+		if v == nil {
+			delete(c, k)
+		} else {
+			c[k] = v
+		}
+	}
+	return c
+}
+
+func localToken(t testing.TB, signer any, kid string, over map[string]any) string {
+	return sign(t, localClaims(over), signer, map[string]any{"kid": kid})
+}
+
+func TestTheLocalIssuerKeysComeFromTheOneDerivation(t *testing.T) {
+	f := newLocalFixture(t)
+	if f.Keys.URL != "https://kubernetes.default.svc/openid/v1/jwks" {
+		t.Fatalf("key set URL %q", f.Keys.URL)
+	}
+	k, _ := keys(t)
+	p, err := f.Authenticate(bg, localToken(t, k, "k1", nil))
+	if err != nil || p.ID != "team-a/caller" || p.Kind != KindServiceAccount {
+		t.Fatalf("%+v, %v", p, err)
+	}
+	if _, err := f.Authenticate(bg, localToken(t, k, "k1", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if f.discoverN != 1 {
+		t.Fatalf("discovery asked %d times, want once", f.discoverN)
+	}
+}
+
+// The refusals of the verifier's table; each is a token the tokenreview mode could not authenticate either.
+func TestLocalWorkloadRefusals(t *testing.T) {
+	k, other := keys(t)
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := localNow.Unix()
+	for name, tok := range map[string]string{
+		"wrong iss":                  localToken(t, k, "k1", map[string]any{"iss": "https://dex.example/dex"}),
+		"another cluster's issuer":   localToken(t, k, "k1", map[string]any{"iss": "https://oidc.eks.region-a.amazonaws.com/id/ABC"}),
+		"wrong aud":                  localToken(t, k, "k1", map[string]any{"aud": []any{"https://kubernetes.default.svc"}}),
+		"aud as a string, wrong":     localToken(t, k, "k1", map[string]any{"aud": "other"}),
+		"no aud":                     localToken(t, k, "k1", map[string]any{"aud": nil}),
+		"expired":                    localToken(t, k, "k1", map[string]any{"iat": now - 7200, "exp": now - 3600}),
+		"just past leeway":           localToken(t, k, "k1", map[string]any{"iat": now - 3600, "exp": now - 31}),
+		"nbf in the future":          localToken(t, k, "k1", map[string]any{"nbf": now + 3600}),
+		"iat in the future":          localToken(t, k, "k1", map[string]any{"iat": now + 3600, "exp": now + 7000}),
+		"no exp":                     localToken(t, k, "k1", map[string]any{"exp": nil}),
+		"no iat":                     localToken(t, k, "k1", map[string]any{"iat": nil}),
+		"over the age bound":         localToken(t, k, "k1", map[string]any{"iat": now, "exp": now + 7200}),
+		"a year":                     localToken(t, k, "k1", map[string]any{"iat": now, "exp": now + 31536000}),
+		"one second over the bound":  localToken(t, k, "k1", map[string]any{"iat": now, "exp": now + 3601}),
+		"wrong key":                  localToken(t, other, "k1", nil),
+		"none algorithm":             sign(t, localClaims(nil), nil, map[string]any{"kid": "k1"}),
+		"HS256 with a public key":    sign(t, localClaims(nil), []byte("secret"), map[string]any{"kid": "k1"}),
+		"a key rotated out (no kid)": localToken(t, k, "k0", nil),
+		"ES256 by an unknown key":    localToken(t, ec, "k1", nil),
+		"not a service account":      localToken(t, k, "k1", map[string]any{"sub": "alice"}),
+		"a node":                     localToken(t, k, "k1", map[string]any{"sub": "system:node:n1"}),
+		"too many parts":             localToken(t, k, "k1", map[string]any{"sub": "system:serviceaccount:a:b:c"}),
+		"too few parts":              localToken(t, k, "k1", map[string]any{"sub": "system:serviceaccount:a"}),
+		"empty namespace":            localToken(t, k, "k1", map[string]any{"sub": "system:serviceaccount::b"}),
+		"empty name":                 localToken(t, k, "k1", map[string]any{"sub": "system:serviceaccount:a:"}),
+		"sub not a string":           localToken(t, k, "k1", map[string]any{"sub": 7}),
+		"not a JWT":                  "caller-token",
+		"empty":                      "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLocalFixture(t)
+			p, err := f.Authenticate(bg, tok)
+			if err == nil {
+				t.Fatalf("accepted as %+v", p)
+			}
+			mustRefuse(t, err, "")
+			if !IsRefusal(err) {
+				t.Fatalf("not a refusal: %v", err)
+			}
+		})
+	}
+}
+
+func TestLocalWorkloadAcceptsWhatTheBoundsAllow(t *testing.T) {
+	k, _ := keys(t)
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := localNow.Unix()
+	f := newLocalFixture(t)
+	f.jwks = jwksDoc(jwkOf(&k.PublicKey, "k1"), jwkOf(&ec.PublicKey, "e1"))
+	for name, tok := range map[string]string{
+		"exactly the age bound": localToken(t, k, "k1", map[string]any{"iat": now, "exp": now + 3600}),
+		"within the leeway":     localToken(t, k, "k1", map[string]any{"iat": now - 3600, "exp": now - 20}),
+		"nbf within the leeway": localToken(t, k, "k1", map[string]any{"nbf": now + 20}),
+		"no nbf":                localToken(t, k, "k1", map[string]any{"nbf": nil}),
+		"audience as a string":  localToken(t, k, "k1", map[string]any{"aud": "clearance"}),
+		"two audiences":         localToken(t, k, "k1", map[string]any{"aud": []any{"x", "clearance"}}),
+		"ES256":                 localToken(t, ec, "e1", nil),
+	} {
+		p, err := f.Authenticate(bg, tok)
+		if err != nil || p.ID != "team-a/caller" {
+			t.Errorf("%s: %+v, %v", name, p, err)
+		}
+	}
+}
+
+func TestTheAgeBoundIsConfigurable(t *testing.T) {
+	k, _ := keys(t)
+	now := localNow.Unix()
+	f := newLocalFixture(t)
+	long := localToken(t, k, "k1", map[string]any{"iat": now, "exp": now + 7200})
+	if _, err := f.Authenticate(bg, long); err == nil {
+		t.Fatal("two hours accepted under the default hour")
+	}
+	f.MaxTokenAge = 2 * time.Hour
+	if _, err := f.Authenticate(bg, long); err != nil {
+		t.Fatal(err)
+	}
+	f.MaxTokenAge = 0 // unset means the default, never unbounded
+	if _, err := f.Authenticate(bg, long); err == nil {
+		t.Fatal("a zero bound means no bound")
+	}
+}
+
+// The same table of subjects through TokenReview and through jwks: both give the same principal, or both refuse.
+func TestLocalPrincipalEqualsTheTokenReviewPrincipal(t *testing.T) {
+	k, _ := keys(t)
+	for _, sub := range []string{
+		"system:serviceaccount:team-a:caller", "system:serviceaccount:a:b", "system:serviceaccount:kube-system:coredns",
+		"system:serviceaccount:a-b.c:d-e", "system:serviceaccount:a:b:c", "system:serviceaccount::b", "system:serviceaccount:a:",
+		"alice", "system:node:n", "system:anonymous", "",
+	} {
+		t.Run(sub, func(t *testing.T) {
+			o := &opener{status: map[string]any{"authenticated": true, "audiences": []string{"clearance"}, "user": map[string]any{"username": sub}}}
+			tr, trErr := workload(t, o).Authenticate(bg, "caller-token")
+			f := newLocalFixture(t)
+			lp, lErr := f.Authenticate(bg, localToken(t, k, "k1", map[string]any{"sub": sub}))
+			// TokenReview alone lets an empty namespace or name through ("system:serviceaccount::b"); jwks does not, and the
+			// API server never issues such a subject. Every subject it can issue maps alike.
+			if trErr == nil && lErr == nil && (tr.ID != lp.ID || tr.Kind != lp.Kind) {
+				t.Fatalf("tokenreview %+v, jwks %+v", tr, lp)
+			}
+			if lErr == nil && trErr != nil {
+				t.Fatalf("jwks accepted %q, which TokenReview refuses: %+v", sub, lp)
+			}
+		})
+	}
+}
+
+func TestAnUnknownKidRefreshesAtMostOncePerMinute(t *testing.T) {
+	k, _ := keys(t)
+	f := newLocalFixture(t)
+	if _, err := f.Authenticate(bg, localToken(t, k, "k1", nil)); err != nil {
+		t.Fatal(err)
+	}
+	n := f.jwksN
+	for i := 0; i < 5; i++ {
+		if _, err := f.Authenticate(bg, localToken(t, k, fmt.Sprint("new-", i), nil)); err == nil {
+			t.Fatal("an unknown kid accepted")
+		}
+	}
+	if f.jwksN != n {
+		t.Fatalf("key set fetched %d times for unknown kids inside the minute", f.jwksN-n)
+	}
+	// a rotation: the new key is published, and the next unknown kid after the minute finds it
+	f.jwks = jwksDoc(jwkOf(&k.PublicKey, "k1"), jwkOf(&k.PublicKey, "new-9"))
+	f.Keys.Now = func() time.Time { return localNow.Add(time.Minute) }
+	if _, err := f.Authenticate(bg, localToken(t, k, "new-9", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if f.jwksN != n+1 {
+		t.Fatalf("fetched %d times", f.jwksN-n)
+	}
+}
+
+func TestDiscoveryFailureIsNotReadyAndNeverOpen(t *testing.T) {
+	k, _ := keys(t)
+	good := localToken(t, k, "k1", nil)
+	for name, set := range map[string]func(f *localFixture){
+		"unreachable":         func(f *localFixture) { f.discErr = errors.New("connection refused") },
+		"not JSON":            func(f *localFixture) { f.discovery = []byte("<html>") },
+		"another issuer":      func(f *localFixture) { f.discovery = []byte(`{"issuer":"https://other.example"}`) },
+		"issuer differs by /": func(f *localFixture) { f.discovery = []byte(`{"issuer":"` + localIss + `/"}`) },
+		"no issuer":           func(f *localFixture) { f.discovery = []byte(`{"jwks_uri":"https://x.example/k"}`) },
+		"no usable key":       func(f *localFixture) { f.jwks = jwksDoc() },
+		"key set not JSON":    func(f *localFixture) { f.jwks = []byte("nope") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newLocalFixture(t)
+			set(f)
+			err := f.Ready(bg)
+			if err == nil || !errors.Is(err, ErrWorkloadNotReady) {
+				t.Fatalf("Ready = %v", err)
+			}
+			p, err := f.Authenticate(bg, good)
+			if err == nil {
+				t.Fatalf("a valid token accepted while not ready: %+v", p)
+			}
+			mustRefuse(t, err, "not ready")
+		})
+	}
+}
+
+func TestDiscoveryIsRetriedAndThenRemembered(t *testing.T) {
+	k, _ := keys(t)
+	good := localToken(t, k, "k1", nil)
+	f := newLocalFixture(t)
+	f.discErr = errors.New("api server starting")
+	now := localNow
+	f.LocalWorkloadAuthenticator.Now = func() time.Time { return now }
+	if f.Ready(bg) == nil {
+		t.Fatal("ready")
+	}
+	for i := 0; i < 10; i++ { // a burst of callers asks the API server once
+		_, _ = f.Authenticate(bg, good)
+	}
+	if f.discoverN != 1 {
+		t.Fatalf("discovery asked %d times inside the retry interval", f.discoverN)
+	}
+	f.discErr = nil
+	now = now.Add(6 * time.Second)
+	if err := f.Ready(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Authenticate(bg, good); err != nil {
+		t.Fatal(err)
+	}
+	n := f.discoverN
+	_ = f.Ready(bg)
+	if f.discoverN != n {
+		t.Fatal("a ready authenticator asks again")
+	}
+}
+
+func TestTheClusterGetterSendsThePodsOwnToken(t *testing.T) {
+	f := newLocalFixture(t)
+	if err := f.Ready(bg); err != nil {
+		t.Fatalf("a 401 for a wrong token means the own token was not sent: %v", err)
+	}
+	dir := t.TempDir()
+	g := &clusterGetter{WorkloadAuthenticator{API: "https://kubernetes.default.svc", TokenFile: filepath.Join(dir, "missing")}}
+	g.Do = func(*http.Request) (*http.Response, error) { t.Fatal("called without a token"); return nil, nil }
+	if _, err := g.get(bg, "https://kubernetes.default.svc/openid/v1/jwks"); err == nil {
+		t.Fatal("no token file, no request")
+	}
+	// the answer is capped, and only a 200 counts
+	g.TokenFile = filepath.Join(dir, "token")
+	if err := os.WriteFile(g.TokenFile, []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		code int
+		body string
+	}{"too large": {200, strings.Repeat("a", MaxJWKSBytes+1)}, "403": {403, "{}"}, "201": {201, "{}"}} {
+		g.Do = func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: c.code, Body: io.NopCloser(strings.NewReader(c.body)), Header: http.Header{}}, nil
+		}
+		if _, err := g.get(bg, "https://kubernetes.default.svc/x"); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestReadyReachesTheWorkloadVerifier(t *testing.T) {
+	f := newLocalFixture(t)
+	f.discErr = errors.New("down")
+	var a Authenticator = NewCachingAuthenticator(&RoutingAuthenticator{Workload: f.LocalWorkloadAuthenticator})
+	rd, ok := a.(Readier)
+	if !ok || rd.Ready(bg) == nil {
+		t.Fatalf("a not-ready workload verifier is invisible to /readyz (%v)", ok)
+	}
+	// tokenreview mode and no workload verifier have nothing to wait for
+	for _, a := range []Authenticator{NewCachingAuthenticator(&RoutingAuthenticator{Workload: NewWorkloadAuthenticator("c")}),
+		NewCachingAuthenticator(&RoutingAuthenticator{})} {
+		if err := a.(Readier).Ready(bg); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestWorkloadFromEnv(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return func(k string) string { return m[k] }
+	}
+	workloadOf := func(a Authenticator) Authenticator {
+		return a.(*CachingAuthenticator).Inner.(*RoutingAuthenticator).Workload
+	}
+	// the default and the explicit default are TokenReview
+	for _, e := range []func(string) string{env(), env("CLEARANCE_WORKLOAD_AUTH", "tokenreview")} {
+		a, err := FromEnv(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := workloadOf(a).(*WorkloadAuthenticator); !ok {
+			t.Fatalf("default workload verifier is %T", workloadOf(a))
+		}
+	}
+	a, err := FromEnv(env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_AUDIENCE", "aud-x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, ok := workloadOf(a).(*LocalWorkloadAuthenticator)
+	if !ok || l.Issuer != localIss || l.Audience != "aud-x" || l.MaxTokenAge != time.Hour {
+		t.Fatalf("%T %+v", workloadOf(a), l)
+	}
+	a, err = FromEnv(env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "30m"))
+	if err != nil || workloadOf(a).(*LocalWorkloadAuthenticator).MaxTokenAge != 30*time.Minute {
+		t.Fatalf("%v", err)
+	}
+	for name, c := range map[string]struct {
+		e    func(string) string
+		want string
+	}{
+		"jwks without an issuer":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks"), "needs CLEARANCE_WORKLOAD_ISSUER"},
+		"an http issuer":          {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "http://k.example"), "not an https URL"},
+		"an issuer with a blank":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "https://k.example "), "not an https URL"},
+		"not a URL":               {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", "kubernetes"), "not an https URL"},
+		"another mode":            {env("CLEARANCE_WORKLOAD_AUTH", "jwt"), "tokenreview or jwks"},
+		"an issuer without jwks":  {env("CLEARANCE_WORKLOAD_ISSUER", localIss), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
+		"an age without jwks":     {env("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "1h"), "need CLEARANCE_WORKLOAD_AUTH=jwks"},
+		"an age that is no span":  {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "soon"), "Go duration"},
+		"a zero age":              {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "0s"), "Go duration"},
+		"a negative age":          {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "-1h"), "Go duration"},
+		"an age over a day":       {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", "25h"), "Go duration"},
+		"the people's issuer":     {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_OIDC_ISSUER", localIss+"/", "CLEARANCE_OIDC_AUDIENCE", "a", "CLEARANCE_OIDC_ALLOWED_USERS", "*"), "shared issuer"},
+		"the foreign issuer":      {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*"), "shared issuer"},
+		"a listed foreign issuer": {env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss, "CLEARANCE_FOREIGN_CLUSTERS", `[{"cluster":"c","issuer":"`+localIss+`","serviceAccounts":["*/*"]}]`), "already the CLEARANCE_WORKLOAD_ISSUER"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := FromEnv(c.e)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+	// a different foreign issuer sits beside it, and a token of that issuer never reaches the local verifier
+	if _, err := FromEnv(env("CLEARANCE_WORKLOAD_AUTH", "jwks", "CLEARANCE_WORKLOAD_ISSUER", localIss,
+		"CLEARANCE_FOREIGN_ISSUER", "https://other.example", "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func FuzzLocalWorkload(f *testing.F) {
+	k, _ := keys(f)
+	f.Add(localToken(f, k, "k1", nil))
+	f.Add(localToken(f, k, "k1", map[string]any{"sub": "system:serviceaccount:a:b:c"}))
+	f.Add(localToken(f, k, "k1", map[string]any{"exp": nil}))
+	f.Add(sign(f, localClaims(nil), nil, nil))
+	f.Add("a.b.c")
+	f.Add("")
+	a := newLocalForFuzz(f, k)
+	f.Fuzz(func(t *testing.T, tok string) {
+		p, err := a.Authenticate(context.Background(), tok)
+		if err != nil {
+			return
+		}
+		if ns, sa, ok := strings.Cut(p.ID, "/"); !ok || ns == "" || sa == "" || strings.ContainsAny(p.ID, ":") || p.Kind != KindServiceAccount {
+			t.Fatalf("accepted %q as %+v", tok, p)
+		}
+	})
+}
+
+func newLocalForFuzz(f *testing.F, _ any) *LocalWorkloadAuthenticator {
+	rk, _ := keys(f)
+	a := newLocal(localAud, localIss, time.Hour, &clusterGetter{WorkloadAuthenticator{API: "https://kubernetes.default.svc"}})
+	a.Now = func() time.Time { return localNow }
+	a.Keys.Now = a.Now
+	a.Keys.Fetch = func(context.Context, string) ([]byte, error) { return jwksDoc(jwkOf(&rk.PublicKey, "k1")), nil }
+	a.Discover = func(context.Context) ([]byte, error) { return []byte(`{"issuer":"` + localIss + `"}`), nil }
+	a.probe = nil
+	return a
+}
+
+func FuzzParseSASubject(f *testing.F) {
+	for _, s := range []string{"system:serviceaccount:a:b", "system:serviceaccount::b", "system:serviceaccount:a:b:c", "", "alice"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, sub string) {
+		ns, sa, ok := parseSASubject(sub)
+		if ok && (ns == "" || sa == "" || strings.Contains(ns, ":") || strings.Contains(sa, ":") || sub != SAPrefix+ns+":"+sa) {
+			t.Fatalf("%q parsed as %q %q", sub, ns, sa)
+		}
+	})
+}
+
+func FuzzParseWorkload(f *testing.F) {
+	f.Add("jwks", localIss, "1h")
+	f.Add("", "", "")
+	f.Add("tokenreview", "x", "y")
+	f.Add("jwks", "http://a", "-5s")
+	f.Fuzz(func(t *testing.T, mode, issuer, age string) {
+		c, err := parseWorkload(mode, issuer, age)
+		if err != nil {
+			return
+		}
+		if c.JWKS && (c.Issuer == "" || !strings.HasPrefix(c.Issuer, "https://") || c.MaxAge <= 0 || c.MaxAge > MaxMaxTokenAge) {
+			t.Fatalf("accepted %q %q %q as %+v", mode, issuer, age, c)
+		}
+		if !c.JWKS && (issuer != "" || age != "") {
+			t.Fatalf("ignored a setting: %q %q %q", mode, issuer, age)
+		}
+	})
+}
