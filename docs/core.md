@@ -1126,6 +1126,17 @@ token of a deleted pod works for at most its remaining lifetime plus the 30 seco
 including a legacy token with none, is refused. The chart's own callers (`grc`, `slack`) project 3600 seconds, so with
 either enabled the chart refuses a `maxTokenAge` below `1h` at render, where the alternative is a 401 at run time.
 
+### Signing key refresh
+
+The cluster's signing keys are fetched again at least every 5 minutes (`DefaultKeyRefresh`), even when every token names a
+key already cached, so a key the cluster has removed stops being accepted: within 5 minutes plus one fetch while the API
+server answers, and within 1 hour of its last answer (`DefaultKeyMaxStale`) when it does not, after which no token is
+accepted until it answers again. A fetch that fails, or returns a set with no usable key, leaves the keys in use as they
+were; an unknown `kid` still fetches at once, at most once a minute. A lookup of a cached key never waits for a fetch, and a
+caller waiting for one gives up when its own deadline passes. The people's OIDC, GitHub Actions and foreign-cluster key sets
+keep their rule (fetched when an unknown `kid` asks, at most once a minute); they also no longer replace a working set with
+an empty one, and no longer hold the cache while the issuer is asked.
+
 ### Discovery, readiness and a shared issuer
 
 The core and the api check the cluster's discovery document before they authenticate a workload: its `issuer` must equal

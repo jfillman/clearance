@@ -9,6 +9,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- **Signing-key cache (C-22 follow-up, `docs/core.md`, Signing key refresh).** `jwks` workload authentication fetches the
+  cluster's signing keys again every 5 minutes, so a removed key stops being accepted within 5 minutes plus one fetch (and no
+  token is accepted 1 hour after the API server last answered). For every key set (people's OIDC, GitHub Actions, foreign
+  clusters, workloads): a refresh that returns no usable key no longer replaces the working keys, and the cache is not
+  locked while the issuer is asked, so a cached key is never waiting behind a fetch and a waiting caller honours its
+  context. `issuerkeys.Issuer.Resolve` now requires the discovery document's `issuer` to equal the configured issuer exactly,
+  as OpenID Connect Discovery requires (no caller in the core used it).
+
 ### Added
 
 - **Workload authentication without a cluster-scoped binding (C-22, `docs/core.md`, Workload authentication).**

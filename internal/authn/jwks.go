@@ -7,6 +7,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -20,9 +21,25 @@ const MaxJWKSBytes = 1 << 20
 
 // JWKS is an issuer's signing keys, fetched from its JWKS URL and refreshed when a token names a key not seen yet,
 // at most once per MinRefresh, so a stream of bad kids can't hammer the issuer (auth.JWKS).
+//
+// Two optional settings bound how long a key the issuer has since retired stays trusted. With RefreshEvery set, a key set
+// older than that is fetched again on the next use, even for a key already cached, and a successful fetch replaces the
+// set, so a removed key stops being accepted. Until that fetch ends the cached key is still used, so a lookup never waits
+// on the issuer for a key it has. With MaxStale set as well, a set whose last successful fetch is older than that is
+// not used at all: the issuer being down for that long refuses its tokens rather than trusting keys it can no longer vouch
+// for. A retired key is therefore accepted for at most RefreshEvery plus one fetch while the issuer answers, and for at most
+// MaxStale after its last answer when it does not. Zero (the default) keeps a fetched set until an unknown kid asks again.
+//
+// No lock is held while the issuer is asked: one fetch runs at a time for everyone who needs it, a caller waits for it or for
+// its own ctx, and a lookup of a cached key never waits. A fetch that returns no usable key, or fails, leaves the keys
+// as they were.
 type JWKS struct {
 	URL        string
 	MinRefresh time.Duration
+	// RefreshEvery is how old the key set may be before the next lookup fetches it again (0: only an unknown kid fetches).
+	RefreshEvery time.Duration
+	// MaxStale is how old the key set may be before it is no longer used at all (0: no limit).
+	MaxStale time.Duration
 	// Fetch returns the JWKS document; nil means an HTTP GET with Client.
 	Fetch  func(ctx context.Context, url string) ([]byte, error)
 	Client *http.Client
@@ -31,7 +48,15 @@ type JWKS struct {
 	mu        sync.Mutex
 	keys      map[string]crypto.PublicKey
 	fetched   bool
-	fetchedAt time.Time
+	fetchedAt time.Time // when the last fetch was started, successful or not (the MinRefresh clock)
+	okAt      time.Time // when the last successful fetch was started (the RefreshEvery and MaxStale clock)
+	inflight  *refresh
+}
+
+// refresh is one fetch in progress; err is set before done is closed.
+type refresh struct {
+	done chan struct{}
+	err  error
 }
 
 // NewJWKS is a JWKS over HTTP with a one-minute minimum refresh and a 10 s fetch deadline.
@@ -76,37 +101,104 @@ func (j *JWKS) get(ctx context.Context, url string) ([]byte, error) {
 	return b, nil
 }
 
-// Key returns the signing key named kid ("" for a token without one), refreshing the set first if kid is unknown
-// and the last fetch is at least MinRefresh old. A failed fetch counts as a fetch (the Python sets the time first)
-// and leaves the keys as they were; it is a refusal like an unknown key.
+// Key returns the signing key named kid ("" for a token without one). An unknown kid refreshes the set first when the last
+// fetch is at least MinRefresh old; a failed fetch counts as a fetch (the Python sets the time first) and leaves the keys as
+// they were, and is a refusal like an unknown key. See JWKS for RefreshEvery and MaxStale.
 func (j *JWKS) Key(ctx context.Context, kid string) (crypto.PublicKey, error) {
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	if _, ok := j.keys[kid]; !ok && (!j.fetched || j.now().Sub(j.fetchedAt) >= j.MinRefresh) {
-		j.fetched, j.fetchedAt = true, j.now()
-		fetch := j.Fetch
-		if fetch == nil {
-			fetch = j.get
-		}
-		raw, err := fetch(ctx, j.URL)
-		if err != nil {
-			return nil, refuse("signing keys unavailable")
-		}
-		keys, err := parseJWKS(raw)
-		if err != nil {
-			return nil, refuse("signing keys unavailable")
-		}
-		j.keys = keys
+	now := j.now()
+	k, have := j.keys[kid]
+	var age time.Duration
+	if !j.okAt.IsZero() {
+		age = now.Sub(j.okAt)
 	}
+	due := j.RefreshEvery > 0 && !j.okAt.IsZero() && age >= j.RefreshEvery
+	tooOld := j.MaxStale > 0 && !j.okAt.IsZero() && age >= j.MaxStale
+	mayFetch := !j.fetched || now.Sub(j.fetchedAt) >= j.MinRefresh
+	switch {
+	case have && !due:
+		j.mu.Unlock()
+		return k, nil
+	case have && !tooOld:
+		// A cached key past RefreshEvery is used while the set is fetched again, for everyone after this.
+		if j.inflight == nil && mayFetch {
+			j.start(ctx, now)
+		}
+		j.mu.Unlock()
+		return k, nil
+	}
+	// An unknown kid, or a key too old to trust: an answer from a fetch is needed.
+	r := j.inflight
+	if r == nil && mayFetch {
+		r = j.start(ctx, now)
+	}
+	j.mu.Unlock()
+	if r == nil {
+		if have {
+			return nil, refuse("signing keys unavailable")
+		}
+		return nil, refuse("unknown signing key")
+	}
+	select {
+	case <-r.done:
+	case <-ctx.Done():
+		return nil, refuse("signing keys unavailable")
+	}
+	if r.err != nil {
+		return nil, refuse("signing keys unavailable")
+	}
+	j.mu.Lock()
 	k, ok := j.keys[kid]
+	j.mu.Unlock()
 	if !ok {
 		return nil, refuse("unknown signing key")
 	}
 	return k, nil
 }
 
+// start begins a fetch (j.mu held, none in flight). It runs on its own context, cut off after 15 s, so that a caller
+// giving up does not fail it for the others.
+func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
+	r := &refresh{done: make(chan struct{})}
+	j.inflight, j.fetched, j.fetchedAt = r, true, now
+	fetch := j.Fetch
+	if fetch == nil {
+		fetch = j.get
+	}
+	go func() {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		keys, err := j.fetchKeys(fctx, fetch)
+		j.mu.Lock()
+		if err == nil {
+			j.keys, j.okAt = keys, now
+		}
+		j.inflight = nil
+		j.mu.Unlock()
+		r.err = err
+		close(r.done)
+	}()
+	return r
+}
+
+// fetchKeys fetches and parses the set; a set with no usable key is an error, so it never replaces a working one.
+func (j *JWKS) fetchKeys(ctx context.Context, fetch func(context.Context, string) ([]byte, error)) (map[string]crypto.PublicKey, error) {
+	raw, err := fetch(ctx, j.URL)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := parseJWKS(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("the key set has no usable key")
+	}
+	return keys, nil
+}
+
 // prime installs a key set that was fetched by someone else (the readiness probe) as if Key had fetched it, so the
-// keys that established readiness are the keys in use and the minimum refresh interval counts from that fetch.
+// keys that established readiness are the keys in use and the refresh clocks count from that fetch.
 func (j *JWKS) prime(raw []byte) error {
 	keys, err := parseJWKS(raw)
 	if err != nil || len(keys) == 0 {
@@ -114,7 +206,8 @@ func (j *JWKS) prime(raw []byte) error {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.keys, j.fetched, j.fetchedAt = keys, true, j.now()
+	now := j.now()
+	j.keys, j.fetched, j.fetchedAt, j.okAt = keys, true, now, now
 	return nil
 }
 

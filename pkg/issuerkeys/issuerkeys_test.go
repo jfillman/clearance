@@ -144,6 +144,39 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+// OpenID Connect Discovery: the document's issuer is identical to the issuer used to find it. A trailing "/" is not ignored.
+func TestResolveMatchesTheDocumentsIssuerExactly(t *testing.T) {
+	ctx := context.Background()
+	serve := func(doc string) Fetcher {
+		return func(context.Context, string) ([]byte, error) { return []byte(doc), nil }
+	}
+	for _, c := range []struct {
+		name, configured, advertised string
+		ok                           bool
+	}{
+		{"identical", "https://idp.example/tenant", "https://idp.example/tenant", true},
+		{"identical with a slash", "https://idp.example/tenant/", "https://idp.example/tenant/", true},
+		{"advertised has a slash", "https://idp.example/tenant", "https://idp.example/tenant/", false},
+		{"configured has a slash", "https://idp.example/tenant/", "https://idp.example/tenant", false},
+		{"another case", "https://idp.example/tenant", "https://idp.example/Tenant", false},
+	} {
+		doc := `{"issuer":"` + c.advertised + `","jwks_uri":"https://idp.example/keys"}`
+		got, err := Issuer{URL: c.configured, Type: TypeOIDC}.Resolve(ctx, serve(doc))
+		if c.ok && (err != nil || got != "https://idp.example/keys") {
+			t.Errorf("%s: %q, %v", c.name, got, err)
+		}
+		if !c.ok && (!errors.Is(err, ErrDiscovery) || got != "") {
+			t.Errorf("%s: %q, %v", c.name, got, err)
+		}
+	}
+	// the request URL still drops the slash
+	var asked string
+	_, _ = Issuer{URL: "https://idp.example/tenant/", Type: TypeOIDC}.Resolve(ctx, func(_ context.Context, u string) ([]byte, error) { asked = u; return nil, errors.New("x") })
+	if asked != "https://idp.example/tenant/.well-known/openid-configuration" {
+		t.Errorf("asked %q", asked)
+	}
+}
+
 func TestParseDiscovery(t *testing.T) {
 	if d, err := ParseDiscovery([]byte(`{"issuer":"https://a","jwks_uri":"https://a/k","extra":[1]}`)); err != nil || d.Issuer != "https://a" || d.JWKSURI != "https://a/k" {
 		t.Fatalf("%+v, %v", d, err)

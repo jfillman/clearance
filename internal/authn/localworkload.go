@@ -20,6 +20,14 @@ const DefaultMaxTokenAge = time.Hour
 // MaxMaxTokenAge is the longest CLEARANCE_WORKLOAD_MAX_TOKEN_AGE may be set to.
 const MaxMaxTokenAge = 24 * time.Hour
 
+// The cluster's signing keys are fetched again at least every DefaultKeyRefresh, so a key the cluster has retired stops
+// being accepted within that time (plus one fetch) while the API server answers, and within DefaultKeyMaxStale of its last
+// answer when it does not: after that no token is accepted until it answers again.
+const (
+	DefaultKeyRefresh  = 5 * time.Minute
+	DefaultKeyMaxStale = time.Hour
+)
+
 // ErrWorkloadNotReady: the local issuer has not been checked yet (discovery or its key set failed).
 var ErrWorkloadNotReady = errors.New("workload authentication is not ready: the cluster's issuer discovery has not succeeded")
 
@@ -72,7 +80,7 @@ func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *
 	if err != nil {
 		panic(err) // a constant: cannot happen
 	}
-	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, Fetch: g.get}
+	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.get}
 	a := &LocalWorkloadAuthenticator{Issuer: issuer, Audience: audience, MaxTokenAge: maxAge, Leeway: DefaultLeeway, Keys: keys,
 		Discover: func(ctx context.Context) ([]byte, error) { return g.get(ctx, issuerkeys.DiscoveryURL(g.API)) }}
 	// The key set that proves readiness is the one in use: it goes into Keys, so the first caller does not fetch it again.
