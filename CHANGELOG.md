@@ -23,7 +23,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   token's pod is gone: an install that needs instant revocation stays on `tokenreview`. Until the cluster's discovery
   document names the pinned issuer and its key set has a key, every token is refused and `/readyz` is 503. The new
   `pkg/issuerkeys` package is the one issuer-to-key-set derivation (EKS `/keys`, generic OIDC discovery, in-cluster
-  `/openid/v1/jwks`, an explicit URL always wins, an unknown type is refused), importable by other modules.
+  `/openid/v1/jwks`, an explicit URL always wins, an unknown type is refused), importable by other modules. The core's
+  existing default key set URLs (`<issuer>/keys` for people's OIDC, `<issuer>/jwks.json` for another cluster) now come from
+  it too, unchanged. The chart refuses `auth.workload.maxTokenAge` below 1h while `grc` or `slack` is enabled (they
+  project 3600-second tokens).
 
 ## [0.61.0] - 2026-11-30
 

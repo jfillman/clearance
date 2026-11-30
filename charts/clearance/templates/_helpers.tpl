@@ -177,6 +177,21 @@ app.kubernetes.io/component: {{ .component }}
 {{- join "," $out -}}
 {{- end -}}
 
+{{/* auth.workload.maxTokenAge in seconds: h, m and s parts in that order ("1h", "45m", "1h30m"), above 0 and up to 24h; empty is the
+core's default, 1h. The longest token lifetime the core accepts with jwks. */}}
+{{- define "clearance.workloadMaxAgeSeconds" -}}
+{{- $age := .Values.auth.workload.maxTokenAge | default "1h" -}}
+{{- if not (regexMatch "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$" $age) }}{{ fail (printf "auth.workload.maxTokenAge %q is not hours, minutes and seconds such as 1h, 45m or 1h30m" $age) }}{{ end -}}
+{{- $secs := 0 -}}
+{{- range regexFindAll "[0-9]+[hms]" $age -1 -}}
+{{- $n := atoi (regexFind "[0-9]+" .) -}}
+{{- $unit := regexFind "[hms]" . -}}
+{{- if eq $unit "h" }}{{ $secs = add $secs (mul $n 3600) }}{{ else if eq $unit "m" }}{{ $secs = add $secs (mul $n 60) }}{{ else }}{{ $secs = add $secs $n }}{{ end -}}
+{{- end -}}
+{{- if or (le $secs 0) (gt $secs 86400) }}{{ fail (printf "auth.workload.maxTokenAge %q must be above 0 and at most 24h" $age) }}{{ end -}}
+{{- $secs -}}
+{{- end -}}
+
 {{/* auth.workload.mode: tokenreview (default) or jwks, checked once for every use. jwks needs the pinned issuer; the issuer and
 the age mean nothing without it, so they are refused then rather than ignored. */}}
 {{- define "clearance.workloadMode" -}}
@@ -184,6 +199,9 @@ the age mean nothing without it, so they are refused then rather than ignored. *
 {{- $mode := $w.mode | default "tokenreview" -}}
 {{- if not (has $mode (list "tokenreview" "jwks")) }}{{ fail (printf "auth.workload.mode is tokenreview or jwks, not %q" $mode) }}{{ end -}}
 {{- if eq $mode "jwks" -}}
+{{- $secs := int (include "clearance.workloadMaxAgeSeconds" .) -}}
+{{- /* The chart's own callers (grc, slack) project tokens of 3600 s: a lower limit would refuse them. */ -}}
+{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc and slack project to the core; raise it to at least 1h or turn those off" ($w.maxTokenAge | default "1h")) }}{{ end -}}
 {{- if not (hasPrefix "https://" ($w.issuer | default "")) }}{{ fail "auth.workload.issuer is required with auth.workload.mode=jwks and must be an https URL: this cluster's service-account issuer, exactly as its tokens carry it (kubectl get --raw /.well-known/openid-configuration)" }}{{ end -}}
 {{- else if or $w.issuer $w.maxTokenAge }}{{ fail "auth.workload.issuer and auth.workload.maxTokenAge need auth.workload.mode=jwks" }}{{ end -}}
 {{- $mode -}}

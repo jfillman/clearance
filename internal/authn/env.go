@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/pkg/issuerkeys"
 )
 
 // EnvVars are the variables FromEnv reads (autopilot serve.py's config_from_env and build_auth). An empty value is
@@ -125,6 +127,17 @@ func parseForeignClusters(raw string, single *ForeignCluster, reserved map[strin
 	return list, nil
 }
 
+// defaultKeys is an issuer's key set URL when none is configured, from the one derivation (pkg/issuerkeys): a people's
+// OIDC issuer serves it at <issuer>/keys and another cluster's at <issuer>/jwks.json, as they always have. issuer is
+// never empty here, and the types are known, so the derivation cannot refuse.
+func defaultKeys(issuer, issuerType string) string {
+	u, err := issuerkeys.JWKSURL(issuer, issuerType, "")
+	if err != nil {
+		panic(err)
+	}
+	return u
+}
+
 // WorkloadConfig is CLEARANCE_WORKLOAD_AUTH and its settings.
 type WorkloadConfig struct {
 	JWKS   bool          // CLEARANCE_WORKLOAD_AUTH=jwks
@@ -220,18 +233,18 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	}
 	byIssuer := map[string]Authenticator{}
 	if issuer != "" {
-		o := NewOIDCAuthenticator(issuer, oidcAud, NewJWKS(get("CLEARANCE_OIDC_JWKS_URL", issuer+"/keys")), allowed)
+		o := NewOIDCAuthenticator(issuer, oidcAud, NewJWKS(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys))), allowed)
 		o.UserClaim = get("CLEARANCE_OIDC_USER_CLAIM", "email")
 		byIssuer[issuer] = o
 	}
 	if towerIssuer != "" {
 		byIssuer[towerIssuer] = NewForeignWorkloadAuthenticator(towerCluster, towerIssuer, audience,
-			NewJWKS(get("CLEARANCE_FOREIGN_JWKS_URL", towerIssuer+"/jwks.json")), towerSAs)
+			NewJWKS(get("CLEARANCE_FOREIGN_JWKS_URL", defaultKeys(towerIssuer, issuerkeys.TypePublished))), towerSAs)
 	}
 	for _, c := range foreign {
 		jwks := c.JWKSURL
 		if jwks == "" {
-			jwks = c.Issuer + "/jwks.json"
+			jwks = defaultKeys(c.Issuer, issuerkeys.TypePublished)
 		}
 		byIssuer[c.Issuer] = NewForeignWorkloadAuthenticator(c.Cluster, c.Issuer, audience, NewJWKS(jwks), c.ServiceAccounts)
 	}

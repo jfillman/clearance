@@ -840,14 +840,17 @@ auth:
     #   its pod is gone, a JWT check cannot see that. So jwks refuses a token with no exp, or whose lifetime (exp - iat)
     #   exceeds maxTokenAge: a stolen token of a deleted pod works for at most its remaining lifetime, the same exposure
     #   as any federated caller. An install that needs instant revocation of pod tokens stays on tokenreview. Callers must
-    #   project tokens that live no longer than maxTokenAge (serviceAccountToken.expirationSeconds <= 3600).
+    #   project tokens that live no longer than maxTokenAge (serviceAccountToken.expirationSeconds <= maxTokenAge in seconds,
+    #   3600 with the default). The chart's own callers, grc and slack, project 3600, so with either enabled maxTokenAge
+    #   below 1h is refused at render.
     mode: tokenreview
     # jwks only, required: this cluster's service-account issuer exactly as its tokens carry it in `iss` (an https URL;
     # kubectl get --raw /.well-known/openid-configuration | jq -r .issuer). The core refuses to be ready if the cluster's
     # discovery document names another issuer. Two clusters that share one issuer are not supported: a token's subject
     # carries no cluster, so each would accept the other's callers.
     issuer: ""
-    # jwks only: the longest exp - iat a token may have (a Go duration up to 24h). Empty: the core's default, 1h.
+    # jwks only: the longest exp - iat a token may have: hours, minutes and seconds in that order ("1h", "45m", "1h30m"),
+    # above 0 and up to 24h. Empty: the core's default, 1h.
     maxTokenAge: ""
 
 # The core and the api authenticate in-cluster callers by TokenReview, which needs the system:auth-delegator

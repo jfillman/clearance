@@ -7,6 +7,8 @@
 //	eks        an EKS cluster's OIDC issuer: <issuer>/keys
 //	oidc       an OIDC provider with a discovery document: the jwks_uri of <issuer>/.well-known/openid-configuration
 //	           (Resolve fetches it; JWKSURL alone cannot and says so)
+//	keys       a provider known to serve its key set at <issuer>/keys (Dex), asked without discovery: the default of a
+//	           people's OIDC issuer
 //	kubeadm    an API server's own issuer, also an in-cluster one: <issuer>/openid/v1/jwks
 //	published  a public issuer whose key set is published by hand: <issuer>/jwks.json
 //	explicit   anything else: the URL must be given
@@ -28,13 +30,14 @@ import (
 const (
 	TypeEKS       = "eks"
 	TypeOIDC      = "oidc"
+	TypeKeys      = "keys"
 	TypeKubeadm   = "kubeadm"
 	TypePublished = "published"
 	TypeExplicit  = "explicit"
 )
 
 // Types lists every issuer type, in the order messages name them.
-var Types = []string{TypeEKS, TypeOIDC, TypeKubeadm, TypePublished, TypeExplicit}
+var Types = []string{TypeEKS, TypeOIDC, TypeKeys, TypeKubeadm, TypePublished, TypeExplicit}
 
 // MaxDiscoveryBytes caps a discovery document.
 const MaxDiscoveryBytes = 1 << 20
@@ -46,7 +49,7 @@ var (
 	eksIssuer = regexp.MustCompile(`^https://oidc\.eks\.[a-z0-9-]+\.amazonaws\.com/id/[0-9A-Fa-f]+$`)
 	httpURL   = regexp.MustCompile(`^https?://[^\s]+$`)
 
-	paths = map[string]string{TypeEKS: "/keys", TypeKubeadm: "/openid/v1/jwks", TypePublished: "/jwks.json"}
+	paths = map[string]string{TypeEKS: "/keys", TypeKeys: "/keys", TypeKubeadm: "/openid/v1/jwks", TypePublished: "/jwks.json"}
 )
 
 // DiscoveryURL is where an issuer's OIDC discovery document is: <issuer>/.well-known/openid-configuration.

@@ -15,6 +15,7 @@ func TestJWKSURL(t *testing.T) {
 	}{
 		{"eks by type", "https://x.example/a/", "eks", "", "https://x.example/a/keys"},
 		{"eks by shape", eks, "", "", eks + "/keys"},
+		{"keys (Dex)", "https://dex.example/dex/", "keys", "", "https://dex.example/dex/keys"},
 		{"kubeadm", "https://10.0.0.1:6443", "kubeadm", "", "https://10.0.0.1:6443/openid/v1/jwks"},
 		{"in-cluster issuer", "https://kubernetes.default.svc", "kubeadm", "", "https://kubernetes.default.svc/openid/v1/jwks"},
 		{"published", "https://pub.example/oidc/a/", "published", "", "https://pub.example/oidc/a/jwks.json"},

@@ -236,3 +236,38 @@ func TestEveryWorkloadVariableIsAChartValue(t *testing.T) {
 		}
 	}
 }
+
+// The chart's own callers (grc, slack) project 3600-second tokens: a lower age limit would refuse them at run time, so the
+// render refuses it. 1h and above, any other caller set, and any format of the age the core accepts stay fine.
+func TestMaxTokenAgeAgainstTheChartsOwnCallers(t *testing.T) {
+	for _, c := range []string{"grc-values.yaml", "slack-values.yaml"} {
+		for age, ok := range map[string]bool{"45m": false, "59m59s": false, "3599s": false, "1h": true, "3600s": true, "90m": true, "1h30m": true, "24h": true, "": true} {
+			args := []string{"-f", valuesFile(c), "--set", "auth.workload.mode=jwks", "--set", "auth.workload.issuer=https://kubernetes.default.svc.cluster.local",
+				"--set", "auth.workload.maxTokenAge=" + age}
+			out, err := helm(t, args...)
+			if ok && err != nil {
+				t.Errorf("%s with %q: %v\n%.300s", c, age, err, out)
+			}
+			if !ok && (err == nil || !strings.Contains(out, "below 1h")) {
+				t.Errorf("%s with %q rendered or failed for another reason: %v\n%.300s", c, age, err, out)
+			}
+		}
+	}
+	// no chart-managed caller: a lower limit is the operator's call
+	if _, err := helm(t, "-f", valuesFile("jwks-values.yaml"), "--set", "auth.workload.maxTokenAge=10m"); err != nil {
+		t.Errorf("10m without grc or slack: %v", err)
+	}
+	// the age is read as hours, minutes and seconds, above 0 and up to 24h
+	for _, age := range []string{"0s", "25h", "1.5h", "soon", "-1h", "1m1h", "24h1s"} {
+		out, err := helm(t, "-f", valuesFile("jwks-values.yaml"), "--set", "auth.workload.maxTokenAge="+age)
+		if err == nil || !strings.Contains(out, "auth.workload.maxTokenAge") {
+			t.Errorf("%q accepted: %v\n%.200s", age, err, out)
+		}
+	}
+	// and the callers' tokens are exactly what the limit is checked against
+	objs := render(t, "-f", valuesFile("grc-values.yaml"))
+	text, _ := helm(t, "-f", valuesFile("grc-values.yaml"))
+	if !strings.Contains(text, "expirationSeconds: 3600") || len(objs) == 0 {
+		t.Error("the grc caller does not project 3600-second tokens any more: the 1h floor above is stale")
+	}
+}

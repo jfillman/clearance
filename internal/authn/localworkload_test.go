@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,8 @@ type localFixture struct {
 	jwks      []byte
 	discoverN int
 	jwksN     int
+	block     chan struct{} // when set, a discovery request waits for it to be closed
+	jwksErr   error
 }
 
 func newLocalFixture(t *testing.T) *localFixture {
@@ -57,12 +60,21 @@ func newLocalFixture(t *testing.T) *localFixture {
 		switch r.URL.String() {
 		case "https://kubernetes.default.svc/.well-known/openid-configuration":
 			f.discoverN++
+			if f.block != nil {
+				ch := f.block
+				f.mu.Unlock()
+				<-ch
+				f.mu.Lock()
+			}
 			if f.discErr != nil {
 				return nil, f.discErr
 			}
 			body = f.discovery
 		case "https://kubernetes.default.svc/openid/v1/jwks":
 			f.jwksN++
+			if f.jwksErr != nil {
+				return nil, f.jwksErr
+			}
 			body = f.jwks
 		default:
 			return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader("")), Header: http.Header{}}, nil
@@ -476,16 +488,178 @@ func FuzzParseWorkload(f *testing.F) {
 	f.Add("", "", "")
 	f.Add("tokenreview", "x", "y")
 	f.Add("jwks", "http://a", "-5s")
+	f.Add("jwks", "HTTPS://k.example", "1h")
 	f.Fuzz(func(t *testing.T, mode, issuer, age string) {
 		c, err := parseWorkload(mode, issuer, age)
 		if err != nil {
 			return
 		}
-		if c.JWKS && (c.Issuer == "" || !strings.HasPrefix(c.Issuer, "https://") || c.MaxAge <= 0 || c.MaxAge > MaxMaxTokenAge) {
+		// The scheme is the parsed one (url.Parse folds HTTPS to https); the issuer itself stays exactly as given.
+		if u, perr := url.Parse(c.Issuer); c.JWKS && (perr != nil || u.Scheme != "https" || u.Host == "" || c.Issuer != issuer || c.MaxAge <= 0 || c.MaxAge > MaxMaxTokenAge) {
 			t.Fatalf("accepted %q %q %q as %+v", mode, issuer, age, c)
 		}
 		if !c.JWKS && (issuer != "" || age != "") {
 			t.Fatalf("ignored a setting: %q %q %q", mode, issuer, age)
 		}
 	})
+}
+
+// A caller waiting on a discovery check that is slow gives up with its own context, and the check goes on for the others.
+func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
+	k, _ := keys(t)
+	f := newLocalFixture(t)
+	f.block = make(chan struct{})
+	for i := 0; i < 3; i++ {
+		ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+		start := time.Now()
+		err := f.Ready(ctx)
+		cancel()
+		if !errors.Is(err, ErrWorkloadNotReady) || time.Since(start) > 2*time.Second {
+			t.Fatalf("Ready = %v after %v", err, time.Since(start))
+		}
+	}
+	// a request deadline is honoured the same way
+	ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+	defer cancel()
+	if _, err := f.Authenticate(ctx, localToken(t, k, "k1", nil)); err == nil {
+		t.Fatal("accepted while discovery is still running")
+	}
+	f.mu.Lock()
+	n := f.discoverN
+	f.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("%d discovery requests for callers that waited on one", n)
+	}
+	close(f.block)
+	deadline := time.Now().Add(5 * time.Second)
+	for f.Ready(bg) != nil {
+		if time.Now().After(deadline) {
+			t.Fatal("never became ready after discovery answered")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := f.Authenticate(bg, localToken(t, k, "k1", nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Many callers at once start discovery once.
+func TestConcurrentCallersShareOneDiscovery(t *testing.T) {
+	k, _ := keys(t)
+	f := newLocalFixture(t)
+	tok := localToken(t, k, "k1", nil)
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := f.Authenticate(bg, tok); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.discoverN != 1 || f.jwksN != 1 {
+		t.Fatalf("discovery %d, key set %d: want one each", f.discoverN, f.jwksN)
+	}
+}
+
+// The key set that made the authenticator ready is the one callers use: a later failure to fetch does not refuse them.
+func TestTheProbedKeysAreKept(t *testing.T) {
+	k, _ := keys(t)
+	f := newLocalFixture(t)
+	if err := f.Ready(bg); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	f.jwksErr = errors.New("api server unreachable")
+	n := f.jwksN
+	f.mu.Unlock()
+	if _, err := f.Authenticate(bg, localToken(t, k, "k1", nil)); err != nil {
+		t.Fatalf("a caller is refused after readiness: %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.jwksN != n {
+		t.Fatalf("the key set was fetched again (%d -> %d)", n, f.jwksN)
+	}
+}
+
+// The default key set URLs of the issuers a core already knows are what they were before they came from pkg/issuerkeys.
+func TestDefaultKeySetURLsAreUnchanged(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		m := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return func(k string) string { return m[k] }
+	}
+	oidc := func(a Authenticator, iss string) string {
+		return a.(*CachingAuthenticator).Inner.(*RoutingAuthenticator).ByIssuer[iss].(*OIDCAuthenticator).Keys.URL
+	}
+	foreign := func(a Authenticator, iss string) string {
+		return a.(*CachingAuthenticator).Inner.(*RoutingAuthenticator).ByIssuer[iss].(*ForeignWorkloadAuthenticator).Keys.URL
+	}
+	people := func(extra ...string) func(string) string {
+		return env(append([]string{"CLEARANCE_OIDC_ISSUER", "", "CLEARANCE_OIDC_AUDIENCE", "a", "CLEARANCE_OIDC_ALLOWED_USERS", "*"}, extra...)...)
+	}
+	for _, c := range []struct{ issuer, want string }{
+		{"https://dex.example/dex", "https://dex.example/dex/keys"},
+		{"https://dex.example/dex/", "https://dex.example/dex/keys"},
+		{"https://dex.example///", "https://dex.example/keys"},
+		{"https://oidc.eks.region-a.amazonaws.com/id/ABCDEF", "https://oidc.eks.region-a.amazonaws.com/id/ABCDEF/keys"},
+		{"http://10.0.0.1:5556", "http://10.0.0.1:5556/keys"},
+	} {
+		e := people("CLEARANCE_OIDC_ISSUER", c.issuer)
+		a, err := FromEnv(func(k string) string {
+			if k == "CLEARANCE_OIDC_ISSUER" {
+				return c.issuer
+			}
+			return e(k)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := oidc(a, strings.TrimRight(c.issuer, "/")); got != c.want {
+			t.Errorf("OIDC issuer %q: key set %q, was %q", c.issuer, got, c.want)
+		}
+	}
+	// an explicit URL is used as given, even one the derivation would not accept
+	a, err := FromEnv(env("CLEARANCE_OIDC_ISSUER", "https://dex.example/dex", "CLEARANCE_OIDC_AUDIENCE", "a", "CLEARANCE_OIDC_ALLOWED_USERS", "*",
+		"CLEARANCE_OIDC_JWKS_URL", "https://dex.example/other"))
+	if err != nil || oidc(a, "https://dex.example/dex") != "https://dex.example/other" {
+		t.Fatalf("explicit OIDC URL: %v", err)
+	}
+	// another cluster's issuer: the single form, then the list form with and without a jwksURL
+	for _, c := range []struct{ issuer, want string }{
+		{"https://c.example", "https://c.example/jwks.json"},
+		{"https://c.example/oidc/lab/", "https://c.example/oidc/lab/jwks.json"},
+		{"https://oidc.eks.region-a.amazonaws.com/id/ABCDEF", "https://oidc.eks.region-a.amazonaws.com/id/ABCDEF/jwks.json"},
+	} {
+		a, err := FromEnv(env("CLEARANCE_FOREIGN_ISSUER", c.issuer, "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := foreign(a, strings.TrimRight(c.issuer, "/")); got != c.want {
+			t.Errorf("foreign issuer %q: key set %q, was %q", c.issuer, got, c.want)
+		}
+		a, err = FromEnv(env("CLEARANCE_FOREIGN_CLUSTERS", `[{"cluster":"c","issuer":"`+c.issuer+`","serviceAccounts":["*/*"]},`+
+			`{"cluster":"d","issuer":"https://d.example","serviceAccounts":["*/*"],"jwksURL":"https://d.example/custom"}]`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := foreign(a, strings.TrimRight(c.issuer, "/")); got != c.want {
+			t.Errorf("listed foreign issuer %q: key set %q, was %q", c.issuer, got, c.want)
+		}
+		if got := foreign(a, "https://d.example"); got != "https://d.example/custom" {
+			t.Errorf("listed foreign issuer with a jwksURL: %q", got)
+		}
+	}
+	a, err = FromEnv(env("CLEARANCE_FOREIGN_ISSUER", "https://c.example", "CLEARANCE_FOREIGN_CLUSTER", "c", "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS", "*/*",
+		"CLEARANCE_FOREIGN_JWKS_URL", "https://c.example/x"))
+	if err != nil || foreign(a, "https://c.example") != "https://c.example/x" {
+		t.Fatalf("explicit foreign URL: %v", err)
+	}
 }

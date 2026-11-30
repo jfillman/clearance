@@ -105,6 +105,19 @@ func (j *JWKS) Key(ctx context.Context, kid string) (crypto.PublicKey, error) {
 	return k, nil
 }
 
+// prime installs a key set that was fetched by someone else (the readiness probe) as if Key had fetched it, so the
+// keys that established readiness are the keys in use and the minimum refresh interval counts from that fetch.
+func (j *JWKS) prime(raw []byte) error {
+	keys, err := parseJWKS(raw)
+	if err != nil || len(keys) == 0 {
+		return fmt.Errorf("the key set has no usable key")
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.keys, j.fetched, j.fetchedAt = keys, true, j.now()
+	return nil
+}
+
 type jwk struct {
 	Kid *string `json:"kid"`
 	Kty string  `json:"kty"`

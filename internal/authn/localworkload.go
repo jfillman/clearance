@@ -36,7 +36,8 @@ type Readier interface {
 // The checks are a federated token's: signature (RS256 or ES256), iss equal to Issuer (pinned by configuration, never
 // taken from the discovery document), aud, exp, iat and nbf with Leeway, and a sub of system:serviceaccount:<ns>:<name>.
 // Because the API server is not asked whether the token's pod still exists, a token with no exp, or one that lives longer
-// than MaxTokenAge (exp - iat), is refused: a stolen token of a deleted pod works for at most its remaining lifetime.
+// than MaxTokenAge (exp - iat), is refused: a stolen token of a deleted pod works for at most its remaining lifetime
+// plus Leeway (30 s by default), which exp is checked with.
 // The principal is "<namespace>/<serviceaccount>", the one WorkloadAuthenticator gives.
 type LocalWorkloadAuthenticator struct {
 	Issuer      string
@@ -50,11 +51,12 @@ type LocalWorkloadAuthenticator struct {
 	// RetryEvery is the shortest time between two discovery attempts (default 5 s).
 	RetryEvery time.Duration
 
-	mu      sync.Mutex
-	ok      bool
-	lastTry time.Time
-	lastErr error
-	probe   func(ctx context.Context) error // the key set check run with discovery
+	mu       sync.Mutex
+	ok       bool
+	lastTry  time.Time                       // when the last check finished
+	lastErr  error                           // its result
+	inflight chan struct{}                   // closed when the check that is running finishes; nil when none is
+	probe    func(ctx context.Context) error // the key set check run with discovery
 }
 
 // NewLocalWorkloadAuthenticator verifies tokens of issuer (the cluster's service-account issuer, exactly as its tokens
@@ -73,40 +75,59 @@ func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *
 	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, Fetch: g.get}
 	a := &LocalWorkloadAuthenticator{Issuer: issuer, Audience: audience, MaxTokenAge: maxAge, Leeway: DefaultLeeway, Keys: keys,
 		Discover: func(ctx context.Context) ([]byte, error) { return g.get(ctx, issuerkeys.DiscoveryURL(g.API)) }}
+	// The key set that proves readiness is the one in use: it goes into Keys, so the first caller does not fetch it again.
 	a.probe = func(ctx context.Context) error {
 		raw, err := g.get(ctx, jwksURL)
 		if err != nil {
 			return err
 		}
-		set, err := parseJWKS(raw)
-		if err != nil || len(set) == 0 {
-			return errors.New("the key set has no usable key")
-		}
-		return nil
+		return keys.prime(raw)
 	}
 	return a
 }
 
-// ensure is nil once the cluster's discovery document names Issuer and its key set has a usable key; until then it asks
-// again, at most once per RetryEvery, and answers the last error in between.
+// ensure is nil once the cluster's discovery document names Issuer and its key set has a usable key. Until then it checks
+// again, at most once per RetryEvery, and answers the last error in between. One check runs at a time and no lock is held
+// while it talks to the API server: every caller waits for it or for its own ctx, whichever ends first, so a readiness
+// probe or a request deadline is honoured. The check itself is not cancelled by a caller giving up (it has its own limit).
 func (a *LocalWorkloadAuthenticator) ensure(ctx context.Context) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.ok {
-		return nil
+	for {
+		a.mu.Lock()
+		if a.ok {
+			a.mu.Unlock()
+			return nil
+		}
+		if ch := a.inflight; ch != nil {
+			a.mu.Unlock()
+			select {
+			case <-ch:
+				continue
+			case <-ctx.Done():
+				return fmt.Errorf("%w: %v", ErrWorkloadNotReady, ctx.Err())
+			}
+		}
+		every := a.RetryEvery
+		if every <= 0 {
+			every = 5 * time.Second
+		}
+		if a.lastErr != nil && a.now().Sub(a.lastTry) < every {
+			err := a.lastErr
+			a.mu.Unlock()
+			return err
+		}
+		ch := make(chan struct{})
+		a.inflight = ch
+		a.mu.Unlock()
+		go func() {
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+			defer cancel()
+			err := a.check(cctx)
+			a.mu.Lock()
+			a.lastTry, a.lastErr, a.ok, a.inflight = a.now(), err, err == nil, nil
+			a.mu.Unlock()
+			close(ch)
+		}()
 	}
-	every := a.RetryEvery
-	if every <= 0 {
-		every = 5 * time.Second
-	}
-	now := a.now()
-	if a.lastErr != nil && now.Sub(a.lastTry) < every {
-		return a.lastErr
-	}
-	a.lastTry = now
-	a.lastErr = a.check(ctx)
-	a.ok = a.lastErr == nil
-	return a.lastErr
 }
 
 func (a *LocalWorkloadAuthenticator) check(ctx context.Context) error {
