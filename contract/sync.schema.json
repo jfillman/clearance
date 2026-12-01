@@ -687,6 +687,23 @@
         "anchor": {
           "$ref": "#/$defs/streamAnchor"
         }
+      },
+      "if": {
+        "properties": {
+          "binding": {
+            "const": "checkpoint"
+          }
+        },
+        "required": [
+          "binding"
+        ]
+      },
+      "then": {
+        "properties": {
+          "vkeys": {
+            "minItems": 1
+          }
+        }
       }
     },
     "streamRegistered": {

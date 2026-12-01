@@ -696,7 +696,7 @@ func TestSyncRegistrationAndAcceptedRecords(t *testing.T) {
 
 // A refused request to the body of a mirror route: a bad envelope, oversize, wrong content type, and the limits of the batch.
 func TestSyncStreamRoutesRefuseBadRequests(t *testing.T) {
-	l := newStreamLab(t, "", &syncrecv.Config{MaxRecords: 5, MaxStreamBody: 80 << 10})
+	l := newStreamLab(t, "", &syncrecv.Config{MaxRecords: 5, MaxStreamBody: 300 << 10})
 	src := newSender(t, "lab-log").grow(50, "lab")
 	l.register("lab", src, store.SyncBindingCheckpoint, nil).is(t, 201, "")
 	good := src.batch("lab", 0, 5, 50)
@@ -718,7 +718,7 @@ func TestSyncStreamRoutesRefuseBadRequests(t *testing.T) {
 	if resp, err := l.srv.Client().Do(req); err != nil || resp.StatusCode != 415 {
 		t.Fatalf("%v %v", resp, err)
 	}
-	huge := bytes.Repeat([]byte("a"), 90<<10)
+	huge := bytes.Repeat([]byte("a"), 400<<10)
 	l.push("lab", []byte(`{"stream":"lab","from":0,"prev_hash":"`+syncverify.Genesis+`","records":["`+string(huge)+`"]}`)).is(t, 413, "too-large")
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab"}).is(t, 400, "invalid-request")
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": "not a note"}).is(t, 400, "bad-checkpoint")
@@ -806,4 +806,100 @@ func mustServer(t *testing.T, l *syncLab, st store.Store) *server.Server {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// The receiver takes every record the sender may send: the receiver's record limit is the sender's default (the protocol
+// ceiling), so a record between the verifier's 64 KiB default and 256 KiB is accepted.
+func TestSyncReceiverTakesRecordsUpToTheSendersLimit(t *testing.T) {
+	if syncrecv.MaxRecordBytes != syncverify.CeilingMaxRecordBytes {
+		t.Fatal("the receiver's record limit is not the protocol ceiling the sender defaults to")
+	}
+	onStores(t, func(t *testing.T, dsn string) {
+		l := newStreamLab(t, dsn, nil)
+		src := newSender(t, "lab-log")
+		head := evidence.Start
+		big := strings.Repeat("x", 150<<10)
+		rec, _, err := evidence.Seal(head, map[string]any{"ts": "2026-11-29T10:00:00Z", "tool": "session.open", "session": "s", "note": big[:4000]}, senderWriter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = rec
+		// A record the chain can hold that is over 64 KiB canonical: many fields of 4 KiB.
+		ev := map[string]any{"ts": "2026-11-29T10:00:00Z", "tool": "session.open", "session": "s"}
+		for i := 0; i < 20; i++ {
+			ev[fmt.Sprintf("claimed%d", i)] = big[:4000]
+		}
+		r2, _, err := evidence.Seal(head, ev, senderWriter)
+		if err != nil {
+			t.Skipf("the chain would not hold the record: %v", err)
+		}
+		if c, _ := canon.Canonical(r2); len(c) <= syncverify.DefaultMaxRecordBytes {
+			t.Skipf("only %d bytes", len(c))
+		}
+		src.recs = append(src.recs, r2)
+		l.register("lab", src, store.SyncBindingNone, nil).is(t, 201, "")
+		l.push("lab", src.batch("lab", 0, 1, 0)).is(t, 200, "")
+		if l.stream("lab").HeadCount != 1 {
+			t.Fatal("not stored")
+		}
+	})
+}
+
+// The divergence marker and its sync.refused record are one transaction: a failure writing the second leaves the stream not diverged.
+func TestSyncDivergenceAndItsRefusalAreOneTransaction(t *testing.T) {
+	onStores(t, func(t *testing.T, dsn string) {
+		l := newStreamLab(t, dsn, nil)
+		src := newSender(t, "lab-log").grow(200, "lab")
+		l.register("lab", src, store.SyncBindingNone, map[string]any{"count": 100, "hash": src.recs[99]["hash"],
+			"frontier": newSender(t, "x").grow(100, "z").frontier(100)}).is(t, 201, "")
+		l.push("lab", src.batch("lab", 100, 200, 0)).is(t, 200, "")
+		fail := &failRefused{Store: l.core.Store, SyncReader: l.rd()}
+		ts := httptest.NewServer(mustServer(t, l, fail).Handler())
+		defer ts.Close()
+		raw, _ := json.Marshal(map[string]any{"stream": "lab", "note": src.checkpoint(200)})
+		do := func() int {
+			req, _ := http.NewRequest("POST", ts.URL+"/v1/sync/checkpoints", bytes.NewReader(raw))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+writerA)
+			resp, err := ts.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		if c := do(); c != 503 || l.stream("lab").Diverged {
+			t.Fatalf("a failed refusal write: %d, diverged %v", c, l.stream("lab").Diverged)
+		}
+		fail.off = true
+		if c := do(); c != 409 || !l.stream("lab").Diverged || l.refusals() != 1 {
+			t.Fatalf("%d diverged %v refusals %d", c, l.stream("lab").Diverged, l.refusals())
+		}
+	})
+}
+
+type failRefused struct {
+	store.Store
+	store.SyncReader
+	off bool
+}
+
+type failRefusedTx struct {
+	store.Tx
+	store.SyncReader
+	store.SyncWriter
+	off bool
+}
+
+func (f *failRefusedTx) Append(ctx context.Context, ev store.Event, w evidence.Writer) (store.Record, error) {
+	if ev["tool"] == "sync.refused" && !f.off {
+		return nil, fmt.Errorf("the refusal write fails")
+	}
+	return f.Tx.Append(ctx, ev, w)
+}
+
+func (f *failRefused) Atomic(ctx context.Context, fn func(tx store.Tx) error) error {
+	return f.Store.Atomic(ctx, func(tx store.Tx) error {
+		return fn(&failRefusedTx{Tx: tx, SyncReader: tx.(store.SyncReader), SyncWriter: tx.(store.SyncWriter), off: f.off})
+	})
 }

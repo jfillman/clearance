@@ -82,16 +82,20 @@ func (c Config) Resolved() (Config, error) {
 		return c, fmt.Errorf("sync receive: the body limit %d is under one entry (%d bytes) and its envelope (%d): a valid entry would not fit",
 			c.MaxBody, syncverify.DefaultMaxEntryBytes, EnvelopeSlack)
 	}
-	if syncverify.DefaultMaxRecordBytes+EnvelopeSlack > c.MaxStreamBody {
+	if MaxRecordBytes+EnvelopeSlack > c.MaxStreamBody {
 		return c, fmt.Errorf("sync receive: the mirror body limit %d is under one record (%d bytes) and its envelope (%d): a valid record would not fit",
-			c.MaxStreamBody, syncverify.DefaultMaxRecordBytes, EnvelopeSlack)
+			c.MaxStreamBody, MaxRecordBytes, EnvelopeSlack)
 	}
 	return c, nil
 }
 
+// MaxRecordBytes is the largest mirrored record the receiver takes: the protocol ceiling, which is also the sender's default
+// (syncsend), so a record the sender may send is a record the receiver accepts. One definition, syncverify's.
+const MaxRecordBytes = syncverify.CeilingMaxRecordBytes
+
 // Limits are the verifier's limits for an entries batch and a mirror batch.
 func (c Config) Limits() syncverify.Limits {
-	return syncverify.Limits{MaxEntries: c.MaxEntries, MaxRecords: c.MaxRecords}.Defaulted()
+	return syncverify.Limits{MaxEntries: c.MaxEntries, MaxRecords: c.MaxRecords, MaxRecordBytes: MaxRecordBytes}.Defaulted()
 }
 
 // The receiver's environment. CLEARANCE_SYNC_RECEIVE is the switch; every other setting below with the switch off is

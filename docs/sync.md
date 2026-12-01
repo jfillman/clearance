@@ -589,7 +589,7 @@ new id from a new anchor); and a separate read-only role grant in the chart (the
 | Any string field | 4 KiB | 4 KiB | `invalid-entry` / `invalid-record` |
 | Records per mirror batch | 500 | 2000 | `400` |
 | Body per mirror request | 4 MiB | 16 MiB | `413` |
-| One mirrored record | 64 KiB | 256 KiB | `invalid-record` |
+| One mirrored record | 64 KiB (the verifier's; the receiver takes up to the ceiling, which is the sender's default) | 256 KiB | `invalid-record` |
 | Checkpoint note | 8 KiB | 16 KiB | `413` |
 | Idempotency key | 200 characters | 200 | `invalid-entry` |
 

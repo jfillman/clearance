@@ -545,7 +545,7 @@ func (s *Server) syncCheckpoints(w http.ResponseWriter, r *http.Request) {
 	}
 	var out syncOutcome
 	err := s.opt.Store.Atomic(ctx, func(tx store.Tx) error {
-		o, commit, err := s.mirrorCheckpoint(ctx, tx, p, stream, noteText)
+		o, commit, err := s.mirrorCheckpoint(ctx, tx, p, stream, noteText, now)
 		out = o
 		if err != nil {
 			return err
@@ -562,7 +562,7 @@ func (s *Server) syncCheckpoints(w http.ResponseWriter, r *http.Request) {
 	s.finishStream(ctx, w, st, p, "checkpoints", stream, out, now)
 }
 
-func (s *Server) mirrorCheckpoint(ctx context.Context, tx store.Tx, p authn.Principal, stream, noteText string) (syncOutcome, bool, error) {
+func (s *Server) mirrorCheckpoint(ctx context.Context, tx store.Tx, p authn.Principal, stream, noteText string, now time.Time) (syncOutcome, bool, error) {
 	lim := s.sync.cfg.Limits()
 	rd := store.SyncReader(tx.(store.SyncReader))
 	sw, okw := tx.(store.SyncWriter)
@@ -601,8 +601,15 @@ func (s *Server) mirrorCheckpoint(ctx context.Context, tx store.Tx, p authn.Prin
 			if err := sw.MarkSyncDiverged(ctx, st.ID); err != nil {
 				return syncOutcome{}, false, err
 			}
-			o := refusal(http.StatusConflict, syncverify.CodeDiverged, "the checkpoint contradicts the records held: the stream is marked diverged", headOf(st), nil, true)
-			return o, true, nil
+			// The refusal is written in this transaction, with the marker: a client that leaves cannot split them.
+			ev := store.Event{"ts": evidence.ISO(now), "tool": ToolSyncRefused, "boundary": "deployment", "principal": p.ID,
+				"sync": map[string]any{"route": "checkpoints", "stream": st.ID, "code": syncverify.CodeDiverged, "reason": refusalReason(syncverify.CodeDiverged),
+					"suppressed": json.Number("0")}}
+			if _, err := tx.Append(ctx, ev, s.coreWriter(syncRefusedVerified)); err != nil {
+				return syncOutcome{}, false, err
+			}
+			s.sync.stats.Refusal(0)
+			return refusal(http.StatusConflict, syncverify.CodeDiverged, "the checkpoint contradicts the records held: the stream is marked diverged", headOf(st), nil, false), true, nil
 		}
 		return refusal(statusOf(f.Code), f.Code, f.Message, headOf(st), nil, true), false, nil
 	}

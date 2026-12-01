@@ -152,5 +152,7 @@
   {"def": "error", "valid": false, "name": "a negative index", "doc": {"error": "x", "code": "chain-broken", "index": -1}},
   {"def": "streamState", "valid": true, "name": "a diverged stream with no binding",
    "doc": {"stream": "site-a", "head": {"count": 3, "hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}, "attested_count": 0,
-     "checkpoint": null, "binding": "none", "diverged": true, "unknown_kinds": []}}
+     "checkpoint": null, "binding": "none", "diverged": true, "unknown_kinds": []}},
+  {"def": "streamRegistration", "valid": false, "name": "a checkpoint binding with no verifier key",
+   "doc": {"origin": "site-a-log", "vkeys": [], "principals": ["a"], "binding": "checkpoint"}}
 ]

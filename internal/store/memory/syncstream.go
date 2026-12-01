@@ -93,12 +93,20 @@ func (s *Store) LatestSyncCheckpoint(ctx context.Context, id string) (store.Sync
 	return m.cps[len(m.cps)-1], nil
 }
 
+func cloneAtts(in []store.SyncAttestation) []store.SyncAttestation {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Proof = slices.Clone(out[i].Proof)
+	}
+	return out
+}
+
 func (s *Store) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
 	m, err := s.syncGet(id)
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(m.atts), nil
+	return cloneAtts(m.atts), nil
 }
 
 // The records of a stream start at the anchor: recs[i] is seq AnchorCount+i.
@@ -220,7 +228,7 @@ func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttes
 	if err != nil {
 		return nil, err
 	}
-	return slices.Clone(m.atts), nil
+	return cloneAtts(m.atts), nil
 }
 
 func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
