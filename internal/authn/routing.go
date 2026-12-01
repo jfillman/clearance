@@ -63,15 +63,16 @@ func (r *RoutingAuthenticator) FreshFor(ctx context.Context, issuer string) erro
 }
 
 // KeyOf is IssuerFreshness's: the key now cached for kid in the key set of the verifier of issuer.
-func (r *RoutingAuthenticator) KeyOf(issuer, kid string) (crypto.PublicKey, bool) {
+func (r *RoutingAuthenticator) KeyOf(issuer, kid string) (crypto.PublicKey, uint64, bool) {
 	v := r.ByIssuer[issuer]
 	if v == nil {
 		v = r.Workload
 	}
 	if h, ok := v.(KeySetHolder); ok && h.KeySet() != nil {
-		return h.KeySet().KeyFor(kid), true
+		k, gen := h.KeySet().KeyFor(kid)
+		return k, gen, true
 	}
-	return nil, false
+	return nil, 0, false
 }
 
 // KeySets is the state of every key set a verifier reads: the workload's first, then the others by name.
@@ -175,7 +176,7 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 			// FreshFor may wait for a refresh, so the entry's own expiry is checked again after it.
 			served = f.FreshFor(ctx, hit.issuer) == nil && hit.until.After(c.now())
 			if served && hit.key != nil {
-				k, _ := f.KeyOf(hit.issuer, hit.kid)
+				k, _, _ := f.KeyOf(hit.issuer, hit.kid)
 				served = k != nil && keyEqual(k, hit.key)
 			}
 		}
@@ -186,18 +187,19 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 		c.mu.Unlock()
 	}
 	// The key that verifies the token is the issuer's key for its kid when the verifier looks, which is not known to this layer: so
-	// the key is read before and after verification, and only an unchanged one is recorded with the entry (a refresh in between
-	// could otherwise leave the entry holding a key the token was not verified with).
+	// the key set's generation is read before and after verification, and the key is recorded with the entry only when no set was
+	// installed in between (a refresh in between could otherwise leave the entry holding a key the token was not verified with).
 	t, perr := ParseJWT(token)
 	f, guarded := c.Inner.(IssuerFreshness)
 	var iss, kid string
 	var before crypto.PublicKey
+	var genBefore uint64
 	var hasSet bool
 	if perr == nil {
 		iss, _ = t.Claims["iss"].(string)
 		kid = t.Kid()
 		if guarded {
-			before, hasSet = f.KeyOf(iss, kid)
+			before, genBefore, hasSet = f.KeyOf(iss, kid)
 		}
 	}
 	p, err := c.Inner.Authenticate(ctx, token)
@@ -238,9 +240,11 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 	}
 	entry := cacheEntry{p: p, issuer: iss, kid: kid, until: until}
 	if guarded && hasSet {
-		after, _ := f.KeyOf(iss, kid)
-		if before == nil || after == nil || !keyEqual(before, after) {
-			return p, nil // the key set changed around this verification: the next request verifies again
+		// No key set was installed while the verifier worked (the generation did not move, so no A to B to A either): the key it
+		// used is the one read before. Otherwise the next request verifies again.
+		_, genAfter, _ := f.KeyOf(iss, kid)
+		if before == nil || genAfter != genBefore {
+			return p, nil
 		}
 		entry.key = before
 	}

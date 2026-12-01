@@ -117,9 +117,9 @@ type KeyFreshness interface {
 // IssuerFreshness answers KeyFreshness for the verifier of a token's issuer (the authentication cache asks it).
 type IssuerFreshness interface {
 	FreshFor(ctx context.Context, issuer string) error
-	// KeyOf is the key now cached for kid in the key set of the verifier of issuer: hasSet is false for a verifier with no key
-	// set (nothing can go stale), and key is nil when the set has no such key. It never fetches.
-	KeyOf(issuer, kid string) (key crypto.PublicKey, hasSet bool)
+	// KeyOf is the key now cached for kid in the key set of the verifier of issuer, with the key set's generation: hasSet is false
+	// for a verifier with no key set (nothing can go stale), and key is nil when the set has no such key. It never fetches.
+	KeyOf(issuer, kid string) (key crypto.PublicKey, gen uint64, hasSet bool)
 }
 
 // KeySetReporter lists the state of every key set an authenticator reads, for /readyz.

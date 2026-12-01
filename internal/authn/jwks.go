@@ -58,6 +58,7 @@ type JWKS struct {
 	fetched   bool
 	fetchedAt time.Time // when the last fetch was started, successful or not (the MinRefresh clock)
 	okAt      time.Time // when the last successful fetch was started (the RefreshEvery and MaxStale clock)
+	gen       uint64    // how many key sets have been installed
 	expired   bool      // the set is past MaxStale, as last observed (for the one warning per transition)
 	inflight  *refresh
 }
@@ -110,12 +111,15 @@ func (j *JWKS) get(ctx context.Context, url string) ([]byte, error) {
 	return b, nil
 }
 
-// KeyFor is the key now cached for kid, or nil: it never fetches. The authentication cache compares it with the key a cached
-// principal was verified with, so a key a refresh removed or replaced ends the principal's cache life.
-func (j *JWKS) KeyFor(kid string) crypto.PublicKey {
+// KeyFor is the key now cached for kid, or nil, and the key set's generation: it never fetches. The generation counts the sets
+// installed so far, so two reads that see the same one saw the same keys, however many refreshes came between (a set that
+// returns to an earlier key is still a new generation). The authentication cache compares the key with the one a cached principal
+// was verified with, so a key a refresh removed or replaced ends the principal's cache life, and uses the generation to know
+// which key a verification used.
+func (j *JWKS) KeyFor(kid string) (crypto.PublicKey, uint64) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return j.keys[kid]
+	return j.keys[kid], j.gen
 }
 
 // Key returns the signing key named kid ("" for a token without one). An unknown kid refreshes the set first when the last
@@ -190,6 +194,7 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 		j.mu.Lock()
 		if err == nil {
 			j.keys, j.okAt = keys, now
+			j.gen++
 		}
 		inUse, since := len(j.keys) > 0, j.okAt
 		j.inflight = nil
@@ -347,6 +352,7 @@ func (j *JWKS) prime(raw []byte) error {
 	defer j.mu.Unlock()
 	now := j.now()
 	j.keys, j.fetched, j.fetchedAt, j.okAt = keys, true, now, now
+	j.gen++
 	return nil
 }
 

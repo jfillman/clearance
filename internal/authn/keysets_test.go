@@ -428,7 +428,7 @@ func (g *guardedAuth) FreshFor(context.Context, string) error {
 	}
 	return nil
 }
-func (g *guardedAuth) KeyOf(string, string) (crypto.PublicKey, bool) { return nil, false }
+func (g *guardedAuth) KeyOf(string, string) (crypto.PublicKey, uint64, bool) { return nil, 0, false }
 
 // An entry that expired while FreshFor waited is not served: the token goes to the verifier.
 func TestAnEntryThatExpiredDuringTheFreshnessCheckIsNotServed(t *testing.T) {
@@ -588,5 +588,53 @@ func TestTheTimerLogsAnExpiryWithNoRequests(t *testing.T) {
 	}
 	if !has() {
 		t.Fatalf("no expiry warning from the timer: %q", logs.lines())
+	}
+}
+
+// abaRouter verifies a token while the key set changes under it: B is installed, the token is verified with B, and A is
+// installed again, so the set read before and after the verification is the same, though the token was verified with B.
+type abaRouter struct {
+	*RoutingAuthenticator
+	jwks *JWKS
+	a, b []byte
+	runs atomic.Int32
+}
+
+func (r *abaRouter) Authenticate(ctx context.Context, tok string) (Principal, error) {
+	r.runs.Add(1)
+	if err := r.jwks.prime(r.b); err != nil {
+		return Principal{}, err
+	}
+	p, err := r.RoutingAuthenticator.Authenticate(ctx, tok)
+	if e := r.jwks.prime(r.a); e != nil {
+		return Principal{}, e
+	}
+	return p, err
+}
+
+// Two refreshes during one verification (A to B to A): the entry must not be recorded under A, since the token was verified with B.
+func TestAKeySetChangingAndReturningDuringAVerificationIsNotCached(t *testing.T) {
+	a, b := keys(t)
+	w := newKeySetWorld(t)
+	docA, docB := jwksDoc(jwkOf(&a.PublicKey, "k1")), jwksDoc(jwkOf(&b.PublicKey, "k1"))
+	if err := w.people.prime(docA); err != nil {
+		t.Fatal(err)
+	}
+	r := &abaRouter{RoutingAuthenticator: w.router, jwks: w.people.JWKS, a: docA, b: docB}
+	cache := NewCachingAuthenticator(r)
+	cache.Now = func() time.Time { return time.Unix(w.clock.Load(), 0) }
+	n := w.clock.Load()
+	// a token signed by B, which the set holds only while the verification runs
+	tok := sign(t, map[string]any{"iss": peopleIss, "aud": "app", "sub": "mallory", "email": "m@example.com", "email_verified": true,
+		"iat": n - 10, "exp": n + 3590}, b, map[string]any{"kid": "k1"})
+	if _, err := cache.Authenticate(bg, tok); err != nil {
+		t.Fatalf("the verification itself should pass: %v", err)
+	}
+	// the key set is A again, which cannot verify this token: it must be verified again, and refused, not served from the cache
+	if _, err := cache.Authenticate(bg, tok); err == nil && r.runs.Load() == 1 {
+		t.Fatal("a principal verified with a key that is no longer the issuer's was cached and served")
+	}
+	if r.runs.Load() != 2 {
+		t.Fatalf("%d verifications, want the second request to verify again", r.runs.Load())
 	}
 }
