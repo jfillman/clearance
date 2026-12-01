@@ -235,6 +235,8 @@ key whose stored `audit` and `source.sent_at` equal the entry's is `duplicate: t
 `key-reused`. `acked` counts the prefix, `head` is the chain's head after the commit and `assurance` is that of the last
 acked entry (`recorded-not-checkpointed` for a new record, the stored state for a duplicate).
 
+**`source.sent_at`.** The entry's `ts` is stored as `source.sent_at` (RFC 3339 UTC): the sender's own claim of when the entry was made, never the record's `ts` and never used to order anything (order is the chain's `seq`). It is compared, with `audit`, when a held key is seen again, so a key resent with another `ts` is `key-reused`. The evidence schema declares it under `source`.
+
 **Crashes.** A commit that does not happen acks nothing (`503` with `Retry-After`, code `store-unavailable`). A process that
 dies after the commit and before the response has committed the whole prefix; the retry finds each key held and answers
 `duplicate: true`, so there is one record per key and the chain is unchanged. A process that dies before the commit leaves
