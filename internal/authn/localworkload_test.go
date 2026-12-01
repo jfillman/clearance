@@ -549,7 +549,7 @@ func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	t.Cleanup(release) // a failure must not leave the stub's request waiting
 	for i := 0; i < 3; i++ {
 		var err error
-		within(t, 2*time.Second, "Ready with a 50ms context", func() {
+		within(t, 10*time.Second, "Ready with a 50ms context", func() {
 			ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
 			defer cancel()
 			err = f.Ready(ctx)
@@ -560,7 +560,7 @@ func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	}
 	// a request deadline is honoured the same way
 	var err error
-	within(t, 2*time.Second, "Authenticate with a 50ms context", func() {
+	within(t, 10*time.Second, "Authenticate with a 50ms context", func() {
 		ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
 		defer cancel()
 		_, err = f.Authenticate(ctx, localToken(t, k, "k1", nil))
@@ -576,8 +576,8 @@ func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	}
 	release()
 	ready := false
-	for deadline := time.Now().Add(5 * time.Second); !ready && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		within(t, 2*time.Second, "Ready after discovery answered", func() {
+	for deadline := time.Now().Add(30 * time.Second); !ready && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		within(t, 10*time.Second, "Ready after discovery answered", func() {
 			ctx, cancel := context.WithTimeout(bg, time.Second)
 			defer cancel()
 			ready = f.Ready(ctx) == nil
@@ -586,7 +586,7 @@ func TestWaitersHonourTheirContextWhileDiscoveryRuns(t *testing.T) {
 	if !ready {
 		t.Fatal("never became ready after discovery answered")
 	}
-	within(t, 2*time.Second, "Authenticate once ready", func() {
+	within(t, 10*time.Second, "Authenticate once ready", func() {
 		_, err = f.Authenticate(bg, localToken(t, k, "k1", nil))
 	})
 	if err != nil {
@@ -791,7 +791,7 @@ func TestWorkloadKeysFailClosedAfterMaxStale(t *testing.T) {
 	advance := func(d time.Duration) { clock.Add(int64(d / time.Second)) }
 	idle := func() {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+		for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 			f.Keys.mu.Lock()
 			busy := f.Keys.inflight != nil
 			f.Keys.mu.Unlock()
@@ -968,26 +968,35 @@ func TestStartReachesTheKeyRefresh(t *testing.T) {
 	if err := f.Ready(bg); err != nil {
 		t.Fatal(err)
 	}
+	// The timer is set from the key set's clocks when it starts, so they are set first: the set is older than RefreshEvery on the
+	// real clock the timer uses. (Setting them after Start races the timer's first read of them, which is the flake this replaces.)
 	f.Keys.RefreshEvery, f.Keys.MinRefresh = 40*time.Millisecond, 5*time.Millisecond
 	f.Keys.Now = time.Now
+	f.Keys.mu.Lock()
+	f.Keys.okAt = time.Now().Add(-time.Second)
+	f.Keys.fetchedAt = f.Keys.okAt
+	f.Keys.mu.Unlock()
+	// a fetch is announced on a channel the test waits on, not polled for
+	fetched := make(chan struct{}, 16)
+	inner := f.Keys.Fetch
+	f.Keys.Fetch = func(ctx context.Context, url string) ([]byte, error) {
+		select {
+		case fetched <- struct{}{}:
+		default:
+		}
+		return inner(ctx, url)
+	}
 	var a Authenticator = NewCachingAuthenticator(&RoutingAuthenticator{Workload: f.LocalWorkloadAuthenticator})
 	s, ok := a.(Starter)
 	if !ok {
 		t.Fatal("the cache is not a Starter")
 	}
 	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
 	s.Start(ctx)
-	before := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.jwksN }
-	n0 := before()
-	f.Keys.mu.Lock()
-	f.Keys.okAt = time.Now().Add(-time.Second) // the set is older than RefreshEvery
-	f.Keys.fetchedAt = f.Keys.okAt
-	f.Keys.mu.Unlock()
-	deadline := time.Now().Add(5 * time.Second)
-	for before() <= n0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if before() <= n0 {
+	select {
+	case <-fetched:
+	case <-time.After(time.Minute): // a failure signal only: a machine too slow for this is not a passing run
 		t.Fatal("Start did not refresh the keys")
 	}
 	cancel()

@@ -90,7 +90,7 @@ func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *
 		panic(err) // a constant: cannot happen
 	}
 	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.get,
-		Log: slog.Default(), Name: "workload signing keys"}
+		Log: slog.Default(), Name: "workload"}
 	a := &LocalWorkloadAuthenticator{Issuer: issuer, Audience: audience, MaxTokenAge: maxAge, Leeway: DefaultLeeway, Keys: keys,
 		Discover: func(ctx context.Context) ([]byte, error) { return g.get(ctx, issuerkeys.DiscoveryURL(g.API)) }}
 	// The key set that proves readiness is the one in use: it goes into Keys, so the first caller does not fetch it again.
@@ -171,6 +171,12 @@ func (a *LocalWorkloadAuthenticator) check(ctx context.Context) error {
 // Start refreshes the cluster's signing keys on their own schedule until ctx ends (JWKS.Run), so a retired key is dropped
 // within KeyRefresh without a token or a readiness probe to trigger it.
 func (a *LocalWorkloadAuthenticator) Start(ctx context.Context) { go a.Keys.Run(ctx) }
+
+// KeySet is the cluster's signing keys.
+func (a *LocalWorkloadAuthenticator) KeySet() *JWKS { return a.Keys }
+
+// KeysFresh is Ready: the issuer was checked and the keys may be used.
+func (a *LocalWorkloadAuthenticator) KeysFresh(ctx context.Context) error { return a.Ready(ctx) }
 
 // Ready is nil once the issuer has been checked (see ensure) and the signing keys are not older than KeyMaxStale. A probe
 // that finds them past KeyRefresh starts the fetch, and one that finds them past KeyMaxStale waits for it, so an authenticator

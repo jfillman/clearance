@@ -283,7 +283,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 			continue
 		}
 		if alt == nil {
-			alt = []map[string]bool{iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core")}
+			alt = []map[string]bool{iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core")}
 		}
 		covered := false
 		for _, m := range alt {
@@ -406,7 +406,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}

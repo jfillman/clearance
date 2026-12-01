@@ -218,6 +218,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_WORKLOAD_AUTH`, `CLEARANCE_WORKLOAD_ISSUER`, `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE`, `CLEARANCE_WORKLOAD_KEY_REFRESH`, `CLEARANCE_WORKLOAD_KEY_MAX_STALE` | `tokenreview` (default) or `jwks`: verify callers' service-account tokens locally against the cluster's own issuer keys, with no cluster-scoped binding. See [Workload authentication](#workload-authentication). |
 | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and their ID tokens' audience. Set both or neither. |
 | `CLEARANCE_OIDC_JWKS_URL` | Default `<issuer>/keys`. |
+| `CLEARANCE_OIDC_KEY_REFRESH`, `CLEARANCE_OIDC_KEY_MAX_STALE` | How often the issuer's signing keys are fetched again (1m to 1h, default 5m) and how long they are trusted after the last good fetch (up to 24h, default 1h). The same two settings exist for GitHub Actions (`CLEARANCE_GITHUB_OIDC_KEY_*`) and another cluster (`CLEARANCE_FOREIGN_KEY_*`). See [Signing key sets of the other issuers](#signing-key-sets-of-the-other-issuers). |
 | `CLEARANCE_OIDC_USER_CLAIM` | Default `email`. |
 | `CLEARANCE_OIDC_ALLOWED_USERS` | Comma-separated globs on that claim. Required with an issuer, because a valid token from an issuer that federates GitHub could belong to anyone with a GitHub account. |
 | `CLEARANCE_FOREIGN_ISSUER`, `CLEARANCE_FOREIGN_CLUSTER`, `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS`, `CLEARANCE_FOREIGN_JWKS_URL` | Another cluster's service-account issuer, its name, the `<namespace>/<sa>` globs it may use, and its JWKS (default `<issuer>/jwks.json`). These were `TOWER_*` before v0.29.0. |
@@ -1170,9 +1171,8 @@ A key is usable only if it can verify a signature: an RSA key needs an odd modul
 an EC key must be on P-256. A fetch that fails, or returns a set with no usable key (a set of only invalid keys included),
 leaves the keys in use as they were, and does not count as a fetch for the freshness clock; an unknown `kid` still fetches
 at once, at most once a minute. A lookup of a cached key never waits for a fetch, and a caller waiting for one gives up when its
-own deadline passes. The people's OIDC, GitHub Actions and foreign-cluster key sets keep their rule (fetched when an unknown
-`kid` asks, at most once a minute, with no staleness limit); they also no longer replace a working set with an empty one, and
-no longer hold the cache while the issuer is asked.
+own deadline passes. Every other issuer's key set is kept the same way, with its own settings: see
+[Signing key sets of the other issuers](#signing-key-sets-of-the-other-issuers).
 
 ### Discovery, readiness and a shared issuer
 
@@ -1215,6 +1215,49 @@ With `auth.workload.mode: jwks` the chart sets the three variables on the core a
 render, so the unnecessary grant cannot be left behind. The pods keep their service-account token and the NetworkPolicy
 keeps its API-server egress rule (discovery uses the same endpoint). A render test asserts that the chart renders no
 cluster-scoped object with `jwks`, alone and together with `database.auth: iam` and `ledger.key.source: minted`.
+
+## Signing key sets of the other issuers
+
+Every signing key set the core and the api read is kept by the rule of the workload keys ([Signing key
+refresh](#signing-key-refresh)): fetched again every refresh by a timer with no traffic needed, kept for at most the stale limit
+after the last successful fetch while its issuer cannot be reached (with a warning, at most once a minute), and then refused. This
+makes the retired-key bound the same for all of them: **a key its issuer has removed is accepted for at most the refresh plus one
+fetch while the issuer answers, and for at most the stale limit after its last answer when it does not.**
+
+| Key set (name in `/readyz`) | Refresh | Stale limit | Needs |
+|---|---|---|---|
+| The people's OIDC issuer (`people-oidc`) | `CLEARANCE_OIDC_KEY_REFRESH` (`oidc.keyRefresh`) | `CLEARANCE_OIDC_KEY_MAX_STALE` (`oidc.keyMaxStale`) | `CLEARANCE_OIDC_ISSUER` |
+| GitHub Actions (`github-actions`) | `CLEARANCE_GITHUB_OIDC_KEY_REFRESH` (`githubActions.keyRefresh`) | `CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE` (`githubActions.keyMaxStale`) | `CLEARANCE_GITHUB_OIDC_AUDIENCE` |
+| Another cluster (`foreign-<cluster>`) | `CLEARANCE_FOREIGN_KEY_REFRESH` (`foreignCluster.keyRefresh`) | `CLEARANCE_FOREIGN_KEY_MAX_STALE` (`foreignCluster.keyMaxStale`) | `CLEARANCE_FOREIGN_ISSUER` |
+| Each entry of `CLEARANCE_FOREIGN_CLUSTERS` (`foreign-<cluster>`) | the entry's `keyRefresh` | the entry's `keyMaxStale` | the entry |
+| The workload keys (`workload`) | `CLEARANCE_WORKLOAD_KEY_REFRESH` | `CLEARANCE_WORKLOAD_KEY_MAX_STALE` | `CLEARANCE_WORKLOAD_AUTH=jwks` |
+
+Defaults are **5 minutes** and **1 hour** for every set. The refresh is from 1m to 1h and the stale limit from the refresh up to
+24h, as Go durations in the core and as strings of hours, minutes and seconds in the chart (a numeric value is refused, each part
+has at most 5 digits, and the stale limit may not be below the refresh). A setting for an issuer that is not configured is
+refused at start.
+
+**Each set fails closed for its own issuer only.** Past its stale limit, the tokens of that issuer are refused (a person's
+token, a GitHub Actions token, another cluster's token) until a fetch succeeds, and nothing else changes: a stale people's set
+does not refuse workload tokens, and a stale workload set does not refuse people's. The authentication cache obeys the same
+rule: a principal is cached for 60 seconds at most, and a cache hit consults the key set of the token's issuer, so no cached
+principal is served past it either. A cache hit also checks that the key the token was verified with is still the issuer's key
+for that `kid`, so a key a refresh removed or replaced ends its principals' cache life at once: **the retired-key bound above holds
+for cached tokens too, with no allowance for the cache's 60 seconds.** (The hit that arrives after the refresh was due but before
+it finished is served once, which the bound's "plus one fetch" already covers.)
+
+**`/readyz` lists every set** in `key_sets` (core and api): `name`, `state` (`unfetched` before the first token needs it, `ok`,
+`stale` past its refresh and still trusted, `expired` past its stale limit), `age_seconds`, `refresh_seconds` and
+`max_stale_seconds`, never a URL. Only the workload set expiring makes the service unready (503): the pod would otherwise be taken
+out of service for everyone because one issuer is down, which is the opposite of failing closed for that issuer alone. Any other
+set expiring is visible in `key_sets` and in the log, and its issuer's tokens are the only ones refused. The log carries a warning
+when a set passes its stale limit ("signing key set expired: tokens of this issuer are refused until a fetch succeeds", with the
+set's name, its age and the limit), once for the transition however many requests see it, and an info line when a fetch succeeds
+again ("signing key set recovered"); the refresh-failed warning before that is separate and comes once per failed fetch.
+
+The same key-validity rules apply to every set: an RSA key needs an odd modulus of at least 2048 bits and an odd exponent, an EC
+key must be on P-256, and a fetch that returns no usable key leaves the keys in use as they were. Not covered: the web server's and
+clearance-slack's own identity-provider key sets (their sign-in flows), which keep fetching on an unknown `kid`.
 
 ## The store (`internal/store`)
 

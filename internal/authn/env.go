@@ -21,12 +21,17 @@ import (
 //	CLEARANCE_OIDC_ISSUER           people's OIDC issuer (trailing "/" dropped); with CLEARANCE_OIDC_AUDIENCE
 //	CLEARANCE_OIDC_AUDIENCE         their ID tokens' audience; set together with the issuer or not at all
 //	CLEARANCE_OIDC_JWKS_URL         default <issuer>/keys
+//	CLEARANCE_OIDC_KEY_REFRESH, CLEARANCE_OIDC_KEY_MAX_STALE   how the people's issuer's key set is kept: fetched again every
+//	                                refresh (1m to 1h, default 5m), refused for that issuer's tokens past the stale limit after
+//	                                its last good fetch (refresh to 24h, default 1h); only with an issuer
 //	CLEARANCE_OIDC_USER_CLAIM       default email
 //	CLEARANCE_OIDC_ALLOWED_USERS    comma-separated globs on the claim; required with an issuer
 //	CLEARANCE_FOREIGN_ISSUER                    another cluster's service-account issuer (trailing "/" dropped)
 //	CLEARANCE_FOREIGN_CLUSTER                   that cluster's name; required with CLEARANCE_FOREIGN_ISSUER
 //	CLEARANCE_FOREIGN_SERVICE_ACCOUNTS          comma-separated <namespace>/<sa> globs; required with CLEARANCE_FOREIGN_ISSUER
 //	CLEARANCE_FOREIGN_JWKS_URL                  default <issuer>/jwks.json
+//	CLEARANCE_FOREIGN_KEY_REFRESH, CLEARANCE_FOREIGN_KEY_MAX_STALE   the same, for that cluster's key set (only with CLEARANCE_FOREIGN_ISSUER);
+//	                                an entry of CLEARANCE_FOREIGN_CLUSTERS says it with "keyRefresh" and "keyMaxStale"
 //	CLEARANCE_FOREIGN_CLUSTERS                  several other clusters, as a JSON list (the CLEARANCE_PROVIDERS form):
 //	                                [{"cluster":"c","issuer":"https://...","serviceAccounts":["ns/sa"],"jwksURL":"optional"}];
 //	                                each needs cluster, an https issuer and serviceAccounts; no two share an issuer or a
@@ -40,6 +45,7 @@ import (
 //	CLEARANCE_WORKLOAD_KEY_MAX_STALE  jwks only: how long after the last successful fetch the keys are still trusted, after which no
 //	                                workload token is accepted until a fetch succeeds (Go duration, from the refresh up to 24h; default 1h)
 //	CLEARANCE_GITHUB_OIDC_AUDIENCE  GitHub Actions tokens' audience; GitHub Actions callers are off when unset
+//	CLEARANCE_GITHUB_OIDC_KEY_REFRESH, CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE   the same, for GitHub's key set (only with the audience)
 //	CLEARANCE_GITHUB_OIDC_ALLOWED   comma-separated globs on the sub by name (default "repo:*")
 var EnvVars = []string{
 	"CLEARANCE_AUDIENCE",
@@ -49,6 +55,8 @@ var EnvVars = []string{
 	"CLEARANCE_FOREIGN_CLUSTERS",
 	"CLEARANCE_WORKLOAD_AUTH", "CLEARANCE_WORKLOAD_ISSUER", "CLEARANCE_WORKLOAD_MAX_TOKEN_AGE",
 	"CLEARANCE_WORKLOAD_KEY_REFRESH", "CLEARANCE_WORKLOAD_KEY_MAX_STALE",
+	"CLEARANCE_OIDC_KEY_REFRESH", "CLEARANCE_OIDC_KEY_MAX_STALE", "CLEARANCE_FOREIGN_KEY_REFRESH", "CLEARANCE_FOREIGN_KEY_MAX_STALE",
+	"CLEARANCE_GITHUB_OIDC_KEY_REFRESH", "CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE",
 	"CLEARANCE_GITHUB_OIDC_AUDIENCE", "CLEARANCE_GITHUB_OIDC_ALLOWED",
 }
 
@@ -69,6 +77,8 @@ type ForeignCluster struct {
 	Issuer          string   `json:"issuer"`
 	ServiceAccounts []string `json:"serviceAccounts"`
 	JWKSURL         string   `json:"jwksURL"`
+	KeyRefresh      string   `json:"keyRefresh"`
+	KeyMaxStale     string   `json:"keyMaxStale"`
 }
 
 // parseForeignClusters reads CLEARANCE_FOREIGN_CLUSTERS and refuses an entry that is incomplete, an issuer that is not
@@ -116,6 +126,9 @@ func parseForeignClusters(raw string, single *ForeignCluster, reserved map[strin
 			if u, err := url.Parse(c.JWKSURL); err != nil || u.Scheme != "https" || u.Host == "" {
 				return nil, fmt.Errorf("%s (%s): jwksURL %q is not an https URL", where, c.Cluster, c.JWKSURL)
 			}
+		}
+		if _, err := parseKeyPolicyNamed(where+".keyRefresh", where+".keyMaxStale", c.KeyRefresh, c.KeyMaxStale); err != nil {
+			return nil, fmt.Errorf("%s (%s): %w", where, c.Cluster, err)
 		}
 		if what, ok := reserved[c.Issuer]; ok {
 			return nil, fmt.Errorf("%s (%s): issuer %q is already the %s issuer", where, c.Cluster, c.Issuer, what)
@@ -183,31 +196,19 @@ func parseWorkload(mode, issuer, maxAge, keyRefresh, keyMaxStale string) (Worklo
 	if strings.ContainsAny(issuer, "?#") {
 		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_ISSUER %q has a query or fragment: an issuer URL has neither", issuer)
 	}
-	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge, KeyRefresh: DefaultKeyRefresh, KeyMaxStale: DefaultKeyMaxStale}
-	span := func(name, v string, min, max time.Duration, into *time.Duration) error {
-		if v == "" {
-			return nil
+	cfg := WorkloadConfig{JWKS: true, Issuer: issuer, MaxAge: DefaultMaxTokenAge}
+	if maxAge != "" {
+		d, err := time.ParseDuration(maxAge)
+		if err != nil || d <= 0 || d > MaxMaxTokenAge {
+			return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE %q is not a Go duration from %s to %s", maxAge, time.Nanosecond, MaxMaxTokenAge)
 		}
-		d, err := time.ParseDuration(v)
-		if err != nil || d < min || d > max {
-			return fmt.Errorf("%s %q is not a Go duration from %s to %s", name, v, min, max)
-		}
-		*into = d
-		return nil
+		cfg.MaxAge = d
 	}
-	if err := span("CLEARANCE_WORKLOAD_MAX_TOKEN_AGE", maxAge, time.Nanosecond, MaxMaxTokenAge, &cfg.MaxAge); err != nil {
+	p, err := parseKeyPolicy("CLEARANCE_WORKLOAD", keyRefresh, keyMaxStale)
+	if err != nil {
 		return WorkloadConfig{}, err
 	}
-	if err := span("CLEARANCE_WORKLOAD_KEY_REFRESH", keyRefresh, MinKeyRefresh, MaxKeyRefresh, &cfg.KeyRefresh); err != nil {
-		return WorkloadConfig{}, err
-	}
-	if err := span("CLEARANCE_WORKLOAD_KEY_MAX_STALE", keyMaxStale, MinKeyRefresh, MaxKeyStale, &cfg.KeyMaxStale); err != nil {
-		return WorkloadConfig{}, err
-	}
-	if cfg.KeyMaxStale < cfg.KeyRefresh {
-		return WorkloadConfig{}, fmt.Errorf("CLEARANCE_WORKLOAD_KEY_MAX_STALE %s is shorter than CLEARANCE_WORKLOAD_KEY_REFRESH %s: the keys would expire before they are fetched again",
-			cfg.KeyMaxStale, cfg.KeyRefresh)
-	}
+	cfg.KeyRefresh, cfg.KeyMaxStale = p.RefreshEvery, p.MaxStale
 	return cfg, nil
 }
 
@@ -267,25 +268,49 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Each key set has its own policy, set only where its issuer is: a setting for an issuer that is not there is refused.
+	policy := func(prefix string, on bool, what string) (KeyPolicy, error) {
+		r, s := getenv(prefix+"_KEY_REFRESH"), getenv(prefix+"_KEY_MAX_STALE")
+		if !on {
+			if r != "" || s != "" {
+				return KeyPolicy{}, fmt.Errorf("%s_KEY_REFRESH and %s_KEY_MAX_STALE need %s", prefix, prefix, what)
+			}
+			return DefaultKeyPolicy, nil
+		}
+		return parseKeyPolicy(prefix, r, s)
+	}
+	oidcPolicy, err := policy("CLEARANCE_OIDC", issuer != "", "CLEARANCE_OIDC_ISSUER")
+	if err != nil {
+		return nil, err
+	}
+	foreignPolicy, err := policy("CLEARANCE_FOREIGN", singleIssuer != "", "CLEARANCE_FOREIGN_ISSUER")
+	if err != nil {
+		return nil, err
+	}
+	githubPolicy, err := policy("CLEARANCE_GITHUB_OIDC", get("CLEARANCE_GITHUB_OIDC_AUDIENCE", "") != "", "CLEARANCE_GITHUB_OIDC_AUDIENCE")
+	if err != nil {
+		return nil, err
+	}
 	byIssuer := map[string]Authenticator{}
 	if issuer != "" {
-		o := NewOIDCAuthenticator(issuer, oidcAud, NewJWKS(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys))), allowed)
+		o := NewOIDCAuthenticator(issuer, oidcAud, newKeySet(get("CLEARANCE_OIDC_JWKS_URL", defaultKeys(issuer, issuerkeys.TypeKeys)), "people-oidc", oidcPolicy), allowed)
 		o.UserClaim = get("CLEARANCE_OIDC_USER_CLAIM", "email")
 		byIssuer[issuer] = o
 	}
 	if singleIssuer != "" {
 		byIssuer[singleIssuer] = NewForeignWorkloadAuthenticator(singleCluster, singleIssuer, audience,
-			NewJWKS(get("CLEARANCE_FOREIGN_JWKS_URL", defaultKeys(singleIssuer, issuerkeys.TypePublished))), singleSAs)
+			newKeySet(get("CLEARANCE_FOREIGN_JWKS_URL", defaultKeys(singleIssuer, issuerkeys.TypePublished)), "foreign-"+singleCluster, foreignPolicy), singleSAs)
 	}
 	for _, c := range foreign {
 		jwks := c.JWKSURL
 		if jwks == "" {
 			jwks = defaultKeys(c.Issuer, issuerkeys.TypePublished)
 		}
-		byIssuer[c.Issuer] = NewForeignWorkloadAuthenticator(c.Cluster, c.Issuer, audience, NewJWKS(jwks), c.ServiceAccounts)
+		p, _ := parseKeyPolicyNamed("keyRefresh", "keyMaxStale", c.KeyRefresh, c.KeyMaxStale) // validated by parseForeignClusters
+		byIssuer[c.Issuer] = NewForeignWorkloadAuthenticator(c.Cluster, c.Issuer, audience, newKeySet(jwks, "foreign-"+c.Cluster, p), c.ServiceAccounts)
 	}
 	if ghAud := get("CLEARANCE_GITHUB_OIDC_AUDIENCE", ""); ghAud != "" {
-		byIssuer[GitHubActionsIssuer] = NewGitHubActionsAuthenticator(ghAud, NewJWKS(GitHubActionsJWKS),
+		byIssuer[GitHubActionsIssuer] = NewGitHubActionsAuthenticator(ghAud, newKeySet(GitHubActionsJWKS, "github-actions", githubPolicy),
 			splitList(get("CLEARANCE_GITHUB_OIDC_ALLOWED", "repo:*")))
 	}
 	var workload Authenticator = NewWorkloadAuthenticator(audience)

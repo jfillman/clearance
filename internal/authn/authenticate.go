@@ -196,6 +196,24 @@ func (a *ForeignWorkloadAuthenticator) Authenticate(ctx context.Context, token s
 	return Principal{ID: a.Name + "/" + nsSA, Kind: KindForeignWorkload}, nil
 }
 
+// KeySet is the issuer's signing keys.
+func (a *OIDCAuthenticator) KeySet() *JWKS { return a.Keys }
+
+// KeysFresh is nil while the keys may be used (JWKS.Fresh).
+func (a *OIDCAuthenticator) KeysFresh(ctx context.Context) error { return a.Keys.Fresh(ctx) }
+
+// Start keeps the keys fresh on a timer until ctx ends (JWKS.Run).
+func (a *OIDCAuthenticator) Start(ctx context.Context) { go a.Keys.Run(ctx) }
+
+// KeySet is the other cluster's signing keys.
+func (a *ForeignWorkloadAuthenticator) KeySet() *JWKS { return a.Keys }
+
+// KeysFresh is nil while the keys may be used (JWKS.Fresh).
+func (a *ForeignWorkloadAuthenticator) KeysFresh(ctx context.Context) error { return a.Keys.Fresh(ctx) }
+
+// Start keeps the keys fresh on a timer until ctx ends (JWKS.Run).
+func (a *ForeignWorkloadAuthenticator) Start(ctx context.Context) { go a.Keys.Run(ctx) }
+
 // VerifyIDToken checks an ID token the way OIDCAuthenticator does (RS256 or ES256 signature from keys, then exp,
 // iat, iss and aud) and returns its claims, without the sign-in allowlist: for a relying party that completes an
 // authorization-code login and then leaves who may do what to Clearance, which sees the same token on every call

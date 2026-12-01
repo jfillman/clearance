@@ -18,6 +18,31 @@
         ],
         "type": "object"
       },
+      "AuthnKeySetStatus": {
+        "properties": {
+          "age_seconds": {
+            "type": "integer"
+          },
+          "max_stale_seconds": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "refresh_seconds": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "age_seconds",
+          "name",
+          "state"
+        ],
+        "type": "object"
+      },
       "BackdateRefusal": {
         "properties": {
           "affected_receipts": {
@@ -3807,6 +3832,12 @@
                 "type": "null"
               }
             ]
+          },
+          "key_sets": {
+            "items": {
+              "$ref": "#/components/schemas/AuthnKeySetStatus"
+            },
+            "type": "array"
           },
           "ledger": {
             "oneOf": [

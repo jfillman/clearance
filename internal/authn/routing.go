@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"crypto"
 	"crypto/sha256"
 	"sort"
 	"sync"
@@ -41,6 +42,52 @@ func (r *RoutingAuthenticator) Start(ctx context.Context) {
 	if s, ok := r.Workload.(Starter); ok {
 		s.Start(ctx)
 	}
+	for _, v := range r.ByIssuer {
+		if s, ok := v.(Starter); ok {
+			s.Start(ctx)
+		}
+	}
+}
+
+// FreshFor is nil while the verifier of tokens that name issuer (the workload verifier for an issuer none is listed for) may
+// still vouch for them: its key set is within its limit. A verifier with no key set to go stale is always fresh.
+func (r *RoutingAuthenticator) FreshFor(ctx context.Context, issuer string) error {
+	v := r.ByIssuer[issuer]
+	if v == nil {
+		v = r.Workload
+	}
+	if f, ok := v.(KeyFreshness); ok {
+		return f.KeysFresh(ctx)
+	}
+	return nil
+}
+
+// KeyOf is IssuerFreshness's: the key now cached for kid in the key set of the verifier of issuer.
+func (r *RoutingAuthenticator) KeyOf(issuer, kid string) (crypto.PublicKey, uint64, bool) {
+	v := r.ByIssuer[issuer]
+	if v == nil {
+		v = r.Workload
+	}
+	if h, ok := v.(KeySetHolder); ok && h.KeySet() != nil {
+		k, gen := h.KeySet().KeyFor(kid)
+		return k, gen, true
+	}
+	return nil, 0, false
+}
+
+// KeySets is the state of every key set a verifier reads: the workload's first, then the others by name.
+func (r *RoutingAuthenticator) KeySets() []KeySetStatus {
+	var out []KeySetStatus
+	add := func(v Authenticator) {
+		if h, ok := v.(KeySetHolder); ok && h.KeySet() != nil && h.KeySet().Name != "" {
+			out = append(out, h.KeySet().Status())
+		}
+	}
+	add(r.Workload)
+	for _, v := range r.ByIssuer {
+		add(v)
+	}
+	return sortedStatuses(out)
 }
 
 // Ready asks the workload verifier, when it can say it is not ready (the local issuer's, CLEARANCE_WORKLOAD_AUTH=jwks).
@@ -64,8 +111,11 @@ type CachingAuthenticator struct {
 }
 
 type cacheEntry struct {
-	p     Principal
-	until time.Time
+	p      Principal
+	issuer string // the token's iss: whose key set vouches for the entry
+	kid    string
+	key    crypto.PublicKey // the key the token was verified with; nil: the verifier has no key set
+	until  time.Time
 }
 
 // NewCachingAuthenticator has the Python defaults: 60 s, 4096 entries.
@@ -78,6 +128,22 @@ func (c *CachingAuthenticator) now() time.Time {
 		return c.Now()
 	}
 	return time.Now()
+}
+
+// keyEqual reports whether two public keys are the same key.
+func keyEqual(a, b crypto.PublicKey) bool {
+	if e, ok := a.(interface{ Equal(crypto.PublicKey) bool }); ok {
+		return e.Equal(b)
+	}
+	return false
+}
+
+// KeySets is Inner's, when it reads key sets.
+func (c *CachingAuthenticator) KeySets() []KeySetStatus {
+	if k, ok := c.Inner.(KeySetReporter); ok {
+		return k.KeySets()
+	}
+	return nil
 }
 
 // Start starts Inner, when it has something to run.
@@ -102,24 +168,46 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 	c.mu.Lock()
 	if hit, ok := c.cache[key]; ok && hit.until.After(now) {
 		c.mu.Unlock()
-		// A workload principal is only as good as the keys that verified it: once the verifier is not ready (its signing keys
-		// are past their limit) a cached one is not served, and the token goes to the verifier, which refuses it.
-		if hit.p.Kind != KindServiceAccount {
-			return hit.p, nil
+		// A principal is only as good as the keys that verified it: once its issuer's key set is past its limit, or a refresh
+		// removed or replaced the key that verified it, the entry is not served and the token goes to the verifier, which
+		// decides again. Another issuer's tokens are not affected.
+		served := true
+		if f, ok := c.Inner.(IssuerFreshness); ok {
+			// FreshFor may wait for a refresh, so the entry's own expiry is checked again after it.
+			served = f.FreshFor(ctx, hit.issuer) == nil && hit.until.After(c.now())
+			if served && hit.key != nil {
+				k, _, _ := f.KeyOf(hit.issuer, hit.kid)
+				served = k != nil && keyEqual(k, hit.key)
+			}
 		}
-		if rd, isReadier := c.Inner.(Readier); !isReadier || rd.Ready(ctx) == nil {
+		if served {
 			return hit.p, nil
 		}
 	} else {
 		c.mu.Unlock()
 	}
+	// The key that verifies the token is the issuer's key for its kid when the verifier looks, which is not known to this layer: so
+	// the key set's generation is read before and after verification, and the key is recorded with the entry only when no set was
+	// installed in between (a refresh in between could otherwise leave the entry holding a key the token was not verified with).
+	t, perr := ParseJWT(token)
+	f, guarded := c.Inner.(IssuerFreshness)
+	var iss, kid string
+	var before crypto.PublicKey
+	var genBefore uint64
+	var hasSet bool
+	if perr == nil {
+		iss, _ = t.Claims["iss"].(string)
+		kid = t.Kid()
+		if guarded {
+			before, genBefore, hasSet = f.KeyOf(iss, kid)
+		}
+	}
 	p, err := c.Inner.Authenticate(ctx, token)
 	if err != nil {
 		return Principal{}, err
 	}
-	t, err := ParseJWT(token)
-	if err != nil {
-		return Principal{}, err
+	if perr != nil {
+		return Principal{}, perr
 	}
 	until := now.Add(c.TTL)
 	if exp, ok := claimInt(t.Claims["exp"]); ok {
@@ -150,6 +238,16 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 			delete(c.cache, k)
 		}
 	}
-	c.cache[key] = cacheEntry{p, until}
+	entry := cacheEntry{p: p, issuer: iss, kid: kid, until: until}
+	if guarded && hasSet {
+		// No key set was installed while the verifier worked (the generation did not move, so no A to B to A either): the key it
+		// used is the one read before. Otherwise the next request verifies again.
+		_, genAfter, _ := f.KeyOf(iss, kid)
+		if before == nil || genAfter != genBefore {
+			return p, nil
+		}
+		entry.key = before
+	}
+	c.cache[key] = entry
 	return p, nil
 }

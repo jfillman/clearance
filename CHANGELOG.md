@@ -9,6 +9,24 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
+  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
+  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
+  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
+  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
+  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
+  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
+  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
+  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
+  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
+  that verified it. `/readyz`
+  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
+  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
+  client gain the `key_sets` field). The default chart render is unchanged.
+
 ### Added
 
 - **The entries receiver (C-24, `docs/sync.md`, The entries receiver).** `CLEARANCE_SYNC_RECEIVE=true` (chart
@@ -67,6 +85,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   cached workload principal is not served once the keys are past their limit, and the cache is not locked while the issuer is asked, so a cached key never waits behind a fetch and a waiting
   caller honours its context. `issuerkeys.Issuer.Resolve` now requires the discovery document's `issuer` to equal the
   configured issuer exactly, as OpenID Connect Discovery requires (no caller in the core used it).
+- **The sync sender's sizes from a values file (chart).** `sync.send.maxRecords`, `maxRecordBytes` and `maxBody` written as
+  numbers in a values file rendered in float form (`1048576` as `1.048576e+06`), which the core refuses at start. They now
+  render as integers, as the web values already did.
 
 ## [0.61.0] - 2026-11-30
 
