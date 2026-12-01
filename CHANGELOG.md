@@ -12,13 +12,33 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ## [0.62.0] - 2026-12-01
 
 This release has **no schema migration** and every new setting is off by default, so an install that turns nothing new on
-rolls back to 0.61.0 as before. It is a minor release, not 0.61.1, because it also carries C-22 (workload authentication in
-`jwks` mode and the exported `pkg/issuerkeys`) alongside the chart fix for the sync sender's sizes.
+rolls back to 0.61.0 as before. It carries C-22 (workload authentication in `jwks` mode, the exported `pkg/issuerkeys`, and a
+refresh with a fail-closed bound for every signing key set), C-24 (the entries receiver, `POST /v1/sync/entries`) and the
+chart fix for the sync sender's sizes.
 
-**Upgrade note: RSA signing keys under 2048 bits are no longer accepted from any key set** (people's OIDC, GitHub Actions,
-other clusters' issuers and workloads), and neither are RSA keys with an even modulus or exponent, or EC keys off P-256. An
-issuer that still publishes only such keys has its tokens refused after the upgrade. Check your identity providers' key sets
-first.
+**Upgrade note: stricter signing keys.** RSA keys under 2048 bits, RSA keys with an even modulus or exponent, and EC keys off
+P-256 are no longer accepted from any key set (people's OIDC, GitHub Actions, other clusters' issuers and workloads). An issuer
+that still publishes only such keys has its tokens refused after the upgrade, so check your identity providers' key sets
+first. Each key set is now refreshed on a timer; one whose refresh keeps failing past its stale limit (default 1h) refuses its
+own issuer's tokens until a fetch succeeds.
+
+### Changed
+
+- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
+  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
+  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
+  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
+  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
+  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
+  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
+  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
+  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
+  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
+  that verified it. `/readyz`
+  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
+  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
+  client gain the `key_sets` field). The default chart render is unchanged.
 
 ### Added
 

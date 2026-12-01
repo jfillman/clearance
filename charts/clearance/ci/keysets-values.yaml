@@ -1,0 +1,26 @@
+# The key settings of the people's OIDC, GitHub Actions and other-cluster key sets (render tests, helm lint and kubeconform).
+# They are off in the default render, which must stay byte-identical. Example names only.
+database:
+  existingSecret: clearance-db
+oidc:
+  issuer: https://dex.example.test
+  audience: clearance
+  allowedUsers: ["*@example.test"]
+  keyRefresh: 10m
+  keyMaxStale: 2h
+foreignCluster:
+  issuer: https://cluster.example.test
+  cluster: cluster-a
+  serviceAccounts: ["team/caller"]
+  keyRefresh: 3m
+  keyMaxStale: 45m
+foreignClusters:
+  - cluster: cluster-b
+    issuer: https://cluster-b.example.test
+    serviceAccounts: ["team/caller"]
+    keyRefresh: 7m
+    keyMaxStale: 70m
+githubActions:
+  audience: clearance
+  keyRefresh: 15m
+  keyMaxStale: 3h
