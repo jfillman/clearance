@@ -774,6 +774,24 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- end -}}
 {{- end -}}
 
+{{/*
+The deployment mode's refusals (C-21): mode is standard (today's behaviour, nothing rendered) or hosted-recorder, a preset that
+the core refuses to start without the ledger, with a file log key, without the entries receiver, or with a clearance token
+signing key. The chart refuses the same combinations at render time. (--insecure-dev-auth is a command-line flag the chart never
+sets, so there is nothing to see here.)
+*/}}
+{{- define "clearance.modeGuards" -}}
+{{- $mode := toString (default "standard" .Values.mode) -}}
+{{- if not (has $mode (list "standard" "hosted-recorder")) }}{{ fail "mode is standard or hosted-recorder" }}{{ end -}}
+{{- if eq $mode "hosted-recorder" }}
+{{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
+{{- if not .Values.ledger.enabled }}{{ fail "mode hosted-recorder needs ledger.enabled: a recorder without a log records nothing verifiable" }}{{ end -}}
+{{- if ne $lk.source "minted" }}{{ fail "mode hosted-recorder needs ledger.key.source minted: the operator never holds a recorder's log key, so a key file is refused" }}{{ end -}}
+{{- if not .Values.sync.receive.enabled }}{{ fail "mode hosted-recorder needs sync.receive.enabled: the entries receiver is how records arrive" }}{{ end -}}
+{{- if or .Values.signing.existingSecret .Values.signing.kms }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave signing.existingSecret and signing.kms empty" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The sync receiver's refusals (C-24): values that would silently do nothing, and a receiver nobody could use (writes are never public). */}}
 {{- define "clearance.syncReceiveGuards" -}}
 {{- $r := .Values.sync.receive -}}

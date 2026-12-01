@@ -360,7 +360,7 @@ var routeTable = []Route{
 		Method: "GET", Path: "/v1/keys", OperationID: "getKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "The clearance token verification keys, a JWKS (EC P-256, ES256, kid = the RFC 7638 thumbprint): the " +
 			"key in use and keys retired within the last 24 hours, never a revoked one (POST /v1/keys/{kid}/revoke). Public: a verifier checks tokens offline with it.",
-		Responses: append([]Response{{200, "the key set", token.JWKS{}}}, errs(503)...),
+		Responses: append([]Response{{200, "the key set", token.JWKS{}}, {501, "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)", ErrorResponse{}}}, errs(503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.keys },
 	},
 	{
@@ -473,7 +473,7 @@ var routeTable = []Route{
 			"revoked; the issuer must reissue), and the answer lists the ids of the statements that stood so the admin can revoke and reissue them. Revoking a " +
 			"revoked key is the same answer and records nothing.",
 		Request:   RevokeRequest{},
-		Responses: append([]Response{{200, "the revocation", TokenKeyRevoked{}}}, errs(400, 401, 403, 404, 409, 413, 503)...),
+		Responses: append([]Response{{200, "the revocation", TokenKeyRevoked{}}, {501, "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 404, 409, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.revokeTokenKey },
 	},
 	{

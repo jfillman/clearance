@@ -65,6 +65,9 @@ const (
 // Options are what the server serves. Store, Engine and Auth are required; a nil Gate, Review or Provenance is a
 // core without those routes (they answer 404), a nil App answers the webhook 404 (githubapp.Handler).
 type Options struct {
+	// Mode is the core's CLEARANCE_MODE (C-21): "" or "standard", or "hosted-recorder", where the clearance token routes answer
+	// 501 not-in-this-mode and /readyz reports the mode.
+	Mode      string
 	Store     store.Store
 	Engine    *decide.Engine
 	Auth      authn.Authenticator
@@ -218,7 +221,11 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		return nil, err
 	}
 	for _, rt := range Routes() {
-		if rt.serve != nil {
+		switch {
+		case rt.serve == nil:
+		case opt.Mode == ModeHostedRecorder && tokenRoutes[rt.OperationID]:
+			s.mux.HandleFunc(rt.Pattern(), s.notInThisMode)
+		default:
 			s.mux.HandleFunc(rt.Pattern(), rt.serve(s))
 		}
 	}
@@ -513,18 +520,18 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	pol := s.opt.Engine.Policy()
 	if err != nil {
 		s.log.WarnContext(r.Context(), "readyz: store unreachable", "error", err.Error())
-		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "store unreachable", Policy: pol})
+		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Mode: s.mode(), Error: "store unreachable", Policy: pol})
 		return
 	}
 	if pol.Bundle == "" {
-		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "no policy loaded", Policy: pol})
+		writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Mode: s.mode(), Error: "no policy loaded", Policy: pol})
 		return
 	}
 	// jwks workload authentication refuses every caller until the cluster's issuer is checked: not ready, never open.
 	if rd, ok := s.opt.Auth.(authn.Readier); ok {
 		if err := rd.Ready(ctx); err != nil {
 			s.log.WarnContext(r.Context(), "readyz: workload authentication", "error", err.Error())
-			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready", Policy: pol, KeySets: s.keySets()})
+			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Mode: s.mode(), Error: "workload authentication not ready", Policy: pol, KeySets: s.keySets()})
 			return
 		}
 	}
@@ -537,7 +544,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 			degraded = append(degraded, b.Name)
 		}
 	}
-	ready := Ready{OK: true, Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, Indexes: s.indexStatus(), KeySets: s.keySets()}
+	ready := Ready{OK: true, Mode: s.mode(), Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, Indexes: s.indexStatus(), KeySets: s.keySets()}
 	if s.opt.Ledger != nil {
 		st := s.opt.Ledger.Status(ctx)
 		ready.Ledger = &st
@@ -553,6 +560,30 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ready)
 }
 
+// ModeHostedRecorder is Options.Mode for a core that records and does not decide (internal/core.ModeHostedRecorder).
+const ModeHostedRecorder = "hosted-recorder"
+
+// CodeNotInThisMode is the code of the 501 a route answers when the core's mode does not serve it.
+const CodeNotInThisMode = "not-in-this-mode"
+
+// tokenRoutes are the clearance token routes (by operation id): the verification key set and the revocation of a signing key.
+// A recorder signs no token, so it has no key to publish or revoke. (The change routes never hand out a token here either:
+// they need the signer, which the mode refuses.)
+var tokenRoutes = map[string]bool{"getKeys": true, "revokeKey": true}
+
+// notInThisMode is the answer of a route the mode does not serve.
+func (s *Server) notInThisMode(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "clearance tokens are not issued in " + s.opt.Mode + " mode", Code: CodeNotInThisMode})
+}
+
+// mode is the mode /readyz reports: standard unless one is set.
+func (s *Server) mode() string {
+	if s.opt.Mode == "" {
+		return "standard"
+	}
+	return s.opt.Mode
+}
+
 // Health is GET /healthz's answer.
 type Health struct {
 	OK bool `json:"ok"`
@@ -560,7 +591,9 @@ type Health struct {
 
 // Ready is GET /readyz's answer: the policy bundle and the chain's head seq (-1 empty).
 type Ready struct {
-	OK     bool             `json:"ok"`
+	OK bool `json:"ok"`
+	// Mode is the core's CLEARANCE_MODE: standard or hosted-recorder.
+	Mode   string           `json:"mode"`
 	Error  string           `json:"error,omitempty"`
 	Policy decide.PolicyRef `json:"policy"`
 	Head   int64            `json:"head"`

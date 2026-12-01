@@ -253,6 +253,15 @@ start and publishes the public half at `GET /v1/keys` (the core and clearance-ap
   (`clearance keys revoke <kid> --reason R`): it leaves `GET /v1/keys` at once.
 - **KMS**: `signing.kms` is reserved for a KMS-held key (the core refuses it until the KMS signer is built).
 
+## The hosted-recorder mode
+
+`mode` (default `standard`: nothing is rendered and the install is as before) set to `hosted-recorder` makes the core a
+recorder: it keeps the evidence chain and ledger and takes records at the entries receiver, and issues no clearance token (its
+token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `ledger.key.source: minted`, `sync.receive.enabled`
+(with a provider that lists `sync.entries`, or `admins`), and no `signing.existingSecret` or `signing.kms`; the chart refuses a
+render that lacks any of them, naming the key, as the core refuses to start. `database.auth` may be either value. See
+[core.md](core.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
+
 ## Upgrade
 
 ```shell

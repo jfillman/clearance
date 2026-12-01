@@ -1,0 +1,25 @@
+# The hosted-recorder mode (C-21): a core that keeps a verifiable record and does not decide. It needs the ledger with a minted
+# key and the entries receiver, and no clearance token signing key. Example names only.
+mode: hosted-recorder
+database:
+  existingSecret: clearance-db
+auth:
+  workload:
+    mode: jwks
+    issuer: https://oidc.example.test/id/EXAMPLE
+ledger:
+  enabled: true
+  key:
+    source: minted
+  witnessPolicy: |
+    witness lab lab-witness+0a1b2c3d+BHcz0Tn2iCWzy5s1yE0kSqYoUS4RzbxtJ8L4C1MvaiTs https://witness.example.test
+    quorum lab
+providers:
+  - name: control-plane
+    version: "0.1.0"
+    principals: ["sender-system/event-sender"]
+    kinds: ["audit.event"]
+    routes: ["sync.entries"]
+sync:
+  receive:
+    enabled: true

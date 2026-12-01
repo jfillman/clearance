@@ -2386,6 +2386,7 @@ class Ready(Model):
         Field("indexes", "indexes", ("nullable", ("ref", "IndexStatus")), False),
         Field("key_sets", "key_sets", ("list", ("ref", "AuthnKeySetStatus")), False),
         Field("ledger", "ledger", ("nullable", ("ref", "LedgerStatus")), False),
+        Field("mode", "mode", ("str",), True),
         Field("ok", "ok", ("bool",), True),
         Field("policy", "policy", ("ref", "PolicyRef"), True),
         Field("sync", "sync", ("nullable", ("ref", "SyncsendStatus")), False),
@@ -2399,6 +2400,7 @@ class Ready(Model):
     indexes: IndexStatus | None = None
     key_sets: list[AuthnKeySetStatus] | None = None
     ledger: LedgerStatus | None = None
+    mode: str
     ok: bool
     policy: PolicyRef
     sync: SyncsendStatus | None = None

@@ -80,6 +80,9 @@
 //	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
 //	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries, off unless
 //	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
+//	CLEARANCE_MODE                standard (default) or hosted-recorder (C-21): a validated preset. hosted-recorder refuses to start
+//	                              without the ledger, with a file log key, without CLEARANCE_SYNC_RECEIVE=true, under
+//	                              --insecure-dev-auth or with a signing key; the clearance token routes answer 501 not-in-this-mode
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
 // CLEARANCE_GITHUB_OIDC_*), and the deployment's vocabulary (vocab.EnvVars).
@@ -167,6 +170,8 @@ type Config struct {
 	BackstageTokenFile string
 	// BackstageTimeout is each Backstage call's deadline (<= 0: backstage.DefaultTimeout).
 	BackstageTimeout time.Duration
+	// Mode is the deployment preset (C-21): ModeStandard (the default, "") or ModeHostedRecorder. See checkMode.
+	Mode string
 	// Signer signs clearance tokens (nil: none are issued); TokenTTL and TokenIssuer are gate.Tokens'.
 	Signer      token.Signer
 	TokenTTL    time.Duration
@@ -360,6 +365,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if err = cfg.checkSyncReceive(); err != nil {
 		return cfg, err
 	}
+	if cfg.Mode, err = ParseMode(get("CLEARANCE_MODE", "")); err != nil {
+		return cfg, fmt.Errorf("CLEARANCE_MODE: %w", err)
+	}
+	if err = cfg.checkMode(); err != nil {
+		return cfg, err
+	}
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
@@ -519,6 +530,49 @@ func (c Config) checkSyncReceive() error {
 		"in CLEARANCE_ADMINS: with neither, no one could use the receiver")
 }
 
+// The deployment modes (CLEARANCE_MODE).
+const (
+	ModeStandard       = "standard"
+	ModeHostedRecorder = "hosted-recorder"
+)
+
+// ParseMode reads CLEARANCE_MODE: empty is standard.
+func ParseMode(v string) (string, error) {
+	switch v {
+	case "", ModeStandard:
+		return ModeStandard, nil
+	case ModeHostedRecorder:
+		return v, nil
+	}
+	return "", fmt.Errorf("%q is not standard or hosted-recorder", v)
+}
+
+// checkMode is the hosted-recorder preset (C-21): a validated combination of settings that exist anyway, not a code path of
+// its own. A recorder keeps a verifiable record and does not decide, so it refuses to start without the ledger, with a log key
+// the operator holds (a file), without the entries receiver (its way in), under the dev authenticator, or with a clearance
+// token signing key it would never use. Standard mode checks nothing here.
+func (c Config) checkMode() error {
+	if c.Mode == "" || c.Mode == ModeStandard {
+		return nil
+	}
+	if c.Mode != ModeHostedRecorder {
+		return fmt.Errorf("core: CLEARANCE_MODE %q is not standard or hosted-recorder", c.Mode)
+	}
+	switch {
+	case c.Ledger == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs the evidence ledger (CLEARANCE_LEDGER_DIR): a recorder without a log records nothing verifiable")
+	case c.Ledger.Minted == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs CLEARANCE_LEDGER_KEY_SOURCE=minted: the operator never holds a recorder's log key, so a key file is refused")
+	case c.SyncReceive == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs the entries receiver (CLEARANCE_SYNC_RECEIVE=true): it is how records arrive")
+	case c.DevRecords:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder is refused with --insecure-dev-auth: every caller would be an appender")
+	case c.Signer != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not sign clearance tokens: unset CLEARANCE_SIGNING_KEY_FILE")
+	}
+	return nil
+}
+
 // Build opens the store (memory or Postgres, verified from genesis), loads the policy (a rule that does not compile
 // fails here), the bundled and stored definitions, and wires every service and the server.
 func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Logger) (*Core, error) {
@@ -535,6 +589,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		return nil, errors.New("core: the dev records read is for an in-memory core only")
 	}
 	if err := cfg.checkSyncReceive(); err != nil {
+		return nil, err
+	}
+	if err := cfg.checkMode(); err != nil {
 		return nil, err
 	}
 	eng, err := bundles.Engine(ctx, cfg.Policy, log)
@@ -726,7 +783,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Sender != nil {
 		snd = c.Sender
 	}
-	srv, err := server.New(ctx, server.Options{SyncReceive: cfg.SyncReceive, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

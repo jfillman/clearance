@@ -915,6 +915,24 @@ duplicate and appends nothing, but only if the entry is the same: a held key is 
 writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
 `CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_RATE`, `CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`.
 
+## The hosted-recorder mode (C-21)
+
+`CLEARANCE_MODE` (chart `mode`) is `standard` (the default, and exactly the core described everywhere else in this document) or
+`hosted-recorder`. The second is a validated preset, not another code path: a core whose job is to keep a verifiable record,
+not to decide. It holds the evidence chain and its ledger, signs checkpoints with a key it minted, takes records at the
+[entries receiver](sync.md#the-entries-receiver) and serves the read side. It refuses to start unless:
+
+- the ledger is on (`CLEARANCE_LEDGER_DIR`);
+- the log key is minted (`CLEARANCE_LEDGER_KEY_SOURCE=minted`): the operator never holds a recorder's key, so a key file is refused;
+- the entries receiver is on (`CLEARANCE_SYNC_RECEIVE=true`);
+- `--insecure-dev-auth` is not set;
+- no clearance token signing key is set (`CLEARANCE_SIGNING_KEY_FILE`): the mode issues no token.
+
+The clearance token routes, `GET /v1/keys` and `POST /v1/keys/{kid}/revoke`, answer `501` with
+`{"error": "clearance tokens are not issued in hosted-recorder mode", "code": "not-in-this-mode"}`. `GET /readyz` reports
+`mode` (`standard` or `hosted-recorder`) in both modes. `database.auth` may be `password` or `iam`. The chart refuses the same
+combinations at render time (it never sets `--insecure-dev-auth`, so that one is the core's alone).
+
 ## The decision engine (`internal/decide`)
 
 The runtime decision is a pure function. It takes an AuthZEN evaluation to a decision with its rule id, name,

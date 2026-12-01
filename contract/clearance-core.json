@@ -3849,6 +3849,9 @@
               }
             ]
           },
+          "mode": {
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -3879,6 +3882,7 @@
         "required": [
           "attestation",
           "head",
+          "mode",
           "ok",
           "policy"
         ],
@@ -6931,6 +6935,16 @@
             },
             "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -7051,6 +7065,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)"
           },
           "503": {
             "content": {
