@@ -11,6 +11,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **The entries receiver (C-24, `docs/sync.md`, The entries receiver).** `CLEARANCE_SYNC_RECEIVE=true` (chart
+  `sync.receive.*`, off by default; every setting with it off is refused) serves `POST /v1/sync/entries`: a registered
+  appender (a `CLEARANCE_PROVIDERS` entry with `"routes": ["sync.entries"]` and `"kinds": ["audit.event"]`, new) records
+  batches of claimed `audit.event` entries. The batch is checked entry by entry (`pkg/syncverify`) and the longest valid prefix
+  is appended in one transaction; each entry is one record in the core's own chain, sealed with the appender's name, and its
+  key is the idempotency key (`duplicate: true` for a key already held, `key-reused` for one held for another body), so a
+  retry after a lost response leaves one record per key. An unknown field in an entry is an entry-level `invalid-entry` with the
+  entries before it acked, never a batch-wide `400`; no kind but `audit.event` is accepted. Writes are never public: the core
+  refuses to start with the receiver on unless a provider has the route or `CLEARANCE_ADMINS` names someone, and with
+  `--insecure-dev-auth`; an appender-only provider cannot ask for a decision or use `POST /v1/records`. Over its rate
+  (`CLEARANCE_SYNC_RATE`, per authenticated principal) or with the writer queue full (`CLEARANCE_SYNC_MAX_QUEUE`) a caller gets `429`
+  with `Retry-After` and nothing is stored. An authenticated appender's refusal is recorded as a `sync.refused` record, at most
+  one per (provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`. Counters (requests by result, batch size, queue depth; no
+  per-entry label) are in `GET /readyz` under `sync_receive`, since the core has no `/metrics` listener.
+
 - **The DCO sign-off is enforced (`dco` workflow, `tools/dco`).** A `dco` job on every pull request fails when a commit
   in the pull request has no `Signed-off-by:` trailer matching its author's name and email. Merge commits are skipped,
   bots are not exempt, and commits before 2026-11-30 are not rewritten (`CONTRIBUTING.md`).

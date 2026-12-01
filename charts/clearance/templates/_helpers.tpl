@@ -732,6 +732,19 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- end -}}
 {{- end -}}
 
+{{/* The sync receiver's refusals (C-24): values that would silently do nothing, and a receiver nobody could use (writes are never public). */}}
+{{- define "clearance.syncReceiveGuards" -}}
+{{- $r := .Values.sync.receive -}}
+{{- if not $r.enabled }}
+{{- if or $r.limits.maxEntries $r.limits.maxBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- else }}
+{{- $appender := false -}}
+{{- range .Values.providers | default list }}{{ if has "sync.entries" (.routes | default list) }}{{ $appender = true }}{{ end }}{{ end -}}
+{{- if not (or $appender .Values.admins) }}{{ fail "sync.receive.enabled needs a provider whose routes list sync.entries (with kinds [audit.event]) in providers, or admins: with neither, no one could use the receiver" }}{{ end -}}
+{{- if or (and $r.rate.requestsPerSecond (not $r.rate.bytesPerSecond)) (and $r.rate.bytesPerSecond (not $r.rate.requestsPerSecond)) }}{{ fail "sync.receive.rate needs requestsPerSecond and bytesPerSecond together" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The ledger key's refusals: values that would silently do nothing, and the two sources mixed. */}}
 {{- define "clearance.ledgerKeyGuards" -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}

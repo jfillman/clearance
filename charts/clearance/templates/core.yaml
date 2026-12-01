@@ -5,6 +5,7 @@
 {{- include "clearance.ledgerKeyGuards" . -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
 {{- include "clearance.syncSendGuards" . -}}
+{{- include "clearance.syncReceiveGuards" . -}}
 {{- include "clearance.tlsGuards" . -}}
 {{- include "clearance.dbGuards" . -}}
 {{- if not (has (toString .Values.githubApp.comments) (list "off" "agent-failures")) }}{{ fail "githubApp.comments is off or agent-failures" }}{{ end -}}
@@ -408,6 +409,32 @@ spec:
             {{- end }}
             {{- with .maxBackoff }}
             - name: CLEARANCE_SYNC_SEND_MAX_BACKOFF
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.sync.receive }}
+            {{- if .enabled }}
+            - name: CLEARANCE_SYNC_RECEIVE
+              value: "true"
+            {{- with .limits.maxEntries }}
+            - name: CLEARANCE_SYNC_MAX_ENTRIES
+              value: {{ int . | quote }}
+            {{- end }}
+            {{- with .limits.maxBody }}
+            - name: CLEARANCE_SYNC_MAX_BODY
+              value: {{ int . | quote }}
+            {{- end }}
+            {{- if and .rate.requestsPerSecond .rate.bytesPerSecond }}
+            - name: CLEARANCE_SYNC_RATE
+              value: {{ printf "%d,%d" (int .rate.requestsPerSecond) (int .rate.bytesPerSecond) | quote }}
+            {{- end }}
+            {{- with .maxQueue }}
+            - name: CLEARANCE_SYNC_MAX_QUEUE
+              value: {{ int . | quote }}
+            {{- end }}
+            {{- with .refusalInterval }}
+            - name: CLEARANCE_SYNC_REFUSAL_INTERVAL
               value: {{ . | quote }}
             {{- end }}
             {{- end }}

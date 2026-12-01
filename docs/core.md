@@ -82,6 +82,7 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
 - `version` is `provider.version`, 1 to 64 characters.
 - `principals` are fnmatch globs on the authenticated principal. A caller is the first provider whose globs match.
 - `kinds` narrows which `POST /v1/records` kinds the provider may write. Absent, it is all of them but the observation kinds, which a provider writes only when it names them. `"kinds": []` is none: the spelling for a provider that only publishes `targets` (or `definitions`) and must write no record; such an entry needs `targets` or `definitions`, else the config is refused. An entry with `targets` and no `kinds` is still every kind: absence is never read as none, so an entry registered before `[]` existed keeps what it had.
+- `routes` is `["sync.entries"]` for a registered appender of [`POST /v1/sync/entries`](sync.md#the-entries-receiver) (C-24); `kinds` must then list `audit.event`, and `audit.event` is accepted nowhere else (it is not a `POST /v1/records` kind). A provider with only those two is an appender and nothing else.
 - `intent_capture` is `redacted` (the default) or `full`, for its records' intent text.
 - `definitions: true` lets the provider publish its cluster-pinned agent definitions (`PUT /v1/definitions`). At
   most one provider has it, because a publish replaces the whole set: two publishers would undo each other.
@@ -901,6 +902,17 @@ the lag are the sender's metrics; the core has no `/metrics` listener, so they a
 needs the [evidence ledger](#the-evidence-ledger-c-3): the core refuses to start with the sender on and the ledger off
 unless the binding is `none`. The ledger's part is `Log.ConsistencyTo(n)`: the RFC 6962 consistency proof from size `n` to
 the latest signed checkpoint, with that checkpoint.
+
+## The sync receiver (C-24)
+
+A core can take batches of claimed `audit.event` entries from a registered appender at
+[`POST /v1/sync/entries`](sync.md#the-entries-receiver). It is **off by default** (`CLEARANCE_SYNC_RECEIVE`, chart
+`sync.receive.enabled`), is never open (the core refuses to start with it on unless a provider has `routes: ["sync.entries"]`
+or `CLEARANCE_ADMINS` names someone, and with `--insecure-dev-auth`), and every one of its settings with it off is refused.
+Each entry becomes one record in the core's own chain, sealed with the appender's name; a key it already holds is a
+duplicate and appends nothing. Its counters are in `GET /readyz` under `sync_receive` (requests by result, batch sizes, the
+writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
+`CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_RATE`, `CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`.
 
 ## The decision engine (`internal/decide`)
 
