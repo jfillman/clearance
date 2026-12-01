@@ -126,6 +126,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Memory, cfg.Auth, cfg.LedgerKeys = true, DevAuthenticator(), &ledger.MemoryKeyStore{}
+	cfg.Providers = []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}, Kinds: []string{"deploy.exception", "deploy.degraded", "session.open"}}}
 	c, err := Build(context.Background(), cfg, nil, quiet)
 	if err != nil {
 		t.Fatal(err)
@@ -173,6 +174,23 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		if rec.Code != 501 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != "not-in-this-mode" {
 			t.Errorf("anonymous %s %s: %d %s", r[0], r[1], rec.Code, rec.Body)
 		}
+	}
+	// A record kind the gate acts on is refused (an exemption would be a decision); the other kinds are recorded.
+	rec := func(kind string) int {
+		b := `{"provider":"gw","kind":"` + kind + `","record":{}}`
+		req := httptest.NewRequest("POST", "/v1/records", strings.NewReader(b))
+		req.Header.Set("Authorization", "Bearer site/gw")
+		w := httptest.NewRecorder()
+		c.Server.Handler().ServeHTTP(w, req)
+		return w.Code
+	}
+	for _, k := range []string{"deploy.exception", "deploy.degraded"} {
+		if code := rec(k); code != 501 {
+			t.Errorf("%s in recorder mode: %d", k, code)
+		}
+	}
+	if code := rec("session.open"); code == 501 {
+		t.Error("an ordinary record kind answered 501")
 	}
 	// The ledger key publication stays on.
 	if rec := do(c.Server.Handler(), "GET", "/v1/ledger/keys"); rec.Code != 200 {

@@ -8668,6 +8668,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: a deploy.exception or deploy.degraded record is acted on by the gate, which this mode does not run (code not-in-this-mode)"
+          },
           "503": {
             "content": {
               "application/json": {
