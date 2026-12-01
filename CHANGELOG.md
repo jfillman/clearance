@@ -9,6 +9,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-01
+
+This release has **no schema migration** and every new setting is off by default, so an install that turns nothing new on
+rolls back to 0.61.0 as before. It is a minor release, not 0.61.1, because it also carries C-22 (workload authentication in
+`jwks` mode and the exported `pkg/issuerkeys`) alongside the chart fix for the sync sender's sizes.
+
+**Upgrade note: RSA signing keys under 2048 bits are no longer accepted from any key set** (people's OIDC, GitHub Actions,
+other clusters' issuers and workloads), and neither are RSA keys with an even modulus or exponent, or EC keys off P-256. An
+issuer that still publishes only such keys has its tokens refused after the upgrade. Check your identity providers' key sets
+first.
+
 ### Added
 
 - **The CMP CI jobs retry their release downloads (I-101).** The argo-cd chart tarball (`tools/fetch-argocd-chart.sh`:
