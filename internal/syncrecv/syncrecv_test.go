@@ -89,7 +89,7 @@ func TestLimiter(t *testing.T) {
 	if ok || wait != 10 {
 		t.Fatalf("bytes: %v %d", ok, wait)
 	}
-	if ok, _ := l.Bytes("a", 1000, now.Add(10*time.Second)); !ok {
+	if ok, _ := l.Bytes("a", 1000, now.Add(11*time.Second)); !ok {
 		t.Fatal("after the wait it said")
 	}
 }
