@@ -164,6 +164,16 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 	if anon.Code != 401 {
 		t.Errorf("anonymous POST /v1/clearances: %d", anon.Code)
 	}
+	// The unauthenticated decision routes (the token key set, the webhook and the run task authenticate by signature or not at
+	// all) answer an anonymous caller 501 too: the mode gate runs before any signature check, and says only the mode.
+	for _, r := range [][2]string{{"GET", "/v1/keys"}, {"POST", "/v1/github/webhook"}, {"POST", "/v1/terraform/run-task"}} {
+		rec := httptest.NewRecorder()
+		c.Server.Handler().ServeHTTP(rec, httptest.NewRequest(r[0], r[1], strings.NewReader("{}")))
+		var body server.ErrorResponse
+		if rec.Code != 501 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != "not-in-this-mode" {
+			t.Errorf("anonymous %s %s: %d %s", r[0], r[1], rec.Code, rec.Body)
+		}
+	}
 	// The ledger key publication stays on.
 	if rec := do(c.Server.Handler(), "GET", "/v1/ledger/keys"); rec.Code != 200 {
 		t.Errorf("ledger keys: %d %s", rec.Code, rec.Body)

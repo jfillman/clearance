@@ -928,7 +928,7 @@ not to decide. It holds the evidence chain and its ledger, signs checkpoints wit
 - `--insecure-dev-auth` is not set;
 - no clearance token signing key (`CLEARANCE_SIGNING_KEY_FILE`), GitHub App or HCP Terraform run task is configured: the mode issues no token and registers no change.
 
-Every route that makes or records a decision, registers a change or issues a clearance token answers `501` (to an authenticated caller: authentication runs first, so an anonymous request is a `401`) with a body naming
+Every route that makes or records a decision, registers a change or issues a clearance token answers `501` (authentication runs first, so an anonymous request to a route that asks for a bearer token is a `401`; `GET /v1/keys`, `POST /v1/github/webhook` and `POST /v1/terraform/run-task` ask for none, so any caller gets the `501`, before any signature check, and learns only the mode, which `/readyz` already says) with a body naming
 the mode and `"code": "not-in-this-mode"` (`Decides` in the route table, one gate for all, and a test that fails for a route
 nobody classified): `POST /access/v1/evaluation`, `POST /v1/decisions/{id}/outcome`, `POST /v1/clearances` and its `clear`,
 `deny` and `outcome`, `POST /v1/breakglass` and its `close`, the observation resolutions, `POST /v1/provenance`,
