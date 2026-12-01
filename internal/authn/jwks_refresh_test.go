@@ -375,23 +375,29 @@ func TestRunRefreshesWithoutLookupsAndStops(t *testing.T) {
 	within(t, time.Second, "Run without RefreshEvery", func() { idle.Run(bg) })
 }
 
-// A failing fetch is retried no sooner than MinRefresh by the timer: the gaps between fetches are measured, not counted in a
-// fixed window, so a loaded machine only makes the run longer.
+// A failing fetch is retried no sooner than MinRefresh by the timer. MinRefresh is measured from the start of the last attempt (the
+// fetchedAt the code keeps), so the test records the attempt start the code used, not when the fetch callback ran: a delayed
+// fetch goroutine would otherwise make two attempts look closer, or further apart, than they were. The gaps are measured, not
+// counted in a fixed window, so a loaded machine only makes the run longer.
 func TestRunRetriesAtMinRefreshAtMost(t *testing.T) {
 	a, _, doc := twoKeys(t)
 	var mu sync.Mutex
-	var times []time.Time
+	var starts []time.Time
 	var fail atomic.Bool
-	j := &JWKS{URL: "x", MinRefresh: 80 * time.Millisecond, RefreshEvery: 20 * time.Millisecond, MaxStale: time.Hour,
-		Fetch: func(context.Context, string) ([]byte, error) {
-			if fail.Load() {
-				mu.Lock()
-				times = append(times, time.Now())
-				mu.Unlock()
-				return nil, errors.New("down")
-			}
-			return doc(a), nil
-		}}
+	j := &JWKS{URL: "x", MinRefresh: 80 * time.Millisecond, RefreshEvery: 20 * time.Millisecond, MaxStale: time.Hour}
+	j.Fetch = func(context.Context, string) ([]byte, error) {
+		if fail.Load() {
+			// an attempt in flight is the only writer of fetchedAt, so this is the start the code used for this attempt
+			j.mu.Lock()
+			start := j.fetchedAt
+			j.mu.Unlock()
+			mu.Lock()
+			starts = append(starts, start)
+			mu.Unlock()
+			return nil, errors.New("down")
+		}
+		return doc(a), nil
+	}
 	if _, err := j.Key(bg, "A"); err != nil {
 		t.Fatal(err)
 	}
@@ -399,17 +405,17 @@ func TestRunRetriesAtMinRefreshAtMost(t *testing.T) {
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
 	go j.Run(ctx)
-	enough := func() bool { mu.Lock(); defer mu.Unlock(); return len(times) >= 4 }
+	enough := func() bool { mu.Lock(); defer mu.Unlock(); return len(starts) >= 4 }
 	for deadline := time.Now().Add(30 * time.Second); !enough() && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if len(times) < 4 {
-		t.Fatalf("%d failing fetches", len(times))
+	if len(starts) < 4 {
+		t.Fatalf("%d failing attempts", len(starts))
 	}
-	for i := 1; i < len(times); i++ {
-		if gap := times[i].Sub(times[i-1]); gap < 70*time.Millisecond { // MinRefresh 80ms, less the timer's own slack
-			t.Fatalf("fetches %d and %d are %v apart, under MinRefresh", i, i+1, gap)
+	for i := 1; i < len(starts); i++ {
+		if gap := starts[i].Sub(starts[i-1]); gap < j.MinRefresh {
+			t.Fatalf("attempts %d and %d started %v apart, under MinRefresh %v", i, i+1, gap, j.MinRefresh)
 		}
 	}
 }
