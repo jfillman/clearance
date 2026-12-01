@@ -259,7 +259,7 @@ start and publishes the public half at `GET /v1/keys` (the core and clearance-ap
 recorder: it keeps the evidence chain and ledger and takes records at the entries receiver, and issues no clearance token (its
 token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `ledger.key.source: minted`, `sync.receive.enabled`
 (with a provider that lists `sync.entries`, or `admins`), and no `signing.existingSecret`, `signing.kms`, `githubApp.enabled` or `hcpRunTask.enabled`; the chart refuses a
-render that lacks any of them, naming the key, as the core refuses to start. `database.auth` may be either value. See
+render that lacks any of them, naming the key, as the core refuses to start. Chart checks (at render): the ledger, the minted key, `sync.receive.enabled`, and no signing key, GitHub App or run task; the receiver's own way-in rule (a provider that lists `sync.entries`, or `admins`) is a chart check of the receiver too. Core-only checks (at start): `--insecure-dev-auth`, which the chart never sets, and anything set through `core.extraEnv`. `database.auth` may be either value. See
 [core.md](core.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
 
 ## Upgrade

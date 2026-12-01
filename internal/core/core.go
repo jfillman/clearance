@@ -500,11 +500,13 @@ type Core struct {
 	// it. nil unless the log key is minted.
 	LedgerRotator *ledger.Rotator
 	// Sender mirrors the chain to a receiver (C-26); nil: off.
-	Sender  *syncsend.Sender
-	clock   func() time.Time
-	log     *slog.Logger
-	closeFn func()
-	once    sync.Once
+	Sender *syncsend.Sender
+	// settleHook and expireHook replace the gate's SettleEvidence and Expire in tests only.
+	settleHook, expireHook func(context.Context) ([]string, error)
+	clock                  func() time.Time
+	log                    *slog.Logger
+	closeFn                func()
+	once                   sync.Once
 }
 
 // checkSyncReceive refuses a receiver that would be open or that nobody could use (docs/sync.md): writes are never public.
@@ -875,31 +877,49 @@ func (c *Core) Loops(ctx context.Context) {
 	// The grant feeds are re-signed on their own beat, whatever CLEARANCE_EXPIRE_SECONDS is.
 	feeds := time.NewTicker(gate.FeedResign / 2)
 	defer feeds.Stop()
-	c.refresh(ctx) // a restart with a new key re-signs the live tokens at once
+	if c.Config.Mode != ModeHostedRecorder {
+		c.refresh(ctx) // a restart with a new key re-signs the live tokens at once
+	}
 	for {
 		select {
 		case <-feeds.C:
-			c.refreshFeeds(ctx)
+			if c.Config.Mode != ModeHostedRecorder {
+				c.refreshFeeds(ctx)
+			}
 		case <-ctx.Done():
 			if c.App != nil {
 				<-done
 			}
 			return
 		case <-t.C:
-			if c.Config.Mode != ModeHostedRecorder { // a recorder holds no change to expire
-				ids, err := c.Gate.Expire(ctx)
-				if err != nil && ctx.Err() == nil {
-					c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
-				} else if len(ids) > 0 {
-					c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
-				}
-			}
-			c.refresh(ctx)
-			c.reconcile(ctx)
-			c.settleEvidence(ctx)
-			c.rotateLedgerKey(ctx)
+			c.tick(ctx)
 		}
 	}
+}
+
+func (c *Core) expireChanges(ctx context.Context) ([]string, error) {
+	if c.expireHook != nil {
+		return c.expireHook(ctx)
+	}
+	return c.Gate.Expire(ctx)
+}
+
+// tick is one beat of the maintenance loop. The steps that decide (expiring holding changes, re-issuing tokens, closing
+// break-glass windows, settling changes that waited for the ledger) are skipped in hosted-recorder mode (C-21): a recorder
+// makes no decisions. Rotating the log key is its own work and runs in both.
+func (c *Core) tick(ctx context.Context) {
+	if c.Config.Mode != ModeHostedRecorder {
+		ids, err := c.expireChanges(ctx)
+		if err != nil && ctx.Err() == nil {
+			c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
+		} else if len(ids) > 0 {
+			c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
+		}
+		c.refresh(ctx)
+		c.reconcile(ctx)
+		c.settleEvidence(ctx)
+	}
+	c.rotateLedgerKey(ctx)
 }
 
 // rotateLedgerKey is the minted log key's turn in the expiry loop: it loads a key a rotation added, so the switch at the new
@@ -922,7 +942,11 @@ func (c *Core) settleEvidence(ctx context.Context) {
 	if c.Ledger == nil {
 		return
 	}
-	ids, err := c.Gate.SettleEvidence(ctx)
+	settle := c.Gate.SettleEvidence
+	if c.settleHook != nil {
+		settle = c.settleHook
+	}
+	ids, err := settle(ctx)
 	switch {
 	case err != nil && ctx.Err() == nil:
 		c.log.ErrorContext(ctx, "gate: settling changes that waited for the ledger failed", "error", err.Error())

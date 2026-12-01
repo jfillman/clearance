@@ -245,3 +245,33 @@ func TestHostedRecorderRefusesTheChangeAdapters(t *testing.T) {
 		}
 	}
 }
+
+// The maintenance tick decides nothing in hosted-recorder mode: a change that waits for the ledger stays unsettled and no
+// holding change expires; in the default mode both run.
+func TestTheTickDecidesNothingInHostedRecorderMode(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, mode := range []string{ModeHostedRecorder, ModeStandard} {
+		cfg, err := FromEnv(env(recorderEnv(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Mode = mode
+		cfg.Memory, cfg.Auth, cfg.LedgerKeys = true, DevAuthenticator(), &ledger.MemoryKeyStore{}
+		c, err := Build(context.Background(), cfg, nil, quiet)
+		if err != nil {
+			t.Fatal(err)
+		}
+		settled, expired := 0, 0
+		c.settleHook = func(context.Context) ([]string, error) { settled++; return nil, nil }
+		c.expireHook = func(context.Context) ([]string, error) { expired++; return nil, nil }
+		c.tick(context.Background())
+		c.Close()
+		want := 1
+		if mode == ModeHostedRecorder {
+			want = 0
+		}
+		if settled != want || expired != want {
+			t.Errorf("%s: settled %d, expired %d, want %d each", mode, settled, expired, want)
+		}
+	}
+}
