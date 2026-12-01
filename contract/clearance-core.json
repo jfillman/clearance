@@ -3864,6 +3864,16 @@
                 "type": "null"
               }
             ]
+          },
+          "sync_receive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncrecvStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4698,6 +4708,137 @@
           "min_core",
           "no_rollback",
           "version"
+        ],
+        "type": "object"
+      },
+      "SyncrecvBatchSize": {
+        "properties": {
+          "batches": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "integer"
+          },
+          "last": {
+            "type": "integer"
+          },
+          "max": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batches",
+          "entries",
+          "last",
+          "max"
+        ],
+        "type": "object"
+      },
+      "SyncrecvQueue": {
+        "properties": {
+          "depth": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "depth",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "SyncrecvResults": {
+        "properties": {
+          "bad_request": {
+            "type": "integer"
+          },
+          "busy": {
+            "type": "integer"
+          },
+          "forbidden": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "integer"
+          },
+          "rate_limited": {
+            "type": "integer"
+          },
+          "stopped": {
+            "type": "integer"
+          },
+          "too_large": {
+            "type": "integer"
+          },
+          "unauthenticated": {
+            "type": "integer"
+          },
+          "unavailable": {
+            "type": "integer"
+          },
+          "unsupported": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bad_request",
+          "busy",
+          "forbidden",
+          "ok",
+          "rate_limited",
+          "stopped",
+          "too_large",
+          "unauthenticated",
+          "unavailable",
+          "unsupported"
+        ],
+        "type": "object"
+      },
+      "SyncrecvStatus": {
+        "properties": {
+          "entries": {
+            "$ref": "#/components/schemas/SyncrecvSyncRoute"
+          },
+          "queue": {
+            "$ref": "#/components/schemas/SyncrecvQueue"
+          },
+          "refusal_records": {
+            "type": "integer"
+          },
+          "refusals_suppressed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "queue",
+          "refusal_records",
+          "refusals_suppressed"
+        ],
+        "type": "object"
+      },
+      "SyncrecvSyncRoute": {
+        "properties": {
+          "acked": {
+            "type": "integer"
+          },
+          "batch_size": {
+            "$ref": "#/components/schemas/SyncrecvBatchSize"
+          },
+          "duplicate": {
+            "type": "integer"
+          },
+          "requests": {
+            "$ref": "#/components/schemas/SyncrecvResults"
+          }
+        },
+        "required": [
+          "acked",
+          "batch_size",
+          "duplicate",
+          "requests"
         ],
         "type": "object"
       },

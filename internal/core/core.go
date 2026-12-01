@@ -77,6 +77,9 @@
 //	_STALL_AFTER                  the evidence ledger (C-3, ledger.FromEnv): off unless CLEARANCE_LEDGER_DIR is set
 //	CLEARANCE_SYNC_SEND, CLEARANCE_SYNC_SEND_URL, _STREAM, _BINDING, _TOKEN_FILE, _CURSOR_FILE, _MAX_RECORDS, _MAX_BODY,
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
+//	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
+//	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries, off unless
+//	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
 // CLEARANCE_GITHUB_OIDC_*), and the deployment's vocabulary (vocab.EnvVars).
@@ -119,6 +122,7 @@ import (
 	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"github.com/jfillman/clearance/internal/syncrecv"
 	"github.com/jfillman/clearance/internal/syncsend"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/internal/token"
@@ -176,6 +180,8 @@ type Config struct {
 	Ledger *ledger.Config
 	// SyncSend is the sync sender (C-26); nil: off, and nothing about it runs.
 	SyncSend *syncsend.Config
+	// SyncReceive is the sync receiver (C-24): POST /v1/sync/entries. nil: off, and the route is a 404.
+	SyncReceive *syncrecv.Config
 	// LedgerKeys is where the minted ledger key's private half lives (nil: the secret store of the core's namespace,
 	// built from Ledger.Minted). Tests set a fake.
 	LedgerKeys ledger.KeyStore
@@ -348,6 +354,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, errors.New("CLEARANCE_SYNC_SEND with binding checkpoint (the default) needs the evidence ledger (CLEARANCE_LEDGER_DIR): " +
 			"a checkpoint stream is bound by the log's signed checkpoint; register the stream with binding none and set CLEARANCE_SYNC_SEND_BINDING=none to send without it")
 	}
+	if cfg.SyncReceive, err = syncrecv.FromEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if err = cfg.checkSyncReceive(); err != nil {
+		return cfg, err
+	}
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
@@ -484,6 +496,29 @@ type Core struct {
 	once    sync.Once
 }
 
+// checkSyncReceive refuses a receiver that would be open or that nobody could use (docs/sync.md): writes are never public.
+// It needs at least one way in: a registered appender (a provider whose routes list sync.entries) or an admin principal
+// (CLEARANCE_ADMINS), who is how a new receiver is bootstrapped; with neither, no one could ever use it. And it never runs
+// under the dev authenticator (`--insecure-dev-auth`), where every bearer token is a principal.
+func (c Config) checkSyncReceive() error {
+	if c.SyncReceive == nil {
+		return nil
+	}
+	if c.DevRecords {
+		return errors.New("core: the sync receiver (CLEARANCE_SYNC_RECEIVE) is refused with --insecure-dev-auth: every caller would be an appender")
+	}
+	for _, p := range c.Providers {
+		if slices.Contains(p.Routes, server.RouteSyncEntries) {
+			return nil
+		}
+	}
+	if len(c.Gate.Admins) > 0 {
+		return nil
+	}
+	return errors.New("core: CLEARANCE_SYNC_RECEIVE needs a provider with routes [\"sync.entries\"] in CLEARANCE_PROVIDERS or a principal " +
+		"in CLEARANCE_ADMINS: with neither, no one could use the receiver")
+}
+
 // Build opens the store (memory or Postgres, verified from genesis), loads the policy (a rule that does not compile
 // fails here), the bundled and stored definitions, and wires every service and the server.
 func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Logger) (*Core, error) {
@@ -498,6 +533,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	}
 	if cfg.DevRecords && !cfg.Memory {
 		return nil, errors.New("core: the dev records read is for an in-memory core only")
+	}
+	if err := cfg.checkSyncReceive(); err != nil {
+		return nil, err
 	}
 	eng, err := bundles.Engine(ctx, cfg.Policy, log)
 	if err != nil {
@@ -688,7 +726,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Sender != nil {
 		snd = c.Sender
 	}
-	srv, err := server.New(ctx, server.Options{Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{SyncReceive: cfg.SyncReceive, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

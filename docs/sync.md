@@ -9,8 +9,8 @@ checks it. Three generic ideas, each off by default and each useful to a self-ho
    uses `POST /v1/sync/records` and `POST /v1/sync/checkpoints`.
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
-A central collector for several self-hosted installs is a legitimate use of all three. The receiving routes are not built
-by this package (they are C-24 and C-25); the sending client is C-26, [below](#the-sender). C-23 is the protocol, the schemas and
+A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (C-24,
+[below](#the-entries-receiver)); the mirrored-stream routes are C-25, and the sending client is C-26, [below](#the-sender). C-23 is the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 
@@ -179,8 +179,96 @@ the key. They are in one object because `action`, `actor` and `target` are alrea
 other types, in the evidence schema. The record is `clearance.evidence/v1` (it adds a field, not a version), the chain
 verifies across it as across any record, and the evidence schema's `audit` property is held equal to the sync schema's
 definition by a test. The kind carries no coverage, tier, decision or rule: it is evidence that a provider said something,
-never that Clearance decided anything. This package registers the kind and its shape; the entries route that accepts it
-is C-24, and `POST /v1/records` does not accept it in this release.
+never that Clearance decided anything. `pkg/syncverify` registers the kind and its shape; the entries route accepts it ([below](#the-entries-receiver)), and
+`POST /v1/records` does not accept it in this release.
+
+## The entries receiver
+
+`POST /v1/sync/entries` is served by the core when the receiver is on. It is **off by default** (`CLEARANCE_SYNC_RECEIVE`,
+chart `sync.receive.enabled`); off, the path is a `404` like any the core does not serve, and every setting below with the
+receiver off is refused (it would silently do nothing).
+
+**Registering an appender.** An appender is an entry of `CLEARANCE_PROVIDERS` ([core.md](core.md#registered-providers-clearance_providers))
+with `"routes": ["sync.entries"]` and `"kinds": ["audit.event"]`; the principal globs are the callers allowed to act as it.
+Either one without the other is refused at start (the route takes that kind only, and nothing else accepts the kind). A
+provider whose only grants are those two is an appender and nothing else: it cannot ask for a decision or write a record
+through `POST /v1/records`. A caller that matches no appender, or that names a provider other than one it matches, is `403`
+and nothing is written or recorded.
+
+```json
+{"name": "control-plane", "version": "0.1.0", "principals": ["sender-system/event-sender"],
+ "kinds": ["audit.event"], "routes": ["sync.entries"]}
+```
+
+**It is never open.** The core refuses to start with the receiver on unless a provider has the `sync.entries` route or
+`CLEARANCE_ADMINS` names a principal (the stream routes, C-25, will add a registered stream to that list): with none of them
+no one could use it. With `--insecure-dev-auth` it is refused too. Callers authenticate with the core's workload
+authentication (an audience-bound, expiring token); a request with no token is `401` and writes nothing.
+
+**Settings** (all optional; the chart values are `sync.receive.*`):
+
+| Setting | Env | Default | Ceiling |
+| --- | --- | --- | --- |
+| Receiver on | `CLEARANCE_SYNC_RECEIVE` | `false` | |
+| Entries per batch | `CLEARANCE_SYNC_MAX_ENTRIES` | 100 | 500 |
+| Body of an entries request | `CLEARANCE_SYNC_MAX_BODY` | 1 MiB | 4 MiB |
+| Rate per authenticated principal | `CLEARANCE_SYNC_RATE` (`<requests>,<bytes>` per second) | `20,4194304` | |
+| Entries requests in the receiver at once | `CLEARANCE_SYNC_MAX_QUEUE` | 32 | 1024 |
+| One `sync.refused` record per (provider, code) per | `CLEARANCE_SYNC_REFUSAL_INTERVAL` | `1h` | 1m to 24h |
+
+The receiver refuses to start if one entry (16 KiB) and its envelope are larger than the body limit, so a valid entry always
+fits.
+
+**The envelope's names are exact.** `provider` and `entries` must be spelled so (`Provider` is refused, although a case-insensitive decoder would take it), and no other member is allowed.
+
+**The byte budget bounds the read.** A body with a declared length is charged before it is read. One without (chunked) is charged as it is read, so a caller with no budget left has none of its body read and gets `429`.
+
+**What is checked, in order.** The caller is authenticated (`401`), is an appender (`403`), is within its rate (`429`), and
+the writer queue has room (`429`); the body is `application/json` (`415`) and within the body limit (`413`, with `max_body`);
+the envelope is `{provider, entries}` with 1 to the limit entries (`400`); the named provider is one the caller may act as
+(`403`). Then each entry is checked in order by `syncverify.ParseEntry`, and the longest valid prefix is appended in one
+transaction. A key repeated inside a batch is `invalid-entry` at its second place. Nothing after the first refused entry is
+looked at or stored.
+
+**How an entry is recorded.** One record per entry, sealed with the appender's writer: `tool` `audit.event`, `boundary`
+`deployment`, `source` `{name: <the provider>, event_id: <the key>, sent_at: <the entry's ts>}`, and the entry's `record` as
+the claimed object `audit`. Its `ts` is the time the receiver stored it; the sender's time is `source.sent_at`, claimed, as
+every field but `provider` and `ts` is. Idempotency is the store's `EventRecord` on (provider, `audit.event`, provider,
+key), read inside the same transaction that appends, so the check and the write are one step of the single writer. A held
+key whose stored `audit` and `source.sent_at` equal the entry's is `duplicate: true` and appends nothing; otherwise it is
+`key-reused`. `acked` counts the prefix, `head` is the chain's head after the commit (never older than a record this answer acks; on an empty chain, where the first entry was refused, `seq` is `-1` and `hash` the genesis hash) and `assurance` is that of the last
+acked entry (`recorded-not-checkpointed` for a new record, the stored state for a duplicate).
+
+**`source.sent_at`.** The entry's `ts` is stored as `source.sent_at` (RFC 3339 UTC): the sender's own claim of when the entry was made, never the record's `ts` and never used to order anything (order is the chain's `seq`). It is compared, with `audit`, when a held key is seen again, so a key resent with another `ts` is `key-reused`. The evidence schema declares it under `source`.
+
+**Crashes.** A commit that does not happen acks nothing (`503` with `Retry-After`, code `store-unavailable`). A process that
+dies after the commit and before the response has committed the whole prefix; the retry finds each key held and answers
+`duplicate: true`, so there is one record per key and the chain is unchanged. A process that dies before the commit leaves
+nothing, and the retry appends. `TestSyncKillBetweenCommitAndResponse` kills a real process at each point, against a real
+Postgres.
+
+**Back-pressure.** The rate is a token bucket per authenticated principal for requests and for bytes (the byte bucket holds at
+least one maximal body, so a request at the limit is never refused for its size). Over it, or with `CLEARANCE_SYNC_MAX_QUEUE`
+requests already in the receiver, the answer is `429` with `Retry-After` (whole seconds; the same number is `retry_after` in
+the body), and nothing is stored, so a retry is always safe. The limit is per process and applies after authentication, so an
+unauthenticated caller cannot spend a principal's budget.
+
+**What a refusal records.** For an authenticated appender, a refusal that carries a non-retryable code (`invalid-entry`,
+`key-reused`, `kind-not-allowed`, `invalid-request`, `too-large`) is recorded as a `sync.refused` record, **at most one per
+(provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`**, in a transaction of its own after the prefix is committed; the next
+record counts the refusals it left out. The record is written by the core: `tool` `sync.refused`, `principal` (verified: the
+authenticated caller), and `sync` `{route, provider, code, index, reason, suppressed}`, with the receive `ts`, all verified. The
+reason is a fixed sentence per code chosen by the core; nothing the caller sent (a member name, a field name, a value) is in it, and the index is its own field. A `403`, a `429` and a `401`
+write nothing; the counters below count them. The limit on records is per process, so a restart can write one more.
+
+**Counters.** The core has no `/metrics` listener, so the receiver's numbers are in `GET /readyz` under `sync_receive`
+(never making the core unready): `entries.requests` by result (`ok`, `stopped`, `bad_request`, `too_large`, `unsupported`,
+`forbidden`, `unauthenticated`, `rate_limited`, `busy`, `unavailable`), `entries.acked` and `entries.duplicate`,
+`entries.batch_size` (`batches`, `entries`, `last`, `max`), `queue` (`depth`, `limit`), `refusal_records` and
+`refusals_suppressed`. There is no label for an entry, a key, a principal or a provider.
+
+**Not built.** The stream routes (C-25), so the receiver's way in at start is an appender or an admin principal only; a
+`/metrics` listener (the counters are in `/readyz`).
 
 ## `POST /v1/sync/records`
 
@@ -442,7 +530,7 @@ content: no token, claimed `detail` value or key material is in an error, a log 
 
 **What a refusal records.** A refusal by an authenticated caller is recorded in the receiver's chain, at most one record
 per (stream or provider, code) per hour, counting the suppressed repeats in the next record; an unauthenticated request is
-counted and never recorded. That is the receiver's work (C-24, C-25); the codes above are its vocabulary.
+counted and never recorded. The entries route does this ([below](#the-entries-receiver)); the codes above are its vocabulary.
 
 ## The sender
 

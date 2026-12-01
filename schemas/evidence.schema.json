@@ -284,10 +284,15 @@
           "items": {
             "type": "object"
           }
+        },
+        "sent_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "On audit.event: the sender's own time for the entry (RFC 3339 UTC), as the sync entries route received it. A claim of the sender, never the record's ts; compared when a key is reused (key-reused) and never used for ordering."
         }
       },
       "x-clearance-group": "source",
-      "description": "Optional: repository, revision and image digests behind the subject."
+      "description": "Optional: repository, revision and image digests behind the subject. On audit.event it also carries the provider's name and idempotency key (name, event_id) and the sender's claimed time (sent_at)."
     },
     "target": {
       "type": [

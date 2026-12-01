@@ -449,11 +449,15 @@ jobs:
         run: |
           if docker run --rm "$IMAGE" help 2>&1 | grep -qE '^  api( |$)'; then echo "enabled=true" >> "$GITHUB_OUTPUT"
           else echo "enabled=false" >> "$GITHUB_OUTPUT"; echo "::warning::no 'clearance api' in this image"; fi
-      - uses: helm/kind-action@v1.15.0
-        with:
-          version: v0.33.0
-          node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
-          cluster_name: clearance
+      # kind: a retried download checked against a pinned sha256 (tools/install-kind.sh), then the cluster, retried;
+      # helm/kind-action downloads without a retry and failed on an empty checksum file.
+      - name: install kind v0.33.0 (sha256 pinned, download retried)
+        run: tools/install-kind.sh v0.33.0
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0" --wait 120s
       - run: kind load docker-image "${{ needs.image.outputs.ref }}:${{ github.ref_name }}" installtest:ci --name clearance
       - name: install test
         env:

@@ -44,6 +44,7 @@ import (
 	"github.com/jfillman/clearance/internal/provenance"
 	"github.com/jfillman/clearance/internal/review"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/syncrecv"
 	"github.com/jfillman/clearance/internal/syncsend"
 )
 
@@ -85,6 +86,9 @@ type Options struct {
 	Sync interface {
 		Status() syncsend.Status
 	}
+	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
+	// It needs a registered appender (a provider whose routes list sync.entries), which the core checks at start.
+	SyncReceive *syncrecv.Config
 	// LedgerKeys serves GET /v1/ledger/keys and /v1/ledger/vkeys from the store's key table: the ledger's log key is
 	// minted by the core (C-19). Off, both answer 404.
 	LedgerKeys bool
@@ -180,6 +184,9 @@ type Server struct {
 
 	// targetsMu serializes target publishes: the held-digest check and the write it guards are one step.
 	targetsMu sync.Mutex
+	// sync is the receiver (C-24); nil: off.
+	sync *syncReceiver
+
 	// protectionRefused remembers the refused protection reports already recorded (protection.go), per server.
 	protectionRefused refusedSet
 }
@@ -199,8 +206,15 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		opt.MaxClockSkew = DefaultMaxClockSkew
 	}
 	s := &Server{opt: opt, log: opt.Log, mux: http.NewServeMux()}
+	var err error
+	if opt.SyncReceive != nil { // before anything that starts a goroutine: a refused setting leaves nothing running
+		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {
+			return nil, err
+		}
+	}
 	s.life, s.lifeStop = context.WithCancel(context.Background())
-	if err := s.startupPass(ctx); err != nil {
+	if err = s.startupPass(ctx); err != nil {
+		s.lifeStop()
 		return nil, err
 	}
 	for _, rt := range Routes() {
@@ -209,6 +223,9 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		}
 	}
 	s.mountServices()
+	if s.sync != nil {
+		s.mux.HandleFunc("POST "+SyncEntriesPath, s.syncEntries)
+	}
 	s.warmSince = time.Now()
 	s.startWarm()
 	if opt.DevRecords {
@@ -373,6 +390,9 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if sw.status == 0 {
 			sw.status = http.StatusOK
 		}
+		if s.sync != nil && sw.status == http.StatusUnauthorized && r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath {
+			s.sync.stats.Entries.Count(syncrecv.ResultUnauthenticated) // refused before the handler: counted, never recorded
+		}
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "http",
 			slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", sw.status),
 			slog.Int64("bytes", sw.bytes), slog.Int64("ms", time.Since(t0).Milliseconds()),
@@ -408,7 +428,10 @@ func notePrincipal(next http.Handler) http.Handler {
 func (s *Server) bodyCap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit, mounted := capFor(r)
-		if r.ContentLength > limit {
+		// The entries route answers its own declared-length refusal once the caller is authenticated (413 with max_body,
+		// counted); the read below is still capped at the ceiling.
+		own := s.sync != nil && r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath
+		if r.ContentLength > limit && !own {
 			writeError(w, http.StatusRequestEntityTooLarge, "body too large")
 			return
 		}
@@ -423,6 +446,9 @@ func (s *Server) bodyCap(next http.Handler) http.Handler {
 // capFor is the body cap of the route r matches (DefaultMaxBody for anything else), and whether the route is a
 // mounted R-1c handler.
 func capFor(r *http.Request) (int64, bool) {
+	if r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath {
+		return syncrecv.CeilingMaxBody, false // the route holds the configured limit, and answers 413 with it
+	}
 	for _, rt := range Routes() {
 		if rt.Method == r.Method && rt.matches(r.URL.Path) {
 			return rt.MaxBody, rt.serve == nil
@@ -520,6 +546,10 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		st := s.opt.Sync.Status()
 		ready.Sync = &st
 	}
+	if s.sync != nil {
+		st := s.sync.stats.Status()
+		ready.SyncReceive = &st
+	}
 	writeJSON(w, http.StatusOK, ready)
 }
 
@@ -546,6 +576,9 @@ type Ready struct {
 	// counters, and why it stopped if it did. Absent when the sender is off. Never unready: a receiver that is down leaves
 	// decisions and records as they are.
 	Sync *syncsend.Status `json:"sync,omitempty"`
+	// SyncReceive is the receiver's counters (C-24): requests by result, batch sizes and the writer queue, never a label of an
+	// entry, a key, a principal or a provider. Absent when the receiver is off.
+	SyncReceive *syncrecv.Status `json:"sync_receive,omitempty"`
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read. Until they have, those routes answer
 	// 503 with Retry-After, but the core stays ready (it is one replica and serves everything else); a warm-up that never finishes shows
 	// here as warm false and a growing failed_attempts, and in the log at error level after the first minute.
@@ -609,6 +642,10 @@ func (s *Server) caller(w http.ResponseWriter, r *http.Request) (authn.Principal
 	prov := providerFor(s.opt.Providers, p.ID)
 	if prov == nil {
 		writeError(w, http.StatusForbidden, p.ID+" is not a registered provider")
+		return p, nil, false
+	}
+	if prov.appenderOnly() {
+		writeError(w, http.StatusForbidden, "provider "+prov.Name+" is an appender: it may use POST "+SyncEntriesPath+" only")
 		return p, nil, false
 	}
 	return p, prov, true
