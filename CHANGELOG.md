@@ -11,16 +11,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [0.62.0] - 2026-12-01
 
-This release has **no schema migration** and every new setting is off by default, so an install that turns nothing new on
-rolls back to 0.61.0 as before. It carries C-22 (workload authentication in `jwks` mode, the exported `pkg/issuerkeys`, and a
+This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
+off by default, so rolling back to 0.61.0 works as before. Two changes are on by default: every signing key set is refreshed
+on a timer (default 5m) and refused past its stale limit (default 1h), and the stricter key rules below. It carries C-22 (workload authentication in `jwks` mode, the exported `pkg/issuerkeys`, and a
 refresh with a fail-closed bound for every signing key set), C-24 (the entries receiver, `POST /v1/sync/entries`) and the
 chart fix for the sync sender's sizes.
 
 **Upgrade note: stricter signing keys.** RSA keys under 2048 bits, RSA keys with an even modulus or exponent, and EC keys off
 P-256 are no longer accepted from any key set (people's OIDC, GitHub Actions, other clusters' issuers and workloads). An issuer
 that still publishes only such keys has its tokens refused after the upgrade, so check your identity providers' key sets
-first. Each key set is now refreshed on a timer; one whose refresh keeps failing past its stale limit (default 1h) refuses its
-own issuer's tokens until a fetch succeeds.
+first. A key set whose refresh keeps failing past its stale limit refuses its own issuer's tokens until a fetch succeeds;
+`auth.workload.keyMaxStale` and the per-set settings in `docs/core.md` change the limits.
 
 ### Changed
 
