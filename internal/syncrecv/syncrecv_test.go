@@ -163,3 +163,23 @@ func TestTheLimiterKeepsDebtWhenTheTableIsFull(t *testing.T) {
 		t.Fatal("z is admitted when a bucket has recovered")
 	}
 }
+
+func TestHasBytesTakesNothing(t *testing.T) {
+	c, _ := Config{RequestsPerSecond: 2, BytesPerSecond: 100, MaxBody: 20000}.Resolved()
+	l := NewLimiter(c)
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.HasBytes("a", now); !ok {
+			t.Fatal("a full bucket has bytes")
+		}
+	}
+	if ok, _ := l.Bytes("a", 20000, now); !ok {
+		t.Fatal("HasBytes took from the bucket")
+	}
+	if ok, wait := l.HasBytes("a", now); ok || wait != 1 {
+		t.Fatalf("an empty bucket: %v %d", ok, wait)
+	}
+	if ok, _ := l.HasBytes("a", now.Add(time.Second)); !ok {
+		t.Fatal("a second refills 100 bytes")
+	}
+}

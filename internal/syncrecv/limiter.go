@@ -111,3 +111,18 @@ func wait(seconds float64) int {
 	}
 	return s
 }
+
+// HasBytes says, without taking anything, whether the principal has any byte budget left; if not, the whole seconds until it
+// has one byte.
+func (l *Limiter) HasBytes(principal string, now time.Time) (bool, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.get(principal, now)
+	if b == nil {
+		return false, 1
+	}
+	if b.bytes >= 1 {
+		return true, 0
+	}
+	return false, wait((1 - b.bytes) / l.byteRate)
+}

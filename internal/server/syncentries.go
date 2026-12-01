@@ -184,7 +184,8 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 	var src io.Reader = http.MaxBytesReader(w, r.Body, int64(rcv.cfg.MaxBody))
 	var metered *rateReader
 	if r.ContentLength <= 0 { // no declared length (chunked): each read is charged as it is made, so an empty budget reads nothing
-		metered = &rateReader{r: src, charge: func(n int) (bool, int) { return rcv.limiter.Bytes(p.ID, n, s.opt.Clock()) }}
+		metered = &rateReader{r: src, charge: func(n int) (bool, int) { return rcv.limiter.Bytes(p.ID, n, s.opt.Clock()) },
+			has: func() (bool, int) { return rcv.limiter.HasBytes(p.ID, s.opt.Clock()) }}
 		src = metered
 	}
 	body, err := io.ReadAll(src)
@@ -531,11 +532,16 @@ var errByteRate = errors.New("over the byte rate")
 type rateReader struct {
 	r       io.Reader
 	charge  func(n int) (bool, int)
+	has     func() (bool, int) // whether any budget is left, asked before a read is made
 	limited bool
 	wait    int
 }
 
 func (m *rateReader) Read(b []byte) (int, error) {
+	if ok, wait := m.has(); !ok { // nothing left: no read is made, so nothing more is waited for or taken from the connection
+		m.limited, m.wait = true, wait
+		return 0, errByteRate
+	}
 	n, err := m.r.Read(b)
 	if n > 0 {
 		if ok, wait := m.charge(n); !ok {
