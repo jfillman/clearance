@@ -35,7 +35,7 @@ func TestCheckpointsAreConsistentAcrossTheSwitch(t *testing.T) {
 	}
 	oldV, newV := logSigners(t, r)
 	lab := newLab(t, pairOf(oldV), pairOf(newV)) // the witness learned the pending key first, as the lead intends
-	cfg := lab.config(t.TempDir(), r.key)
+	cfg := lab.config(logDir(t), r.key)
 	s, err := ledger.Open(bg, cfg, r.st, r.st, r.clk.Now, quiet())
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestAWitnessThatDidNotLearnTheKeyRejectsTheSwitch(t *testing.T) {
 	}
 	oldV, _ := logSigners(t, r)
 	lab := newLab(t, pairOf(oldV)) // never told about the new key
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), r.key), r.st, r.st, r.clk.Now, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), r.key), r.st, r.st, r.clk.Now, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
