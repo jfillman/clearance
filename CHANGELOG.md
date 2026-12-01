@@ -29,6 +29,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
+  `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.
+  Job and check names are unchanged.
+
 - **The entries receiver (C-24, `docs/sync.md`, The entries receiver).** `CLEARANCE_SYNC_RECEIVE=true` (chart
   `sync.receive.*`, off by default; every setting with it off is refused) serves `POST /v1/sync/entries`: a registered
   appender (a `CLEARANCE_PROVIDERS` entry with `"routes": ["sync.entries"]` and `"kinds": ["audit.event"]`, new) records
