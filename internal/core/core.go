@@ -550,7 +550,7 @@ func ParseMode(v string) (string, error) {
 // checkMode is the hosted-recorder preset (C-21): a validated combination of settings that exist anyway, not a code path of
 // its own. A recorder keeps a verifiable record and does not decide, so it refuses to start without the ledger, with a log key
 // the operator holds (a file), without the entries receiver (its way in), under the dev authenticator, or with a clearance
-// token signing key it would never use. Standard mode checks nothing here.
+// token signing key, the GitHub App or the HCP Terraform run task, which would register changes it never decides. Standard mode checks nothing here.
 func (c Config) checkMode() error {
 	if c.Mode == "" || c.Mode == ModeStandard {
 		return nil
@@ -567,6 +567,10 @@ func (c Config) checkMode() error {
 		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs the entries receiver (CLEARANCE_SYNC_RECEIVE=true): it is how records arrive")
 	case c.DevRecords:
 		return errors.New("core: CLEARANCE_MODE=hosted-recorder is refused with --insecure-dev-auth: every caller would be an appender")
+	case c.GitHubApp != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not run the GitHub App: it registers changes and decides on them (unset CLEARANCE_GITHUB_APP_ID)")
+	case c.HCPRunTask != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not run the HCP Terraform run task: it registers changes (unset CLEARANCE_HCP_RUN_TASK_CONFIG_FILE)")
 	case c.Signer != nil:
 		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not sign clearance tokens: unset CLEARANCE_SIGNING_KEY_FILE")
 	}
@@ -882,11 +886,13 @@ func (c *Core) Loops(ctx context.Context) {
 			}
 			return
 		case <-t.C:
-			ids, err := c.Gate.Expire(ctx)
-			if err != nil && ctx.Err() == nil {
-				c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
-			} else if len(ids) > 0 {
-				c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
+			if c.Config.Mode != ModeHostedRecorder { // a recorder holds no change to expire
+				ids, err := c.Gate.Expire(ctx)
+				if err != nil && ctx.Err() == nil {
+					c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
+				} else if len(ids) > 0 {
+					c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
+				}
 			}
 			c.refresh(ctx)
 			c.reconcile(ctx)

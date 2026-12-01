@@ -10,8 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfillman/clearance/internal/githubapp"
+	"github.com/jfillman/clearance/internal/hcprun"
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/server"
+	"github.com/jfillman/clearance/internal/syncrecv"
 )
 
 // recorderEnv is a valid hosted-recorder environment: ledger on with a minted key, the receiver on (an admin is its way in).
@@ -176,5 +179,69 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 	}
 	if rec := do(std.Server.Handler(), "GET", "/readyz"); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &ready) != nil || ready.Mode != "standard" {
 		t.Errorf("standard readyz: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// recorderSafe are the routes a recorder serves: they keep, read or publish evidence and never decide. Every route of the
+// table is either Decides (and answers 501 here) or listed here, so a new route cannot slip through unclassified.
+var recorderSafe = map[string]bool{"healthz": true, "getVersion": true, "readyz": true, "appendRecord": true, "publishDefinitions": true,
+	"publishTargets": true, "getClearance": true, "waitClearance": true, "listBreakglass": true, "getLedgerKeys": true,
+	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "publishPacket": true, "deliverPacket": true,
+	"revokeDelivery": true, "revokeRecipientKey": true, "issueStatement": true, "statementKeys": true, "listStatements": true,
+	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true,
+	"getProtection": true}
+
+func TestEveryRouteIsClassifiedForTheRecorder(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	cfg, err := FromEnv(env(recorderEnv(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Memory, cfg.Auth, cfg.LedgerKeys = true, DevAuthenticator(), &ledger.MemoryKeyStore{}
+	c, err := Build(context.Background(), cfg, nil, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	deciding := 0
+	for _, rt := range server.Routes() {
+		switch {
+		case rt.Decides && recorderSafe[rt.OperationID]:
+			t.Errorf("%s is both Decides and recorder-safe", rt.OperationID)
+		case !rt.Decides && !recorderSafe[rt.OperationID]:
+			t.Errorf("route %s %s (%s) is not classified: set Decides, or list it in recorderSafe if it never decides", rt.Method, rt.Path, rt.OperationID)
+		case rt.Decides:
+			deciding++
+			path := strings.NewReplacer("{id}", "x", "{kid}", "x", "{change_id}", "x", "{seq}", "1", "{delivery}", "x", "{recipient}", "x",
+				"{source}", "x", "{cluster}", "x").Replace(rt.Path)
+			req := httptest.NewRequest(rt.Method, path, strings.NewReader("{}"))
+			req.Header.Set("Authorization", "Bearer user:admin")
+			rec := httptest.NewRecorder()
+			c.Server.Handler().ServeHTTP(rec, req)
+			var body server.ErrorResponse
+			if rec.Code != 501 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != "not-in-this-mode" {
+				t.Errorf("%s %s: %d %s", rt.Method, path, rec.Code, rec.Body)
+			}
+		}
+	}
+	if deciding < 10 {
+		t.Errorf("only %d deciding routes: the walk is vacuous", deciding)
+	}
+}
+
+// The GitHub App and the HCP Terraform run task register changes: the recorder refuses to start with either.
+func TestHostedRecorderRefusesTheChangeAdapters(t *testing.T) {
+	c := Config{Mode: ModeHostedRecorder, Ledger: &ledger.Config{Minted: &ledger.Minted{}}, SyncReceive: &syncrecv.Config{}}
+	if err := c.checkMode(); err != nil {
+		t.Fatalf("base: %v", err)
+	}
+	a := c
+	a.GitHubApp = &githubapp.Config{}
+	h := c
+	h.HCPRunTask = &hcprun.Config{}
+	for name, cfg := range map[string]Config{"github app": a, "run task": h} {
+		if err := cfg.checkMode(); err == nil {
+			t.Errorf("%s accepted", name)
+		}
 	}
 }

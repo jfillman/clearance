@@ -788,6 +788,8 @@ sets, so there is nothing to see here.)
 {{- if not .Values.ledger.enabled }}{{ fail "mode hosted-recorder needs ledger.enabled: a recorder without a log records nothing verifiable" }}{{ end -}}
 {{- if ne $lk.source "minted" }}{{ fail "mode hosted-recorder needs ledger.key.source minted: the operator never holds a recorder's log key, so a key file is refused" }}{{ end -}}
 {{- if not .Values.sync.receive.enabled }}{{ fail "mode hosted-recorder needs sync.receive.enabled: the entries receiver is how records arrive" }}{{ end -}}
+{{- if .Values.githubApp.enabled }}{{ fail "mode hosted-recorder does not run the GitHub App: leave githubApp.enabled false (it registers changes and decides on them)" }}{{ end -}}
+{{- if .Values.hcpRunTask.enabled }}{{ fail "mode hosted-recorder does not run the HCP Terraform run task: leave hcpRunTask.enabled false (it registers changes)" }}{{ end -}}
 {{- if or .Values.signing.existingSecret .Values.signing.kms }}{{ fail "mode hosted-recorder does not sign clearance tokens: leave signing.existingSecret and signing.kms empty" }}{{ end -}}
 {{- end -}}
 {{- end -}}

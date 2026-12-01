@@ -43,11 +43,13 @@ func TestHostedRecorderRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		"ledger off":    {[]string{"--set", "ledger.enabled=false"}, "ledger.enabled"},
-		"a file key":    {[]string{"--set", "ledger.key.source=file", "--set", "ledger.key.existingSecret=k"}, "ledger.key.source minted"},
-		"receiver off":  {[]string{"--set", "sync.receive.enabled=false"}, "sync.receive.enabled"},
-		"a signing key": {[]string{"--set", "signing.existingSecret=sk"}, "signing.existingSecret"},
-		"unknown mode":  {[]string{"--set", "mode=recorder"}, "mode is standard or hosted-recorder"},
+		"ledger off":     {[]string{"--set", "ledger.enabled=false"}, "ledger.enabled"},
+		"a file key":     {[]string{"--set", "ledger.key.source=file", "--set", "ledger.key.existingSecret=k"}, "ledger.key.source minted"},
+		"receiver off":   {[]string{"--set", "sync.receive.enabled=false"}, "sync.receive.enabled"},
+		"a signing key":  {[]string{"--set", "signing.existingSecret=sk"}, "signing.existingSecret"},
+		"the github app": {[]string{"--set", "githubApp.enabled=true"}, "githubApp"},
+		"the run task":   {[]string{"--set", "hcpRunTask.enabled=true"}, "hcpRunTask"},
+		"unknown mode":   {[]string{"--set", "mode=recorder"}, "mode is standard or hosted-recorder"},
 	} {
 		out, err := helm(t, append([]string{"-f", valuesFile("recorder-values.yaml")}, c.args...)...)
 		if err == nil || !strings.Contains(out, c.want) {

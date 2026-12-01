@@ -926,12 +926,16 @@ not to decide. It holds the evidence chain and its ledger, signs checkpoints wit
 - the log key is minted (`CLEARANCE_LEDGER_KEY_SOURCE=minted`): the operator never holds a recorder's key, so a key file is refused;
 - the entries receiver is on (`CLEARANCE_SYNC_RECEIVE=true`);
 - `--insecure-dev-auth` is not set;
-- no clearance token signing key is set (`CLEARANCE_SIGNING_KEY_FILE`): the mode issues no token.
+- no clearance token signing key (`CLEARANCE_SIGNING_KEY_FILE`), GitHub App or HCP Terraform run task is configured: the mode issues no token and registers no change.
 
-The routes that issue clearance tokens or decide on a change answer `501` with a body naming the mode and
-`"code": "not-in-this-mode"`: `GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/clearances`,
-`POST /v1/clearances/{id}/clear`, `.../deny` and `.../outcome`. The reads of stored state (`GET /v1/clearances/{id}` and
-`.../wait`) stay. `GET /readyz` reports
+Every route that makes or records a decision, registers a change or issues a clearance token answers `501` with a body naming
+the mode and `"code": "not-in-this-mode"` (`Decides` in the route table, one gate for all, and a test that fails for a route
+nobody classified): `POST /access/v1/evaluation`, `POST /v1/decisions/{id}/outcome`, `POST /v1/clearances` and its `clear`,
+`deny` and `outcome`, `POST /v1/breakglass` and its `close`, the observation resolutions, `POST /v1/provenance`,
+`GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/github/webhook` and `POST /v1/terraform/run-task`. The core also
+refuses to start with the GitHub App or the HCP Terraform run task configured, and does not run the expiry of holding changes.
+What stays is what keeps and serves evidence: `POST /v1/records`, the entries receiver, the ledger, packets and statements,
+the published definitions, targets and protection, and the reads of stored state (`GET /v1/clearances/{id}` and `.../wait`). `GET /readyz` reports
 `mode` (`standard` or `hosted-recorder`) in both modes. `database.auth` may be `password` or `iam`. The chart refuses the same
 combinations at render time (it never sets `--insecure-dev-auth`, so that one is the core's alone).
 

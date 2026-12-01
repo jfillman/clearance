@@ -32,8 +32,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - **The hosted-recorder preset (C-21, `docs/core.md`, The hosted-recorder mode).** `CLEARANCE_MODE` (chart `mode`) is `standard`
   (default; exactly today's behaviour, and the standard render is byte-identical to the last release's) or `hosted-recorder`, a
   validated preset for a core that records and does not decide. It refuses to start without the ledger, with a file log key
-  (`minted` only), without the entries receiver, under `--insecure-dev-auth`, or with a clearance token signing key; the chart
-  refuses the same combinations at render, naming the key. In that mode `GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/clearances` and its `clear`, `deny` and `outcome` answer
+  (`minted` only), without the entries receiver, under `--insecure-dev-auth`, with a clearance token signing key, the GitHub App or the run task; the chart
+  refuses the same combinations at render, naming the key. In that mode every route marked `Decides` in the route table (evaluation, decision and change outcomes, the clearance writes, break-glass, observation resolutions, provenance, the token key routes, the GitHub webhook and the HCP run task) answers
   `501` with code `not-in-this-mode` and a body naming the mode, and `GET /readyz` reports `mode` in both modes.
 - **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
   `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.

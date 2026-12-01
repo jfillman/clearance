@@ -29,7 +29,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -224,8 +223,6 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	for _, rt := range Routes() {
 		switch {
 		case rt.serve == nil:
-		case opt.Mode == ModeHostedRecorder && tokenRoutes[rt.OperationID]:
-			s.mux.HandleFunc(rt.Pattern(), s.notInThisMode)
 		default:
 			s.mux.HandleFunc(rt.Pattern(), rt.serve(s))
 		}
@@ -567,35 +564,25 @@ const ModeHostedRecorder = "hosted-recorder"
 // CodeNotInThisMode is the code of the 501 a route answers when the core's mode does not serve it.
 const CodeNotInThisMode = "not-in-this-mode"
 
-// tokenRoutes are the clearance token routes (by operation id): the verification key set and the revocation of a signing key.
-// A recorder signs no token, so it has no key to publish or revoke. (The change routes never hand out a token here either:
-// they need the signer, which the mode refuses.)
-var tokenRoutes = map[string]bool{"getKeys": true, "revokeKey": true}
+// decides is the set of route patterns that make or record a decision, register a change or issue a clearance token
+// (Route.Decides): one table, one gate (modeGate), so a route cannot be added without being classified.
+var decides = func() map[string]bool {
+	m := map[string]bool{}
+	for _, rt := range Routes() {
+		if rt.Decides {
+			m[rt.Pattern()] = true
+		}
+	}
+	return m
+}()
 
-// decisionRoutes are the gate's routes that register, clear, deny or close out a change: a decision, which a recorder does not
-// make. The reads (GET /v1/clearances/{id} and /wait) only report stored state and stay.
-func decisionRoute(r *http.Request) bool {
-	if r.Method != http.MethodPost {
-		return false
-	}
-	if r.URL.Path == "/v1/clearances" {
-		return true
-	}
-	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/clearances/")
-	if !ok {
-		return false
-	}
-	id, verb, ok := strings.Cut(rest, "/")
-	return ok && id != "" && (verb == "clear" || verb == "deny" || verb == "outcome")
-}
-
-// modeGate answers the decision routes with 501 in hosted-recorder mode, after authentication (an anonymous caller is a 401).
-func (s *Server) modeGate(next http.Handler) http.Handler {
+// modeGate answers every Decides route with 501 in hosted-recorder mode, after authentication (an anonymous caller is a 401).
+func (s *Server) modeGate(next *http.ServeMux) http.Handler {
 	if s.opt.Mode != ModeHostedRecorder {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if decisionRoute(r) {
+		if _, pattern := next.Handler(r); decides[pattern] {
 			s.notInThisMode(w, r)
 			return
 		}
@@ -605,7 +592,7 @@ func (s *Server) modeGate(next http.Handler) http.Handler {
 
 // notInThisMode is the answer of a route the mode does not serve.
 func (s *Server) notInThisMode(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "this route is not served in " + s.opt.Mode + " mode: it issues or decides on clearance tokens", Code: CodeNotInThisMode})
+	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "this route is not served in " + s.opt.Mode + " mode: the core records and makes no decisions", Code: CodeNotInThisMode})
 }
 
 // mode is the mode /readyz reports: standard unless one is set.
