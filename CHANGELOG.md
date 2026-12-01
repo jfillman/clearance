@@ -11,6 +11,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
+  `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.
+  Job and check names are unchanged.
+
 - **The CMP CI jobs retry their release downloads (I-101).** The argo-cd chart tarball (`tools/fetch-argocd-chart.sh`:
   retried, checked against the digest the argo-helm index publishes, cached by chart version), the helm and kustomize
   downloads (`providers/argocd/cmp/Dockerfile`, `tools/install-cmp-tools.sh`: retried, sha256 checks unchanged) and kind
