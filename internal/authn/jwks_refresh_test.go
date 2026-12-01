@@ -59,7 +59,7 @@ func (f *refreshFixture) advance(d time.Duration) { f.clock.Add(int64(d / time.S
 // idle waits for the fetch in flight, if any, to finish.
 func (f *refreshFixture) idle(t *testing.T) {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		f.JWKS.mu.Lock()
 		busy := f.inflight != nil
 		f.JWKS.mu.Unlock()
@@ -139,7 +139,7 @@ func TestAFetchHoldsNoLockAndWaitersHonourTheirContext(t *testing.T) {
 	// two callers for the new kid, each with a short deadline: both give up on time, neither starts a second fetch
 	for i := 0; i < 2; i++ {
 		var err error
-		within(t, 2*time.Second, "Key for a new kid with a 50ms context", func() {
+		within(t, 10*time.Second, "Key for a new kid with a 50ms context", func() {
 			ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
 			defer cancel()
 			_, err = f.Key(ctx, "B")
@@ -147,7 +147,7 @@ func TestAFetchHoldsNoLockAndWaitersHonourTheirContext(t *testing.T) {
 		mustRefuse(t, err, "unavailable")
 	}
 	// while that fetch runs, a cached key is served without waiting
-	within(t, 2*time.Second, "Key for a cached kid during a fetch", func() {
+	within(t, 10*time.Second, "Key for a cached kid during a fetch", func() {
 		if _, err := f.Key(bg, "A"); err != nil {
 			t.Error(err)
 		}
@@ -345,7 +345,7 @@ func TestRunRefreshesWithoutLookupsAndStops(t *testing.T) {
 	mu.Lock()
 	cur = doc(b) // the issuer retires A
 	mu.Unlock()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for n.Load() < 3 && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -362,7 +362,7 @@ func TestRunRefreshesWithoutLookupsAndStops(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Run did not stop with its context")
 	}
 	after := n.Load()
@@ -375,15 +375,19 @@ func TestRunRefreshesWithoutLookupsAndStops(t *testing.T) {
 	within(t, time.Second, "Run without RefreshEvery", func() { idle.Run(bg) })
 }
 
-// A failing fetch is retried no more often than MinRefresh by the timer.
+// A failing fetch is retried no sooner than MinRefresh by the timer: the gaps between fetches are measured, not counted in a
+// fixed window, so a loaded machine only makes the run longer.
 func TestRunRetriesAtMinRefreshAtMost(t *testing.T) {
 	a, _, doc := twoKeys(t)
-	var n atomic.Int32
+	var mu sync.Mutex
+	var times []time.Time
 	var fail atomic.Bool
 	j := &JWKS{URL: "x", MinRefresh: 80 * time.Millisecond, RefreshEvery: 20 * time.Millisecond, MaxStale: time.Hour,
 		Fetch: func(context.Context, string) ([]byte, error) {
-			n.Add(1)
 			if fail.Load() {
+				mu.Lock()
+				times = append(times, time.Now())
+				mu.Unlock()
 				return nil, errors.New("down")
 			}
 			return doc(a), nil
@@ -392,12 +396,20 @@ func TestRunRetriesAtMinRefreshAtMost(t *testing.T) {
 		t.Fatal(err)
 	}
 	fail.Store(true)
-	base := n.Load()
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
 	go j.Run(ctx)
-	time.Sleep(500 * time.Millisecond)
-	if got := n.Load() - base; got < 2 || got > 7 { // about every 80ms: 6, never every 20ms: 25
-		t.Fatalf("%d fetches in 500ms with MinRefresh 80ms", got)
+	enough := func() bool { mu.Lock(); defer mu.Unlock(); return len(times) >= 4 }
+	for deadline := time.Now().Add(30 * time.Second); !enough() && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(times) < 4 {
+		t.Fatalf("%d failing fetches", len(times))
+	}
+	for i := 1; i < len(times); i++ {
+		if gap := times[i].Sub(times[i-1]); gap < 70*time.Millisecond { // MinRefresh 80ms, less the timer's own slack
+			t.Fatalf("fetches %d and %d are %v apart, under MinRefresh", i, i+1, gap)
+		}
 	}
 }

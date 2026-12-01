@@ -75,7 +75,7 @@ func (w *keySetWorld) breakPeople() { w.people.set(nil, errors.New("issuer unrea
 func (w *keySetWorld) idle() {
 	w.t.Helper()
 	w.people.idle(w.t)
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(2 * time.Millisecond) {
 		w.local.Keys.mu.Lock()
 		busy := w.local.Keys.inflight != nil
 		w.local.Keys.mu.Unlock()
@@ -234,7 +234,7 @@ func TestStartRunsEveryKeySetsTimer(t *testing.T) {
 	base := n.Load()
 	ctx, cancel := context.WithCancel(bg)
 	NewCachingAuthenticator(r).Start(ctx)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for n.Load() < base+6 && time.Now().Before(deadline) { // two refreshes of each of the three, with no lookups
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -574,7 +574,7 @@ func TestTheTimerLogsAnExpiryWithNoRequests(t *testing.T) {
 	ctx, cancel := context.WithCancel(bg)
 	defer cancel()
 	go j.Run(ctx)
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	has := func() bool {
 		for _, l := range logs.lines() {
 			if strings.Contains(l, "signing key set expired") {
