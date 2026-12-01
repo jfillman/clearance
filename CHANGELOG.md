@@ -9,6 +9,23 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
+  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
+  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
+  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
+  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
+  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
+  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
+  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
+  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
+  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit. `/readyz`
+  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
+  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
+  client gain the `key_sets` field). The default chart render is unchanged.
+
 ### Added
 
 - **The DCO sign-off is enforced (`dco` workflow, `tools/dco`).** A `dco` job on every pull request fails when a commit

@@ -221,6 +221,14 @@ func checkQuery(raw string, params []string) *apiError {
 	return nil
 }
 
+// keySets is the state of the authenticator's key sets, for /readyz.
+func (s *Server) keySets() []authn.KeySetStatus {
+	if k, ok := s.opt.Auth.(authn.KeySetReporter); ok {
+		return k.KeySets()
+	}
+	return nil
+}
+
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ReadyTimeout)
 	defer cancel()
@@ -233,7 +241,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	if rd, ok := s.opt.Auth.(authn.Readier); ok {
 		if err := rd.Ready(ctx); err != nil {
 			s.log.WarnContext(r.Context(), "readyz: workload authentication", "error", err.Error())
-			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready"})
+			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready", KeySets: s.keySets()})
 			return
 		}
 	}
@@ -247,7 +255,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, Ready{OK: true, Degraded: degraded})
+	writeJSON(w, http.StatusOK, Ready{OK: true, Degraded: degraded, KeySets: s.keySets()})
 }
 
 // notFound answers what no route matched: 405 for a known path asked with another method, else 404.

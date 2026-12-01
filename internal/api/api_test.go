@@ -819,6 +819,30 @@ func TestReadinessWaitsForTheWorkloadIssuer(t *testing.T) {
 	}
 }
 
+// keySetsAuth lists key sets for /readyz.
+type keySetsAuth struct {
+	authn.Authenticator
+	sets []authn.KeySetStatus
+}
+
+func (k keySetsAuth) KeySets() []authn.KeySetStatus { return k.sets }
+
+// A people's key set past its limit is listed and leaves the api ready: it refuses that issuer's tokens alone.
+func TestReadinessListsTheKeySets(t *testing.T) {
+	a := keySetsAuth{Authenticator: fakeAuth, sets: []authn.KeySetStatus{
+		{Name: "workload", State: authn.KeySetOK}, {Name: "github-actions", State: authn.KeySetExpired, AgeSeconds: 9000}}}
+	srv, _ := New(Options{Store: &memStore{}, Auth: a, Log: quiet, Access: &Access{Auditors: []string{"user:auditor"}}})
+	h := &harness{t: t, srv: srv}
+	r := h.get("/readyz", "")
+	if r.status != 200 || !strings.Contains(string(r.body), `"key_sets"`) || !strings.Contains(string(r.body), `"github-actions"`) || !strings.Contains(string(r.body), `"expired"`) {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	srv2, _ := New(Options{Store: &memStore{}, Auth: fakeAuth, Log: quiet, Access: &Access{Auditors: []string{"user:auditor"}}})
+	if r := (&harness{t: t, srv: srv2}).get("/readyz", ""); strings.Contains(string(r.body), "key_sets") {
+		t.Fatalf("%s", r.body)
+	}
+}
+
 func TestCountsAreScopedAndGrouped(t *testing.T) {
 	each(t, world{events: fixtureEvents()}, func(t *testing.T, h *harness) {
 		got := h.ok("/v1/evidence/counts?by=agent", "audit")

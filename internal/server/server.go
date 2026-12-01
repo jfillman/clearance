@@ -467,6 +467,14 @@ func (s *Server) devRecords(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, recs)
 }
 
+// keySets is the state of the authenticator's key sets, for /readyz.
+func (s *Server) keySets() []authn.KeySetStatus {
+	if k, ok := s.opt.Auth.(authn.KeySetReporter); ok {
+		return k.KeySets()
+	}
+	return nil
+}
+
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, Health{OK: true})
 }
@@ -490,7 +498,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	if rd, ok := s.opt.Auth.(authn.Readier); ok {
 		if err := rd.Ready(ctx); err != nil {
 			s.log.WarnContext(r.Context(), "readyz: workload authentication", "error", err.Error())
-			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready", Policy: pol})
+			writeJSON(w, http.StatusServiceUnavailable, Ready{OK: false, Error: "workload authentication not ready", Policy: pol, KeySets: s.keySets()})
 			return
 		}
 	}
@@ -503,7 +511,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 			degraded = append(degraded, b.Name)
 		}
 	}
-	ready := Ready{OK: true, Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, Indexes: s.indexStatus()}
+	ready := Ready{OK: true, Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, Indexes: s.indexStatus(), KeySets: s.keySets()}
 	if s.opt.Ledger != nil {
 		st := s.opt.Ledger.Status(ctx)
 		ready.Ledger = &st
@@ -542,6 +550,11 @@ type Ready struct {
 	// 503 with Retry-After, but the core stays ready (it is one replica and serves everything else); a warm-up that never finishes shows
 	// here as warm false and a growing failed_attempts, and in the log at error level after the first minute.
 	Indexes *IndexStatus `json:"indexes,omitempty"`
+	// KeySets is the state of every signing key set the authenticator reads (workload, people-oidc, github-actions,
+	// foreign-<cluster>): fresh, stale (past its refresh, still trusted) or expired (past its limit: that issuer's tokens are
+	// refused). Only the workload set's expiry makes the service unready; another set expiring refuses its own issuer's tokens
+	// and nothing else, so it shows here and in the log while the service stays in rotation for everyone else.
+	KeySets []authn.KeySetStatus `json:"key_sets,omitempty"`
 }
 
 // IndexStatus is the state of the indexes the core reads in the background at start.

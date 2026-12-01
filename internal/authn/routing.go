@@ -41,6 +41,39 @@ func (r *RoutingAuthenticator) Start(ctx context.Context) {
 	if s, ok := r.Workload.(Starter); ok {
 		s.Start(ctx)
 	}
+	for _, v := range r.ByIssuer {
+		if s, ok := v.(Starter); ok {
+			s.Start(ctx)
+		}
+	}
+}
+
+// FreshFor is nil while the verifier of tokens that name issuer (the workload verifier for an issuer none is listed for) may
+// still vouch for them: its key set is within its limit. A verifier with no key set to go stale is always fresh.
+func (r *RoutingAuthenticator) FreshFor(ctx context.Context, issuer string) error {
+	v := r.ByIssuer[issuer]
+	if v == nil {
+		v = r.Workload
+	}
+	if f, ok := v.(KeyFreshness); ok {
+		return f.KeysFresh(ctx)
+	}
+	return nil
+}
+
+// KeySets is the state of every key set a verifier reads: the workload's first, then the others by name.
+func (r *RoutingAuthenticator) KeySets() []KeySetStatus {
+	var out []KeySetStatus
+	add := func(v Authenticator) {
+		if h, ok := v.(KeySetHolder); ok && h.KeySet() != nil && h.KeySet().Name != "" {
+			out = append(out, h.KeySet().Status())
+		}
+	}
+	add(r.Workload)
+	for _, v := range r.ByIssuer {
+		add(v)
+	}
+	return sortedStatuses(out)
 }
 
 // Ready asks the workload verifier, when it can say it is not ready (the local issuer's, CLEARANCE_WORKLOAD_AUTH=jwks).
@@ -64,8 +97,9 @@ type CachingAuthenticator struct {
 }
 
 type cacheEntry struct {
-	p     Principal
-	until time.Time
+	p      Principal
+	issuer string // the token's iss: whose key set vouches for the entry
+	until  time.Time
 }
 
 // NewCachingAuthenticator has the Python defaults: 60 s, 4096 entries.
@@ -78,6 +112,14 @@ func (c *CachingAuthenticator) now() time.Time {
 		return c.Now()
 	}
 	return time.Now()
+}
+
+// KeySets is Inner's, when it reads key sets.
+func (c *CachingAuthenticator) KeySets() []KeySetStatus {
+	if k, ok := c.Inner.(KeySetReporter); ok {
+		return k.KeySets()
+	}
+	return nil
 }
 
 // Start starts Inner, when it has something to run.
@@ -102,12 +144,9 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 	c.mu.Lock()
 	if hit, ok := c.cache[key]; ok && hit.until.After(now) {
 		c.mu.Unlock()
-		// A workload principal is only as good as the keys that verified it: once the verifier is not ready (its signing keys
-		// are past their limit) a cached one is not served, and the token goes to the verifier, which refuses it.
-		if hit.p.Kind != KindServiceAccount {
-			return hit.p, nil
-		}
-		if rd, isReadier := c.Inner.(Readier); !isReadier || rd.Ready(ctx) == nil {
+		// A principal is only as good as the keys that verified it: once its issuer's key set is past its limit the entry is not
+		// served and the token goes to the verifier, which refuses it. Another issuer's tokens are not affected.
+		if f, ok := c.Inner.(IssuerFreshness); !ok || f.FreshFor(ctx, hit.issuer) == nil {
 			return hit.p, nil
 		}
 	} else {
@@ -150,6 +189,7 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 			delete(c.cache, k)
 		}
 	}
-	c.cache[key] = cacheEntry{p, until}
+	iss, _ := t.Claims["iss"].(string)
+	c.cache[key] = cacheEntry{p, iss, until}
 	return p, nil
 }
