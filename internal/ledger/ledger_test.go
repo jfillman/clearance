@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -168,7 +169,7 @@ func TestAssuranceMovesToCheckpointed(t *testing.T) {
 	lab := newLab(t, k)
 	st := newChain(t)
 	appendN(t, st, "a", 5)
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestTruncatedLedgerResignedIsRefused(t *testing.T) {
 	lab := newLab(t, k)
 	st := newChain(t)
 	appendN(t, st, "real", 8)
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestTruncatedLedgerResignedIsRefused(t *testing.T) {
 		// The attacker has the log key (the strongest case: the log's own signature proves nothing).
 		bad := newChain(t)
 		appendN(t, bad, "real", 3)
-		s2, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), bad, bad, nil, quiet())
+		s2, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), bad, bad, nil, quiet())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -247,7 +248,7 @@ func TestTruncatedLedgerResignedIsRefused(t *testing.T) {
 	t.Run("a different tree of the same size", func(t *testing.T) {
 		fork := newChain(t)
 		appendN(t, fork, "rewritten", 8)
-		s3, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), fork, fork, nil, quiet())
+		s3, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), fork, fork, nil, quiet())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +300,7 @@ func TestKeyRotationKeepsOldEntriesVerifiable(t *testing.T) {
 	k1, k2 := newKey(t, origin), newKey(t, origin)
 	lab := newLab(t, k1, k2) // the witness trusts both keys under the log's name
 	st := newChain(t)
-	dir := t.TempDir()
+	dir := logDir(t)
 	appendN(t, st, "old", 5)
 	s, err := ledger.Open(bg, lab.config(dir, logKey(k1)), st, st, nil, quiet())
 	if err != nil {
@@ -341,7 +342,7 @@ func TestKeyRotationKeepsOldEntriesVerifiable(t *testing.T) {
 		}
 	}
 	// Without the retired vkey the old checkpoint cannot be read: the list is what keeps it verifiable.
-	s2NoRetired, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k2)), st, st, nil, quiet())
+	s2NoRetired, err := ledger.Open(bg, lab.config(logDir(t), logKey(k2)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +379,7 @@ func TestAlteredRowIsNamed(t *testing.T) {
 	k := newKey(t, origin)
 	lab := newLab(t, k)
 	st := newChain(t)
-	dir := t.TempDir()
+	dir := logDir(t)
 	appendN(t, st, "a", 10)
 	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, nil, quiet())
 	if err != nil {
@@ -412,7 +413,7 @@ func TestRebuildFromChain(t *testing.T) {
 	lab := newLab(t, k)
 	st := newChain(t)
 	appendN(t, st, "a", 10)
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,7 +423,7 @@ func TestRebuildFromChain(t *testing.T) {
 
 	t.Run("an empty volume reaches the same root and the witness cosigns it again", func(t *testing.T) {
 		appendN(t, st, "b", 2) // the chain grew past the checkpoint while the volume was down
-		s2, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+		s2, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -439,7 +440,7 @@ func TestRebuildFromChain(t *testing.T) {
 
 	t.Run("a chain that no longer reaches the witnessed root is refused", func(t *testing.T) {
 		bad := tampered{Chain: st, seq: 4, hash: strings.Repeat("cd", 32)}
-		_, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), bad, st, nil, quiet())
+		_, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), bad, st, nil, quiet())
 		if !errors.Is(err, ledger.ErrRootMismatch) {
 			t.Fatalf("want ErrRootMismatch, got %v", err)
 		}
@@ -449,7 +450,7 @@ func TestRebuildFromChain(t *testing.T) {
 		short := newChain(t)
 		appendN(t, short, "a", 4)
 		// The checkpoint a witness signed lives in the ledger store; the chain it covered is now shorter.
-		_, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), short, &fixedLedger{held}, nil, quiet())
+		_, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), short, &fixedLedger{held}, nil, quiet())
 		if !errors.Is(err, ledger.ErrChainBehind) {
 			t.Fatalf("want ErrChainBehind, got %v", err)
 		}
@@ -470,7 +471,7 @@ func TestWitnessOutageHoldsAndRecovers(t *testing.T) {
 	lab := newLab(t, k)
 	st := newChain(t)
 	appendN(t, st, "a", 3)
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +503,7 @@ func TestWitnessOutageHoldsAndRecovers(t *testing.T) {
 	}
 
 	// The knob: off by choice, the outage is reported but nothing waits.
-	cfg := lab.config(t.TempDir(), logKey(k))
+	cfg := lab.config(logDir(t), logKey(k))
 	cfg.Tier3Wait = false
 	lab.down.Store(true)
 	st2 := newChain(t)
@@ -521,7 +522,7 @@ func TestWitnessOutageHoldsAndRecovers(t *testing.T) {
 func TestLogWithoutWitnessIsRefused(t *testing.T) {
 	k := newKey(t, origin)
 	st := newChain(t)
-	cfg := ledger.Config{Log: ledger.LogConfig{Dir: t.TempDir(), Key: logKey(k), Policy: []byte("quorum none\n")}}
+	cfg := ledger.Config{Log: ledger.LogConfig{Dir: logDir(t), Key: logKey(k), Policy: []byte("quorum none\n")}}
 	if _, err := ledger.Open(bg, cfg, st, st, nil, quiet()); !errors.Is(err, ledger.ErrNoWitness) {
 		t.Fatalf("got %v", err)
 	}
@@ -557,7 +558,7 @@ func TestOfflineProofsEqualTheLogsOwn(t *testing.T) {
 	lab := newLab(t, k)
 	st := newChain(t)
 	appendN(t, st, "a", 21) // not a power of two: ephemeral nodes
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,4 +609,32 @@ func TestOfflineProofsEqualTheLogsOwn(t *testing.T) {
 	if _, err := tree.Root(22); err == nil {
 		t.Fatal("root past the tree")
 	}
+}
+
+// logDir is a scratch volume for a log. Closing a log stops its appender, but Tessera's checkpoint publisher
+// and garbage collector are goroutines it does not wait for, so one can still be writing for a moment after
+// Close returns. t.TempDir's cleanup removes the tree once and fails the test if that races a late write
+// ("directory not empty"). This registers the cleanup before the test's own defers run it, and retries the
+// removal until the stragglers have seen the cancelled context and stopped.
+func logDir(t testing.TB) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "ledger-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			err := os.RemoveAll(dir)
+			if err == nil {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("removing %s: %v", dir, err)
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	return dir
 }
