@@ -26,6 +26,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   one per (provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`. Counters (requests by result, batch size, queue depth; no
   per-entry label) are in `GET /readyz` under `sync_receive`, since the core has no `/metrics` listener.
 
+- **The CMP CI jobs retry their release downloads (I-101).** The argo-cd chart tarball (`tools/fetch-argocd-chart.sh`:
+  retried, checked against the digest the argo-helm index publishes, cached by chart version), the helm and kustomize
+  downloads (`providers/argocd/cmp/Dockerfile`, `tools/install-cmp-tools.sh`: retried, sha256 checks unchanged) and kind
+  (pinned sha256, retried) no longer fail a job on a transient download error. Job and check names are unchanged.
+
 - **The DCO sign-off is enforced (`dco` workflow, `tools/dco`).** A `dco` job on every pull request fails when a commit
   in the pull request has no `Signed-off-by:` trailer matching its author's name and email. Merge commits are skipped,
   bots are not exempt, and commits before 2026-11-30 are not rewritten (`CONTRIBUTING.md`).

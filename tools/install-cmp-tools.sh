@@ -5,6 +5,8 @@
 #
 #   tools/install-cmp-tools.sh DEST      # then put DEST first on PATH
 set -euo pipefail
+# shellcheck source=tools/retry.sh
+. "$(dirname "$0")/retry.sh"
 dest="${1:?usage: tools/install-cmp-tools.sh DEST}"
 dockerfile="$(cd "$(dirname "$0")/.." && pwd)/providers/argocd/cmp/Dockerfile"
 case "$(uname -s)-$(uname -m)" in
@@ -23,11 +25,11 @@ for v in "$helm_v" "$kust_v" "$helm_sha" "$kust_sha"; do [ -n "$v" ] || { echo "
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$dest"
-curl -fsSL -o "$tmp/helm.tgz" "https://get.helm.sh/helm-${helm_v}-linux-${arch}.tar.gz"
+retry curl -fsSL -o "$tmp/helm.tgz" "https://get.helm.sh/helm-${helm_v}-linux-${arch}.tar.gz"
 echo "${helm_sha}  $tmp/helm.tgz" | sha256sum -c -
 tar -xzf "$tmp/helm.tgz" -C "$tmp" "linux-${arch}/helm"
 install -m 0755 "$tmp/linux-${arch}/helm" "$dest/helm"
-curl -fsSL -o "$tmp/kustomize.tgz" "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${kust_v}/kustomize_${kust_v}_linux_${arch}.tar.gz"
+retry curl -fsSL -o "$tmp/kustomize.tgz" "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${kust_v}/kustomize_${kust_v}_linux_${arch}.tar.gz"
 echo "${kust_sha}  $tmp/kustomize.tgz" | sha256sum -c -
 tar -xzf "$tmp/kustomize.tgz" -C "$dest" kustomize
 echo "installed helm $helm_v and kustomize $kust_v into $dest"
