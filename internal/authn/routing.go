@@ -185,13 +185,27 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 	} else {
 		c.mu.Unlock()
 	}
+	// The key that verifies the token is the issuer's key for its kid when the verifier looks, which is not known to this layer: so
+	// the key is read before and after verification, and only an unchanged one is recorded with the entry (a refresh in between
+	// could otherwise leave the entry holding a key the token was not verified with).
+	t, perr := ParseJWT(token)
+	f, guarded := c.Inner.(IssuerFreshness)
+	var iss, kid string
+	var before crypto.PublicKey
+	var hasSet bool
+	if perr == nil {
+		iss, _ = t.Claims["iss"].(string)
+		kid = t.Kid()
+		if guarded {
+			before, hasSet = f.KeyOf(iss, kid)
+		}
+	}
 	p, err := c.Inner.Authenticate(ctx, token)
 	if err != nil {
 		return Principal{}, err
 	}
-	t, err := ParseJWT(token)
-	if err != nil {
-		return Principal{}, err
+	if perr != nil {
+		return Principal{}, perr
 	}
 	until := now.Add(c.TTL)
 	if exp, ok := claimInt(t.Claims["exp"]); ok {
@@ -222,15 +236,13 @@ func (c *CachingAuthenticator) Authenticate(ctx context.Context, token string) (
 			delete(c.cache, k)
 		}
 	}
-	iss, _ := t.Claims["iss"].(string)
-	entry := cacheEntry{p: p, issuer: iss, kid: t.Kid(), until: until}
-	if f, ok := c.Inner.(IssuerFreshness); ok {
-		if k, hasSet := f.KeyOf(iss, entry.kid); hasSet {
-			if k == nil {
-				return p, nil // the key set changed under this verification: let the next request verify again
-			}
-			entry.key = k
+	entry := cacheEntry{p: p, issuer: iss, kid: kid, until: until}
+	if guarded && hasSet {
+		after, _ := f.KeyOf(iss, kid)
+		if before == nil || after == nil || !keyEqual(before, after) {
+			return p, nil // the key set changed around this verification: the next request verifies again
 		}
+		entry.key = before
 	}
 	c.cache[key] = entry
 	return p, nil

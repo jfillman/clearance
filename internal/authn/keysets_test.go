@@ -454,3 +454,32 @@ func TestAnEntryThatExpiredDuringTheFreshnessCheckIsNotServed(t *testing.T) {
 		t.Fatalf("%d verifier calls: an entry that expired during the wait was served", g.calls.Load())
 	}
 }
+
+// countingRouter counts the verifications behind a cache.
+type countingRouter struct {
+	*RoutingAuthenticator
+	calls atomic.Int32
+}
+
+func (c *countingRouter) Authenticate(ctx context.Context, tok string) (Principal, error) {
+	c.calls.Add(1)
+	return c.RoutingAuthenticator.Authenticate(ctx, tok)
+}
+
+// The key recorded with a cache entry is the one read around the verification: the first token of a key set that was not fetched
+// yet is verified again by the next request (and then cached); once the key set is known, a repeat is a hit.
+func TestAnEntryRecordsTheKeyItWasVerifiedWith(t *testing.T) {
+	w := newKeySetWorld(t)
+	cr := &countingRouter{RoutingAuthenticator: w.router}
+	cache := NewCachingAuthenticator(cr)
+	cache.Now = func() time.Time { return time.Unix(w.clock.Load(), 0) }
+	tok := w.peopleToken("alice")
+	for i, want := range []int32{1, 2, 2, 2} { // 1: verified, key set not known before, not cached; 2: verified and cached; then hits
+		if _, err := cache.Authenticate(bg, tok); err != nil {
+			t.Fatal(err)
+		}
+		if got := cr.calls.Load(); got != want {
+			t.Fatalf("request %d: %d verifications, want %d", i+1, got, want)
+		}
+	}
+}
