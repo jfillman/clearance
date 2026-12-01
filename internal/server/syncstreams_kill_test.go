@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -50,6 +51,19 @@ func (k *killStreamStore) Atomic(ctx context.Context, fn func(tx store.Tx) error
 	return err
 }
 
+// lockedBuffer is a buffer the child's stderr is copied into while the test reads it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+func (l *lockedBuffer) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
 // TestSyncStreamChildProcess is the receiver the kill test starts as a child process. It does nothing unless the parent started it.
 func TestSyncStreamChildProcess(t *testing.T) {
 	dsn, mode := os.Getenv("CLEARANCE_SYNC_CHILD_DSN"), os.Getenv("CLEARANCE_SYNC_CHILD_KILL")
@@ -83,18 +97,23 @@ func TestSyncStreamKill(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			dsn := pgDSN(t)
 			src := newSender(t, "lab-log").grow(200, "lab")
-			cmd := exec.Command(os.Args[0], "-test.run=^TestSyncStreamChildProcess$", "-test.count=1")
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute) // covers the child's start and the batch request
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestSyncStreamChildProcess$", "-test.count=1")
 			cmd.Env = append(os.Environ(), "CLEARANCE_SYNC_CHILD_DSN="+dsn, "CLEARANCE_SYNC_CHILD_KILL="+mode, "CLEARANCE_SYNC_CHILD_STREAMS=1")
 			out, err := cmd.StdoutPipe()
 			if err != nil {
 				t.Fatal(err)
 			}
-			var stderr bytes.Buffer
+			var stderr lockedBuffer
 			cmd.Stderr = &stderr
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = cmd.Process.Kill() })
+			var once sync.Once
+			var waitErr error
+			wait := func() error { once.Do(func() { waitErr = cmd.Wait() }); return waitErr }
+			t.Cleanup(func() { cancel(); _ = wait() }) // every path after Start reaps the child
 			addr := make(chan string, 1)
 			go func() {
 				sc := bufio.NewScanner(out)
@@ -109,6 +128,8 @@ func TestSyncStreamKill(t *testing.T) {
 			case a := <-addr:
 				base = "http://" + a
 			case <-time.After(60 * time.Second):
+				cancel()
+				_ = wait()
 				t.Fatalf("the child did not start: %s", stderr.String())
 			}
 			do := func(url, method, path, token string, body any) (*http.Response, error) {
@@ -129,9 +150,9 @@ func TestSyncStreamKill(t *testing.T) {
 				resp.Body.Close()
 				t.Fatalf("the response arrived (%d) from a process that was to die", resp.StatusCode)
 			}
-			waitErr := cmd.Wait()
-			if ee, ok := waitErr.(*exec.ExitError); !ok || ee.ExitCode() != 9 {
-				t.Fatalf("the child ended with %v, want exit 9 (killed at %s)", waitErr, mode)
+			werr := wait()
+			if ee, ok := werr.(*exec.ExitError); !ok || ee.ExitCode() != 9 {
+				t.Fatalf("the child ended with %v, want exit 9 (killed at %s)", werr, mode)
 			}
 
 			// The restarted core sees what the dead one committed and nothing it did not: the whole batch, or none of it.

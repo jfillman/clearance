@@ -90,7 +90,8 @@ func TestSyncReceiverRefusals(t *testing.T) {
 		"no appender and no admin":        {[]string{"--set", "sync.receive.enabled=true"}, "no one could use"},
 		"a provider that is no appender": {[]string{"--set", "sync.receive.enabled=true",
 			"--set-json", `providers=[{"name":"gw","version":"1","principals":["a/b"]}]`}, "no one could use"},
-		"half a rate": {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
+		"a fractional record limit": {append(append([]string{}, receiveSet...), "--set-json", "sync.receive.limits.maxRecords=2.7"), "sync.receive.limits.maxRecords"},
+		"half a rate":               {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, c.args...)...)

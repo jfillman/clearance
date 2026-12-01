@@ -30,7 +30,7 @@ func hasStreamFlag(args []string) bool {
 // Exit 0: everything verified and every record attested; 1: a check failed; 2: nothing failed but some records are only
 // received (no verified checkpoint of the sender's covers them), which is never reported as verified.
 func verifyStreamMain(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	id, rd, closeFn, code := openStream("verify", args, stderr)
+	id, rd, closeFn, code := openStream(ctx, "verify", args, stderr)
 	if code != 0 {
 		return code
 	}
@@ -72,7 +72,7 @@ func verifyStreamMain(ctx context.Context, args []string, stdout, stderr io.Writ
 // chainVerifyStream is `clearance chain verify --stream <id> --dsn <dsn>`: the chain half, in the words and the exit codes
 // of `chain verify`, so the copy and its source are compared by one string ("ok <count> head <hash>").
 func chainVerifyStream(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	id, rd, closeFn, code := openStream("chain verify", args, stderr)
+	id, rd, closeFn, code := openStream(ctx, "chain verify", args, stderr)
 	if code != 0 {
 		return code
 	}
@@ -101,7 +101,7 @@ func chainVerifyStream(ctx context.Context, args []string, stdout, stderr io.Wri
 }
 
 // openStream parses --stream and --dsn and opens the database read-only.
-func openStream(name string, args []string, stderr io.Writer) (string, store.SyncReader, func(), int) {
+func openStream(ctx context.Context, name string, args []string, stderr io.Writer) (string, store.SyncReader, func(), int) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	stream := fs.String("stream", "", "the mirrored stream's id")
@@ -125,7 +125,7 @@ func openStream(name string, args []string, stderr io.Writer) (string, store.Syn
 		fmt.Fprintf(stderr, "%s: %v\n", name, err)
 		return "", nil, nil, 1
 	}
-	r, err := pg.OpenReader(context.Background(), *dsn, opt)
+	r, err := pg.OpenReader(ctx, *dsn, opt)
 	if err != nil {
 		fmt.Fprintf(stderr, "%s: %v\n", name, err)
 		return "", nil, nil, 1

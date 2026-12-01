@@ -29,6 +29,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -87,7 +88,8 @@ type Options struct {
 		Status() syncsend.Status
 	}
 	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
-	// It needs a registered appender (a provider whose routes list sync.entries), which the core checks at start.
+	// The core starts with it only if a provider's routes list sync.entries (a registered appender, which applies to
+	// POST /v1/sync/entries only) or CLEARANCE_ADMINS names someone (who registers mirrored streams); the core checks at start.
 	SyncReceive *syncrecv.Config
 	// SyncAdmins are the principal globs (CLEARANCE_ADMINS) that register mirrored streams and read any of them (C-25).
 	SyncAdmins []string
@@ -399,14 +401,31 @@ func (s *Server) accessLog(next http.Handler) http.Handler {
 		if sw.status == 0 {
 			sw.status = http.StatusOK
 		}
-		if s.sync != nil && sw.status == http.StatusUnauthorized && r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath {
-			s.sync.stats.Entries.Count(syncrecv.ResultUnauthenticated) // refused before the handler: counted, never recorded
+		if s.sync != nil && sw.status == http.StatusUnauthorized {
+			if st := s.syncRoute(r); st != nil {
+				st.Count(syncrecv.ResultUnauthenticated) // refused before the handler: counted, never recorded
+			}
 		}
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "http",
 			slog.String("method", r.Method), slog.String("path", r.URL.Path), slog.Int("status", sw.status),
 			slog.Int64("bytes", sw.bytes), slog.Int64("ms", time.Since(t0).Milliseconds()),
 			slog.String("principal", box.id))
 	})
+}
+
+// syncRoute is the counters of the sync write route r is, or nil: each route counts its own requests.
+func (s *Server) syncRoute(r *http.Request) *syncrecv.RouteStats {
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath:
+		return &s.sync.stats.Entries
+	case r.Method == http.MethodPost && r.URL.Path == SyncRecordsPath:
+		return &s.sync.stats.Records
+	case r.Method == http.MethodPost && r.URL.Path == SyncCheckpointsPath:
+		return &s.sync.stats.Checkpoints
+	case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/sync/streams/"):
+		return &s.sync.stats.Streams
+	}
+	return nil
 }
 
 // handlerTimeout is HandlerTimeout, or MaxWait past it for a long-poll route.
@@ -439,7 +458,7 @@ func (s *Server) bodyCap(next http.Handler) http.Handler {
 		limit, mounted := capFor(r)
 		// The entries route answers its own declared-length refusal once the caller is authenticated (413 with max_body,
 		// counted); the read below is still capped at the ceiling.
-		own := s.sync != nil && r.Method == http.MethodPost && (r.URL.Path == SyncEntriesPath || r.URL.Path == SyncRecordsPath || r.URL.Path == SyncCheckpointsPath)
+		own := s.sync != nil && s.syncRoute(r) != nil
 		if r.ContentLength > limit && !own {
 			writeError(w, http.StatusRequestEntityTooLarge, "body too large")
 			return
@@ -460,6 +479,9 @@ func capFor(r *http.Request) (int64, bool) {
 	}
 	if r.Method == http.MethodPost && (r.URL.Path == SyncRecordsPath || r.URL.Path == SyncCheckpointsPath) {
 		return syncrecv.CeilingMaxStreamBody, false
+	}
+	if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/v1/sync/streams/") { // the handler holds the configured limit and answers with max_body
+		return syncrecv.CeilingMaxBody, false
 	}
 	for _, rt := range Routes() {
 		if rt.Method == r.Method && rt.matches(r.URL.Path) {

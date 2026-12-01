@@ -164,16 +164,19 @@ func Authorize(ctx context.Context, rd store.SyncReader, principal string, admin
 }
 
 // StateFor reads a stream's state for a caller (the core's route and the read API share it).
+//
+// The last checkpoint is read before the stream row: a batch that commits between the two reads can only make the head
+// newer than the checkpoint, never older, so the answer is never a head behind a checkpoint no committed stream has.
 func StateFor(ctx context.Context, rd store.SyncReader, principal string, admins []string, id string) (State, int, string, error) {
-	st, d, err := Authorize(ctx, rd, principal, admins, id)
-	if err != nil || d.Status != 0 {
-		return State{}, d.Status, d.Message, err
-	}
 	var last *store.SyncCheckpoint
 	if c, err := rd.LatestSyncCheckpoint(ctx, id); err == nil {
 		last = &c
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return State{}, 0, "", err
+	}
+	st, d, err := Authorize(ctx, rd, principal, admins, id)
+	if err != nil || d.Status != 0 {
+		return State{}, d.Status, d.Message, err
 	}
 	return StateOf(st, last), 0, "", nil
 }
@@ -225,7 +228,8 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 	if err != nil {
 		return Report{}, err
 	}
-	rep := Report{Stream: s.ID, Origin: s.Origin, Binding: s.Binding, AnchorCount: s.AnchorCount, Cached: s.AttestedCount, Diverged: s.Diverged}
+	rep := Report{Stream: s.ID, Origin: s.Origin, Binding: s.Binding, AnchorCount: s.AnchorCount, Cached: s.AttestedCount, Diverged: s.Diverged,
+		Count: s.AnchorCount, Head: s.AnchorHash}
 	cps, err := r.SyncCheckpoints(ctx, id)
 	if err != nil {
 		return rep, err
@@ -301,6 +305,7 @@ func Verify(ctx context.Context, r store.SyncReader, id string) (Report, error) 
 				rep.problem("record %d: %v", at, err)
 				return rep, nil
 			}
+			rep.Count, rep.Head = v.Checkpoint().Count, v.Checkpoint().Head // progress is kept if a later record fails
 			take()
 			from = rec.Seq + 1
 		}

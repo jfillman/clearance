@@ -240,6 +240,9 @@ func decodeRecords(body []byte, maxRecords int) (recordsRequest, string) {
 		return v, "the envelope is {stream, from, prev_hash, records, checkpoint}: " + bad
 	}
 	var from json.Number
+	if raw := bytes.TrimSpace(m["from"]); len(raw) == 0 || raw[0] == '"' || raw[0] == 'n' { // a JSON number only: not a string, not null, not absent
+		return v, "from is a position from 0"
+	}
 	switch {
 	case !member(m, "stream", &v.Stream) || !streamIDRe.MatchString(v.Stream):
 		return v, "stream is a stream id"
@@ -361,6 +364,9 @@ func (s *Server) mirrorBatch(ctx context.Context, tx store.Tx, p authn.Principal
 	}
 	held := syncverify.Head{Count: st.HeadCount, Hash: st.HeadHash}
 
+	if req.From > st.HeadCount { // a gap is the sender's to rewind from, whatever its first record looks like
+		return refusal(http.StatusConflict, syncverify.CodeGap, fmt.Sprintf("the batch starts at %d, the stream holds %d records", req.From, st.HeadCount), headOf(st), nil, false), false, nil
+	}
 	// What the batch is: each record on its own, so one that cannot be read is a refusal at its index.
 	recs := make([]map[string]any, 0, len(req.Records))
 	var parseFail *syncverify.Failure
@@ -613,24 +619,17 @@ func (s *Server) mirrorCheckpoint(ctx context.Context, tx store.Tx, p authn.Prin
 		}
 		return refusal(statusOf(f.Code), f.Code, f.Message, headOf(st), nil, true), false, nil
 	}
+	rootHex := hex.EncodeToString(cp.Root)
 	if last, err := rd.LatestSyncCheckpoint(ctx, st.ID); err == nil {
 		if f := syncverify.CheckMonotonic(cp, syncverify.Checkpoint{Size: last.Size, Root: mustHex(last.Root)}); f != nil {
 			return refusal(http.StatusConflict, f.Code, f.Message, headOf(st), nil, true), false, nil
 		}
-	} else if !errors.Is(err, store.ErrNotFound) {
-		return syncOutcome{}, false, err
-	}
-	rootHex := hex.EncodeToString(cp.Root)
-	// A repeat is a no-op.
-	cps, err := rd.SyncCheckpoints(ctx, st.ID)
-	if err != nil {
-		return syncOutcome{}, false, err
-	}
-	for _, c := range cps {
-		if c.Size == cp.Size {
+		if last.Size == cp.Size { // the same size with the same root as the largest held: a repeat is a no-op
 			return syncOutcome{status: http.StatusOK, body: SyncCheckpointsResponse{Stream: st.ID, Size: cp.Size, Root: rootHex,
 				AttestedCount: st.AttestedCount, Duplicate: true}}, false, nil
 		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return syncOutcome{}, false, err
 	}
 	attested := max(st.AttestedCount, cp.Size)
 	if _, err := sw.AddSyncCheckpoint(ctx, store.SyncCheckpoint{Stream: st.ID, Size: cp.Size, Root: rootHex, Note: noteText}, attested); err != nil {
@@ -723,8 +722,12 @@ func decodeRegistration(body []byte) (SyncStreamRegistration, string) {
 	}
 	if _, has := m["anchor"]; msg == "" && has {
 		var a SyncAnchor
-		if !member(m, "anchor", &a) {
-			msg = "anchor is {count, hash, frontier}"
+		am, amsg := strictObject(m["anchor"], "count", "hash", "frontier")
+		_, hasC := am["count"]
+		_, hasH := am["hash"]
+		_, hasF := am["frontier"]
+		if amsg != "" || !hasC || !hasH || !hasF || !member(m, "anchor", &a) || a.Frontier == nil {
+			msg = "anchor is {count, hash, frontier}, all three"
 		}
 		reg.Anchor = &a
 	}
@@ -857,6 +860,9 @@ func (s *Server) syncGetStream(w http.ResponseWriter, r *http.Request) {
 // code; the index and seq are their own fields.
 func (s *Server) refuseStream(ctx context.Context, principal, route, stream string, f streamRefusal, now time.Time) {
 	reason := refusalReason(f.code)
+	if f.code == syncverify.CodeInvalidRequest {
+		reason = "the mirror request is not one this route takes"
+	}
 	s.recordRefusal(ctx, principal, "stream:"+stream+"|"+f.code, f.code, now, func(carried int) map[string]any {
 		m := map[string]any{"route": route, "stream": stream, "code": f.code, "reason": reason, "suppressed": json.Number(strconv.Itoa(carried))}
 		if f.index >= 0 {

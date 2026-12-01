@@ -788,8 +788,8 @@ func TestSyncAcceptedAndTheStreamRowsAreOneTransaction(t *testing.T) {
 		if st := l.stream("lab"); st.HeadCount != 0 || st.AttestedCount != 0 || l.tools()["sync.accepted"] != 0 {
 			t.Fatalf("a failed second write left something: %+v, %d accepted", st, l.tools()["sync.accepted"])
 		}
-		if got, _ := l.rd().SyncRecords(context.Background(), "lab", 0, 1000); len(got) != 0 {
-			t.Fatalf("%d records", len(got))
+		if got, err := l.rd().SyncRecords(context.Background(), "lab", 0, 1000); err != nil || len(got) != 0 {
+			t.Fatalf("%d records, %v", len(got), err)
 		}
 		l.push("lab", src.batch("lab", 0, 100, 100)).is(t, 200, "")
 		if l.stream("lab").HeadCount != 100 || l.tools()["sync.accepted"] != 1 {
@@ -902,4 +902,75 @@ func (f *failRefused) Atomic(ctx context.Context, fn func(tx store.Tx) error) er
 	return f.Store.Atomic(ctx, func(tx store.Tx) error {
 		return fn(&failRefusedTx{Tx: tx, SyncReader: tx.(store.SyncReader), SyncWriter: tx.(store.SyncWriter), off: f.off})
 	})
+}
+
+// The review's edge cases of the mirror routes: a strict integer `from`, a gap before an unreadable record, a complete anchor,
+// the audit reason of a mirror invalid-request, a registration padded past 64 KiB, and the unauthenticated counter of each route.
+func TestSyncStreamEdges(t *testing.T) {
+	l := newStreamLab(t, "", nil)
+	src := newSender(t, "lab-log").grow(30, "lab")
+	l.register("lab", src, store.SyncBindingNone, nil).is(t, 201, "")
+	g := syncverify.Genesis
+	for name, from := range map[string]string{"a string": `"0"`, "null": `null`} {
+		body := `{"stream":"lab","from":` + from + `,"prev_hash":"` + g + `","records":[{}]}`
+		if a := l.push("lab", []byte(body)); a.status != 400 {
+			t.Errorf("from as %s: %d %s", name, a.status, a.raw)
+		}
+	}
+	l.push("lab", []byte(`{"stream":"lab","prev_hash":"`+g+`","records":[{}]}`)).is(t, 400, "invalid-request")
+	l.push("lab", src.batch("lab", 0, 10, 0)).is(t, 200, "")
+	// A gap whose first record cannot be read is still a gap, with the head to rewind to.
+	a := l.push("lab", []byte(`{"stream":"lab","from":11,"prev_hash":"`+g+`","records":[null]}`)).is(t, 409, "gap")
+	if a.head(t) != 10 {
+		t.Fatalf("%s", a.raw)
+	}
+	// An anchor needs count, hash and frontier.
+	for _, anchor := range []string{`{"hash":"` + g + `"}`, `{"count":0,"hash":"` + g + `"}`, `{"count":0,"frontier":[]}`} {
+		body := `{"origin":"lab-log","vkeys":[],"principals":["a"],"binding":"none","anchor":` + anchor + `}`
+		l.call("PUT", "/v1/sync/streams/x", adminTok, []byte(body)).is(t, 400, "invalid-request")
+	}
+	l.call("PUT", "/v1/sync/streams/x", adminTok, []byte(`{"origin":"lab-log","vkeys":[],"principals":["a"],"binding":"none","anchor":{"count":0,"hash":"`+g+`","frontier":[]}}`)).is(t, 201, "")
+	// A registration padded past 64 KiB is within the configured limit (1 MiB) and is taken.
+	pad := strings.Repeat(" ", 100<<10)
+	l.call("PUT", "/v1/sync/streams/y", adminTok, []byte(`{"origin":"lab-log","vkeys":[],"principals":["a"],"binding":"none"}`+pad)).is(t, 201, "")
+	// The audit reason of a mirror invalid-request is the mirror's, not the entries route's.
+	l.push("lab", src.batch("lab", 10, 20, 30)).is(t, 400, "invalid-request")
+	var reason string
+	for _, r := range l.fixture.records() {
+		if r["tool"] == "sync.refused" {
+			reason, _ = r["sync"].(map[string]any)["reason"].(string)
+		}
+	}
+	if !strings.Contains(reason, "mirror") {
+		t.Fatalf("the audit reason is %q", reason)
+	}
+	// Tokenless requests are counted on their own route.
+	for _, c := range [][2]string{{"POST", "/v1/sync/records"}, {"POST", "/v1/sync/records"}, {"POST", "/v1/sync/checkpoints"}, {"PUT", "/v1/sync/streams/lab"}, {"POST", "/v1/sync/entries"}} {
+		l.call(c[0], c[1], "", map[string]any{}).is(t, 401, "")
+	}
+	resp, err := l.srv.Client().Get(l.srv.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var rz struct {
+		SyncReceive map[string]json.RawMessage `json:"sync_receive"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rz); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for k, raw := range rz.SyncReceive {
+		var v struct {
+			Requests struct {
+				Unauthenticated int `json:"unauthenticated"`
+			} `json:"requests"`
+		}
+		if json.Unmarshal(raw, &v) == nil {
+			got[k] = v.Requests.Unauthenticated
+		}
+	}
+	if got["records"] != 2 || got["checkpoints"] != 1 || got["streams"] != 1 || got["entries"] != 1 {
+		t.Fatalf("unauthenticated counts: %v", got)
+	}
 }

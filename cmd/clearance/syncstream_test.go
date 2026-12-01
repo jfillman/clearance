@@ -125,6 +125,7 @@ func TestVerifyAMirroredStreamOnADatabase(t *testing.T) {
 	if code, _, errs := runCLI("verify", "--stream", "nope", "--dsn", dsn); code != 1 || !strings.Contains(errs, "not registered") {
 		t.Fatalf("unknown: %d %q", code, errs)
 	}
+	t.Setenv("CLEARANCE_DSN", "")
 	if code, _, _ := runCLI("verify", "--stream", "copy"); code != 2 {
 		t.Fatalf("no dsn: %d", code)
 	}
@@ -140,7 +141,7 @@ func TestVerifyAMirroredStreamOnADatabase(t *testing.T) {
 	if code, out, _ := runCLI("chain", "verify", "--stream", "copy", "--dsn", dsn); code != 1 || !strings.Contains(out, "record 5") {
 		t.Fatalf("chain verify of a tampered copy: %d %q", code, out)
 	}
-	if code, out, _ := runCLI("verify", "--stream", "copy", "--dsn", dsn); code != 1 || !strings.Contains(out, "FAIL: record 5") {
+	if code, out, _ := runCLI("verify", "--stream", "copy", "--dsn", dsn); code != 1 || !strings.Contains(out, "FAIL: record 5") || !strings.Contains(out, ": 5 records") {
 		t.Fatalf("verify of a tampered copy: %d %q", code, out)
 	}
 }

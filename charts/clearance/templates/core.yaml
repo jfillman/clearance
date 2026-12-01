@@ -427,11 +427,11 @@ spec:
             {{- end }}
             {{- with .limits.maxRecords }}
             - name: CLEARANCE_SYNC_MAX_RECORDS
-              value: {{ int . | quote }}
+              value: {{ include "clearance.wholeNumber" (list "sync.receive.limits.maxRecords" .) | quote }}
             {{- end }}
             {{- with .limits.maxStreamBody }}
             - name: CLEARANCE_SYNC_MAX_STREAM_BODY
-              value: {{ int . | quote }}
+              value: {{ include "clearance.wholeNumber" (list "sync.receive.limits.maxStreamBody" .) | quote }}
             {{- end }}
             {{- if and .rate.requestsPerSecond .rate.bytesPerSecond }}
             - name: CLEARANCE_SYNC_RATE

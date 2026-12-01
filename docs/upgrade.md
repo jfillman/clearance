@@ -110,7 +110,8 @@ runs on it, and nothing reads it unless `ledger.key.source` is `minted`.
 Migration 3 (`sync-streams`, release 0.63.0) is an expand migration too: four tables for the mirrored streams of the sync receiver
 (`clearance_sync_streams`, `_records`, `_checkpoints`, `_attestations`, [sync.md](sync.md#what-the-receiver-stores)). A core of the release
 before runs on it, and nothing writes or reads them unless `sync.receive.enabled` is on and an admin registers a stream. The tables hold
-copies of other chains' records: they are kept on a rollback and a restore, like any table.
+copies of other chains' records. A rollback keeps them (the tables and their rows stay); restoring the pre-upgrade backup does not: that
+backup holds neither migration 3's tables nor any mirrored record received after it was taken.
 
 ## Adding a migration
 

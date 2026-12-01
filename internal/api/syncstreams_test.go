@@ -15,7 +15,7 @@ import (
 func seedStream(n int, att int64) func(tx store.Tx) error {
 	return func(tx store.Tx) error {
 		sw := tx.(store.SyncWriter)
-		if err := sw.RegisterSyncStream(bg, store.SyncStream{ID: "site-a", Origin: "site-a-log", Principals: []string{"ns/svc"},
+		if err := sw.RegisterSyncStream(bg, store.SyncStream{ID: "site-a", Origin: "site-a-log", Principals: []string{"ns/svc", "user:sam"},
 			Binding: store.SyncBindingNone, AnchorHash: syncverify.Genesis, AnchorFrontier: []string{}}); err != nil {
 			return err
 		}
@@ -61,6 +61,10 @@ func TestSyncStreamReadsCheckTheCallerAgainstTheStreamsPrincipals(t *testing.T) 
 		if all := h.ok("/v1/sync/streams/site-a/records", "svc"); len(items(all)) != 7 || all["next"] != nil {
 			t.Fatalf("%v", all)
 		}
+		// A registered person who also holds a machine role (a notifier) reads it as a registered principal.
+		h.srv.opt.Access.Notifiers = append(h.srv.opt.Access.Notifiers, "user:sam")
+		h.ok("/v1/sync/streams/site-a", "sam")
+		h.ok("/v1/sync/streams/site-a/records", "sam")
 		// An admin reads it too; an unknown stream is 404 for an admin and 403 for everyone else.
 		h.ok("/v1/sync/streams/site-a", "alice")
 		h.ok("/v1/sync/streams/site-a/records", "alice")

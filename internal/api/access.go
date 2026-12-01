@@ -181,7 +181,7 @@ func (a *Access) ViewerFor(ctx context.Context, p authn.Principal, onBehalfOf st
 	if len(held) == 0 && p.IsPerson() {
 		return a.person(ctx, p.ID, ""), nil
 	}
-	if in(roles, RoleSync) && !p.IsPerson() {
+	if in(roles, RoleSync) {
 		held = append(held, &Viewer{Role: RoleSync, Person: p.ID})
 	}
 	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.ObservationReaders) {

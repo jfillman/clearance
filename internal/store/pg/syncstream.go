@@ -217,7 +217,8 @@ func (t *tx) SyncStream(ctx context.Context, id string) (store.SyncStream, error
 		return store.SyncStream{}, err
 	}
 	defer done()
-	return syncStream(ctx, q, t.s.opt, id, false)
+	// Read in a transaction, the row is locked: a registration change waits for the batch being verified against it.
+	return syncStream(ctx, q, t.s.opt, id, true)
 }
 
 func (t *tx) SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error) {
