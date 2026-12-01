@@ -135,7 +135,8 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	for _, r := range [][2]string{{"GET", "/v1/keys"}, {"POST", "/v1/keys/abc/revoke"}} {
+	for _, r := range [][2]string{{"GET", "/v1/keys"}, {"POST", "/v1/keys/abc/revoke"}, {"POST", "/v1/clearances"},
+		{"POST", "/v1/clearances/c1/clear"}, {"POST", "/v1/clearances/c1/deny"}, {"POST", "/v1/clearances/c1/outcome"}} {
 		rec := do(c.Server.Handler(), r[0], r[1])
 		var body server.ErrorResponse
 		if rec.Code != 501 || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Code != "not-in-this-mode" || !strings.Contains(body.Error, "hosted-recorder") {
@@ -147,6 +148,18 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 	}
 	if rec := do(c.Server.Handler(), "GET", "/readyz"); rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &ready) != nil || ready.Mode != "hosted-recorder" {
 		t.Errorf("readyz: %d %s", rec.Code, rec.Body)
+	}
+	// The reads of stored state stay: they are served (a 404 for a change that is not there), never a 501.
+	for _, p := range []string{"/v1/clearances/c1", "/v1/clearances/c1/wait"} {
+		if rec := do(c.Server.Handler(), "GET", p); rec.Code == 501 {
+			t.Errorf("GET %s: 501", p)
+		}
+	}
+	// An anonymous caller is a 401 before the mode answers.
+	anon := httptest.NewRecorder()
+	c.Server.Handler().ServeHTTP(anon, httptest.NewRequest("POST", "/v1/clearances", nil))
+	if anon.Code != 401 {
+		t.Errorf("anonymous POST /v1/clearances: %d", anon.Code)
 	}
 	// The ledger key publication stays on.
 	if rec := do(c.Server.Handler(), "GET", "/v1/ledger/keys"); rec.Code != 200 {

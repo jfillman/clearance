@@ -29,6 +29,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -238,7 +239,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	if opt.DevRecords {
 		s.mux.HandleFunc("GET "+DevRecordsPath, s.devRecords)
 	}
-	s.handler = s.recoverer(s.accessLog(s.providerVersion(s.bodyCap(authn.Middleware(opt.Auth, unauthenticated)(notePrincipal(s.mux))))))
+	s.handler = s.recoverer(s.accessLog(s.providerVersion(s.bodyCap(authn.Middleware(opt.Auth, unauthenticated)(notePrincipal(s.modeGate(s.mux)))))))
 	return s, nil
 }
 
@@ -571,9 +572,40 @@ const CodeNotInThisMode = "not-in-this-mode"
 // they need the signer, which the mode refuses.)
 var tokenRoutes = map[string]bool{"getKeys": true, "revokeKey": true}
 
+// decisionRoutes are the gate's routes that register, clear, deny or close out a change: a decision, which a recorder does not
+// make. The reads (GET /v1/clearances/{id} and /wait) only report stored state and stay.
+func decisionRoute(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	if r.URL.Path == "/v1/clearances" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/clearances/")
+	if !ok {
+		return false
+	}
+	id, verb, ok := strings.Cut(rest, "/")
+	return ok && id != "" && (verb == "clear" || verb == "deny" || verb == "outcome")
+}
+
+// modeGate answers the decision routes with 501 in hosted-recorder mode, after authentication (an anonymous caller is a 401).
+func (s *Server) modeGate(next http.Handler) http.Handler {
+	if s.opt.Mode != ModeHostedRecorder {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if decisionRoute(r) {
+			s.notInThisMode(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // notInThisMode is the answer of a route the mode does not serve.
 func (s *Server) notInThisMode(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "clearance tokens are not issued in " + s.opt.Mode + " mode", Code: CodeNotInThisMode})
+	writeJSON(w, http.StatusNotImplemented, ErrorResponse{Error: "this route is not served in " + s.opt.Mode + " mode: it issues or decides on clearance tokens", Code: CodeNotInThisMode})
 }
 
 // mode is the mode /readyz reports: standard unless one is set.

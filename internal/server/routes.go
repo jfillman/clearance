@@ -129,6 +129,7 @@ var gateErrs = []Response{
 	{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 	{409, "the change is not holding, or the person already approved it", gate.ErrorBody{}},
 	{413, "the body is over the route's cap", ErrorResponse{}},
+	{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
 }
 
 var routeTable = []Route{
@@ -268,7 +269,7 @@ var routeTable = []Route{
 			errs(401)[0], {403, "the caller did not register this change", gate.ErrorBody{}},
 			{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 			{409, "the change is not cleared, or its outcome is already recorded (DG-STATE)", gate.ErrorBody{}},
-			errs(413)[0]},
+			errs(413)[0], {501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
 	},
 	{
 		Method: "POST", Path: "/v1/clearances/{change_id}/clear", OperationID: "clearChange", Auth: AuthBearer,

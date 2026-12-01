@@ -928,8 +928,10 @@ not to decide. It holds the evidence chain and its ledger, signs checkpoints wit
 - `--insecure-dev-auth` is not set;
 - no clearance token signing key is set (`CLEARANCE_SIGNING_KEY_FILE`): the mode issues no token.
 
-The clearance token routes, `GET /v1/keys` and `POST /v1/keys/{kid}/revoke`, answer `501` with
-`{"error": "clearance tokens are not issued in hosted-recorder mode", "code": "not-in-this-mode"}`. `GET /readyz` reports
+The routes that issue clearance tokens or decide on a change answer `501` with a body naming the mode and
+`"code": "not-in-this-mode"`: `GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/clearances`,
+`POST /v1/clearances/{id}/clear`, `.../deny` and `.../outcome`. The reads of stored state (`GET /v1/clearances/{id}` and
+`.../wait`) stay. `GET /readyz` reports
 `mode` (`standard` or `hosted-recorder`) in both modes. `database.auth` may be `password` or `iam`. The chart refuses the same
 combinations at render time (it never sets `--insecure-dev-auth`, so that one is the core's alone).
 
