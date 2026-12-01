@@ -762,3 +762,15 @@ team/prod-service cannot collide. At most 63 characters.
 {{- $h := printf "%s/%s" .Release.Namespace .Release.Name | sha256sum | trunc 8 -}}
 {{- printf "%s-%s-%s" (printf "%s-%s" .Release.Namespace (include "clearance.fullname" .) | trunc 40 | trimSuffix "-") $h "deny-tokens" -}}
 {{- end -}}
+
+{{/*
+clearance.wholeNumber renders a size from values as a whole number. Helm reads a number in a values file as a float, so
+1048576 would otherwise render as 1.048576e+06; a fractional value is refused, not truncated. Call with (list "key" value).
+*/}}
+{{- define "clearance.wholeNumber" -}}
+{{- $k := index . 0 -}}{{- $v := index . 1 -}}
+{{- if kindIs "float64" $v -}}
+{{- if ne $v (float64 (int64 $v)) -}}{{- fail (printf "%s must be a whole number of bytes or records, not %v" $k $v) -}}{{- end -}}
+{{- int64 $v -}}
+{{- else -}}{{- $v -}}{{- end -}}
+{{- end -}}

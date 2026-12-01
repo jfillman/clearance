@@ -146,3 +146,15 @@ func TestSyncSenderSizesFromAValuesFileStayIntegers(t *testing.T) {
 		}
 	}
 }
+
+// A fractional size is refused at render, not truncated to a smaller limit than the one written.
+func TestSyncSenderRefusesAFractionalSize(t *testing.T) {
+	f := t.TempDir() + "/frac.yaml"
+	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxBody: 1048576.5\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stderr, err := helm(t, "-f", valuesFile("sync-values.yaml"), "-f", f)
+	if err == nil || !strings.Contains(stderr, "sync.send.maxBody must be a whole number") {
+		t.Fatalf("want a refusal naming sync.send.maxBody, got %v: %s", err, stderr)
+	}
+}
