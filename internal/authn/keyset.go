@@ -83,6 +83,7 @@ type KeySetStatus struct {
 
 // Status is the set's state now.
 func (j *JWKS) Status() KeySetStatus {
+	j.observe()
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	st := KeySetStatus{Name: j.Name, State: KeySetUnfetched, RefreshSeconds: int64(j.RefreshEvery / time.Second), MaxStaleSeconds: int64(j.MaxStale / time.Second)}

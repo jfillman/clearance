@@ -483,3 +483,110 @@ func TestAnEntryRecordsTheKeyItWasVerifiedWith(t *testing.T) {
 		}
 	}
 }
+
+// A key set passing its stale limit is logged once, as a warning that names the set and says its issuer's tokens are refused, and
+// its coming back once, as an info line, however many lookups, status reads and fetches see it.
+func TestAKeySetExpiringAndRecoveringIsLoggedOnce(t *testing.T) {
+	w := newKeySetWorld(t)
+	k, _ := keys(t)
+	if _, err := w.cache.Authenticate(bg, w.peopleToken("alice")); err != nil {
+		t.Fatal(err)
+	}
+	count := func(sub string) int {
+		n := 0
+		for _, l := range w.logs.lines() {
+			if strings.Contains(l, "keys=people-oidc") && strings.Contains(l, sub) {
+				n++
+			}
+		}
+		return n
+	}
+	w.breakPeople()
+	w.advance(9 * time.Minute)
+	w.router.KeySets()
+	if count("expired") != 0 {
+		t.Fatal("logged expired inside the limit")
+	}
+	w.advance(2 * time.Minute) // 11 minutes: past the 10 minute limit
+	for i := 0; i < 20; i++ {
+		w.router.KeySets()
+		_, _ = w.cache.Authenticate(bg, w.peopleToken("bob"))
+		_ = w.oidc.KeysFresh(bg)
+	}
+	w.idle()
+	if n := count("signing key set expired"); n != 1 {
+		t.Fatalf("%d expiry warnings: %q", n, w.logs.lines())
+	}
+	var line string
+	for _, l := range w.logs.lines() {
+		if strings.Contains(l, "signing key set expired") {
+			line = l
+		}
+	}
+	for _, want := range []string{"level=WARN", "keys=people-oidc", "tokens of this issuer are refused until a fetch succeeds", "key_set_age=", "max_stale=10m0s"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the expiry warning lacks %q: %s", want, line)
+		}
+	}
+	if count("recovered") != 0 {
+		t.Fatal("logged a recovery before one")
+	}
+	// the issuer answers: one recovery line, no second expiry
+	w.people.set(jwksDoc(jwkOf(&k.PublicKey, "k1")), nil)
+	w.advance(2 * time.Minute)
+	for i := 0; i < 5; i++ {
+		_, _ = w.cache.Authenticate(bg, w.peopleToken("carol"))
+	}
+	w.idle()
+	w.router.KeySets()
+	if n := count("signing key set recovered"); n != 1 {
+		t.Fatalf("%d recovery lines: %q", n, w.logs.lines())
+	}
+	if n := count("signing key set expired"); n != 1 {
+		t.Fatalf("%d expiry warnings after recovery", n)
+	}
+	// and a second expiry is a second transition
+	w.breakPeople()
+	w.advance(11 * time.Minute)
+	w.router.KeySets()
+	if n := count("signing key set expired"); n != 2 {
+		t.Fatalf("%d expiry warnings after a second outage", n)
+	}
+}
+
+// The timer notices an expiry by itself: with no request and no status read, the warning comes when the limit passes.
+func TestTheTimerLogsAnExpiryWithNoRequests(t *testing.T) {
+	k, _ := keys(t)
+	logs := &lockedLog{}
+	var fail atomic.Bool
+	j := &JWKS{URL: "x", Name: "people-oidc", MinRefresh: 5 * time.Millisecond, RefreshEvery: 20 * time.Millisecond, MaxStale: 120 * time.Millisecond,
+		Log: slog.New(slog.NewTextHandler(logs, nil)),
+		Fetch: func(context.Context, string) ([]byte, error) {
+			if fail.Load() {
+				return nil, errors.New("down")
+			}
+			return jwksDoc(jwkOf(&k.PublicKey, "k1")), nil
+		}}
+	if _, err := j.Key(bg, "k1"); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	ctx, cancel := context.WithCancel(bg)
+	defer cancel()
+	go j.Run(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	has := func() bool {
+		for _, l := range logs.lines() {
+			if strings.Contains(l, "signing key set expired") {
+				return true
+			}
+		}
+		return false
+	}
+	for !has() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !has() {
+		t.Fatalf("no expiry warning from the timer: %q", logs.lines())
+	}
+}

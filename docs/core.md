@@ -1238,7 +1238,10 @@ it finished is served once, which the bound's "plus one fetch" already covers.)
 `stale` past its refresh and still trusted, `expired` past its stale limit), `age_seconds`, `refresh_seconds` and
 `max_stale_seconds`, never a URL. Only the workload set expiring makes the service unready (503): the pod would otherwise be taken
 out of service for everyone because one issuer is down, which is the opposite of failing closed for that issuer alone. Any other
-set expiring is visible in `key_sets` and in the log, and its issuer's tokens are the only ones refused.
+set expiring is visible in `key_sets` and in the log, and its issuer's tokens are the only ones refused. The log carries a warning
+when a set passes its stale limit ("signing key set expired: tokens of this issuer are refused until a fetch succeeds", with the
+set's name, its age and the limit), once for the transition however many requests see it, and an info line when a fetch succeeds
+again ("signing key set recovered"); the refresh-failed warning before that is separate and comes once per failed fetch.
 
 The same key-validity rules apply to every set: an RSA key needs an odd modulus of at least 2048 bits and an odd exponent, an EC
 key must be on P-256, and a fetch that returns no usable key leaves the keys in use as they were. Not covered: the web server's and
