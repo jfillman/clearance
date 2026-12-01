@@ -254,9 +254,6 @@ jobs:
           set -euo pipefail
           . tools/retry.sh
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
-      - if: always()
-        name: delete the kind cluster
-        run: kind delete cluster --name clearance || true
       - run: tools/cmp-conformance.sh clearance-cmp:conformance "${{ matrix.chart }}" "${{ matrix.argocd }}"
         env:
           KIND_CLUSTER: clearance
@@ -268,6 +265,9 @@ jobs:
           name: cmp-conformance-${{ matrix.argocd }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/cmp-conformance
           if-no-files-found: warn
+      - if: always()
+        name: delete the kind cluster
+        run: kind delete cluster --name clearance || true
 
   # The plugin's benchmarks (W-34 P4; docs/gate.md, "Benchmarks"): the pull request's head against its merge base, on one
   # runner in one job, six samples of each run alternately (tools/cmp-bench.sh), compared with benchstat. It fails when a
