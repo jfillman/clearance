@@ -47,6 +47,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   cached workload principal is not served once the keys are past their limit, and the cache is not locked while the issuer is asked, so a cached key never waits behind a fetch and a waiting
   caller honours its context. `issuerkeys.Issuer.Resolve` now requires the discovery document's `issuer` to equal the
   configured issuer exactly, as OpenID Connect Discovery requires (no caller in the core used it).
+- **The sync sender's sizes from a values file (chart).** `sync.send.maxRecords`, `maxRecordBytes` and `maxBody` written as
+  numbers in a values file rendered in float form (`1048576` as `1.048576e+06`), which the core refuses at start. They now
+  render as integers, as the web values already did.
 
 ## [0.61.0] - 2026-11-30
 

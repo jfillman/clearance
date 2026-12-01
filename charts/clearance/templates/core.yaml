@@ -392,15 +392,15 @@ spec:
             {{- end }}
             {{- with .maxRecords }}
             - name: CLEARANCE_SYNC_SEND_MAX_RECORDS
-              value: {{ . | quote }}
+              value: {{ (kindIs "float64" . | ternary (int64 .) .) | toString | quote }}
             {{- end }}
             {{- with .maxRecordBytes }}
             - name: CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES
-              value: {{ . | quote }}
+              value: {{ (kindIs "float64" . | ternary (int64 .) .) | toString | quote }}
             {{- end }}
             {{- with .maxBody }}
             - name: CLEARANCE_SYNC_SEND_MAX_BODY
-              value: {{ . | quote }}
+              value: {{ (kindIs "float64" . | ternary (int64 .) .) | toString | quote }}
             {{- end }}
             {{- with .interval }}
             - name: CLEARANCE_SYNC_SEND_INTERVAL

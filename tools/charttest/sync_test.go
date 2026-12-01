@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -127,5 +128,21 @@ func TestSyncSenderRefusals(t *testing.T) {
 				t.Fatalf("the refusal does not say %q:\n%s", c.want, out)
 			}
 		})
+	}
+}
+
+// A size written as a number in a values file reaches the core as an integer. Helm reads such numbers as floats, and a
+// plain quote rendered 1048576 as "1.048576e+06", which the core's integer parser refuses, so the core would not start.
+func TestSyncSenderSizesFromAValuesFileStayIntegers(t *testing.T) {
+	f := t.TempDir() + "/sizes.yaml"
+	if err := os.WriteFile(f, []byte("sync:\n  send:\n    maxRecords: 1000\n    maxRecordBytes: 131072\n    maxBody: 1048576\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := env(container(t, find(render(t, "-f", valuesFile("sync-values.yaml"), "-f", f), "Deployment", "t-clearance-core")))
+	for k, want := range map[string]string{"CLEARANCE_SYNC_SEND_MAX_RECORDS": "1000", "CLEARANCE_SYNC_SEND_MAX_RECORD_BYTES": "131072",
+		"CLEARANCE_SYNC_SEND_MAX_BODY": "1048576"} {
+		if got := e[k]; got != want {
+			t.Errorf("%s = %q, want %q", k, got, want)
+		}
 	}
 }
