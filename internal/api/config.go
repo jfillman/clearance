@@ -311,6 +311,9 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			return fmt.Errorf("api: CLEARANCE_AGENTS_DIR: %w", err)
 		}
 	}
+	if s, ok := cfg.Auth.(authn.Starter); ok {
+		s.Start(ctx) // the workload signing keys' refresh timer, until ctx ends
+	}
 	rd, err := pg.OpenReader(ctx, cfg.DSN, pg.Options{MaxConns: cfg.Pool, Logger: log, Auth: cfg.DBAuth})
 	if err != nil {
 		return fmt.Errorf("api: opening the store: %w", err)

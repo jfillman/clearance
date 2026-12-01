@@ -214,7 +214,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_GITHUB_APP_COMMENTS` | `off` (default) or `agent-failures`. |
 | `CLEARANCE_GITHUB_API` | The GitHub API base (default `https://api.github.com`). |
 | `CLEARANCE_AUDIENCE` | The audience of this cluster's workloads' tokens (TokenReview, or the `aud` of a `jwks` check), and the audience of the foreign cluster's tokens (default `clearance`). |
-| `CLEARANCE_WORKLOAD_AUTH`, `CLEARANCE_WORKLOAD_ISSUER`, `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE` | `tokenreview` (default) or `jwks`: verify callers' service-account tokens locally against the cluster's own issuer keys, with no cluster-scoped binding. See [Workload authentication](#workload-authentication). |
+| `CLEARANCE_WORKLOAD_AUTH`, `CLEARANCE_WORKLOAD_ISSUER`, `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE`, `CLEARANCE_WORKLOAD_KEY_REFRESH`, `CLEARANCE_WORKLOAD_KEY_MAX_STALE` | `tokenreview` (default) or `jwks`: verify callers' service-account tokens locally against the cluster's own issuer keys, with no cluster-scoped binding. See [Workload authentication](#workload-authentication). |
 | `CLEARANCE_OIDC_ISSUER`, `CLEARANCE_OIDC_AUDIENCE` | People's OIDC issuer and their ID tokens' audience. Set both or neither. |
 | `CLEARANCE_OIDC_JWKS_URL` | Default `<issuer>/keys`. |
 | `CLEARANCE_OIDC_USER_CLAIM` | Default `email`. |
@@ -1113,6 +1113,8 @@ adds no second one.
 | `CLEARANCE_WORKLOAD_AUTH` (`auth.workload.mode`) | `tokenreview` (default) or `jwks`. |
 | `CLEARANCE_WORKLOAD_ISSUER` (`auth.workload.issuer`) | Required with `jwks`: this cluster's service-account issuer exactly as its tokens carry it in `iss`, an https URL (`kubectl get --raw /.well-known/openid-configuration`, field `issuer`). Pinned: the core never takes it from a discovery response. Refused with `tokenreview`. |
 | `CLEARANCE_WORKLOAD_MAX_TOKEN_AGE` (`auth.workload.maxTokenAge`) | `jwks` only: the longest `exp - iat` a token may have, a Go duration above 0 and up to 24h. Default `1h`. |
+| `CLEARANCE_WORKLOAD_KEY_REFRESH` (`auth.workload.keyRefresh`) | `jwks` only: how often the cluster's signing keys are fetched again, a Go duration from 1m to 1h. Default `5m`. |
+| `CLEARANCE_WORKLOAD_KEY_MAX_STALE` (`auth.workload.keyMaxStale`) | `jwks` only: how long after their last successful fetch the keys are still trusted, a Go duration from the refresh up to 24h. Default `1h`. |
 
 ### The difference from `tokenreview`
 
@@ -1125,6 +1127,40 @@ token of a deleted pod works for at most its remaining lifetime plus the 30 seco
 (`serviceAccountToken.expirationSeconds` at most that many seconds, 3600 with the default): a token with a longer life,
 including a legacy token with none, is refused. The chart's own callers (`grc`, `slack`) project 3600 seconds, so with
 either enabled the chart refuses a `maxTokenAge` below `1h` at render, where the alternative is a 401 at run time.
+
+### Signing key refresh
+
+A key the cluster has removed must stop being accepted, so the cluster's signing keys are not trusted for ever once cached.
+Two settings bound it (the chart validates both like `maxTokenAge`: a string of hours, minutes and seconds, each part at most
+5 digits, within the bounds below):
+
+- `CLEARANCE_WORKLOAD_KEY_REFRESH` (`auth.workload.keyRefresh`, 1m to 1h, default **5m**): the keys are fetched again at
+  least this often, **by a timer that runs for as long as the core or the api does, with no token or probe needed**, and
+  also when a lookup or a readiness probe finds them due, even while every token names a key already cached. A successful
+  fetch replaces the set, so a retired key is refused from then on: **within the refresh plus one fetch while the API server
+  answers.** After a failed fetch the timer asks again no sooner than a minute later.
+- `CLEARANCE_WORKLOAD_KEY_MAX_STALE` (`auth.workload.keyMaxStale`, from the refresh up to 24h, default **1h**): while the
+  API server cannot be reached, the last good keys stay in use for this long after their last successful fetch, and a
+  warning is logged ("signing key refresh failed: the last good key set is still in use", with the key set's age and the limit)
+  after each failed fetch, which is at most once a minute however many requests arrive. **After that no workload token is
+  accepted and `/readyz` is 503 (`workload authentication not ready`) until a fetch succeeds**, which a readiness probe
+  starts by itself, so the pod comes back when the API server answers, with no traffic needed.
+
+A principal the authentication cache holds (60 seconds at most, and never past the token's own `exp`) is not served once the
+keys are past `keyMaxStale`: a cache hit for a workload consults the verifier's readiness first, so the fail-closed rule has no
+60-second exception.
+
+So a retired key is accepted for at most `keyRefresh` plus one fetch when the API server is up, and for at most
+`keyMaxStale` after its last answer when it is down. A shorter refresh costs one request a minute at the floor; a longer
+`keyMaxStale` keeps callers authenticated through a longer API server outage but trusts old keys for longer.
+
+A key is usable only if it can verify a signature: an RSA key needs an odd modulus of at least 2048 bits and an odd exponent,
+an EC key must be on P-256. A fetch that fails, or returns a set with no usable key (a set of only invalid keys included),
+leaves the keys in use as they were, and does not count as a fetch for the freshness clock; an unknown `kid` still fetches
+at once, at most once a minute. A lookup of a cached key never waits for a fetch, and a caller waiting for one gives up when its
+own deadline passes. The people's OIDC, GitHub Actions and foreign-cluster key sets keep their rule (fetched when an unknown
+`kid` asks, at most once a minute, with no staleness limit); they also no longer replace a working set with an empty one, and
+no longer hold the cache while the issuer is asked.
 
 ### Discovery, readiness and a shared issuer
 

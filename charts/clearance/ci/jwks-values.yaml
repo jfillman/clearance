@@ -7,3 +7,5 @@ auth:
     mode: jwks
     issuer: https://kubernetes.default.svc.cluster.local
     maxTokenAge: 45m
+    keyRefresh: 2m
+    keyMaxStale: 30m

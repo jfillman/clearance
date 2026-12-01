@@ -177,23 +177,34 @@ app.kubernetes.io/component: {{ .component }}
 {{- join "," $out -}}
 {{- end -}}
 
-{{/* auth.workload.maxTokenAge in seconds: h, m and s parts in that order ("1h", "45m", "1h30m"), above 0 and up to 24h; empty is the
-core's default, 1h. The longest token lifetime the core accepts with jwks. */}}
-{{- define "clearance.workloadMaxAgeSeconds" -}}
-{{- $age := .Values.auth.workload.maxTokenAge -}}
-{{- /* Sprig's default treats a numeric 0 as empty: only null and "" mean the default; any other non-string is refused. */ -}}
-{{- if or (kindIs "invalid" $age) (and (kindIs "string" $age) (eq $age "")) }}{{ $age = "1h" }}{{ end -}}
-{{- if not (kindIs "string" $age) }}{{ fail (printf "auth.workload.maxTokenAge %v must be a string such as 1h, 45m or 1h30m" $age) }}{{ end -}}
-{{- /* At most 5 digits a part: the parts are multiplied below with unchecked 64-bit arithmetic. */ -}}
-{{- if not (regexMatch "^([0-9]{1,5}h)?([0-9]{1,5}m)?([0-9]{1,5}s)?$" $age) }}{{ fail (printf "auth.workload.maxTokenAge %q is not hours, minutes and seconds (up to 5 digits each) such as 1h, 45m or 1h30m" $age) }}{{ end -}}
+{{/* A duration setting in seconds: h, m and s parts in that order ("1h", "45m", "1h30m"), between min and max seconds. Called with
+a dict of v (the value), def (what null or "" mean), name (the value's path, for messages), min and max. Only null and ""
+mean the default: any other non-string (a numeric 0 included, which Sprig's default would replace) is refused. Each part has at
+most 5 digits, so the sum below cannot wrap in Sprig's unchecked 64-bit arithmetic. */}}
+{{- define "clearance.durationSeconds" -}}
+{{- $age := .v -}}
+{{- if or (kindIs "invalid" $age) (and (kindIs "string" $age) (eq $age "")) }}{{ $age = .def }}{{ end -}}
+{{- if not (kindIs "string" $age) }}{{ fail (printf "%s %v must be a string such as 1h, 45m or 1h30m" .name $age) }}{{ end -}}
+{{- if not (regexMatch "^([0-9]{1,5}h)?([0-9]{1,5}m)?([0-9]{1,5}s)?$" $age) }}{{ fail (printf "%s %q is not hours, minutes and seconds (up to 5 digits each) such as 1h, 45m or 1h30m" .name $age) }}{{ end -}}
 {{- $secs := 0 -}}
 {{- range regexFindAll "[0-9]+[hms]" $age -1 -}}
 {{- $n := atoi (regexFind "[0-9]+" .) -}}
 {{- $unit := regexFind "[hms]" . -}}
 {{- if eq $unit "h" }}{{ $secs = add $secs (mul $n 3600) }}{{ else if eq $unit "m" }}{{ $secs = add $secs (mul $n 60) }}{{ else }}{{ $secs = add $secs $n }}{{ end -}}
 {{- end -}}
-{{- if or (le $secs 0) (gt $secs 86400) }}{{ fail (printf "auth.workload.maxTokenAge %q must be above 0 and at most 24h" $age) }}{{ end -}}
+{{- if or (lt $secs (int .min)) (gt $secs (int .max)) }}{{ fail (printf "%s %q must be from %d to %d seconds" .name $age (int .min) (int .max)) }}{{ end -}}
 {{- $secs -}}
+{{- end -}}
+
+{{/* auth.workload.maxTokenAge in seconds: above 0 and up to 24h; empty is the core's default, 1h. The longest token lifetime the core
+accepts with jwks. */}}
+{{- define "clearance.workloadMaxAgeSeconds" -}}
+{{- include "clearance.durationSeconds" (dict "v" .Values.auth.workload.maxTokenAge "def" "1h" "name" "auth.workload.maxTokenAge" "min" 1 "max" 86400) -}}
+{{- end -}}
+
+{{/* A setting of the signing key cache is set (neither null nor ""). */}}
+{{- define "clearance.workloadSet" -}}
+{{- if not (or (kindIs "invalid" .) (and (kindIs "string" .) (eq . ""))) }}true{{ end -}}
 {{- end -}}
 
 {{/* auth.workload.mode: tokenreview (default) or jwks, checked once for every use. jwks needs the pinned issuer; the issuer and
@@ -206,8 +217,12 @@ the age mean nothing without it, so they are refused then rather than ignored. *
 {{- $secs := int (include "clearance.workloadMaxAgeSeconds" .) -}}
 {{- /* The chart's own callers (grc, slack) project tokens of 3600 s: a lower limit would refuse them. */ -}}
 {{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc and slack project to the core; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
+{{- /* The signing key cache: refreshed every keyRefresh (1m to 1h, default 5m), trusted at most keyMaxStale (keyRefresh to 24h, default 1h) after the last fetch. */ -}}
+{{- $refresh := int (include "clearance.durationSeconds" (dict "v" $w.keyRefresh "def" "5m" "name" "auth.workload.keyRefresh" "min" 60 "max" 3600)) -}}
+{{- $stale := int (include "clearance.durationSeconds" (dict "v" $w.keyMaxStale "def" "1h" "name" "auth.workload.keyMaxStale" "min" 60 "max" 86400)) -}}
+{{- if lt $stale $refresh }}{{ fail (printf "auth.workload.keyMaxStale (%d s) is shorter than auth.workload.keyRefresh (%d s): the keys would expire before they are fetched again" $stale $refresh) }}{{ end -}}
 {{- if not (hasPrefix "https://" ($w.issuer | default "")) }}{{ fail "auth.workload.issuer is required with auth.workload.mode=jwks and must be an https URL: this cluster's service-account issuer, exactly as its tokens carry it (kubectl get --raw /.well-known/openid-configuration)" }}{{ end -}}
-{{- else if or $w.issuer (not (or (kindIs "invalid" $w.maxTokenAge) (and (kindIs "string" $w.maxTokenAge) (eq $w.maxTokenAge "")))) }}{{ fail "auth.workload.issuer and auth.workload.maxTokenAge need auth.workload.mode=jwks" }}{{ end -}}
+{{- else if or $w.issuer (include "clearance.workloadSet" $w.maxTokenAge) (include "clearance.workloadSet" $w.keyRefresh) (include "clearance.workloadSet" $w.keyMaxStale) }}{{ fail "auth.workload.issuer, maxTokenAge, keyRefresh and keyMaxStale need auth.workload.mode=jwks" }}{{ end -}}
 {{- $mode -}}
 {{- end -}}
 
@@ -235,6 +250,14 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
   value: {{ .Values.auth.workload.issuer | quote }}
 {{- with .Values.auth.workload.maxTokenAge }}
 - name: CLEARANCE_WORKLOAD_MAX_TOKEN_AGE
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.auth.workload.keyRefresh }}
+- name: CLEARANCE_WORKLOAD_KEY_REFRESH
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.auth.workload.keyMaxStale }}
+- name: CLEARANCE_WORKLOAD_KEY_MAX_STALE
   value: {{ . | quote }}
 {{- end }}
 {{- end }}

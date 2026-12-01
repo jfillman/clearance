@@ -130,7 +130,7 @@ func (i Issuer) KeySetURL() (string, error) {
 }
 
 // Resolve is KeySetURL, asking the issuer's discovery document through fetch when the type is oidc: the document's issuer
-// must equal the issuer (so a provider cannot name another's keys) and it must carry a jwks_uri; anything else is
+// must equal the issuer exactly (so a provider cannot name another's keys; "https://a/t" and "https://a/t/" differ) and it must carry a jwks_uri; anything else is
 // ErrDiscovery. Every other case is KeySetURL's and calls nothing, and a nil fetch is only an error for an oidc issuer.
 func (i Issuer) Resolve(ctx context.Context, fetch Fetcher) (string, error) {
 	u, err := i.KeySetURL()
@@ -149,7 +149,9 @@ func (i Issuer) Resolve(ctx context.Context, fetch Fetcher) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimRight(d.Issuer, "/") != strings.TrimRight(issuer, "/") {
+	// OpenID Connect Discovery: the document's issuer must be identical to the issuer used to find it. Only the request URL
+	// drops a trailing "/"; a caller that trimmed its issuer passes the form its provider advertises.
+	if d.Issuer != issuer {
 		return "", fmt.Errorf("%w: the document of %s names another issuer", ErrDiscovery, issuer)
 	}
 	if d.JWKSURI == "" {
