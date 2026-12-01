@@ -199,7 +199,7 @@
       }
     },
     "entriesHead": {
-      "description": "The receiver's chain head after the batch.",
+      "description": "The receiver's chain head after the batch. An empty chain (nothing was ever recorded, so the first entry was refused) has seq -1 and the genesis hash, as the store reports it.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -209,7 +209,7 @@
       "properties": {
         "seq": {
           "type": "integer",
-          "minimum": 0
+          "minimum": -1
         },
         "hash": {
           "$ref": "#/$defs/hash"

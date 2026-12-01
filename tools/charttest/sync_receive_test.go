@@ -1,0 +1,107 @@
+package charttest
+
+import (
+	"strings"
+	"testing"
+)
+
+// receiveSet turns the receiver on in a values file that has a provider to append as.
+var receiveSet = []string{"--set", "sync.receive.enabled=true",
+	"--set-json", `providers=[{"name":"sender","version":"1","principals":["sender-system/event-sender"],"kinds":["audit.event"],"routes":["sync.entries"]}]`}
+
+// receiveFullEnv is the set of receiver variables the core gets when every setting is on: off by default, they are not in the
+// full render itself, so TestFullCoversEveryCoreVariable looks for them here.
+func receiveFullEnv(t *testing.T) map[string]bool {
+	t.Helper()
+	objs := render(t, append([]string{"-f", valuesFile("full-values.yaml"), "--set", "sync.receive.limits.maxEntries=50",
+		"--set", "sync.receive.limits.maxBody=65536", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
+		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}"}, receiveSet[:2]...)...)
+	out := map[string]bool{}
+	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
+		if strings.HasPrefix(k, "CLEARANCE_SYNC_") && !strings.HasPrefix(k, "CLEARANCE_SYNC_SEND") {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+// The receiver is off by default: not one variable of it is rendered. (The byte comparison with the last release's render, for
+// every values file, is TestDefaultRenderIsByteIdenticalToTheLastRelease.)
+func TestSyncReceiverRendersNothingByDefault(t *testing.T) {
+	text, err := helm(t, "-f", valuesFile("full-values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"CLEARANCE_SYNC_RECEIVE", "CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE"} {
+		if strings.Contains(text, s) {
+			t.Errorf("the default render mentions %q", s)
+		}
+	}
+}
+
+// Turned on, the core gets its settings and the chart adds no object: the same kinds as without the receiver.
+func TestSyncReceiverRendersItsSettings(t *testing.T) {
+	on := render(t, "-f", valuesFile("sync-receive-values.yaml"))
+	assertHardened(t, on)
+	assertNoClusterScopedObject(t, on)
+	e := env(container(t, find(on, "Deployment", "t-clearance-core")))
+	for k, v := range map[string]string{"CLEARANCE_SYNC_RECEIVE": "true", "CLEARANCE_SYNC_MAX_ENTRIES": "200", "CLEARANCE_SYNC_MAX_BODY": "2097152",
+		"CLEARANCE_SYNC_RATE": "10,2097152", "CLEARANCE_SYNC_MAX_QUEUE": "16", "CLEARANCE_SYNC_REFUSAL_INTERVAL": "30m"} {
+		if e[k] != v {
+			t.Errorf("%s = %q, want %q", k, e[k], v)
+		}
+	}
+	if !strings.Contains(e["CLEARANCE_PROVIDERS"], `"routes":["sync.entries"]`) {
+		t.Errorf("CLEARANCE_PROVIDERS %q", e["CLEARANCE_PROVIDERS"])
+	}
+	if _, ok := env(container(t, find(on, "Deployment", "t-clearance-api")))["CLEARANCE_SYNC_RECEIVE"]; ok {
+		t.Error("the api got the receiver's settings")
+	}
+	off := render(t, "-f", valuesFile("sync-receive-values.yaml"), "--set", "sync.receive.enabled=false", "--set", "sync.receive.limits.maxEntries=0",
+		"--set", "sync.receive.limits.maxBody=0", "--set", "sync.receive.rate.requestsPerSecond=0", "--set", "sync.receive.rate.bytesPerSecond=0",
+		"--set", "sync.receive.maxQueue=0", "--set", "sync.receive.refusalInterval=")
+	if strings.Join(kinds(on), ",") != strings.Join(kinds(off), ",") {
+		t.Errorf("the receiver adds objects:\n%v\n%v", kinds(on), kinds(off))
+	}
+	if len(kinds(off)) < 5 {
+		t.Fatalf("the comparison is vacuous: %v", kinds(off))
+	}
+	// Only what it is set to is rendered: the defaults are the core's.
+	min := render(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, receiveSet...)...)
+	me := env(container(t, find(min, "Deployment", "t-clearance-core")))
+	if me["CLEARANCE_SYNC_RECEIVE"] != "true" {
+		t.Error("not on")
+	}
+	for _, k := range []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE", "CLEARANCE_SYNC_REFUSAL_INTERVAL"} {
+		if v, ok := me[k]; ok {
+			t.Errorf("%s = %q was not set", k, v)
+		}
+	}
+}
+
+// What would silently do nothing, or leave a receiver nobody could use, is refused at render time.
+func TestSyncReceiverRefusals(t *testing.T) {
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"a setting with the receiver off": {[]string{"--set", "sync.receive.maxQueue=4"}, "sync.receive.enabled"},
+		"a limit with the receiver off":   {[]string{"--set", "sync.receive.limits.maxBody=65536"}, "sync.receive.enabled"},
+		"no appender and no admin":        {[]string{"--set", "sync.receive.enabled=true"}, "no one could use"},
+		"a provider that is no appender": {[]string{"--set", "sync.receive.enabled=true",
+			"--set-json", `providers=[{"name":"gw","version":"1","principals":["a/b"]}]`}, "no one could use"},
+		"half a rate": {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := helm(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, c.args...)...)
+			if err == nil {
+				t.Fatalf("rendered:\n%.300s", out)
+			}
+			if !strings.Contains(out, c.want) {
+				t.Fatalf("the refusal does not say %q:\n%s", c.want, out)
+			}
+		})
+	}
+	// An admin alone is a way in: a new receiver is bootstrapped by it.
+	render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "sync.receive.enabled=true", "--set", "admins={user:admin}")
+}

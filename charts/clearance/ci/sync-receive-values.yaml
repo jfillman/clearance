@@ -1,0 +1,25 @@
+# The sync receiver (C-24): the core takes batches of audit.event entries from one registered appender, authenticated with the
+# core's workload authentication. Example names only.
+database:
+  existingSecret: clearance-db
+auth:
+  workload:
+    mode: jwks
+    issuer: https://oidc.example.test/id/EXAMPLE
+providers:
+  - name: control-plane
+    version: "0.1.0"
+    principals: ["sender-system/event-sender"]
+    kinds: ["audit.event"]
+    routes: ["sync.entries"]
+sync:
+  receive:
+    enabled: true
+    limits:
+      maxEntries: 200
+      maxBody: 2097152
+    rate:
+      requestsPerSecond: 10
+      bytesPerSecond: 2097152
+    maxQueue: 16
+    refusalInterval: 30m

@@ -63,6 +63,11 @@ type Provider struct {
 	// Keys are an assurance provider's registered public keys: ECDSA P-256, PKIX PEM (`openssl ec -pubout`). A receipt
 	// is accepted only when one of them signed it. At least one, at most MaxRecipientKeys.
 	Keys []string `json:"keys,omitempty"`
+	// Routes are the extra routes the provider may call beyond POST /v1/records (C-24, docs/sync.md): "sync.entries" makes it
+	// a registered appender of POST /v1/sync/entries, and then kinds must list audit.event, the one kind that route takes.
+	// A provider whose routes are sync.entries, whose kinds are audit.event alone and which has no definitions, targets or
+	// protection is an appender and nothing else: it cannot ask for a decision or write any other record.
+	Routes []string `json:"routes,omitempty"`
 }
 
 // The provider classes.
@@ -70,6 +75,9 @@ const (
 	ClassEnforcement = "enforcement"
 	ClassAssurance   = "assurance"
 )
+
+// RouteSyncEntries is the route name of POST /v1/sync/entries in a provider's routes.
+const RouteSyncEntries = "sync.entries"
 
 // MaxRecipientKeys is how many keys an assurance provider registers (a key in use and the ones being rotated).
 const MaxRecipientKeys = 8
@@ -163,8 +171,11 @@ func ParseProviders(v string) ([]Provider, error) {
 			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: kinds is [] (no record kind) and the entry has no targets or "+
 				"definitions: it could do nothing", i)
 		}
+		if err := checkRoutes(i, p); err != nil {
+			return nil, err
+		}
 		for _, k := range p.Kinds {
-			if _, ok := recordKinds[k]; !ok {
+			if _, ok := recordKinds[k]; !ok && k != evidence.KindAuditEvent {
 				return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: kind %q is not one of %v", i, k, RecordKinds)
 			}
 		}
@@ -185,6 +196,30 @@ func ParseProviders(v string) ([]Provider, error) {
 	return ps, nil
 }
 
+// checkRoutes holds a provider's routes to what exists, and to the pairing with audit.event: the route takes that kind and
+// only that kind (the entries route cannot write a decision, a clearance, an exception or an observation), and the kind is
+// accepted nowhere else, so naming either without the other would do nothing.
+func checkRoutes(i int, p *Provider) error {
+	for _, r := range p.Routes {
+		if r != RouteSyncEntries {
+			return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: route %q is not %q", i, r, RouteSyncEntries)
+		}
+	}
+	if len(p.Routes) > 1 {
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: routes lists %q twice", i, RouteSyncEntries)
+	}
+	hasRoute, hasKind := slices.Contains(p.Routes, RouteSyncEntries), slices.Contains(p.Kinds, evidence.KindAuditEvent)
+	switch {
+	case hasRoute && !hasKind:
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: route %s needs kinds to list %s (an absent kinds list is not enough)", i,
+			RouteSyncEntries, evidence.KindAuditEvent)
+	case hasKind && !hasRoute:
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: kind %s is taken by route %s only: list the route", i, evidence.KindAuditEvent,
+			RouteSyncEntries)
+	}
+	return nil
+}
+
 // checkAssurance holds an assurance provider to what it is: a name and keys, and nothing an enforcement point has.
 func checkAssurance(i int, p *Provider) error {
 	switch {
@@ -193,6 +228,8 @@ func checkAssurance(i int, p *Provider) error {
 			"it reads a packet under the credential a subscriber gave it", i)
 	case p.Kinds != nil || p.Definitions || len(p.Targets) > 0 || len(p.Protection) > 0 || p.IntentCapture != "" || p.Conformance != "":
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider takes name, version and keys only", i)
+	case len(p.Routes) > 0:
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider has no routes: it is not an appender", i)
 	case len(p.Keys) == 0 || len(p.Keys) > MaxRecipientKeys:
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider registers 1 to %d keys (ECDSA P-256 public keys, PEM)", i, MaxRecipientKeys)
 	}
@@ -216,6 +253,25 @@ func (p *Provider) mayPublishTargets(source string) bool { return pycompat.Match
 
 func (p *Provider) matches(principal string) bool {
 	return !p.Assurance() && pycompat.MatchAny(principal, p.Principals)
+}
+
+// mayAppend says whether the provider is a registered appender of POST /v1/sync/entries.
+func (p *Provider) mayAppend() bool {
+	return !p.Assurance() && slices.Contains(p.Routes, RouteSyncEntries) && slices.Contains(p.Kinds, evidence.KindAuditEvent)
+}
+
+// appenderOnly is a provider that is an appender and has no other grant: it may call POST /v1/sync/entries and nothing
+// else (it asks for no decision and writes no record through POST /v1/records).
+func (p *Provider) appenderOnly() bool {
+	if !p.mayAppend() || p.Definitions || len(p.Targets) > 0 || len(p.Protection) > 0 {
+		return false
+	}
+	for _, k := range p.Kinds { // every entry, so a repeated audit.event is still only audit.event
+		if k != evidence.KindAuditEvent {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) mayWrite(kind string) bool {
