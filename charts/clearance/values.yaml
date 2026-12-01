@@ -292,6 +292,27 @@ sync:
     maxBackoff: ""
     # Egress rules (NetworkPolicy) to the receiver, added to the core's when networkPolicy.enabled.
     egress: []
+  # The sync receiver (C-24, docs/sync.md): POST /v1/sync/entries, where a registered appender records batches of claimed
+  # audit.event entries. Off by default, and every sync.receive.* setting with it off is refused. It is never open: it needs a
+  # provider in `providers` whose routes list sync.entries (kinds must list audit.event; the provider then does nothing else) or
+  # `admins`, and callers authenticate with the core's workload authentication (auth.workload). The chart adds no Secret and no
+  # cluster-scoped object; a caller in another namespace needs networkPolicy.core.from to name it.
+  receive:
+    enabled: false
+    limits:
+      # CLEARANCE_SYNC_MAX_ENTRIES (0: 100, at most 500) and CLEARANCE_SYNC_MAX_BODY (0: 1048576 bytes, at most 4194304).
+      maxEntries: 0
+      maxBody: 0
+    # CLEARANCE_SYNC_RATE: what one authenticated principal may sustain (0: 20 requests and 4194304 bytes per second). Over it a
+    # request is 429 with Retry-After and stores nothing.
+    rate:
+      requestsPerSecond: 0
+      bytesPerSecond: 0
+    # CLEARANCE_SYNC_MAX_QUEUE: entries requests in the receiver at once (0: 32, at most 1024); past it, 429.
+    maxQueue: 0
+    # CLEARANCE_SYNC_REFUSAL_INTERVAL: one sync.refused record per (provider, code) per interval (a Go duration, 1m to 24h;
+    # empty: 1h).
+    refusalInterval: ""
 token:
   # CLEARANCE_TOKEN_TTL: each token's life, a Go duration (empty: 15m; 1m to 24h, at least 4 x gate.expireSeconds).
   ttl: ""
@@ -311,6 +332,13 @@ oidc:
   # CLEARANCE_OIDC_JWKS_URL (default <issuer>/keys) and CLEARANCE_OIDC_USER_CLAIM (default email).
   jwksURL: ""
   userClaim: ""
+  # CLEARANCE_OIDC_KEY_REFRESH and _KEY_MAX_STALE: how the issuer's signing keys are kept. Fetched again every keyRefresh (1m to
+  # 1h, default 5m) by a timer; if the issuer cannot be reached the last good keys stay in use, with a warning, for keyMaxStale
+  # after their last successful fetch (keyRefresh to 24h, default 1h), then this issuer's tokens are refused until a fetch
+  # succeeds. Only people's tokens are affected: workload and other issuers' tokens are not. Hours, minutes and seconds
+  # ("5m", "1h30m"); empty: the default. Needs issuer.
+  keyRefresh: ""
+  keyMaxStale: ""
   # CLEARANCE_OIDC_ALLOWED_USERS: globs on the claim. Required with an issuer.
   allowedUsers: []
 
@@ -320,10 +348,14 @@ foreignCluster:
   cluster: ""
   serviceAccounts: []
   jwksURL: ""
+  # CLEARANCE_FOREIGN_KEY_REFRESH and _KEY_MAX_STALE: as oidc.keyRefresh and keyMaxStale, for this cluster's keys.
+  keyRefresh: ""
+  keyMaxStale: ""
 
 # Several other clusters' workloads (CLEARANCE_FOREIGN_CLUSTERS, a JSON list); use it beside or instead of foreignCluster
 # above, which names one. Each entry: cluster (its name, in the caller's principal <cluster>/<namespace>/<sa>), issuer
-# (https), serviceAccounts (<namespace>/<sa> globs), and optionally jwksURL (default <issuer>/jwks.json). No two entries,
+# (https), serviceAccounts (<namespace>/<sa> globs), and optionally jwksURL (default <issuer>/jwks.json), and keyRefresh and
+# keyMaxStale (as foreignCluster's, per entry; strings such as "5m"). No two entries,
 # and none and foreignCluster, share an issuer or a cluster name: the core refuses to start otherwise.
 # foreignClusters:
 #   - cluster: eks-prod
@@ -337,6 +369,9 @@ githubActions:
   audience: ""
   # CLEARANCE_GITHUB_OIDC_ALLOWED: globs on the token's sub (empty: the core's default, repo:*).
   allowed: []
+  # CLEARANCE_GITHUB_OIDC_KEY_REFRESH and _KEY_MAX_STALE: as oidc.keyRefresh and keyMaxStale, for GitHub's keys. Needs audience.
+  keyRefresh: ""
+  keyMaxStale: ""
 
 # The HCP Terraform run task (CLEARANCE_HCP_RUN_TASK_CONFIG_FILE, docs/terraform-gate.md). Off unless enabled: the
 # route answers 404. Each installation is one HCP Terraform organization; its HMAC key is key `secretKey` of the

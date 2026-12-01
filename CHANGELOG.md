@@ -9,11 +9,44 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
+  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
+  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
+  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
+  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
+  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
+  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
+  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
+  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
+  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
+  that verified it. `/readyz`
+  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
+  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
+  client gain the `key_sets` field). The default chart render is unchanged.
+
 ### Added
 
 - **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
   `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.
   Job and check names are unchanged.
+
+- **The entries receiver (C-24, `docs/sync.md`, The entries receiver).** `CLEARANCE_SYNC_RECEIVE=true` (chart
+  `sync.receive.*`, off by default; every setting with it off is refused) serves `POST /v1/sync/entries`: a registered
+  appender (a `CLEARANCE_PROVIDERS` entry with `"routes": ["sync.entries"]` and `"kinds": ["audit.event"]`, new) records
+  batches of claimed `audit.event` entries. The batch is checked entry by entry (`pkg/syncverify`) and the longest valid prefix
+  is appended in one transaction; each entry is one record in the core's own chain, sealed with the appender's name, and its
+  key is the idempotency key (`duplicate: true` for a key already held, `key-reused` for one held for another body), so a
+  retry after a lost response leaves one record per key. An unknown field in an entry is an entry-level `invalid-entry` with the
+  entries before it acked, never a batch-wide `400`; no kind but `audit.event` is accepted. Writes are never public: the core
+  refuses to start with the receiver on unless a provider has the route or `CLEARANCE_ADMINS` names someone, and with
+  `--insecure-dev-auth`; an appender-only provider cannot ask for a decision or use `POST /v1/records`. Over its rate
+  (`CLEARANCE_SYNC_RATE`, per authenticated principal) or with the writer queue full (`CLEARANCE_SYNC_MAX_QUEUE`) a caller gets `429`
+  with `Retry-After` and nothing is stored. An authenticated appender's refusal is recorded as a `sync.refused` record, at most
+  one per (provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`. Counters (requests by result, batch size, queue depth; no
+  per-entry label) are in `GET /readyz` under `sync_receive`, since the core has no `/metrics` listener. The sender's `ts` is stored as the claimed `source.sent_at` (declared in the evidence schema; compared for `key-reused`, never used for ordering). An appender provider is appender-only whatever its kinds list repeats; envelope member names are exact; the byte budget is charged while a chunked body is read; and the refusal record's reason is fixed text.
 
 - **The CMP CI jobs retry their release downloads (I-101).** The argo-cd chart tarball (`tools/fetch-argocd-chart.sh`:
   retried, checked against the digest the argo-helm index publishes, cached by chart version), the helm and kustomize

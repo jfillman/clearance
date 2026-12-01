@@ -34,6 +34,7 @@ jobs:
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/minted-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/iam-values.yaml
       - run: helm lint charts/clearance --strict -f charts/clearance/ci/jwks-values.yaml
+      - run: helm lint charts/clearance --strict -f charts/clearance/ci/keysets-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/optin-values.yaml
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/cluster-values.yaml

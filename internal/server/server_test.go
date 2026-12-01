@@ -253,6 +253,48 @@ func TestReadinessWaitsForTheWorkloadIssuer(t *testing.T) {
 	f.do("GET", "/readyz", "", nil).want(t, 200, "")
 }
 
+// keySetAuth lists key sets and is ready or not as the test says.
+type keySetAuth struct {
+	authn.Authenticator
+	sets     []authn.KeySetStatus
+	notReady atomic.Bool
+}
+
+func (k *keySetAuth) KeySets() []authn.KeySetStatus { return k.sets }
+func (k *keySetAuth) Ready(context.Context) error {
+	if k.notReady.Load() {
+		return authn.ErrWorkloadNotReady
+	}
+	return nil
+}
+
+// /readyz lists every key set. A people's set past its limit is shown and leaves the core ready (it refuses that issuer's
+// tokens alone); the workload's expiry is the 503.
+func TestReadinessListsTheKeySets(t *testing.T) {
+	cfg := config(t, "")
+	a := &keySetAuth{Authenticator: core.DevAuthenticator(), sets: []authn.KeySetStatus{
+		{Name: "workload", State: authn.KeySetOK, AgeSeconds: 12, RefreshSeconds: 300, MaxStaleSeconds: 3600},
+		{Name: "people-oidc", State: authn.KeySetExpired, AgeSeconds: 4000, RefreshSeconds: 300, MaxStaleSeconds: 3600}}}
+	cfg.Auth = a
+	f := newFixture(t, cfg)
+	r := f.do("GET", "/readyz", "", nil).want(t, 200, "")
+	sets, _ := r.body["key_sets"].([]any)
+	if len(sets) != 2 || sets[1].(map[string]any)["name"] != "people-oidc" || sets[1].(map[string]any)["state"] != "expired" ||
+		sets[0].(map[string]any)["max_stale_seconds"] != float64(3600) {
+		t.Fatalf("key_sets %v", r.body["key_sets"])
+	}
+	a.notReady.Store(true)
+	r = f.do("GET", "/readyz", "", nil).want(t, 503, "workload authentication not ready")
+	if sets, _ := r.body["key_sets"].([]any); len(sets) != 2 {
+		t.Fatalf("key_sets %v", r.body["key_sets"])
+	}
+	// without key sets the field is absent
+	f2 := memFixture(t)
+	if r := f2.do("GET", "/readyz", "", nil).want(t, 200, ""); r.body["key_sets"] != nil {
+		t.Fatalf("key_sets %v", r.body["key_sets"])
+	}
+}
+
 func TestEveryRouteIsServedAndAnswersJSON(t *testing.T) {
 	f := memFixture(t)
 	for _, rt := range server.Routes() {

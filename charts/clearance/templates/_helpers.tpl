@@ -207,6 +207,20 @@ accepts with jwks. */}}
 {{- if not (or (kindIs "invalid" .) (and (kindIs "string" .) (eq . ""))) }}true{{ end -}}
 {{- end -}}
 
+{{/* The key settings of one signing key set (people's OIDC, GitHub Actions, another cluster): called with a dict of path (the
+values' name, for messages), on (the set is configured: bool), refresh and stale (the values). Refused when the set is not
+configured but a setting is; otherwise checked like auth.workload.keyRefresh and keyMaxStale: type, size, bounds (refresh 1m
+to 1h, default 5m; stale refresh to 24h, default 1h), stale not below refresh. Prints nothing. */}}
+{{- define "clearance.keySetPolicy" -}}
+{{- if not .on -}}
+{{- if or (include "clearance.workloadSet" .refresh) (include "clearance.workloadSet" .stale) }}{{ fail (printf "%s.keyRefresh and %s.keyMaxStale need %s" .path .path .need) }}{{ end -}}
+{{- else -}}
+{{- $r := int (include "clearance.durationSeconds" (dict "v" .refresh "def" "5m" "name" (printf "%s.keyRefresh" .path) "min" 60 "max" 3600)) -}}
+{{- $s := int (include "clearance.durationSeconds" (dict "v" .stale "def" "1h" "name" (printf "%s.keyMaxStale" .path) "min" 60 "max" 86400)) -}}
+{{- if lt $s $r }}{{ fail (printf "%s.keyMaxStale (%d s) is shorter than %s.keyRefresh (%d s): the keys would expire before they are fetched again" .path $s .path $r) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
 {{/* auth.workload.mode: tokenreview (default) or jwks, checked once for every use. jwks needs the pinned issuer; the issuer and
 the age mean nothing without it, so they are refused then rather than ignored. */}}
 {{- define "clearance.workloadMode" -}}
@@ -379,6 +393,15 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" "oidc" "on" .Values.oidc.issuer "need" "oidc.issuer" "refresh" .Values.oidc.keyRefresh "stale" .Values.oidc.keyMaxStale) }}
+{{- with .Values.oidc.keyRefresh }}
+- name: CLEARANCE_OIDC_KEY_REFRESH
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.oidc.keyMaxStale }}
+- name: CLEARANCE_OIDC_KEY_MAX_STALE
+  value: {{ . | quote }}
+{{- end }}
 {{- if .Values.foreignCluster.issuer }}
 - name: CLEARANCE_FOREIGN_ISSUER
   value: {{ .Values.foreignCluster.issuer | quote }}
@@ -391,18 +414,37 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" "foreignCluster" "on" .Values.foreignCluster.issuer "need" "foreignCluster.issuer" "refresh" .Values.foreignCluster.keyRefresh "stale" .Values.foreignCluster.keyMaxStale) }}
+{{- with .Values.foreignCluster.keyRefresh }}
+- name: CLEARANCE_FOREIGN_KEY_REFRESH
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.foreignCluster.keyMaxStale }}
+- name: CLEARANCE_FOREIGN_KEY_MAX_STALE
+  value: {{ . | quote }}
+{{- end }}
 {{- with .Values.foreignClusters }}
 {{- range $i, $c := . }}
 {{- if not $c.cluster }}{{ fail (printf "foreignClusters[%d].cluster is required" $i) }}{{ end }}
 {{- if not $c.issuer }}{{ fail (printf "foreignClusters[%d].issuer is required" $i) }}{{ end }}
 {{- if not (hasPrefix "https://" $c.issuer) }}{{ fail (printf "foreignClusters[%d].issuer must be an https URL" $i) }}{{ end }}
 {{- if not $c.serviceAccounts }}{{ fail (printf "foreignClusters[%d].serviceAccounts is required" $i) }}{{ end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" (printf "foreignClusters[%d]" $i) "on" true "need" "" "refresh" $c.keyRefresh "stale" $c.keyMaxStale) }}
 {{- end }}
 - name: CLEARANCE_FOREIGN_CLUSTERS
   value: {{ toJson . | quote }}
 {{- end }}
 {{- with .Values.githubActions.audience }}
 - name: CLEARANCE_GITHUB_OIDC_AUDIENCE
+  value: {{ . | quote }}
+{{- end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" "githubActions" "on" .Values.githubActions.audience "need" "githubActions.audience" "refresh" .Values.githubActions.keyRefresh "stale" .Values.githubActions.keyMaxStale) }}
+{{- with .Values.githubActions.keyRefresh }}
+- name: CLEARANCE_GITHUB_OIDC_KEY_REFRESH
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.githubActions.keyMaxStale }}
+- name: CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE
   value: {{ . | quote }}
 {{- end }}
 {{- with .Values.githubActions.allowed }}
@@ -729,6 +771,19 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- if not (has (toString $s.binding) (list "checkpoint" "none")) }}{{ fail "sync.send.binding is checkpoint or none" }}{{ end -}}
 {{- if and (eq (toString $s.binding) "checkpoint") (not .Values.ledger.enabled) }}{{ fail "sync.send.binding checkpoint needs ledger.enabled (a checkpoint stream is bound by the log's signed checkpoint); register the stream with binding none and set sync.send.binding none to send without it" }}{{ end -}}
 {{- if or (lt (int $s.tokenExpirationSeconds) 600) (gt (int $s.tokenExpirationSeconds) 86400) }}{{ fail "sync.send.tokenExpirationSeconds is 600 to 86400" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The sync receiver's refusals (C-24): values that would silently do nothing, and a receiver nobody could use (writes are never public). */}}
+{{- define "clearance.syncReceiveGuards" -}}
+{{- $r := .Values.sync.receive -}}
+{{- if not $r.enabled }}
+{{- if or $r.limits.maxEntries $r.limits.maxBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- else }}
+{{- $appender := false -}}
+{{- range .Values.providers | default list }}{{ if has "sync.entries" (.routes | default list) }}{{ $appender = true }}{{ end }}{{ end -}}
+{{- if not (or $appender .Values.admins) }}{{ fail "sync.receive.enabled needs a provider whose routes list sync.entries (with kinds [audit.event]) in providers, or admins: with neither, no one could use the receiver" }}{{ end -}}
+{{- if or (and $r.rate.requestsPerSecond (not $r.rate.bytesPerSecond)) (and $r.rate.bytesPerSecond (not $r.rate.requestsPerSecond)) }}{{ fail "sync.receive.rate needs requestsPerSecond and bytesPerSecond together" }}{{ end -}}
 {{- end -}}
 {{- end -}}
 

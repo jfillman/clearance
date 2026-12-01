@@ -992,9 +992,24 @@ type Ready struct {
 	Ledger *LedgerStatus `json:"ledger,omitempty"`
 	// Sync is the sync sender's progress and errors (C-26); absent when the sender is off.
 	Sync *SyncStatus `json:"sync,omitempty"`
+	// SyncReceive is the sync receiver's counters (C-24); absent when the receiver is off.
+	SyncReceive *SyncReceiveStatus `json:"sync_receive,omitempty"`
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read; until they have those routes
 	// answer 503 with Retry-After while the core stays ready.
 	Indexes *IndexStatus `json:"indexes,omitempty"`
+	// KeySets is the state of every signing key set the core reads (workload, people-oidc, github-actions, foreign-<cluster>);
+	// only the workload set expiring makes the core unready.
+	KeySets []KeySetStatus `json:"key_sets,omitempty"`
+}
+
+// KeySetStatus is one signing key set's state in /readyz: unfetched, ok, stale (past its refresh, still trusted) or expired (past
+// its limit: that issuer's tokens are refused).
+type KeySetStatus struct {
+	Name            string `json:"name"`
+	State           string `json:"state"`
+	AgeSeconds      int64  `json:"age_seconds"`
+	RefreshSeconds  int64  `json:"refresh_seconds,omitempty"`
+	MaxStaleSeconds int64  `json:"max_stale_seconds,omitempty"`
 }
 
 // IndexStatus is the state of the indexes the core reads in the background at start.
@@ -1003,6 +1018,53 @@ type IndexStatus struct {
 	Revocations    bool  `json:"revocations"`
 	Receipts       bool  `json:"receipts"`
 	FailedAttempts int64 `json:"failed_attempts"`
+}
+
+// SyncReceiveStatus is the sync receiver's counters in GET /readyz (C-24): requests by result, batch sizes and the writer queue,
+// never a label of an entry, a key, a principal or a provider.
+type SyncReceiveStatus struct {
+	Entries SyncReceiveRoute `json:"entries"`
+	Queue   SyncReceiveQueue `json:"queue"`
+	// RefusalRecords is how many sync.refused records this process wrote; RefusalsSuppressed how many refusals it counted into
+	// them instead of writing one each.
+	RefusalRecords     int64 `json:"refusal_records"`
+	RefusalsSuppressed int64 `json:"refusals_suppressed"`
+}
+
+// SyncReceiveRoute is POST /v1/sync/entries's counters.
+type SyncReceiveRoute struct {
+	Requests  SyncReceiveResults   `json:"requests"`
+	Acked     int64                `json:"acked"`
+	Duplicate int64                `json:"duplicate"`
+	BatchSize SyncReceiveBatchSize `json:"batch_size"`
+}
+
+// SyncReceiveResults are a route's requests by result.
+type SyncReceiveResults struct {
+	OK              int64 `json:"ok"`
+	Stopped         int64 `json:"stopped"`
+	BadRequest      int64 `json:"bad_request"`
+	TooLarge        int64 `json:"too_large"`
+	Unsupported     int64 `json:"unsupported"`
+	Forbidden       int64 `json:"forbidden"`
+	Unauthenticated int64 `json:"unauthenticated"`
+	RateLimited     int64 `json:"rate_limited"`
+	Busy            int64 `json:"busy"`
+	Unavailable     int64 `json:"unavailable"`
+}
+
+// SyncReceiveBatchSize is the entries per batch of the batches that got as far as a decision.
+type SyncReceiveBatchSize struct {
+	Batches int64 `json:"batches"`
+	Entries int64 `json:"entries"`
+	Last    int64 `json:"last"`
+	Max     int64 `json:"max"`
+}
+
+// SyncReceiveQueue is the receiver's writer queue: the requests in it now, and the most it takes.
+type SyncReceiveQueue struct {
+	Depth int64 `json:"depth"`
+	Limit int   `json:"limit"`
 }
 
 // SyncStatus is the sync sender's status in GET /readyz (C-26).

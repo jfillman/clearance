@@ -14,7 +14,7 @@ func TestConsistencyToTheLatestCheckpoint(t *testing.T) {
 	k := newKey(t, origin)
 	lab := newLab(t, k)
 	st := newChain(t)
-	s, err := ledger.Open(bg, lab.config(t.TempDir(), logKey(k)), st, st, nil, quiet())
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
 	if err != nil {
 		t.Fatal(err)
 	}

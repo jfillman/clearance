@@ -363,3 +363,108 @@ func TestKeyCacheSettings(t *testing.T) {
 		}
 	}
 }
+
+// Every other key set (people's OIDC, GitHub Actions, another cluster, each entry of a list) has the same two settings,
+// checked the same way, and the same refusal when its issuer is not set.
+func TestOtherKeySetSettings(t *testing.T) {
+	people := []string{"--set", "oidc.issuer=https://dex.example.test", "--set", "oidc.audience=clearance", "--set", "oidc.allowedUsers={*@example.test}"}
+	foreign := []string{"--set", "foreignCluster.issuer=https://c.example.test", "--set", "foreignCluster.cluster=c", "--set", "foreignCluster.serviceAccounts={a/b}"}
+	github := []string{"--set", "githubActions.audience=clearance"}
+	entry := func(extra string) []string {
+		return []string{"--set-json", `foreignClusters=[{"cluster":"x","issuer":"https://x.example.test","serviceAccounts":["a/b"]` + extra + `}]`}
+	}
+	base := func(more ...string) []string {
+		return append([]string{"-f", valuesFile("minimal-values.yaml")}, more...)
+	}
+	// set: the variables reach both Deployments
+	objs := render(t, base(append(append(append(append([]string{}, people...), foreign...), github...),
+		"--set", "oidc.keyRefresh=2m", "--set", "oidc.keyMaxStale=20m", "--set", "foreignCluster.keyRefresh=3m", "--set", "foreignCluster.keyMaxStale=30m",
+		"--set", "githubActions.keyRefresh=4m", "--set", "githubActions.keyMaxStale=40m")...)...)
+	for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
+		e := env(container(t, find(objs, "Deployment", d)))
+		for k, v := range map[string]string{"CLEARANCE_OIDC_KEY_REFRESH": "2m", "CLEARANCE_OIDC_KEY_MAX_STALE": "20m", "CLEARANCE_FOREIGN_KEY_REFRESH": "3m",
+			"CLEARANCE_FOREIGN_KEY_MAX_STALE": "30m", "CLEARANCE_GITHUB_OIDC_KEY_REFRESH": "4m", "CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE": "40m"} {
+			if e[k] != v {
+				t.Errorf("%s: %s = %q, want %q", d, k, e[k], v)
+			}
+		}
+	}
+	// unset: nothing is emitted, the core's 5m and 1h apply
+	objs = render(t, base(append(append(append([]string{}, people...), foreign...), github...)...)...)
+	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
+		if strings.Contains(k, "_KEY_REFRESH") || strings.Contains(k, "_KEY_MAX_STALE") {
+			t.Errorf("an unset setting renders %s", k)
+		}
+	}
+	// the list form passes each entry's settings through
+	objs = render(t, base(entry(`,"keyRefresh":"7m","keyMaxStale":"70m"`)...)...)
+	if got := env(container(t, find(objs, "Deployment", "t-clearance-core")))["CLEARANCE_FOREIGN_CLUSTERS"]; !strings.Contains(got, `"keyRefresh":"7m"`) || !strings.Contains(got, `"keyMaxStale":"70m"`) {
+		t.Errorf("CLEARANCE_FOREIGN_CLUSTERS = %s", got)
+	}
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"people numeric zero":                    {append(append([]string{}, people...), "--set", "oidc.keyRefresh=0"), "oidc.keyRefresh"},
+		"people numeric":                         {append(append([]string{}, people...), "--set", "oidc.keyMaxStale=3600"), "oidc.keyMaxStale"},
+		"people wrapping hours":                  {append(append([]string{}, people...), "--set", "oidc.keyMaxStale=5124095576030433h"), "oidc.keyMaxStale"},
+		"people refresh under 1m":                {append(append([]string{}, people...), "--set", "oidc.keyRefresh=59s"), "oidc.keyRefresh"},
+		"people refresh over 1h":                 {append(append([]string{}, people...), "--set", "oidc.keyRefresh=61m", "--set", "oidc.keyMaxStale=2h"), "oidc.keyRefresh"},
+		"people stale over a day":                {append(append([]string{}, people...), "--set", "oidc.keyMaxStale=25h"), "oidc.keyMaxStale"},
+		"people stale below refresh":             {append(append([]string{}, people...), "--set", "oidc.keyRefresh=10m", "--set", "oidc.keyMaxStale=5m"), "shorter than"},
+		"foreign not a duration":                 {append(append([]string{}, foreign...), "--set", "foreignCluster.keyRefresh=often"), "foreignCluster.keyRefresh"},
+		"github stale below the default refresh": {append(append([]string{}, github...), "--set", "githubActions.keyMaxStale=2m"), "shorter than"},
+		"people without an issuer":               {[]string{"--set", "oidc.keyRefresh=5m"}, "need oidc.issuer"},
+		"foreign without an issuer":              {[]string{"--set", "foreignCluster.keyMaxStale=1h"}, "need foreignCluster.issuer"},
+		"github without an audience":             {[]string{"--set", "githubActions.keyRefresh=5m"}, "need githubActions.audience"},
+		"an entry's refresh under 1m":            {entry(`,"keyRefresh":"10s"`), "foreignClusters[0].keyRefresh"},
+		"an entry's numeric stale":               {entry(`,"keyMaxStale":3600`), "foreignClusters[0].keyMaxStale"},
+		"an entry's stale below its refresh":     {entry(`,"keyRefresh":"10m","keyMaxStale":"5m"`), "shorter than"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := helm(t, base(c.args...)...)
+			if err == nil || !strings.Contains(out, c.want) {
+				t.Fatalf("%v\n%.300s", err, out)
+			}
+		})
+	}
+	for _, kv := range [][2]string{{"1m", "1m"}, {"1h", "24h"}, {"90s", "1h30m"}} {
+		if _, err := helm(t, base(append(append([]string{}, people...), "--set", "oidc.keyRefresh="+kv[0], "--set", "oidc.keyMaxStale="+kv[1])...)...); err != nil {
+			t.Errorf("%v refused: %v", kv, err)
+		}
+	}
+}
+
+// keySetsFullEnv is the key set variables of the other issuers a Deployment gets from ci/keysets-values.yaml: off by default, so
+// the coverage tests look for them in this second render.
+func keySetsFullEnv(t *testing.T, deployment string) map[string]bool {
+	t.Helper()
+	objs := render(t, "-f", valuesFile("keysets-values.yaml"))
+	out := map[string]bool{}
+	for k := range env(container(t, find(objs, "Deployment", deployment))) {
+		if strings.HasSuffix(k, "_KEY_REFRESH") || strings.HasSuffix(k, "_KEY_MAX_STALE") {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func TestEveryKeySetVariableIsAChartValue(t *testing.T) {
+	var names []string
+	for _, n := range authn.EnvVars {
+		if (strings.HasSuffix(n, "_KEY_REFRESH") || strings.HasSuffix(n, "_KEY_MAX_STALE")) && !strings.HasPrefix(n, "CLEARANCE_WORKLOAD_") {
+			names = append(names, n)
+		}
+	}
+	if len(names) != 6 {
+		t.Fatalf("authn.EnvVars has %v", names)
+	}
+	for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
+		got := keySetsFullEnv(t, d)
+		for _, n := range names {
+			if !got[n] {
+				t.Errorf("%s: %s has no chart value", d, n)
+			}
+		}
+	}
+}

@@ -18,7 +18,7 @@ CONTRACT_VERSION = "1.0.0"
 
 RECORD_KINDS: tuple[str, ...] = ("session.open", "run.launch", "run.delete", "run.finish", "human.answer", "session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome", "deploy.exception", "deploy.degraded", "federated.decision", "observation", "assessment", "resolution", "observation.health", "observation.verification", "grc.push", "grc.report")
 
-__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
+__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvSyncRoute", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -93,6 +93,26 @@ class Attestation(Model):
     backend: str | None = None
     detail: str | None = None
     enabled: bool
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class AuthnKeySetStatus(Model):
+    """Contract schema AuthnKeySetStatus."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("age_seconds", "age_seconds", ("int",), True),
+        Field("max_stale_seconds", "max_stale_seconds", ("int",), False),
+        Field("name", "name", ("str",), True),
+        Field("refresh_seconds", "refresh_seconds", ("int",), False),
+        Field("state", "state", ("str",), True),
+    )
+
+    age_seconds: int
+    max_stale_seconds: int | None = None
+    name: str
+    refresh_seconds: int | None = None
+    state: str
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -2364,10 +2384,12 @@ class Ready(Model):
         Field("error", "error", ("str",), False),
         Field("head", "head", ("int",), True),
         Field("indexes", "indexes", ("nullable", ("ref", "IndexStatus")), False),
+        Field("key_sets", "key_sets", ("list", ("ref", "AuthnKeySetStatus")), False),
         Field("ledger", "ledger", ("nullable", ("ref", "LedgerStatus")), False),
         Field("ok", "ok", ("bool",), True),
         Field("policy", "policy", ("ref", "PolicyRef"), True),
         Field("sync", "sync", ("nullable", ("ref", "SyncsendStatus")), False),
+        Field("sync_receive", "sync_receive", ("nullable", ("ref", "SyncrecvStatus")), False),
     )
 
     attestation: Attestation
@@ -2375,10 +2397,12 @@ class Ready(Model):
     error: str | None = None
     head: int
     indexes: IndexStatus | None = None
+    key_sets: list[AuthnKeySetStatus] | None = None
     ledger: LedgerStatus | None = None
     ok: bool
     policy: PolicyRef
     sync: SyncsendStatus | None = None
+    sync_receive: SyncrecvStatus | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -3134,6 +3158,104 @@ class SubjectProperties(Model):
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
+class SyncrecvBatchSize(Model):
+    """Contract schema SyncrecvBatchSize."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("batches", "batches", ("int",), True),
+        Field("entries", "entries", ("int",), True),
+        Field("last", "last", ("int",), True),
+        Field("max", "max", ("int",), True),
+    )
+
+    batches: int
+    entries: int
+    last: int
+    max: int
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class SyncrecvQueue(Model):
+    """Contract schema SyncrecvQueue."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("depth", "depth", ("int",), True),
+        Field("limit", "limit", ("int",), True),
+    )
+
+    depth: int
+    limit: int
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class SyncrecvResults(Model):
+    """Contract schema SyncrecvResults."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("bad_request", "bad_request", ("int",), True),
+        Field("busy", "busy", ("int",), True),
+        Field("forbidden", "forbidden", ("int",), True),
+        Field("ok", "ok", ("int",), True),
+        Field("rate_limited", "rate_limited", ("int",), True),
+        Field("stopped", "stopped", ("int",), True),
+        Field("too_large", "too_large", ("int",), True),
+        Field("unauthenticated", "unauthenticated", ("int",), True),
+        Field("unavailable", "unavailable", ("int",), True),
+        Field("unsupported", "unsupported", ("int",), True),
+    )
+
+    bad_request: int
+    busy: int
+    forbidden: int
+    ok: int
+    rate_limited: int
+    stopped: int
+    too_large: int
+    unauthenticated: int
+    unavailable: int
+    unsupported: int
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class SyncrecvStatus(Model):
+    """Contract schema SyncrecvStatus."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("entries", "entries", ("ref", "SyncrecvSyncRoute"), True),
+        Field("queue", "queue", ("ref", "SyncrecvQueue"), True),
+        Field("refusal_records", "refusal_records", ("int",), True),
+        Field("refusals_suppressed", "refusals_suppressed", ("int",), True),
+    )
+
+    entries: SyncrecvSyncRoute
+    queue: SyncrecvQueue
+    refusal_records: int
+    refusals_suppressed: int
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class SyncrecvSyncRoute(Model):
+    """Contract schema SyncrecvSyncRoute."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("acked", "acked", ("int",), True),
+        Field("batch_size", "batch_size", ("ref", "SyncrecvBatchSize"), True),
+        Field("duplicate", "duplicate", ("int",), True),
+        Field("requests", "requests", ("ref", "SyncrecvResults"), True),
+    )
+
+    acked: int
+    batch_size: SyncrecvBatchSize
+    duplicate: int
+    requests: SyncrecvResults
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
 class SyncsendStatus(Model):
     """Contract schema SyncsendStatus."""
 
@@ -3462,6 +3584,7 @@ MODELS: dict[str, type[Model]] = {
     "ActionProperties": ActionProperties,
     "AgentDef": AgentDef,
     "Attestation": Attestation,
+    "AuthnKeySetStatus": AuthnKeySetStatus,
     "BackdateRefusal": BackdateRefusal,
     "BreakglassList": BreakglassList,
     "Budgets": Budgets,
@@ -3599,6 +3722,11 @@ MODELS: dict[str, type[Model]] = {
     "StoreSchemaInfo": StoreSchemaInfo,
     "Subject": Subject,
     "SubjectProperties": SubjectProperties,
+    "SyncrecvBatchSize": SyncrecvBatchSize,
+    "SyncrecvQueue": SyncrecvQueue,
+    "SyncrecvResults": SyncrecvResults,
+    "SyncrecvStatus": SyncrecvStatus,
+    "SyncrecvSyncRoute": SyncrecvSyncRoute,
     "SyncsendStatus": SyncsendStatus,
     "TargetsGate": TargetsGate,
     "TargetsObserver": TargetsObserver,

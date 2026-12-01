@@ -305,9 +305,17 @@ instance that a registered provider recorded: `audit` is `{action, actor {type, 
 after_sha256, result (ok, refused, failed), detail, occurred_at}`, all claimed, with the provider's name and its idempotency
 key in `source` `{name, event_id}`. The fields sit in one object because `action`, `actor` and `target` are other kinds'
 top-level fields with other types. It carries no coverage, tier or decision: it says a provider said something, never that
-Clearance decided. It is written through the sync entries route ([sync.md](sync.md)); `POST /v1/records` does not accept it
-in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the lab-shaped chain with audit.event records and
+Clearance decided. It is written through the sync entries route ([sync.md](sync.md#the-entries-receiver)), which also holds the
+sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the lab-shaped chain with audit.event records and
 verifies it whole against this schema.
+
+## The sync.refused record (C-24)
+
+The core's own record of an authenticated appender's refused request on the entries route ([sync.md](sync.md#the-entries-receiver)):
+`tool` `sync.refused`, `principal` (verified: the authenticated caller) and `sync` `{route, provider, code, index, reason,
+suppressed}`, with the receive `ts` and the writer all verified. At most one per (provider, code) per refusal interval;
+`suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
+content.
 
 ## Versioning rule
 
