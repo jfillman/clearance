@@ -778,7 +778,7 @@ maxAge: {{ get $m "maxAge" | default "" | quote }}
 {{- define "clearance.syncReceiveGuards" -}}
 {{- $r := .Values.sync.receive -}}
 {{- if not $r.enabled }}
-{{- if or $r.limits.maxEntries $r.limits.maxBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- if or $r.limits.maxEntries $r.limits.maxBody $r.limits.maxRecords $r.limits.maxStreamBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
 {{- else }}
 {{- $appender := false -}}
 {{- range .Values.providers | default list }}{{ if has "sync.entries" (.routes | default list) }}{{ $appender = true }}{{ end }}{{ end -}}

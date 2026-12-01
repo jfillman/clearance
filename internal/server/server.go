@@ -89,6 +89,8 @@ type Options struct {
 	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
 	// It needs a registered appender (a provider whose routes list sync.entries), which the core checks at start.
 	SyncReceive *syncrecv.Config
+	// SyncAdmins are the principal globs (CLEARANCE_ADMINS) that register mirrored streams and read any of them (C-25).
+	SyncAdmins []string
 	// LedgerKeys serves GET /v1/ledger/keys and /v1/ledger/vkeys from the store's key table: the ledger's log key is
 	// minted by the core (C-19). Off, both answer 404.
 	LedgerKeys bool
@@ -211,6 +213,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {
 			return nil, err
 		}
+
 	}
 	s.life, s.lifeStop = context.WithCancel(context.Background())
 	if err = s.startupPass(ctx); err != nil {
@@ -225,6 +228,12 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	s.mountServices()
 	if s.sync != nil {
 		s.mux.HandleFunc("POST "+SyncEntriesPath, s.syncEntries)
+		if _, ok := opt.Store.(store.SyncReader); ok { // a store that does not hold mirrored streams serves the entries route only
+			s.mux.HandleFunc("POST "+SyncRecordsPath, s.syncRecords)
+			s.mux.HandleFunc("POST "+SyncCheckpointsPath, s.syncCheckpoints)
+			s.mux.HandleFunc("PUT "+SyncStreamPattern, s.syncRegisterStream)
+			s.mux.HandleFunc("GET "+SyncStreamPattern, s.syncGetStream)
+		}
 	}
 	s.warmSince = time.Now()
 	s.startWarm()
@@ -430,7 +439,7 @@ func (s *Server) bodyCap(next http.Handler) http.Handler {
 		limit, mounted := capFor(r)
 		// The entries route answers its own declared-length refusal once the caller is authenticated (413 with max_body,
 		// counted); the read below is still capped at the ceiling.
-		own := s.sync != nil && r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath
+		own := s.sync != nil && r.Method == http.MethodPost && (r.URL.Path == SyncEntriesPath || r.URL.Path == SyncRecordsPath || r.URL.Path == SyncCheckpointsPath)
 		if r.ContentLength > limit && !own {
 			writeError(w, http.StatusRequestEntityTooLarge, "body too large")
 			return
@@ -448,6 +457,9 @@ func (s *Server) bodyCap(next http.Handler) http.Handler {
 func capFor(r *http.Request) (int64, bool) {
 	if r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath {
 		return syncrecv.CeilingMaxBody, false // the route holds the configured limit, and answers 413 with it
+	}
+	if r.Method == http.MethodPost && (r.URL.Path == SyncRecordsPath || r.URL.Path == SyncCheckpointsPath) {
+		return syncrecv.CeilingMaxStreamBody, false
 	}
 	for _, rt := range Routes() {
 		if rt.Method == r.Method && rt.matches(r.URL.Path) {

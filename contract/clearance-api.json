@@ -3847,6 +3847,84 @@
         ],
         "type": "object"
       },
+      "SyncstreamCheckpointInfo": {
+        "properties": {
+          "received_at": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "received_at",
+          "root",
+          "size"
+        ],
+        "type": "object"
+      },
+      "SyncstreamHead": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "SyncstreamState": {
+        "properties": {
+          "attested_count": {
+            "type": "integer"
+          },
+          "binding": {
+            "type": "string"
+          },
+          "checkpoint": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncstreamCheckpointInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "diverged": {
+            "type": "boolean"
+          },
+          "head": {
+            "$ref": "#/components/schemas/SyncstreamHead"
+          },
+          "stream": {
+            "type": "string"
+          },
+          "unknown_kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "attested_count",
+          "binding",
+          "checkpoint",
+          "head",
+          "stream",
+          "unknown_kinds"
+        ],
+        "type": "object"
+      },
       "TargetDetail": {
         "properties": {
           "changes": {
@@ -7083,6 +7161,190 @@
           "notifier"
         ],
         "x-clearance-stream": true
+      }
+    },
+    "/v1/sync/streams/{id}": {
+      "get": {
+        "operationId": "getSyncStream",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncstreamState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one of the stream's registered principals or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the route is no oracle for which streams exist",
+        "x-clearance-roles": [
+          "person",
+          "delegate",
+          "auditor",
+          "sync"
+        ]
+      }
+    },
+    "/v1/sync/streams/{id}/records": {
+      "get": {
+        "operationId": "listSyncRecords",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller must be one of the stream's registered principals or an admin (403 otherwise)",
+        "x-clearance-roles": [
+          "person",
+          "delegate",
+          "auditor",
+          "sync"
+        ]
       }
     },
     "/v1/targets": {

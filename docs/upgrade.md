@@ -107,6 +107,11 @@ before, and one that sets the old names does too: `tools/charttest` holds the pr
 compares them byte for byte. Migration 2 (`clearance_ledger_keys`) is an expand migration: a core of the release before
 runs on it, and nothing reads it unless `ledger.key.source` is `minted`.
 
+Migration 3 (`sync-streams`, release 0.63.0) is an expand migration too: four tables for the mirrored streams of the sync receiver
+(`clearance_sync_streams`, `_records`, `_checkpoints`, `_attestations`, [sync.md](sync.md#what-the-receiver-stores)). A core of the release
+before runs on it, and nothing writes or reads them unless `sync.receive.enabled` is on and an admin registers a stream. The tables hold
+copies of other chains' records: they are kept on a rollback and a restore, like any table.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

@@ -1,0 +1,338 @@
+package memory
+
+import (
+	"bytes"
+	"context"
+	"slices"
+	"time"
+
+	"github.com/jfillman/clearance/internal/store"
+)
+
+var (
+	_ store.SyncReader = (*Store)(nil)
+	_ store.SyncReader = (*tx)(nil)
+	_ store.SyncWriter = (*tx)(nil)
+)
+
+// memStream is a stream's state. Its slices only ever grow (append-only), so a transaction's shallow copy shares the
+// committed rows and a rolled-back one leaves them as they were.
+type memStream struct {
+	meta store.SyncStream
+	recs []store.SyncRecord
+	cps  []store.SyncCheckpoint
+	atts []store.SyncAttestation
+}
+
+func cloneMeta(m store.SyncStream) store.SyncStream {
+	m.VKeys, m.Principals = slices.Clone(m.VKeys), slices.Clone(m.Principals)
+	m.AnchorFrontier, m.Frontier = slices.Clone(m.AnchorFrontier), slices.Clone(m.Frontier)
+	return m
+}
+
+func (m *memStream) clone() *memStream {
+	c := *m
+	c.meta = cloneMeta(m.meta)
+	return &c
+}
+
+// committed reads a stream of the committed state.
+func (s *Store) syncGet(id string) (*memStream, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return nil, ErrClosed
+	}
+	m, ok := s.syn[id]
+	if !ok {
+		return nil, store.ErrNotFound
+	}
+	return m, nil
+}
+
+func (s *Store) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return store.SyncStream{}, err
+	}
+	return cloneMeta(m.meta), nil
+}
+
+func (s *Store) SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	return m.hashes(from, to), nil
+}
+
+func (s *Store) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	return m.records(from, limit), nil
+}
+
+func (s *Store) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(m.cps), nil
+}
+
+func (s *Store) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return store.SyncCheckpoint{}, err
+	}
+	if len(m.cps) == 0 {
+		return store.SyncCheckpoint{}, store.ErrNotFound
+	}
+	return m.cps[len(m.cps)-1], nil
+}
+
+func (s *Store) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(m.atts), nil
+}
+
+// The records of a stream start at the anchor: recs[i] is seq AnchorCount+i.
+func (m *memStream) hashes(from, to int64) []string {
+	a := m.meta.AnchorCount
+	from = max(from, a)
+	var out []string
+	for seq := from; seq < to && seq-a < int64(len(m.recs)); seq++ {
+		out = append(out, m.recs[seq-a].Hash)
+	}
+	return out
+}
+
+func (m *memStream) records(from int64, limit int) []store.SyncRecord {
+	a := m.meta.AnchorCount
+	from = max(from, a)
+	var out []store.SyncRecord
+	for seq := from; len(out) < limit && seq-a < int64(len(m.recs)); seq++ {
+		r := m.recs[seq-a]
+		r.Raw = bytes.Clone(r.Raw)
+		out = append(out, r)
+	}
+	return out
+}
+
+// view is the stream as this transaction sees it.
+func (t *tx) syncView(id string) (*memStream, error) {
+	if m, ok := t.syn[id]; ok {
+		return m, nil
+	}
+	return t.s.syncGet(id)
+}
+
+func (t *tx) syncOwn(id string) (*memStream, error) {
+	if m, ok := t.syn[id]; ok {
+		return m, nil
+	}
+	m, err := t.s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	m = m.clone()
+	if t.syn == nil {
+		t.syn = map[string]*memStream{}
+	}
+	t.syn[id] = m
+	return m, nil
+}
+
+func (t *tx) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
+	if err := t.lock(); err != nil {
+		return store.SyncStream{}, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return store.SyncStream{}, err
+	}
+	return cloneMeta(m.meta), nil
+}
+
+func (t *tx) SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error) {
+	if err := t.lock(); err != nil {
+		return nil, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return nil, err
+	}
+	return m.hashes(from, to), nil
+}
+
+func (t *tx) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
+	if err := t.lock(); err != nil {
+		return nil, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return nil, err
+	}
+	return m.records(from, limit), nil
+}
+
+func (t *tx) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+	if err := t.lock(); err != nil {
+		return nil, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(m.cps), nil
+}
+
+func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
+	if err := t.lock(); err != nil {
+		return store.SyncCheckpoint{}, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return store.SyncCheckpoint{}, err
+	}
+	if len(m.cps) == 0 {
+		return store.SyncCheckpoint{}, store.ErrNotFound
+	}
+	return m.cps[len(m.cps)-1], nil
+}
+
+func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+	if err := t.lock(); err != nil {
+		return nil, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(m.atts), nil
+}
+
+func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	if _, err := t.syncView(s.ID); err == nil {
+		return store.ErrSyncStreamExists
+	}
+	s = cloneMeta(s)
+	s.HeadCount, s.HeadHash, s.Frontier = s.AnchorCount, s.AnchorHash, slices.Clone(s.AnchorFrontier)
+	s.AttestedCount, s.Diverged, s.CreatedAt = 0, false, time.Now().UTC()
+	if t.syn == nil {
+		t.syn = map[string]*memStream{}
+	}
+	t.syn[s.ID] = &memStream{meta: s}
+	return nil
+}
+
+func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals []string) error {
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncOwn(id)
+	if err != nil {
+		return err
+	}
+	m.meta.VKeys, m.meta.Principals = slices.Clone(vkeys), slices.Clone(principals)
+	return nil
+}
+
+func (t *tx) AppendSyncBatch(ctx context.Context, b store.SyncBatch) error {
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(b.Stream)
+	if err != nil {
+		return err
+	}
+	if err := store.CheckSyncBatch(m.meta, b); err != nil {
+		return err
+	}
+	m, err = t.syncOwn(b.Stream)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	for _, r := range b.Records {
+		r.Raw, r.ReceivedAt = bytes.Clone(r.Raw), now
+		m.recs = append(m.recs, r)
+	}
+	m.meta.HeadCount, m.meta.HeadHash = b.HeadCount, b.HeadHash
+	m.meta.Frontier = slices.Clone(b.Frontier)
+	m.meta.AttestedCount = b.AttestedCount
+	if a := b.Attestation; a != nil && !slices.ContainsFunc(m.atts, func(x store.SyncAttestation) bool { return x.N == a.N }) {
+		c := *a
+		c.Proof, c.ReceivedAt = slices.Clone(a.Proof), now
+		m.atts = append(slices.Clone(m.atts), c)
+		slices.SortFunc(m.atts, func(x, y store.SyncAttestation) int { return int(x.N - y.N) })
+	}
+	if c := b.Checkpoint; c != nil {
+		addCheckpoint(m, *c, now)
+	}
+	return nil
+}
+
+func addCheckpoint(m *memStream, c store.SyncCheckpoint, now time.Time) bool {
+	if slices.ContainsFunc(m.cps, func(x store.SyncCheckpoint) bool { return x.Size == c.Size }) {
+		return false
+	}
+	c.ReceivedAt = now
+	m.cps = append(slices.Clone(m.cps), c)
+	slices.SortFunc(m.cps, func(x, y store.SyncCheckpoint) int { return int(x.Size - y.Size) })
+	return true
+}
+
+func (t *tx) AddSyncCheckpoint(ctx context.Context, c store.SyncCheckpoint, attested int64) (bool, error) {
+	if err := t.lock(); err != nil {
+		return false, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(c.Stream)
+	if err != nil {
+		return false, err
+	}
+	if m.meta.Diverged {
+		return false, store.ErrSyncDiverged
+	}
+	if attested > m.meta.HeadCount {
+		return false, store.ErrSyncBackward
+	}
+	m, err = t.syncOwn(c.Stream)
+	if err != nil {
+		return false, err
+	}
+	added := addCheckpoint(m, c, time.Now().UTC())
+	m.meta.AttestedCount = max(m.meta.AttestedCount, attested)
+	return added, nil
+}
+
+func (t *tx) MarkSyncDiverged(ctx context.Context, id string) error {
+	if err := t.lock(); err != nil {
+		return err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncOwn(id)
+	if err != nil {
+		return err
+	}
+	m.meta.Diverged = true
+	return nil
+}

@@ -14,7 +14,7 @@ var receiveSet = []string{"--set", "sync.receive.enabled=true",
 func receiveFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, append([]string{"-f", valuesFile("full-values.yaml"), "--set", "sync.receive.limits.maxEntries=50",
-		"--set", "sync.receive.limits.maxBody=65536", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
+		"--set", "sync.receive.limits.maxBody=65536", "--set", "sync.receive.limits.maxRecords=50", "--set", "sync.receive.limits.maxStreamBody=1048576", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
 		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}"}, receiveSet[:2]...)...)
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
@@ -45,7 +45,7 @@ func TestSyncReceiverRendersItsSettings(t *testing.T) {
 	assertHardened(t, on)
 	assertNoClusterScopedObject(t, on)
 	e := env(container(t, find(on, "Deployment", "t-clearance-core")))
-	for k, v := range map[string]string{"CLEARANCE_SYNC_RECEIVE": "true", "CLEARANCE_SYNC_MAX_ENTRIES": "200", "CLEARANCE_SYNC_MAX_BODY": "2097152",
+	for k, v := range map[string]string{"CLEARANCE_SYNC_RECEIVE": "true", "CLEARANCE_SYNC_MAX_ENTRIES": "200", "CLEARANCE_SYNC_MAX_BODY": "2097152", "CLEARANCE_SYNC_MAX_RECORDS": "250", "CLEARANCE_SYNC_MAX_STREAM_BODY": "8388608",
 		"CLEARANCE_SYNC_RATE": "10,2097152", "CLEARANCE_SYNC_MAX_QUEUE": "16", "CLEARANCE_SYNC_REFUSAL_INTERVAL": "30m"} {
 		if e[k] != v {
 			t.Errorf("%s = %q, want %q", k, e[k], v)
@@ -58,7 +58,7 @@ func TestSyncReceiverRendersItsSettings(t *testing.T) {
 		t.Error("the api got the receiver's settings")
 	}
 	off := render(t, "-f", valuesFile("sync-receive-values.yaml"), "--set", "sync.receive.enabled=false", "--set", "sync.receive.limits.maxEntries=0",
-		"--set", "sync.receive.limits.maxBody=0", "--set", "sync.receive.rate.requestsPerSecond=0", "--set", "sync.receive.rate.bytesPerSecond=0",
+		"--set", "sync.receive.limits.maxBody=0", "--set", "sync.receive.limits.maxRecords=0", "--set", "sync.receive.limits.maxStreamBody=0", "--set", "sync.receive.rate.requestsPerSecond=0", "--set", "sync.receive.rate.bytesPerSecond=0",
 		"--set", "sync.receive.maxQueue=0", "--set", "sync.receive.refusalInterval=")
 	if strings.Join(kinds(on), ",") != strings.Join(kinds(off), ",") {
 		t.Errorf("the receiver adds objects:\n%v\n%v", kinds(on), kinds(off))
@@ -72,7 +72,7 @@ func TestSyncReceiverRendersItsSettings(t *testing.T) {
 	if me["CLEARANCE_SYNC_RECEIVE"] != "true" {
 		t.Error("not on")
 	}
-	for _, k := range []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE", "CLEARANCE_SYNC_REFUSAL_INTERVAL"} {
+	for _, k := range []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_MAX_RECORDS", "CLEARANCE_SYNC_MAX_STREAM_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE", "CLEARANCE_SYNC_REFUSAL_INTERVAL"} {
 		if v, ok := me[k]; ok {
 			t.Errorf("%s = %q was not set", k, v)
 		}

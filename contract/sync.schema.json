@@ -54,7 +54,7 @@
       ]
     },
     "error": {
-      "description": "A batch-level refusal: the body of every non-200 answer. retry_after is on 429 and 503 (integer seconds, also the Retry-After header); max_body is on 413; head is on a 409 gap, fork or ahead-of-records, so the sender can rewind.",
+      "description": "A batch-level refusal: the body of every non-200 answer. retry_after is on 429 and 503 (integer seconds, also the Retry-After header); max_body is on 413; head is on a 409 gap, fork or ahead-of-records, so the sender can rewind. index and seq name the record a refused mirror batch is about (a checkpoint stream's batch is all or nothing, so they are how the sender finds the bad record).",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -79,6 +79,14 @@
         },
         "head": {
           "$ref": "#/$defs/streamHead"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
@@ -595,6 +603,110 @@
             "type": "string",
             "maxLength": 128
           }
+        },
+        "binding": {
+          "enum": [
+            "checkpoint",
+            "none"
+          ]
+        },
+        "diverged": {
+          "type": "boolean",
+          "description": "Present and true on a stream with no binding whose checkpoint contradicted what it held: it takes no more writes."
+        }
+      }
+    },
+    "streamAnchor": {
+      "description": "The head a stream starts at: how many records the sender's chain had and the hash of the last, with the RFC 6962 compact range (frontier) of those first count leaves, node hashes left to right, largest subtree first. At count 0 the hash is the genesis hash and the frontier is empty.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "hash",
+        "frontier"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "frontier": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/hash"
+          }
+        }
+      }
+    },
+    "streamRegistration": {
+      "description": "PUT /v1/sync/streams/{id} (an admin): registers a stream. origin and every vkey (a C2SP signed-note verifier key named for the origin; a stream with no binding may list none) pin the sender's checkpoints, principals are the globs that may write and read the stream, binding is checkpoint or none, and anchor is where the stream starts (absent: genesis). The same registration again is a no-op; keys and principals may be replaced; origin, binding and anchor are what pin the chain and do not change.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "origin",
+        "vkeys",
+        "principals",
+        "binding"
+      ],
+      "properties": {
+        "origin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\s]+$"
+        },
+        "vkeys": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "principals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "binding": {
+          "enum": [
+            "checkpoint",
+            "none"
+          ]
+        },
+        "anchor": {
+          "$ref": "#/$defs/streamAnchor"
+        }
+      }
+    },
+    "streamRegistered": {
+      "description": "200 (the registration was held, or its keys and principals were replaced) or 201 (new) from PUT /v1/sync/streams/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stream",
+        "created",
+        "head"
+      ],
+      "properties": {
+        "stream": {
+          "$ref": "#/$defs/streamId"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "head": {
+          "$ref": "#/$defs/streamHead"
         }
       }
     }

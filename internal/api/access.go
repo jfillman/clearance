@@ -21,6 +21,9 @@ const (
 	RoleFeed     = "feed"     // a grant-sync agent: the cleared changes and their tokens, for its clusters only
 	RoleObserver = "observer" // CLEARANCE_API_OBSERVATION_READERS: a machine poller of the observation reads (O-5)
 	RoleAny      = "any"      // no token asked (the contract, the keys)
+	// RoleSync is any authenticated caller of a mirrored-stream read (C-25): the route admits it and the handler checks the
+	// caller against the stream's registered principals (or CLEARANCE_ADMINS) before it reads a row.
+	RoleSync = "sync"
 )
 
 // FeedRoles are the roles that may read the gate's changes and their tokens: people's, and a feed reader's.
@@ -51,6 +54,11 @@ func ParseFeedReaders(v string) ([]FeedReader, error) {
 
 // PersonRoles are the roles of every person read (api.py PERSON_ROLES). An auditor may call any route a person may.
 var PersonRoles = []string{RolePerson, RoleDelegate, RoleAuditor}
+
+// SyncRoles are the roles of the mirrored-stream reads: every authenticated caller reaches the handler, which holds the
+// stream's own registry (principals) and CLEARANCE_ADMINS against it. A delegate acting for a person is not a registered
+// principal and is refused there.
+var SyncRoles = append(slices.Clone(PersonRoles), RoleSync)
 
 // NotifierChangeRoles are the roles of the reads of the gate's changes a notifier also makes (the list, the counts, the
 // stream): not the change by id, which carries its clearance token.
@@ -172,6 +180,9 @@ func (a *Access) ViewerFor(ctx context.Context, p authn.Principal, onBehalfOf st
 	}
 	if len(held) == 0 && p.IsPerson() {
 		return a.person(ctx, p.ID, ""), nil
+	}
+	if in(roles, RoleSync) && !p.IsPerson() {
+		held = append(held, &Viewer{Role: RoleSync, Person: p.ID})
 	}
 	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.ObservationReaders) {
 		held = append(held, &Viewer{Role: RoleObserver, Person: p.ID})
