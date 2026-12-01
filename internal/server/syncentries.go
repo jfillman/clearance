@@ -166,7 +166,7 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	tooLarge := func() {
 		st.Count(syncrecv.ResultTooLarge)
-		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeTooLarge, 0, "the request is over the body limit", now)
+		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeTooLarge, 0, now)
 		syncFail(w, http.StatusRequestEntityTooLarge, syncError{Error: "the request is over the body limit", Code: syncverify.CodeTooLarge,
 			MaxBody: rcv.cfg.MaxBody})
 	}
@@ -175,15 +175,25 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.ContentLength > 0 {
-		if ok, wait := rcv.limiter.Bytes(p.ID, int(r.ContentLength), now); !ok {
+		if ok, wait := rcv.limiter.Bytes(p.ID, int(r.ContentLength), s.opt.Clock()); !ok {
 			st.Count(syncrecv.ResultRateLimited)
 			syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(wait)})
 			return
 		}
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(rcv.cfg.MaxBody)))
+	var src io.Reader = http.MaxBytesReader(w, r.Body, int64(rcv.cfg.MaxBody))
+	var metered *rateReader
+	if r.ContentLength <= 0 { // no declared length (chunked): each read is charged as it is made, so an empty budget reads nothing
+		metered = &rateReader{r: src, charge: func(n int) (bool, int) { return rcv.limiter.Bytes(p.ID, n, s.opt.Clock()) }}
+		src = metered
+	}
+	body, err := io.ReadAll(src)
 	var mbe *http.MaxBytesError
 	switch {
+	case metered != nil && metered.limited:
+		st.Count(syncrecv.ResultRateLimited)
+		syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(metered.wait)})
+		return
 	case errors.As(err, &mbe):
 		tooLarge()
 		return
@@ -192,16 +202,9 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 		syncFail(w, http.StatusBadRequest, syncError{Error: "the body could not be read", Code: syncverify.CodeInvalidRequest})
 		return
 	}
-	if r.ContentLength <= 0 { // no declared length (chunked): charged once it is known
-		if ok, wait := rcv.limiter.Bytes(p.ID, len(body), now); !ok {
-			st.Count(syncrecv.ResultRateLimited)
-			syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(wait)})
-			return
-		}
-	}
 	badRequest := func(msg string) {
 		st.Count(syncrecv.ResultBadRequest)
-		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeInvalidRequest, 0, msg, now)
+		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeInvalidRequest, 0, now)
 		syncFail(w, http.StatusBadRequest, syncError{Error: msg, Code: syncverify.CodeInvalidRequest})
 	}
 	req, bad := decodeBatch(body, rcv.cfg.MaxEntries)
@@ -251,7 +254,7 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 	if out.Stopped != nil {
 		st.Count(syncrecv.ResultStopped)
 		if !out.Stopped.Retryable {
-			s.refuseSync(ctx, p.ID, prov.Name, out.Stopped.Code, out.Stopped.Index, out.Stopped.Message, now)
+			s.refuseSync(ctx, p.ID, prov.Name, out.Stopped.Code, out.Stopped.Index, now)
 		}
 	} else {
 		st.Count(syncrecv.ResultOK)
@@ -260,20 +263,30 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// decodeBatch reads the envelope: exactly one JSON object with provider and entries and nothing else, and 1 to maxEntries
+// decodeBatch reads the envelope: exactly one JSON object with the members provider and entries (the names are exact:
+// encoding/json would match "Provider" to a struct field, and the schema does not) and nothing else, and 1 to maxEntries
 // entries. The entries stay raw: each is decoded on its own by checkEntries. A refusal is the reason for a batch-level 400.
 func decodeBatch(body []byte, maxEntries int) (SyncEntriesRequest, string) {
 	var v SyncEntriesRequest
+	const shape = "the envelope is {provider, entries}: "
 	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&v); err != nil {
-		return v, "the envelope is {provider, entries}: " + shortReason(err)
+	var members map[string]json.RawMessage
+	if err := dec.Decode(&members); err != nil || members == nil {
+		return v, shape + "a JSON object"
 	}
 	if _, err := dec.Token(); err != io.EOF {
-		return v, "the envelope is {provider, entries}: trailing data after the JSON value"
+		return v, shape + "trailing data after the JSON value"
 	}
-	if v.Provider == "" {
-		return v, "the envelope is {provider, entries}: provider is required"
+	for k := range members {
+		if k != "provider" && k != "entries" {
+			return v, shape + "a member other than provider and entries (the names are exact)"
+		}
+	}
+	if err := json.Unmarshal(members["provider"], &v.Provider); err != nil || v.Provider == "" {
+		return v, shape + "provider is a string"
+	}
+	if err := json.Unmarshal(members["entries"], &v.Entries); err != nil {
+		return v, shape + "entries is a list"
 	}
 	if n := len(v.Entries); n < 1 || n > maxEntries {
 		return v, fmt.Sprintf("entries holds 1 to %d entries, not %d", maxEntries, n)
@@ -300,15 +313,6 @@ func checkEntries(entries []json.RawMessage, lim syncverify.Limits) ([]syncverif
 		valid = append(valid, e)
 	}
 	return valid, nil
-}
-
-// shortReason is a decoder's reason cut to what an error can carry: the decoder names a field or a position, not a value.
-func shortReason(err error) string {
-	s := err.Error()
-	if len(s) > 120 {
-		s = s[:120]
-	}
-	return s
 }
 
 // batchResult is what appendEntries committed: the acked entries, the head after them, the assurance of the last, and the
@@ -342,34 +346,16 @@ func (s *Server) appendEntries(ctx context.Context, prov *Provider, entries []sy
 	wr.Verified = recordVerified
 	err := s.opt.Store.Atomic(ctx, func(tx store.Tx) error {
 		res = batchResult{}
-		for i, e := range entries {
-			ev := auditEvent(prov.Name, e, ts)
-			prior, err := tx.EventRecord(ctx, prov.Name, syncverify.KindAuditEvent, prov.Name, e.Key)
-			switch {
-			case err == nil:
-				if !sameEntry(prior, e) {
-					res.stop = &syncverify.Failure{Index: i, Seq: -1, Code: syncverify.CodeKeyReused,
-						Message: "the key is held for a different record"}
-					return nil
-				}
-				ref := refOf(prior)
-				res.acked = append(res.acked, SyncAcked{Index: i, Seq: ref.Seq, Hash: ref.Hash, Duplicate: true})
-			case errors.Is(err, store.ErrNotFound):
-				rec, err := tx.Append(ctx, ev, wr)
-				if errors.Is(err, evidence.ErrInvalid) || errors.Is(err, evidence.ErrNotStorable) || errors.Is(err, evidence.ErrEnvelopeField) {
-					// The seal refused it before anything was written: the entry is refused, the prefix still commits.
-					res.stop = &syncverify.Failure{Index: i, Seq: -1, Code: syncverify.CodeInvalidEntry, Message: "the entry cannot be recorded as sent"}
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				ref := refOf(rec)
-				res.acked = append(res.acked, SyncAcked{Index: i, Seq: ref.Seq, Hash: ref.Hash})
-			default:
-				return err
-			}
+		if err := appendLoop(ctx, tx, prov, entries, ts, wr, &res); err != nil {
+			return err
 		}
+		// The head as this transaction leaves it: the fallback if the read after the commit fails, so the head is never
+		// older than a record this answer acks.
+		seq, hash, err := tx.Head(ctx)
+		if err != nil {
+			return err
+		}
+		res.head = SyncHead{Seq: seq, Hash: hash}
 		return nil
 	})
 	if err != nil {
@@ -377,25 +363,55 @@ func (s *Server) appendEntries(ctx context.Context, prov *Provider, entries []sy
 	}
 	// Read after the commit: the head is the chain's now (another writer's record may be after this batch's, and the
 	// batch's own records are named by seq and hash above).
-	seq, hash, err := s.opt.Store.Head(ctx)
-	if err != nil {
+	if seq, hash, err := s.opt.Store.Head(ctx); err == nil {
+		res.head = SyncHead{Seq: seq, Hash: hash}
+	} else {
 		// The batch is committed and acked; a head that cannot be read is not a reason to deny it.
 		s.log.WarnContext(ctx, "sync entries: the head could not be read after the commit", "error", err.Error())
-		if n := len(res.acked); n > 0 {
-			last := res.acked[n-1]
-			seq, hash = last.Seq, last.Hash
-		}
 	}
-	res.head = SyncHead{Seq: seq, Hash: hash}
 	if n := len(res.acked); n > 0 {
 		res.assurance = store.AssuranceRecorded
 		if res.acked[n-1].Duplicate {
 			res.assurance = s.headAssurance(ctx, s.opt.Store, res.acked[n-1].Seq)
 		}
 	} else {
-		res.assurance = s.headAssurance(ctx, s.opt.Store, seq)
+		res.assurance = s.headAssurance(ctx, s.opt.Store, res.head.Seq)
 	}
 	return res, nil
+}
+
+// appendLoop is the transaction's body: the entries in order, a duplicate acked, a new key appended, and the first entry
+// that cannot be taken ends it (res.stop) with the prefix still to commit.
+func appendLoop(ctx context.Context, tx store.Tx, prov *Provider, entries []syncverify.Entry, ts string, wr evidence.Writer, res *batchResult) error {
+	for i, e := range entries {
+		ev := auditEvent(prov.Name, e, ts)
+		prior, err := tx.EventRecord(ctx, prov.Name, syncverify.KindAuditEvent, prov.Name, e.Key)
+		switch {
+		case err == nil:
+			if !sameEntry(prior, e) {
+				res.stop = &syncverify.Failure{Index: i, Seq: -1, Code: syncverify.CodeKeyReused,
+					Message: "the key is held for a different record"}
+				return nil
+			}
+			ref := refOf(prior)
+			res.acked = append(res.acked, SyncAcked{Index: i, Seq: ref.Seq, Hash: ref.Hash, Duplicate: true})
+		case errors.Is(err, store.ErrNotFound):
+			rec, err := tx.Append(ctx, ev, wr)
+			if errors.Is(err, evidence.ErrInvalid) || errors.Is(err, evidence.ErrNotStorable) || errors.Is(err, evidence.ErrEnvelopeField) {
+				// The seal refused it before anything was written: the entry is refused, the prefix still commits.
+				res.stop = &syncverify.Failure{Index: i, Seq: -1, Code: syncverify.CodeInvalidEntry, Message: "the entry cannot be recorded as sent"}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			ref := refOf(rec)
+			res.acked = append(res.acked, SyncAcked{Index: i, Seq: ref.Seq, Hash: ref.Hash})
+		default:
+			return err
+		}
+	}
+	return nil
 }
 
 // headAssurance is the assurance state of the record at seq; a state that cannot be read is never claimed as checkpointed.
@@ -444,7 +460,8 @@ func sameEntry(stored store.Record, e syncverify.Entry) bool {
 // refusal interval, in a transaction of its own, counting the refusals it left out in the next record. A request that
 // writes nothing (a 429, a caller that is not the provider it names) is not recorded, and neither is one that carried no
 // token: the middleware refused it before this runs.
-func (s *Server) refuseSync(ctx context.Context, principal, provider, code string, index int, reason string, now time.Time) {
+func (s *Server) refuseSync(ctx context.Context, principal, provider, code string, index int, now time.Time) {
+	reason := refusalReason(code)
 	rcv := s.sync
 	key := provider + "|" + code
 	rcv.refMu.Lock()
@@ -487,4 +504,44 @@ func (s *Server) SyncReceiveStatus() *syncrecv.Status {
 	}
 	st := s.sync.stats.Status()
 	return &st
+}
+
+// refusalReason is the words a sync.refused record carries for a code: fixed by the core, so a caller chooses none of the
+// text in the chain (the code and the index are their own fields, and what the caller was told is not stored).
+func refusalReason(code string) string {
+	switch code {
+	case syncverify.CodeInvalidRequest:
+		return "the envelope is not {provider, entries} or holds no entries or too many"
+	case syncverify.CodeTooLarge:
+		return "the request is over the body limit"
+	case syncverify.CodeInvalidEntry:
+		return "the entry failed the entry check"
+	case syncverify.CodeKeyReused:
+		return "the key is held for a different record"
+	case syncverify.CodeKindNotAllowed:
+		return "the entry's kind is not audit.event"
+	}
+	return "refused"
+}
+
+// errByteRate is what a metered read returns once the caller's byte budget is spent.
+var errByteRate = errors.New("over the byte rate")
+
+// rateReader charges the byte budget for every read it passes on, so a caller with nothing left has none of its body read.
+type rateReader struct {
+	r       io.Reader
+	charge  func(n int) (bool, int)
+	limited bool
+	wait    int
+}
+
+func (m *rateReader) Read(b []byte) (int, error) {
+	n, err := m.r.Read(b)
+	if n > 0 {
+		if ok, wait := m.charge(n); !ok {
+			m.limited, m.wait = true, wait
+			return 0, errByteRate
+		}
+	}
+	return n, err
 }

@@ -112,3 +112,54 @@ func TestQueueAndCounters(t *testing.T) {
 		t.Errorf("%+v", st)
 	}
 }
+
+// An explicit zero (or any interval outside the documented range) is refused, not silently replaced by the default.
+func TestAnExplicitRefusalIntervalOutsideTheRangeIsRefused(t *testing.T) {
+	for _, v := range []string{"0s", "0", "59s", "25h"} {
+		if c, err := FromEnv(env(map[string]string{"CLEARANCE_SYNC_RECEIVE": "true", "CLEARANCE_SYNC_REFUSAL_INTERVAL": v})); err == nil {
+			t.Errorf("%s accepted: %+v", v, c)
+		}
+	}
+	if c, err := FromEnv(env(map[string]string{"CLEARANCE_SYNC_RECEIVE": "true", "CLEARANCE_SYNC_REFUSAL_INTERVAL": "1m"})); err != nil || c.RefusalInterval != time.Minute {
+		t.Errorf("1m: %v %v", c, err)
+	}
+}
+
+// An idle bucket that still owes bytes is not reclaimed to make room, and a full table of debtors refuses a new principal
+// instead of handing anyone a fresh budget.
+func TestTheLimiterKeepsDebtWhenTheTableIsFull(t *testing.T) {
+	c, _ := Config{RequestsPerSecond: 2, BytesPerSecond: 100, MaxBody: 20000}.Resolved()
+	l := NewLimiter(c)
+	l.max = 3
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	if ok, _ := l.Bytes("debtor", 20000, now); !ok {
+		t.Fatal("first body")
+	}
+	l.Request("b", now)
+	l.Request("c", now)
+	// Table full (3). Two seconds on: "b" and "c" still owe a request token each (2 per second refills them in a second, so
+	// they are full again), "debtor" owes 19800 bytes.
+	later := now.Add(2 * time.Second)
+	if ok, _ := l.Request("d", later); !ok {
+		t.Fatal("a new principal is admitted once b and c have recovered")
+	}
+	if ok, wait := l.Bytes("debtor", 20000, later); ok || wait < 190 {
+		t.Fatalf("the debtor was handed a fresh budget: ok=%v wait=%d", ok, wait)
+	}
+	// Now fill the table with debtors only: a new principal is refused, and nobody's debt is cleared.
+	l2 := NewLimiter(c)
+	l2.max = 2
+	l2.Request("x", now)
+	l2.Request("x", now) // x has no request tokens left
+	l2.Request("y", now)
+	l2.Request("y", now)
+	if ok, wait := l2.Request("z", now); ok || wait < 1 {
+		t.Fatalf("a new principal in a table of debtors: ok=%v wait=%d", ok, wait)
+	}
+	if ok, _ := l2.Request("x", now); ok {
+		t.Fatal("x was handed a fresh request budget by the crowding")
+	}
+	if ok, _ := l2.Request("z", now.Add(time.Second)); !ok {
+		t.Fatal("z is admitted when a bucket has recovered")
+	}
+}

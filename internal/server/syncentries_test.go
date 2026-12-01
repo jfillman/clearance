@@ -540,6 +540,9 @@ func TestSyncAFullWriterQueueIsRefused(t *testing.T) {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
+	var once sync.Once
+	release := func() { once.Do(func() { close(slow.release) }) }
+	defer release() // runs before ts.Close, so a failed assertion cannot leave a handler blocked in the store
 	post := func(key string) (int, string) {
 		raw, _ := json.Marshal(map[string]any{"provider": provName, "entries": []any{entry(key, "a.b")}})
 		req, _ := http.NewRequest("POST", ts.URL+server.SyncEntriesPath, bytes.NewReader(raw))
@@ -560,7 +563,7 @@ func TestSyncAFullWriterQueueIsRefused(t *testing.T) {
 	if code != 429 || ra != "1" {
 		t.Fatalf("second: %d Retry-After %q", code, ra)
 	}
-	close(slow.release)
+	release()
 	if c := <-done; c != 200 {
 		t.Fatalf("first: %d", c)
 	}

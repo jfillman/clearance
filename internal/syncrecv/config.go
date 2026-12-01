@@ -142,6 +142,9 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("CLEARANCE_SYNC_REFUSAL_INTERVAL is a Go duration, not %q", v)
 		}
+		if d < MinRefusalInterval || d > MaxRefusalInterval {
+			return nil, fmt.Errorf("CLEARANCE_SYNC_REFUSAL_INTERVAL is %s to %s, not %q", MinRefusalInterval, MaxRefusalInterval, v)
+		}
 		c.RefusalInterval = d
 	}
 	r, err := c.Resolved()

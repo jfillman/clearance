@@ -219,6 +219,10 @@ authentication (an audience-bound, expiring token); a request with no token is `
 The receiver refuses to start if one entry (16 KiB) and its envelope are larger than the body limit, so a valid entry always
 fits.
 
+**The envelope's names are exact.** `provider` and `entries` must be spelled so (`Provider` is refused, although a case-insensitive decoder would take it), and no other member is allowed.
+
+**The byte budget bounds the read.** A body with a declared length is charged before it is read. One without (chunked) is charged as it is read, so a caller with no budget left has none of its body read and gets `429`.
+
 **What is checked, in order.** The caller is authenticated (`401`), is an appender (`403`), is within its rate (`429`), and
 the writer queue has room (`429`); the body is `application/json` (`415`) and within the body limit (`413`, with `max_body`);
 the envelope is `{provider, entries}` with 1 to the limit entries (`400`); the named provider is one the caller may act as
@@ -232,7 +236,7 @@ the claimed object `audit`. Its `ts` is the time the receiver stored it; the sen
 every field but `provider` and `ts` is. Idempotency is the store's `EventRecord` on (provider, `audit.event`, provider,
 key), read inside the same transaction that appends, so the check and the write are one step of the single writer. A held
 key whose stored `audit` and `source.sent_at` equal the entry's is `duplicate: true` and appends nothing; otherwise it is
-`key-reused`. `acked` counts the prefix, `head` is the chain's head after the commit and `assurance` is that of the last
+`key-reused`. `acked` counts the prefix, `head` is the chain's head after the commit (never older than a record this answer acks; on an empty chain, where the first entry was refused, `seq` is `-1` and `hash` the genesis hash) and `assurance` is that of the last
 acked entry (`recorded-not-checkpointed` for a new record, the stored state for a duplicate).
 
 **`source.sent_at`.** The entry's `ts` is stored as `source.sent_at` (RFC 3339 UTC): the sender's own claim of when the entry was made, never the record's `ts` and never used to order anything (order is the chain's `seq`). It is compared, with `audit`, when a held key is seen again, so a key resent with another `ts` is `key-reused`. The evidence schema declares it under `source`.
@@ -254,7 +258,7 @@ unauthenticated caller cannot spend a principal's budget.
 (provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`**, in a transaction of its own after the prefix is committed; the next
 record counts the refusals it left out. The record is written by the core: `tool` `sync.refused`, `principal` (verified: the
 authenticated caller), and `sync` `{route, provider, code, index, reason, suppressed}`, with the receive `ts`, all verified. The
-reason is the verifier's own words and names an index and a reason, never an entry's content. A `403`, a `429` and a `401`
+reason is a fixed sentence per code chosen by the core; nothing the caller sent (a member name, a field name, a value) is in it, and the index is its own field. A `403`, a `429` and a `401`
 write nothing; the counters below count them. The limit on records is per process, so a restart can write one more.
 
 **Counters.** The core has no `/metrics` listener, so the receiver's numbers are in `GET /readyz` under `sync_receive`

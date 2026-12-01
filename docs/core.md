@@ -910,7 +910,7 @@ A core can take batches of claimed `audit.event` entries from a registered appen
 `sync.receive.enabled`), is never open (the core refuses to start with it on unless a provider has `routes: ["sync.entries"]`
 or `CLEARANCE_ADMINS` names someone, and with `--insecure-dev-auth`), and every one of its settings with it off is refused.
 Each entry becomes one record in the core's own chain, sealed with the appender's name; a key it already holds is a
-duplicate and appends nothing. Its counters are in `GET /readyz` under `sync_receive` (requests by result, batch sizes, the
+duplicate and appends nothing, but only if the entry is the same: a held key is `duplicate: true` when its stored `audit` and `source.sent_at` equal the entry's, and `key-reused` (the batch stops at that entry, nothing after it is stored, and it is not an acknowledgement) when either differs. Its counters are in `GET /readyz` under `sync_receive` (requests by result, batch sizes, the
 writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
 `CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_RATE`, `CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`.
 

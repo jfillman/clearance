@@ -12,8 +12,9 @@ type Limiter struct {
 	reqRate, byteRate   float64
 	reqBurst, byteBurst float64
 
-	mu sync.Mutex
-	by map[string]*buckets
+	max int // the table's size (maxPrincipals; a test makes it small)
+	mu  sync.Mutex
+	by  map[string]*buckets
 }
 
 type buckets struct {
@@ -21,7 +22,7 @@ type buckets struct {
 	at         time.Time
 }
 
-// maxPrincipals bounds the table: past it the oldest idle entries are dropped (a dropped bucket restarts full).
+// maxPrincipals bounds the table.
 const maxPrincipals = 4096
 
 // NewLimiter builds the limiter of c (resolved). The byte bucket holds at least one maximal body, so a valid request is
@@ -29,32 +30,41 @@ const maxPrincipals = 4096
 func NewLimiter(c Config) *Limiter {
 	return &Limiter{reqRate: float64(c.RequestsPerSecond), byteRate: float64(c.BytesPerSecond),
 		reqBurst: float64(c.RequestsPerSecond), byteBurst: math.Max(float64(c.BytesPerSecond), float64(c.MaxBody)),
-		by: map[string]*buckets{}}
+		by: map[string]*buckets{}, max: maxPrincipals}
 }
 
+// get is the principal's bucket, refilled to now. A principal not in the table gets a full bucket if there is room, after
+// dropping the buckets that have fully recovered (a full bucket and a new one are the same, so nothing is lost). If the table
+// is full of buckets that still hold a debt, none is dropped: the new principal is refused (nil) until one recovers, so a
+// principal never gets a fresh budget by the table being crowded.
 func (l *Limiter) get(principal string, now time.Time) *buckets {
 	b := l.by[principal]
 	if b == nil {
-		if len(l.by) >= maxPrincipals {
-			for k, v := range l.by { // any idle bucket will do: it is full again after a second at most
-				if now.Sub(v.at) > time.Second {
+		if len(l.by) >= l.max {
+			for k, v := range l.by {
+				l.refill(v, now)
+				if v.req >= l.reqBurst && v.bytes >= l.byteBurst {
 					delete(l.by, k)
 				}
 			}
-			if len(l.by) >= maxPrincipals {
-				l.by = map[string]*buckets{}
+			if len(l.by) >= l.max {
+				return nil
 			}
 		}
 		b = &buckets{req: l.reqBurst, bytes: l.byteBurst, at: now}
 		l.by[principal] = b
 		return b
 	}
+	l.refill(b, now)
+	return b
+}
+
+func (l *Limiter) refill(b *buckets, now time.Time) {
 	if d := now.Sub(b.at).Seconds(); d > 0 {
 		b.req = math.Min(l.reqBurst, b.req+d*l.reqRate)
 		b.bytes = math.Min(l.byteBurst, b.bytes+d*l.byteRate)
 		b.at = now
 	}
-	return b
 }
 
 // Request takes one request token. When there is none it returns false and the whole seconds to wait (at least 1).
@@ -62,6 +72,9 @@ func (l *Limiter) Request(principal string, now time.Time) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b := l.get(principal, now)
+	if b == nil {
+		return false, 1
+	}
 	if b.req >= 1 {
 		b.req--
 		return true, 0
@@ -74,6 +87,9 @@ func (l *Limiter) Bytes(principal string, n int, now time.Time) (bool, int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	b := l.get(principal, now)
+	if b == nil {
+		return false, 1
+	}
 	need := float64(n)
 	if need > l.byteBurst {
 		need = l.byteBurst

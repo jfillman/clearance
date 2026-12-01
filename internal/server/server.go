@@ -206,9 +206,15 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		opt.MaxClockSkew = DefaultMaxClockSkew
 	}
 	s := &Server{opt: opt, log: opt.Log, mux: http.NewServeMux()}
-	s.life, s.lifeStop = context.WithCancel(context.Background())
 	var err error
+	if opt.SyncReceive != nil { // before anything that starts a goroutine: a refused setting leaves nothing running
+		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {
+			return nil, err
+		}
+	}
+	s.life, s.lifeStop = context.WithCancel(context.Background())
 	if err = s.startupPass(ctx); err != nil {
+		s.lifeStop()
 		return nil, err
 	}
 	for _, rt := range Routes() {
@@ -217,10 +223,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		}
 	}
 	s.mountServices()
-	if opt.SyncReceive != nil {
-		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {
-			return nil, err
-		}
+	if s.sync != nil {
 		s.mux.HandleFunc("POST "+SyncEntriesPath, s.syncEntries)
 	}
 	s.warmSince = time.Now()
@@ -425,7 +428,10 @@ func notePrincipal(next http.Handler) http.Handler {
 func (s *Server) bodyCap(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit, mounted := capFor(r)
-		if r.ContentLength > limit {
+		// The entries route answers its own declared-length refusal once the caller is authenticated (413 with max_body,
+		// counted); the read below is still capped at the ceiling.
+		own := s.sync != nil && r.Method == http.MethodPost && r.URL.Path == SyncEntriesPath
+		if r.ContentLength > limit && !own {
 			writeError(w, http.StatusRequestEntityTooLarge, "body too large")
 			return
 		}

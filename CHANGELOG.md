@@ -24,7 +24,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (`CLEARANCE_SYNC_RATE`, per authenticated principal) or with the writer queue full (`CLEARANCE_SYNC_MAX_QUEUE`) a caller gets `429`
   with `Retry-After` and nothing is stored. An authenticated appender's refusal is recorded as a `sync.refused` record, at most
   one per (provider, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`. Counters (requests by result, batch size, queue depth; no
-  per-entry label) are in `GET /readyz` under `sync_receive`, since the core has no `/metrics` listener. The sender's `ts` is stored as the claimed `source.sent_at` (declared in the evidence schema; compared for `key-reused`, never used for ordering).
+  per-entry label) are in `GET /readyz` under `sync_receive`, since the core has no `/metrics` listener. The sender's `ts` is stored as the claimed `source.sent_at` (declared in the evidence schema; compared for `key-reused`, never used for ordering). An appender provider is appender-only whatever its kinds list repeats; envelope member names are exact; the byte budget is charged while a chunked body is read; and the refusal record's reason is fixed text.
 
 - **The CMP CI jobs retry their release downloads (I-101).** The argo-cd chart tarball (`tools/fetch-argocd-chart.sh`:
   retried, checked against the digest the argo-helm index publishes, cached by chart version), the helm and kustomize

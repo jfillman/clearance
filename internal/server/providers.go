@@ -228,6 +228,8 @@ func checkAssurance(i int, p *Provider) error {
 			"it reads a packet under the credential a subscriber gave it", i)
 	case p.Kinds != nil || p.Definitions || len(p.Targets) > 0 || len(p.Protection) > 0 || p.IntentCapture != "" || p.Conformance != "":
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider takes name, version and keys only", i)
+	case len(p.Routes) > 0:
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider has no routes: it is not an appender", i)
 	case len(p.Keys) == 0 || len(p.Keys) > MaxRecipientKeys:
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider registers 1 to %d keys (ECDSA P-256 public keys, PEM)", i, MaxRecipientKeys)
 	}
@@ -261,7 +263,15 @@ func (p *Provider) mayAppend() bool {
 // appenderOnly is a provider that is an appender and has no other grant: it may call POST /v1/sync/entries and nothing
 // else (it asks for no decision and writes no record through POST /v1/records).
 func (p *Provider) appenderOnly() bool {
-	return p.mayAppend() && len(p.Kinds) == 1 && !p.Definitions && len(p.Targets) == 0 && len(p.Protection) == 0
+	if !p.mayAppend() || p.Definitions || len(p.Targets) > 0 || len(p.Protection) > 0 {
+		return false
+	}
+	for _, k := range p.Kinds { // every entry, so a repeated audit.event is still only audit.event
+		if k != evidence.KindAuditEvent {
+			return false
+		}
+	}
+	return true
 }
 
 func (p *Provider) mayWrite(kind string) bool {
