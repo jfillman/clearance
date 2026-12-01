@@ -481,7 +481,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.revokeTokenKey },
 	},
 	{
-		Method: "POST", Path: "/v1/statements", OperationID: "issueStatement", Auth: AuthBearer, MaxBody: MaxStatementBody,
+		Method: "POST", Path: "/v1/statements", OperationID: "issueStatement", Decides: true, Auth: AuthBearer, MaxBody: MaxStatementBody,
 		Summary: "An admin cuts a verification statement (P-3) from a published packet of the packet view: an immutable, signed summary " +
 			"(period, scope as printed, policy version, counts by every coverage state, exceptions by class, observation health with its blind " +
 			"windows, the verification result, the receipts attached, a questionnaire-mapping block; profile insurer adds the five insurer " +
@@ -493,7 +493,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.issueStatement },
 	},
 	{
-		Method: "GET", Path: "/v1/statement-keys", OperationID: "statementKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Method: "GET", Path: "/v1/statement-keys", OperationID: "statementKeys", Decides: true, Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "The keys verification statements (P-3) are checked with, a JWKS, public like /v1/keys and NOT the same set: GET /v1/keys is the " +
 			"token keys, for the window a token can live; this is the key in use and every key that signed a statement that stands. No verifier " +
 			"of a token, a packet credential, a feed or an attestation reads it. 503 while the statement index is cold or too old: never an empty set.",

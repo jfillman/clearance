@@ -126,7 +126,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Memory, cfg.Auth, cfg.LedgerKeys = true, DevAuthenticator(), &ledger.MemoryKeyStore{}
-	cfg.Providers = []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}, Kinds: []string{"deploy.exception", "deploy.degraded", "session.open"}}}
+	cfg.Providers = []server.Provider{{Name: "gw", Version: "1", Principals: []string{"site/gw"}, Kinds: []string{"deploy.exception", "deploy.degraded", "deploy.outcome", "session.open"}}}
 	c, err := Build(context.Background(), cfg, nil, quiet)
 	if err != nil {
 		t.Fatal(err)
@@ -184,10 +184,15 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 		c.Server.Handler().ServeHTTP(w, req)
 		return w.Code
 	}
-	for _, k := range []string{"deploy.exception", "deploy.degraded"} {
+	head := func() int64 { h, _, _ := c.Store.Head(context.Background()); return h }
+	before := head()
+	for _, k := range []string{"deploy.exception", "deploy.degraded", "deploy.outcome"} {
 		if code := rec(k); code != 501 {
 			t.Errorf("%s in recorder mode: %d", k, code)
 		}
+	}
+	if after := head(); after != before {
+		t.Errorf("the chain moved from %d to %d: a refused record left a trace", before, after)
 	}
 	if code := rec("session.open"); code == 501 {
 		t.Error("an ordinary record kind answered 501")
@@ -215,7 +220,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 var recorderSafe = map[string]bool{"healthz": true, "getVersion": true, "readyz": true, "appendRecord": true, "publishDefinitions": true,
 	"publishTargets": true, "getClearance": true, "waitClearance": true, "listBreakglass": true, "getLedgerKeys": true,
 	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "publishPacket": true, "deliverPacket": true,
-	"revokeDelivery": true, "revokeRecipientKey": true, "issueStatement": true, "statementKeys": true, "listStatements": true,
+	"revokeDelivery": true, "revokeRecipientKey": true, "listStatements": true,
 	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true,
 	"getProtection": true}
 

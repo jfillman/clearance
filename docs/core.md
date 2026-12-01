@@ -932,7 +932,7 @@ Every route that makes or records a decision, registers a change or issues a cle
 the mode and `"code": "not-in-this-mode"` (`Decides` in the route table, one gate for all, and a test that fails for a route
 nobody classified): `POST /access/v1/evaluation`, `POST /v1/decisions/{id}/outcome`, `POST /v1/clearances` and its `clear`,
 `deny` and `outcome`, `POST /v1/breakglass` and its `close`, the observation resolutions, `POST /v1/provenance`,
-`POST /v1/records` of kind `deploy.exception` or `deploy.degraded` (the gate acts on them: an exemption is a decision; every other kind is recorded as sent),
+`POST /v1/records` of kind `deploy.exception`, `deploy.degraded` or `deploy.outcome` (the gate acts on them: an exemption is a decision, an outcome is set on a change; every other kind is recorded as sent), `POST /v1/statements` and `GET /v1/statement-keys` (verification statements are signed with the token signer, which this mode does not have),
 `GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/github/webhook` and `POST /v1/terraform/run-task`. The core also
 refuses to start with the GitHub App or the HCP Terraform run task configured, and does not run the maintenance steps that decide (the expiry of holding changes, token refresh, break-glass reconciliation, settling changes that waited for the ledger).
 What stays is what keeps and serves evidence: `POST /v1/records`, the entries receiver, the ledger, packets and statements,
