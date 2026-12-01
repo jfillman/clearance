@@ -22,7 +22,7 @@
 #
 # Environment: KIND_CLUSTER (kind cluster name, default clearance), ARTIFACTS (a directory: the cluster's state and
 # every log are written there when a check fails), TIMEOUT (seconds all the Applications together are given to settle,
-# default 300).
+# default 300), CMP_CHART_CACHE (a directory that keeps the downloaded argo-cd chart tarball between runs).
 set -uo pipefail
 
 image="${1:?usage: tools/cmp-conformance.sh IMAGE ARGO_CD_CHART_VERSION [ARGO_CD_VERSION]}"
@@ -205,11 +205,12 @@ out = yaml.safe_dump(v, sort_keys=False)
 assert "<" not in out and "example.test/platform" not in out, "a placeholder is left in the values"
 open(dst, "w").write(out)
 PY
-helm repo add argo https://argoproj.github.io/argo-helm > /dev/null 2>&1
-helm repo update argo > /dev/null || die "cannot reach the argo-helm repository"
+# The chart tarball comes from tools/fetch-argocd-chart.sh: retried, checked against the digest the argo-helm index
+# publishes, and kept in CMP_CHART_CACHE (CI caches that directory by chart version) so a rerun downloads nothing.
+chart_tgz="$("$root/tools/fetch-argocd-chart.sh" "$chart_version" "${CMP_CHART_CACHE:-$work/charts}")" || die "cannot fetch the argo-cd chart $chart_version"
 # Only what Argo CD runs that this test does not use is turned off (dex, notifications); everything else is the
 # chart's default.
-chart_args=(argocd argo/argo-cd --version "$chart_version" -n "$ns_argo" -f "$work/argocd-values.yaml"
+chart_args=(argocd "$chart_tgz" -n "$ns_argo" -f "$work/argocd-values.yaml"
   --set dex.enabled=false --set notifications.enabled=false)
 # Every image the chart runs is pulled into the kind node first, with retries: a public registry's rate limit (a 429
 # on the redis image) would otherwise leave a pod in ImagePullBackOff until helm's wait gives up. The pods then start

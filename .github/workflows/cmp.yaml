@@ -135,11 +135,18 @@ jobs:
         with:
           version: ${{ env.HELM_VERSION }}
       - run: pip install pyyaml
+      # actions/cache v4.2.3, pinned by full commit SHA. The argo-cd chart tarball (a GitHub release asset, which fails
+      # now and then with a transient error) is cached by its chart version; tools/fetch-argocd-chart.sh verifies it
+      # against the argo-helm index's digest on a hit as well, and downloads it, retried, on a miss.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/argocd-charts
+          key: argocd-chart-10.3.2
       - name: the documented HA values, rendered by the argo-cd chart (10.3.2, Argo CD v3.5.0)
         run: |
           set -euo pipefail
-          helm repo add argo https://argoproj.github.io/argo-helm
-          helm template argocd argo/argo-cd --version 10.3.2 -n argocd -f docs/examples/argo-cd-repo-server-ha-values.yaml > "$RUNNER_TEMP/argocd.yaml"
+          chart="$(tools/fetch-argocd-chart.sh 10.3.2 "$RUNNER_TEMP/argocd-charts")"
+          helm template argocd "$chart" -n argocd -f docs/examples/argo-cd-repo-server-ha-values.yaml > "$RUNNER_TEMP/argocd.yaml"
           python3 - "$RUNNER_TEMP/argocd.yaml" <<'PY'
           import sys, yaml
           docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
@@ -217,15 +224,44 @@ jobs:
       - run: docker build -f providers/argocd/cmp/Dockerfile --build-arg VERSION=conformance -t clearance-cmp:conformance .
         env:
           DOCKER_BUILDKIT: "1"
-      - uses: helm/kind-action@v1.15.0
+      # actions/cache v4.2.3, pinned by full commit SHA. The argo-cd chart tarball (a GitHub release asset, which fails
+      # now and then with a transient error) is cached by its chart version; tools/fetch-argocd-chart.sh verifies it
+      # against the argo-helm index's digest on a hit as well, and downloads it, retried, on a miss.
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
         with:
-          version: ${{ env.KIND_VERSION }}
-          node_image: ${{ env.KIND_NODE_IMAGE }}
-          cluster_name: clearance
+          path: ${{ runner.temp }}/argocd-charts
+          key: argocd-chart-${{ matrix.chart }}
+      # kind, installed here instead of by helm/kind-action (which downloads kind and its checksum file without a retry,
+      # and failed on an empty checksum file): a retried download checked against the sha256 pinned below, then the
+      # cluster. kubectl is the runner image's.
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          case "$ARCH" in
+            amd64) sha=aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d;;
+            arm64) sha=20022bee6cfcd5086cb7234d218e3454e6090022f2a8f55d1fa7fcf42c3867a2;;
+            *) echo "unsupported arch $ARCH"; exit 1;;
+          esac
+          retry curl -fsSL -o "$RUNNER_TEMP/kind" "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-${ARCH}"
+          echo "${sha}  $RUNNER_TEMP/kind" | sha256sum -c -
+          sudo install -m 0755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
+          kind version
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - if: always()
+        name: delete the kind cluster
+        run: kind delete cluster --name clearance || true
       - run: tools/cmp-conformance.sh clearance-cmp:conformance "${{ matrix.chart }}" "${{ matrix.argocd }}"
         env:
           KIND_CLUSTER: clearance
           ARTIFACTS: ${{ runner.temp }}/cmp-conformance
+          CMP_CHART_CACHE: ${{ runner.temp }}/argocd-charts
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
