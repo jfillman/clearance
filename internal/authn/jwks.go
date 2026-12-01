@@ -109,6 +109,14 @@ func (j *JWKS) get(ctx context.Context, url string) ([]byte, error) {
 	return b, nil
 }
 
+// KeyFor is the key now cached for kid, or nil: it never fetches. The authentication cache compares it with the key a cached
+// principal was verified with, so a key a refresh removed or replaced ends the principal's cache life.
+func (j *JWKS) KeyFor(kid string) crypto.PublicKey {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.keys[kid]
+}
+
 // Key returns the signing key named kid ("" for a token without one). An unknown kid refreshes the set first when the last
 // fetch is at least MinRefresh old; a failed fetch counts as a fetch (the Python sets the time first) and leaves the keys as
 // they were, and is a refusal like an unknown key. See JWKS for RefreshEvery and MaxStale.

@@ -21,7 +21,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
   entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
   the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
-  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit. `/readyz`
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
+  that verified it. `/readyz`
   of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
   the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
   client gain the `key_sets` field). The default chart render is unchanged.

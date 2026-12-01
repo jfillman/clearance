@@ -1229,7 +1229,10 @@ refused at start.
 token, a GitHub Actions token, another cluster's token) until a fetch succeeds, and nothing else changes: a stale people's set
 does not refuse workload tokens, and a stale workload set does not refuse people's. The authentication cache obeys the same
 rule: a principal is cached for 60 seconds at most, and a cache hit consults the key set of the token's issuer, so no cached
-principal is served past it either.
+principal is served past it either. A cache hit also checks that the key the token was verified with is still the issuer's key
+for that `kid`, so a key a refresh removed or replaced ends its principals' cache life at once: **the retired-key bound above holds
+for cached tokens too, with no allowance for the cache's 60 seconds.** (The hit that arrives after the refresh was due but before
+it finished is served once, which the bound's "plus one fetch" already covers.)
 
 **`/readyz` lists every set** in `key_sets` (core and api): `name`, `state` (`unfetched` before the first token needs it, `ok`,
 `stale` past its refresh and still trusted, `expired` past its stale limit), `age_seconds`, `refresh_seconds` and

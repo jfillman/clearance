@@ -120,7 +120,7 @@ type Ready struct {
 	// Degraded names the policy bundles whose sources could not be read (the api stays ready).
 	Degraded []string `json:"degraded,omitempty"`
 	// KeySets is the state of every signing key set the authenticator reads (workload, people-oidc, github-actions,
-	// foreign-<cluster>): fresh, stale (past its refresh, still trusted) or expired (past its limit: that issuer's tokens are
+	// foreign-<cluster>): ok, stale (past its refresh, still trusted) or expired (past its limit: that issuer's tokens are
 	// refused). Only the workload set's expiry makes the service unready; another set expiring refuses its own issuer's tokens
 	// and nothing else, so it shows here and in the log while the service stays in rotation for everyone else.
 	KeySets []authn.KeySetStatus `json:"key_sets,omitempty"`

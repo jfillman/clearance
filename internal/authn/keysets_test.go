@@ -2,6 +2,7 @@ package authn
 
 import (
 	"context"
+	"crypto"
 	"errors"
 	"log/slog"
 	"strings"
@@ -364,4 +365,92 @@ func FuzzParseKeyPolicy(f *testing.F) {
 			t.Fatalf("%q %q accepted as %+v", refresh, stale, p)
 		}
 	})
+}
+
+// A principal cached before a refresh removed (or replaced) the key that verified it is not served after it: the retired-key bound
+// holds for cached tokens too.
+func TestACachedPrincipalDoesNotOutliveItsKey(t *testing.T) {
+	k, other := keys(t)
+	for name, next := range map[string][]map[string]any{
+		"the key is removed":  {jwkOf(&other.PublicKey, "k2")},
+		"the key is replaced": {jwkOf(&other.PublicKey, "k1")}, // same kid, new key material
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newKeySetWorld(t)
+			tok := w.peopleToken("alice")
+			if _, err := w.cache.Authenticate(bg, tok); err != nil {
+				t.Fatal(err)
+			}
+			w.people.set(jwksDoc(next...), nil) // the issuer retires the key
+			w.advance(5*time.Minute + 5*time.Second)
+			// the first hit after the refresh was due starts the fetch and is still served: the bound's "plus one fetch"
+			if _, err := w.cache.Authenticate(bg, tok); err != nil {
+				t.Fatalf("refused before the refresh finished: %v", err)
+			}
+			w.idle()
+			if _, err := w.cache.Authenticate(bg, tok); err == nil {
+				t.Fatal("a cached principal is served after the refresh retired its key")
+			}
+			_ = k
+		})
+	}
+	// a refresh that keeps the key leaves the cache alone
+	w := newKeySetWorld(t)
+	tok := w.peopleToken("alice")
+	if _, err := w.cache.Authenticate(bg, tok); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(5*time.Minute + 5*time.Second)
+	_, _ = w.cache.Authenticate(bg, tok)
+	w.idle()
+	n := w.people.n.Load()
+	if _, err := w.cache.Authenticate(bg, tok); err != nil {
+		t.Fatalf("a cached principal is refused though its key is unchanged: %v", err)
+	}
+	if w.people.n.Load() != n {
+		t.Fatal("a cache hit fetched")
+	}
+}
+
+// guardedAuth is an authenticator whose FreshFor takes time: the cache clock moves while it "waits for a refresh".
+type guardedAuth struct {
+	calls   atomic.Int32
+	onFresh func()
+}
+
+func (g *guardedAuth) Authenticate(context.Context, string) (Principal, error) {
+	g.calls.Add(1)
+	return Principal{ID: "user:a", Kind: KindPerson}, nil
+}
+func (g *guardedAuth) FreshFor(context.Context, string) error {
+	if g.onFresh != nil {
+		g.onFresh()
+	}
+	return nil
+}
+func (g *guardedAuth) KeyOf(string, string) (crypto.PublicKey, bool) { return nil, false }
+
+// An entry that expired while FreshFor waited is not served: the token goes to the verifier.
+func TestAnEntryThatExpiredDuringTheFreshnessCheckIsNotServed(t *testing.T) {
+	k, _ := keys(t)
+	var clock atomic.Int64
+	clock.Store(1_800_000_000)
+	now := func() time.Time { return time.Unix(clock.Load(), 0) }
+	g := &guardedAuth{}
+	c := NewCachingAuthenticator(g)
+	c.Now = now
+	tok := sign(t, map[string]any{"iss": "https://x.example", "sub": "s", "iat": clock.Load() - 5, "exp": clock.Load() + 3600}, k, map[string]any{"kid": "k1"})
+	if _, err := c.Authenticate(bg, tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Authenticate(bg, tok); err != nil || g.calls.Load() != 1 {
+		t.Fatalf("an unexpired entry is not served from the cache: %v, %d verifier calls", err, g.calls.Load())
+	}
+	g.onFresh = func() { clock.Add(120) } // the wait outlasts the entry's 60 s
+	if _, err := c.Authenticate(bg, tok); err != nil {
+		t.Fatal(err)
+	}
+	if g.calls.Load() != 2 {
+		t.Fatalf("%d verifier calls: an entry that expired during the wait was served", g.calls.Load())
+	}
 }
