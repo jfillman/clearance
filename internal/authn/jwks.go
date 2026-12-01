@@ -58,6 +58,8 @@ type JWKS struct {
 	fetched   bool
 	fetchedAt time.Time // when the last fetch was started, successful or not (the MinRefresh clock)
 	okAt      time.Time // when the last successful fetch was started (the RefreshEvery and MaxStale clock)
+	gen       uint64    // how many key sets have been installed
+	expired   bool      // the set is past MaxStale, as last observed (for the one warning per transition)
 	inflight  *refresh
 }
 
@@ -109,10 +111,22 @@ func (j *JWKS) get(ctx context.Context, url string) ([]byte, error) {
 	return b, nil
 }
 
+// KeyFor is the key now cached for kid, or nil, and the key set's generation: it never fetches. The generation counts the sets
+// installed so far, so two reads that see the same one saw the same keys, however many refreshes came between (a set that
+// returns to an earlier key is still a new generation). The authentication cache compares the key with the one a cached principal
+// was verified with, so a key a refresh removed or replaced ends the principal's cache life, and uses the generation to know
+// which key a verification used.
+func (j *JWKS) KeyFor(kid string) (crypto.PublicKey, uint64) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.keys[kid], j.gen
+}
+
 // Key returns the signing key named kid ("" for a token without one). An unknown kid refreshes the set first when the last
 // fetch is at least MinRefresh old; a failed fetch counts as a fetch (the Python sets the time first) and leaves the keys as
 // they were, and is a refusal like an unknown key. See JWKS for RefreshEvery and MaxStale.
 func (j *JWKS) Key(ctx context.Context, kid string) (crypto.PublicKey, error) {
+	j.observe()
 	j.mu.Lock()
 	now := j.now()
 	k, have := j.keys[kid]
@@ -180,6 +194,7 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 		j.mu.Lock()
 		if err == nil {
 			j.keys, j.okAt = keys, now
+			j.gen++
 		}
 		inUse, since := len(j.keys) > 0, j.okAt
 		j.inflight = nil
@@ -190,19 +205,48 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 			if j.MaxStale > 0 {
 				stale = j.MaxStale.String()
 			}
-			j.Log.Warn("signing key refresh failed: the last good key set is still in use", "keys", j.Name, "error", err.Error(),
+			msg := "signing key refresh failed: the last good key set is still in use"
+			if j.MaxStale > 0 && now.Sub(since) >= j.MaxStale {
+				msg = "signing key refresh failed: the key set is past its limit and its issuer's tokens are refused"
+			}
+			j.Log.Warn(msg, "keys", j.Name, "error", err.Error(),
 				"key_set_age", now.Sub(since).Round(time.Second).String(), "max_stale", stale)
 		}
+		j.observe() // a successful fetch ends an expiry
 		r.err = err
 		close(r.done)
 	}()
 	return r
 }
 
+// observe logs the set's passing MaxStale (a warning: its issuer's tokens are refused until a fetch succeeds) and its
+// coming back (an info line), once for each change of state however many lookups see it. Named sets only (Log and Name set).
+func (j *JWKS) observe() {
+	if j.Log == nil || j.Name == "" {
+		return
+	}
+	j.mu.Lock()
+	now := j.now()
+	expired := j.MaxStale > 0 && !j.okAt.IsZero() && now.Sub(j.okAt) >= j.MaxStale
+	changed := expired != j.expired
+	j.expired = expired
+	age := now.Sub(j.okAt).Round(time.Second)
+	j.mu.Unlock()
+	switch {
+	case !changed:
+	case expired:
+		j.Log.Warn("signing key set expired: tokens of this issuer are refused until a fetch succeeds", "keys", j.Name,
+			"key_set_age", age.String(), "max_stale", j.MaxStale.String())
+	default:
+		j.Log.Info("signing key set recovered: tokens of this issuer are accepted again", "keys", j.Name)
+	}
+}
+
 // Fresh is nil while the key set may be used: it is not older than MaxStale. A set past RefreshEvery is fetched again in the
 // background; one past MaxStale is fetched now, waiting for it (or ctx), and is an error if that fetch fails. A set that
 // has not been fetched yet is not this method's business (Key fetches it).
 func (j *JWKS) Fresh(ctx context.Context) error {
+	j.observe()
 	j.mu.Lock()
 	now := j.now()
 	if j.okAt.IsZero() {
@@ -257,6 +301,12 @@ func (j *JWKS) Run(ctx context.Context) {
 				next = min
 			}
 			wait = next.Sub(now)
+			// Also wake when the set passes MaxStale, so its expiry is logged when it happens, with no request to see it.
+			if j.MaxStale > 0 && !j.expired {
+				if d := j.okAt.Add(j.MaxStale).Sub(now); d < wait {
+					wait = d
+				}
+			}
 		}
 		j.mu.Unlock()
 		if wait < time.Millisecond {
@@ -269,8 +319,9 @@ func (j *JWKS) Run(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		// Past RefreshEvery this starts the fetch; past MaxStale it waits for it, which a stopped ctx ends.
+		// Past RefreshEvery this starts the fetch; past MaxStale it waits for it, which a stopped ctx ends. It also observes.
 		_ = j.Fresh(ctx)
+		j.observe()
 	}
 }
 
@@ -301,6 +352,7 @@ func (j *JWKS) prime(raw []byte) error {
 	defer j.mu.Unlock()
 	now := j.now()
 	j.keys, j.fetched, j.fetchedAt, j.okAt = keys, true, now, now
+	j.gen++
 	return nil
 }
 

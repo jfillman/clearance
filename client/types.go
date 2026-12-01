@@ -995,6 +995,19 @@ type Ready struct {
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read; until they have those routes
 	// answer 503 with Retry-After while the core stays ready.
 	Indexes *IndexStatus `json:"indexes,omitempty"`
+	// KeySets is the state of every signing key set the core reads (workload, people-oidc, github-actions, foreign-<cluster>);
+	// only the workload set expiring makes the core unready.
+	KeySets []KeySetStatus `json:"key_sets,omitempty"`
+}
+
+// KeySetStatus is one signing key set's state in /readyz: unfetched, ok, stale (past its refresh, still trusted) or expired (past
+// its limit: that issuer's tokens are refused).
+type KeySetStatus struct {
+	Name            string `json:"name"`
+	State           string `json:"state"`
+	AgeSeconds      int64  `json:"age_seconds"`
+	RefreshSeconds  int64  `json:"refresh_seconds,omitempty"`
+	MaxStaleSeconds int64  `json:"max_stale_seconds,omitempty"`
 }
 
 // IndexStatus is the state of the indexes the core reads in the background at start.

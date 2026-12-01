@@ -84,3 +84,12 @@ func (a *GitHubActionsAuthenticator) Authenticate(ctx context.Context, token str
 	}
 	return Principal{ID: "github:" + sub, Kind: KindGitHubActions, Claims: attrs}, nil
 }
+
+// KeySet is GitHub's signing keys.
+func (a *GitHubActionsAuthenticator) KeySet() *JWKS { return a.Keys }
+
+// KeysFresh is nil while the keys may be used (JWKS.Fresh).
+func (a *GitHubActionsAuthenticator) KeysFresh(ctx context.Context) error { return a.Keys.Fresh(ctx) }
+
+// Start keeps the keys fresh on a timer until ctx ends (JWKS.Run).
+func (a *GitHubActionsAuthenticator) Start(ctx context.Context) { go a.Keys.Run(ctx) }
