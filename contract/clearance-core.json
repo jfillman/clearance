@@ -8698,7 +8698,7 @@
                 }
               }
             },
-            "description": "hosted-recorder mode: a deploy.exception or deploy.degraded record is acted on by the gate, which this mode does not run (code not-in-this-mode)"
+            "description": "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)"
           },
           "503": {
             "content": {

@@ -2,11 +2,18 @@ package core
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -36,39 +43,53 @@ func TestModeFromEnv(t *testing.T) {
 	if cfg, err = FromEnv(env(ledgerFiles(t, "http://witness.invalid", nil))); err != nil || cfg.Mode != ModeStandard {
 		t.Fatalf("default mode %q %v", cfg.Mode, err)
 	}
-	for name, edit := range map[string]func(map[string]string){
-		"ledger off": func(m map[string]string) {
-			for k := range m {
-				if strings.HasPrefix(k, "CLEARANCE_LEDGER_") {
-					delete(m, k)
-				}
+	delLedger := func(m map[string]string) {
+		for k := range m {
+			if strings.HasPrefix(k, "CLEARANCE_LEDGER_") {
+				delete(m, k)
 			}
-		},
-		"a file key": func(m map[string]string) {
-			f := ledgerFiles(t, "http://witness.invalid", nil)
-			for k := range m {
-				if strings.HasPrefix(k, "CLEARANCE_LEDGER_") {
-					delete(m, k)
-				}
-			}
-			for k, v := range f {
-				m[k] = v
-			}
-		},
-		"receiver off": func(m map[string]string) { delete(m, "CLEARANCE_SYNC_RECEIVE") },
-		"a signing key": func(m map[string]string) {
-			m["CLEARANCE_SIGNING_KEY_FILE"] = ledgerFiles(t, "http://witness.invalid", nil)["CLEARANCE_LEDGER_KEY_FILE"]
-		},
-		"an unknown mode": func(m map[string]string) { m["CLEARANCE_MODE"] = "recorder" },
-	} {
-		m := recorderEnv(t)
-		edit(m)
-		if _, err := FromEnv(env(m)); err == nil {
-			t.Errorf("%s: accepted", name)
-		} else if !strings.Contains(err.Error(), "CLEARANCE_") {
-			t.Errorf("%s: %v does not name a setting", name, err)
 		}
 	}
+	for name, c := range map[string]struct {
+		edit func(map[string]string)
+		want string
+	}{
+		"ledger off": {delLedger, "CLEARANCE_MODE=hosted-recorder needs the evidence ledger"},
+		"a file key": {func(m map[string]string) {
+			delLedger(m)
+			for k, v := range ledgerFiles(t, "http://witness.invalid", nil) {
+				m[k] = v
+			}
+		}, "CLEARANCE_MODE=hosted-recorder needs CLEARANCE_LEDGER_KEY_SOURCE=minted"},
+		"receiver off": {func(m map[string]string) { delete(m, "CLEARANCE_SYNC_RECEIVE") }, "CLEARANCE_MODE=hosted-recorder needs the entries receiver"},
+		"a signing key": {func(m map[string]string) { m["CLEARANCE_SIGNING_KEY_FILE"] = p256KeyFile(t) },
+			"CLEARANCE_MODE=hosted-recorder does not sign clearance tokens"},
+		"an unknown mode": {func(m map[string]string) { m["CLEARANCE_MODE"] = "recorder" }, "is not standard or hosted-recorder"},
+	} {
+		m := recorderEnv(t)
+		c.edit(m)
+		if _, err := FromEnv(env(m)); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// p256KeyFile writes a real ECDSA P-256 private key (SEC 1 PEM), the kind CLEARANCE_SIGNING_KEY_FILE loads.
+func p256KeyFile(t *testing.T) string {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalECPrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "signing.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // Build refuses each invalid combination alone, and the dev authenticator (which is a flag, not an environment variable).

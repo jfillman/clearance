@@ -182,7 +182,7 @@ var routeTable = []Route{
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
 			"only provider and ts are verified.",
 		Request:   RecordRequest{},
-		Responses: append([]Response{{200, "recorded", RecordRef{}}, {501, "hosted-recorder mode: a deploy.exception or deploy.degraded record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
+		Responses: append([]Response{{200, "recorded", RecordRef{}}, {501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.records },
 	},
 	{

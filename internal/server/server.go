@@ -226,9 +226,7 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		return nil, err
 	}
 	for _, rt := range Routes() {
-		switch {
-		case rt.serve == nil:
-		default:
+		if rt.serve != nil {
 			s.mux.HandleFunc(rt.Pattern(), rt.serve(s))
 		}
 	}
