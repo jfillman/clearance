@@ -1,0 +1,148 @@
+// Package imagectx guards the image builds: every Dockerfile the release workflow builds (and the core image's) copies a
+// fixed list of directories into its Go build stage, so a package added under a directory the list lacks breaks that
+// image at release time and nowhere earlier (v0.62.0: pkg/issuerkeys). This test asks `go list -deps` which of this module's
+// packages (and their embedded files) each `go build` target needs and fails if a COPY of the stage does not cover them.
+package imagectx
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const module = "github.com/jfillman/clearance"
+
+// root is the repository root (the directory holding go.mod), found upward from the test's directory.
+func root(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("no go.mod above the test directory")
+		}
+		dir = parent
+	}
+}
+
+// dockerfiles is the core image's Dockerfile and every `dockerfile:` the release workflow's matrix names.
+func dockerfiles(t *testing.T, repo string) []string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repo, ".github/workflows/release.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := []string{"Dockerfile"}
+	for _, m := range regexp.MustCompile(`dockerfile:\s*([^\s,}]+)`).FindAllStringSubmatch(string(b), -1) {
+		out = append(out, m[1])
+	}
+	if len(out) < 5 {
+		t.Fatalf("found only %v in release.yaml: did the matrix change shape?", out)
+	}
+	return out
+}
+
+// buildStage returns what the Dockerfile's first stage (the Go build) copies from the context and the packages it builds.
+func buildStage(t *testing.T, repo, file string) (copies, targets []string) {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(repo, file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(b), "\\\n", " ")
+	froms := 0
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "FROM "):
+			froms++
+		case froms == 1 && strings.HasPrefix(line, "COPY ") && !strings.Contains(line, "--from"):
+			f := strings.Fields(line)[1:]
+			for _, src := range f[:len(f)-1] { // the last field is the destination
+				copies = append(copies, strings.TrimSuffix(strings.TrimPrefix(src, "./"), "/"))
+			}
+		case froms == 1 && strings.Contains(line, "go build"):
+			for _, cmd := range strings.Split(line, "&&") {
+				if !strings.Contains(cmd, "go build") {
+					continue
+				}
+				f := strings.Fields(cmd)
+				if last := f[len(f)-1]; strings.HasPrefix(last, "./") {
+					targets = append(targets, last)
+				}
+			}
+		}
+	}
+	if len(copies) == 0 || len(targets) == 0 {
+		t.Fatalf("%s: parsed %d COPY sources and %d build targets from its build stage", file, len(copies), len(targets))
+	}
+	return copies, targets
+}
+
+func covered(copies []string, path string) bool {
+	for _, c := range copies {
+		if path == c || strings.HasPrefix(path, c+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func TestEveryImageCopiesWhatItsGoBuildImports(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("no go tool on PATH")
+	}
+	repo := root(t)
+	for _, file := range dockerfiles(t, repo) {
+		t.Run(file, func(t *testing.T) {
+			copies, targets := buildStage(t, repo, file)
+			// go.mod and go.sum are copied by every Dockerfile first; the stage reads them whatever else it copies.
+			copies = append(copies, "go.mod", "go.sum")
+			args := append([]string{"list", "-deps", "-json=ImportPath,Dir,GoFiles,EmbedFiles"}, targets...)
+			cmd := exec.Command("go", args...)
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0", "GOFLAGS=-mod=readonly")
+			raw, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("go list %v: %v", targets, err)
+			}
+			dec := json.NewDecoder(strings.NewReader(string(raw)))
+			missing := map[string]bool{}
+			for dec.More() {
+				var p struct {
+					ImportPath, Dir string
+					GoFiles         []string
+					EmbedFiles      []string
+				}
+				if err := dec.Decode(&p); err != nil {
+					t.Fatal(err)
+				}
+				if p.ImportPath != module && !strings.HasPrefix(p.ImportPath, module+"/") {
+					continue
+				}
+				rel, err := filepath.Rel(repo, p.Dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, f := range append(p.GoFiles, p.EmbedFiles...) {
+					if path := filepath.ToSlash(filepath.Join(rel, f)); !covered(copies, path) {
+						missing[filepath.ToSlash(rel)] = true
+					}
+				}
+			}
+			for dir := range missing {
+				t.Errorf("%s builds %v, which needs %s/, but its build stage copies only %v: add a COPY for it", file, targets, dir, copies)
+			}
+		})
+	}
+}
