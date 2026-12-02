@@ -228,6 +228,8 @@ type world struct {
 	feeds   []store.Feed
 	atts    []store.Attestation
 	raw     []map[string]any // stored rows written as they are (v0 fixtures), instead of events
+	// syncSeed writes mirrored streams (C-25) in one transaction.
+	syncSeed func(tx store.Tx) error
 }
 
 // backend builds the world on one kind of store and returns the api Store over it (and the writer DSN for pg).
@@ -254,6 +256,12 @@ var backends = []backend{
 		m.changes, m.defs, m.tokens, m.keys, m.feeds, m.atts = w.changes, w.defs, w.tokens, w.keys, w.feeds, w.atts
 		m.targets = w.targets
 		m.lkeys = w.lkeys
+		if w.syncSeed != nil {
+			if err := st.Atomic(bg, w.syncSeed); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m.syn = st
 		appenders.Store(Store(m), appender(func(t *testing.T, evs []store.Event, cs []store.Change) {
 			seed(t, st, evs)
 			n := int64(len(m.recs))
@@ -319,6 +327,11 @@ var backends = []backend{
 			}
 			for _, ts := range w.targets {
 				if err := tx.PutTargets(bg, ts); err != nil {
+					return err
+				}
+			}
+			if w.syncSeed != nil {
+				if err := w.syncSeed(tx); err != nil {
 					return err
 				}
 			}

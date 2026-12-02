@@ -663,6 +663,25 @@ func (s *PG) Tokens(ctx context.Context, ids []string, now time.Time) (map[strin
 
 func (s *PG) LedgerKeys(ctx context.Context) ([]store.LedgerKey, error) { return s.R.LedgerKeys(ctx) }
 
+func (s *PG) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
+	return s.R.SyncStream(ctx, id)
+}
+func (s *PG) SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error) {
+	return s.R.SyncHashes(ctx, id, from, to)
+}
+func (s *PG) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
+	return s.R.SyncRecords(ctx, id, from, limit)
+}
+func (s *PG) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+	return s.R.SyncCheckpoints(ctx, id)
+}
+func (s *PG) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
+	return s.R.LatestSyncCheckpoint(ctx, id)
+}
+func (s *PG) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+	return s.R.SyncAttestations(ctx, id)
+}
+
 func (s *PG) SigningKeys(ctx context.Context, since time.Time) ([]store.SigningKey, error) {
 	return s.R.SigningKeys(ctx, since)
 }

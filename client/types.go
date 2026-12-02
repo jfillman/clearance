@@ -1026,11 +1026,20 @@ type IndexStatus struct {
 // never a label of an entry, a key, a principal or a provider.
 type SyncReceiveStatus struct {
 	Entries SyncReceiveRoute `json:"entries"`
-	Queue   SyncReceiveQueue `json:"queue"`
+	// Records, Checkpoints and Streams are the mirrored-stream routes' requests by result (C-25).
+	Records     SyncReceiveStreamRoute `json:"records"`
+	Checkpoints SyncReceiveStreamRoute `json:"checkpoints"`
+	Streams     SyncReceiveStreamRoute `json:"streams"`
+	Queue       SyncReceiveQueue       `json:"queue"`
 	// RefusalRecords is how many sync.refused records this process wrote; RefusalsSuppressed how many refusals it counted into
 	// them instead of writing one each.
 	RefusalRecords     int64 `json:"refusal_records"`
 	RefusalsSuppressed int64 `json:"refusals_suppressed"`
+}
+
+// SyncReceiveStreamRoute is a mirrored-stream route's counters.
+type SyncReceiveStreamRoute struct {
+	Requests SyncReceiveResults `json:"requests"`
 }
 
 // SyncReceiveRoute is POST /v1/sync/entries's counters.

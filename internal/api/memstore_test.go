@@ -25,6 +25,7 @@ type memStore struct {
 	tokens  []store.Token
 	keys    []store.SigningKey
 	lkeys   []store.LedgerKey
+	syn     store.SyncReader // the mirrored streams (C-25), on a memory store
 	feeds   []store.Feed
 	atts    []store.Attestation
 	fail    error
@@ -686,6 +687,25 @@ func (m *memStore) Tokens(_ context.Context, ids []string, now time.Time) (map[s
 
 func (m *memStore) LedgerKeys(_ context.Context) ([]store.LedgerKey, error) {
 	return append([]store.LedgerKey{}, m.lkeys...), m.fail
+}
+
+func (m *memStore) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
+	return m.syn.SyncStream(ctx, id)
+}
+func (m *memStore) SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error) {
+	return m.syn.SyncHashes(ctx, id, from, to)
+}
+func (m *memStore) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
+	return m.syn.SyncRecords(ctx, id, from, limit)
+}
+func (m *memStore) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+	return m.syn.SyncCheckpoints(ctx, id)
+}
+func (m *memStore) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
+	return m.syn.LatestSyncCheckpoint(ctx, id)
+}
+func (m *memStore) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+	return m.syn.SyncAttestations(ctx, id)
 }
 
 func (m *memStore) SigningKeys(_ context.Context, since time.Time) ([]store.SigningKey, error) {

@@ -257,6 +257,18 @@ func TestEveryRouteIsClassifiedForTheRecorder(t *testing.T) {
 			}
 		}
 	}
+	// The receiver's own routes (entries and the mirrored streams of C-25) are mounted beside the table, not in it: they keep
+	// evidence, so a recorder serves them, and none answers 501.
+	for _, r := range [][2]string{{"POST", server.SyncEntriesPath}, {"PUT", "/v1/sync/streams/s1"}, {"GET", "/v1/sync/streams/s1"},
+		{"POST", server.SyncRecordsPath}, {"POST", server.SyncCheckpointsPath}, {"GET", "/v1/sync/streams/s1/records"}} {
+		req := httptest.NewRequest(r[0], r[1], strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer user:admin")
+		rec := httptest.NewRecorder()
+		c.Server.Handler().ServeHTTP(rec, req)
+		if rec.Code == 501 || rec.Code == 404 && r[1] != "/v1/sync/streams/s1" && r[1] != "/v1/sync/streams/s1/records" {
+			t.Errorf("%s %s: %d %s", r[0], r[1], rec.Code, rec.Body)
+		}
+	}
 	if deciding < 10 {
 		t.Errorf("only %d deciding routes: the walk is vacuous", deciding)
 	}

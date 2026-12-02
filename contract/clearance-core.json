@@ -4801,24 +4801,47 @@
       },
       "SyncrecvStatus": {
         "properties": {
+          "checkpoints": {
+            "$ref": "#/components/schemas/SyncrecvStreamRoute"
+          },
           "entries": {
             "$ref": "#/components/schemas/SyncrecvSyncRoute"
           },
           "queue": {
             "$ref": "#/components/schemas/SyncrecvQueue"
           },
+          "records": {
+            "$ref": "#/components/schemas/SyncrecvStreamRoute"
+          },
           "refusal_records": {
             "type": "integer"
           },
           "refusals_suppressed": {
             "type": "integer"
+          },
+          "streams": {
+            "$ref": "#/components/schemas/SyncrecvStreamRoute"
           }
         },
         "required": [
+          "checkpoints",
           "entries",
           "queue",
+          "records",
           "refusal_records",
-          "refusals_suppressed"
+          "refusals_suppressed",
+          "streams"
+        ],
+        "type": "object"
+      },
+      "SyncrecvStreamRoute": {
+        "properties": {
+          "requests": {
+            "$ref": "#/components/schemas/SyncrecvResults"
+          }
+        },
+        "required": [
+          "requests"
         ],
         "type": "object"
       },

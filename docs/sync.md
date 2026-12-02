@@ -10,7 +10,7 @@ checks it. Three generic ideas, each off by default and each useful to a self-ho
 3. A **receive** setting (`sync.receive.enabled`) that turns the two on.
 
 A central collector for several self-hosted installs is a legitimate use of all three. The entries route is built (C-24,
-[below](#the-entries-receiver)); the mirrored-stream routes are C-25, and the sending client is C-26, [below](#the-sender). C-23 is the protocol, the schemas and
+[below](#the-entries-receiver)); the mirrored-stream routes are built too (C-25, [below](#the-mirrored-stream-receiver)), and so is the sending client (C-26, [below](#the-sender)). C-23 is the protocol, the schemas and
 the exported verifier that the receiver, the sender and anything in front of a receiver import, so that they cannot
 disagree about what a valid batch is.
 
@@ -201,7 +201,7 @@ and nothing is written or recorded.
 ```
 
 **It is never open.** The core refuses to start with the receiver on unless a provider has the `sync.entries` route or
-`CLEARANCE_ADMINS` names a principal (the stream routes, C-25, will add a registered stream to that list): with none of them
+`CLEARANCE_ADMINS` names a principal (an admin is how the first stream is registered, [below](#registering-a-stream)): with none of them
 no one could use it. With `--insecure-dev-auth` it is refused too. Callers authenticate with the core's workload
 authentication (an audience-bound, expiring token); a request with no token is `401` and writes nothing.
 
@@ -213,8 +213,10 @@ authentication (an audience-bound, expiring token); a request with no token is `
 | Entries per batch | `CLEARANCE_SYNC_MAX_ENTRIES` | 100 | 500 |
 | Body of an entries request | `CLEARANCE_SYNC_MAX_BODY` | 1 MiB | 4 MiB |
 | Rate per authenticated principal | `CLEARANCE_SYNC_RATE` (`<requests>,<bytes>` per second) | `20,4194304` | |
-| Entries requests in the receiver at once | `CLEARANCE_SYNC_MAX_QUEUE` | 32 | 1024 |
-| One `sync.refused` record per (provider, code) per | `CLEARANCE_SYNC_REFUSAL_INTERVAL` | `1h` | 1m to 24h |
+| Records per mirror batch | `CLEARANCE_SYNC_MAX_RECORDS` | 500 | 2000 |
+| Body of a mirror request (records or a checkpoint) | `CLEARANCE_SYNC_MAX_STREAM_BODY` | 4 MiB | 16 MiB |
+| Entries and mirror requests in the receiver at once | `CLEARANCE_SYNC_MAX_QUEUE` | 32 | 1024 |
+| One `sync.refused` record per (provider or stream, code) per | `CLEARANCE_SYNC_REFUSAL_INTERVAL` | `1h` | 1m to 24h |
 
 The receiver refuses to start if one entry (16 KiB) and its envelope are larger than the body limit, so a valid entry always
 fits.
@@ -267,8 +269,8 @@ write nothing; the counters below count them. The limit on records is per proces
 `entries.batch_size` (`batches`, `entries`, `last`, `max`), `queue` (`depth`, `limit`), `refusal_records` and
 `refusals_suppressed`. There is no label for an entry, a key, a principal or a provider.
 
-**Not built.** The stream routes (C-25), so the receiver's way in at start is an appender or an admin principal only; a
-`/metrics` listener (the counters are in `/readyz`).
+**Not built.** A `/metrics` listener (the counters are in `/readyz`). The way in at start is an appender or an admin
+principal: a stream is registered at run time by an admin ([below](#registering-a-stream)), not by a setting.
 
 ## `POST /v1/sync/records`
 
@@ -447,6 +449,136 @@ non-admin, so the route is not an oracle for which streams exist.
 receiver does not know (a mirrored chain may come from a newer core; such records are stored as claimed data). `lag_hint`
 is an optional advisory object whose content this version does not fix.
 
+## The mirrored-stream receiver
+
+The mirror routes are served by the core when the receiver is on, beside `POST /v1/sync/entries` and through the same front:
+the same workload authentication, per-principal rate, writer queue, body limit, error body and refusal records
+(`syncIntake` in `internal/server`); there is no second layer. `CLEARANCE_SYNC_RECEIVE` off, they are a `404`. A store that
+cannot hold streams (a test double) serves the entries route only.
+
+### Registering a stream
+
+`PUT /v1/sync/streams/{id}` is an admin's route (`CLEARANCE_ADMINS`; anyone else is `403`). A stream no one registered cannot be
+created by a first write.
+
+<!-- schema:streamRegistration -->
+```json
+{
+  "origin": "site-a-log",
+  "vkeys": ["site-a-log+2a2edcca+AYLvGXF9tJA/l4JvlX3ze0cApSVi5BZbEelpHYlncZir"],
+  "principals": ["site-a/sender"],
+  "binding": "checkpoint"
+}
+```
+
+- **`origin`** and **`vkeys`** pin the sender's checkpoints: every key is a C2SP signed-note verifier key named for the origin
+  (public; more than one for the sender's own key rotation; keep a retired key listed while stored checkpoints are signed by it,
+  since `clearance verify --stream` checks every stored note again). A stream with no binding may list none.
+- **`principals`** are the globs of the callers that may write and read the stream (1 to 32).
+- **`binding`** is `checkpoint` or `none` ([above](#binding-a-continuation-to-its-sender)).
+- **`anchor`** (optional) is where the stream starts, `{count, hash, frontier}` ([above](#the-anchor-and-its-frontier)); absent,
+  from genesis. An anchor above 0 without its frontier is `400`, and so is a frontier that is not the compact range of `count`
+  leaves.
+
+The answer is `201` for a new stream and `200` when the id was held:
+
+<!-- schema:streamRegistered -->
+```json
+{"stream": "site-a", "created": true, "head": {"count": 0, "hash": "0000000000000000000000000000000000000000000000000000000000000000"}}
+```
+
+The same registration again changes nothing and records nothing. The keys and the principals may be replaced (a key rotation, a
+new sender identity), and each replacement is recorded; the origin, the binding and the anchor are what pin the chain and are
+never changed (`409`; register a new id). The registration is recorded in the chain, in the transaction that stores it, as a
+`sync.stream.register` record (`principal`: the admin; `sync`: the stream, origin, binding, keys, principals and the anchor with its
+frontier). Nothing deletes a stream.
+
+### What the receiver stores
+
+Four additive tables (migration 3, expand-only, [upgrade.md](upgrade.md)): `clearance_sync_streams`, `clearance_sync_records`,
+`clearance_sync_checkpoints` and `clearance_sync_attestations`.
+
+- **Records** are the sender's canonical bytes, verbatim, one row per `(stream, seq)`; a mirrored record is **not** appended to the
+  receiver's chain (its hash covers its own `seq` and `prev_hash`), so the copy verifies as the source does.
+- **Checkpoints** are the verified signed notes, one row per size. **Attestations** are one row per partial attestation: a batch
+  that ended at `n` below the signed size `M`, with the signed note and the consistency proof from `n` to `M`. They are kept after
+  the full checkpoint for `M` arrives.
+- Record, checkpoint and attestation rows are **immutable**: the store's interface has no update or delete of them (a test reads
+  the store's SQL and fails on one). **Grant the core's database role `SELECT` and `INSERT` on those three tables and no more**
+  (a migration cannot, because the role is the operator's); the read role of clearance-api needs `SELECT` on the four.
+- The **stream row** is the one that moves: its head, the frontier of the tree over the held hashes (so a root is extended, not
+  recomputed from every hash), `attested_count`, and `diverged`. They change only in the transaction that writes the rows they
+  describe, by a conditional update that names the head the batch was verified against (two writers cannot race), and forward
+  only: the count and `attested_count` never decrease and the head hash changes only when the count grows.
+- **`attested_count` is a cache.** It is the larger of every verified checkpoint's size and every stored attestation's `n`, so it is
+  rebuilt from the rows alone ([Verifying a stream](#verifying-a-mirrored-stream)). A verified checkpoint smaller than an existing
+  attestation's `n` is stored as evidence and does not lower it: a checkpoint of 300 after a partial attestation at 500 leaves 500.
+- **`received` and `attested`** are the two states of a mirrored record, held beside it and never in a hash: a record is
+  `received` when its chain link is verified and it is held, and `attested` when it is below `attested_count` (a verified
+  checkpoint of the sender's covers it). Whether this core has committed to it is the `sync.accepted` record's own `assurance`.
+
+**The receiver's commitment.** Each accepted batch appends one `sync.accepted` record to the receiver's own chain **in the same
+transaction** as the stream rows (so a failure of either leaves neither): `tool` `sync.accepted`, `principal` (the caller), and `sync`
+`{stream, first_seq, last_seq, count, head_hash, root}`, where `root` is the RFC 6962 root over the new records' hashes, the
+construction the checkpoints use. The record is sealed by the core, so the receiver's ledger and witnesses commit to "at this point
+this instance held that stream up to this head"; there is no second log. A batch that only repeats what is held (`accepted` 0)
+writes nothing and no record.
+
+### How a batch is checked
+
+`POST /v1/sync/records` runs, under the writer and from the stream row it reads in the same transaction: the stream is registered
+(`404 unknown-stream`) and the caller is one of its principals (`403`); the stream has not diverged (`409 diverged`); a `checkpoint`
+stream's batch carries a checkpoint (`400 checkpoint-required`) and a stream with no binding does not (`400 invalid-request`: its
+checkpoints go alone); `from` is not below the anchor (`409 before-anchor`). Each record is then read on its own
+(`syncverify.ParseRecord`) and the batch verified from the held head (`syncverify.VerifyBatch`): a gap is `409 gap` with the head, a
+fork `409 fork` (recorded), a bad link `409 chain-broken` and an unreadable record `400 invalid-record`, each naming the record. A
+refusal of a `checkpoint` stream's batch is the **whole** batch (nothing is stored) and the error body carries `index` and `seq`
+beside the verifier's own reason; a stream with no binding keeps the valid prefix and answers `200` with `stopped`.
+
+For a `checkpoint` stream the checkpoint note is then verified against the stream's keys and origin (`400 bad-checkpoint`), and the
+batch's tree is bound to it: for a batch ending at `N` past the head, the held frontier extended with the batch's hashes, with the
+proof from `N` to the signed `M` (`syncverify.VerifyBinding`); for a batch inside what is held, the root of the first `N` held
+hashes against the same proof. A continuation of another chain does not link: `409 bad-proof`, nothing stored, never reported as a
+fork. A batch ending at `N` below `M` stores an attestation row, one ending at `M` a checkpoint row, and `attested_count` becomes
+`N`. A backlog whose first signed checkpoint is far past the batch limit is sent in bounded batches against that one checkpoint.
+
+`POST /v1/sync/checkpoints` is [as above](#post-v1synccheckpoints), with these in the receiver: a checkpoint of a stream with no
+binding whose root contradicts the held hashes marks the stream `diverged` (nothing is deleted, no more writes are taken) and
+answers `409 diverged`, recorded once; a size below the last stored checkpoint's is `checkpoint-stale`; a size above the head is
+`ahead-of-records`, answered with the head and not recorded (the sender sends the records first). Witness cosignatures on a note
+are kept with it as sent and are not verified or required in this release.
+
+**What a refusal records.** As for entries: an authenticated caller's non-retryable refusal is a `sync.refused` record, at most one
+per (stream, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`, with `sync` `{route, stream, code, index, seq, reason, suppressed}`; the
+reason is the core's fixed sentence for the code, never what the sender wrote. A `gap`, an `ahead-of-records`, a `403`, a `429` and a
+`401` write nothing.
+
+### Reading a stream
+
+`GET /v1/sync/streams/{id}` ([above](#get-v1syncstreamsid)) is served by the core and by clearance-api. clearance-api also serves
+`GET /v1/sync/streams/{id}/records?from=&limit=`: the stream's records verbatim, from seq `from` (default: the start of the stream) up
+to `limit` (default and ceiling as `GET /v1/evidence`), in the shape of `GET /v1/evidence` (`items`, `next`) with `assurance` beside
+each record: `received` or `attested`. Both reads authenticate the caller and check it against the stream's registered principals (or
+an admin) before a row is read; anyone else is `403`, and so is an unknown stream for a non-admin, so the routes are no oracle for which
+streams exist (an admin gets `404`). A delegate acting for a person is not a registered principal.
+
+### Verifying a mirrored stream
+
+`clearance chain verify --stream <id> --dsn <dsn>` replays the stored records from the anchor and prints what `clearance chain verify`
+prints of the source chain (`ok <count> head <hash>`), so a copy and its source are compared by one string. `clearance verify --stream
+<id> --dsn <dsn>` also verifies every stored checkpoint (its note against the registered keys, its root against the held hashes) and
+every stored attestation (its proof from `n` to the signed size), rebuilds the attested count from those rows alone and compares it
+with the cached one. Both open the database read-only. `verify` exits `0` when everything verifies and every record is attested, `1`
+when a check fails, and `2` when nothing failed but some records are `received` only: an unattested stream is never reported as
+verified.
+
+### What is not in this release
+
+Verification of witness cosignatures on a mirrored checkpoint; `unknown_kinds` (always empty: the receiver holds a record of any kind
+as claimed data and keeps no per-kind schema for mirrored records); `lag_hint`; a `/metrics` listener (the counters of the three
+routes are in `/readyz` under `sync_receive`); a route to delete or to re-anchor a stream (a diverged stream is replaced by registering a
+new id from a new anchor); and a separate read-only role grant in the chart (the grants above are the operator's).
+
 ## Limits
 
 | Limit | Default | Ceiling | Refusal |
@@ -457,7 +589,7 @@ is an optional advisory object whose content this version does not fix.
 | Any string field | 4 KiB | 4 KiB | `invalid-entry` / `invalid-record` |
 | Records per mirror batch | 500 | 2000 | `400` |
 | Body per mirror request | 4 MiB | 16 MiB | `413` |
-| One mirrored record | 64 KiB | 256 KiB | `invalid-record` |
+| One mirrored record | 64 KiB (the verifier's; the receiver takes up to the ceiling, which is the sender's default) | 256 KiB | `invalid-record` |
 | Checkpoint note | 8 KiB | 16 KiB | `413` |
 | Idempotency key | 200 characters | 200 | `invalid-entry` |
 

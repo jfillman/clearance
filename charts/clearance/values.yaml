@@ -310,6 +310,11 @@ sync:
       # CLEARANCE_SYNC_MAX_ENTRIES (0: 100, at most 500) and CLEARANCE_SYNC_MAX_BODY (0: 1048576 bytes, at most 4194304).
       maxEntries: 0
       maxBody: 0
+      # The mirrored-stream routes (C-25): CLEARANCE_SYNC_MAX_RECORDS (0: 500 records per batch, at most 2000) and
+      # CLEARANCE_SYNC_MAX_STREAM_BODY (0: 4194304 bytes per request, at most 16777216). Streams are registered by an admin
+      # (`admins`) through PUT /v1/sync/streams/{id}, never by chart values: they carry public keys and are recorded.
+      maxRecords: 0
+      maxStreamBody: 0
     # CLEARANCE_SYNC_RATE: what one authenticated principal may sustain (0: 20 requests and 4194304 bytes per second). Over it a
     # request is 429 with Retry-After and stores nothing.
     rate:

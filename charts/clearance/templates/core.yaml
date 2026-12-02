@@ -430,6 +430,14 @@ spec:
             - name: CLEARANCE_SYNC_MAX_BODY
               value: {{ int . | quote }}
             {{- end }}
+            {{- with .limits.maxRecords }}
+            - name: CLEARANCE_SYNC_MAX_RECORDS
+              value: {{ include "clearance.wholeNumber" (list "sync.receive.limits.maxRecords" .) | quote }}
+            {{- end }}
+            {{- with .limits.maxStreamBody }}
+            - name: CLEARANCE_SYNC_MAX_STREAM_BODY
+              value: {{ include "clearance.wholeNumber" (list "sync.receive.limits.maxStreamBody" .) | quote }}
+            {{- end }}
             {{- if and .rate.requestsPerSecond .rate.bytesPerSecond }}
             - name: CLEARANCE_SYNC_RATE
               value: {{ printf "%d,%d" (int .rate.requestsPerSecond) (int .rate.bytesPerSecond) | quote }}
