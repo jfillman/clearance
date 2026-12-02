@@ -1,0 +1,97 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/canon"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/pkg/syncverify"
+)
+
+// seedStream registers stream "site-a" (principals ns/svc) and gives it n records, the first att of them attested.
+func seedStream(n int, att int64) func(tx store.Tx) error {
+	return func(tx store.Tx) error {
+		sw := tx.(store.SyncWriter)
+		if err := sw.RegisterSyncStream(bg, store.SyncStream{ID: "site-a", Origin: "site-a-log", Principals: []string{"ns/svc", "user:sam"},
+			Binding: store.SyncBindingNone, AnchorHash: syncverify.Genesis, AnchorFrontier: []string{}}); err != nil {
+			return err
+		}
+		w := evidence.Writer{Provider: evidence.Provider{Name: "sender", Version: "1.0.0"}, Verified: evidence.ProviderVerified}
+		head := evidence.Start
+		acc, _ := syncverify.NewAccumulator(syncverify.Frontier{})
+		var recs []store.SyncRecord
+		for i := 0; i < n; i++ {
+			rec, _, err := evidence.Seal(head, map[string]any{"ts": "2026-11-29T10:00:00Z", "tool": "session.open", "session": fmt.Sprint(i)}, w)
+			if err != nil {
+				return err
+			}
+			raw, _ := canon.Canonical(rec)
+			recs = append(recs, store.SyncRecord{Seq: int64(i), Hash: rec["hash"].(string), Tool: "session.open", Raw: raw})
+			head = evidence.Checkpoint{Count: head.Count + 1, Head: rec["hash"].(string)}
+			_ = acc.Add(rec["hash"].(string))
+		}
+		fr := make([]string, 0)
+		for _, h := range acc.Frontier().Hashes {
+			fr = append(fr, fmt.Sprintf("%x", h))
+		}
+		return sw.AppendSyncBatch(bg, store.SyncBatch{Stream: "site-a", WasHash: syncverify.Genesis, Records: recs, HeadCount: int64(n), HeadHash: head.Head, Frontier: fr, AttestedCount: att})
+	}
+}
+
+// Both reads of a mirrored stream check the caller against the stream's registered principals before a row is read.
+func TestSyncStreamReadsCheckTheCallerAgainstTheStreamsPrincipals(t *testing.T) {
+	each(t, world{syncSeed: seedStream(7, 3)}, func(t *testing.T, h *harness) {
+		h.srv.opt.Access.Admins = []string{"user:alice"}
+		// A registered principal reads the state and the records, with each record's assurance beside it.
+		st := h.ok("/v1/sync/streams/site-a", "svc")
+		if hd := st["head"].(map[string]any); hd["count"] != json.Number("7") || st["attested_count"] != json.Number("3") || st["checkpoint"] != nil || st["binding"] != "none" {
+			t.Fatalf("%v", st)
+		}
+		page := h.ok("/v1/sync/streams/site-a/records?from=2&limit=4", "svc")
+		its := items(page)
+		if len(its) != 4 || its[0]["seq"] != json.Number("2") || its[0]["assurance"] != "attested" || its[1]["assurance"] != "received" || its[3]["seq"] != json.Number("5") {
+			t.Fatalf("%v", page)
+		}
+		if page["next"] != json.Number("5") {
+			t.Fatalf("next %v", page["next"])
+		}
+		if all := h.ok("/v1/sync/streams/site-a/records", "svc"); len(items(all)) != 7 || all["next"] != nil {
+			t.Fatalf("%v", all)
+		}
+		// A registered person who also holds a machine role (a notifier) reads it as a registered principal.
+		h.srv.opt.Access.Notifiers = append(h.srv.opt.Access.Notifiers, "user:sam")
+		h.ok("/v1/sync/streams/site-a", "sam")
+		h.ok("/v1/sync/streams/site-a/records", "sam")
+		// An admin reads it too; an unknown stream is 404 for an admin and 403 for everyone else.
+		h.ok("/v1/sync/streams/site-a", "alice")
+		h.ok("/v1/sync/streams/site-a/records", "alice")
+		for _, p := range []string{"/v1/sync/streams/site-a", "/v1/sync/streams/site-a/records"} {
+			for _, tok := range []string{"tower", "sync", "bob", "audit", "carol"} { // not registered for the stream: workloads, a person, an auditor
+				if r := h.get(p, tok); r.status != 403 {
+					t.Errorf("GET %s as %s: %d %s", p, tok, r.status, r.body)
+				}
+			}
+			if r := h.get(p, ""); r.status != 401 {
+				t.Errorf("no token: %d", r.status)
+			}
+			if r := h.get(p, "svc"); r.status != 200 {
+				t.Errorf("GET %s as the principal: %d", p, r.status)
+			}
+		}
+		for _, p := range []string{"/v1/sync/streams/nope", "/v1/sync/streams/nope/records"} {
+			if r := h.get(p, "svc"); r.status != 403 {
+				t.Errorf("an unknown stream for a non-admin: %s %d", p, r.status)
+			}
+			if r := h.get(p, "alice"); r.status != 404 {
+				t.Errorf("an unknown stream for an admin: %s %d", p, r.status)
+			}
+		}
+		// A delegate acting for a registered person is not that person, and a bad query is refused.
+		h.status(t, 403, "GET", "/v1/sync/streams/site-a", "tower", "user:alice")
+		h.status(t, 400, "GET", "/v1/sync/streams/site-a/records?from=x", "svc", "")
+		h.status(t, 400, "GET", "/v1/sync/streams/site-a/records?bogus=1", "svc", "")
+	})
+}

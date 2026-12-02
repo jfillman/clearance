@@ -43,6 +43,7 @@ type Store struct {
 	trees   map[string]store.TreePeople
 	ledger  *store.LedgerCheckpoint // the latest witnessed checkpoint (C-3), nil when none
 	lkeys   []store.LedgerKey       // the ledger's public keys (C-19), oldest first
+	syn     map[string]*memStream   // the mirrored streams (C-25)
 	closed  bool
 }
 
@@ -145,6 +146,12 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	for k, tp := range t.trees {
 		s.trees[k] = tp
 	}
+	for id, m := range t.syn {
+		if s.syn == nil {
+			s.syn = map[string]*memStream{}
+		}
+		s.syn[id] = m
+	}
 	if t.keys != nil {
 		s.keys = t.keys
 	}
@@ -171,6 +178,7 @@ type tx struct {
 	packets map[string]store.Packet
 	keys    map[string]store.SigningKey // nil: unchanged
 	lkeys   []store.LedgerKey           // nil: unchanged
+	syn     map[string]*memStream       // the streams this transaction wrote
 	glass   map[string]store.Breakglass
 	trees   map[string]store.TreePeople
 }

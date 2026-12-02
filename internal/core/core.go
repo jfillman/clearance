@@ -77,8 +77,9 @@
 //	_STALL_AFTER                  the evidence ledger (C-3, ledger.FromEnv): off unless CLEARANCE_LEDGER_DIR is set
 //	CLEARANCE_SYNC_SEND, CLEARANCE_SYNC_SEND_URL, _STREAM, _BINDING, _TOKEN_FILE, _CURSOR_FILE, _MAX_RECORDS, _MAX_BODY,
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
-//	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
-//	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries, off unless
+//	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_MAX_RECORDS,
+//	CLEARANCE_SYNC_MAX_STREAM_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
+//	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
 //	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
@@ -726,7 +727,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Sender != nil {
 		snd = c.Sender
 	}
-	srv, err := server.New(ctx, server.Options{SyncReceive: cfg.SyncReceive, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

@@ -28,6 +28,17 @@
         "observe-k8s": {"min": "0.57.0"},
         "observe-aws": {"min": "0.57.0"}
       }
+    },
+    {
+      "core": "0.63.0",
+      "schema_version": 3,
+      "min_core": "0.0.0",
+      "no_rollback": false,
+      "providers": {
+        "argocd-agent": {"min": "0.57.0"},
+        "observe-k8s": {"min": "0.57.0"},
+        "observe-aws": {"min": "0.57.0"}
+      }
     }
   ]
 }

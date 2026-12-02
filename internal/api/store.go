@@ -150,6 +150,8 @@ type Store interface {
 	SigningKeys(ctx context.Context, since time.Time) ([]store.SigningKey, error)
 	// LedgerKeys are the ledger log's public keys, oldest first (clearance_ledger_keys, C-19).
 	LedgerKeys(ctx context.Context) ([]store.LedgerKey, error)
+	// The mirrored streams (C-25): the read role reads them; whether the caller may is the handler's to check.
+	store.SyncReader
 	// Targets are the declared target sets, one per source (clearance_targets).
 	Targets(ctx context.Context) ([]store.TargetSet, error)
 	// GateActivity groups the gate records (deploy.* and the core's runtime decisions) of [from, to) the viewer may

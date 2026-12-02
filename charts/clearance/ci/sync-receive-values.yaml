@@ -18,6 +18,8 @@ sync:
     limits:
       maxEntries: 200
       maxBody: 2097152
+      maxRecords: 250
+      maxStreamBody: 8388608
     rate:
       requestsPerSecond: 10
       bytesPerSecond: 2097152

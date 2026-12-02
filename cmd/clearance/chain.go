@@ -23,10 +23,13 @@ import (
 const maxLine = 16 << 20
 
 func init() {
-	cli.Register(cli.Command{Name: "chain verify", Summary: "verify the evidence chain (--file <jsonl> or --dsn, read-only)", Run: chainVerify})
+	cli.Register(cli.Command{Name: "chain verify", Summary: "verify the evidence chain (--file <jsonl> or --dsn, read-only; --stream <id> --dsn for a mirrored stream)", Run: chainVerify})
 }
 
 func chainVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if hasStreamFlag(args) { // a mirrored stream on a database (C-25)
+		return chainVerifyStream(ctx, args, stdout, stderr)
+	}
 	fs := flag.NewFlagSet("chain verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	file := fs.String("file", "", "a JSONL dump, one record per line (psql -Atc \"select record::text from clearance_evidence order by seq\"); - for stdin")

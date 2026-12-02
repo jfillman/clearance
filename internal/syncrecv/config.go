@@ -16,6 +16,9 @@ import (
 const (
 	DefaultMaxBody = 1 << 20
 	CeilingMaxBody = 4 << 20
+	// The body of a mirror request (records and checkpoints), larger than an entries request's because it holds records.
+	DefaultMaxStreamBody = 4 << 20
+	CeilingMaxStreamBody = 16 << 20
 	// DefaultRequestsPerSecond and DefaultBytesPerSecond are the rate one authenticated principal may sustain.
 	DefaultRequestsPerSecond = 20
 	DefaultBytesPerSecond    = 4 << 20
@@ -36,6 +39,8 @@ const (
 type Config struct {
 	MaxEntries        int           // entries per batch (default 100, at most 500)
 	MaxBody           int           // bytes per entries request (default 1 MiB, at most 4 MiB)
+	MaxRecords        int           // records per mirror batch (default 500, at most 2000)
+	MaxStreamBody     int           // bytes per mirror request, records or checkpoints (default 4 MiB, at most 16 MiB)
 	RequestsPerSecond int           // per authenticated principal (default 20)
 	BytesPerSecond    int           // per authenticated principal (default 4 MiB)
 	MaxQueue          int           // entries requests in the receiver at once (default 32)
@@ -51,6 +56,8 @@ func (c Config) Resolved() (Config, error) {
 	}
 	def(&c.MaxEntries, syncverify.DefaultMaxEntries)
 	def(&c.MaxBody, DefaultMaxBody)
+	def(&c.MaxRecords, syncverify.DefaultMaxRecords)
+	def(&c.MaxStreamBody, DefaultMaxStreamBody)
 	def(&c.RequestsPerSecond, DefaultRequestsPerSecond)
 	def(&c.BytesPerSecond, DefaultBytesPerSecond)
 	def(&c.MaxQueue, DefaultMaxQueue)
@@ -61,6 +68,7 @@ func (c Config) Resolved() (Config, error) {
 		name    string
 		v, ceil int
 	}{{"entries per batch", c.MaxEntries, syncverify.CeilingMaxEntries}, {"the body of an entries request", c.MaxBody, CeilingMaxBody},
+		{"records per mirror batch", c.MaxRecords, syncverify.CeilingMaxRecords}, {"the body of a mirror request", c.MaxStreamBody, CeilingMaxStreamBody},
 		{"requests per second", c.RequestsPerSecond, CeilingRate}, {"bytes per second", c.BytesPerSecond, CeilingRate},
 		{"the writer queue", c.MaxQueue, CeilingMaxQueue}} {
 		if x.v < 1 || x.v > x.ceil {
@@ -74,12 +82,20 @@ func (c Config) Resolved() (Config, error) {
 		return c, fmt.Errorf("sync receive: the body limit %d is under one entry (%d bytes) and its envelope (%d): a valid entry would not fit",
 			c.MaxBody, syncverify.DefaultMaxEntryBytes, EnvelopeSlack)
 	}
+	if MaxRecordBytes+EnvelopeSlack > c.MaxStreamBody {
+		return c, fmt.Errorf("sync receive: the mirror body limit %d is under one record (%d bytes) and its envelope (%d): a valid record would not fit",
+			c.MaxStreamBody, MaxRecordBytes, EnvelopeSlack)
+	}
 	return c, nil
 }
 
-// Limits are the verifier's limits for an entries batch.
+// MaxRecordBytes is the largest mirrored record the receiver takes: the protocol ceiling, which is also the sender's default
+// (syncsend), so a record the sender may send is a record the receiver accepts. One definition, syncverify's.
+const MaxRecordBytes = syncverify.CeilingMaxRecordBytes
+
+// Limits are the verifier's limits for an entries batch and a mirror batch.
 func (c Config) Limits() syncverify.Limits {
-	return syncverify.Limits{MaxEntries: c.MaxEntries}.Defaulted()
+	return syncverify.Limits{MaxEntries: c.MaxEntries, MaxRecords: c.MaxRecords, MaxRecordBytes: MaxRecordBytes}.Defaulted()
 }
 
 // The receiver's environment. CLEARANCE_SYNC_RECEIVE is the switch; every other setting below with the switch off is
@@ -88,10 +104,12 @@ func (c Config) Limits() syncverify.Limits {
 //	CLEARANCE_SYNC_RECEIVE           true to turn the receiver on (default off)
 //	CLEARANCE_SYNC_MAX_ENTRIES       entries per batch (default 100, at most 500)
 //	CLEARANCE_SYNC_MAX_BODY          bytes per entries request (default 1048576, at most 4194304)
+//	CLEARANCE_SYNC_MAX_RECORDS       records per mirror batch (default 500, at most 2000)
+//	CLEARANCE_SYNC_MAX_STREAM_BODY   bytes per mirror request, records or a checkpoint (default 4194304, at most 16777216)
 //	CLEARANCE_SYNC_RATE              "<requests>,<bytes>" per second per authenticated principal (default 20,4194304)
 //	CLEARANCE_SYNC_MAX_QUEUE         entries requests in the receiver at once (default 32, at most 1024)
 //	CLEARANCE_SYNC_REFUSAL_INTERVAL  a Go duration, 1m to 24h: one sync.refused record per (provider, code) per interval (default 1h)
-var envNames = []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE",
+var envNames = []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_MAX_RECORDS", "CLEARANCE_SYNC_MAX_STREAM_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE",
 	"CLEARANCE_SYNC_REFUSAL_INTERVAL"}
 
 // FromEnv reads the receiver's Config. It returns nil, nil when the receiver is off.
@@ -122,6 +140,8 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	for _, f := range []func() error{
 		func() error { return num("CLEARANCE_SYNC_MAX_ENTRIES", &c.MaxEntries) },
 		func() error { return num("CLEARANCE_SYNC_MAX_BODY", &c.MaxBody) },
+		func() error { return num("CLEARANCE_SYNC_MAX_RECORDS", &c.MaxRecords) },
+		func() error { return num("CLEARANCE_SYNC_MAX_STREAM_BODY", &c.MaxStreamBody) },
 		func() error { return num("CLEARANCE_SYNC_MAX_QUEUE", &c.MaxQueue) },
 	} {
 		if err := f(); err != nil {

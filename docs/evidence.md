@@ -309,11 +309,19 @@ Clearance decided. It is written through the sync entries route ([sync.md](sync.
 sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the lab-shaped chain with audit.event records and
 verifies it whole against this schema.
 
+## The sync.stream.register and sync.accepted records (C-25)
+
+The core's own records of a mirrored stream ([sync.md](sync.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
+`sync.accepted`, each with `principal` (verified: the admin who registered the stream, the caller who sent the batch) and `sync`
+(the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier; for a batch its first and last
+`seq`, its count, the stream's head hash after it and the RFC 6962 root over the batch's record hashes). The mirrored records
+themselves are not in this chain. `sync.accepted` is written in the transaction that stores the batch.
+
 ## The sync.refused record (C-24)
 
 The core's own record of an authenticated appender's refused request on the entries route ([sync.md](sync.md#the-entries-receiver)):
 `tool` `sync.refused`, `principal` (verified: the authenticated caller) and `sync` `{route, provider, code, index, reason,
-suppressed}`, with the receive `ts` and the writer all verified. At most one per (provider, code) per refusal interval;
+suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, suppressed}`), with the receive `ts` and the writer all verified. At most one per (provider, code) per refusal interval;
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
 content.
 

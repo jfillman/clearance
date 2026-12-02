@@ -68,6 +68,7 @@ var unused = []Unused{}
 var migrations = []Migration{
 	{Version: 1, Name: "baseline", Kind: KindExpand, Release: "0.58.0", MinCore: "0.0.0", DDL: Schema},
 	{Version: 2, Name: "ledger-keys", Kind: KindExpand, Release: "0.60.0", MinCore: "0.0.0", DDL: ledgerKeysDDL},
+	{Version: 3, Name: "sync-streams", Kind: KindExpand, Release: "0.63.0", MinCore: "0.0.0", DDL: syncStreamsDDL},
 }
 
 // Migrations is a copy of the migration list.

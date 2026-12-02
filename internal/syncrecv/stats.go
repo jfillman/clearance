@@ -5,11 +5,14 @@ import "sync/atomic"
 // Stats are the receiver's counters (docs/sync.md, Reporting): counts by route and result, the size of batches and the
 // queue. There is no label for an entry, a key, a principal or a provider, so the number of series is fixed.
 type Stats struct {
-	Entries  RouteStats
-	queue    atomic.Int64
-	limit    int
-	refusals atomic.Int64 // sync.refused records written
-	held     atomic.Int64 // refusals not recorded because one was written in the interval (counted in the next record)
+	Entries     RouteStats
+	Records     RouteStats // POST /v1/sync/records
+	Checkpoints RouteStats // POST /v1/sync/checkpoints
+	Streams     RouteStats // PUT /v1/sync/streams/{id}
+	queue       atomic.Int64
+	limit       int
+	refusals    atomic.Int64 // sync.refused records written
+	held        atomic.Int64 // refusals not recorded because one was written in the interval (counted in the next record)
 }
 
 // RouteStats is one route's counters.
@@ -83,6 +86,12 @@ func (s *RouteStats) Batch(size, acked, duplicates int) {
 	s.duplicates.Add(int64(duplicates))
 }
 
+func (s *RouteStats) results() Results {
+	return Results{OK: s.ok.Load(), Stopped: s.stopped.Load(), BadRequest: s.badRequest.Load(), TooLarge: s.tooLarge.Load(),
+		Unsupported: s.unsupported.Load(), Forbidden: s.forbidden.Load(), Unauthenticated: s.unauthenticated.Load(),
+		RateLimited: s.rateLimited.Load(), Busy: s.busy.Load(), Unavailable: s.unavailable.Load()}
+}
+
 // Enter takes a place in the writer queue; false means it is full (nothing was taken).
 func (s *Stats) Enter() bool {
 	if s.queue.Add(1) > int64(s.limit) {
@@ -105,7 +114,12 @@ func (s *Stats) Refusal(suppressed int) {
 // principal or a provider.
 type Status struct {
 	Entries SyncRoute `json:"entries"`
-	Queue   Queue     `json:"queue"`
+	// Records, Checkpoints and Streams are the mirrored-stream routes' requests by result (C-25): POST /v1/sync/records,
+	// POST /v1/sync/checkpoints and PUT /v1/sync/streams/{id}.
+	Records     StreamRoute `json:"records"`
+	Checkpoints StreamRoute `json:"checkpoints"`
+	Streams     StreamRoute `json:"streams"`
+	Queue       Queue       `json:"queue"`
 	// RefusalRecords is how many sync.refused records this process has written; RefusalsSuppressed how many further
 	// refusals it counted into them instead of writing one each.
 	RefusalRecords     int64 `json:"refusal_records"`
@@ -119,6 +133,11 @@ type SyncRoute struct {
 	Acked     int64     `json:"acked"`
 	Duplicate int64     `json:"duplicate"`
 	BatchSize BatchSize `json:"batch_size"`
+}
+
+// StreamRoute is a mirrored-stream route's counters.
+type StreamRoute struct {
+	Requests Results `json:"requests"`
 }
 
 // Results are the requests of a route by result; the sum is every request the route has had.
@@ -153,6 +172,7 @@ type Queue struct {
 func (s *Stats) Status() Status {
 	e := &s.Entries
 	return Status{
+		Records: StreamRoute{s.Records.results()}, Checkpoints: StreamRoute{s.Checkpoints.results()}, Streams: StreamRoute{s.Streams.results()},
 		Entries: SyncRoute{Requests: Results{OK: e.ok.Load(), Stopped: e.stopped.Load(), BadRequest: e.badRequest.Load(),
 			TooLarge: e.tooLarge.Load(), Unsupported: e.unsupported.Load(), Forbidden: e.forbidden.Load(),
 			Unauthenticated: e.unauthenticated.Load(), RateLimited: e.rateLimited.Load(), Busy: e.busy.Load(),

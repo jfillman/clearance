@@ -48,7 +48,7 @@ func validate(t *testing.T, s *jsonschema.Schema, raw []byte) error {
 // messages are the definitions that are a request, a response or an error body of a route, and so must have a valid
 // and an invalid fixture and be in docs/sync.md.
 var messages = []string{"entriesRequest", "entriesResponse", "recordsRequest", "recordsResponse", "checkpointsRequest",
-	"checkpointsResponse", "streamState", "error", "entry", "auditEvent"}
+	"checkpointsResponse", "streamState", "streamRegistration", "streamRegistered", "error", "entry", "auditEvent"}
 
 func TestEveryDefinitionCompiles(t *testing.T) {
 	var s struct {

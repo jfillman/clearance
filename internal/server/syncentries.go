@@ -79,6 +79,11 @@ type syncError struct {
 	Code       string `json:"code,omitempty"`
 	RetryAfter *int   `json:"retry_after,omitempty"`
 	MaxBody    int    `json:"max_body,omitempty"`
+	// Head is the stream's held head on a 409 gap, fork or ahead-of-records, so the sender can rewind. Index and Seq name
+	// the record a refusal of a mirror batch is about.
+	Head  *SyncStreamHead `json:"head,omitempty"`
+	Index *int            `json:"index,omitempty"`
+	Seq   *int64          `json:"seq,omitempty"`
 }
 
 // syncReceiver is the receiver's state: its resolved settings, limiter, counters and the refusal records it has written.
@@ -145,64 +150,15 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 		syncFail(w, http.StatusForbidden, syncError{Error: p.ID + " is not a registered appender of " + SyncEntriesPath})
 		return
 	}
-	now := s.opt.Clock()
-	if ok, wait := rcv.limiter.Request(p.ID, now); !ok {
-		st.Count(syncrecv.ResultRateLimited)
-		syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's request rate", RetryAfter: retryIn(wait)})
-		return
-	}
-	if !rcv.stats.Enter() {
-		st.Count(syncrecv.ResultBusy)
-		syncFail(w, http.StatusTooManyRequests, syncError{Error: "the writer queue is full", RetryAfter: retryIn(1)})
-		return
-	}
-	defer rcv.stats.Leave()
-	ctx := r.Context()
 	fallback := cands[0].Name // the provider a refusal is recorded under until the envelope names one
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		st.Count(syncrecv.ResultUnsupported)
-		syncFail(w, http.StatusUnsupportedMediaType, syncError{Error: "the body is application/json"})
-		return
-	}
-	tooLarge := func() {
-		st.Count(syncrecv.ResultTooLarge)
+	body, now, leave, ok := s.syncIntake(w, r, p, st, rcv.cfg.MaxBody, func(ctx context.Context, now time.Time) {
 		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeTooLarge, 0, now)
-		syncFail(w, http.StatusRequestEntityTooLarge, syncError{Error: "the request is over the body limit", Code: syncverify.CodeTooLarge,
-			MaxBody: rcv.cfg.MaxBody})
-	}
-	if r.ContentLength > int64(rcv.cfg.MaxBody) {
-		tooLarge()
+	})
+	if !ok {
 		return
 	}
-	if r.ContentLength > 0 {
-		if ok, wait := rcv.limiter.Bytes(p.ID, int(r.ContentLength), s.opt.Clock()); !ok {
-			st.Count(syncrecv.ResultRateLimited)
-			syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(wait)})
-			return
-		}
-	}
-	var src io.Reader = http.MaxBytesReader(w, r.Body, int64(rcv.cfg.MaxBody))
-	var metered *rateReader
-	if r.ContentLength <= 0 { // no declared length (chunked): each read is charged as it is made, so an empty budget reads nothing
-		metered = &rateReader{r: src, charge: func(n int) (bool, int) { return rcv.limiter.Bytes(p.ID, n, s.opt.Clock()) },
-			has: func() (bool, int) { return rcv.limiter.HasBytes(p.ID, s.opt.Clock()) }}
-		src = metered
-	}
-	body, err := io.ReadAll(src)
-	var mbe *http.MaxBytesError
-	switch {
-	case metered != nil && metered.limited:
-		st.Count(syncrecv.ResultRateLimited)
-		syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(metered.wait)})
-		return
-	case errors.As(err, &mbe):
-		tooLarge()
-		return
-	case err != nil:
-		st.Count(syncrecv.ResultBadRequest)
-		syncFail(w, http.StatusBadRequest, syncError{Error: "the body could not be read", Code: syncverify.CodeInvalidRequest})
-		return
-	}
+	defer leave()
+	ctx := r.Context()
 	badRequest := func(msg string) {
 		st.Count(syncrecv.ResultBadRequest)
 		s.refuseSync(ctx, p.ID, fallback, syncverify.CodeInvalidRequest, 0, now)
@@ -262,6 +218,80 @@ func (s *Server) syncEntries(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// syncIntake is the front of every sync write route (entries, records, checkpoints): an authenticated caller who may use
+// the route (the route checks that first) spends a request from its rate, takes a place in the writer queue (both 429,
+// nothing stored), sends application/json (415) within maxBody (413, with max_body), and has its body read with its byte
+// budget charged as it is read. It writes the refusal itself and returns ok false, or the body, the time and the function
+// that gives the queue place back. tooLarge records the refusal of an oversized body (a request over the limit is
+// refused whether the length was declared or only read).
+func (s *Server) syncIntake(w http.ResponseWriter, r *http.Request, p authn.Principal, st *syncrecv.RouteStats, maxBody int,
+	tooLarge func(ctx context.Context, now time.Time)) (body []byte, now time.Time, leave func(), ok bool) {
+	rcv := s.sync
+	now = s.opt.Clock()
+	if ok, wait := rcv.limiter.Request(p.ID, now); !ok {
+		st.Count(syncrecv.ResultRateLimited)
+		syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's request rate", RetryAfter: retryIn(wait)})
+		return nil, now, nil, false
+	}
+	if !rcv.stats.Enter() {
+		st.Count(syncrecv.ResultBusy)
+		syncFail(w, http.StatusTooManyRequests, syncError{Error: "the writer queue is full", RetryAfter: retryIn(1)})
+		return nil, now, nil, false
+	}
+	leave = rcv.stats.Leave
+	fail := func() { leave(); ok = false }
+	ctx := r.Context()
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		st.Count(syncrecv.ResultUnsupported)
+		syncFail(w, http.StatusUnsupportedMediaType, syncError{Error: "the body is application/json"})
+		fail()
+		return nil, now, nil, false
+	}
+	big := func() {
+		st.Count(syncrecv.ResultTooLarge)
+		tooLarge(ctx, now)
+		syncFail(w, http.StatusRequestEntityTooLarge, syncError{Error: "the request is over the body limit", Code: syncverify.CodeTooLarge, MaxBody: maxBody})
+		fail()
+	}
+	if r.ContentLength > int64(maxBody) {
+		big()
+		return nil, now, nil, false
+	}
+	if r.ContentLength > 0 {
+		if ok, wait := rcv.limiter.Bytes(p.ID, int(r.ContentLength), s.opt.Clock()); !ok {
+			st.Count(syncrecv.ResultRateLimited)
+			syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(wait)})
+			fail()
+			return nil, now, nil, false
+		}
+	}
+	var src io.Reader = http.MaxBytesReader(w, r.Body, int64(maxBody))
+	var metered *rateReader
+	if r.ContentLength <= 0 { // no declared length (chunked): each read is charged as it is made, so an empty budget reads nothing
+		metered = &rateReader{r: src, charge: func(n int) (bool, int) { return rcv.limiter.Bytes(p.ID, n, s.opt.Clock()) },
+			has: func() (bool, int) { return rcv.limiter.HasBytes(p.ID, s.opt.Clock()) }}
+		src = metered
+	}
+	body, err := io.ReadAll(src)
+	var mbe *http.MaxBytesError
+	switch {
+	case metered != nil && metered.limited:
+		st.Count(syncrecv.ResultRateLimited)
+		syncFail(w, http.StatusTooManyRequests, syncError{Error: "over this caller's byte rate", RetryAfter: retryIn(metered.wait)})
+		fail()
+		return nil, now, nil, false
+	case errors.As(err, &mbe):
+		big()
+		return nil, now, nil, false
+	case err != nil:
+		st.Count(syncrecv.ResultBadRequest)
+		syncFail(w, http.StatusBadRequest, syncError{Error: "the body could not be read", Code: syncverify.CodeInvalidRequest})
+		fail()
+		return nil, now, nil, false
+	}
+	return body, now, leave, true
 }
 
 // decodeBatch reads the envelope: exactly one JSON object with the members provider and entries (the names are exact:
@@ -463,8 +493,17 @@ func sameEntry(stored store.Record, e syncverify.Entry) bool {
 // token: the middleware refused it before this runs.
 func (s *Server) refuseSync(ctx context.Context, principal, provider, code string, index int, now time.Time) {
 	reason := refusalReason(code)
+	s.recordRefusal(ctx, principal, provider+"|"+code, code, now, func(carried int) map[string]any {
+		return map[string]any{"route": "entries", "provider": provider, "code": code, "index": json.Number(strconv.Itoa(index)),
+			"reason": reason, "suppressed": json.Number(strconv.Itoa(carried))}
+	})
+}
+
+// recordRefusal is the at-most-one-per-key-per-interval rule of every sync route: the first refusal of a key in an
+// interval is a sync.refused record, in a transaction of its own, carrying the number of refusals it left out; the rest are
+// counted into the next. A failed write puts the counts back, so the next refusal tries again.
+func (s *Server) recordRefusal(ctx context.Context, principal, key, code string, now time.Time, sync func(carried int) map[string]any) {
 	rcv := s.sync
-	key := provider + "|" + code
 	rcv.refMu.Lock()
 	st := rcv.refused[key]
 	if st == nil {
@@ -480,15 +519,13 @@ func (s *Server) refuseSync(ctx context.Context, principal, provider, code strin
 	st.last, st.suppressed = now, 0
 	rcv.refMu.Unlock()
 
-	ev := store.Event{"ts": evidence.ISO(now), "tool": ToolSyncRefused, "boundary": "deployment", "principal": principal,
-		"sync": map[string]any{"route": "entries", "provider": provider, "code": code, "index": json.Number(strconv.Itoa(index)),
-			"reason": reason, "suppressed": json.Number(strconv.Itoa(carried))}}
+	ev := store.Event{"ts": evidence.ISO(now), "tool": ToolSyncRefused, "boundary": "deployment", "principal": principal, "sync": sync(carried)}
 	err := s.opt.Store.Atomic(ctx, func(tx store.Tx) error {
 		_, err := tx.Append(ctx, ev, s.coreWriter(syncRefusedVerified))
 		return err
 	})
 	if err != nil {
-		s.log.ErrorContext(ctx, "sync entries: a refusal could not be recorded", "code", code, "error", err.Error())
+		s.log.ErrorContext(ctx, "sync: a refusal could not be recorded", "code", code, "error", err.Error())
 		rcv.refMu.Lock() // the next refusal tries again, with what this one carried
 		st.last = prevLast
 		st.suppressed += carried + 1
@@ -521,6 +558,26 @@ func refusalReason(code string) string {
 		return "the key is held for a different record"
 	case syncverify.CodeKindNotAllowed:
 		return "the entry's kind is not audit.event"
+	case syncverify.CodeChainBroken:
+		return "a record does not continue the chain"
+	case syncverify.CodeInvalidRecord:
+		return "a record is not one the chain can hold"
+	case syncverify.CodeFork:
+		return "a record differs from the one the stream holds"
+	case syncverify.CodeBadProof:
+		return "the batch does not link to the sender's signed checkpoint"
+	case syncverify.CodeBadCheckpoint:
+		return "the checkpoint is not signed by the stream's keys or is of another origin"
+	case syncverify.CodeRootMismatch:
+		return "the checkpoint's root is not the root of the records held"
+	case syncverify.CodeCheckpointStale:
+		return "the checkpoint conflicts with, or is older than, one already held"
+	case syncverify.CodeBeforeAnchor:
+		return "the checkpoint is before the stream's anchor"
+	case syncverify.CodeCheckpointNeeded:
+		return "a checkpoint stream's batch carries no checkpoint"
+	case syncverify.CodeDiverged:
+		return "a checkpoint contradicts what a stream with no binding held: the stream is marked diverged"
 	}
 	return "refused"
 }
