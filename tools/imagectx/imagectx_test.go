@@ -98,11 +98,42 @@ func covered(copies []string, path string) bool {
 	return false
 }
 
-func TestEveryImageCopiesWhatItsGoBuildImports(t *testing.T) {
+// readInputs makes this process read what the check depends on. `go list` runs as a child, so go test's result cache
+// would not otherwise know its inputs and could replay a PASS after an import changed. Reads and directory listings
+// made by the test process are recorded by the cache: every directory listing and .go file of the module, go.mod and
+// go.sum (the package graph), and the release workflow (the matrix).
+func readInputs(t *testing.T, repo string) {
+	t.Helper()
+	skip := map[string]bool{".git": true, "node_modules": true, ".venv": true, ".worktrees": true}
+	var walk func(dir string)
+	walk = func(dir string) {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			path := filepath.Join(dir, e.Name())
+			switch {
+			case e.IsDir() && !skip[e.Name()]:
+				walk(path)
+			case !e.IsDir() && (strings.HasSuffix(e.Name(), ".go") || e.Name() == "go.mod" || e.Name() == "go.sum"):
+				if _, err := os.ReadFile(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	walk(repo)
+}
+
+// TestImageContextsCoverGoDeps is the stable name of this guard (cite it as the required check): every image's Dockerfile
+// copies each directory its go build imports from this module.
+func TestImageContextsCoverGoDeps(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go tool on PATH")
 	}
 	repo := root(t)
+	readInputs(t, repo)
 	for _, file := range dockerfiles(t, repo) {
 		t.Run(file, func(t *testing.T) {
 			copies, targets := buildStage(t, repo, file)
@@ -133,6 +164,11 @@ func TestEveryImageCopiesWhatItsGoBuildImports(t *testing.T) {
 				rel, err := filepath.Rel(repo, p.Dir)
 				if err != nil {
 					t.Fatal(err)
+				}
+				for _, f := range p.EmbedFiles {
+					if _, err := os.ReadFile(filepath.Join(p.Dir, f)); err != nil {
+						t.Fatal(err)
+					}
 				}
 				for _, f := range append(p.GoFiles, p.EmbedFiles...) {
 					if path := filepath.ToSlash(filepath.Join(rel, f)); !covered(copies, path) {
