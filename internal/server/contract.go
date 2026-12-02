@@ -119,6 +119,10 @@ func Contract() ([]byte, error) {
 			}
 			resps[strconv.Itoa(r.Status)] = resp
 		}
+		if _, has := resps["501"]; rt.Decides && !has {
+			resps["501"] = map[string]any{"description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)",
+				"content": map[string]any{"application/json": map[string]any{"schema": g.schema(reflect.TypeOf(ErrorResponse{}))}}}
+		}
 		op["responses"] = resps
 		item, _ := paths[rt.Path].(map[string]any)
 		if item == nil {

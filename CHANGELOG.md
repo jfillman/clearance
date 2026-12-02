@@ -9,6 +9,33 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **The hosted-recorder preset (C-21, `docs/core.md`, The hosted-recorder mode).** `CLEARANCE_MODE` (chart `mode`) is `standard`
+  (default; exactly today's behaviour, and the standard render is byte-identical to the last release's) or `hosted-recorder`, a
+  validated preset for a core that records and does not decide. It refuses to start without the ledger, with a file log key
+  (`minted` only), without the entries receiver, under `--insecure-dev-auth`, with a clearance token signing key, the GitHub App or the run task; the chart
+  refuses the same combinations at render, naming the key (all but `--insecure-dev-auth`, a command-line flag the chart never sets and
+  the core alone checks at startup). In that mode every route marked `Decides` in the route table (evaluation, decision and change outcomes, the clearance writes, break-glass, observation resolutions, provenance, the token key routes, the GitHub webhook and the HCP run task) answers
+  `501` (to any caller on the unauthenticated ones: the key set, the webhook and the run task) with code `not-in-this-mode` and a body naming the mode, and `GET /readyz` reports `mode` in both modes.
+
+- **Mirrored streams and checkpoints (C-25, `docs/sync.md`, The mirrored-stream receiver).** With the receiver on, the core keeps
+  verified, verbatim copies of other chains beside its own: an admin (`CLEARANCE_ADMINS`) registers a stream at
+  `PUT /v1/sync/streams/{id}` (origin, signed-note keys, principals, a `checkpoint` or `none` binding, an optional anchor with its
+  Merkle frontier; recorded as `sync.stream.register`), its principals write it at `POST /v1/sync/records` (a `checkpoint` stream
+  takes each batch with a sender-signed checkpoint and an RFC 6962 consistency proof from the batch end to it, all or nothing, so a
+  continuation of another chain is `bad-proof` before storage and never a fork) and `POST /v1/sync/checkpoints`, and read it at
+  `GET /v1/sync/streams/{id}` (the core and clearance-api) and `GET /v1/sync/streams/{id}/records?from=&limit=` (clearance-api,
+  the `/v1/evidence` shape with `assurance` `received` or `attested`), both `403` for anyone but the stream's principals and admins.
+  Each accepted batch commits with its rows, forward-only, and one `sync.accepted` record in the core's own chain, which its ledger
+  checkpoints. `attested_count` is a cache rebuilt from the stored records, checkpoints and partial attestations alone;
+  `clearance verify --stream <id> --dsn <dsn>` and `clearance chain verify --stream <id> --dsn <dsn>` check a copy from the database
+  (the second prints what `chain verify` prints of the source). New settings `CLEARANCE_SYNC_MAX_RECORDS` and
+  `CLEARANCE_SYNC_MAX_STREAM_BODY` (chart `sync.receive.limits.maxRecords`, `.maxStreamBody`), counters in `/readyz`. **Schema:**
+  migration 3 (`sync-streams`, release 0.63.0) adds four tables and is expand-only (`min_core` unchanged, not no-rollback); grant the
+  core's role `SELECT` and `INSERT` only on the records, checkpoints and attestations tables. Off by default; the default chart render
+  is unchanged. Not in this release: witness cosignature checks on a mirrored checkpoint, `unknown_kinds` and `lag_hint` content.
+
 ## [0.62.0] - 2026-12-01
 
 This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
@@ -42,23 +69,6 @@ first. A key set whose refresh keeps failing past its stale limit refuses its ow
   client gain the `key_sets` field). The default chart render is unchanged.
 
 ### Added
-
-- **Mirrored streams and checkpoints (C-25, `docs/sync.md`, The mirrored-stream receiver).** With the receiver on, the core keeps
-  verified, verbatim copies of other chains beside its own: an admin (`CLEARANCE_ADMINS`) registers a stream at
-  `PUT /v1/sync/streams/{id}` (origin, signed-note keys, principals, a `checkpoint` or `none` binding, an optional anchor with its
-  Merkle frontier; recorded as `sync.stream.register`), its principals write it at `POST /v1/sync/records` (a `checkpoint` stream
-  takes each batch with a sender-signed checkpoint and an RFC 6962 consistency proof from the batch end to it, all or nothing, so a
-  continuation of another chain is `bad-proof` before storage and never a fork) and `POST /v1/sync/checkpoints`, and read it at
-  `GET /v1/sync/streams/{id}` (the core and clearance-api) and `GET /v1/sync/streams/{id}/records?from=&limit=` (clearance-api,
-  the `/v1/evidence` shape with `assurance` `received` or `attested`), both `403` for anyone but the stream's principals and admins.
-  Each accepted batch commits with its rows, forward-only, and one `sync.accepted` record in the core's own chain, which its ledger
-  checkpoints. `attested_count` is a cache rebuilt from the stored records, checkpoints and partial attestations alone;
-  `clearance verify --stream <id> --dsn <dsn>` and `clearance chain verify --stream <id> --dsn <dsn>` check a copy from the database
-  (the second prints what `chain verify` prints of the source). New settings `CLEARANCE_SYNC_MAX_RECORDS` and
-  `CLEARANCE_SYNC_MAX_STREAM_BODY` (chart `sync.receive.limits.maxRecords`, `.maxStreamBody`), counters in `/readyz`. **Schema:**
-  migration 3 (`sync-streams`, release 0.63.0) adds four tables and is expand-only (`min_core` unchanged, not no-rollback); grant the
-  core's role `SELECT` and `INSERT` only on the records, checkpoints and attestations tables. Off by default; the default chart render
-  is unchanged. Not in this release: witness cosignature checks on a mirrored checkpoint, `unknown_kinds` and `lag_hint` content.
 
 - **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
   `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.

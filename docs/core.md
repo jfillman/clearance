@@ -923,6 +923,31 @@ stream's registered principals, and read at `GET /v1/sync/streams/{id}` (the cor
 batch is committed to by one `sync.accepted` record in the core's chain, and `clearance verify --stream` checks a copy from the
 database. [sync.md](sync.md#the-mirrored-stream-receiver) is the contract.
 
+## The hosted-recorder mode (C-21)
+
+`CLEARANCE_MODE` (chart `mode`) is `standard` (the default, and exactly the core described everywhere else in this document) or
+`hosted-recorder`. The second is a validated preset, not another code path: a core whose job is to keep a verifiable record,
+not to decide. It holds the evidence chain and its ledger, signs checkpoints with a key it minted, takes records at the
+[entries receiver](sync.md#the-entries-receiver) and serves the read side. It refuses to start unless:
+
+- the ledger is on (`CLEARANCE_LEDGER_DIR`);
+- the log key is minted (`CLEARANCE_LEDGER_KEY_SOURCE=minted`): the operator never holds a recorder's key, so a key file is refused;
+- the entries receiver is on (`CLEARANCE_SYNC_RECEIVE=true`);
+- `--insecure-dev-auth` is not set;
+- no clearance token signing key (`CLEARANCE_SIGNING_KEY_FILE`), GitHub App or HCP Terraform run task is configured: the mode issues no token and registers no change.
+
+Every route that makes or records a decision, registers a change or issues a clearance token answers `501` (authentication runs first, so an anonymous request to a route that asks for a bearer token is a `401`; `GET /v1/keys`, `POST /v1/github/webhook` and `POST /v1/terraform/run-task` ask for none, so any caller gets the `501`, before any signature check, and learns only the mode, which `/readyz` already says) with a body naming
+the mode and `"code": "not-in-this-mode"` (`Decides` in the route table, one gate for all, and a test that fails for a route
+nobody classified): `POST /access/v1/evaluation`, `POST /v1/decisions/{id}/outcome`, `POST /v1/clearances` and its `clear`,
+`deny` and `outcome`, `POST /v1/breakglass` and its `close`, the observation resolutions, `POST /v1/provenance`,
+`POST /v1/records` of kind `deploy.exception`, `deploy.degraded` or `deploy.outcome` (the gate acts on them: an exemption is a decision, an outcome is set on a change; every other kind is recorded as sent; the route is not marked `Decides` because only these kinds are refused, so the handler checks the kind itself and a test enforces it), `POST /v1/statements` and `GET /v1/statement-keys` (verification statements are signed with the token signer, which this mode does not have),
+`GET /v1/keys`, `POST /v1/keys/{kid}/revoke`, `POST /v1/github/webhook` and `POST /v1/terraform/run-task`. The core also
+refuses to start with the GitHub App or the HCP Terraform run task configured, and does not run the maintenance steps that decide (the expiry of holding changes, token refresh, break-glass reconciliation, settling changes that waited for the ledger).
+What stays is what keeps and serves evidence: `POST /v1/records`, the entries receiver, the ledger, packets and statements,
+the published definitions, targets and protection, and the reads of stored state (`GET /v1/clearances/{id}` and `.../wait`). `GET /readyz` reports
+`mode` (`standard` or `hosted-recorder`) in both modes. `database.auth` may be `password` or `iam`. The chart refuses the same
+combinations at render time (it never sets `--insecure-dev-auth`, so that one is the core's alone).
+
 ## The decision engine (`internal/decide`)
 
 The runtime decision is a pure function. It takes an AuthZEN evaluation to a decision with its rule id, name,

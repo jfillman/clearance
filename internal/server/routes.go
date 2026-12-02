@@ -56,7 +56,10 @@ type Route struct {
 	// LongPoll is a route that holds the request open (up to MaxWait): its handler deadline and write deadline are
 	// extended past HandlerTimeout and WriteTimeout for it alone.
 	LongPoll bool
-	serve    func(*Server) http.HandlerFunc // nil: a mounted R-1c handler
+	// Decides marks a route that makes or records a decision, registers a change or issues a clearance token. A core in
+	// hosted-recorder mode (C-21) answers it 501 not-in-this-mode; a test walks this table so a new route must be classified.
+	Decides bool
+	serve   func(*Server) http.HandlerFunc // nil: a mounted R-1c handler
 }
 
 // QueryParam is one documented query parameter.
@@ -129,6 +132,7 @@ var gateErrs = []Response{
 	{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 	{409, "the change is not holding, or the person already approved it", gate.ErrorBody{}},
 	{413, "the body is over the route's cap", ErrorResponse{}},
+	{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
 }
 
 var routeTable = []Route{
@@ -154,7 +158,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
 	{
-		Method: "POST", Path: "/access/v1/evaluation", OperationID: "evaluate", Auth: AuthProvider,
+		Method: "POST", Path: "/access/v1/evaluation", OperationID: "evaluate", Decides: true, Auth: AuthProvider,
 		MaxBody: MaxEvaluationBody,
 		Summary: "Decide one AuthZEN access evaluation (tool.call, session.spawn, session.open, model.call) and record " +
 			"the decision in the evidence chain, sealed by the core. The answer carries decision_id, the record's seq, " +
@@ -164,7 +168,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.evaluate },
 	},
 	{
-		Method: "POST", Path: "/v1/decisions/{id}/outcome", OperationID: "recordOutcome", Auth: AuthProvider,
+		Method: "POST", Path: "/v1/decisions/{id}/outcome", OperationID: "recordOutcome", Decides: true, Auth: AuthProvider,
 		MaxBody: MaxOutcomeBody,
 		Summary: "The call's result, effect (a pull request's receipt) and receipt, once, for an allowed decision this " +
 			"provider asked for. Recorded as the decision's tool, linked by outcome_of; the identity fields are copied " +
@@ -178,7 +182,7 @@ var routeTable = []Route{
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
 			"only provider and ts are verified.",
 		Request:   RecordRequest{},
-		Responses: append([]Response{{200, "recorded", RecordRef{}}}, errs(400, 401, 403, 413, 503)...),
+		Responses: append([]Response{{200, "recorded", RecordRef{}}, {501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.records },
 	},
 	{
@@ -211,7 +215,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.publishTargets },
 	},
 	{
-		Method: "POST", Path: "/v1/clearances", OperationID: "registerChange", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/clearances", OperationID: "registerChange", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxRegisterBody,
 		Summary: "The clearance-gate check registers (or re-evaluates) a change to a protected environment; the caller " +
 			"is a verifier (CLEARANCE_VERIFIERS).",
@@ -255,7 +259,7 @@ var routeTable = []Route{
 		serve: func(s *Server) http.HandlerFunc { return s.waitClearance },
 	},
 	{
-		Method: "POST", Path: "/v1/clearances/{change_id}/outcome", OperationID: "recordChangeOutcome", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/clearances/{change_id}/outcome", OperationID: "recordChangeOutcome", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxOutcomeBody,
 		Summary: "The outcome of a cleared terraform-plan change's apply, once, from the principal that registered " +
 			"the change: whether it ran, the sha256 of the plan file applied, the resources from the apply's JSON log, " +
@@ -268,10 +272,10 @@ var routeTable = []Route{
 			errs(401)[0], {403, "the caller did not register this change", gate.ErrorBody{}},
 			{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 			{409, "the change is not cleared, or its outcome is already recorded (DG-STATE)", gate.ErrorBody{}},
-			errs(413)[0]},
+			errs(413)[0], {501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
 	},
 	{
-		Method: "POST", Path: "/v1/clearances/{change_id}/clear", OperationID: "clearChange", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/clearances/{change_id}/clear", OperationID: "clearChange", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxPersonBody,
 		Summary: "A person (or a delegate naming one in the on-behalf-of header) approves a holding change. The body is " +
 			"empty or {\"reason\": string}: a note recorded on deploy.clear as claimed." + personWrite,
@@ -279,14 +283,14 @@ var routeTable = []Route{
 		Responses:   append([]Response{{200, "the change and the record's seq", gate.Decided{}}}, gateErrs...),
 	},
 	{
-		Method: "POST", Path: "/v1/clearances/{change_id}/deny", OperationID: "denyChange", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/clearances/{change_id}/deny", OperationID: "denyChange", Decides: true, Auth: AuthBearer,
 		MaxBody:     gate.MaxPersonBody,
 		Summary:     "A person who could clear a holding change denies it, with a reason." + personWrite,
 		RequestNote: `{"reason": string}`,
 		Responses:   append([]Response{{200, "the change and the record's seq", gate.Decided{}}}, gateErrs...),
 	},
 	{
-		Method: "POST", Path: "/v1/breakglass", OperationID: "openBreakglass", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/breakglass", OperationID: "openBreakglass", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxBreakglassBody,
 		Summary: "An admin (CLEARANCE_ADMINS), or a delegate naming one in the on-behalf-of header, opens a " +
 			"break-glass window on one protected environment: a reason, a TTL (a Go duration, at most " +
@@ -301,7 +305,7 @@ var routeTable = []Route{
 			{409, "a window is already open on that environment", gate.ErrorBody{}}, errs(413)[0]},
 	},
 	{
-		Method: "POST", Path: "/v1/breakglass/{id}/close", OperationID: "closeBreakglass", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/breakglass/{id}/close", OperationID: "closeBreakglass", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxPersonBody,
 		Summary: "An admin closes a break-glass window early; it is reconciled at once (breakglass.close lists what " +
 			"the record store knows changed in the window)." + personWrite,
@@ -310,7 +314,7 @@ var routeTable = []Route{
 			{409, "the window is already closed", gate.ErrorBody{}}},
 	},
 	{
-		Method: "POST", Path: "/v1/observations/{seq}/resolution", OperationID: "setObservationResolution", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/observations/{seq}/resolution", OperationID: "setObservationResolution", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxResolutionBody,
 		Summary: "A person (an admin, CLEARANCE_ADMINS, or a delegate naming one in the on-behalf-of header) sets how an " +
 			"observed change ended: state (reverted, ratified, declared-break-glass, still-live) and, for reverted, its " +
@@ -329,7 +333,7 @@ var routeTable = []Route{
 			errs(413)[0]},
 	},
 	{
-		Method: "POST", Path: "/v1/observations/resolutions", OperationID: "setObservationResolutions", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/observations/resolutions", OperationID: "setObservationResolutions", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxBulkResolutionBody,
 		Summary: "Bulk resolution: a person (an admin, CLEARANCE_ADMINS, or a delegate naming one in the on-behalf-of " +
 			"header) resolves up to 200 observations or gate exceptions at once with the same state, cause and note as " +
@@ -357,10 +361,10 @@ var routeTable = []Route{
 		serve: func(s *Server) http.HandlerFunc { return s.listBreakglass },
 	},
 	{
-		Method: "GET", Path: "/v1/keys", OperationID: "getKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Method: "GET", Path: "/v1/keys", OperationID: "getKeys", Decides: true, Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "The clearance token verification keys, a JWKS (EC P-256, ES256, kid = the RFC 7638 thumbprint): the " +
 			"key in use and keys retired within the last 24 hours, never a revoked one (POST /v1/keys/{kid}/revoke). Public: a verifier checks tokens offline with it.",
-		Responses: append([]Response{{200, "the key set", token.JWKS{}}}, errs(503)...),
+		Responses: append([]Response{{200, "the key set", token.JWKS{}}, {501, "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)", ErrorResponse{}}}, errs(503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.keys },
 	},
 	{
@@ -408,7 +412,7 @@ var routeTable = []Route{
 		Responses:   append([]Response{{200, "the review", review.Result{}}}, errs(400, 401, 403, 413)...),
 	},
 	{
-		Method: "POST", Path: "/v1/provenance", OperationID: "verifyProvenance", Auth: AuthBearer,
+		Method: "POST", Path: "/v1/provenance", OperationID: "verifyProvenance", Decides: true, Auth: AuthBearer,
 		MaxBody: provenance.MaxBody,
 		Summary: "The agent-identity and agent-scope verdicts for a pull request, from the receipts Clearance " +
 			"recorded; the caller is a verifier. Recorded as provenance.verify.",
@@ -464,7 +468,7 @@ var routeTable = []Route{
 		serve: func(s *Server) http.HandlerFunc { return s.revokeRecipientKey },
 	},
 	{
-		Method: "POST", Path: "/v1/keys/{kid}/revoke", OperationID: "revokeKey", Auth: AuthBearer, MaxBody: MaxRevokeBody,
+		Method: "POST", Path: "/v1/keys/{kid}/revoke", OperationID: "revokeKey", Decides: true, Auth: AuthBearer, MaxBody: MaxRevokeBody,
 		Summary: "An admin revokes a retired token signing key. A token.key.revoke record and the key's revoked flag commit together before the answer. " +
 			"From then GET /v1/keys no longer lists the key (a verifier that does not find a kid refuses what it signed), no packet credential it signed " +
 			"verifies (a bare 401: the check reads the key table on every request), and the core re-signs the clearance tokens and grant feeds it " +
@@ -473,11 +477,11 @@ var routeTable = []Route{
 			"revoked; the issuer must reissue), and the answer lists the ids of the statements that stood so the admin can revoke and reissue them. Revoking a " +
 			"revoked key is the same answer and records nothing.",
 		Request:   RevokeRequest{},
-		Responses: append([]Response{{200, "the revocation", TokenKeyRevoked{}}}, errs(400, 401, 403, 404, 409, 413, 503)...),
+		Responses: append([]Response{{200, "the revocation", TokenKeyRevoked{}}, {501, "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 404, 409, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.revokeTokenKey },
 	},
 	{
-		Method: "POST", Path: "/v1/statements", OperationID: "issueStatement", Auth: AuthBearer, MaxBody: MaxStatementBody,
+		Method: "POST", Path: "/v1/statements", OperationID: "issueStatement", Decides: true, Auth: AuthBearer, MaxBody: MaxStatementBody,
 		Summary: "An admin cuts a verification statement (P-3) from a published packet of the packet view: an immutable, signed summary " +
 			"(period, scope as printed, policy version, counts by every coverage state, exceptions by class, observation health with its blind " +
 			"windows, the verification result, the receipts attached, a questionnaire-mapping block; profile insurer adds the five insurer " +
@@ -489,7 +493,7 @@ var routeTable = []Route{
 		serve:     func(s *Server) http.HandlerFunc { return s.issueStatement },
 	},
 	{
-		Method: "GET", Path: "/v1/statement-keys", OperationID: "statementKeys", Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Method: "GET", Path: "/v1/statement-keys", OperationID: "statementKeys", Decides: true, Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "The keys verification statements (P-3) are checked with, a JWKS, public like /v1/keys and NOT the same set: GET /v1/keys is the " +
 			"token keys, for the window a token can live; this is the key in use and every key that signed a statement that stands. No verifier " +
 			"of a token, a packet credential, a feed or an attestation reads it. 503 while the statement index is cold or too old: never an empty set.",
@@ -567,7 +571,7 @@ var routeTable = []Route{
 		serve:       func(s *Server) http.HandlerFunc { return s.acceptReceipt },
 	},
 	{
-		Method: "POST", Path: "/v1/github/webhook", OperationID: "githubWebhook", Auth: AuthSignature,
+		Method: "POST", Path: "/v1/github/webhook", OperationID: "githubWebhook", Decides: true, Auth: AuthSignature,
 		MaxBody:     githubapp.MaxWebhookBody,
 		Summary:     "The Clearance GitHub App's webhook: verified by its signature, queued, answered at once.",
 		RequestNote: "a GitHub webhook payload (X-GitHub-Event names it)",
@@ -578,7 +582,7 @@ var routeTable = []Route{
 		},
 	},
 	{
-		Method: "POST", Path: hcprun.Path, OperationID: "hcpRunTask", Auth: AuthHCP,
+		Method: "POST", Path: hcprun.Path, OperationID: "hcpRunTask", Decides: true, Auth: AuthHCP,
 		MaxBody: hcprun.MaxBody,
 		Summary: "An HCP Terraform run task (G-TF-6): verified by its HMAC-SHA512 signature (X-TFC-Task-Signature), the " +
 			"plan JSON is read with the run's access token, the plan is registered as a terraform-plan change, and the " +

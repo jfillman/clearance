@@ -81,6 +81,9 @@
 //	CLEARANCE_SYNC_MAX_STREAM_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
 //	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
 //	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
+//	CLEARANCE_MODE                standard (default) or hosted-recorder (C-21): a validated preset. hosted-recorder refuses to start
+//	                              without the ledger, with a file log key, without CLEARANCE_SYNC_RECEIVE=true, under
+//	                              --insecure-dev-auth or with a signing key; the clearance token routes answer 501 not-in-this-mode
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
 // CLEARANCE_GITHUB_OIDC_*), and the deployment's vocabulary (vocab.EnvVars).
@@ -168,6 +171,8 @@ type Config struct {
 	BackstageTokenFile string
 	// BackstageTimeout is each Backstage call's deadline (<= 0: backstage.DefaultTimeout).
 	BackstageTimeout time.Duration
+	// Mode is the deployment preset (C-21): ModeStandard (the default, "") or ModeHostedRecorder. See checkMode.
+	Mode string
 	// Signer signs clearance tokens (nil: none are issued); TokenTTL and TokenIssuer are gate.Tokens'.
 	Signer      token.Signer
 	TokenTTL    time.Duration
@@ -361,6 +366,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if err = cfg.checkSyncReceive(); err != nil {
 		return cfg, err
 	}
+	if cfg.Mode, err = ParseMode(get("CLEARANCE_MODE", "")); err != nil {
+		return cfg, fmt.Errorf("CLEARANCE_MODE: %w", err)
+	}
+	if err = cfg.checkMode(); err != nil {
+		return cfg, err
+	}
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
@@ -490,11 +501,13 @@ type Core struct {
 	// it. nil unless the log key is minted.
 	LedgerRotator *ledger.Rotator
 	// Sender mirrors the chain to a receiver (C-26); nil: off.
-	Sender  *syncsend.Sender
-	clock   func() time.Time
-	log     *slog.Logger
-	closeFn func()
-	once    sync.Once
+	Sender *syncsend.Sender
+	// settleHook and expireHook replace the gate's SettleEvidence and Expire in tests only.
+	settleHook, expireHook func(context.Context) ([]string, error)
+	clock                  func() time.Time
+	log                    *slog.Logger
+	closeFn                func()
+	once                   sync.Once
 }
 
 // checkSyncReceive refuses a receiver that would be open or that nobody could use (docs/sync.md): writes are never public.
@@ -520,6 +533,53 @@ func (c Config) checkSyncReceive() error {
 		"in CLEARANCE_ADMINS: with neither, no one could use the receiver")
 }
 
+// The deployment modes (CLEARANCE_MODE).
+const (
+	ModeStandard       = "standard"
+	ModeHostedRecorder = "hosted-recorder"
+)
+
+// ParseMode reads CLEARANCE_MODE: empty is standard.
+func ParseMode(v string) (string, error) {
+	switch v {
+	case "", ModeStandard:
+		return ModeStandard, nil
+	case ModeHostedRecorder:
+		return v, nil
+	}
+	return "", fmt.Errorf("%q is not standard or hosted-recorder", v)
+}
+
+// checkMode is the hosted-recorder preset (C-21): a validated combination of settings that exist anyway, not a code path of
+// its own. A recorder keeps a verifiable record and does not decide, so it refuses to start without the ledger, with a log key
+// the operator holds (a file), without the entries receiver (its way in), under the dev authenticator, or with a clearance
+// token signing key, the GitHub App or the HCP Terraform run task, which would register changes it never decides. Standard mode checks nothing here.
+func (c Config) checkMode() error {
+	if c.Mode == "" || c.Mode == ModeStandard {
+		return nil
+	}
+	if c.Mode != ModeHostedRecorder {
+		return fmt.Errorf("core: CLEARANCE_MODE %q is not standard or hosted-recorder", c.Mode)
+	}
+	switch {
+	case c.Ledger == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs the evidence ledger (CLEARANCE_LEDGER_DIR): a recorder without a log records nothing verifiable")
+	case c.Ledger.Minted == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs CLEARANCE_LEDGER_KEY_SOURCE=minted: the operator never holds a recorder's log key, so a key file is refused")
+	case c.SyncReceive == nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder needs the entries receiver (CLEARANCE_SYNC_RECEIVE=true): it is how records arrive")
+	case c.DevRecords:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder is refused with --insecure-dev-auth: every caller would be an appender")
+	case c.GitHubApp != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not run the GitHub App: it registers changes and decides on them (unset CLEARANCE_GITHUB_APP_ID)")
+	case c.HCPRunTask != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not run the HCP Terraform run task: it registers changes (unset CLEARANCE_HCP_RUN_TASK_CONFIG_FILE)")
+	case c.Signer != nil:
+		return errors.New("core: CLEARANCE_MODE=hosted-recorder does not sign clearance tokens: unset CLEARANCE_SIGNING_KEY_FILE")
+	}
+	return nil
+}
+
 // Build opens the store (memory or Postgres, verified from genesis), loads the policy (a rule that does not compile
 // fails here), the bundled and stored definitions, and wires every service and the server.
 func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Logger) (*Core, error) {
@@ -536,6 +596,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		return nil, errors.New("core: the dev records read is for an in-memory core only")
 	}
 	if err := cfg.checkSyncReceive(); err != nil {
+		return nil, err
+	}
+	if err := cfg.checkMode(); err != nil {
 		return nil, err
 	}
 	eng, err := bundles.Engine(ctx, cfg.Policy, log)
@@ -727,7 +790,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Sender != nil {
 		snd = c.Sender
 	}
-	srv, err := server.New(ctx, server.Options{SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
@@ -815,29 +878,49 @@ func (c *Core) Loops(ctx context.Context) {
 	// The grant feeds are re-signed on their own beat, whatever CLEARANCE_EXPIRE_SECONDS is.
 	feeds := time.NewTicker(gate.FeedResign / 2)
 	defer feeds.Stop()
-	c.refresh(ctx) // a restart with a new key re-signs the live tokens at once
+	if c.Config.Mode != ModeHostedRecorder {
+		c.refresh(ctx) // a restart with a new key re-signs the live tokens at once
+	}
 	for {
 		select {
 		case <-feeds.C:
-			c.refreshFeeds(ctx)
+			if c.Config.Mode != ModeHostedRecorder {
+				c.refreshFeeds(ctx)
+			}
 		case <-ctx.Done():
 			if c.App != nil {
 				<-done
 			}
 			return
 		case <-t.C:
-			ids, err := c.Gate.Expire(ctx)
-			if err != nil && ctx.Err() == nil {
-				c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
-			} else if len(ids) > 0 {
-				c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
-			}
-			c.refresh(ctx)
-			c.reconcile(ctx)
-			c.settleEvidence(ctx)
-			c.rotateLedgerKey(ctx)
+			c.tick(ctx)
 		}
 	}
+}
+
+func (c *Core) expireChanges(ctx context.Context) ([]string, error) {
+	if c.expireHook != nil {
+		return c.expireHook(ctx)
+	}
+	return c.Gate.Expire(ctx)
+}
+
+// tick is one beat of the maintenance loop. The steps that decide (expiring holding changes, re-issuing tokens, closing
+// break-glass windows, settling changes that waited for the ledger) are skipped in hosted-recorder mode (C-21): a recorder
+// makes no decisions. Rotating the log key is its own work and runs in both.
+func (c *Core) tick(ctx context.Context) {
+	if c.Config.Mode != ModeHostedRecorder {
+		ids, err := c.expireChanges(ctx)
+		if err != nil && ctx.Err() == nil {
+			c.log.ErrorContext(ctx, "gate: expiring changes failed", "error", err.Error())
+		} else if len(ids) > 0 {
+			c.log.InfoContext(ctx, "gate: expired changes", "count", len(ids))
+		}
+		c.refresh(ctx)
+		c.reconcile(ctx)
+		c.settleEvidence(ctx)
+	}
+	c.rotateLedgerKey(ctx)
 }
 
 // rotateLedgerKey is the minted log key's turn in the expiry loop: it loads a key a rotation added, so the switch at the new
@@ -860,7 +943,11 @@ func (c *Core) settleEvidence(ctx context.Context) {
 	if c.Ledger == nil {
 		return
 	}
-	ids, err := c.Gate.SettleEvidence(ctx)
+	settle := c.Gate.SettleEvidence
+	if c.settleHook != nil {
+		settle = c.settleHook
+	}
+	ids, err := settle(ctx)
 	switch {
 	case err != nil && ctx.Err() == nil:
 		c.log.ErrorContext(ctx, "gate: settling changes that waited for the ledger failed", "error", err.Error())

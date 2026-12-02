@@ -442,6 +442,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		bodyError(w, err)
 		return
 	}
+	if s.opt.Mode == ModeHostedRecorder && (gate.IsReport(body.Kind) || body.Kind == "deploy.outcome") {
+		// An exception or an outage report is acted on by the gate (an exemption is granted, a break-glass window and a change's
+		// state move), and an outcome is set on the change it names (Gate.RecordOutcome): gate state, which a recorder does not
+		// keep or change (C-21). Every other kind is recorded as sent.
+		s.notInThisMode(w, r)
+		return
+	}
 	var prov *Provider
 	for i := range s.opt.Providers {
 		if s.opt.Providers[i].Name == body.Provider {

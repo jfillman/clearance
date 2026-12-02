@@ -980,7 +980,9 @@ type Health struct {
 
 // Ready is GET /readyz's answer: the policy bundle and the chain's head seq (-1 empty).
 type Ready struct {
-	OK     bool      `json:"ok"`
+	OK bool `json:"ok"`
+	// Mode is the core's CLEARANCE_MODE: standard or hosted-recorder. A core that predates the mode leaves it out: absent means standard.
+	Mode   string    `json:"mode,omitempty"`
 	Error  string    `json:"error,omitempty"`
 	Policy PolicyRef `json:"policy"`
 	Head   int64     `json:"head"`

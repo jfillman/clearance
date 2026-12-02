@@ -321,6 +321,17 @@ func TestProbes(t *testing.T) {
 	}
 }
 
+// A /readyz body from a core that predates `mode` decodes: the field is absent, which means the standard mode.
+func TestReadyzWithoutModeDecodes(t *testing.T) {
+	f := newFake(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"ok":true,"policy":{"bundle":"b"},"head":3,"attestation":{"enabled":false}}`)
+	})
+	r, err := newClient(t, f.srv.URL, "").Readyz(context.Background())
+	if err != nil || !r.OK || r.Head != 3 || r.Mode != "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 // -- every error class, against fakes ----------------------------------------------------------------------------
 
 // fake is a server answering each request with handle, counting them.

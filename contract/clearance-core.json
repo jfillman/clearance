@@ -3849,6 +3849,9 @@
               }
             ]
           },
+          "mode": {
+            "type": "string"
+          },
           "ok": {
             "type": "boolean"
           },
@@ -5451,6 +5454,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -5823,6 +5836,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -5898,6 +5921,16 @@
               }
             },
             "description": "the window is already closed"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -5994,6 +6027,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -6190,6 +6233,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -6311,6 +6364,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -6416,6 +6479,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -6635,6 +6708,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           },
           "503": {
             "content": {
@@ -6913,6 +6996,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -6953,6 +7046,16 @@
               }
             },
             "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)"
           },
           "503": {
             "content": {
@@ -7074,6 +7177,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core signs no clearance token (code not-in-this-mode)"
           },
           "503": {
             "content": {
@@ -7366,6 +7479,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -7461,6 +7584,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -8461,6 +8594,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -8547,6 +8690,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -8581,6 +8734,16 @@
               }
             },
             "description": "the statement verification keys"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           },
           "503": {
             "content": {
@@ -8776,6 +8939,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           },
           "503": {
             "content": {
@@ -9082,6 +9255,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
           },
           "503": {
             "content": {

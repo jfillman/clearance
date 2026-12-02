@@ -2,6 +2,13 @@
 # environment variables these become. No secret value belongs in this file: secrets are referenced by the name of
 # an existing Secret (or created by an ExternalSecret) and mounted as files where the core reads a *_FILE.
 
+# The deployment mode (C-21, CLEARANCE_MODE): standard (default; the core as it has always been, nothing rendered) or
+# hosted-recorder, a validated preset for a core that keeps a verifiable record and does not decide. hosted-recorder needs
+# ledger.enabled with ledger.key.source minted and sync.receive.enabled, and no clearance token signing key (signing.*); the chart
+# refuses a render without them, as the core refuses to start. Its clearance token routes answer 501 not-in-this-mode.
+# database.auth may be anything. docs/core.md, The hosted-recorder mode.
+mode: standard
+
 image:
   repository: ghcr.io/jfillman/clearance
   # Default: "v" + the chart's appVersion (the release that packaged this chart).
