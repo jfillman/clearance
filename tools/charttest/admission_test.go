@@ -179,3 +179,36 @@ func TestAdmissionUnderTheProductDomain(t *testing.T) {
 		}
 	}
 }
+
+// podSecurity.ids=platform: the policy's exemption for the wait Job names no user ID (it identifies the Job by its label, the
+// PreSync hook and the pins), the agent and the webhook are told the form, and the fixed render is untouched.
+func TestAdmissionWaitJobPlatformIDs(t *testing.T) {
+	platform := admissionRender(t, "--set", "podSecurity.ids=platform")
+	fixed := admissionRender(t, "--set", "podSecurity.ids=fixed")
+	if fixed != admissionRender(t) {
+		t.Fatal("podSecurity.ids=fixed differs from the default render of the policy")
+	}
+	if strings.Contains(platform, "65532") || strings.Contains(platform, "runAsUser") && !strings.Contains(platform, "none of runAsUser") {
+		t.Fatal("the platform render of the policy still names a user ID")
+	}
+	for _, w := range []string{"variables.waitpod.securityContext.all(k, k in ['runAsNonRoot', 'seccompProfile'])",
+		"object.metadata.labels['clearance.hangar.io/injected'] == 'wait'"} {
+		if !strings.Contains(platform, w) {
+			t.Fatalf("the platform render lacks %q", w)
+		}
+	}
+	if !strings.Contains(fixed, "runAsUser == 65532") || !strings.Contains(fixed, "runAsGroup == 65532") {
+		t.Fatal("the fixed render lost its uid and gid pin")
+	}
+	for _, f := range []string{"deployment.yaml", "grant-expiry.yaml"} {
+		args := []string{"-f", admissionValues, "--show-only", "templates/" + f, "--set", "grantExpiry.enabled=true"}
+		on, err := helmAgent(t, append(args, "--set", "podSecurity.ids=platform")...)
+		if err != nil || !strings.Contains(on, "--wait-pod-ids=platform") {
+			t.Errorf("%s: platform did not pass --wait-pod-ids=platform: %v", f, err)
+		}
+		off, err := helmAgent(t, args...)
+		if err != nil || strings.Contains(off, "--wait-pod-ids") {
+			t.Errorf("%s: the default render passes --wait-pod-ids: %v", f, err)
+		}
+	}
+}

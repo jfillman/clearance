@@ -13,12 +13,14 @@ marked:
 [Owed live checks](#owed-live-checks) lists every claim that waits for a cluster. Nothing here counts as passed until it is
 struck from that list with its output quoted.
 
-**Known gap: the PreSync wait Job.** When a change is held for people, the plugin adds a PreSync Job that waits for the
-decision. That Job still runs as UID and GID 65532 (`providers/argocd/cmp/job.go`), and the admission policy's exemption for it
-pins the same IDs. The default `restricted-v2` SCC does not allow UID 65532 outside a namespace's assigned range, so on
-OpenShift that Job is refused until it follows the platform's IDs too. This is why the guide starts in the advisory phase
-(record-only mode never creates the Job) and why [Moving to enforce](#moving-to-enforce) carries a workaround you must apply
-first. Do not run enforce on OpenShift on the strength of this guide: close the gap, or accept the workaround's scope.
+**The PreSync wait Job.** When a change is held for people, the plugin adds a PreSync Job that waits for the decision. With
+`podSecurity.ids: platform` on the agent chart and `CLEARANCE_POD_IDS=platform` on the plugin sidecar, that Job sets no
+`runAsUser`, `runAsGroup` or `fsGroup`, so it runs under the default `restricted-v2` SCC with no SCC widening, and the admission
+policy's exemption for it identifies it by its injected label, the PreSync hook and the pinned image and URL rather than by a
+user ID ([The wait Job](#the-wait-job)). **The live check is not done yet:** there is no OpenShift cluster to run it on, so
+this is rendered and tested against a Kubernetes API server, not run under `restricted-v2`. It is on the
+[owed live checks](#owed-live-checks) list. Record-only mode never creates the Job, which is why the guide starts in the
+advisory phase.
 
 ## What you get, and in what order
 
@@ -183,7 +185,8 @@ helm install clearance-argocd-agent oci://ghcr.io/jfillman/charts/clearance-argo
 
 **Rendered**: the preset plus `agent-values.yaml` exit 0 and render two Deployments (the agent, and the webhook with two
 replicas), a `ValidatingAdmissionPolicy` and binding pair, a `ValidatingWebhookConfiguration`, a Certificate and an Issuer, with
-no `runAsUser` or `fsGroup` on any pod. The only 65532 in the render is the admission policy's pin of the wait Job (the known gap).
+no `runAsUser` or `fsGroup` on any pod, and, with `podSecurity.ids: platform`, no 65532 anywhere in the policy's exemption for the
+wait Job.
 
 In this phase the policy is in **Warn**: the binding's `validationActions` is `[Warn, Audit]` and a missing grant is allowed
 (`parameterNotFoundAction: Allow`), so a write the policy would refuse is admitted with a warning and an audit annotation. The
@@ -321,8 +324,8 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 
 ## Moving to enforce
 
-**Read**, and **do not do this yet on OpenShift** until the [wait Job gap](#the-wait-job-gap) is closed or you accept its
-workaround. The order matters, because each step is the precondition of the next
+**Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
+still owed. The order matters, because each step is the precondition of the next
 ([gate.md](gate.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):
 
 1. **Grant expiry to enforce.** `grantExpiry.enforce: true` (`helm upgrade` the agent chart). The webhook now refuses a write
@@ -335,23 +338,23 @@ workaround. The order matters, because each step is the precondition of the next
    resource. From then on a tree nobody cleared is held for people, and `deploy.recorded` stops while `deploy.request` starts.
    The core does not record the switch as a config record (not built); the records themselves show it.
 
-### The wait Job gap
+### The wait Job
 
-When a change is held, the plugin injects a PreSync Job that waits for the decision. It runs as UID and GID 65532, and the
-admission policy exempts exactly that Job by pinning them. On `restricted-v2` that Job is refused. Until the plugin's Job and the
-policy's pin follow the platform's IDs, a workaround is to grant the Job's service account a SCC that allows a fixed non-root
-UID. The Job runs as the destination namespace's `default` service account (`automountServiceAccountToken: false`, no
-`serviceAccountName`), so for each protected namespace:
+When a change is held, the plugin injects a PreSync Job that waits for the decision. By default it runs as UID and GID 65532, which
+`restricted-v2` refuses outside a namespace's assigned range. Set the same value in both places:
 
-```shell
-oc adm policy add-scc-to-user nonroot-v2 -z default -n <protected namespace>
-```
+- the agent chart: `podSecurity.ids: platform` (the admission policy then admits a wait Job that sets none of `runAsUser`,
+  `runAsGroup` or `fsGroup`, and refuses one that sets any, 65532 included; the agent's exception scan and the grant-expiry webhook
+  skip the same form);
+- the plugin sidecar: `CLEARANCE_POD_IDS=platform` in the `ArgoCD` patch (the Job then omits those three fields).
 
-**Read, unverified.** `nonroot-v2` allows any non-zero UID; whether the Job then also passes on its `fsGroup` and seccomp
-settings is an owed live check. The cost is real: **every pod in that namespace that uses the `default` service account may
-then run as any non-root UID**, which is a wider permission than the namespace had, and SCC changes are tier 3 for the gate
-itself. Prefer a dedicated service account for your workloads and keep `default` for the Job, or wait for the fix. Do not apply
-this in the advisory phase: record-only creates no wait Job.
+`runAsNonRoot: true`, the read-only root filesystem, dropped capabilities, no privilege escalation and the `RuntimeDefault`
+seccomp profile stay in both modes. The Job runs under `restricted-v2` with no SCC widening: nothing is granted to the namespace's
+`default` service account. The two settings must agree: a platform-form Job under a fixed-form policy is refused, and the reverse.
+
+**Rendered and tested, not run on OpenShift.** The render has no fixed ID, and the policy's cases pass against a Kubernetes API
+server. Whether `restricted-v2` then admits and runs the Job (its `seccomp` setting, and the UID it assigns) is the owed live
+check, item 9 below. Do not apply this in the advisory phase: record-only creates no wait Job.
 
 ### People who clear changes: a limit
 
@@ -442,7 +445,7 @@ order that keeps the cluster safe, and was not run:
 
 ## Known limits
 
-- The wait Job gap, above.
+- The wait Job's live run under `restricted-v2` is not checked yet, above.
 - No admission backstop for cluster-scoped kinds, above.
 - The chart's DNS egress rule allows port 53 only, above.
 - The collector's default noise rules are not yet neutral (OS-10).
@@ -465,7 +468,7 @@ None of these has been run. Each is to be struck through, with the command and i
    `InferenceService`, a `DataScienceCluster`, a GPU operator `ClusterPolicy` and a `MachineConfig`.
 7. What the Warn window actually shows, given that record-only issues no grant (the open question above).
 8. The admission policy and the grant-expiry webhook render, apply and match on OpenShift's API server.
-9. Moving to enforce in the stated order, and the wait Job under the `nonroot-v2` workaround (or its fix).
+9. Moving to enforce in the stated order, and the wait Job with `podSecurity.ids: platform` and `CLEARANCE_POD_IDS=platform` under `restricted-v2`, with no SCC change (the Job is admitted, runs and exits on the decision).
 10. The group directory file on OpenShift ([directory.md](directory.md)): in enforce, a tier-2 change is cleared by a member of the app's owner group named in the file, and a person in no group is refused (records quoted).
 11. Break-glass open, close and the record, from the CLI.
 12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8).

@@ -193,9 +193,10 @@ which the plugin does not support: its repo-server is older than the plugin's mi
 - **Run `doctor`** in the sidecar (`oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp --
   clearance-cmp doctor`).
 
-Known gap: the PreSync wait Job the plugin creates for a held change still runs as UID and GID 65532, and the
-admission policy's rule for that Job names them. On `restricted-v2` that Job's UID is outside the namespace's range, so
-the Job needs a SCC that allows it until the wait Job follows the platform's IDs too.
+The PreSync wait Job the plugin creates for a held change runs as UID and GID 65532 by default. On `restricted-v2` set
+`CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart: the Job then sets no UID, GID
+or `fsGroup`, and runs under the SCC with no widening (rendered and tested; the live check on OpenShift is still owed, see
+[install-openshift.md](install-openshift.md#the-wait-job)).
 
 ### With plain manifests or kustomize
 
@@ -384,6 +385,7 @@ parameter would not do, because parameters come from values a tenant writes.
 | `CLEARANCE_CHART_REPOS` | **yes, in practice** | none | Repository URLs a chart may be fetched from, separated by commas or white space: `https://`, `http://`, `ssh://`, `git://`, `git@host:o/r`, or `oci://host/path` for a registry. No wildcard and no default: unset, **every chart is refused** (a comparison error names this variable). An entry that is not a repository URL stops the plugin at start. The Application's own source repository counts as listed once a list is set. |
 | `CLEARANCE_WAIT_IMAGE` | when a change can be held | none | The image of the injected PreSync wait Job (`clearance-wait`). Unset, a held change is refused with a message naming it. |
 | `CLEARANCE_WAIT_HOST_ALIAS` | no | none | `ip=host[,host]`: a `hostAlias` for the wait Job's pod, when the core's name does not resolve in the destination cluster. |
+| `CLEARANCE_POD_IDS` | no | `fixed` | The wait Job's user and group IDs, the same two values as the charts' `podSecurity.ids`. `fixed`: uid and gid 65532. `platform`: `runAsUser`, `runAsGroup` and `fsGroup` are omitted so the platform assigns them (OpenShift `restricted-v2`); every other hardening setting stays. Set it with the agent chart's `podSecurity.ids`: the admission policy and the agent's scan expect the same form. Any other value stops the plugin at start. |
 | `CLEARANCE_WAIT_TIMEOUT` | no | `24h` | How long the wait Job waits for a person (a Go duration). |
 | `CLEARANCE_CMP_CACHE_DIR` | no | `/tmp/clearance-cmp-cache` | The root of all three caches: the cleared-tree files (`*.json`), `charts/` and `renders/`. Must be writable. See the sizing note below. |
 | `CLEARANCE_CMP_CACHE_TTL` | no | `2m` | How long a cleared, unchanged render is answered from the cache before the core is asked again. Never served past the clearance's own expiry. |

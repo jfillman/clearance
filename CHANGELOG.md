@@ -11,6 +11,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
+  65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
+  chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
+  contexts, so the Job runs under the `restricted-v2` SCC without widening it; `runAsNonRoot`, the read-only root filesystem,
+  dropped capabilities, no privilege escalation and `RuntimeDefault` seccomp stay. With `platform` the admission policy's
+  exemption identifies the Job by its injected label, the PreSync hook and the pinned image and URL, admits a Job that sets no
+  ID and refuses one that sets any (65532 included); the agent's exception scan and the grant-expiry webhook skip the same form
+  (new flag `--wait-pod-ids`, set by the chart). The `nonroot-v2` workaround in `docs/install-openshift.md` is removed. The
+  live check on OpenShift is still owed: nothing was run under `restricted-v2`.
+
 - **OpenShift and KServe support: the group directory from a file (OS-13).** `CLEARANCE_DIRECTORY_FILE` names a YAML file
   (`apiVersion: clearance.directory/v1`: `groups` with `members`, `apps` with an `owner` group) that serves the gate's group, owner
   and owned-apps lookups for an install with no Backstage, so the approver rules work unchanged. Parsing is strict. The core

@@ -13,6 +13,9 @@
 {{- $ca := .Values.waitJob.caConfigMap -}}
 {{- $alias := .Values.waitJob.hostAlias -}}
 {{- $deny := .Values.gate.enforce -}}
+{{- /* podSecurity.ids (agent.fixedIDs): the Job is identified by its injected label, the PreSync hook and the pinned image and URL, never by
+       a user ID. fixed (the default) holds the pod's runAsUser and runAsGroup to 65532. platform (OpenShift's restricted-v2 SCC assigns
+       IDs from the namespace's range) admits a Job that sets none of runAsUser, runAsGroup or fsGroup and refuses one that sets any. */ -}}
 # G-ARGO-2 (Built): the hard gate on a protected namespace, native ValidatingAdmissionPolicy (no webhook, in-process).
 # The chart renders it behind admission.enabled (default false). In Warn mode (gate.enforce false, the default) the first
 # binding has validationActions [Warn, Audit] and parameterNotFoundAction Allow. gate.enforce: true changes TWO fields on
@@ -133,10 +136,15 @@ spec:
         has(variables.waitpod.restartPolicy) && variables.waitpod.restartPolicy == 'Never' &&
         has(variables.waitpod.automountServiceAccountToken) && variables.waitpod.automountServiceAccountToken == false &&
         has(variables.waitpod.securityContext) &&
+{{- if include "agent.fixedIDs" . }}
         variables.waitpod.securityContext.all(k, k in ['runAsNonRoot', 'runAsUser', 'runAsGroup', 'seccompProfile']) &&
         has(variables.waitpod.securityContext.runAsNonRoot) && variables.waitpod.securityContext.runAsNonRoot == true &&
         has(variables.waitpod.securityContext.runAsUser) && variables.waitpod.securityContext.runAsUser == 65532 &&
         has(variables.waitpod.securityContext.runAsGroup) && variables.waitpod.securityContext.runAsGroup == 65532 &&
+{{- else }}
+        variables.waitpod.securityContext.all(k, k in ['runAsNonRoot', 'seccompProfile']) &&
+        has(variables.waitpod.securityContext.runAsNonRoot) && variables.waitpod.securityContext.runAsNonRoot == true &&
+{{- end }}
         has(variables.waitpod.securityContext.seccompProfile) &&
         variables.waitpod.securityContext.seccompProfile.all(k, k in ['type']) &&
         has(variables.waitpod.securityContext.seccompProfile.type) &&

@@ -31,7 +31,7 @@
     },
     "podSecurity": {
       "type": "object",
-      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them; the PreSync wait Job's form follows (set the plugin's CLEARANCE_POD_IDS to match).",
       "properties": {
         "ids": {
           "type": "string",

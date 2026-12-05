@@ -68,6 +68,7 @@ type Config struct {
 	CAFile          string // CLEARANCE_CA_FILE: extra root certificates (PEM) for an https CLEARANCE_URL
 	WaitCAConfigMap string // CLEARANCE_WAIT_CA_CONFIGMAP: a ConfigMap (key ca.crt) in each destination namespace the wait Job mounts as its CA; "" none
 	WaitTimeout     time.Duration
+	PodIDs          string        // CLEARANCE_POD_IDS: fixed (default) pins the wait Job to uid and gid 65532; platform omits them for the platform to assign
 	RegisterWait    time.Duration // how long one call to the core may take
 	Netns           string        // CLEARANCE_CMP_NETNS: try (default), require or off (netns.go)
 	FSSandbox       string        // CLEARANCE_CMP_FS_SANDBOX: try (default), require or off (fssandbox.go)
@@ -104,6 +105,7 @@ func ParseConfig(get func(string) string) (Config, error) {
 		AllowedRepos: ParseRepoList(get("CLEARANCE_CHART_REPOS")),
 		WaitImage:    get("CLEARANCE_WAIT_IMAGE"), WaitHost: get("CLEARANCE_WAIT_HOST_ALIAS"),
 		CAFile: get("CLEARANCE_CA_FILE"), WaitCAConfigMap: get("CLEARANCE_WAIT_CA_CONFIGMAP"),
+		PodIDs:   orDefault(strings.TrimSpace(get(PodIDsEnv)), PodIDsFixed),
 		LinkBase: strings.TrimRight(strings.TrimSpace(get("CLEARANCE_CMP_LINK_BASE")), "/"),
 	}
 	for _, f := range strings.Split(p("valueFiles"), ",") {
@@ -236,6 +238,9 @@ func (c Config) validate() error {
 	}
 	if c.WaitCAConfigMap != "" && (len(c.WaitCAConfigMap) > 253 || !subdomainRx.MatchString(c.WaitCAConfigMap)) {
 		errs = append(errs, fmt.Errorf("CLEARANCE_WAIT_CA_CONFIGMAP %q is not a ConfigMap name", c.WaitCAConfigMap))
+	}
+	if c.PodIDs != "" && c.PodIDs != PodIDsFixed && c.PodIDs != PodIDsPlatform {
+		errs = append(errs, fmt.Errorf("%s %q is fixed or platform", PodIDsEnv, c.PodIDs))
 	}
 	if c.WaitImage != "" && !imageRx.MatchString(c.WaitImage) {
 		errs = append(errs, fmt.Errorf("CLEARANCE_WAIT_IMAGE %q is not an image reference", c.WaitImage))

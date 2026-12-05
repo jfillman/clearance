@@ -1,7 +1,9 @@
 # Clearance's Argo CD gate agent. Install it on the protected cluster (hangar-prod), in its own namespace.
 # fixed (the default): uid and gid 65532 as before. platform: runAsUser, runAsGroup and fsGroup are omitted so the platform
 # assigns them (OpenShift's restricted-v2 SCC). runAsNonRoot, the read-only root filesystem, dropped capabilities, no privilege
-# escalation and the RuntimeDefault seccomp profile stay in both modes.
+# escalation and the RuntimeDefault seccomp profile stay in both modes. It also decides the form of the PreSync wait Job the
+# admission policy exempts and the exception scan skips: with platform, a wait Job that sets no ID is exempt and one that sets any
+# is refused. Set the plugin sidecar's CLEARANCE_POD_IDS to the same value (docs/install-argocd-plugin.md).
 podSecurity:
   ids: fixed
 
