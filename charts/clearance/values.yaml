@@ -1016,6 +1016,10 @@ networkPolicy:
   dns:
     namespace: kube-system
     podSelector: {k8s-app: kube-dns}
+    # The ports the DNS rule opens, each on UDP and TCP, to the pods above and to nothing else. 53 is the default. On OpenShift the
+    # DNS pods in openshift-dns also listen on 5353: set namespace, podSelector and ports as in docs/examples/openshift (the
+    # overlay ci/overlay-openshift.yaml does). Live check on OpenShift pending.
+    ports: [53]
   # The Kubernetes API server, for TokenReview (or, with auth.workload.mode=jwks, the issuer discovery endpoints). It is not a pod, so it is an ipBlock: narrow cidrs to your API
   # server's endpoint addresses (kubectl get endpoints kubernetes) where you can.
   kubeAPIServer:

@@ -141,15 +141,18 @@ What the values do on OpenShift:
 
 ### DNS egress
 
-The chart's DNS egress rule allows UDP and TCP **port 53** to the pods selected by `networkPolicy.dns` (default `kube-system`,
-`k8s-app: kube-dns`). On OpenShift, the DNS pods are in `openshift-dns` with the label
-`dns.operator.openshift.io/daemonset-dns: default`, and, as far as the platform's documentation says, they listen on port
-**5353** behind the Service's 53. A NetworkPolicy matches the destination port after the Service is translated, so the chart's
-own rule would not admit DNS, and every pod of the release would fail to resolve names. This is a **Read** claim from the
-platform's behavior, not from a run, and it is an owed live check; the chart has no value for the DNS port. The example works
-around it without a chart change: `networkPolicy.dns` points at `openshift-dns` and `networkPolicy.extraEgress` (the core and
-the api) and `networkPolicy.web.extraEgress` (the web pod) add the port-5353 rule. If the check shows 53 works, delete those
-two entries.
+The chart's DNS egress rule allows UDP and TCP to the pods selected by `networkPolicy.dns` (default `kube-system`,
+`k8s-app: kube-dns`) on the ports in `networkPolicy.dns.ports` (default `[53]`, today's behaviour). On OpenShift, the DNS pods are in
+`openshift-dns` with the label `dns.operator.openshift.io/daemonset-dns: default`, and, as far as the platform's documentation
+says, they listen on port **5353** behind the Service's 53. A NetworkPolicy matches the destination port after the Service is
+translated, so a rule for 53 alone would not admit DNS, and every pod of the release would fail to resolve names.
+
+The OpenShift settings now carry this rule, so no `extraEgress` workaround is needed for DNS. The example values and the CI overlay
+`charts/clearance/ci/overlay-openshift.yaml` set `networkPolicy.dns.namespace: openshift-dns`, the pod label above and
+`networkPolicy.dns.ports: [53, 5353]`. That renders one egress rule per policy, to the pods of the `openshift-dns` namespace
+(selected by `kubernetes.io/metadata.name`), UDP and TCP on 53 and 5353, and opens 5353 to no other namespace. The render is
+tested; the claim about the platform's behavior is still a **Read** claim from its documentation. **The live check is still owed**:
+there is no OpenShift cluster to run it on (see Owed live check 3).
 
 ## 4. The agent and the admission policy
 
@@ -461,7 +464,7 @@ None of these has been run. Each is to be struck through, with the command and i
 1. The core, api, web UI and agent pods are admitted under `restricted-v2` with `podSecurity.ids: platform`, and `helm test`
    verifies the chain.
 2. The Route serves the web UI, and sign-in with the issuer works (the audience choice above), from the web UI and from the CLI.
-3. The DNS egress rule: with port 53 only, names do not resolve; with the 5353 entries they do.
+3. The DNS egress rule: with `networkPolicy.dns.ports: [53]` names do not resolve; with `[53, 5353]` (the example) they do.
 4. CloudNativePG from OperatorHub: the operator and the `Cluster` run under `restricted-v2`, and the NetworkPolicy lets the core
    and api reach it.
 5. The `ArgoCD` patch rolls the repo-server with the sidecar under `restricted-v2`, and `doctor` has no `fail` (the repo-server

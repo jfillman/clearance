@@ -7,8 +7,10 @@
       podSelector:
         matchLabels: {{ toYaml $np.dns.podSelector | nindent 10 }}
   ports:
-    - {protocol: UDP, port: 53}
-    - {protocol: TCP, port: 53}
+    {{- range (default (list 53) $np.dns.ports) }}
+    - {protocol: UDP, port: {{ . }}}
+    - {protocol: TCP, port: {{ . }}}
+    {{- end }}
 {{- end -}}
 {{- define "clearance.npEgress" -}}
 {{- $np := .Values.networkPolicy -}}
@@ -156,8 +158,10 @@ spec:
           podSelector:
             matchLabels: {{ toYaml $np.dns.podSelector | nindent 14 }}
       ports:
-        - {protocol: UDP, port: 53}
-        - {protocol: TCP, port: 53}
+        {{- range (default (list 53) $np.dns.ports) }}
+        - {protocol: UDP, port: {{ . }}}
+        - {protocol: TCP, port: {{ . }}}
+        {{- end }}
     # clearance-api and the core (this release's pods, always; another host is networkPolicy.web.extraEgress)
     - to:
         - podSelector:
