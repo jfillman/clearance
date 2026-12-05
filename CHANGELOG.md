@@ -11,6 +11,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: the install guide (OS-6).** `docs/install-openshift.md` and `docs/examples/openshift/` (a values file for the
+  core and api, the agent and observe-k8s charts beside the `ArgoCD` patch). Status Draft: nothing was run on an OpenShift cluster, the
+  guide marks each step Rendered or Read, lists every owed live check, and states its known limits (the PreSync wait Job still runs as
+  UID 65532, the DNS egress rule's port, no group directory but Backstage for enforce, no admission cover for cluster-scoped kinds).
+  The example `ArgoCD` patch now sets `CLEARANCE_CMP_MODE=record-only` for the advisory first phase.
 - **OpenShift and KServe support: the Argo CD plugin on OpenShift GitOps (OS-5).** `clearance-cmp` runs as any UID in group 0 (the
   image's paths are group-0 writable, default user `999:0`); `clearance-cmp doctor` reads the repo-server's Argo CD version and fails
   below 3.4 (OpenShift GitOps 1.20); `docs/examples/openshift/` holds the `ArgoCD`-resource patch with no fixed UID, the agent chart

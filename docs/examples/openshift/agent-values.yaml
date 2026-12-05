@@ -1,0 +1,46 @@
+# The Argo CD gate agent chart (charts/clearance-argocd-agent) on OpenShift GitOps, advisory phase: docs/install-openshift.md.
+# Layer it over the chart's preset, then your own values:
+#
+#   helm install clearance-argocd-agent oci://ghcr.io/jfillman/charts/clearance-argocd-agent --version <a release with OpenShift support> \
+#     -n clearance -f values-openshift-gitops.yaml -f agent-values.yaml
+#
+# (values-openshift-gitops.yaml is charts/clearance-argocd-agent/values-openshift-gitops.yaml: platform-assigned IDs, the
+# default instance's namespace and controller, and the notes that print the ArgoCD patch.) Placeholders: replace each one.
+
+# The protected cluster's name, exactly as the core's providers[].protection names it.
+cluster: ocp-example
+# The environment of a protected namespace that carries no environment label.
+environment: prod
+
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+
+argocd:
+  # The Argo CD projects the gate protects. A list, or ["*"].
+  projects: [platform]
+
+# The namespaces an opted-in Application may target. Each must exist before the chart syncs. With scope: cluster this list
+# must be empty instead (the chart refuses both).
+protectedNamespaces: [redhat-ods-applications, nvidia-gpu-operator]
+
+# The annotation opt-in: an Application carrying <the product domain>/protect: "true" is switched to the plugin.
+optIn:
+  enabled: true
+
+# The wait Job's pins. The same reference goes in the plugin's CLEARANCE_WAIT_IMAGE (the chart's notes print it).
+waitJob:
+  # Replace the zero digest with the release's (the chart refuses a character an expression cannot hold).
+  image: ghcr.io/jfillman/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000
+
+# Advisory: the policy renders in Warn (writes are admitted, with a warning and an audit annotation), and the grant-expiry
+# webhook renders in audit (it never refuses). Both ship off enforce; moving them is the guide's "Moving to enforce".
+gate:
+  enforce: false
+admission:
+  enabled: true
+grantExpiry:
+  enabled: true
+  enforce: false
+  tls:
+    certManager:
+      enabled: true          # needs the cert-manager Operator; otherwise set tls.existingSecret and tls.caBundle
