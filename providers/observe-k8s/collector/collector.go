@@ -39,6 +39,11 @@ type Config struct {
 	Webhook bool
 	// CompletenessClaimed is what each observation says about its feed (the core still checks it against health).
 	CompletenessClaimed bool
+	// Relayed: the feed is a relay (a cluster log forwarder), not the API server itself. Each observation then says
+	// sourceVerified false: the hop is authenticated, but the event is not vouched for by the API server, and whoever
+	// holds the relay's client certificate could post one. Method is integrity.method (default: the webhook's).
+	Relayed bool
+	Method  string
 
 	Namespace      string // the collector's own namespace
 	ServiceAccount string // the collector's own service account name (its heartbeat writes are recognised by it)
@@ -615,7 +620,7 @@ func (c *Collector) post(ctx context.Context, b *batch) error {
 	for i := range b.items {
 		it := &b.items[i]
 		e := it.a.Event()
-		ref, err := c.d.Core.Record(ctx, observation(c.cfg.Source, it.level, c.cfg.CompletenessClaimed, it.a, c.cfg.Now()))
+		ref, err := c.d.Core.Record(ctx, observation(c.cfg.Source, it.level, c.cfg.CompletenessClaimed, !c.cfg.Relayed, c.cfg.Method, it.a, c.cfg.Now()))
 		if err != nil {
 			return fmt.Errorf("posting the observation of %s: %w", e.ID, err)
 		}

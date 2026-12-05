@@ -52,6 +52,14 @@ argocd:
 
 # The webhook the API server posts audit batches to.
 webhook:
+  # What POSTs to /audit: eventlist (default) is the kube-apiserver's audit webhook. forwarder is an OpenShift Logging
+  # ClusterLogForwarder http output (OS-8, docs/observe-k8s.md "OpenShift"): the cluster has no kube-apiserver flag to
+  # set, so the forwarder's collector reads the audit log and delivers it. In that mode allowedClients names the
+  # forwarder's client certificate, observations say sourceVerified false (a relayed feed), and audit ids are de-duplicated
+  # (delivery is at least once). The heartbeat, canary and blind-window checks work the same way through the forwarder.
+  format: eventlist
+  # forwarder only: how many recent audit ids are remembered for de-duplication.
+  dedupWindow: 100000
   # The names (common name or DNS SAN) the API server's client certificate may carry. Required: anything else that
   # chains to the client CA is refused.
   allowedClients: [kube-apiserver]

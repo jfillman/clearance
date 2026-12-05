@@ -52,7 +52,7 @@ func stateSide(o map[string]any, hash string) any {
 // observation builds the observation record of an assessed event. A Secret carries no state_change and says its
 // source level is Metadata: the object is not in the event (the policy records Secrets at Metadata, the receiver cuts
 // anything more), and the record names the Secret and its namespace, not its keys.
-func observation(source, level string, complete bool, a *pipeline.Assessment, now time.Time) *client.RecordRequest {
+func observation(source, level string, complete, verified bool, method string, a *pipeline.Assessment, now time.Time) *client.RecordRequest {
 	e := a.Event()
 	name := e.Name
 	res := map[string]any{"kind": e.Kind}
@@ -99,11 +99,14 @@ func observation(source, level string, complete bool, a *pipeline.Assessment, no
 	if e.Monitoring {
 		action["protects_monitoring"] = true
 	}
+	if method == "" {
+		method = "kube-apiserver audit event"
+	}
 	src := map[string]any{"name": source, "event_id": e.ID, "level": level}
 	rec := client.ProviderEvent{
 		Scope: client.String(e.Scope), Source: src, Resource: res, Actor: actor, Action: action,
-		Integrity: map[string]any{"sourceVerified": true, "completenessClaimed": complete,
-			"method": "kube-apiserver audit event"},
+		Integrity: map[string]any{"sourceVerified": verified, "completenessClaimed": complete,
+			"method": method},
 		Times: map[string]any{"observed": ts(e.Time), "delivered": ts(now)},
 	}
 	if !strings.EqualFold(e.Kind, "secret") && (e.Before != nil || e.After != nil) {

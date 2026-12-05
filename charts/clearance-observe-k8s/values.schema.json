@@ -43,6 +43,24 @@
         }
       },
       "additionalProperties": false
+    },
+    "webhook": {
+      "type": "object",
+      "description": "The audit receiver. format: eventlist (kube-apiserver audit webhook) or forwarder (OpenShift Logging ClusterLogForwarder http output); other keys are documented in values.yaml.",
+      "properties": {
+        "format": {
+          "type": "string",
+          "enum": [
+            "eventlist",
+            "forwarder"
+          ],
+          "default": "eventlist"
+        },
+        "dedupWindow": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
     }
   }
 }
