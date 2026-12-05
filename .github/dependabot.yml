@@ -13,7 +13,11 @@ updates:
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
-    directory: /
+    # The workflows, and the composite actions customers run in their own CI.
+    directories:
+      - /
+      - /terraform
+      - /register
     schedule:
       interval: weekly
     groups:

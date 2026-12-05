@@ -1,0 +1,20 @@
+name: actions-pinned
+# Every third-party action in the workflows and in the terraform/ and register/ composite actions is pinned by full
+# commit SHA with its version in a comment (tools/pinned-actions/check.sh; tested by check_test.sh).
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  actions-pinned:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Test the checker
+        run: tools/pinned-actions/check_test.sh
+      - name: Check every action is pinned by commit SHA
+        run: tools/pinned-actions/check.sh
