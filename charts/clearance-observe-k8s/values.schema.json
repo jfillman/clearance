@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "clearance-observe-k8s chart values (the platform key; other values are documented in values.yaml)",
+  "type": "object",
+  "properties": {
+    "podSecurity": {
+      "type": "object",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
+      "properties": {
+        "ids": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "platform"
+          ],
+          "default": "fixed"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

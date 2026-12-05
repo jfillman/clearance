@@ -231,6 +231,10 @@ func labChain(t testing.TB) (*memory.Store, map[string]int64) {
 	mark("refused", l.add(argoW, gate("2026-11-04T02:00:00Z", "deploy.exception", "gate-api", "prod", map[string]any{"coverage": "attempted-refused",
 		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"},
 		"exception":   map[string]any{"kind": "attempted-refused", "actor": "system:serviceaccount:ci:deployer", "detail": "kubectl apply refused by admission"}})))
+	// A change a provider registered in record-only mode: recorded with what it would have decided, never gated or cleared.
+	mark("recorded", l.add(argoW, gate("2026-11-04T12:00:00Z", "deploy.recorded", "gate-api", "prod", map[string]any{"coverage": "recorded-not-gated", "enforcement": "record-only",
+		"would_have":  map[string]any{"decision": "hold", "tier": json.Number("2"), "rule": "kind:InferenceService", "text": "record-only: would hold at tier 2 by rule kind:InferenceService"},
+		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"}})))
 	mark("monitoring", l.add(argoW, gate("2026-11-05T02:00:00Z", "deploy.exception", "gate-api", "prod", map[string]any{"coverage": "out-of-band-detected",
 		"destination": map[string]any{"cluster": "hangar-prod", "environment": "prod"},
 		"exception":   map[string]any{"kind": "monitoring-protection", "actor": "arn:aws:iam::111:user/ops", "detail": "audit policy removed"}})))

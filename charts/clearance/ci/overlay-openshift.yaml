@@ -1,0 +1,19 @@
+# Layered over verify-values.yaml in CI (helm lint, render tests, kubeconform): the OpenShift shape. Platform-assigned IDs, a Route and
+# an Ingress for the core, and the verify page exposed by a Route and no HTTPRoute. example.test names are placeholders.
+podSecurity:
+  ids: platform
+route:
+  core:
+    enabled: true
+    host: clearance.apps.example.test
+ingress:
+  core:
+    enabled: true
+    host: clearance.example.test
+    className: example
+verifyPage:
+  httpRoute:
+    enabled: false
+  route:
+    enabled: true
+    host: verify.apps.example.test

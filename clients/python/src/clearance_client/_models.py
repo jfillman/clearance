@@ -937,6 +937,7 @@ class GateChange(Model):
         Field("deny_reason", "deny_reason", ("nullable", ("str",)), True),
         Field("deployments", "deployments", ("list", ("ref", "GateDeployment")), True),
         Field("ended", "ended", ("nullable", ("ref", "GateEnded")), False),
+        Field("enforcement", "enforcement", ("str",), False),
         Field("env", "env", ("str",), True),
         Field("evidence_wait", "evidence_wait", ("nullable", ("ref", "GateEvidenceWait")), False),
         Field("expires_at", "expires_at", ("str",), True),
@@ -991,6 +992,7 @@ class GateChange(Model):
     deny_reason: str | None
     deployments: list[GateDeployment]
     ended: GateEnded | None = None
+    enforcement: str | None = None
     env: str
     evidence_wait: GateEvidenceWait | None = None
     expires_at: str
@@ -1052,6 +1054,7 @@ class GateChangeWithAuditSeq(Model):
         Field("deny_reason", "deny_reason", ("nullable", ("str",)), True),
         Field("deployments", "deployments", ("list", ("ref", "GateDeployment")), True),
         Field("ended", "ended", ("nullable", ("ref", "GateEnded")), False),
+        Field("enforcement", "enforcement", ("str",), False),
         Field("env", "env", ("str",), True),
         Field("evidence_wait", "evidence_wait", ("nullable", ("ref", "GateEvidenceWait")), False),
         Field("expires_at", "expires_at", ("str",), True),
@@ -1107,6 +1110,7 @@ class GateChangeWithAuditSeq(Model):
     deny_reason: str | None
     deployments: list[GateDeployment]
     ended: GateEnded | None = None
+    enforcement: str | None = None
     env: str
     evidence_wait: GateEvidenceWait | None = None
     expires_at: str

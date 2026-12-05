@@ -28,7 +28,9 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
+        {{- if include "observe-aws.fixedIDs" . }}
         runAsUser: 65532
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
