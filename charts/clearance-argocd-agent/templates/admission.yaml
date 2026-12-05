@@ -1,6 +1,7 @@
 {{- if .Values.admission.enabled -}}
 {{- include "agent.admission.guards" . -}}
-{{- $legacy := "clearance.hangar.io" -}}
+{{- /* the legacy group is the one grantAPI names (values.yaml); the policy names no domain of its own */ -}}
+{{- $legacy := (split "/" .Values.grantAPI)._0 -}}
 {{- $domain := .Values.productDomain -}}
 {{- $g := default $legacy $domain -}}
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}
@@ -23,7 +24,7 @@
 #
 # Two policies:
 #   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
-#                               namespace labelled clearance.hangar.io/protected=true only if the object carries
+#                               namespace labelled <legacy group>/protected=true only if the object carries
 #                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
 #                               lists the object (<group>/<kind>/<name>) at exactly that hash, in its own objects or in one entry of its `carried`
 #                               trees (the other live cleared trees; see docs/gate.md).
@@ -47,7 +48,7 @@ spec:
   paramKind: {apiVersion: {{ $g }}/v1, kind: ClearanceGrant}
   matchConstraints:
     namespaceSelector:
-      matchLabels: {clearance.hangar.io/protected: "true"}
+      matchLabels: {{ "{" }}{{ $legacy }}/protected: "true"{{ "}" }}
     resourceRules:
       # Namespaced main resources only: scope keeps cluster-scoped objects (a Namespace carrying the protected label
       # itself is matched by namespaceSelector) out, where a namespaced param could not be resolved.
@@ -62,7 +63,7 @@ spec:
     excludeResourceRules:
       - {apiGroups: ["{{ $g }}"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}
 {{- if $domain }}
-      - {apiGroups: ["clearance.hangar.io"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}
+      - {apiGroups: ["{{ $legacy }}"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}
 {{- end }}
       - {apiGroups: [""], apiVersions: ["*"], operations: ["*"], resources: [events, endpoints]}
       - {apiGroups: ["events.k8s.io"], apiVersions: ["*"], operations: ["*"], resources: [events]}
@@ -83,7 +84,7 @@ spec:
     # the CMP injects (providers/argocd/cmp/job.go), as an ALLOWLIST of fields: every Job, pod and container field the
     # CMP does not set is refused (probes, lifecycle, dnsConfig, host namespaces, serviceAccountName, init containers,
     # ...), except the values the API server defaults before admission (dnsPolicy ClusterFirst, schedulerName
-    # default-scheduler, completions/parallelism 1, suspend false, the generated selector, ...), each held to its default. The label clearance.hangar.io/injected=wait and the PreSync hook; one container on the
+    # default-scheduler, completions/parallelism 1, suspend false, the generated selector, ...), each held to its default. The label <legacy group>/injected=wait and the PreSync hook; one container on the
     # pinned wait image (a digest reference; empty = no exemption); args [--change <id> --timeout <duration>]; env
     # exactly CLEARANCE_URL=<the pinned core URL> and CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance;
     # automountServiceAccountToken false and no serviceAccountName (the CMP sets automount false and no service account;
@@ -106,8 +107,8 @@ spec:
     - name: waitpod
       expression: >-
         has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
-        has(object.metadata.labels) && 'clearance.hangar.io/injected' in object.metadata.labels &&
-        object.metadata.labels['clearance.hangar.io/injected'] == 'wait' &&
+        has(object.metadata.labels) && '{{ $legacy }}/injected' in object.metadata.labels &&
+        object.metadata.labels['{{ $legacy }}/injected'] == 'wait' &&
         'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
         has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
         has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
