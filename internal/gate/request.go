@@ -22,6 +22,31 @@ type ObjectChange struct {
 	Fields     []string `json:"fields"` // JSON pointers of the fields that changed; empty = the whole object
 	Images     []string `json:"images"`
 	Digest     string   `json:"digest"`
+	// Values are the old and new value of a model field (storageUri, runtime, modelFormat) of a serving object the
+	// change updated, so the reason a person reads can say "model changed from X to Y". Optional; the verifier fills it.
+	Values []FieldValue `json:"values,omitempty"`
+}
+
+// FieldValue is one field's value before and after a change: Field is its JSON pointer. A side that is absent is "".
+type FieldValue struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// MaxFieldValues and MaxValueLen bound an object's Values; a longer value is refused.
+const (
+	MaxFieldValues = 8
+	MaxValueLen    = 512
+)
+
+// Group is the object's API group: apiVersion's part before the "/", empty for the core group (v1).
+func (o ObjectChange) Group() string {
+	g, _, found := strings.Cut(o.APIVersion, "/")
+	if !found {
+		return ""
+	}
+	return g
 }
 
 // Subject is "Kind ns/name" (or "Kind name").
@@ -105,7 +130,7 @@ const (
 
 var requestKeys = setOf("enforcement", "app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposerKind", "provenanceReason", "unvouchedCommits", "source", "owner",
 	"protected", "treeDigest", "paths", "linesChanged", "objects", "checks", "policy", "policyCommit", "admission", "agent", "taskId", "definition", "subject")
-var objectKeys = setOf("apiVersion", "kind", "namespace", "name", "op", "fields", "images", "digest")
+var objectKeys = setOf("apiVersion", "kind", "namespace", "name", "op", "fields", "images", "digest", "values")
 var definitionKeys = setOf("name", "path", "old", "new")
 
 func setOf(xs ...string) map[string]bool {
@@ -300,7 +325,11 @@ func ParseRequest(v any) (ChangeRequest, error) {
 			}
 			digest = str
 		}
-		r.Objects = append(r.Objects, ObjectChange{o["apiVersion"].(string), o["kind"].(string), ns, o["name"].(string), opS, fields, images, digest})
+		values, okv := parseValues(o["values"])
+		if !okv {
+			return r, bad("objects[].values is a list of at most %d {field, from, to} strings", MaxFieldValues)
+		}
+		r.Objects = append(r.Objects, ObjectChange{o["apiVersion"].(string), o["kind"].(string), ns, o["name"].(string), opS, fields, images, digest, values})
 	}
 	r.Checks = Checks{}
 	if v, present := d["checks"]; present {
@@ -445,6 +474,42 @@ func listOfStrings(d map[string]any, k string, want func(string) bool) ([]string
 			return nil, false
 		}
 		out = append(out, s)
+	}
+	return out, true
+}
+
+// parseValues reads objects[].values: absent is none; each entry is {field (a JSON pointer), from, to}, strings, with
+// no other key.
+func parseValues(v any) ([]FieldValue, bool) {
+	if v == nil {
+		return nil, true
+	}
+	l, isList := v.([]any)
+	if !isList || len(l) > MaxFieldValues {
+		return nil, false
+	}
+	out := make([]FieldValue, 0, len(l))
+	for _, raw := range l {
+		m, isMap := raw.(map[string]any)
+		if !isMap || unknownKey(m, setOf("field", "from", "to")) != "" {
+			return nil, false
+		}
+		var fv FieldValue
+		for k, dst := range map[string]*string{"field": &fv.Field, "from": &fv.From, "to": &fv.To} {
+			x, present := m[k]
+			if !present {
+				continue
+			}
+			str, isStr := x.(string)
+			if !isStr || len(str) > MaxValueLen {
+				return nil, false
+			}
+			*dst = str
+		}
+		if !strings.HasPrefix(fv.Field, "/") {
+			return nil, false
+		}
+		out = append(out, fv)
 	}
 	return out, true
 }

@@ -1713,10 +1713,11 @@ in the record now.
 | `data-integrity` | can lose or corrupt stored data | PersistentVolumeClaim, StatefulSet, `aws_db_*`, `aws_s3_bucket` |
 | `security-boundary` | moves a network, admission or trust boundary | NetworkPolicy, Ingress, webhook configs, security groups |
 | `credential-exposure` | touches a secret or key | Secret, ExternalSecret, `aws_secretsmanager_*`, `aws_kms_*` |
+| `model-change` | changes the model a serving object runs (opclass/2) | a KServe InferenceService, ServingRuntime or LLMInferenceService |
 | `none` | nothing operational changed (see below) | release stamps only, a plan that changes nothing |
 
-A change carries one or more of the five, sorted, in `operational_class`; `class_mapping` is the mapping's version
-(`opclass/1`). Both are in the Decision group of every `deploy.*` record about a registered change (the request, clear,
+A change carries one or more of the six, sorted, in `operational_class`; `class_mapping` is the mapping's version
+(`opclass/2`). Both are in the Decision group of every `deploy.*` record about a registered change (the request, clear,
 deny, expire, revoke, answer, outcome, exception and degraded records), verified (the core computes them from the diff
 it holds) and stored on the change, so a record says which mapping computed it.
 
@@ -1740,6 +1741,63 @@ reader can aggregate on; an empty list would read as "not classified".
 carries neither field. A change registered before I-1 has none stored; its records compute the classes from what the
 change stores, under the baseline, so they are still present. The classes never move the tier, the requirement or any
 verdict.
+
+## OpenShift and KServe support: platform kinds (OS-4, Built; live check pending)
+
+Kinds are matched on **API group and kind**, so Kyverno's `ClusterPolicy` and the GPU operator's `ClusterPolicy` are told
+apart. A tier-3 or class entry written `group/Kind` matches that kind in that group only; a bare `Kind` entry keeps
+the meaning it always had (every existing entry is bare, so no existing change moves tier; a bare `ClusterPolicy` is still
+tier 3 in any group). A group-qualified class entry wins over a bare one. The class mapping is `opclass/2`; it adds the class
+`model-change`, a **contract addition** (the evidence schema's `operational_class` enum and the `class_mapping` value).
+
+| Kind (group) | Tier | Class | Why |
+|---|---|---|---|
+| `ClusterVersion` (`config.openshift.io`) | 3 | availability | sets the cluster's release and update channel |
+| `APIServer`, `Proxy`, `Image` (`config.openshift.io`) | 3 | security-boundary | API serving certificates and audit, outbound proxy, allowed registries |
+| `OAuth`, `Authentication` (`config.openshift.io`) | 3 | privilege | who may sign in and how |
+| `Network`, `Ingress` (`config.openshift.io`) | 3 | security-boundary, availability | cluster networking and the default ingress |
+| `MachineConfig` (`machineconfiguration.openshift.io`) | 3 | availability, security-boundary | changes every node of a pool, and reboots them |
+| `MachineConfigPool`, `KubeletConfig` (same group) | 3 | availability | how nodes roll out and how the kubelet runs |
+| `SecurityContextConstraints` (`security.openshift.io`) | 3 | privilege | what pods may run as |
+| `Subscription`, `InstallPlan`, `CatalogSource`, `OperatorGroup`, `ClusterServiceVersion` (`operators.coreos.com`) | 3 | privilege, availability | install and upgrade code with cluster-wide rights |
+| `CustomResourceDefinition` (`apiextensions.k8s.io`) | 3 | availability | adds or changes an API every client sees |
+| `DataScienceCluster`, `DSCInitialization` (`datasciencecluster.opendatahub.io`, `dscinitialization.opendatahub.io`) | 3 | availability | turns the OpenShift AI components on and off |
+| `ClusterPolicy` (`nvidia.com`) | 3 | availability | the GPU operator's driver and device-plugin configuration |
+| `InferenceService`, `ServingRuntime`, `ClusterServingRuntime`, `InferenceGraph`, `LLMInferenceService`, `LLMInferenceServiceConfig` (`serving.kserve.io`) | 2 | model-change | change what model answers |
+| `Route` (`route.openshift.io`) | 2 | security-boundary, availability | exposes a service outside the cluster (the same classes as `HTTPRoute` and `Ingress`) |
+
+Tier 2 is the tier any kind has when no table names it, so the serving kinds and `Route` carry their class and the rule
+`kind:<Kind>` at tier 2. The five classes before `model-change` are unchanged; there is no separate `capacity` or `exposure`
+class: a capacity change is `availability` (the class table above) and an exposure is `security-boundary`.
+
+**Fields.**
+
+- A changed `nvidia.com/gpu` request or limit on any workload is tier 2 (rule `capacity:nvidia.com/gpu`, class `availability`).
+  On a workload kind that is already tier 3 (a `Job`), tier 3 wins.
+- A changed `storageUri`, `runtime` or `modelFormat` of an updated `InferenceService` adds a tier-2 reason with the rule
+  `model-change`, worded `InferenceService ns/name: model changed from "X" to "Y" (/spec/predictor/model/storageUri)`.
+  `clearance register` reads the old and new values from the two rendered trees and sends them as `objects[].values`
+  (an optional list of `{field, from, to}`, at most 8, each value at most 512 bytes; only string values; the schema
+  is `schemas/change-request.schema.json`). A URL's credentials (`user:pass@`) are replaced by `REDACTED@` in the reason. A
+  change registered without values names the field only (`model changed (/spec/predictor/model/storageUri)`). The Argo CD plugin
+  registers the rendered tree as added objects and sends no values, so there the reason names the field only.
+
+**Unknown cluster-scoped kinds.** A changed object with no namespace whose kind no table names (not a tier-3 kind, not a kind
+in `opclass.json`) is tier 2 by default, as before. `CLEARANCE_UNKNOWN_CLUSTER_TIER=3` (chart value
+`gate.unknownClusterScopedTier: 3`) makes it tier 3, rule `cluster-scoped:unknown-kind`, for platforms that are mostly
+cluster-scoped configuration. A `clearance.yaml` cannot lower it. The OpenShift values preset sets 3 (the preset ships with
+the OpenShift chart work, OS-1).
+
+**Raising a kind from a repo.** A repo's `clearance.yaml` raises a kind or a field with the same keys as any other:
+
+```yaml
+tiers:
+  3:
+    kinds: ["serving.kserve.io/InferenceService", "route.openshift.io/Route"]   # group/Kind, or a bare Kind
+    fields: ["nvidia.com~1gpu"]                                                  # a JSON-pointer fragment ("/" is ~1)
+```
+
+It can only add; it cannot lower a kind below the baseline.
 
 ## Register from GitLab CI (OS-9, Built; live check not run)
 

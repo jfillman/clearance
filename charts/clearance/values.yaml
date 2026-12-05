@@ -147,6 +147,10 @@ gate:
   # CLEARANCE_TRUSTED_REGISTRIES: image prefixes, each ending in "/", a tier-1 image bump may come from; a bump from
   # anywhere else is tier 2 (image:not-trusted-registry). Empty: any registry (the product default).
   trustedRegistries: []
+  # CLEARANCE_UNKNOWN_CLUSTER_TIER: the tier of a changed cluster-scoped object whose kind no table names. 2 (the product
+  # default, what an unknown kind has always been) or 3 (a platform that is mostly cluster-scoped configuration, such as
+  # OpenShift: any cluster-scoped kind the tables do not name is then held for the tier-3 approvers).
+  unknownClusterScopedTier: 2
   # CLEARANCE_PROTECTED_ENVIRONMENTS: "<cluster glob>/<env glob>" entries, the environments the gate protects (C-6).
   # A change to any other environment is cleared at tier 0 (reason unprotected) and recorded. Empty: EVERY
   # environment is protected (fail closed): list them to let the rest through.

@@ -18,7 +18,7 @@ CONTRACT_VERSION = "1.0.0"
 
 RECORD_KINDS: tuple[str, ...] = ("session.open", "run.launch", "run.delete", "run.finish", "human.answer", "session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome", "deploy.exception", "deploy.degraded", "federated.decision", "observation", "assessment", "resolution", "observation.health", "observation.verification", "grc.push", "grc.report")
 
-__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
+__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateFieldValue", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -1270,6 +1270,22 @@ class GateEvidenceWait(Model):
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
+class GateFieldValue(Model):
+    """Contract schema GateFieldValue."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("field", "field", ("str",), True),
+        Field("from", "from_", ("str",), True),
+        Field("to", "to", ("str",), True),
+    )
+
+    field: str
+    from_: str
+    to: str
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
 class GateObjectChange(Model):
     """Contract schema GateObjectChange."""
 
@@ -1283,6 +1299,7 @@ class GateObjectChange(Model):
         Field("name", "name", ("str",), True),
         Field("namespace", "namespace", ("str",), True),
         Field("op", "op", ("str",), True),
+        Field("values", "values", ("list", ("ref", "GateFieldValue")), False),
     )
 
     apiVersion: str
@@ -1293,6 +1310,7 @@ class GateObjectChange(Model):
     name: str
     namespace: str
     op: str
+    values: list[GateFieldValue] | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -3655,6 +3673,7 @@ MODELS: dict[str, type[Model]] = {
     "GateEnded": GateEnded,
     "GateErrorBody": GateErrorBody,
     "GateEvidenceWait": GateEvidenceWait,
+    "GateFieldValue": GateFieldValue,
     "GateObjectChange": GateObjectChange,
     "GateOutcome": GateOutcome,
     "GateOutcomeRequest": GateOutcomeRequest,

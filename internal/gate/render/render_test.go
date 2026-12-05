@@ -154,3 +154,18 @@ func TestAnAliasBombIsRefused(t *testing.T) {
 		t.Fatal("a billion laughs loaded")
 	}
 }
+
+func TestModelValuesOfAnInferenceService(t *testing.T) {
+	old := map[string]any{"spec": map[string]any{"predictor": map[string]any{"model": map[string]any{
+		"storageUri": "s3://m/a", "runtime": "vllm", "modelFormat": map[string]any{"name": "pytorch"}}}}}
+	nw := map[string]any{"spec": map[string]any{"predictor": map[string]any{"model": map[string]any{
+		"storageUri": "s3://m/b", "runtime": "vllm", "modelFormat": map[string]any{"name": "onnx"}}, "minReplicas": 2.0}}}
+	got := ModelValues(old, nw, DiffPointers(old, nw, ""))
+	if len(got) != 2 || got[0] != (FieldValue{"/spec/predictor/model/modelFormat/name", "pytorch", "onnx"}) ||
+		got[1] != (FieldValue{"/spec/predictor/model/storageUri", "s3://m/a", "s3://m/b"}) {
+		t.Fatalf("%+v", got)
+	}
+	if IsModelField("/spec/predictor/minReplicas") || IsModelField("/spec/storageUriX") {
+		t.Fatal("not a model field")
+	}
+}

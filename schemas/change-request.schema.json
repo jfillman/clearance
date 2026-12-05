@@ -332,6 +332,21 @@
           "digest": {
             "type": "string",
             "description": "sha256 of the object's canonical JSON."
+          },
+          "values": {
+            "type": "array",
+            "maxItems": 8,
+            "description": "Optional: the old and new value of each model field (storageUri, runtime, modelFormat) of an updated KServe InferenceService, so the decision's reason can say what the model changed from and to.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field"],
+              "properties": {
+                "field": {"type": "string", "pattern": "^/"},
+                "from": {"type": "string", "maxLength": 512},
+                "to": {"type": "string", "maxLength": 512}
+              }
+            }
           }
         }
       }

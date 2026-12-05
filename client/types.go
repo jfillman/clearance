@@ -728,6 +728,15 @@ type ObjectChange struct {
 	Fields     []string `json:"fields"`
 	Images     []string `json:"images"`
 	Digest     string   `json:"digest"`
+	// Values are the old and new value of each model field of an updated InferenceService, when the verifier sent them.
+	Values []FieldValue `json:"values,omitempty"`
+}
+
+// FieldValue is a field's value before and after a change; Field is its JSON pointer.
+type FieldValue struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
 }
 
 // Change is a change on record.

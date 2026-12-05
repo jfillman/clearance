@@ -337,6 +337,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_TRUSTED_REGISTRIES
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
+{{- if eq (int .Values.gate.unknownClusterScopedTier) 3 }}
+- name: CLEARANCE_UNKNOWN_CLUSTER_TIER
+  value: "3"
+{{- end }}
 {{- with .Values.gate.protectedEnvironments }}
 - name: CLEARANCE_PROTECTED_ENVIRONMENTS
   value: {{ include "clearance.csv" . | quote }}

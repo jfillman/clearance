@@ -254,6 +254,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	default:
 		return cfg, fmt.Errorf("CLEARANCE_GATE_UNBOUND_TREE is flag or refuse, not %q", cfg.Gate.UnboundTree)
 	}
+	switch v := get("CLEARANCE_UNKNOWN_CLUSTER_TIER", ""); v {
+	case "", "2":
+	case "3":
+		cfg.Gate.UnknownClusterTier = 3
+	default:
+		return cfg, fmt.Errorf("CLEARANCE_UNKNOWN_CLUSTER_TIER is 2 or 3, not %q", v)
+	}
 	for _, r := range cfg.Gate.TrustedRegistries {
 		// The check is a plain prefix test, so a prefix without its trailing slash would also admit a look-alike
 		// owner (ghcr.io/acme matches ghcr.io/acme-evil/...).

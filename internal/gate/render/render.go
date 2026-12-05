@@ -235,6 +235,83 @@ type Object struct {
 	Fields     []string `json:"fields"`
 	Images     []string `json:"images"`
 	Digest     string   `json:"digest"`
+	// Values are the old and new value of each model field of an updated KServe InferenceService (see ModelValues).
+	Values []FieldValue `json:"values,omitempty"`
+}
+
+// FieldValue is a field's value before and after: Field is its JSON pointer, a side that is absent is "".
+type FieldValue struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+// MaxFieldValues and MaxValueLen bound Object.Values (the gate refuses more).
+const (
+	MaxFieldValues = 8
+	MaxValueLen    = 512
+)
+
+// modelFieldTokens are the JSON-pointer endings that name what model a serving object runs.
+var modelFieldTokens = []string{"/storageUri", "/runtime", "/modelFormat"}
+
+// IsModelField says whether a pointer names the model of an InferenceService: where its weights are (storageUri),
+// which runtime serves them (runtime) or their format (modelFormat and its name and version).
+func IsModelField(pointer string) bool {
+	for _, t := range modelFieldTokens {
+		if strings.HasSuffix(pointer, t) || strings.Contains(pointer, t+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// ModelValues are the values of the model fields among pointers, read from the object before and after. Only
+// strings are kept (a longer one than MaxValueLen is cut), and at most MaxFieldValues of them: a field whose value
+// is not a string is left out, so the reason names the field only.
+func ModelValues(old, nw any, pointers []string) []FieldValue {
+	var out []FieldValue
+	for _, ptr := range pointers {
+		if !IsModelField(ptr) || len(out) == MaxFieldValues {
+			continue
+		}
+		from, fok := stringAt(old, ptr)
+		to, tok := stringAt(nw, ptr)
+		if (!fok && !tok) || (fok && tok && from == to) {
+			continue
+		}
+		out = append(out, FieldValue{ptr, cut(from), cut(to)})
+	}
+	return out
+}
+
+func cut(s string) string {
+	if len(s) > MaxValueLen {
+		return s[:MaxValueLen]
+	}
+	return s
+}
+
+// stringAt is the string at a JSON pointer, if there is one.
+func stringAt(doc any, ptr string) (string, bool) {
+	cur := doc
+	for _, tok := range strings.Split(strings.TrimPrefix(ptr, "/"), "/") {
+		tok = strings.NewReplacer("~1", "/", "~0", "~").Replace(tok)
+		switch v := cur.(type) {
+		case map[string]any:
+			cur = v[tok]
+		case []any:
+			i, err := strconv.Atoi(tok)
+			if err != nil || i < 0 || i >= len(v) {
+				return "", false
+			}
+			cur = v[i]
+		default:
+			return "", false
+		}
+	}
+	s, ok := cur.(string)
+	return s, ok
 }
 
 // TooMany is register's UsageError for a change of more than MaxObjects objects.
@@ -290,7 +367,11 @@ func Objects(before, after Set) ([]Object, error) {
 		if hasNew {
 			images = Images(nw)
 		}
-		out = append(out, Object{key[0], key[1], key[2], key[3], op, fields, images, ObjectDigest(doc)})
+		var values []FieldValue
+		if op == "changed" && key[1] == "InferenceService" && strings.HasPrefix(key[0], "serving.kserve.io/") {
+			values = ModelValues(old.Value, nw.Value, fields)
+		}
+		out = append(out, Object{key[0], key[1], key[2], key[3], op, fields, images, ObjectDigest(doc), values})
 	}
 	if len(out) > MaxObjects {
 		return nil, &TooMany{len(out)}

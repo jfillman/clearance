@@ -408,16 +408,17 @@
           "data-integrity",
           "security-boundary",
           "credential-exposure",
+          "model-change",
           "none"
         ]
       },
       "x-clearance-group": "decision",
-      "description": "Optional (revision 5, I-1): what the change does, apart from its tier (the customer's policy): one or more of availability, privilege, data-integrity, security-boundary, credential-exposure, computed by the core from the rendered diff or the plan; or exactly [\"none\"] when nothing operational changed (release stamps or metadata only, non-runtime paths only, a plan with no change or only tags, an agent definition whose authority did not change). Never empty. The operational class is the only axis a cross-tenant comparison may use. On every deploy.* record about a registered change; absent on a record with no change on record (DG-UNREGISTERED). Verified."
+      "description": "Optional (revision 5, I-1): what the change does, apart from its tier (the customer's policy): one or more of availability, privilege, data-integrity, security-boundary, credential-exposure, model-change, computed by the core from the rendered diff or the plan; or exactly [\"none\"] when nothing operational changed (release stamps or metadata only, non-runtime paths only, a plan with no change or only tags, an agent definition whose authority did not change). Never empty. The operational class is the only axis a cross-tenant comparison may use. On every deploy.* record about a registered change; absent on a record with no change on record (DG-UNREGISTERED). Verified."
     },
     "class_mapping": {
       "type": "string",
       "x-clearance-group": "decision",
-      "description": "Optional (revision 5, I-1): the version of the mapping that computed operational_class (opclass/1), shipped as data in the core. Verified."
+      "description": "Optional (revision 5, I-1): the version of the mapping that computed operational_class (opclass/2), shipped as data in the core. Verified."
     },
     "policy": {
       "type": "object",

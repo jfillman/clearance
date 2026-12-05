@@ -11,6 +11,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: platform kinds (OS-4).** The gate matches kinds on API group and kind (a `group/Kind` entry), so two
+  kinds that share a name in different groups are told apart; bare entries keep their meaning. Tier 3: OpenShift cluster configuration,
+  machine configuration, SecurityContextConstraints, Operator Lifecycle Manager kinds, `CustomResourceDefinition`, OpenShift AI's
+  `DataScienceCluster` and `DSCInitialization`, and the GPU operator's `ClusterPolicy`. Tier 2: KServe's serving kinds and `Route`. A
+  changed `nvidia.com/gpu` request is tier 2 (`capacity:nvidia.com/gpu`). An `InferenceService` change to `storageUri`, `runtime` or
+  `modelFormat` puts the old and new values in the reason (`objects[].values`, an optional addition to the change request).
+  `CLEARANCE_UNKNOWN_CLUSTER_TIER` (chart `gate.unknownClusterScopedTier`, default 2) sets the tier of an unknown cluster-scoped kind.
+  **Contract addition:** the operational class `model-change`, so the mapping is `opclass/2` and the evidence schema's
+  `operational_class` enum has a new value. See `docs/gate.md`.
+
 - **CI identity support (OS-9): trusted CI issuers beyond GitHub Actions.** Contract additions: the trusted-issuer
   configuration (`CLEARANCE_CI_ISSUERS`, chart `ciIssuers`) and a new principal form. A verified token from a listed CI issuer
   (GitLab CI first, GitLab.com or self-managed) is the principal `<name>:repo:<host>/<path>`, kind `ci-identity`, with the
