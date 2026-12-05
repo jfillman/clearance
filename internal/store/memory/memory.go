@@ -659,6 +659,32 @@ func (v view) latestHealth(scope, source string) (store.Record, error) {
 	return nil, store.ErrNotFound
 }
 
+func (s *Store) LatestConfig(ctx context.Context, principal string) (store.Record, error) {
+	v, err := s.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestConfig(principal)
+}
+
+func (t *tx) LatestConfig(ctx context.Context, principal string) (store.Record, error) {
+	v, err := t.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestConfig(principal)
+}
+
+func (v view) latestConfig(principal string) (store.Record, error) {
+	for i := len(v.records) - 1; i >= 0; i-- {
+		r := decode(v.records[i])
+		if r["tool"] == "deploy.config" && r["principal"] == principal {
+			return r, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
 func (s *Store) Receipts(ctx context.Context, repo string, pr int, tools []string) ([]store.Record, error) {
 	v, err := s.view()
 	if err != nil {

@@ -802,3 +802,22 @@ func TestPeopleRecordsAreNotTheAgents(t *testing.T) {
 		t.Fatalf("%+v", ids)
 	}
 }
+
+// OS-3 follow-up: the packet lists the core's deploy.config record (an enforcement mode change) with the policy changes.
+func TestPacketShowsTheEnforcementConfigRecord(t *testing.T) {
+	cfg := gate("2026-10-12T00:00:00Z", "deploy.config", "gate-api", "prod", map[string]any{"principal": "ci", "enforcement": "enforce",
+		"previous_enforcement": "record-only", "result": "enforcement changed from record-only to enforce"})
+	res, err := packet.Build(bg, miniChain(t, cfg), packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range res.Packet.Policy {
+		if p.Kind == "deploy.config" && p.Name == "ci" && strings.Contains(p.Detail, "from record-only to enforce") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%+v", res.Packet.Policy)
+	}
+}

@@ -2156,9 +2156,15 @@ carries `enforcement: record-only` and, in `state` and `tier`, the decision the 
 
 `clearance-cmp doctor` reports the mode as a warning while it is `record-only`, so a readiness check never reads as an
 enforcing install. Moving to enforce is one value change (`CLEARANCE_CMP_MODE=enforce`, or remove it), done after the
-admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces). **Not built:** the
-core recording the switch to enforce as a config record; the change is visible in the plugin's settings and in the
-records themselves (`deploy.recorded` stops, `deploy.request` starts).
+admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces).
+
+**The config record.** The core writes one `deploy.config` record on the first registration whose enforcement differs from
+the last enforcement recorded for that plugin principal: `enforcement` (the new mode) and `previous_enforcement`, both
+verified, and a result line "enforcement changed from record-only to enforce". The same mode twice writes nothing. The
+**baseline** when nothing was recorded for a principal is `enforce` (the default), so a first registration in enforce writes
+no record and a first registration in record-only writes one. The record opens no change, and the packet lists it under
+policy changes, so a reader sees when the mode changed (`TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord`,
+`TestPacketShowsTheEnforcementConfigRecord`).
 
 ### The lookup by tree (core)
 

@@ -342,6 +342,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 	}
 	var out *Change
 	err = s.op(ctx, func(tx store.Tx, w *writer) (rerr error) {
+		if err := w.recordModeChange(tx, p.ID, EnforcementEnforce); err != nil {
+			return err
+		}
 		// A registration is all or nothing: any error it returns rolls everything back (nothing superseded, no record).
 		defer func() {
 			if rerr != nil {
@@ -1026,6 +1029,9 @@ func (s *Service) registerRecordOnly(ctx context.Context, p authn.Principal, req
 	}
 	var out *Change
 	err := s.op(ctx, func(tx store.Tx, w *writer) error {
+		if err := w.recordModeChange(tx, p.ID, EnforcementRecordOnly); err != nil {
+			return err
+		}
 		ch := Open(req, c, w.now, p.ID)
 		ch.State = map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
 		ch.Enforcement = EnforcementRecordOnly
@@ -1071,4 +1077,37 @@ func WouldHave(c Classification) map[string]any {
 		m["rule"] = rule
 	}
 	return m
+}
+
+// KindConfig is the record the core writes when a plugin principal's enforcement mode changes (OS-3).
+const KindConfig = "deploy.config"
+
+// recordModeChange writes one deploy.config record when mode differs from the last enforcement recorded for the
+// principal. The baseline when nothing was recorded is enforce (the default), so a principal's first registration in
+// enforce writes none and its first in record-only writes one. The record carries enforcement and
+// previous_enforcement; it opens no change and is verified by the core.
+func (w *writer) recordModeChange(tx store.Tx, principal, mode string) error {
+	prev := EnforcementEnforce
+	last, err := tx.LatestConfig(w.ctx, principal)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err == nil {
+		if e, ok := last["enforcement"].(string); ok {
+			prev = e
+		}
+	}
+	if prev == mode {
+		return nil
+	}
+	w.recordVerified([]string{"enforcement", "previous_enforcement"}, func() store.Record {
+		return w.append(store.Event{
+			"ts": pycompat.ISO(w.now), "task_id": nil, "session": nil, "parent": nil, "principal": principal, "agent": nil,
+			"tool": KindConfig, "tier": nil, "decision": "allow", "rule": nil, "target": principal,
+			"args_sha256": pycompat.ArgsDigest(map[string]any{"enforcement": mode}),
+			"result":      fmt.Sprintf("enforcement changed from %s to %s", prev, mode), "boundary": "deployment",
+			"enforcement": mode, "previous_enforcement": prev,
+		})
+	})
+	return w.err
 }

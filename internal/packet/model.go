@@ -443,7 +443,7 @@ type Exception struct {
 type PolicyEvent struct {
 	Seq     int64  `json:"seq"`
 	TS      string `json:"ts"`
-	Kind    string `json:"kind"` // definition.load, definition.unload, definition.reject, policy-in-force
+	Kind    string `json:"kind"` // definition.load, definition.unload, definition.reject, deploy.config, policy-in-force
 	Name    string `json:"name,omitempty"`
 	Ref     string `json:"ref,omitempty"`
 	Version string `json:"version,omitempty"`

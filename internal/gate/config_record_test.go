@@ -1,0 +1,70 @@
+package gate_test
+
+// OS-3 follow-up: the core writes a deploy.config record on the first registration whose enforcement differs from the
+// last enforcement recorded for that principal. The baseline when nothing was recorded is enforce.
+
+import (
+	"testing"
+)
+
+func TestFirstEnforceRegistrationWritesNoConfigRecord(t *testing.T) {
+	f := newGate(t)
+	f.register(t, "ci", change(map[string]any{"objects": imageBump}))
+	if n := len(f.records(t, "deploy.config")); n != 0 {
+		t.Fatalf("%d config records for a first registration in enforce", n)
+	}
+}
+
+func TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord(t *testing.T) {
+	f := newGate(t)
+	f.register(t, "ci", change(map[string]any{"objects": replicas, "enforcement": "record-only"}))
+	// the first record-only registration moved the principal off the enforce baseline: one record
+	recs := f.records(t, "deploy.config")
+	if len(recs) != 1 || recs[0]["enforcement"] != "record-only" || recs[0]["previous_enforcement"] != "enforce" {
+		t.Fatalf("%v", recs)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": replicas, "enforcement": "record-only"}))
+	if n := len(f.records(t, "deploy.config")); n != 1 {
+		t.Fatalf("the same mode twice wrote %d config records", n)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": replicas}))
+	recs = f.records(t, "deploy.config")
+	if len(recs) != 2 {
+		t.Fatalf("%d config records after the switch", len(recs))
+	}
+	last := recs[1]
+	if last["enforcement"] != "enforce" || last["previous_enforcement"] != "record-only" || last["principal"] != principals["ci"].ID {
+		t.Fatalf("%v", last)
+	}
+	// verified by the core
+	if v, _ := last["verified"].([]any); !containsAll(v, "enforcement", "previous_enforcement") {
+		t.Fatalf("verified %v", last["verified"])
+	}
+	f.register(t, "ci", change(map[string]any{"objects": replicas, "enforcement": "enforce"}))
+	if n := len(f.records(t, "deploy.config")); n != 2 {
+		t.Fatalf("the same mode twice wrote %d config records", n)
+	}
+}
+
+func TestEachPrincipalKeepsItsOwnMode(t *testing.T) {
+	f := newGate(t)
+	f.register(t, "ci", change(map[string]any{"objects": replicas, "enforcement": "record-only"}))
+	if n := len(f.records(t, "deploy.config")); n != 1 {
+		t.Fatalf("%d", n)
+	}
+}
+
+func containsAll(v []any, want ...string) bool {
+	for _, w := range want {
+		found := false
+		for _, x := range v {
+			if x == w {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}

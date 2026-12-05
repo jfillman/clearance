@@ -45,6 +45,7 @@ func Run(t *testing.T, open Opener) {
 		{"Assurance", testAssurance},
 		{"EventRecord", testEventRecord},
 		{"LatestHealth", testLatestHealth},
+		{"LatestConfig", testLatestConfig},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
 		{"Changes", testChanges},
 		{"Definitions", testDefinitions},
@@ -420,6 +421,24 @@ func testLatestHealth(t *testing.T, open Opener) {
 		t.Fatalf("%v, %v", got, err)
 	}
 	if _, err := s.LatestHealth(bg, "a", "nobody"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+// testLatestConfig: the newest deploy.config record of a principal.
+func testLatestConfig(t *testing.T, open Opener) {
+	s := open(t, nil)
+	c := func(who, mode string) store.Event {
+		return store.Event{"tool": "deploy.config", "principal": who, "enforcement": mode}
+	}
+	appendOne(t, s, c("a", "record-only"))
+	appendOne(t, s, c("b", "record-only"))
+	last := appendOne(t, s, c("a", "enforce"))
+	got, err := s.LatestConfig(bg, "a")
+	if err != nil || got["hash"] != last["hash"] {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if _, err := s.LatestConfig(bg, "nobody"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 }
