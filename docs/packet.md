@@ -79,7 +79,7 @@ OSCAL document), so a re-run is a check.
 verified from genesis, the seq range carried).
 
 **Coverage statement.** Total records; records by coverage state (`authorized-and-verified`, `observed-not-attributed`,
-`out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`) and by assurance state
+`out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`, `recorded-not-gated`) and by assurance state
 (`checkpointed`, `recorded-not-checkpointed`, `not-recorded`), and the cross of the two; **degraded windows** (the core
 unreachable, from a provider's `deploy.degraded` outage window; a feed blind or degraded; a break-glass window); and the
 **observation health** of each scope: the same three-part statement `GET /v1/coverage` answers

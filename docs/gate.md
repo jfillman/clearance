@@ -2020,6 +2020,37 @@ keeps no outbox).
 The stamp is a content hash, not a secret; admission (G-ARGO-2's policy) matches it against the namespace's
 `ClearanceGrant`. The plugin never trusts a `grant` annotation a tenant's chart wrote: it is replaced or removed. The three gate annotations a chart wrote are also removed before hashing (and an annotations map left empty), exactly as the agent (G-ARGO-3) strips them from a last-applied configuration, so `rendered` is `render.ObjectDigest` of what the agent recomputes (`TestTheStampIsWhatTheAgentRecomputesFromLastApplied`).
 
+### Record-only mode (OS-3, Built; live check pending)
+
+`CLEARANCE_CMP_MODE=record-only` (default `enforce`) makes the plugin **register every render and never act on the
+answer**. It gets the tier and the decision, writes the manifests with no stamp and **no PreSync wait Job**, and never
+refuses a render: a hold, a denial and an unreachable core are each a line on stderr, and the render goes through. (A render
+that fails before the decision, such as a chart that does not render, still fails, as in enforce mode.) With the admission
+policy in Warn (`gate.enforce: false`) and grant expiry in `audit`, a whole install then blocks nothing.
+
+The registration carries `"enforcement": "record-only"` (`schemas/change-request.schema.json`). The core classifies the
+change exactly as it would in enforce mode and writes **one** record, `deploy.recorded`, and nothing else: no change is
+opened, so nothing holds, nothing can be approved or cleared, no token or grant is issued, and a later enforce registration
+of the same commit is a new change that is held or cleared on its merits. The record carries:
+
+| Field | Value |
+| --- | --- |
+| `coverage` | `recorded-not-gated` (schema `clearance.evidence/v1.1`) |
+| `enforcement` | `record-only` (verified: the core's) |
+| `would_have` | `{decision, tier, rule, text}` (verified), for example `"record-only: would hold at tier 2 by rule kind:InferenceService"` |
+| `change.state` | `record-only`: the change was never opened |
+
+**Honesty.** A change synced in record-only mode is **never counted as cleared**. The packet's coverage statement lists
+`recorded-not-gated` as its own state, beside `authorized-and-verified`, and counts a record-only change only there
+(`TestARecordOnlyChangeThatWouldClearIsNeverCleared`, and the packet's per-state recount). The answer the plugin gets
+carries `enforcement: record-only` and, in `state` and `tier`, the decision the change would have had.
+
+`clearance-cmp doctor` reports the mode as a warning while it is `record-only`, so a readiness check never reads as an
+enforcing install. Moving to enforce is one value change (`CLEARANCE_CMP_MODE=enforce`, or remove it), done after the
+admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces). **Not built:** the
+core recording the switch to enforce as a config record; the change is visible in the plugin's settings and in the
+records themselves (`deploy.recorded` stops, `deploy.request` starts).
+
 ### The lookup by tree (core)
 
 Argo CD syncs the merge commit, not the PR head the `clearance-gate` check registered, so `POST /v1/clearances`

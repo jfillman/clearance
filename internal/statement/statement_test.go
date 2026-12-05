@@ -72,7 +72,7 @@ func build(t *testing.T, profile string, mod func(map[string]any)) *statement.Do
 
 func TestEveryStateAndClassIsListedAndNoNameReachesTheStatement(t *testing.T) {
 	d := build(t, statement.ProfileInsurer, nil)
-	if len(d.Summary.ByCoverage) != 6 || len(d.Summary.Exceptions.ByClass) != 7 || len(d.Summary.Receipts.ByVerdict) != 4 {
+	if len(d.Summary.ByCoverage) != 7 || len(d.Summary.Exceptions.ByClass) != 7 || len(d.Summary.Receipts.ByVerdict) != 4 {
 		t.Fatalf("a state was left out: %+v", d.Summary)
 	}
 	if d.Summary.Exceptions.Total != 2 || d.Summary.Exceptions.Unresolved != 1 || d.Summary.Receipts.Count != 2 {

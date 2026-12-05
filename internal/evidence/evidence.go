@@ -77,7 +77,7 @@ const SchemaV0 = "clearance.evidence/v0-draft"
 var (
 	Boundaries = []string{"runtime", "deployment"}
 	Coverage   = []string{"authorized-and-verified", "observed-not-attributed", "out-of-band-detected", "coverage-unavailable",
-		CoverageBreakGlass, CoverageAttemptedRefused}
+		CoverageBreakGlass, CoverageAttemptedRefused, CoverageRecordedNotGated}
 	Assurance     = []string{"checkpointed", "recorded-not-checkpointed", "not-recorded"}
 	SubjectKinds  = []string{"tool-call", "manifest-tree", "terraform-plan", "definition", "model-call"}
 	IntentCapture = []string{"redacted", "full"}
@@ -89,12 +89,16 @@ const (
 	CoverageObservedNotAttributed = "observed-not-attributed"
 	CoverageBreakGlass            = "break-glass"
 	CoverageAttemptedRefused      = "attempted-refused"
+	// CoverageRecordedNotGated is a change a provider registered in record-only mode (docs/gate.md, Record-only mode):
+	// Clearance classified it and recorded what it would have decided, and nothing was held, refused or cleared. It is
+	// never counted as authorized-and-verified.
+	CoverageRecordedNotGated = "recorded-not-gated"
 )
 
 // SchemaFor is the schema string a record built from event is written with: v1.1 when its kind is an observation
 // kind or its coverage is one of the two new states, else v1.
 func SchemaFor(event map[string]any) string {
-	if in(ObservedKinds, event["tool"]) || event["coverage"] == CoverageBreakGlass || event["coverage"] == CoverageAttemptedRefused {
+	if in(ObservedKinds, event["tool"]) || event["coverage"] == CoverageBreakGlass || event["coverage"] == CoverageAttemptedRefused || event["coverage"] == CoverageRecordedNotGated {
 		return SchemaV1_1
 	}
 	return Schema

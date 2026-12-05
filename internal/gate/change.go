@@ -143,6 +143,9 @@ type Change struct {
 	// data-integrity, security-boundary, credential-exposure, or none), and the mapping version that computed it.
 	OperationalClasses []string `json:"operational_class,omitempty"`
 	ClassMapping       string   `json:"class_mapping,omitempty"`
+	// Enforcement is "record-only" on the view of a change registered in record-only mode (never stored: such a change is
+	// classified and recorded, not opened), and absent otherwise.
+	Enforcement string `json:"enforcement,omitempty"`
 	// Ended is the record that moved the change to degraded or exception (C-6): its seq, its tool and, for an
 	// exception, its kind.
 	Ended *Ended `json:"ended,omitempty"`
