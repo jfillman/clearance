@@ -441,8 +441,23 @@ public issuer `https://hangarplatform.dev/oidc/hangar-prod` (`CLEARANCE_FOREIGN_
 ### G-ARGO-2: the grant and the admission policy (Built)
 
 Status: **Built** (manifests in [`providers/argocd/crd/`](../providers/argocd/crd/), tested against a real
-kube-apiserver); **not yet applied** anywhere. Apron renders them into an upper cluster
-(`56-clearance-gate/`, `clearance.gate.enabled`), in Warn until `clearance.gate.enforce`.
+kube-apiserver); **not yet applied** anywhere. The agent chart renders them behind `admission.enabled` (below); an
+installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
+chart template, so there is one source. Warn until `gate.enforce`.
+
+**The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
+`clearance-protected-writes` and `clearance-grant-writer` and their two bindings when `admission.enabled` is true (default
+false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
+(`<namespace>/<name>`, the only identity that may write a protected namespace; required, the render fails naming it when
+missing; OpenShift GitOps' is typically `openshift-gitops/openshift-gitops-argocd-application-controller`), the agent's own
+service account (from `serviceAccount.name` and the release namespace), the wait Job's pins from `waitJob.*`, the API
+group from `productDomain` (the domain's policy alone, so `domainMigration.step: 3`; for steps 1 and 2 render them with
+`clearance product-domain policy`), `admission.createClock`, and Warn or Deny from `gate.enforce` under its existing guard
+(Deny is refused unless grant expiry enforces, or `grantExpiry.acceptResidualRisk` is set). Apply the policy in a later Argo
+CD sync wave than the grant-expiry webhook. CI: a Go test (`tools/charttest`) fails when `admission.yaml` and the chart's
+render with `tools/charttest/testdata/admission-example-values.yaml` differ, renders the Deny and no-CA forms, checks the
+domain form against `crd.Policy`, and checks the missing-identity failure; the `admission-policy` envtest runs on the
+generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
 The group `clearance.hangar.io` and the gate's label and annotation prefix are the legacy names. A product domain
 moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:

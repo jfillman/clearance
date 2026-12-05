@@ -38,7 +38,7 @@ providers/argocd/cmp/config.go 1
 providers/argocd/cmp/job.go 3
 providers/argocd/cmp/objects.go 7
 providers/argocd/cmp/render.go 1
-providers/argocd/crd/admission.yaml 13
+providers/argocd/crd/admission.yaml 11
 providers/argocd/crd/clearancegrant-crd.yaml 4
 providers/argocd/grantexpiry/decide.go 2
 providers/argocd/grantexpiry/webhook.go 3

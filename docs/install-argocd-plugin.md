@@ -37,6 +37,12 @@ followed by a push. What refuses an object that no cleared grant lists is the ad
 ([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)). Install the plugin first, watch it, then
 turn enforcement on.
 
+**Installing the admission policy.** The agent chart installs it: set `admission.enabled: true` and
+`argocd.applicationControllerServiceAccount` (`<namespace>/<name>` of Argo CD's application controller, for example
+`openshift-gitops/openshift-gitops-argocd-application-controller` on OpenShift GitOps). It renders in Warn; `gate.enforce:
+true` makes it Deny once the grant-expiry webhook enforces ([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)).
+No separate installer step renders the policy.
+
 **What guards a render.** The chart and the kustomization are tenant input, so every `git`, `helm` and `kustomize` the
 plugin runs is fenced in:
 

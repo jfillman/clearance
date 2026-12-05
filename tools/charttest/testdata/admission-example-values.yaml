@@ -1,0 +1,18 @@
+# The values providers/argocd/crd/admission.yaml is generated with (placeholders only: the .invalid names pin nothing real).
+# `helm template t charts/clearance-argocd-agent -n clearance-system -f this-file` renders it; TestAdmissionPolicyFileIsTheChartsRender
+# fails when the committed file differs.
+cluster: cluster-a
+apiURL: https://clearance-api.example.test
+coreURL: https://clearance.example.test
+argocd:
+  namespace: argocd-apps
+  projects: [tenants]
+  applicationControllerServiceAccount: argocd-apps/argocd-application-controller
+protectedNamespaces: [app-web-prod]
+admission:
+  enabled: true
+waitJob:
+  image: registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  url: http://clearance-core.invalid:8080
+  previousURL: http://clearance-core-previous.invalid:8080
+  caConfigMap: ca-bundle.invalid

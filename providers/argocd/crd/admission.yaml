@@ -1,25 +1,31 @@
+# GENERATED (OS-2) by `helm template` from charts/clearance-argocd-agent/templates/admission.yaml with
+# tools/charttest/testdata/admission-example-values.yaml. Do not edit: change the template, then run
+#   UPDATE_ADMISSION=1 go test ./tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender
+# A test fails when this file and the chart's render differ.
 # G-ARGO-2 (Built): the hard gate on a protected namespace, native ValidatingAdmissionPolicy (no webhook, in-process).
-# Shipped in WARN mode. The flip to Deny changes TWO fields on the first binding below, both together:
+# The chart renders it behind admission.enabled (default false). In Warn mode (gate.enforce false, the default) the first
+# binding has validationActions [Warn, Audit] and parameterNotFoundAction Allow. gate.enforce: true changes TWO fields on
+# the first binding, both together:
 #   validationActions: [Warn, Audit]     -> [Deny, Audit]
 #   parameterNotFoundAction: Allow       -> Deny
-# (Apron renders both from clearance.gate.enforce.) With no active grant a Deny binding refuses everything the
-# controller writes there; a missing param is a binding error, which Warn cannot soften, hence Allow while in Warn.
+# With no active grant a Deny binding refuses everything the controller writes there; a missing param is a binding
+# error, which Warn cannot soften, hence Allow while in Warn.
 #
 # Two policies:
 #   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
 #                               namespace labelled clearance.hangar.io/protected=true only if the object carries
-#                               clearance.hangar.io/rendered and the namespace's one active, valid ClearanceGrant
+#                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
 #                               lists the object (<group>/<kind>/<name>) at exactly that hash, in its own objects or in one entry of its `carried`
 #                               trees (the other live cleared trees; see docs/gate.md).
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status.
 #
 # The policy has no clock for an UPDATE (I-44): expiry reaches it only through the agent's status.valid. The grant-expiry
 # webhook (charts/clearance-argocd-agent grantExpiry, providers/argocd/grantexpiry) is the clock beside it, and an
-# optional CREATE-only clock is the createclock variable below (off as shipped).
+# optional CREATE-only clock is the createclock variable below (admission.createClock; off as shipped).
 #
 # Every matchConditions expression is has()-guarded: a CEL error in a match condition is a cluster-wide refusal under
-# failurePolicy Fail (hangar's 2026-10-29 lesson). The usernames below are the Hangar defaults; Apron renders them
-# from clearance.gate.argocdServiceAccount / agentServiceAccount.
+# failurePolicy Fail (a 2026-10-29 outage). The two usernames come from argocd.applicationControllerServiceAccount and
+# the agent's own service account.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -73,14 +79,13 @@ spec:
     # redirect it is refused. Only the change id and the timeout vary.
     # The CMP's optional CA for an https core (I-43, docs/tls.md; cmp/job.go WaitCAVolume, CLEARANCE_WAIT_CA_CONFIGMAP) is
     # admitted too, and nothing else: a SECOND volume named clearance-ca that is exactly a ConfigMap volume of the pinned
-    # ConfigMap (ca-bundle.invalid here; the installer renders the name the plugin is given, e.g. a trust-manager Bundle's
-    # target; Apron's clearance.gate.waitCAConfigMap) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
+    # ConfigMap (waitJob.caConfigMap: the name the plugin is given, e.g. a trust-manager Bundle's target) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
     # server's 420), and a SECOND mount of it named clearance-ca at /etc/clearance-ca, readOnly (the wait binary's default
     # CLEARANCE_CA_FILE). Both or neither, after the token's; a Job without them (the CMP before its CA is configured) is
     # still exempt. Any other volume, Secret, hostPath, projected or emptyDir source, path, subPath or writable mount is refused.
-    # An installer that configures no CA renders this file without the second volume (Apron does, byte for byte).
+    # With waitJob.caConfigMap empty the chart renders the policy without the second volume.
     # CLEARANCE_URL is the pinned core URL or, for ONE release after the URL changes, the previous one
-    # (http://clearance-core-previous.invalid:8080 here; Apron's clearance.gate.previousURL), so a wait Job or cached manifest
+    # (waitJob.previousURL), so a wait Job or cached manifest
     # made before the change keeps working where the binding denies. Exactly those two URLs; with no previous URL the test is
     # the single == of the pinned one.
     - name: waitjob
@@ -192,9 +197,8 @@ spec:
       expression: >-
         (has(object.apiVersion) && object.apiVersion.contains('/') ? object.apiVersion.split('/')[0] : '') + '/' +
         (has(object.kind) ? object.kind : '') + '/' + (has(object.metadata.name) ? object.metadata.name : '')
-    # Option 2' of I-44, a CREATE-only clock, OFF as shipped: the installer renders true here to turn it on (Apron's
-    # clearance.gate.createClock). The API server stamps metadata.creationTimestamp with its own clock before admission
-    # runs (always overwriting what the client sent), so on a CREATE it is "now", and the fourth validation refuses a
+    # Option 2' of I-44, a CREATE-only clock, OFF as shipped: admission.createClock: true renders true here to turn it on.
+    # The API server stamps metadata.creationTimestamp with its own clock before admission runs (always overwriting what the client sent), so on a CREATE it is "now", and the fourth validation refuses a
     # CREATE after the active grant's spec.expiresAt. On an UPDATE it is the original creation time and says nothing, so
     # an UPDATE is never checked here: the grant-expiry webhook is the clock for every operation (docs/gate.md). Stricter
     # than the webhook on purpose: it reads only the grant's own expiresAt, so it also refuses a CREATE a live carried

@@ -1,0 +1,13 @@
+# admission.enabled: the policy and its bindings, Warn mode, example identities (OpenShift GitOps' controller).
+cluster: cluster-a
+apiURL: https://clearance-api.example.test
+coreURL: https://clearance.example.test
+argocd:
+  namespace: openshift-gitops
+  projects: [tenants]
+  applicationControllerServiceAccount: openshift-gitops/openshift-gitops-argocd-application-controller
+protectedNamespaces: [app-web-prod]
+admission:
+  enabled: true
+waitJob:
+  image: registry.example.test/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000

@@ -27,8 +27,33 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- define "agent.ge.mode" -}}{{ if .Values.grantExpiry.enforce }}enforce{{ else }}audit{{ end }}{{- end -}}
+{{- /* Argo CD's application controller as the API server names it: argocd.applicationControllerServiceAccount
+       (<namespace>/<name>) when set, else the default account in argocd.namespace. */ -}}
+{{- define "agent.argocdUser" -}}
+{{- with .Values.argocd.applicationControllerServiceAccount -}}
+{{- printf "system:serviceaccount:%s" (replace "/" ":" .) -}}
+{{- else -}}
+{{- printf "system:serviceaccount:%s:argocd-application-controller" .Values.argocd.namespace -}}
+{{- end -}}
+{{- end -}}
 {{- define "agent.ge.argocdUser" -}}
-{{- .Values.grantExpiry.argocdUser | default (printf "system:serviceaccount:%s:argocd-application-controller" .Values.argocd.namespace) -}}
+{{- .Values.grantExpiry.argocdUser | default (include "agent.argocdUser" .) -}}
+{{- end -}}
+{{- /* What the admission policy refuses to render without (OS-2). */ -}}
+{{- define "agent.admission.guards" -}}
+{{- if not .Values.argocd.applicationControllerServiceAccount -}}
+{{- fail "admission.enabled: true needs argocd.applicationControllerServiceAccount (<namespace>/<name>): the policy admits writes from that one identity only, and the chart will not guess it (OpenShift GitOps' is typically openshift-gitops/openshift-gitops-argocd-application-controller, upstream Argo CD's argocd/argocd-application-controller)" -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" .Values.argocd.applicationControllerServiceAccount) -}}
+{{- fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" -}}
+{{- end -}}
+{{- range $k, $v := dict "waitJob.image" .Values.waitJob.image "waitJob.url" .Values.waitJob.url "waitJob.previousURL" .Values.waitJob.previousURL "waitJob.caConfigMap" .Values.waitJob.caConfigMap "waitJob.hostAlias" .Values.waitJob.hostAlias "coreURL" .Values.coreURL -}}
+{{- if not (regexMatch "^[A-Za-z0-9._:/@=,+-]*$" (toString $v)) -}}{{ fail (printf "%s has a character the admission policy will not embed in an expression (allowed: letters, digits and . _ : / @ = , + -)" $k) }}{{- end -}}
+{{- end -}}
+{{- if and .Values.waitJob.image (not (or .Values.waitJob.url .Values.coreURL)) -}}{{ fail "admission.enabled with waitJob.image needs waitJob.url or coreURL: the policy pins the wait Job's CLEARANCE_URL" }}{{- end -}}
+{{- if and .Values.productDomain (ne (int .Values.domainMigration.step) 3) -}}
+{{- fail "admission.enabled with productDomain renders the domain's policy alone, which is step 3 of the migration (domainMigration.step: 3). For steps 1 and 2 the policies run beside the legacy ones: render them with `clearance product-domain policy` (docs/product-domain.md)" -}}
+{{- end -}}
 {{- end -}}
 {{- define "agent.ge.issuerName" -}}
 {{- if .Values.grantExpiry.tls.certManager.issuerRef.name -}}{{ .Values.grantExpiry.tls.certManager.issuerRef.name }}{{- else -}}{{ include "agent.ge.name" . }}-ca{{- end -}}
