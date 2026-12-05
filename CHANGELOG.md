@@ -36,6 +36,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   core's role `SELECT` and `INSERT` only on the records, checkpoints and attestations tables. Off by default; the default chart render
   is unchanged. Not in this release: witness cosignature checks on a mirrored checkpoint, `unknown_kinds` and `lag_hint` content.
 
+### Fixed
+
+- **Provider images failed to build since `pkg/issuerkeys` was added; v0.62.0 published no provider images.** The Slack, GRC and Vanta test double
+  Dockerfiles copy a fixed list of directories into their build stage and none included `pkg/`, so `go build` could not find
+  `pkg/issuerkeys` (C-22) and the release stopped at `provider-images`. Each now copies `pkg/`, and `tools/imagectx` (run by `go test ./...`
+  on every pull request) fails when any image Dockerfile in the release matrix, or the core one, does not copy a directory its `go build` needs.
+
 ## [0.62.0] - 2026-12-01
 
 This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
