@@ -134,7 +134,7 @@ var routeTable = []Route{
 		Summary: "Evidence records you may see, newest first; the cursor is seq. outcomes=include (default), exclude " +
 			"or only: the outcome records the core writes beside each allowed decision (outcome_of). installation=<id> " +
 			"keeps one GitHub App installation's records (principal app:<id>). coverage=<state>[,<state>...] keeps the records in " +
-			"those coverage states (authorized-and-verified, observed-not-attributed, out-of-band-detected, coverage-unavailable, break-glass, attempted-refused)",
+			"those coverage states (authorized-and-verified, observed-not-attributed, out-of-band-detected, coverage-unavailable, break-glass, attempted-refused, recorded-not-gated)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 503}, serve: (*Server).listEvidence},
 	{OperationID: "listExceptions", Method: "GET", Path: "/v1/exceptions", Roles: ObservationRoles,
 		Params: []string{"tool", "kind", "app", "since", "until", "limit", "after"},

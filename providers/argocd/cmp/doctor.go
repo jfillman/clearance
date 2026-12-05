@@ -155,6 +155,10 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 		bad("setting", err.Error(), "set "+LKGEnv+" to off or on, or remove it (off)")
 		blank[LKGEnv] = true
 	}
+	if _, err := ParseMode(env.Get(ModeEnv)); err != nil {
+		bad("setting", err.Error(), "set "+ModeEnv+" to enforce or record-only, or remove it (enforce)")
+		blank[ModeEnv] = true
+	}
 	for _, d := range []string{"CLEARANCE_CMP_CACHE_TTL", "CLEARANCE_WAIT_TIMEOUT", "CLEARANCE_CMP_CALL_TIMEOUT"} {
 		if v := env.Get(d); v != "" {
 			if p, err := time.ParseDuration(v); err != nil || p <= 0 {
@@ -581,6 +585,22 @@ func doctorCaches(env DoctorEnv, add func(level, name, msg, fix string)) {
 		add(levelOK, "render-cache", fmt.Sprintf("on: a rendered stream is reused for up to %s (never past the clearance's expiry); the cleared-tree cache TTL is %s", ttl, treeTTL), "")
 	}
 	doctorLKG(env, dir, add)
+	doctorMode(env, add)
+}
+
+// doctorMode reports the enforcement mode (mode.go). Record-only is a warning: it is the one setting under which the
+// plugin holds nothing, so a readiness check must not read as an enforcing install.
+func doctorMode(env DoctorEnv, add func(level, name, msg, fix string)) {
+	m, err := ParseMode(env.Get(ModeEnv))
+	if err != nil {
+		return // reported with the settings
+	}
+	if m == ModeRecordOnly {
+		add(levelWarn, "mode", "record-only ("+ModeEnv+"): every render is registered and recorded with the decision it would have had; nothing is held, refused or counted as cleared",
+			"to enforce, set "+ModeEnv+"=enforce (or remove it) once the admission policy is in Deny and grant expiry is enforce")
+		return
+	}
+	add(levelOK, "mode", "enforce ("+ModeEnv+"): holds and denials stop the sync", "")
 }
 
 // doctorLKG reports the last-known-good fallback (lkg.go): on or off, and how many renders it has served from this
