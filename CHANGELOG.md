@@ -9,6 +9,20 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-05
+
+This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
+off by default, so rolling back to 0.61.0 works as before. Two changes are on by default: every signing key set is refreshed
+on a timer (default 5m) and refused past its stale limit (default 1h), and the stricter key rules below. It carries C-22 (workload authentication in `jwks` mode, the exported `pkg/issuerkeys`, and a
+refresh with a fail-closed bound for every signing key set), C-24 (the entries receiver, `POST /v1/sync/entries`) and the
+chart fix for the sync sender's sizes.
+
+**Upgrade note: stricter signing keys.** RSA keys under 2048 bits, RSA keys with an even modulus or exponent, and EC keys off
+P-256 are no longer accepted from any key set (people's OIDC, GitHub Actions, other clusters' issuers and workloads). An issuer
+that still publishes only such keys has its tokens refused after the upgrade, so check your identity providers' key sets
+first. A key set whose refresh keeps failing past its stale limit refuses its own issuer's tokens until a fetch succeeds;
+`auth.workload.keyMaxStale` and the per-set settings in `docs/core.md` change the limits.
+
 ### Added
 
 - **The hosted-recorder preset (C-21, `docs/core.md`, The hosted-recorder mode).** `CLEARANCE_MODE` (chart `mode`) is `standard`
@@ -35,47 +49,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   migration 3 (`sync-streams`, release 0.63.0) adds four tables and is expand-only (`min_core` unchanged, not no-rollback); grant the
   core's role `SELECT` and `INSERT` only on the records, checkpoints and attestations tables. Off by default; the default chart render
   is unchanged. Not in this release: witness cosignature checks on a mirrored checkpoint, `unknown_kinds` and `lag_hint` content.
-
-### Fixed
-
-- **Provider images failed to build since `pkg/issuerkeys` was added; v0.62.0 published no provider images.** The Slack, GRC and Vanta test double
-  Dockerfiles copy a fixed list of directories into their build stage and none included `pkg/`, so `go build` could not find
-  `pkg/issuerkeys` (C-22) and the release stopped at `provider-images`. Each now copies `pkg/`, and `tools/imagectx` (run by `go test ./...`
-  on every pull request) fails when any image Dockerfile in the release matrix, or the core one, does not copy a directory its `go build` needs.
-
-## [0.62.0] - 2026-12-01
-
-This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
-off by default, so rolling back to 0.61.0 works as before. Two changes are on by default: every signing key set is refreshed
-on a timer (default 5m) and refused past its stale limit (default 1h), and the stricter key rules below. It carries C-22 (workload authentication in `jwks` mode, the exported `pkg/issuerkeys`, and a
-refresh with a fail-closed bound for every signing key set), C-24 (the entries receiver, `POST /v1/sync/entries`) and the
-chart fix for the sync sender's sizes.
-
-**Upgrade note: stricter signing keys.** RSA keys under 2048 bits, RSA keys with an even modulus or exponent, and EC keys off
-P-256 are no longer accepted from any key set (people's OIDC, GitHub Actions, other clusters' issuers and workloads). An issuer
-that still publishes only such keys has its tokens refused after the upgrade, so check your identity providers' key sets
-first. A key set whose refresh keeps failing past its stale limit refuses its own issuer's tokens until a fetch succeeds;
-`auth.workload.keyMaxStale` and the per-set settings in `docs/core.md` change the limits.
-
-### Changed
-
-- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
-  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
-  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
-  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
-  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
-  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
-  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
-  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
-  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
-  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
-  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
-  that verified it. `/readyz`
-  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
-  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
-  client gain the `key_sets` field). The default chart render is unchanged.
-
-### Added
 
 - **The chart, upgrade and release install jobs install kind with a retry (I-101).** `tools/install-kind.sh` replaces
   `helm/kind-action` there: a retried download checked against a pinned sha256, then `kind create cluster` retried.
@@ -124,7 +97,30 @@ first. A key set whose refresh keeps failing past its stale limit refuses its ow
   blanks is now trimmed (before, it gave a broken URL). The chart refuses `auth.workload.maxTokenAge` below 1h while `grc`
   or `slack` is enabled (they project 3600-second tokens).
 
+### Changed
+
+- **Every signing key set is refreshed and fails closed (C-22 follow-up 2, `docs/core.md`, Signing key sets of the other
+  issuers).** The people's OIDC issuer, GitHub Actions and other clusters' key sets get the rule the workload keys already
+  have: fetched again every 5 minutes by a timer (no traffic needed), kept for at most 1 hour after the last successful
+  fetch while the issuer cannot be reached, with a warning at most once a minute, and then refused **for that issuer's
+  tokens only** until a fetch succeeds, so a key an issuer removed is accepted for at most the refresh plus one fetch (the
+  stale limit when the issuer is down). Before, these sets were fetched only when a token named an unknown key, so a removed key
+  stayed trusted indefinitely. Each set is configurable: `CLEARANCE_OIDC_KEY_REFRESH` / `_KEY_MAX_STALE`,
+  `CLEARANCE_GITHUB_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*` and `keyRefresh` / `keyMaxStale` in each `CLEARANCE_FOREIGN_CLUSTERS`
+  entry (chart `oidc.keyRefresh`, `githubActions.keyRefresh`, `foreignCluster.keyRefresh`, `foreignClusters[].keyRefresh`, and
+  the `keyMaxStale` of each), validated like the workload settings (1m to 1h, up to 24h, stale not below the refresh; the chart
+  refuses a numeric or oversized value). A cached principal is not served once its issuer's key set is past its limit, nor once a refresh removed or replaced the key
+  that verified it. `/readyz`
+  of the core and the api gains `key_sets` (state, age and limits of every set, no URLs); only the workload set expiring makes
+  the service unready, so one issuer being down never takes the others' callers out of service (the contract and the Python
+  client gain the `key_sets` field). The default chart render is unchanged.
+
 ### Fixed
+
+- **Provider images failed to build since `pkg/issuerkeys` was added; v0.62.0 published no provider images.** The Slack, GRC and Vanta test double
+  Dockerfiles copy a fixed list of directories into their build stage and none included `pkg/`, so `go build` could not find
+  `pkg/issuerkeys` (C-22) and the release stopped at `provider-images`. Each now copies `pkg/`, and `tools/imagectx` (run by `go test ./...`
+  on every pull request) fails when any image Dockerfile in the release matrix, or the core one, does not copy a directory its `go build` needs.
 
 - **Signing-key cache (C-22 follow-up, `docs/core.md`, Signing key refresh).** `jwks` workload authentication fetches the
   cluster's signing keys again every `CLEARANCE_WORKLOAD_KEY_REFRESH` (chart `auth.workload.keyRefresh`, default 5m), so a
@@ -140,6 +136,10 @@ first. A key set whose refresh keeps failing past its stale limit refuses its ow
 - **The sync sender's sizes from a values file (chart).** `sync.send.maxRecords`, `maxRecordBytes` and `maxBody` written as
   numbers in a values file rendered in float form (`1048576` as `1.048576e+06`), which the core refuses at start. They now
   render as integers, as the web values already did.
+
+## [0.62.0] - 2026-12-01
+
+Not released: the release stopped after publishing the core image and the clearance chart; use 0.63.0.
 
 ## [0.61.0] - 2026-11-30
 
