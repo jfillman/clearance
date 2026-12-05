@@ -5,7 +5,9 @@ name: dco
 #
 # Merge commits (more than one parent, such as GitHub's "update branch" merge from the base) are skipped, because
 # git does not sign them off; every non-merge commit in base..head is checked.
-# Bot commits are NOT exempt: a bot that commits to a pull request must sign off like anyone else. There are none today.
+# One exemption (architect board A-26, 2026-12-05): on a pull request opened by Dependabot, commits authored by
+# Dependabot's own address skip the check, because no person contributes them. Any other commit in that pull request,
+# and every bot commit anywhere else, is still checked.
 on:
   pull_request:
 permissions:
@@ -25,4 +27,5 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DCO_EXEMPT_EMAIL: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && '49699333+dependabot[bot]@users.noreply.github.com' || '' }}
         run: tools/dco/check.sh "$BASE_SHA" "$HEAD_SHA"

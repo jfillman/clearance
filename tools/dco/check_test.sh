@@ -50,4 +50,14 @@ git checkout -q -b side "$base"; commit s -m unsigned-side
 git checkout -q -; git merge -q --no-ff --no-edit side -m "Merge side"
 expect "non-merge commit inside a merge is still checked" 1
 
+bot="49699333+dependabot[bot]@users.noreply.github.com"
+new_repo "$tmp/bot"; git -c user.name="dependabot[bot]" -c user.email="$bot" commit -q --allow-empty -m "bump x"
+expect "unsigned bot commit fails without the exemption" 1
+DCO_EXEMPT_EMAIL="$bot"
+export DCO_EXEMPT_EMAIL
+expect "unsigned bot commit passes with the exemption" 0
+commit h -m "human, unsigned"
+expect "a person's unsigned commit still fails with the exemption set" 1
+unset DCO_EXEMPT_EMAIL
+
 [ "$fails" -eq 0 ] && echo "all tests passed" || { echo "$fails failure(s)"; exit 1; }
