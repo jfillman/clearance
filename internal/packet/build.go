@@ -746,6 +746,9 @@ func (b *builder) policySection(pk *Packet) {
 		tool := str(r, "tool")
 		switch {
 		case tool == "deploy.config":
+			if str(r, "enforcement") == "" {
+				continue // the core always sets it; a record without it is not a mode change
+			}
 			pk.Policy = append(pk.Policy, PolicyEvent{Seq: seqOf(r), TS: b.ts(r), Kind: tool, Name: str(r, "principal"),
 				Detail: short(r["result"], 160)})
 		case strings.HasPrefix(tool, "definition."):

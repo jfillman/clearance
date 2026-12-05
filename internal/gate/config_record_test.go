@@ -5,6 +5,8 @@ package gate_test
 
 import (
 	"testing"
+
+	"github.com/jfillman/clearance/internal/authn"
 )
 
 func TestFirstEnforceRegistrationWritesNoConfigRecord(t *testing.T) {
@@ -48,9 +50,26 @@ func TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord(t *testing.T)
 
 func TestEachPrincipalKeepsItsOwnMode(t *testing.T) {
 	f := newGate(t)
+	second := authn.Principal{ID: "app-other-cicd/pipeline-runner", Kind: authn.KindServiceAccount}
 	f.register(t, "ci", change(map[string]any{"objects": replicas, "enforcement": "record-only"}))
 	if n := len(f.records(t, "deploy.config")); n != 1 {
 		t.Fatalf("%d", n)
+	}
+	// another principal's first registration in enforce is its own baseline: ci's record-only mode is not its previous mode
+	f.registerAs(t, second, change(map[string]any{"objects": imageBump, "app": "other"}))
+	if n := len(f.records(t, "deploy.config")); n != 1 {
+		t.Fatalf("a second principal's first enforce registration wrote a config record: %d", n)
+	}
+	f.registerAs(t, second, change(map[string]any{"objects": replicas, "app": "other", "enforcement": "record-only"}))
+	recs := f.records(t, "deploy.config")
+	if len(recs) != 2 {
+		t.Fatalf("%d config records", len(recs))
+	}
+	if r := recs[1]; r["principal"] != second.ID || r["previous_enforcement"] != "enforce" || r["enforcement"] != "record-only" {
+		t.Fatalf("%v", r)
+	}
+	if recs[0]["principal"] != principals["ci"].ID {
+		t.Fatalf("%v", recs[0])
 	}
 }
 
@@ -67,4 +86,11 @@ func containsAll(v []any, want ...string) bool {
 		}
 	}
 	return true
+}
+
+func (f *fixture) registerAs(t *testing.T, p authn.Principal, body any) {
+	t.Helper()
+	if _, err := f.svc.Register(f.ctx, p, body); err != nil {
+		t.Fatal(err)
+	}
 }

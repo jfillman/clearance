@@ -837,3 +837,17 @@ func TestAScopedPacketDoesNotListTheConfigRecord(t *testing.T) {
 		}
 	}
 }
+
+// A deploy.config record with no enforcement field is not a mode change and is not listed.
+func TestAConfigRecordWithoutEnforcementIsNotListed(t *testing.T) {
+	cfg := gate("2026-10-12T00:00:00Z", "deploy.config", "gate-api", "prod", map[string]any{"principal": "ci", "result": "no mode"})
+	res, err := packet.Build(bg, miniChain(t, cfg), packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range res.Packet.Policy {
+		if p.Kind == "deploy.config" {
+			t.Fatalf("listed: %+v", p)
+		}
+	}
+}
