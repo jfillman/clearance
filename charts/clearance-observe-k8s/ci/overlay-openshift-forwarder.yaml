@@ -1,0 +1,10 @@
+# Layered over minimal-values.yaml in CI: audit arrives from an OpenShift Logging ClusterLogForwarder, with the platform's
+# assigned user ids (restricted-v2 SCC). The forwarder's pods run in openshift-logging; its client certificate is named
+# by allowedClients.
+podSecurity:
+  ids: platform
+webhook:
+  format: forwarder
+  allowedClients: [clearance-log-forwarder]
+  service:
+    clusterIP: ""

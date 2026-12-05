@@ -49,6 +49,7 @@ jobs:
       - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml -f charts/clearance-argocd-agent/ci/overlay-platform.yaml
       - run: helm lint charts/clearance-observe-aws --strict -f charts/clearance-observe-aws/ci/minimal-values.yaml -f charts/clearance-observe-aws/ci/overlay-platform.yaml
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-platform.yaml
+      - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-openshift-forwarder.yaml
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
       - name: render tests
         run: go test -v ./tools/charttest/

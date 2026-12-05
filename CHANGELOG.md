@@ -16,6 +16,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   below 3.4 (OpenShift GitOps 1.20); `docs/examples/openshift/` holds the `ArgoCD`-resource patch with no fixed UID, the agent chart
   prints it (`notes.openshiftGitops`), and `values-openshift-gitops.yaml` covers the default and a user-defined instance. CI runs the
   image smoke test as a random UID in group 0. The live check on OpenShift is pending.
+- **OpenShift and KServe support: audit through the cluster log forwarder (OS-8).** `observe-k8s run --receiver-format forwarder`
+  (chart `webhook.format: forwarder`) takes the batches an OpenShift Logging `ClusterLogForwarder` http output sends, where there is no
+  kube-apiserver flag to set. It accepts JSON lines or a JSON array, each record the audit event or an envelope whose `message` holds it;
+  authenticates the forwarder by client certificate (`webhook.allowedClients` names it); acknowledges a batch only after it is in the
+  durable queue; cuts every Secret body as before; and de-duplicates by `auditID` (delivery is at least once). Its observations say
+  `sourceVerified: false` with `integrity.method` naming the relay, since the hop is authenticated but the API server does not vouch for
+  the event. The heartbeat, canary and blind-window checks work through the forwarder, so a stopped output is a blind window. The research
+  record, an example `ClusterLogForwarder` and the `APIServer` audit profile are in `docs/observe-k8s.md`. The research is from
+  documentation and is **unverified** until it runs on a cluster.
+
 - **OpenShift and KServe support: mirror-ready charts and images that verify offline (OS-7).** Every chart takes
   `global.imageRegistry` and `global.imagePullSecrets`: the registry part of every image a chart renders is replaced (the
   Argo CD agent chart's wait image, its admission policy pin and its notes included), so a disconnected install needs one value.

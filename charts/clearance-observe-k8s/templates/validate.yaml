@@ -6,3 +6,5 @@
 {{- range .Values.watch.resources }}
 {{- if or (eq (lower (.resource | default "")) "secrets") (eq (lower (.kind | default "")) "secret") }}{{ fail "watch.resources must not name Secrets: the collector never reads them" }}{{ end }}
 {{- end }}
+{{- if not (has .Values.webhook.format (list "eventlist" "forwarder")) }}{{ fail "webhook.format is eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output)" }}{{ end }}
+{{- if and (eq .Values.webhook.format "forwarder") (lt (int .Values.webhook.dedupWindow) 1) }}{{ fail "webhook.dedupWindow must be at least 1 with webhook.format forwarder" }}{{ end }}

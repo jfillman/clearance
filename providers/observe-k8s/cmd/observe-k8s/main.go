@@ -195,6 +195,8 @@ func run(args []string) error {
 		clientCA  = fs.String("client-ca", env("OBSERVE_CLIENT_CA", "/etc/observe-k8s/tls/ca.crt"), "the CA that signed the API server's client certificate")
 		allowed   = fs.String("allowed-client", env("OBSERVE_ALLOWED_CLIENT", ""), "the names (CN or DNS SAN) the API server's client certificate may carry, comma-separated (required)")
 		source    = fs.String("source", env("OBSERVE_SOURCE", ""), "source.name (default k8s-audit-webhook; with --reader, the reader's)")
+		format    = fs.String("receiver-format", env("OBSERVE_RECEIVER_FORMAT", receiver.FormatEventList), "the body POST /audit takes: eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output: JSON lines or an array)")
+		dedup     = fs.Int("dedup-window", 100000, "with --receiver-format forwarder: how many recent audit ids are remembered so a re-delivered event is acknowledged and not queued twice")
 		reader    = fs.String("reader", env("OBSERVE_READER", ""), "read a managed cluster's export instead of serving the webhook: eks, gke or aks")
 		readFile  = fs.String("reader-file", env("OBSERVE_READER_FILE", ""), "with --reader: the JSON-lines file the cloud's audit export is appended to")
 		latency   = fs.Duration("latency", 0, "with --reader: how far behind the cluster the source is (default the reader's own)")
@@ -292,6 +294,12 @@ func run(args []string) error {
 		dir = filepath.Join(*dataDir, src.Name)
 	} else if cfg.Source == "" {
 		cfg.Source = "k8s-audit-webhook"
+		if *format == receiver.FormatForwarder {
+			cfg.Source = "k8s-audit-openshift-forwarder"
+		}
+	}
+	if *reader == "" && *format == receiver.FormatForwarder {
+		cfg.Relayed, cfg.Method = true, "openshift log forwarder (relayed kube-apiserver audit event)"
 	}
 	q, err := queue.Open(dir, queue.Options{MaxBytes: *maxBytes})
 	if err != nil {
@@ -309,7 +317,11 @@ func run(args []string) error {
 		}}
 	var rcv *receiver.Receiver
 	if *reader == "" {
-		if rcv, err = receiver.New(receiver.Config{Sink: q, AllowedClients: list(*allowed), Log: log}); err != nil {
+		rc := receiver.Config{Sink: q, AllowedClients: list(*allowed), Format: *format, Log: log}
+		if *format == receiver.FormatForwarder {
+			rc.DedupWindow = *dedup
+		}
+		if rcv, err = receiver.New(rc); err != nil {
 			return err
 		}
 		deps.Delivery = func() time.Time { return rcv.Status().LastBatch }
