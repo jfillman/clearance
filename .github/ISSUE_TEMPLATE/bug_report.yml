@@ -1,0 +1,35 @@
+name: Bug report
+description: Something in Clearance does not work as documented.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `clearance version`, or the chart and image tags you installed.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce it
+      description: The smallest set of steps, values or commands that shows the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: Kubernetes distribution and version, Argo CD or Terraform version, Postgres, anything else relevant.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or `clearance doctor` output
+      description: Remove tokens, keys and personal data before pasting.
+      render: text
