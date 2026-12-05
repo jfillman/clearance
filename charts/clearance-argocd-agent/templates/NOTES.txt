@@ -1,0 +1,41 @@
+{{- if .Values.notes.openshiftGitops }}
+OpenShift GitOps (1.21 or later, Argo CD 3.4): the agent is installed. The plugin that renders and registers each change
+is a repo-server sidecar, and OpenShift GitOps manages the repo-server, so add it through the ArgoCD resource, not the
+Deployment. Merge this into the resource in {{ .Values.argocd.namespace }} (oc -n {{ .Values.argocd.namespace }} get argocd):
+
+spec:
+  repo:
+    sidecarContainers:
+      - name: clearance-cmp
+        image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
+        command: [/var/run/argocd/argocd-cmp-server]
+        securityContext:        # no runAsUser: the SCC assigns the uid
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        env:
+          - {name: CLEARANCE_URL, value: {{ .Values.coreURL | default "https://clearance.example.test" | quote }}}
+          - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+          - {name: CLEARANCE_CHART_REPOS, value: "<the repositories a chart may be fetched from>"}
+          - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          limits: {memory: 2560Mi}
+        volumeMounts:
+          - {name: var-files, mountPath: /var/run/argocd}
+          - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
+          - {name: cmp-tmp, mountPath: /tmp}
+          - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+    volumes:
+      - {name: cmp-tmp, emptyDir: {}}
+      - name: clearance-token
+        projected:
+          sources:
+            - serviceAccountToken: {audience: {{ .Values.tokenAudience | quote }}, expirationSeconds: 3600, path: clearance}
+          defaultMode: 0440
+
+The full file, with the metrics container and the PreSync wait image, is docs/examples/openshift/argocd-clearance-cmp.yaml.
+Then run `clearance-cmp doctor` in the sidecar (docs/install-argocd-plugin.md, "Run doctor first").
+{{- end }}

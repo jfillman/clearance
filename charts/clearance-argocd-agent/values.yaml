@@ -268,3 +268,7 @@ resources:
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []
+
+# Print the OpenShift GitOps ArgoCD-resource patch (the plugin sidecar) after install. values-openshift-gitops.yaml sets it.
+notes:
+  openshiftGitops: false

@@ -11,6 +11,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: the Argo CD plugin on OpenShift GitOps (OS-5).** `clearance-cmp` runs as any UID in group 0 (the
+  image's paths are group-0 writable, default user `999:0`); `clearance-cmp doctor` reads the repo-server's Argo CD version and fails
+  below 3.4 (OpenShift GitOps 1.20); `docs/examples/openshift/` holds the `ArgoCD`-resource patch with no fixed UID, the agent chart
+  prints it (`notes.openshiftGitops`), and `values-openshift-gitops.yaml` covers the default and a user-defined instance. CI runs the
+  image smoke test as a random UID in group 0. The live check on OpenShift is pending.
 - **OpenShift and KServe support: platform kinds (OS-4).** The gate matches kinds on API group and kind (a `group/Kind` entry), so two
   kinds that share a name in different groups are told apart; bare entries keep their meaning. Tier 3: OpenShift cluster configuration,
   machine configuration, SecurityContextConstraints, Operator Lifecycle Manager kinds, `CustomResourceDefinition`, OpenShift AI's

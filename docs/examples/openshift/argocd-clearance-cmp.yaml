@@ -1,0 +1,55 @@
+# The Clearance plugin on OpenShift GitOps (OS-5; docs/install-argocd-plugin.md, "On OpenShift GitOps"). OpenShift GitOps
+# manages the repo-server Deployment, so the sidecar is added through the ArgoCD resource, never by patching the Deployment
+# (the operator would revert that). Merge spec.repo into your ArgoCD resource:
+#
+#   oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file argocd-clearance-cmp.yaml
+#
+# A user-defined, namespace-scoped instance is the same patch on its own ArgoCD resource in its own namespace.
+#
+# OpenShift GitOps 1.21 or later (Argo CD 3.4). 1.20 ships Argo CD 3.3, which the plugin does not support.
+#
+# There is no runAsUser, runAsGroup or fsGroup anywhere below: the repo-server's SCC (restricted-v2) assigns an arbitrary
+# uid in group 0, and the image works for any such uid. Replace the placeholders: the core's URL, the chart allow list and
+# the image digests.
+apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: openshift-gitops
+  namespace: openshift-gitops
+spec:
+  repo:
+    sidecarContainers:
+      - name: clearance-cmp
+        image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
+        command: [/var/run/argocd/argocd-cmp-server]
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        env:
+          - {name: CLEARANCE_URL, value: "https://clearance.example.test"}
+          - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+          # The repositories a chart may be fetched from. Required: with none, every chart is refused.
+          - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
+          # The PreSync wait Job's image: needed the first time a change is held for people.
+          - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
+          - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          # 4 renders at once x 512Mi per step, plus 512Mi for the plugin and the cmp-server (Render limits).
+          limits: {memory: 2560Mi}
+        volumeMounts:
+          - {name: var-files, mountPath: /var/run/argocd}
+          - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
+          - {name: cmp-tmp, mountPath: /tmp}
+          - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+    volumes:
+      - {name: cmp-tmp, emptyDir: {}}
+      - name: clearance-token
+        projected:
+          sources:
+            - serviceAccountToken: {audience: clearance, expirationSeconds: 3600, path: clearance}
+          # Not world-readable: the pod's fsGroup is the SCC's, and the sidecar runs with it as a group.
+          defaultMode: 0440

@@ -68,7 +68,7 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &doctorFixture{dir: dir, token: filepath.Join(dir, "token"), plugin: filepath.Join(dir, "plugins"), server: filepath.Join(dir, "argocd-cmp-server"),
-		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.1"}}
+		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.1", "argocd-cmp-server": "argocd-cmp-server: v3.4.6+abc1234"}}
 	if err := os.WriteFile(f.token, []byte("tok-secret-value\n"), 0o440); err != nil {
 		t.Fatal(err)
 	}
@@ -625,5 +625,31 @@ func TestDoctorRenderLimits(t *testing.T) {
 	doctorWant(t, cs, "setting", levelFail, EnvMaxCPU)
 	if code != 1 {
 		t.Fatal("bad limits passed doctor")
+	}
+}
+
+func TestDoctorArgoCDVersion(t *testing.T) {
+	for _, c := range []struct{ out, level, contains string }{
+		{"argocd-cmp-server: v3.4.6+abc1234", levelOK, "Argo CD 3.4"},
+		{"argocd-cmp-server: v3.6.2+x", levelOK, "Argo CD 3.6"},
+		{"argocd-cmp-server: v4.0.0", levelOK, "Argo CD 4.0"},
+		{"argocd-cmp-server: v3.3.9+abc", levelFail, "1.20 ships Argo CD 3.3"},
+		{"argocd-cmp-server: v2.14.1", levelFail, "older than the 3.4"},
+		{"no number here", levelWarn, "no version number"},
+	} {
+		f := newDoctorFixture(t)
+		f.tools["argocd-cmp-server"] = c.out
+		cs, out, code := f.run(t)
+		doctorWant(t, cs, "argocd-version", c.level, c.contains)
+		if (code == 1) != (c.level == levelFail) {
+			t.Errorf("%q: exit %d:\n%s", c.out, code, out)
+		}
+	}
+	// Outside the sidecar the cmp-server is absent: no version check, only the existing warning.
+	f := newDoctorFixture(t)
+	os.Remove(f.server)
+	cs, _, _ := f.run(t)
+	if len(doctorFind(cs, "argocd-version")) != 0 {
+		t.Error("a version check ran without a cmp-server")
 	}
 }

@@ -63,7 +63,7 @@ plugin runs is fenced in:
 ## Outline
 
 1. [Prerequisites](#prerequisites)
-2. [The sidecar](#the-sidecar): Helm chart values, or a patch of the plain manifests; [more than one
+2. [The sidecar](#the-sidecar): Helm chart values, a patch of the plain manifests, or [OpenShift GitOps](#on-openshift-gitops); [more than one
    repo-server](#more-than-one-repo-server-ha-optional) for HA
 3. [Run `doctor` first](#run-doctor-first)
 4. [Every setting](#every-setting), [last-known-good](#last-known-good-optional-off-by-default), and
@@ -161,6 +161,41 @@ main container does not mount `cmp-tmp` or the token, because `repoServer.volume
 
 The repo-server is single-purpose; give it a `NetworkPolicy` that allows egress to the core, to DNS, to the gitops
 host (Argo CD's own) and to the hosts in `CLEARANCE_CHART_REPOS`, if you restrict egress.
+
+### On OpenShift GitOps
+
+Status: Built; the live check on an OpenShift cluster is pending.
+
+OpenShift GitOps **1.21 or later** (Argo CD 3.4) is supported, on OpenShift 4.19 or later. 1.20 ships Argo CD 3.3,
+which the plugin does not support: its repo-server is older than the plugin's minimum, and `doctor` fails the
+`argocd-version` check with that reason. Supporting 1.20 would be a package of its own.
+
+- **Add the sidecar through the `ArgoCD` resource.** OpenShift GitOps owns the repo-server Deployment and reverts a
+  patch of it. Merge `spec.repo.sidecarContainers` and `spec.repo.volumes` of
+  [`docs/examples/openshift/argocd-clearance-cmp.yaml`](examples/openshift/argocd-clearance-cmp.yaml) into your `ArgoCD`
+  resource (`oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file ...`). The agent chart prints
+  the same patch after install when `notes.openshiftGitops` is set (the preset below sets it). The projected token has
+  audience `clearance`, as everywhere else.
+- **No fixed UID.** The example sets no `runAsUser` and no `fsGroup`. The repo-server's SCC (`restricted-v2`) assigns an
+  arbitrary UID in group 0 and an `fsGroup` from the namespace's range. The image is group-0 writable where it must be
+  (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke
+  test as a random UID with group 0 (`tools/cmp-smoke.sh` with `RUN_USER=1000680000:0`).
+- **Both kinds of instance.** The values preset
+  [`values-openshift-gitops.yaml`](../charts/clearance-argocd-agent/values-openshift-gitops.yaml) of the
+  `clearance-argocd-agent` chart covers the default, cluster-scoped instance: namespace `openshift-gitops`, controller
+  `openshift-gitops/openshift-gitops-argocd-application-controller`, platform-assigned IDs. For a user-defined,
+  namespace-scoped instance, set `argocd.namespace` to the instance's namespace and
+  `argocd.applicationControllerServiceAccount` to `<namespace>/<instance>-argocd-application-controller`, and patch that
+  instance's own `ArgoCD` resource. The admission policy exempts exactly that controller.
+- **Protecting an Application.** Use the [annotation opt-in](gate.md#annotation-opt-in-g-argo-10c-built)
+  (`optIn.enabled`, `clearance.<domain>/protect`): the agent switches the Application's source to the plugin. Without
+  it, switch the Application's source to the plugin by hand, as in [Gating one Application](#gating-one-application).
+- **Run `doctor`** in the sidecar (`oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp --
+  clearance-cmp doctor`).
+
+Known gap: the PreSync wait Job the plugin creates for a held change still runs as UID and GID 65532, and the
+admission policy's rule for that Job names them. On `restricted-v2` that Job's UID is outside the namespace's range, so
+the Job needs a SCC that allows it until the wait Job follows the platform's IDs too.
 
 ### With plain manifests or kustomize
 
@@ -311,6 +346,7 @@ prints one line per check, `ok`, `warn` or `fail`, and a `fix:` for the last two
 | `fs-sandbox` | the filesystem sandbox of the render steps (Landlock): `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_FS_SANDBOX=require`; otherwise `unavailable` warns |
 | `metrics` | off when `CLEARANCE_CMP_METRICS_DIR` is unset; otherwise the directory takes a probe file (removed) and a store already there reads. `CLEARANCE_CMP_METRICS_ADDR`, when set, is `host:port` | the directory is not writable; `CLEARANCE_CMP_METRICS_ADDR` is malformed or set without the directory. (warns) the store does not read (the next run starts it again) |
 | `render-limits` | the render limits in force; whether `CLEARANCE_CMP_MAX_RENDERS` x `CLEARANCE_CMP_RENDER_MAX_MEMORY` fits the container's memory limit (cgroup `memory.max`) | (warns) it does not fit; a malformed limit fails `setting` |
+| `argocd-version` | `argocd-cmp-server version` (the repo-server's own Argo CD binary, present only in the sidecar) is 3.4 or later | older than 3.4 (OpenShift GitOps 1.20 and older); (warns) the version cannot be read |
 | `plugin-socket`, `cmp-server` | `/home/argocd/cmp-server/plugins` exists (`--plugin-dir` changes it) and `/var/run/argocd/argocd-cmp-server` is present | (warns) either is missing, which is normal outside the sidecar |
 
 `doctor` writes nothing except the probe files of the cache directory (and of the metrics directory, when set), registers no change, and prints no token.

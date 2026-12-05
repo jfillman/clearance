@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1.7
 # The Clearance Argo CD plugin sidecar for argocd-apps' repo-server (G-ARGO-4): the static `clearance-cmp` binary,
 # plugin.yaml, and the tools a render needs (git, helm, kustomize), nothing else. Run it as an Argo CD CMP sidecar
-# (command /var/run/argocd/argocd-cmp-server, copied in by repo-server's copyutil init container), uid 999.
+# (command /var/run/argocd/argocd-cmp-server, copied in by repo-server's copyutil init container). It runs as uid 999
+# by default and as any uid in group 0 where the platform assigns one (OpenShift's restricted-v2 SCC): everything the image
+# owns that the sidecar reads or writes is group 0 with group permissions equal to the owner's.
 # Build from the repository root:
 #   container build -f providers/argocd/cmp/Dockerfile --build-arg VERSION=dev -t clearance-cmp:dev .
 #
@@ -57,7 +59,7 @@ LABEL org.opencontainers.image.title="clearance-cmp" \
       org.opencontainers.image.source="https://github.com/jfillman/clearance" \
       org.opencontainers.image.licenses="NOASSERTION" \
       org.opencontainers.image.version="${VERSION}"
-RUN apk add --no-cache git ca-certificates && mkdir -p /home/argocd/cmp-server/config /home/argocd/cmp-server/config-canary /home/argocd/cmp-server/plugins && chown -R 999:999 /home/argocd
+RUN apk add --no-cache git ca-certificates && mkdir -p /home/argocd/cmp-server/config /home/argocd/cmp-server/config-canary /home/argocd/cmp-server/plugins && chown -R 999:0 /home/argocd && chmod -R g=u /home/argocd
 COPY --from=tools /usr/local/bin/helm /usr/local/bin/kustomize /usr/local/bin/
 COPY --from=build /out/clearance-cmp /usr/local/bin/clearance-cmp
 COPY providers/argocd/cmp/plugin.yaml /home/argocd/cmp-server/config/plugin.yaml
@@ -65,4 +67,4 @@ COPY providers/argocd/cmp/plugin.yaml /home/argocd/cmp-server/config/plugin.yaml
 # "Rolling out a plugin release"). Unused unless a sidecar points at it.
 COPY providers/argocd/cmp/plugin-canary.yaml /home/argocd/cmp-server/config-canary/plugin.yaml
 ENV HOME=/home/argocd
-USER 999:999
+USER 999:0

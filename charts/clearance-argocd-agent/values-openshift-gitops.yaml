@@ -1,0 +1,18 @@
+# The agent on OpenShift GitOps 1.21 or later (OS-5). Layer it over your own values:
+#   helm install clearance-argocd-agent charts/clearance-argocd-agent -n clearance -f values-openshift-gitops.yaml -f my-values.yaml
+# It covers the default, cluster-scoped instance (openshift-gitops). For a user-defined, namespace-scoped instance set the
+# two argocd values below to that instance's namespace and its controller (`<instance>-argocd-application-controller`, in
+# the instance's namespace); protect namespaces with protectedNamespaces (scope: namespaces) as usual.
+# docs/install-argocd-plugin.md, "On OpenShift GitOps", has the rest.
+
+# runAsUser, runAsGroup and fsGroup are left out: the restricted-v2 SCC assigns them.
+podSecurity:
+  ids: platform
+
+argocd:
+  namespace: openshift-gitops
+  applicationControllerServiceAccount: openshift-gitops/openshift-gitops-argocd-application-controller
+
+# helm install prints the ArgoCD resource patch that adds the plugin sidecar (templates/NOTES.txt).
+notes:
+  openshiftGitops: true

@@ -13,7 +13,7 @@
 #     that needs no network beyond this machine;
 #   - tools/cmpsmoke, a fake Clearance core that answers the register call as "cleared".
 # and runs the image's clearance-cmp (plugin.yaml's generate command) with cwd = the checkout, the environment Argo CD
-# sets (ARGOCD_APP_*, PARAM_*, KUBE_*), the sidecar's uid 999, a read-only root filesystem, a tmpfs /tmp, no
+# sets (ARGOCD_APP_*, PARAM_*, KUBE_*), the sidecar's uid ($RUN_USER, default 999:999), a read-only root filesystem, a tmpfs /tmp, no
 # capabilities and the token mounted read-only, as apron renders the sidecar.
 #
 # Environment: ENGINE (docker, default; `container` works too), HOST_ADDR (127.0.0.1: where the container reaches this
@@ -27,6 +27,9 @@ host="${HOST_ADDR:-127.0.0.1}"
 bind="${BIND_ADDR:-$host}"
 net_args="${NET_ARGS---network host}"
 tmpfs_opt="${TMPFS_OPT:-/tmp:rw,mode=1777}"
+# The uid:gid the container runs as: 999:999 by default; CI also runs an arbitrary uid in group 0 (RUN_USER=1000680000:0), as
+# OpenShift's restricted-v2 SCC runs the image.
+run_user="${RUN_USER:-999:999}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 git_id=(-c user.name=smoke -c user.email=smoke@example.test -c commit.gpgsign=false -c tag.gpgsign=false)
 
@@ -164,7 +167,7 @@ run_plugin() { # CHECKOUT OUT ERR [CACHE_DIR [VALUESJSON]] : echoes the exit cod
   [ -n "$cachedir" ] && cache_mount=(-v "$cachedir:/tmp/clearance-cmp-cache")
   rev="$(git -C "$dir" rev-parse HEAD)"
   # shellcheck disable=SC2086
-  "$engine" run --rm $net_args --user 999:999 --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
+  "$engine" run --rm $net_args --user "$run_user" --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
     --workdir /src ${cache_mount[@]+"${cache_mount[@]}"} ${metrics_args[@]+"${metrics_args[@]}"} -v "$dir:/src:ro" -v "$work/token:/var/run/secrets/tokens/clearance:ro" \
     --entrypoint /usr/local/bin/clearance-cmp \
     -e ARGOCD_APP_NAME=smoke-app-dev -e ARGOCD_APP_NAMESPACE=app-smoke-app-dev -e ARGOCD_APP_REVISION="$rev" \
@@ -229,7 +232,7 @@ echo "== the filesystem sandbox in the built image: a render step cannot read th
 # read-only root, no capabilities, docker's default seccomp profile, the token mounted read-only where the install
 # guide mounts it. The control (the same shim, Landlock off) reads the token, so the refusal is the sandbox's.
 shim() { # LANDLOCK(true|false) : prints the step's output, echoes nothing else
-  "$engine" run --rm --user 999:999 --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
+  "$engine" run --rm --user "$run_user" --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
     -v "$work/token:/var/run/secrets/tokens/clearance:ro" --entrypoint /usr/local/bin/clearance-cmp \
     -e CLEARANCE_CMP_SANDBOX_SPEC="{\"landlock\":$1,\"rx\":[\"/usr\",\"/bin\",\"/sbin\",\"/lib\",\"/etc\"],\"ro\":[\"/proc\"],\"rw\":[\"/tmp\"],\"dev\":[\"/dev\"]}" \
     "$image" __clearance-sandbox-exec /bin/cat /var/run/secrets/tokens/clearance 2>&1
@@ -247,7 +250,7 @@ echo "== doctor: the preflight, in the built image, with the sidecar's own envir
 run_doctor() { # OUT CHART_REPOS : echoes the exit code
   local out="$1" repos="$2"
   # shellcheck disable=SC2086
-  "$engine" run --rm $net_args --user 999:999 --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
+  "$engine" run --rm $net_args --user "$run_user" --read-only --tmpfs "$tmpfs_opt" --cap-drop ALL \
     -v "$work/token:/var/run/secrets/tokens/clearance:ro" \
     --entrypoint /usr/local/bin/clearance-cmp \
     -e CLEARANCE_URL="$core_url" -e CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance \
@@ -300,7 +303,7 @@ grep -q '"cleared":1' "$mdir/cmp-metrics.json" 2>/dev/null && ok "the store coun
 grep -q 'smoke-token' "$mdir/cmp-metrics.json" 2>/dev/null && bad "the store holds the token" || ok "the store does not hold the token"
 # The server, as its own container runs it (the store read-only, no token mounted), scraped from inside the container.
 # shellcheck disable=SC2086
-mout="$("$engine" run --rm $net_args --user 999:999 --read-only --cap-drop ALL -v "$mdir:/var/run/clearance-cmp-metrics:ro" \
+mout="$("$engine" run --rm $net_args --user "$run_user" --read-only --cap-drop ALL -v "$mdir:/var/run/clearance-cmp-metrics:ro" \
   -e CLEARANCE_CMP_METRICS_DIR=/var/run/clearance-cmp-metrics -e CLEARANCE_CMP_METRICS_ADDR=127.0.0.1:9464 --entrypoint /bin/sh "$image" \
   -c '/usr/local/bin/clearance-cmp metrics & pid=$!; for i in 1 2 3 4 5 6 7 8 9 10; do wget -qO- http://127.0.0.1:9464/metrics && break; sleep 0.5; done; kill "$pid"' 2>&1)"
 echo "$mout" | grep -E '^clearance_cmp_(renders_total|metrics_store_up)' | sed 's/^/     metrics: /'
@@ -311,7 +314,7 @@ echo "$mout" | grep -qF "clearance_cmp_renders_total{version=\"$want_version\",o
 echo "$mout" | grep -q '^clearance_cmp_metrics_store_up 1$' && ok "the store reads (store_up 1)" || bad "store_up is not 1"
 # Off by default: no CLEARANCE_CMP_METRICS_ADDR, nothing listens and the command says so.
 # shellcheck disable=SC2086
-off="$("$engine" run --rm $net_args --user 999:999 --read-only --cap-drop ALL --entrypoint /usr/local/bin/clearance-cmp "$image" metrics 2>&1)"; offcode=$?
+off="$("$engine" run --rm $net_args --user "$run_user" --read-only --cap-drop ALL --entrypoint /usr/local/bin/clearance-cmp "$image" metrics 2>&1)"; offcode=$?
 [ "$offcode" = 2 ] && echo "$off" | grep -q 'nothing listens' && ok "with CLEARANCE_CMP_METRICS_ADDR unset, metrics refuses to start (exit 2)" || bad "metrics without an address: exit $offcode, $off"
 
 [ "$fail" = 0 ] && echo "cmp-smoke: PASS" || echo "cmp-smoke: FAIL"

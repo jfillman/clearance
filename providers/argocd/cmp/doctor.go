@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -132,7 +133,7 @@ func Doctor(ctx context.Context, env DoctorEnv) []Check {
 	doctorFSSandbox(env, add)
 	doctorLimits(env, cfg, add)
 	doctorMetrics(env, add)
-	doctorSocket(env, add)
+	doctorSocket(ctx, env, add)
 	return out
 }
 
@@ -257,7 +258,7 @@ func doctorToken(env DoctorEnv, cfg Config, add func(level, name, msg, fix strin
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not readable by this user (%v)", p, errReason(err)), "the sidecar runs as uid 999: make the token readable by it (projected volume defaultMode 0444 or 0440 with fsGroup 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not readable by this user (%v)", p, errReason(err)), "make the token readable by the sidecar's user (projected volume defaultMode 0440 with the pod's fsGroup: 999 by default, the platform's on OpenShift)")
 		return false
 	}
 	defer f.Close()
@@ -280,7 +281,7 @@ func doctorToken(env DoctorEnv, cfg Config, add func(level, name, msg, fix strin
 	}
 	if st.Mode().Perm()&0o004 != 0 {
 		add(levelWarn, name, fmt.Sprintf("%s is non-empty and readable, and world-readable (mode %04o)", p, st.Mode().Perm()),
-			"a projected token is 0644 by default; set the volume's defaultMode to 0440 with the pod's fsGroup 999 so only the sidecar's user reads it")
+			"a projected token is 0644 by default; set the volume's defaultMode to 0440 with the pod's fsGroup (999, or the one the platform assigns) so only the sidecar's user reads it")
 		return true
 	}
 	add(levelOK, name, fmt.Sprintf("%s is non-empty and readable (mode %04o); its content is never printed", p, st.Mode().Perm()), "")
@@ -405,7 +406,7 @@ func doctorCache(cfg Config, add func(level, name, msg, fix string)) {
 	}
 	f, err := os.CreateTemp(dir, ".doctor-probe-*")
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, owned by the sidecar's user (uid 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, writable by the sidecar's user (an emptyDir is group-writable by the pod's fsGroup)")
 		return
 	}
 	_, werr := f.WriteString("clearance-cmp doctor probe\n")
@@ -443,7 +444,7 @@ func doctorMetrics(env DoctorEnv, add func(level, name, msg, fix string)) {
 	}
 	f, err := os.CreateTemp(dir, ".doctor-probe-*")
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, owned by the sidecar's user (uid 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, writable by the sidecar's user (an emptyDir is group-writable by the pod's fsGroup)")
 		return
 	}
 	_, werr := f.WriteString("clearance-cmp doctor probe\n")
@@ -521,7 +522,7 @@ func doctorNetns(env DoctorEnv, add func(level, name, msg, fix string)) {
 
 // doctorSocket checks the plugin socket directory and the cmp-server binary the sidecar command runs. Outside the
 // sidecar neither exists, which is a warning, not a failure.
-func doctorSocket(env DoctorEnv, add func(level, name, msg, fix string)) {
+func doctorSocket(ctx context.Context, env DoctorEnv, add func(level, name, msg, fix string)) {
 	const name = "plugin-socket"
 	st, err := os.Stat(env.PluginDir)
 	if err != nil || !st.IsDir() {
@@ -536,6 +537,57 @@ func doctorSocket(env DoctorEnv, add func(level, name, msg, fix string)) {
 		return
 	}
 	add(levelOK, "cmp-server", env.CmpServer+" is present", "")
+	doctorArgoVersion(ctx, env, add)
+}
+
+// MinArgoCDMajor and MinArgoCDMinor are the oldest Argo CD the plugin supports: 3.4, the release OpenShift GitOps 1.21
+// ships. Argo CD 3.3 and older (OpenShift GitOps 1.20 and older) are not supported (docs/install-argocd-plugin.md).
+const (
+	MinArgoCDMajor = 3
+	MinArgoCDMinor = 4
+)
+
+var argoVersionRE = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)`)
+
+// parseArgoVersion finds the first x.y.z in the cmp-server's version output.
+func parseArgoVersion(out string) (major, minor int, ok bool) {
+	m := argoVersionRE.FindStringSubmatch(out)
+	if m == nil {
+		return 0, 0, false
+	}
+	major, _ = strconv.Atoi(m[1])
+	minor, _ = strconv.Atoi(m[2])
+	return major, minor, true
+}
+
+// doctorArgoVersion reads the version of the Argo CD binary copied in as the cmp-server (the repo-server's own release)
+// and fails when it is older than the plugin supports. It is not run outside the sidecar, where the binary is absent.
+func doctorArgoVersion(ctx context.Context, env DoctorEnv, add func(level, name, msg, fix string)) {
+	const name = "argocd-version"
+	var out string
+	var err error
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		tctx, cancel := context.WithTimeout(ctx, env.Timeout)
+		out, err = env.Run(tctx, env.CmpServer, args...)
+		cancel()
+		if err == nil {
+			break
+		}
+	}
+	if err != nil {
+		add(levelWarn, name, fmt.Sprintf("%s did not report a version (%v)", env.CmpServer, err), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
+		return
+	}
+	major, minor, ok := parseArgoVersion(out)
+	switch {
+	case !ok:
+		add(levelWarn, name, "the cmp-server's version output has no version number: "+firstLine(out), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
+	case major < MinArgoCDMajor || (major == MinArgoCDMajor && minor < MinArgoCDMinor):
+		add(levelFail, name, fmt.Sprintf("Argo CD %d.%d is older than the 3.4 the plugin supports", major, minor),
+			"upgrade the repo-server's Argo CD to 3.4 or later (OpenShift GitOps 1.21 or later; 1.20 ships Argo CD 3.3, which the plugin does not support)")
+	default:
+		add(levelOK, name, fmt.Sprintf("Argo CD %d.%d (3.4 or later is supported)", major, minor), "")
+	}
 }
 
 // doctorCaches reports the chart fetch cache and the pre-render cache from the same settings ParseConfig reads. The
