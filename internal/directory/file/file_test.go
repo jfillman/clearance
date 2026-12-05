@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 const fixture = `apiVersion: clearance.directory/v1
@@ -221,5 +222,34 @@ func TestPollPublishesInsideTheRecordAndRestoresOnFailure(t *testing.T) {
 	l.Poll(ctx)
 	if l.Dir.Snapshot().Hash == first.Hash || l.Status().Error != "" {
 		t.Fatalf("retry: %+v", l.Status())
+	}
+}
+
+// A lookup that arrives after publish waits for the record's outcome: when the record fails it never sees the
+// candidate, and Status does not wait at all.
+func TestLookupNeverSeesAnUnrecordedSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dir.yaml")
+	write := func(s string) {
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fixture)
+	l := NewLoader(path, nil)
+	first, _ := l.Load()
+	write(strings.Replace(fixture, "user:alice", "user:dana", 1))
+	seen := make(chan string, 1)
+	l.OnChange = func(_ context.Context, s *Snapshot, publish func()) error {
+		publish()
+		go func() { seen <- l.Dir.Snapshot().Hash }()
+		time.Sleep(50 * time.Millisecond) // the reader is waiting
+		if st := l.Status(); st.Hash != first.Hash {
+			t.Errorf("status during the hold: %+v", st)
+		}
+		return context.DeadlineExceeded
+	}
+	l.Poll(context.Background())
+	if h := <-seen; h != first.Hash {
+		t.Fatalf("a lookup saw the unrecorded snapshot %s", h)
 	}
 }

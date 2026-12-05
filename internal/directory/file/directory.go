@@ -17,6 +17,7 @@ import (
 type Directory struct {
 	mu   sync.RWMutex
 	snap *Snapshot
+	prev *Snapshot // the snapshot a held candidate replaced
 }
 
 // Groups is the person's group refs (group:default/<name>), sorted; not a person or an unknown person: none.
@@ -83,6 +84,23 @@ func (d *Directory) set(s *Snapshot) {
 	d.mu.Unlock()
 }
 
+// hold makes s the snapshot and keeps the write lock, so a lookup waits until release says whether the record of s
+// committed. The store serializes gate operations with the record's transaction, but not with its commit or the
+// rollback after a failed one; holding the lock covers that gap, and no lookup can see a directory that has no record.
+func (d *Directory) hold(s *Snapshot) {
+	d.mu.Lock()
+	d.prev, d.snap = d.snap, s
+}
+
+// release ends a hold: keep leaves the candidate in force, otherwise the previous snapshot is restored.
+func (d *Directory) release(keep bool) {
+	if !keep {
+		d.snap = d.prev
+	}
+	d.prev = nil
+	d.mu.Unlock()
+}
+
 // Status is what readiness says of the directory.
 type Status struct {
 	Source string `json:"source"`
@@ -103,12 +121,13 @@ type Loader struct {
 	// OnChange is called with each valid new snapshot (not the first, which Load returns). It must call publish
 	// exactly when the change is to take effect and inside the transaction that records it, so a gate operation
 	// (itself one transaction) sees either the old directory and an earlier record or the new directory and a later
-	// one. If OnChange returns an error after publishing, the old snapshot is restored; the change is tried again at
-	// the next poll.
+	// one. Lookups wait from publish until OnChange returns; if it returns an error after publishing, the old snapshot
+	// is restored before any lookup can see the new one, and the change is tried again at the next poll.
 	OnChange func(ctx context.Context, s *Snapshot, publish func()) error
 
-	mu      sync.Mutex
+	mu      sync.Mutex // guards errText and hash only; never held across OnChange
 	errText string
+	hash    string // the hash in force, kept here so Status never waits on a held directory
 }
 
 // NewLoader is a loader for path on a new Directory.
@@ -148,6 +167,7 @@ func (l *Loader) Load() (*Snapshot, error) {
 		return nil, err
 	}
 	l.Dir.set(s)
+	l.setHash(s.Hash)
 	return s, nil
 }
 
@@ -155,11 +175,13 @@ func (l *Loader) Load() (*Snapshot, error) {
 func (l *Loader) Status() Status {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	st := Status{Source: "file", Error: l.errText}
-	if s := l.Dir.Snapshot(); s != nil {
-		st.Hash = s.Hash
-	}
-	return st
+	return Status{Source: "file", Error: l.errText, Hash: l.hash}
+}
+
+func (l *Loader) setHash(h string) {
+	l.mu.Lock()
+	l.hash = h
+	l.mu.Unlock()
 }
 
 // Poll reads the file once and applies it if it is valid and new. Polls do not overlap (Run is the one caller); the
@@ -176,23 +198,41 @@ func (l *Loader) Poll(ctx context.Context) {
 		return
 	}
 	if l.OnChange != nil {
-		published := false
-		publish := func() { l.Dir.set(s); published = true }
-		if err := l.OnChange(ctx, s, publish); err != nil {
-			if published {
-				l.Dir.set(cur)
-			}
+		if err := l.change(ctx, s); err != nil {
 			l.setErr(ctx, "recording the change: "+err.Error(), true)
 			return
-		}
-		if !published {
-			l.Dir.set(s)
 		}
 	} else {
 		l.Dir.set(s)
 	}
+	l.setHash(s.Hash)
 	l.setErr(ctx, "", false)
 	l.Log.InfoContext(ctx, "directory: loaded a new file", "hash", s.Hash)
+}
+
+// change runs OnChange. A snapshot it publishes is held until OnChange returns, then kept on success and restored on
+// an error (or a panic).
+func (l *Loader) change(ctx context.Context, s *Snapshot) error {
+	held, ok := false, false
+	defer func() {
+		if held {
+			l.Dir.release(ok)
+		}
+	}()
+	publish := func() {
+		if !held {
+			l.Dir.hold(s)
+			held = true
+		}
+	}
+	if err := l.OnChange(ctx, s, publish); err != nil {
+		return err
+	}
+	ok = true
+	if !held {
+		l.Dir.set(s)
+	}
+	return nil
 }
 
 // setErr records the refusal text (logged when it changes) or clears it.
