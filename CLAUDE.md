@@ -52,11 +52,12 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
 - `CHANGELOG.md` (Keep a Changelog): add your entry under `## [Unreleased]` in the same PR as the change. Docs change
   in the same PR as the behaviour. Release PRs change only `VERSION`, `clients/python/src/clearance_client/_version.py`
   and `CHANGELOG.md`; maintainers cut tags.
-- **Stand alone.** Nothing here may need a Hangar repository, cluster, chart, service or name to build, install or
-  run. New API groups, labels and annotations derive from the product-domain setting (`internal/product`), never a
-  literal `hangar.io` or `hangarplatform.dev`. Do not add Hangar names to code, charts or docs; existing ones are
-  being removed in a planned separation, so do not remove them either unless your task says so. Hangar's colours,
-  type and the family name are intended.
+- **Stand alone.** Nothing here may need a repository, cluster, chart, service or name of the platform family
+  (see `README.md`) to build, install or run. New API groups, labels and annotations derive from the product-domain
+  setting (`internal/product`), never a literal domain. `tools/namecheck` fails on any new platform name outside
+  `docs/`, the changelog and test fixtures: reword, do not add to its allow list. Existing names are being removed
+  in a planned separation, so do not remove them either unless your task says so. The family's colours and type are
+  intended.
 - **Public repository.** No customer names, pricing, business reasoning, account ids or hosted-service internals in
   code, docs, commits, PRs or issues.
 - **Public contract.** A change to an API route or field, the evidence schema, a wire protocol, chart values, CLI
