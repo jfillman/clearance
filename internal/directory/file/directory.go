@@ -203,9 +203,10 @@ func (l *Loader) Poll(ctx context.Context) {
 			return
 		}
 	} else {
-		l.Dir.set(s)
+		l.Dir.hold(s)
+		l.setHash(s.Hash)
+		l.Dir.release(true)
 	}
-	l.setHash(s.Hash)
 	l.setErr(ctx, "", false)
 	l.Log.InfoContext(ctx, "directory: loaded a new file", "hash", s.Hash)
 }
@@ -230,8 +231,10 @@ func (l *Loader) change(ctx context.Context, s *Snapshot) error {
 	}
 	ok = true
 	if !held {
-		l.Dir.set(s)
+		publish()
 	}
+	// The hash is set while the write lock is still held, so Status never reports the old file for a new snapshot.
+	l.setHash(s.Hash)
 	return nil
 }
 
