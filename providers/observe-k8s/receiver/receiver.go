@@ -23,6 +23,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,8 +53,14 @@ type Config struct {
 	// AllowedClients are the certificate names (subject common name or a DNS SAN) the API server's client certificate
 	// may carry. Required: an empty list would let any certificate under the CA post audit events.
 	AllowedClients []string
-	Log            *slog.Logger
-	Now            func() time.Time
+	// Format is the body format of POST /audit: FormatEventList (default, the API server's webhook) or FormatForwarder
+	// (an OpenShift Logging ClusterLogForwarder http output).
+	Format string
+	// DedupWindow is how many recent audit ids are remembered so a re-delivered event (the forwarder is at least once)
+	// is acknowledged and not queued twice. 0: none (the webhook path; the core de-duplicates on the audit id too).
+	DedupWindow int
+	Log         *slog.Logger
+	Now         func() time.Time
 }
 
 // Receiver is the http.Handler of POST /audit.
@@ -64,6 +71,10 @@ type Receiver struct {
 	rejected                  atomic.Int64
 	lastBatch                 atomic.Int64 // unix nanos of the last accepted batch
 	lastClient                atomic.Value // string
+	duplicates                atomic.Int64
+
+	mu   sync.Mutex // held across the dedup check, the append and the remember: a replay racing its original cannot slip past
+	seen *seenIDs
 }
 
 // New builds a Receiver.
@@ -74,25 +85,38 @@ func New(cfg Config) (*Receiver, error) {
 	if len(cfg.AllowedClients) == 0 {
 		return nil, errors.New("receiver: at least one allowed client name is required (the API server's certificate)")
 	}
+	switch cfg.Format {
+	case "":
+		cfg.Format = FormatEventList
+	case FormatEventList, FormatForwarder:
+	default:
+		return nil, fmt.Errorf("receiver: format %q (eventlist or forwarder)", cfg.Format)
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
-	return &Receiver{cfg: cfg}, nil
+	r := &Receiver{cfg: cfg}
+	if cfg.DedupWindow > 0 {
+		r.seen = newSeen(cfg.DedupWindow)
+	}
+	return r, nil
 }
 
 // Status is what the receiver has seen.
 type Status struct {
 	Batches, Events, Stripped, Rejected int64
+	Duplicates                          int64     // events acknowledged without queueing: their audit id was already queued
 	LastBatch                           time.Time // zero: none yet
 	LastClient                          string
 }
 
 // Status snapshots the counters.
 func (r *Receiver) Status() Status {
-	s := Status{Batches: r.batches.Load(), Events: r.events.Load(), Stripped: r.stripped.Load(), Rejected: r.rejected.Load()}
+	s := Status{Batches: r.batches.Load(), Events: r.events.Load(), Stripped: r.stripped.Load(), Rejected: r.rejected.Load(),
+		Duplicates: r.duplicates.Load()}
 	if n := r.lastBatch.Load(); n > 0 {
 		s.LastBatch = time.Unix(0, n).UTC()
 	}
@@ -124,20 +148,50 @@ func (r *Receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "the body is unreadable or over the limit", http.StatusRequestEntityTooLarge)
 		return
 	}
-	items, stripped, err := Sanitize(body)
+	var items [][]byte
+	var stripped int
+	if r.cfg.Format == FormatForwarder {
+		var raws []json.RawMessage
+		if raws, err = ParseForwarder(body); err == nil {
+			items, stripped, err = SanitizeItems(raws)
+		}
+	} else {
+		items, stripped, err = Sanitize(body)
+	}
 	if err != nil {
 		r.rejected.Add(1)
-		r.cfg.Log.Warn("audit batch is not an EventList", "err", err)
-		http.Error(w, "not an audit.k8s.io EventList: "+err.Error(), http.StatusBadRequest)
+		r.cfg.Log.Warn("audit batch is not a valid batch", "err", err, "format", r.cfg.Format)
+		http.Error(w, "not a valid audit batch: "+err.Error(), http.StatusBadRequest)
 		return
+	}
+	if r.seen != nil {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		fresh := items[:0:0]
+		ids := map[string]bool{}
+		for _, it := range items {
+			id := auditIDOf(it)
+			if r.seen.has(id) || ids[id] {
+				r.duplicates.Add(1)
+				continue
+			}
+			ids[id] = true
+			fresh = append(fresh, it)
+		}
+		items = fresh
 	}
 	if len(items) > 0 {
 		if err := r.cfg.Sink.Append(items...); err != nil {
 			code := http.StatusServiceUnavailable
-			r.cfg.Log.Error("audit batch not made durable: the API server will retry", "err", err, "events", len(items))
+			r.cfg.Log.Error("audit batch not made durable: the sender will retry", "err", err, "events", len(items))
 			w.Header().Set("Retry-After", "5")
 			http.Error(w, "not durable", code)
 			return
+		}
+		if r.seen != nil {
+			for _, it := range items {
+				r.seen.add(auditIDOf(it))
+			}
 		}
 	}
 	// Durable: now, and only now, the API server is told.

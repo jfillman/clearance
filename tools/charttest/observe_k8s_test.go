@@ -219,6 +219,8 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"no tls secret":        {[]string{"--set", "webhook.tlsSecret="}, "tlsSecret is required"},
 		"no namespaces":        {[]string{"--set", "protectedNamespaces=null"}, "protectedNamespaces is required"},
 		"watching secrets":     {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
+		"unknown format":       {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
+		"forwarder no window":  {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
 		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -541,4 +543,27 @@ func dedentBlock(s string) string {
 		out = append(out, strings.TrimPrefix(l, "    "))
 	}
 	return strings.Join(out, "\n")
+}
+
+// OS-8: the receiver takes an OpenShift Logging forwarder's batches when webhook.format is forwarder, and says so in its
+// arguments; the default is the API server's webhook and sets no dedup window.
+func TestObserveK8sChartForwarderFormat(t *testing.T) {
+	args := func(objs []obj) string {
+		return strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " ")
+	}
+	def := args(renderObserve(t))
+	if !strings.Contains(def, "--receiver-format=eventlist") || strings.Contains(def, "--dedup-window") {
+		t.Errorf("default: %s", def)
+	}
+	objs := renderObserve(t, "-f", observeChartDir+"/ci/overlay-openshift-forwarder.yaml")
+	fwd := args(objs)
+	for _, want := range []string{"--receiver-format=forwarder", "--dedup-window=100000", "--allowed-client=clearance-log-forwarder"} {
+		if !strings.Contains(fwd, want) {
+			t.Errorf("forwarder: missing %s in %s", want, fwd)
+		}
+	}
+	ps := get(find(objs, "Deployment", "clearance-observe-k8s"), "spec", "template", "spec", "securityContext")
+	if get(ps, "runAsUser") != nil {
+		t.Errorf("platform ids: runAsUser %v", get(ps, "runAsUser"))
+	}
 }

@@ -456,3 +456,29 @@ func TestHealthLoopPrunesDeletedHistory(t *testing.T) {
 		t.Fatal("the health loop did not prune")
 	}
 }
+
+// A relayed feed (an OpenShift log forwarder) says so: the observation is sourceVerified false and names its method;
+// the webhook's stays true.
+func TestRelayedFeedIsNotSourceVerified(t *testing.T) {
+	for _, relayed := range []bool{false, true} {
+		r := newRig(t, func(c *Config, _ *Deps) {
+			c.Relayed = relayed
+			if relayed {
+				c.Method = "openshift log forwarder (relayed kube-apiserver audit event)"
+			}
+		})
+		r.push(auditEv(human, "oc/4.19", "update", "configmaps", "shop", "web-config", 200, nil))
+		r.drain()
+		obs := r.core.kind("observation")
+		if len(obs) != 1 {
+			t.Fatalf("%d observations", len(obs))
+		}
+		ig := sub(obs[0], "integrity")
+		if ig["sourceVerified"] != !relayed {
+			t.Fatalf("relayed=%v: integrity %v", relayed, ig)
+		}
+		if relayed && !strings.Contains(ig["method"].(string), "forwarder") {
+			t.Fatalf("method %v", ig["method"])
+		}
+	}
+}

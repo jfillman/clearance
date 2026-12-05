@@ -46,6 +46,10 @@ spec:
             - --queue-max-bytes={{ int64 .Values.queue.maxBytes }}
             - --listen=:{{ .Values.webhook.port }}
             - --allowed-client={{ join "," .Values.webhook.allowedClients }}
+            - --receiver-format={{ .Values.webhook.format }}
+            {{- if eq .Values.webhook.format "forwarder" }}
+            - --dedup-window={{ int .Values.webhook.dedupWindow }}
+            {{- end }}
             - --grant-api={{ .Values.grantAPI }}
             - --heartbeat-configmap={{ .Values.heartbeat.configMapName }}
             - --heartbeat-interval={{ .Values.heartbeat.interval }}
