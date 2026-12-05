@@ -344,7 +344,8 @@ When a change is held, the plugin injects a PreSync Job that waits for the decis
 `restricted-v2` refuses outside a namespace's assigned range. Set the same value in both places:
 
 - the agent chart: `podSecurity.ids: platform` (the admission policy then admits a wait Job that sets none of `runAsUser`,
-  `runAsGroup` or `fsGroup`, and refuses one that sets any, 65532 included; the agent's exception scan and the grant-expiry webhook
+  `runAsGroup` or `fsGroup` and does not exempt one that sets any, 65532 included, which then falls to the ordinary grant checks:
+  refused in Deny, a warning in Warn; the agent's exception scan and the grant-expiry webhook
   skip the same form);
 - the plugin sidecar: `CLEARANCE_POD_IDS=platform` in the `ArgoCD` patch (the Job then omits those three fields).
 
@@ -354,7 +355,8 @@ seccomp profile stay in both modes. The Job runs under `restricted-v2` with no S
 
 **Rendered and tested, not run on OpenShift.** The render has no fixed ID, and the policy's cases pass against a Kubernetes API
 server. Whether `restricted-v2` then admits and runs the Job (its `seccomp` setting, and the UID it assigns) is the owed live
-check, item 9 below. Do not apply this in the advisory phase: record-only creates no wait Job.
+check, item 9 below. You may apply both settings in the advisory phase (the example preset and patch do); they have no wait Job to affect until enforce,
+because record-only creates none.
 
 ### People who clear changes: a limit
 
