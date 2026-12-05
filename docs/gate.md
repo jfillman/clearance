@@ -1604,7 +1604,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 
 The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
 `--probe-listen` (`:8080`: `/healthz`, `/readyz`, `/metrics`), `--tls-cert-file`, `--tls-key-file`, `--max-cache-age`, `--wait-image`,
-`--wait-url`, `--wait-previous-url`, `--wait-previous-image`, `--wait-host-alias`, `--wait-ca-configmap`, `--shutdown-delay`. `--wait-previous-image`
+`--wait-url`, `--wait-previous-url`, `--wait-previous-image`, `--wait-host-alias`, `--wait-ca-configmap`, `--wait-pod-ids` (set from `podSecurity.ids`), `--shutdown-delay`. `--wait-previous-image`
 (`CLEARANCE_WAIT_PREVIOUS_IMAGE`, empty by default; the agent has it too, from the same `waitJob.previousImage`) is the one image beyond `--wait-image` the webhook's exemption and the agent's exception scan accept. The agent's new flags: `--leader-elect`,
 `--leader-lease`, `--leader-lease-duration`, `--leader-renew-deadline`, `--leader-retry-period`, `--identity` (`POD_NAME`),
 `--status-heartbeat`.

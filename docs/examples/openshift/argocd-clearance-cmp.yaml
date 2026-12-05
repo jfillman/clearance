@@ -35,6 +35,8 @@ spec:
           - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
           # The PreSync wait Job's image: needed the first time a change is held for people.
           - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
+          # The wait Job takes its user and group IDs from restricted-v2 (the agent chart sets podSecurity.ids: platform too).
+          - {name: CLEARANCE_POD_IDS, value: platform}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
           # The advisory phase (docs/install-openshift.md): register every render, record what would have happened, refuse and
           # hold nothing, and create no PreSync wait Job. Delete this entry to enforce (the guide gives the order).

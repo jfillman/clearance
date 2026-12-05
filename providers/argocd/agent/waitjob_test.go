@@ -192,3 +192,54 @@ func TestIsWaitJobAcceptsThePreviousImageForOneRelease(t *testing.T) {
 		t.Error("unset must behave as before")
 	}
 }
+
+// podSecurity.ids=platform: the Job sets no runAsUser, runAsGroup or fsGroup (the platform assigns them). The scan keys off
+// the label, the hook and the pinned image and URL, so it skips that form exactly as it skips the fixed one, and a Job that
+// sets any fixed ID is not the gate's under the platform pin (nor a platform-form Job under the fixed pin).
+func TestIsWaitJobPlatformIDs(t *testing.T) {
+	platform := testPin
+	platform.PlatformIDs = true
+	noIDs := func(spec map[string]any, _ *ObjectDetail) {
+		sc := child(podOf(spec), "securityContext")
+		delete(sc, "runAsUser")
+		delete(sc, "runAsGroup")
+	}
+	if !isWaitJob(waitObject(t, noIDs), platform) {
+		t.Fatal("the platform-form Job (no runAsUser, runAsGroup or fsGroup) must be skipped under the platform pin")
+	}
+	if isWaitJob(waitObject(t, noIDs), testPin) {
+		t.Fatal("a Job with no IDs must not be skipped under the fixed pin")
+	}
+	if isWaitJob(waitObject(t, nil), platform) {
+		t.Fatal("a Job that sets uid and gid 65532 must not be skipped under the platform pin")
+	}
+	for name, set := range map[string]map[string]any{
+		"runAsUser 65532":  {"runAsUser": float64(65532)},
+		"runAsUser 1000":   {"runAsUser": float64(1000)},
+		"runAsGroup 65532": {"runAsGroup": float64(65532)},
+		"fsGroup 65532":    {"fsGroup": float64(65532)},
+	} {
+		o := waitObject(t, func(spec map[string]any, d *ObjectDetail) {
+			noIDs(spec, d)
+			for k, v := range set {
+				child(podOf(spec), "securityContext")[k] = v
+			}
+		})
+		if isWaitJob(o, platform) {
+			t.Errorf("%s must not be skipped under the platform pin", name)
+		}
+	}
+	// The rest of the hardening is held in both forms.
+	for name, mut := range map[string]func(map[string]any){
+		"runAsNonRoot false": func(s map[string]any) { child(podOf(s), "securityContext")["runAsNonRoot"] = false },
+		"seccomp Unconfined": func(s map[string]any) {
+			child(child(podOf(s), "securityContext"), "seccompProfile")["type"] = "Unconfined"
+		},
+		"a writable root": func(s map[string]any) { child(ctrOf(s), "securityContext")["readOnlyRootFilesystem"] = false },
+	} {
+		o := waitObject(t, func(spec map[string]any, d *ObjectDetail) { noIDs(spec, d); mut(spec) })
+		if isWaitJob(o, platform) {
+			t.Errorf("%s must not be skipped under the platform pin", name)
+		}
+	}
+}

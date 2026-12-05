@@ -11,6 +11,15 @@ const WaitCAVolume = "clearance-ca"
 
 const WaitJobName = "clearance-awaiting-approval"
 
+// PodIDsEnv is the setting that decides the wait Job's user and group IDs, the same two values as the charts'
+// podSecurity.ids. fixed (the default) pins uid and gid 65532. platform omits runAsUser, runAsGroup and fsGroup so the
+// platform assigns them (OpenShift's restricted-v2 SCC gives each namespace its own range and refuses a fixed ID outside it).
+const (
+	PodIDsEnv      = "CLEARANCE_POD_IDS"
+	PodIDsFixed    = "fixed"
+	PodIDsPlatform = "platform"
+)
+
 // WaitJob is the PreSync hook injected while a change is held for people (providers/argocd/wait). It polls the
 // core until the change is cleared (exit 0) or denied, expired or timed out (non-zero), so the sync reads
 // "PreSync: clearance awaiting approval" until a person clears it. The pod sets no serviceAccountName (it runs as the
@@ -21,11 +30,17 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 	if cfg.WaitImage == "" {
 		return nil, fmt.Errorf("a change is held for people but CLEARANCE_WAIT_IMAGE is not set: the PreSync wait Job cannot be injected")
 	}
+	podSC := map[string]any{"runAsNonRoot": true, "runAsUser": 65532, "runAsGroup": 65532,
+		"seccompProfile": map[string]any{"type": "RuntimeDefault"}}
+	if cfg.PodIDs == PodIDsPlatform {
+		delete(podSC, "runAsUser")
+		delete(podSC, "runAsGroup")
+		delete(podSC, "fsGroup")
+	}
 	pod := map[string]any{
 		"restartPolicy":                "Never",
 		"automountServiceAccountToken": false,
-		"securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": 65532, "runAsGroup": 65532,
-			"seccompProfile": map[string]any{"type": "RuntimeDefault"}},
+		"securityContext":              podSC,
 		"containers": []any{map[string]any{
 			"name": "wait", "image": cfg.WaitImage, "imagePullPolicy": "IfNotPresent",
 			"args": []any{"--change", changeID, "--timeout", cfg.WaitTimeout.String()},

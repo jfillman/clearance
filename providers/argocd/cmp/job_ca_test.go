@@ -53,3 +53,58 @@ func TestParseConfigCASettings(t *testing.T) {
 		}
 	}
 }
+
+// CLEARANCE_POD_IDS: fixed (and unset) keeps uid and gid 65532; platform omits runAsUser, runAsGroup and fsGroup from the pod
+// and the container and keeps every other hardening setting.
+func TestWaitJobPodIDs(t *testing.T) {
+	build := func(ids string) (pod, ctr map[string]any) {
+		cfg := Config{WaitImage: "registry.test/wait@sha256:abc", CoreURL: "https://core.test:8443", Destination: "prod", WaitTimeout: time.Hour, PodIDs: ids}
+		job, err := WaitJob(cfg, "ch-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pod = job["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)
+		return pod, pod["containers"].([]any)[0].(map[string]any)
+	}
+	for _, ids := range []string{"", PodIDsFixed} {
+		pod, _ := build(ids)
+		sc := pod["securityContext"].(map[string]any)
+		if sc["runAsUser"] != 65532 || sc["runAsGroup"] != 65532 {
+			t.Fatalf("ids %q: %v", ids, sc)
+		}
+	}
+	pod, ctr := build(PodIDsPlatform)
+	for name, sc := range map[string]map[string]any{"pod": pod["securityContext"].(map[string]any), "container": ctr["securityContext"].(map[string]any)} {
+		for _, k := range []string{"runAsUser", "runAsGroup", "fsGroup"} {
+			if _, ok := sc[k]; ok {
+				t.Errorf("platform: the %s securityContext sets %s", name, k)
+			}
+		}
+	}
+	psc, csc := pod["securityContext"].(map[string]any), ctr["securityContext"].(map[string]any)
+	if psc["runAsNonRoot"] != true || psc["seccompProfile"].(map[string]any)["type"] != "RuntimeDefault" ||
+		csc["readOnlyRootFilesystem"] != true || csc["allowPrivilegeEscalation"] != false ||
+		csc["capabilities"].(map[string]any)["drop"].([]any)[0] != "ALL" {
+		t.Fatalf("platform dropped a hardening setting: %v %v", psc, csc)
+	}
+}
+
+func TestParseConfigPodIDs(t *testing.T) {
+	get := func(v string) func(string) string {
+		return func(k string) string {
+			if k == PodIDsEnv {
+				return v
+			}
+			return ""
+		}
+	}
+	for v, want := range map[string]string{"": PodIDsFixed, "fixed": PodIDsFixed, "platform": PodIDsPlatform} {
+		if c, _ := ParseConfig(get(v)); c.PodIDs != want {
+			t.Errorf("%q: PodIDs %q, want %q", v, c.PodIDs, want)
+		}
+	}
+	_, err := ParseConfig(get("bogus"))
+	if err == nil || !strings.Contains(err.Error(), PodIDsEnv) {
+		t.Fatalf("a bad %s was not refused: %v", PodIDsEnv, err)
+	}
+}

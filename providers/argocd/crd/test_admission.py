@@ -166,6 +166,10 @@ def wait_job(name, image=WAIT_IMAGE, label="wait", hook="PreSync", ns="prot", ex
     return {"apiVersion": "batch/v1", "kind": "Job", "metadata": md, "spec": jspec}
 
 
+# The pod securityContext of the wait Job when the plugin runs with CLEARANCE_POD_IDS=platform: no runAsUser, runAsGroup or fsGroup.
+PLATFORM_SC = {"runAsNonRoot": True, "seccompProfile": {"type": "RuntimeDefault"}}
+
+
 def grant(name, objects, active=True, ns="prot"):
     return {"apiVersion": "clearance.hangar.io/v1", "kind": "ClearanceGrant",
             "metadata": {"name": name, "namespace": ns, "labels": {"clearance.hangar.io/active": "true"} if active else {}},
@@ -188,6 +192,95 @@ def load_policies(deny, create_clock=False):
             if "paramRef" in d["spec"]:
                 d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
     return docs
+
+
+def platform_policies(deny):
+    """The two policies and bindings as the chart renders them with podSecurity.ids=platform (the file in this directory is the
+    fixed render), in Deny or Warn."""
+    root = HERE.parent.parent.parent
+    out = subprocess.run(["helm", "template", "t", str(root / "charts/clearance-argocd-agent"), "-n", "clearance-system",
+                          "-f", str(root / "tools/charttest/testdata/admission-example-values.yaml"),
+                          "--show-only", "templates/admission.yaml", "--set", "podSecurity.ids=platform"],
+                         capture_output=True, text=True, check=True).stdout
+    docs = [d for d in yaml.safe_load_all(out) if d]
+    for d in docs:
+        if d["kind"] == "ValidatingAdmissionPolicyBinding":
+            d["spec"]["validationActions"] = ["Deny", "Audit"] if deny else ["Warn", "Audit"]
+            if "paramRef" in d["spec"]:
+                d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
+    assert len(docs) == 4, len(docs)
+    return docs
+
+
+def run_platform(deny):
+    """podSecurity.ids=platform: the wait Job without runAsUser, runAsGroup or fsGroup is admitted with no stamp and no grant
+    entry; one that sets a fixed ID (65532 included) is refused; the rest of the allowlist still holds."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def sh(args, doc=None, who=None):
+            return k.kubectl(args, doc, who)
+
+        def check(name, want, got, expect_text=None):
+            ok, out = got
+            warn = False
+            if not deny and want is False:  # Warn: a refusal is an admit that carries a warning
+                want, warn = True, True
+            warned = "Warning: Validation failed" in out
+            good = ok == want and (not expect_text or expect_text in out) and (warned == warn if want else True)
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}/platform] {name}" + ("" if good else f"\n     ok={ok} warned={warned} out={out[:400]}"))
+
+        def need(args, doc=None, who=None):
+            ok, out = sh(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT, OTHER):
+            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": platform_policies(deny)})
+        for _ in range(60):  # the policy controller needs a moment
+            ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
+            if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                break
+            if ok:
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+            time.sleep(1)
+        time.sleep(2)
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+
+        def sc(**extra):
+            return dict(pod={"securityContext": dict(PLATFORM_SC, **extra)})
+
+        print(f"-- the injected PreSync wait Job under podSecurity.ids=platform ({mode})")
+        check("admit: the platform-form Job (no runAsUser, runAsGroup or fsGroup), no stamp, no grant entry", True,
+              sh(["create", "-f", "-"], wait_job("wait-platform", **sc()), ARGO))
+        check("admit: the platform-form Job with the CA volume", True,
+              sh(["create", "-f", "-"], wait_job("wait-platform-ca", ca=CA_CONFIGMAP, **sc()), ARGO))
+        for i, (what, kw) in enumerate([
+                ("the fixed form (runAsUser and runAsGroup 65532)", dict()),
+                ("runAsUser 65532 only", sc(runAsUser=65532)),
+                ("runAsGroup 65532 only", sc(runAsGroup=65532)),
+                ("another runAsUser", sc(runAsUser=1000)),
+                ("fsGroup 65532", sc(fsGroup=65532)),
+                ("runAsNonRoot false", dict(pod={"securityContext": {"runAsNonRoot": False, "seccompProfile": {"type": "RuntimeDefault"}}})),
+                ("seccomp Unconfined", dict(pod={"securityContext": {"runAsNonRoot": True, "seccompProfile": {"type": "Unconfined"}}})),
+                ("a writable root filesystem", dict(ctr={"securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": False,
+                                                                          "capabilities": {"drop": ["ALL"]}}}, **sc())),
+                ("another image", dict(image="busybox", **sc())),
+                ("no label", dict(label=None, **sc())),
+        ]):
+            check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-bad{i}", **kw), ARGO),
+                  "clearance-protected-writes" if deny else None)
+        check("not matched: the platform-form Job with another image by another writer", True,
+              sh(["create", "-f", "-"], wait_job("wait-other", image="busybox", **sc()), OTHER))
+    return results
 
 
 def run(deny):
@@ -342,6 +435,7 @@ def run(deny):
             ("seccomp Unconfined", dict(pod={"securityContext": {"runAsNonRoot": True, "runAsUser": 65532, "runAsGroup": 65532,
                                                                 "seccompProfile": {"type": "Unconfined"}}})),
             ("no pod securityContext values", dict(pod={"securityContext": {}})),
+            ("the platform form (podSecurity.ids=platform: no runAsUser or runAsGroup) under the fixed policy", dict(pod={"securityContext": PLATFORM_SC})),
             ("a writable root filesystem", dict(ctr={"securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": False,
                                                                       "capabilities": {"drop": ["ALL"]}}})),
             ("capabilities not dropped", dict(ctr={"securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
@@ -578,7 +672,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 

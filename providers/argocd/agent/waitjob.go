@@ -21,6 +21,9 @@ type WaitPin struct {
 	// CAConfigMap is the ConfigMap (key ca.crt) the waiter mounts at /etc/clearance-ca as its CA for an https core; "" is
 	// no such mount. The admission policy's exemption must carry the same optional volume and mount (apron renders it).
 	CAConfigMap string
+	// PlatformIDs is podSecurity.ids=platform: the Job sets no runAsUser, runAsGroup or fsGroup (the platform assigns
+	// them), and a Job that sets one is not the gate's. False (the default) is the fixed form, uid and gid 65532.
+	PlatformIDs bool
 }
 
 var (
@@ -48,7 +51,7 @@ func isWaitJob(o ObjectDetail, pin WaitPin) bool {
 		return false
 	}
 	ctr, _ := ctrs[0].(map[string]any)
-	return waitJobFields(job) && waitPodFields(pod) && waitContainer(ctr, pin) && waitHostAlias(pod, pin.HostAlias) && waitVolume(pod, pin.CAConfigMap)
+	return waitJobFields(job) && waitPodFields(pod, pin.PlatformIDs) && waitContainer(ctr, pin) && waitHostAlias(pod, pin.HostAlias) && waitVolume(pod, pin.CAConfigMap)
 }
 
 // IsWaitJob is isWaitJob for a caller outside the package (the grant-expiry webhook, which exempts the same Job the
@@ -66,16 +69,25 @@ func waitJobFields(job map[string]any) bool {
 		absentOr(job, "completionMode", "NonIndexed")
 }
 
-func waitPodFields(pod map[string]any) bool {
+func waitPodFields(pod map[string]any, platformIDs bool) bool {
 	sc := child(pod, "securityContext")
 	sec := child(sc, "seccompProfile")
 	return only(pod, "restartPolicy", "automountServiceAccountToken", "securityContext", "containers", "volumes",
 		"hostAliases", "dnsPolicy", "schedulerName", "terminationGracePeriodSeconds") &&
 		absentOr(pod, "dnsPolicy", "ClusterFirst") && absentOr(pod, "schedulerName", "default-scheduler") &&
 		pod["restartPolicy"] == "Never" && pod["automountServiceAccountToken"] == false &&
-		only(sc, "runAsNonRoot", "runAsUser", "runAsGroup", "seccompProfile") &&
-		sc["runAsNonRoot"] == true && sc["runAsUser"] == float64(65532) && sc["runAsGroup"] == float64(65532) &&
+		waitPodIDs(sc, platformIDs) &&
 		only(sec, "type") && sec["type"] == "RuntimeDefault"
+}
+
+// waitPodIDs is the pod securityContext's user and group IDs: uid and gid 65532 in the fixed form; in the platform form
+// none at all (the platform assigns them), so a Job that names one, whatever the value, is refused.
+func waitPodIDs(sc map[string]any, platformIDs bool) bool {
+	if platformIDs {
+		return only(sc, "runAsNonRoot", "seccompProfile") && sc["runAsNonRoot"] == true
+	}
+	return only(sc, "runAsNonRoot", "runAsUser", "runAsGroup", "seccompProfile") &&
+		sc["runAsNonRoot"] == true && sc["runAsUser"] == float64(65532) && sc["runAsGroup"] == float64(65532)
 }
 
 func waitContainer(ctr map[string]any, pin WaitPin) bool {

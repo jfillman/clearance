@@ -160,6 +160,9 @@ spec:
             {{- with $.Values.waitJob.caConfigMap }}
             - --wait-ca-configmap={{ . }}
             {{- end }}
+            {{- if not (include "agent.fixedIDs" $) }}
+            - --wait-pod-ids=platform
+            {{- end }}
             {{- end }}
           ports:
             - {name: https, containerPort: 8443, protocol: TCP}

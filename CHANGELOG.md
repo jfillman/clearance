@@ -11,6 +11,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
+  65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
+  chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
+  contexts, so the Job runs under the `restricted-v2` SCC without widening it; `runAsNonRoot`, the read-only root filesystem,
+  dropped capabilities, no privilege escalation and `RuntimeDefault` seccomp stay. With `platform` the admission policy's
+  exemption identifies the Job by its injected label, the PreSync hook and the pinned image and URL, exempts a Job that sets no
+  ID and does not exempt one that sets any (65532 included), which the policy then treats like any other unstamped write: refused in
+  Deny, a warning in Warn, subject to the ordinary grant checks; the agent's exception scan and the grant-expiry webhook skip the same form
+  (new flag `--wait-pod-ids`, set by the chart). The `nonroot-v2` workaround in `docs/install-openshift.md` is removed. The
+  live check on OpenShift is still owed: nothing was run under `restricted-v2`.
+
 - **OpenShift and KServe support: DNS egress to `openshift-dns` on 53 and 5353.** New chart value `networkPolicy.dns.ports`
   (default `[53]`, so the default render is unchanged): the ports the DNS egress rule opens, each on UDP and TCP. The OpenShift
   overlay and `docs/examples/openshift/` set it with `networkPolicy.dns.namespace: openshift-dns` to `[53, 5353]`, so the example no
@@ -33,8 +44,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - **OpenShift and KServe support: the install guide (OS-6).** `docs/install-openshift.md` and `docs/examples/openshift/` (a values file for the
   core and api, the agent and observe-k8s charts beside the `ArgoCD` patch). Status Draft: nothing was run on an OpenShift cluster, the
-  guide marks each step Rendered or Read, lists every owed live check, and states its known limits (the PreSync wait Job still runs as
-  UID 65532, the DNS egress rule's port, no admission cover for cluster-scoped kinds).
+  guide marks each step Rendered or Read, lists every owed live check, and states its known limits (the PreSync wait Job's live
+  run under `restricted-v2` is not checked, the DNS egress rule's port, no admission cover for cluster-scoped kinds).
   The example `ArgoCD` patch now sets `CLEARANCE_CMP_MODE=record-only` for the advisory first phase.
 - **OpenShift and KServe support: the Argo CD plugin on OpenShift GitOps (OS-5).** `clearance-cmp` runs as any UID in group 0 (the
   image's paths are group-0 writable, default user `999:0`); `clearance-cmp doctor` reads the repo-server's Argo CD version and fails
