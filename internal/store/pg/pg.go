@@ -938,6 +938,16 @@ func (t *tx) LatestHealth(ctx context.Context, scope, source string) (store.Reco
 	return latestHealth(ctx, q, t.s.opt, scope, source)
 }
 
+func (t *tx) LatestConfig(ctx context.Context, principal string) (store.Record, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return latestConfig(ctx, q, t.s.opt, principal)
+}
+
 func (t *tx) Assurance(ctx context.Context, seq int64) (string, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
@@ -1076,6 +1086,10 @@ func (r *Reader) EventRecord(ctx context.Context, provider, kind, source, eventI
 
 func (r *Reader) LatestHealth(ctx context.Context, scope, source string) (store.Record, error) {
 	return latestHealth(ctx, r.pool, r.opt, scope, source)
+}
+
+func (r *Reader) LatestConfig(ctx context.Context, principal string) (store.Record, error) {
+	return latestConfig(ctx, r.pool, r.opt, principal)
 }
 
 func (r *Reader) Assurance(ctx context.Context, seq int64) (string, error) {
@@ -1449,6 +1463,20 @@ func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, so
 	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->'source' ? 'event_id' "+
 		"AND (record->'provider'->>'name') = $1 AND (record->>'tool') = $2 AND (record->'source'->>'event_id') = $3 "+
 		"AND COALESCE(record->'source'->>'name', '') = $4 ORDER BY seq LIMIT 1", provider, kind, eventID, source)
+	if err != nil {
+		return nil, err
+	}
+	if len(rs) == 0 {
+		return nil, store.ErrNotFound
+	}
+	return rs[0], nil
+}
+
+// latestConfig uses clearance_evidence_config (a MapIndexes entry, built in the background; without it the read walks the chain
+// backwards, as every read of a not-yet-built index does).
+func latestConfig(ctx context.Context, q querier, opt Options, principal string) (store.Record, error) {
+	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->>'tool' = 'deploy.config' "+
+		"AND (record->>'principal') = $1 ORDER BY seq DESC LIMIT 1", principal)
 	if err != nil {
 		return nil, err
 	}

@@ -225,6 +225,9 @@ type Reader interface {
 	// LatestHealth is the newest observation.health record of the scope and source, from any writer (the core writes
 	// one when an operation on monitoring flips a scope). ErrNotFound when there is none.
 	LatestHealth(ctx context.Context, scope, source string) (Record, error)
+	// LatestConfig is the newest deploy.config record the principal wrote (the last enforcement mode recorded for it).
+	// ErrNotFound when there is none.
+	LatestConfig(ctx context.Context, principal string) (Record, error)
 	// Assurance is the record's assurance state, kept beside it, never inside the hash.
 	Assurance(ctx context.Context, seq int64) (string, error)
 

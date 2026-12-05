@@ -802,3 +802,52 @@ func TestPeopleRecordsAreNotTheAgents(t *testing.T) {
 		t.Fatalf("%+v", ids)
 	}
 }
+
+// OS-3 follow-up: the packet lists the core's deploy.config record (an enforcement mode change) with the policy changes.
+func TestPacketShowsTheEnforcementConfigRecord(t *testing.T) {
+	cfg := gate("2026-10-12T00:00:00Z", "deploy.config", "gate-api", "prod", map[string]any{"principal": "ci", "enforcement": "enforce",
+		"previous_enforcement": "record-only", "result": "enforcement changed from record-only to enforce"})
+	res, err := packet.Build(bg, miniChain(t, cfg), packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range res.Packet.Policy {
+		if p.Kind == "deploy.config" && p.Name == "ci" && strings.Contains(p.Detail, "from record-only to enforce") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("%+v", res.Packet.Policy)
+	}
+}
+
+// The config record names a principal, not an app: a packet scoped to an app does not list it (docs/gate.md).
+func TestAScopedPacketDoesNotListTheConfigRecord(t *testing.T) {
+	cfg := gate("2026-10-12T00:00:00Z", "deploy.config", "", "", map[string]any{"principal": "ci", "enforcement": "enforce",
+		"previous_enforcement": "record-only", "result": "enforcement changed from record-only to enforce"})
+	delete(cfg, "app")
+	res, err := packet.Build(bg, miniChain(t, cfg), packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test", App: "gate-api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range res.Packet.Policy {
+		if p.Kind == "deploy.config" {
+			t.Fatalf("a scoped packet listed it: %+v", p)
+		}
+	}
+}
+
+// A deploy.config record with no enforcement field is not a mode change and is not listed.
+func TestAConfigRecordWithoutEnforcementIsNotListed(t *testing.T) {
+	cfg := gate("2026-10-12T00:00:00Z", "deploy.config", "gate-api", "prod", map[string]any{"principal": "ci", "result": "no mode"})
+	res, err := packet.Build(bg, miniChain(t, cfg), packet.Params{From: mustTime(t, winFrom), To: mustTime(t, winTo), Now: mustTime(t, nowAt), Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range res.Packet.Policy {
+		if p.Kind == "deploy.config" {
+			t.Fatalf("listed: %+v", p)
+		}
+	}
+}

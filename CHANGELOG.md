@@ -67,6 +67,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   at tier 2 by rule kind:InferenceService") under a new coverage state, `recorded-not-gated`, and opens no change, so a change
   synced this way is never counted as cleared and the packet lists it as recorded, not gated. `clearance-cmp doctor` reports
   the mode. The default is `enforce`, unchanged. The change request gains an optional `enforcement` field.
+- **Config record on an enforcement mode change (OS-3 follow-up, OpenShift and KServe support).** The core writes one
+  `deploy.config` record (`enforcement`, `previous_enforcement`) on the first registration whose enforcement differs from the
+  last one recorded for that plugin principal. With nothing recorded the baseline is `enforce`, so a first registration in
+  enforce writes none and a first one in record-only writes one. The packet lists it under policy changes. New record kind,
+  a new store read (`LatestConfig`) and a partial index, `clearance_evidence_config`.
 
 - OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
