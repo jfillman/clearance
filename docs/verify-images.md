@@ -1,0 +1,105 @@
+# Verifying Clearance's images, offline and from a mirror
+
+Status: Built (OpenShift and KServe support). The release-side files are produced by the release workflow and are checked
+once a release carries them; the live mirror install is owed (see the end).
+
+Every image and chart a release publishes is signed keyless: the signing identity is the release workflow
+(`https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/vX.Y.Z`) and the issuer is
+`https://token.actions.githubusercontent.com`. No long-lived release key exists. For a cluster with no route to the public
+internet, each release also attaches the material that checks those signatures with no network.
+
+## What a release attaches
+
+| Asset | What it is |
+|---|---|
+| `clearance-vX.Y.Z-images.json` | Every image and Helm chart of the release by digest (`name`, `repository`, `digest`, `reference`). A mirror is filled from this one file. |
+| `clearance-vX.Y.Z-images.json.sigstore.json` | The Sigstore bundle of that file's signature: the certificate, the signature and the transparency-log proof. |
+| `<image>-vX.Y.Z.sigstore.json` | The Sigstore bundle cosign wrote when it signed that image's index (one per image). |
+| `trusted_root.json` | The Sigstore trusted root the signatures verify against (the certificate authority, log and timestamp keys), as `cosign trusted-root create` writes it. |
+
+The manifest is signed, so verifying it once proves that every digest in it was named by the release workflow; each image
+is then matched to the manifest by digest, which is checked wherever the image is (a registry or a mirror) without Sigstore.
+
+## Online
+
+```sh
+cosign verify ghcr.io/jfillman/clearance:vX.Y.Z \
+  --certificate-identity https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/vX.Y.Z \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## Offline
+
+Download the four kinds of asset above on a machine with a network, carry them across, and verify with no network. This
+needs no new key and no call to Rekor, Fulcio or the TUF root:
+
+```sh
+V=vX.Y.Z
+cosign verify-blob \
+  --bundle clearance-$V-images.json.sigstore.json \
+  --trusted-root trusted_root.json \
+  --certificate-identity https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/$V \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  clearance-$V-images.json
+```
+
+`Verified OK` means the file is the one the release workflow signed. The release workflow runs this exact command with the
+network namespace switched off before it publishes the Release. Then compare each image's digest on your registry with the
+file; a mismatch is a refusal:
+
+```sh
+jq -r '.images[] | "\(.name) \(.digest)"' clearance-$V-images.json | while read -r name digest; do
+  have=$(skopeo inspect --raw docker://mirror.example:5000/jfillman/$name:$V | sha256sum | cut -d' ' -f1)
+  [ "sha256:$have" = "$digest" ] || { echo "MISMATCH $name"; exit 1; }
+done
+```
+
+(`crane digest` or `docker buildx imagetools inspect` do the same.) The trusted root is a point in time: it carries the
+keys in use when the release was cut. A newer release ships a newer root; keep the root that came with the release you verify.
+
+## From a mirror
+
+1. Copy every image of the manifest to your registry by digest, keeping the repository path:
+   `skopeo copy --all docker://ghcr.io/jfillman/<name>@<digest> docker://mirror.example:5000/jfillman/<name>:vX.Y.Z`.
+   Copy the Helm charts the same way, or pull them with `helm pull oci://...` and push them.
+2. Verify the manifest (above) and each digest on the mirror.
+3. Install with one registry value. In every chart, `global.imageRegistry` replaces the registry part of every image the chart
+   renders, and `global.imagePullSecrets` is added to the chart's `imagePullSecrets`:
+
+```yaml
+global:
+  imageRegistry: mirror.example:5000
+  imagePullSecrets: [{name: mirror-pull}]
+```
+
+   An image's own `repository`, when set, is used as written and wins over the global value. The Argo CD agent chart's
+   `helm status` notes print the plugin sidecar image and the `CLEARANCE_WAIT_IMAGE` to give Argo CD's repo-server, with the
+   registry applied; `waitJob.image` and `waitJob.previousImage`, when set, have their registry replaced too, so the admission
+   policy pins the mirror's reference. CloudNativePG's `cnpg.imageName` is a Postgres image, not one of Clearance's: set it
+   yourself.
+
+### OpenShift: an ImageDigestMirrorSet
+
+Instead of (or as well as) `global.imageRegistry`, OpenShift can redirect pulls of `ghcr.io/jfillman` to the mirror for the
+whole cluster. It works on digest references, which is why the release lists digests:
+
+```yaml
+apiVersion: config.openshift.io/v1
+kind: ImageDigestMirrorSet
+metadata:
+  name: clearance
+spec:
+  imageDigestMirrors:
+    - source: ghcr.io/jfillman
+      mirrors: [mirror.example:5000/jfillman]
+      mirrorSourceRegistryPolicy: NeverContactSource   # the cluster has no egress to ghcr.io
+```
+
+Pin the charts' images by digest (`image.digest`, and the `digest` of the other images) so the mirror set applies; tag-only
+references need an `ImageTagMirrorSet`. Applying a mirror set restarts nodes' container runtime configuration, which is a
+cluster configuration change the gate itself treats as tier 3.
+
+## Owed live checks
+
+- A release cut with this workflow: the offline verification output on a machine with networking off.
+- An install from a local mirror registry with egress to ghcr.io blocked, on a test cluster, comes up Running.

@@ -14,7 +14,7 @@ spec:
   restartPolicy: Never
   automountServiceAccountToken: false
   enableServiceLinks: false
-  {{- with .Values.imagePullSecrets }}
+  {{- with (include "clearance.pullSecrets" . | fromYamlArray) }}
   imagePullSecrets: {{ toYaml . | nindent 4 }}
   {{- end }}
   securityContext:

@@ -7,7 +7,7 @@
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}
 {{- $argoUser := include "agent.argocdUser" . -}}
 {{- $agentUser := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
-{{- $img := .Values.waitJob.image -}}
+{{- $img := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.image) -}}
 {{- $url := default .Values.coreURL .Values.waitJob.url -}}
 {{- $prev := .Values.waitJob.previousURL -}}
 {{- $ca := .Values.waitJob.caConfigMap -}}

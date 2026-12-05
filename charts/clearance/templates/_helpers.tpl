@@ -66,7 +66,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{- define "clearance.slackImage" -}}
-{{- $repo := required "slack.image.repository is required" .Values.slack.image.repository -}}
+{{- $repo := include "clearance.repo" (dict "ctx" . "repo" .Values.slack.image.repository "name" "clearance-slack") -}}
 {{- if .Values.slack.image.digest -}}
 {{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.slack.image.digest) -}}{{- fail "slack.image.digest is sha256:<64 hex>" -}}{{- end -}}
 {{- printf "%s@%s" $repo .Values.slack.image.digest -}}
@@ -76,7 +76,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end -}}
 
 {{- define "clearance.image" -}}
-{{- $repo := required "image.repository is required" .Values.image.repository -}}
+{{- $repo := include "clearance.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance") -}}
 {{- if .Values.image.digest -}}
 {{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.image.digest) -}}{{- fail "image.digest is sha256:<64 hex>" -}}{{- end -}}
 {{- printf "%s@%s" $repo .Values.image.digest -}}
@@ -649,7 +649,7 @@ readinessProbe:
 {{- join "," $l -}}
 {{- end -}}
 {{- define "clearance.grcImage" -}}
-{{- $repo := required "grc.image.repository is required" .Values.grc.image.repository -}}
+{{- $repo := include "clearance.repo" (dict "ctx" . "repo" .Values.grc.image.repository "name" "clearance-grc") -}}
 {{- if .Values.grc.image.digest -}}
 {{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.grc.image.digest) -}}{{- fail "grc.image.digest is sha256:<64 hex>" -}}{{- end -}}
 {{- printf "%s@%s" $repo .Values.grc.image.digest -}}
@@ -876,4 +876,23 @@ clearance.wholeNumber renders a size from values as a whole number. Helm reads a
 {{- if ne $v (float64 (int64 $v)) -}}{{- fail (printf "%s must be a whole number of bytes or records, not %v" $k $v) -}}{{- end -}}
 {{- int64 $v -}}
 {{- else -}}{{- $v -}}{{- end -}}
+{{- end -}}
+
+{{- /* OS-7: one registry for every image. global.imageRegistry replaces the registry part of an image this chart renders; a
+       per-image repository, when set, is used as written. global.imagePullSecrets are added to the chart's imagePullSecrets. */ -}}
+{{- define "clearance.repo" -}}
+{{- $reg := trimSuffix "/" ((.ctx.Values.global | default dict).imageRegistry | default "") -}}
+{{- if .repo -}}{{ .repo }}{{- else -}}{{ default "ghcr.io" $reg }}/jfillman/{{ .name }}{{- end -}}
+{{- end -}}
+{{- /* A full image reference with its registry replaced by global.imageRegistry (unchanged when that is empty). */ -}}
+{{- define "clearance.mirrorRef" -}}
+{{- $reg := trimSuffix "/" ((.ctx.Values.global | default dict).imageRegistry | default "") -}}
+{{- if and $reg .ref -}}
+{{- $path := regexReplaceAll "^([^/]*[.:][^/]*|localhost)/" .ref "" -}}
+{{ $reg }}/{{ $path }}
+{{- else -}}{{ .ref }}{{- end -}}
+{{- end -}}
+{{- define "clearance.pullSecrets" -}}
+{{- $g := (.Values.global | default dict) -}}
+{{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
 {{- end -}}

@@ -37,7 +37,7 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 30
-      {{- with .Values.imagePullSecrets }}
+      {{- with (include "clearance.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       {{- with $s.hostAliases }}

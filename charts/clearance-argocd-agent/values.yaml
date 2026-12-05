@@ -5,8 +5,15 @@
 podSecurity:
   ids: fixed
 
+# One registry for every image the chart renders (OS-7); an image's own repository, when set, is used as written. See the
+# clearance chart's values.yaml and docs/verify-images.md.
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+
 image:
-  repository: ghcr.io/jfillman/clearance-argocd-agent
+  # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-argocd-agent. A value here is used as written.
+  repository: ""
   # Empty: v plus the chart's appVersion (the image's release tag).
   tag: ""
   pullPolicy: IfNotPresent
@@ -272,3 +279,17 @@ tolerations: []
 # Print the OpenShift GitOps ArgoCD-resource patch (the plugin sidecar) after install. values-openshift-gitops.yaml sets it.
 notes:
   openshiftGitops: false
+
+# The images Argo CD's repo-server and its PreSync wait Job use, which Argo CD pulls and this chart does not run (OS-7). They are
+# printed by `helm status` (NOTES) with global.imageRegistry applied, so a mirrored install hands Argo CD the mirror's references. An
+# empty repository is <global.imageRegistry, default ghcr.io>/jfillman/<name>; tag is empty for v plus the chart's appVersion; a digest
+# pins instead of the tag. waitJob.image above, when set, is the exact reference the policy pins: global.imageRegistry replaces its
+# registry part as well.
+cmpImage:
+  repository: ""
+  tag: ""
+  digest: ""
+waitImage:
+  repository: ""
+  tag: ""
+  digest: ""

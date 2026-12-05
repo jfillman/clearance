@@ -15,8 +15,17 @@ mode: standard
 podSecurity:
   ids: fixed
 
+# One registry for every image the chart renders (OS-7), for a mirror or a disconnected cluster: the registry part (ghcr.io)
+# of each image is replaced, so global.imageRegistry: mirror.example:5000 pulls mirror.example:5000/jfillman/clearance and so on.
+# An image's own repository, when set, is used as written. imagePullSecrets here ([{name: x}]) are added to the chart's own.
+# The charts' other images (CloudNativePG's imageName) are not rendered by Clearance and stay as set. docs/verify-images.md.
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+
 image:
-  repository: ghcr.io/jfillman/clearance
+  # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance. A value here is used as written (it wins over global.imageRegistry).
+  repository: ""
   # Default: "v" + the chart's appVersion (the release that packaged this chart).
   tag: ""
   # sha256:... of the image index. When set it is used instead of the tag (pin by digest in production).
@@ -693,7 +702,8 @@ web:
 slack:
   enabled: false
   image:
-    repository: ghcr.io/jfillman/clearance-slack
+    # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-slack. A value here is used as written.
+    repository: ""
     # Default: "v" + the chart's appVersion.
     tag: ""
     digest: ""
@@ -759,7 +769,8 @@ slack:
 grc:
   enabled: false
   image:
-    repository: ghcr.io/jfillman/clearance-grc
+    # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-grc. A value here is used as written.
+    repository: ""
     # Default: "v" + the chart's appVersion.
     tag: ""
     digest: ""
