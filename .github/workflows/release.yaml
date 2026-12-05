@@ -20,10 +20,10 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.26.11"
       - id: v
@@ -79,8 +79,8 @@ jobs:
     needs: check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - name: build the Python client's wheel and sdist
@@ -93,7 +93,7 @@ jobs:
           # the same contents check as CI: the generated modules ship, at this release's version
           python -m zipfile -l "dist/clearance_core_client-${VERSION}-py3-none-any.whl" | grep -q 'clearance_client/_models.py'
           (cd dist && sha256sum * > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
@@ -115,19 +115,19 @@ jobs:
       digest: ${{ steps.build.outputs.digest }}
       ref: ${{ steps.ref.outputs.ref }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: ref
         run: |
           echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/clearance" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.7.0
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: build
-        uses: docker/build-push-action@v7.3.0
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -136,7 +136,7 @@ jobs:
           sbom: true
           provenance: mode=max
           labels: org.opencontainers.image.revision=${{ github.sha }}
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: sign the image index (keyless) and verify the signature
         env:
           IMAGE: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
@@ -147,7 +147,7 @@ jobs:
           cosign verify "$IMAGE" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yaml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
-      - uses: anchore/sbom-action@v0.24.0
+      - uses: anchore/sbom-action@v0.24.4
         with:
           image: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
           format: spdx-json
@@ -158,12 +158,12 @@ jobs:
         env:
           IMAGE: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
         run: cosign attest --yes --type spdxjson --predicate "clearance-${GITHUB_REF_NAME}.spdx.json" "$IMAGE"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sbom
           path: clearance-${{ github.ref_name }}.spdx.json
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bundle-clearance
           path: bundles/
@@ -200,7 +200,7 @@ jobs:
           # The Vanta TEST DOUBLE (docs/grc-push.md, "Testing against the mock"): proves the push where there is no Vanta account.
           - {name: clearance-vanta-mock, dockerfile: cmd/clearance-vanta-mock/Dockerfile}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: ref
         env:
           NAME: ${{ matrix.name }}
@@ -208,13 +208,13 @@ jobs:
           echo "ref=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${NAME}" >> "$GITHUB_OUTPUT"
           echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v4.4.1
-      - uses: docker/login-action@v4.7.0
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: build
-        uses: docker/build-push-action@v7.3.0
+        uses: docker/build-push-action@v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -224,7 +224,7 @@ jobs:
           sbom: true
           provenance: mode=max
           labels: org.opencontainers.image.revision=${{ github.sha }}
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: sign the image index (keyless) and verify the signature
         env:
           IMAGE: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
@@ -245,12 +245,12 @@ jobs:
           test -n "$DIGEST"
           mkdir digests
           echo "$DIGEST" > "digests/${NAME}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: digest-${{ matrix.name }}
           path: digests/${{ matrix.name }}
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bundle-${{ matrix.name }}
           path: bundles/
@@ -269,7 +269,7 @@ jobs:
       image: ${{ steps.d.outputs.image }}
       digest: ${{ steps.d.outputs.digest }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: digest-clearance-cmp
           path: digests
@@ -304,11 +304,11 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.21.3
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - id: push
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -338,11 +338,11 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.21.3
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - id: push
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -372,11 +372,11 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.21.3
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - id: push
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -406,11 +406,11 @@ jobs:
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.21.3
-      - uses: sigstore/cosign-installer@v4.1.1
+      - uses: sigstore/cosign-installer@v4.1.4
       - id: push
         env:
           VERSION: ${{ needs.check.outputs.version }}
@@ -438,11 +438,11 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4.3.0
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5.1.0
         with:
           version: v3.21.3
-      - uses: docker/login-action@v4.7.0
+      - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -491,25 +491,25 @@ jobs:
       contents: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.26.11"
-      - uses: sigstore/cosign-installer@v4.1.1
-      - uses: actions/download-artifact@v4
+      - uses: sigstore/cosign-installer@v4.1.4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: bundle-*
           path: dist
           merge-multiple: true
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: sbom
           path: dist
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: digest-*
           path: digests
