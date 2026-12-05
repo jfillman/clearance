@@ -56,6 +56,7 @@ type doctorFixture struct {
 	env    map[string]string
 	dir    string
 	token  string
+	argo   string            // the cmp-server's Argo CD version ("": cannot be read)
 	tools  map[string]string // tool name -> version output ("" = missing)
 	plugin string
 	server string
@@ -67,7 +68,7 @@ type doctorFixture struct {
 func newDoctorFixture(t *testing.T) *doctorFixture {
 	t.Helper()
 	dir := t.TempDir()
-	f := &doctorFixture{dir: dir, token: filepath.Join(dir, "token"), plugin: filepath.Join(dir, "plugins"), server: filepath.Join(dir, "argocd-cmp-server"),
+	f := &doctorFixture{argo: "3.4.6", dir: dir, token: filepath.Join(dir, "token"), plugin: filepath.Join(dir, "plugins"), server: filepath.Join(dir, "argocd-cmp-server"),
 		tools: map[string]string{"git": "git version 2.45.0", "helm": "v4.2.1", "kustomize": "v5.8.1"}}
 	if err := os.WriteFile(f.token, []byte("tok-secret-value\n"), 0o440); err != nil {
 		t.Fatal(err)
@@ -100,6 +101,12 @@ func (f *doctorFixture) run(t *testing.T) ([]Check, string, int) {
 		},
 		Run: func(_ context.Context, path string, _ ...string) (string, error) {
 			return f.tools[filepath.Base(path)] + "\nsecond line", nil
+		},
+		ReadVersion: func(string) (string, error) {
+			if f.argo == "" {
+				return "", errors.New("no version")
+			}
+			return f.argo, nil
 		},
 		PluginDir: f.plugin, CmpServer: f.server, Timeout: 2 * time.Second,
 		FreeBytes: func(string) (int64, bool) { return f.free, f.free > 0 },
@@ -625,5 +632,48 @@ func TestDoctorRenderLimits(t *testing.T) {
 	doctorWant(t, cs, "setting", levelFail, EnvMaxCPU)
 	if code != 1 {
 		t.Fatal("bad limits passed doctor")
+	}
+}
+
+func TestDoctorArgoCDVersion(t *testing.T) {
+	for _, c := range []struct{ out, level, contains string }{
+		{"3.4.6", levelOK, "Argo CD 3.4"},
+		{"3.6.2", levelOK, "Argo CD 3.6"},
+		{"v4.0.0", levelOK, "Argo CD 4.0"},
+		{"3.3.9", levelFail, "1.20 ships Argo CD 3.3"},
+		{"2.14.1", levelFail, "older than the 3.4"},
+		{"no number here", levelWarn, "no version number"},
+		{"", levelWarn, "cannot be read"},
+	} {
+		f := newDoctorFixture(t)
+		f.argo = c.out
+		cs, out, code := f.run(t)
+		doctorWant(t, cs, "argocd-version", c.level, c.contains)
+		if (code == 1) != (c.level == levelFail) {
+			t.Errorf("%q: exit %d:\n%s", c.out, code, out)
+		}
+	}
+	// Outside the sidecar the cmp-server is absent: no version check, only the existing warning.
+	f := newDoctorFixture(t)
+	os.Remove(f.server)
+	cs, _, _ := f.run(t)
+	if len(doctorFind(cs, "argocd-version")) != 0 {
+		t.Error("a version check ran without a cmp-server")
+	}
+}
+
+// The version is read from a binary's build information, never by running it (running the cmp-server binary replaces the
+// serving plugin's socket). The test binary itself carries build information but no Argo CD version: an error or a
+// module version, never an execution.
+func TestReadArgoVersionDoesNotRun(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := ReadArgoVersion(exe); err == nil && v == "" {
+		t.Error("an empty version without an error")
+	}
+	if _, err := ReadArgoVersion(os.DevNull); err == nil {
+		t.Error("a non-binary gave a version")
 	}
 }

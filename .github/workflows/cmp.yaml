@@ -51,6 +51,10 @@ jobs:
           DOCKER_BUILDKIT: "1"
       - run: test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' clearance-cmp:smoke)" = "linux/${{ matrix.arch }}"
       - run: tools/cmp-smoke.sh clearance-cmp:smoke
+      # The same smoke as an arbitrary uid in group 0, the way OpenShift's restricted-v2 SCC runs the image (OS-5): no
+      # runAsUser in the sidecar, so the image must work for any uid whose group is 0.
+      - name: the smoke as a random uid in group 0
+        run: RUN_USER=1000680000:0 tools/cmp-smoke.sh clearance-cmp:smoke
 
   # The previous release's binary (the newest v* tag that is not this commit's) and this build's, on one cache directory
   # and metrics store: the new one reads or safely ignores every cache the old one wrote, emits the same manifests, keeps

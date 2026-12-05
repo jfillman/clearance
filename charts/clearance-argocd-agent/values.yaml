@@ -276,6 +276,10 @@ podAnnotations: {}
 nodeSelector: {}
 tolerations: []
 
+# Print the OpenShift GitOps ArgoCD-resource patch (the plugin sidecar) after install. values-openshift-gitops.yaml sets it.
+notes:
+  openshiftGitops: false
+
 # The images Argo CD's repo-server and its PreSync wait Job use, which Argo CD pulls and this chart does not run (OS-7). They are
 # printed by `helm status` (NOTES) with global.imageRegistry applied, so a mirrored install hands Argo CD the mirror's references. An
 # empty repository is <global.imageRegistry, default ghcr.io>/jfillman/<name>; tag is empty for v plus the chart's appVersion; a digest

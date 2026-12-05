@@ -11,6 +11,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: the Argo CD plugin on OpenShift GitOps (OS-5).** `clearance-cmp` runs as any UID in group 0 (the
+  image's paths are group-0 writable, default user `999:0`); `clearance-cmp doctor` reads the repo-server's Argo CD version and fails
+  below 3.4 (OpenShift GitOps 1.20); `docs/examples/openshift/` holds the `ArgoCD`-resource patch with no fixed UID, the agent chart
+  prints it (`notes.openshiftGitops`), and `values-openshift-gitops.yaml` covers the default and a user-defined instance. CI runs the
+  image smoke test as a random UID in group 0. The live check on OpenShift is pending.
 - **OpenShift and KServe support: audit through the cluster log forwarder (OS-8).** `observe-k8s run --receiver-format forwarder`
   (chart `webhook.format: forwarder`) takes the batches an OpenShift Logging `ClusterLogForwarder` http output sends, where there is no
   kube-apiserver flag to set. It accepts JSON lines or a JSON array, each record the audit event or an envelope whose `message` holds it;

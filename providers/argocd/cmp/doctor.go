@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -52,14 +54,15 @@ type Check struct {
 
 // DoctorEnv is everything the checks touch, so a test can hand them a fake environment.
 type DoctorEnv struct {
-	Get       func(string) string
-	LookPath  func(string) (string, error)
-	Run       func(ctx context.Context, name string, args ...string) (string, error) // a tool's combined output
-	PluginDir string
-	CmpServer string // path of argocd-cmp-server
-	Timeout   time.Duration
-	FreeBytes func(dir string) (int64, bool) // free space of the volume holding dir; false when it cannot be read
-	ReadFile  func(string) ([]byte, error)   // the container's cgroup files (doctor_limits.go); nil is os.ReadFile
+	Get         func(string) string
+	LookPath    func(string) (string, error)
+	Run         func(ctx context.Context, name string, args ...string) (string, error) // a tool's combined output
+	PluginDir   string
+	CmpServer   string // path of argocd-cmp-server
+	Timeout     time.Duration
+	FreeBytes   func(dir string) (int64, bool)    // free space of the volume holding dir; false when it cannot be read
+	ReadVersion func(path string) (string, error) // the Argo CD version of the cmp-server binary; nil reads its build information
+	ReadFile    func(string) ([]byte, error)      // the container's cgroup files (doctor_limits.go); nil is os.ReadFile
 }
 
 func osDoctorEnv() DoctorEnv {
@@ -257,7 +260,7 @@ func doctorToken(env DoctorEnv, cfg Config, add func(level, name, msg, fix strin
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not readable by this user (%v)", p, errReason(err)), "the sidecar runs as uid 999: make the token readable by it (projected volume defaultMode 0444 or 0440 with fsGroup 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not readable by this user (%v)", p, errReason(err)), "make the token readable by the sidecar's user (projected volume defaultMode 0440 with the pod's fsGroup: 999 by default, the platform's on OpenShift)")
 		return false
 	}
 	defer f.Close()
@@ -280,7 +283,7 @@ func doctorToken(env DoctorEnv, cfg Config, add func(level, name, msg, fix strin
 	}
 	if st.Mode().Perm()&0o004 != 0 {
 		add(levelWarn, name, fmt.Sprintf("%s is non-empty and readable, and world-readable (mode %04o)", p, st.Mode().Perm()),
-			"a projected token is 0644 by default; set the volume's defaultMode to 0440 with the pod's fsGroup 999 so only the sidecar's user reads it")
+			"a projected token is 0644 by default; set the volume's defaultMode to 0440 with the pod's fsGroup (999, or the one the platform assigns) so only the sidecar's user reads it")
 		return true
 	}
 	add(levelOK, name, fmt.Sprintf("%s is non-empty and readable (mode %04o); its content is never printed", p, st.Mode().Perm()), "")
@@ -405,7 +408,7 @@ func doctorCache(cfg Config, add func(level, name, msg, fix string)) {
 	}
 	f, err := os.CreateTemp(dir, ".doctor-probe-*")
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, owned by the sidecar's user (uid 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, writable by the sidecar's user (an emptyDir is group-writable by the pod's fsGroup)")
 		return
 	}
 	_, werr := f.WriteString("clearance-cmp doctor probe\n")
@@ -443,7 +446,7 @@ func doctorMetrics(env DoctorEnv, add func(level, name, msg, fix string)) {
 	}
 	f, err := os.CreateTemp(dir, ".doctor-probe-*")
 	if err != nil {
-		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, owned by the sidecar's user (uid 999)")
+		add(levelFail, name, fmt.Sprintf("%s is not writable (%v)", dir, errReason(err)), "mount a writable emptyDir there, writable by the sidecar's user (an emptyDir is group-writable by the pod's fsGroup)")
 		return
 	}
 	_, werr := f.WriteString("clearance-cmp doctor probe\n")
@@ -536,6 +539,73 @@ func doctorSocket(env DoctorEnv, add func(level, name, msg, fix string)) {
 		return
 	}
 	add(levelOK, "cmp-server", env.CmpServer+" is present", "")
+	doctorArgoVersion(env, add)
+}
+
+// MinArgoCDMajor and MinArgoCDMinor are the oldest Argo CD the plugin supports: 3.4, the release OpenShift GitOps 1.21
+// ships. Argo CD 3.3 and older (OpenShift GitOps 1.20 and older) are not supported (docs/install-argocd-plugin.md).
+const (
+	MinArgoCDMajor = 3
+	MinArgoCDMinor = 4
+)
+
+var argoVersionRE = regexp.MustCompile(`v?(\d+)\.(\d+)\.(\d+)`)
+
+// parseArgoVersion finds the first x.y.z in the cmp-server's version output.
+func parseArgoVersion(out string) (major, minor int, ok bool) {
+	m := argoVersionRE.FindStringSubmatch(out)
+	if m == nil {
+		return 0, 0, false
+	}
+	major, _ = strconv.Atoi(m[1])
+	minor, _ = strconv.Atoi(m[2])
+	return major, minor, true
+}
+
+// ReadArgoVersion reads the Argo CD version out of the binary's Go build information, the -X common.version the release
+// is linked with (or, failing that, a module version tag). It only reads the file: it never runs the binary. Running the
+// cmp-server binary is not safe, because it starts a second server that replaces the plugin socket of the one that serves.
+func ReadArgoVersion(path string) (string, error) {
+	bi, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for _, st := range bi.Settings {
+		if st.Key == "-ldflags" {
+			if m := regexp.MustCompile(`common\.version=(\S+)`).FindStringSubmatch(st.Value); m != nil {
+				return m[1], nil
+			}
+		}
+	}
+	if bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version, nil
+	}
+	return "", errors.New("no version in the binary's build information")
+}
+
+// doctorArgoVersion reads the version of the Argo CD binary copied in as the cmp-server (the repo-server's own release)
+// and fails when it is older than the plugin supports. It is not run outside the sidecar, where the binary is absent.
+func doctorArgoVersion(env DoctorEnv, add func(level, name, msg, fix string)) {
+	const name = "argocd-version"
+	read := env.ReadVersion
+	if read == nil {
+		read = ReadArgoVersion
+	}
+	out, err := read(env.CmpServer)
+	if err != nil {
+		add(levelWarn, name, fmt.Sprintf("the version of %s cannot be read (%v)", env.CmpServer, err), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
+		return
+	}
+	major, minor, ok := parseArgoVersion(out)
+	switch {
+	case !ok:
+		add(levelWarn, name, "the cmp-server's version output has no version number: "+firstLine(out), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
+	case major < MinArgoCDMajor || (major == MinArgoCDMajor && minor < MinArgoCDMinor):
+		add(levelFail, name, fmt.Sprintf("Argo CD %d.%d is older than the 3.4 the plugin supports", major, minor),
+			"upgrade the repo-server's Argo CD to 3.4 or later (OpenShift GitOps 1.21 or later; 1.20 ships Argo CD 3.3, which the plugin does not support)")
+	default:
+		add(levelOK, name, fmt.Sprintf("Argo CD %d.%d (3.4 or later is supported)", major, minor), "")
+	}
 }
 
 // doctorCaches reports the chart fetch cache and the pre-render cache from the same settings ParseConfig reads. The
