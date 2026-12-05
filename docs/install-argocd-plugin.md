@@ -346,7 +346,7 @@ prints one line per check, `ok`, `warn` or `fail`, and a `fix:` for the last two
 | `fs-sandbox` | the filesystem sandbox of the render steps (Landlock): `on`, `off` (set so) or `unavailable` | `unavailable` while `CLEARANCE_CMP_FS_SANDBOX=require`; otherwise `unavailable` warns |
 | `metrics` | off when `CLEARANCE_CMP_METRICS_DIR` is unset; otherwise the directory takes a probe file (removed) and a store already there reads. `CLEARANCE_CMP_METRICS_ADDR`, when set, is `host:port` | the directory is not writable; `CLEARANCE_CMP_METRICS_ADDR` is malformed or set without the directory. (warns) the store does not read (the next run starts it again) |
 | `render-limits` | the render limits in force; whether `CLEARANCE_CMP_MAX_RENDERS` x `CLEARANCE_CMP_RENDER_MAX_MEMORY` fits the container's memory limit (cgroup `memory.max`) | (warns) it does not fit; a malformed limit fails `setting` |
-| `argocd-version` | `argocd-cmp-server version` (the repo-server's own Argo CD binary, present only in the sidecar) is 3.4 or later | older than 3.4 (OpenShift GitOps 1.20 and older); (warns) the version cannot be read |
+| `argocd-version` | the Argo CD version in the build information of `argocd-cmp-server` (the repo-server's own binary, present only in the sidecar; read, never run) is 3.4 or later | older than 3.4 (OpenShift GitOps 1.20 and older); (warns) the version cannot be read |
 | `plugin-socket`, `cmp-server` | `/home/argocd/cmp-server/plugins` exists (`--plugin-dir` changes it) and `/var/run/argocd/argocd-cmp-server` is present | (warns) either is missing, which is normal outside the sidecar |
 
 `doctor` writes nothing except the probe files of the cache directory (and of the metrics directory, when set), registers no change, and prints no token.

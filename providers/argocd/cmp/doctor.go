@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"debug/buildinfo"
 	"errors"
 	"flag"
 	"fmt"
@@ -53,14 +54,15 @@ type Check struct {
 
 // DoctorEnv is everything the checks touch, so a test can hand them a fake environment.
 type DoctorEnv struct {
-	Get       func(string) string
-	LookPath  func(string) (string, error)
-	Run       func(ctx context.Context, name string, args ...string) (string, error) // a tool's combined output
-	PluginDir string
-	CmpServer string // path of argocd-cmp-server
-	Timeout   time.Duration
-	FreeBytes func(dir string) (int64, bool) // free space of the volume holding dir; false when it cannot be read
-	ReadFile  func(string) ([]byte, error)   // the container's cgroup files (doctor_limits.go); nil is os.ReadFile
+	Get         func(string) string
+	LookPath    func(string) (string, error)
+	Run         func(ctx context.Context, name string, args ...string) (string, error) // a tool's combined output
+	PluginDir   string
+	CmpServer   string // path of argocd-cmp-server
+	Timeout     time.Duration
+	FreeBytes   func(dir string) (int64, bool)    // free space of the volume holding dir; false when it cannot be read
+	ReadVersion func(path string) (string, error) // the Argo CD version of the cmp-server binary; nil reads its build information
+	ReadFile    func(string) ([]byte, error)      // the container's cgroup files (doctor_limits.go); nil is os.ReadFile
 }
 
 func osDoctorEnv() DoctorEnv {
@@ -133,7 +135,7 @@ func Doctor(ctx context.Context, env DoctorEnv) []Check {
 	doctorFSSandbox(env, add)
 	doctorLimits(env, cfg, add)
 	doctorMetrics(env, add)
-	doctorSocket(ctx, env, add)
+	doctorSocket(env, add)
 	return out
 }
 
@@ -522,7 +524,7 @@ func doctorNetns(env DoctorEnv, add func(level, name, msg, fix string)) {
 
 // doctorSocket checks the plugin socket directory and the cmp-server binary the sidecar command runs. Outside the
 // sidecar neither exists, which is a warning, not a failure.
-func doctorSocket(ctx context.Context, env DoctorEnv, add func(level, name, msg, fix string)) {
+func doctorSocket(env DoctorEnv, add func(level, name, msg, fix string)) {
 	const name = "plugin-socket"
 	st, err := os.Stat(env.PluginDir)
 	if err != nil || !st.IsDir() {
@@ -537,7 +539,7 @@ func doctorSocket(ctx context.Context, env DoctorEnv, add func(level, name, msg,
 		return
 	}
 	add(levelOK, "cmp-server", env.CmpServer+" is present", "")
-	doctorArgoVersion(ctx, env, add)
+	doctorArgoVersion(env, add)
 }
 
 // MinArgoCDMajor and MinArgoCDMinor are the oldest Argo CD the plugin supports: 3.4, the release OpenShift GitOps 1.21
@@ -560,22 +562,38 @@ func parseArgoVersion(out string) (major, minor int, ok bool) {
 	return major, minor, true
 }
 
-// doctorArgoVersion reads the version of the Argo CD binary copied in as the cmp-server (the repo-server's own release)
-// and fails when it is older than the plugin supports. It is not run outside the sidecar, where the binary is absent.
-func doctorArgoVersion(ctx context.Context, env DoctorEnv, add func(level, name, msg, fix string)) {
-	const name = "argocd-version"
-	var out string
-	var err error
-	for _, args := range [][]string{{"version"}, {"--version"}} {
-		tctx, cancel := context.WithTimeout(ctx, env.Timeout)
-		out, err = env.Run(tctx, env.CmpServer, args...)
-		cancel()
-		if err == nil {
-			break
+// ReadArgoVersion reads the Argo CD version out of the binary's Go build information, the -X common.version the release
+// is linked with (or, failing that, a module version tag). It only reads the file: it never runs the binary. Running the
+// cmp-server binary is not safe, because it starts a second server that replaces the plugin socket of the one that serves.
+func ReadArgoVersion(path string) (string, error) {
+	bi, err := buildinfo.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	for _, st := range bi.Settings {
+		if st.Key == "-ldflags" {
+			if m := regexp.MustCompile(`common\.version=(\S+)`).FindStringSubmatch(st.Value); m != nil {
+				return m[1], nil
+			}
 		}
 	}
+	if bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return bi.Main.Version, nil
+	}
+	return "", errors.New("no version in the binary's build information")
+}
+
+// doctorArgoVersion reads the version of the Argo CD binary copied in as the cmp-server (the repo-server's own release)
+// and fails when it is older than the plugin supports. It is not run outside the sidecar, where the binary is absent.
+func doctorArgoVersion(env DoctorEnv, add func(level, name, msg, fix string)) {
+	const name = "argocd-version"
+	read := env.ReadVersion
+	if read == nil {
+		read = ReadArgoVersion
+	}
+	out, err := read(env.CmpServer)
 	if err != nil {
-		add(levelWarn, name, fmt.Sprintf("%s did not report a version (%v)", env.CmpServer, err), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
+		add(levelWarn, name, fmt.Sprintf("the version of %s cannot be read (%v)", env.CmpServer, err), "the plugin supports Argo CD 3.4 or later (OpenShift GitOps 1.21 or later); check the repo-server's version")
 		return
 	}
 	major, minor, ok := parseArgoVersion(out)
