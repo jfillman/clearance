@@ -736,7 +736,7 @@ func (c *Core) wire(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("core: CLEARANCE_DIRECTORY_FILE: %w", err)
 		}
-		if err := c.recordDirectory(ctx, snap); err != nil {
+		if err := c.recordDirectory(ctx, snap, nil); err != nil {
 			return err
 		}
 		ld.OnChange = c.recordDirectory
@@ -859,14 +859,24 @@ func (c *Core) wire(ctx context.Context) error {
 
 // recordDirectory writes the config record of a directory file taking effect: the file's hash, so the chain shows
 // which directory was in force when a change was cleared. The core writes it itself (it is not a provider record).
-func (c *Core) recordDirectory(ctx context.Context, s *dirfile.Snapshot) error {
+//
+// publish (nil at start) is called inside the transaction, after the append: the gate does its lookups inside its own
+// transactions, which the store serializes with this one, so an operation sees the old directory and an earlier
+// record, or the new directory and a later one, never the new record with the old directory. (Holding the
+// directory's lock across the append instead would deadlock against a gate operation waiting on it.)
+func (c *Core) recordDirectory(ctx context.Context, s *dirfile.Snapshot, publish func()) error {
 	ev := store.Event{"ts": pycompat.ISO(c.clock()), "task_id": nil, "session": nil, "parent": nil,
 		"principal": "platform", "agent": "directory", "tool": "directory.load", "tier": nil, "decision": "allow",
 		"rule": nil, "target": "directory:file", "args_sha256": s.Hash, "result": "loaded sha256:" + s.Hash}
 	w := evidence.Core(c.Config.Version)
 	return c.Store.Atomic(ctx, func(tx store.Tx) error {
-		_, err := tx.Append(ctx, ev, w)
-		return err
+		if _, err := tx.Append(ctx, ev, w); err != nil {
+			return err
+		}
+		if publish != nil {
+			publish()
+		}
+		return nil
 	})
 }
 

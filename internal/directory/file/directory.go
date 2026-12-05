@@ -21,12 +21,13 @@ type Directory struct {
 
 // Groups is the person's group refs (group:default/<name>), sorted; not a person or an unknown person: none.
 func (d *Directory) Groups(_ context.Context, person string) []string {
+	return groupsIn(d.Snapshot(), person)
+}
+
+// groupsIn is the person's groups in one snapshot.
+func groupsIn(s *Snapshot, person string) []string {
 	login, ok := strings.CutPrefix(person, "user:")
-	if !ok || login == "" {
-		return nil
-	}
-	s := d.Snapshot()
-	if s == nil {
+	if !ok || login == "" || s == nil {
 		return nil
 	}
 	return append([]string(nil), s.byPerson[strings.ToLower(login)]...)
@@ -44,9 +45,14 @@ func (d *Directory) OwnerOf(_ context.Context, app string) string {
 	return ""
 }
 
-// Apps is the apps whose owner group the person is in, sorted.
-func (d *Directory) Apps(ctx context.Context, person string) []string {
-	groups := d.Groups(ctx, person)
+// Apps is the apps whose owner group the person is in, sorted. Groups and owners are read from one snapshot, so a
+// reload cannot mix two files in one answer.
+func (d *Directory) Apps(_ context.Context, person string) []string {
+	return appsIn(d.Snapshot(), person)
+}
+
+func appsIn(s *Snapshot, person string) []string {
+	groups := groupsIn(s, person)
 	if len(groups) == 0 {
 		return nil
 	}
@@ -54,7 +60,6 @@ func (d *Directory) Apps(ctx context.Context, person string) []string {
 	for _, g := range groups {
 		in[g] = true
 	}
-	s := d.Snapshot()
 	var out []string
 	for app, o := range s.Apps {
 		if in[GroupRef(o)] {
@@ -95,9 +100,12 @@ type Loader struct {
 	// Every is the poll interval (<= 0: 10 s). A poll reads and hashes the file, which also follows a mounted
 	// ConfigMap's symlink swap.
 	Every time.Duration
-	// OnChange is called with each valid new snapshot (not the first, which Load returns) before it takes effect;
-	// an error keeps the old snapshot and the change is tried again at the next poll.
-	OnChange func(context.Context, *Snapshot) error
+	// OnChange is called with each valid new snapshot (not the first, which Load returns). It must call publish
+	// exactly when the change is to take effect and inside the transaction that records it, so a gate operation
+	// (itself one transaction) sees either the old directory and an earlier record or the new directory and a later
+	// one. If OnChange returns an error after publishing, the old snapshot is restored; the change is tried again at
+	// the next poll.
+	OnChange func(ctx context.Context, s *Snapshot, publish func()) error
 
 	mu      sync.Mutex
 	errText string
@@ -154,34 +162,48 @@ func (l *Loader) Status() Status {
 	return st
 }
 
-// Poll reads the file once and applies it if it is valid and new.
+// Poll reads the file once and applies it if it is valid and new. Polls do not overlap (Run is the one caller); the
+// lock guards only the status text, never a call out.
 func (l *Loader) Poll(ctx context.Context) {
 	s, err := Check(l.Path)
-	l.mu.Lock()
-	defer l.mu.Unlock()
 	cur := l.Dir.Snapshot()
 	if err != nil {
-		text := err.Error()
-		if text != l.errText {
-			l.Log.WarnContext(ctx, "directory: the file is refused; the last good one stays in force", "error", text)
-		}
-		l.errText = text
+		l.setErr(ctx, err.Error(), true)
 		return
 	}
 	if cur != nil && cur.Hash == s.Hash {
-		l.errText = ""
+		l.setErr(ctx, "", false)
 		return
 	}
 	if l.OnChange != nil {
-		if err := l.OnChange(ctx, s); err != nil {
-			l.errText = "recording the change: " + err.Error()
-			l.Log.WarnContext(ctx, "directory: the change could not be recorded; the last good file stays in force", "error", err.Error())
+		published := false
+		publish := func() { l.Dir.set(s); published = true }
+		if err := l.OnChange(ctx, s, publish); err != nil {
+			if published {
+				l.Dir.set(cur)
+			}
+			l.setErr(ctx, "recording the change: "+err.Error(), true)
 			return
 		}
+		if !published {
+			l.Dir.set(s)
+		}
+	} else {
+		l.Dir.set(s)
 	}
-	l.Dir.set(s)
-	l.errText = ""
+	l.setErr(ctx, "", false)
 	l.Log.InfoContext(ctx, "directory: loaded a new file", "hash", s.Hash)
+}
+
+// setErr records the refusal text (logged when it changes) or clears it.
+func (l *Loader) setErr(ctx context.Context, text string, warn bool) {
+	l.mu.Lock()
+	changed := text != l.errText
+	l.errText = text
+	l.mu.Unlock()
+	if warn && changed {
+		l.Log.WarnContext(ctx, "directory: the file is refused; the last good one stays in force", "error", text)
+	}
 }
 
 // Run polls until ctx ends.

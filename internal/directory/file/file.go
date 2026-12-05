@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -65,11 +66,21 @@ func Parse(data []byte) (*Snapshot, error) {
 	var root yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&root); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("directory file: empty")
+		}
 		return nil, fmt.Errorf("directory file: not YAML: %w", err)
 	}
+	// Only io.EOF ends the stream: a later document that does not parse is an error too, never ignored.
 	var extra yaml.Node
-	if err := dec.Decode(&extra); err == nil {
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return nil, fmt.Errorf("directory file: not YAML: %w", err)
+		}
 		return nil, errors.New("directory file: more than one YAML document")
+	}
+	if err := noAnchors(&root); err != nil {
+		return nil, err
 	}
 	if root.Kind != yaml.DocumentNode || len(root.Content) != 1 {
 		return nil, errors.New("directory file: empty")
@@ -119,6 +130,19 @@ func Parse(data []byte) (*Snapshot, error) {
 		sort.Strings(refs)
 	}
 	return s, nil
+}
+
+// noAnchors refuses an anchor or an alias anywhere in the tree, on a scalar as on a container.
+func noAnchors(n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return errors.New("directory file: anchors and aliases are not allowed")
+	}
+	for _, c := range n.Content {
+		if err := noAnchors(c); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type pair struct {

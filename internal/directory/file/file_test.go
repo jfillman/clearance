@@ -110,6 +110,9 @@ func TestParseRefusals(t *testing.T) {
 		"members not a list":  {head + "groups:\n  a:\n    members: user:x\n", "members must be a list"},
 		"two documents":       {head + "---\n" + head, "more than one"},
 		"not a mapping":       {"- a\n", "must be a mapping"},
+		"later doc is broken": {head + "---\na: [\n", "not YAML"},
+		"scalar anchor":       {head + "groups:\n  a:\n    members: [&m user:x]\n", "anchors and aliases"},
+		"anchor on a mapping": {head + "groups: {}\napps: &x {}\n", "anchors and aliases"},
 		"not yaml":            {"a: [\n", "not YAML"},
 		"too large":           {head + "#" + strings.Repeat("x", MaxBytes), "larger than"},
 	} {
@@ -135,7 +138,11 @@ func TestPollKeepsLastGood(t *testing.T) {
 		t.Fatal(err)
 	}
 	var recorded []string
-	l.OnChange = func(_ context.Context, s *Snapshot) error { recorded = append(recorded, s.Hash); return nil }
+	l.OnChange = func(_ context.Context, s *Snapshot, publish func()) error {
+		recorded = append(recorded, s.Hash)
+		publish()
+		return nil
+	}
 	ctx := context.Background()
 
 	l.Poll(ctx) // same file: nothing
@@ -157,5 +164,62 @@ func TestPollKeepsLastGood(t *testing.T) {
 	}
 	if g := l.Dir.Groups(ctx, "user:dana"); len(g) != 1 {
 		t.Fatalf("dana's groups = %v", g)
+	}
+}
+
+// Apps reads groups and owners from one snapshot: with two files in play, each answer comes wholly from one of them.
+func TestAppsAndGroupsUseOneSnapshot(t *testing.T) {
+	a, err := Parse([]byte(fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Parse([]byte(strings.Replace(fixture, "[user:alice, user:Bob]", "[user:Bob]", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g := groupsIn(a, "user:alice"); len(g) != 1 {
+		t.Fatalf("alice in a: %v", g)
+	}
+	if g, ap := groupsIn(b, "user:alice"), appsIn(b, "user:alice"); g != nil || ap != nil {
+		t.Fatalf("alice removed in b still has %v %v", g, ap)
+	}
+	if ap := appsIn(a, "user:alice"); !reflect.DeepEqual(ap, []string{"web"}) {
+		t.Fatalf("alice's apps in a: %v", ap)
+	}
+	d := &Directory{}
+	d.set(a)
+	if d.Apps(context.Background(), "user:alice")[0] != "web" {
+		t.Fatal("Apps through the directory")
+	}
+}
+
+// A change whose record fails does not stay published; one whose record is written publishes inside OnChange.
+func TestPollPublishesInsideTheRecordAndRestoresOnFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dir.yaml")
+	write := func(s string) {
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(fixture)
+	l := NewLoader(path, nil)
+	first, _ := l.Load()
+	ctx := context.Background()
+	write(strings.Replace(fixture, "user:alice", "user:dana", 1))
+	l.OnChange = func(_ context.Context, s *Snapshot, publish func()) error {
+		if l.Dir.Snapshot().Hash != first.Hash {
+			t.Error("published before OnChange")
+		}
+		publish()
+		return context.DeadlineExceeded
+	}
+	l.Poll(ctx)
+	if l.Dir.Snapshot().Hash != first.Hash || l.Status().Error == "" {
+		t.Fatalf("a failed record left the new file in force: %+v", l.Status())
+	}
+	l.OnChange = func(_ context.Context, s *Snapshot, publish func()) error { publish(); return nil }
+	l.Poll(ctx)
+	if l.Dir.Snapshot().Hash == first.Hash || l.Status().Error != "" {
+		t.Fatalf("retry: %+v", l.Status())
 	}
 }

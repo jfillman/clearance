@@ -458,6 +458,7 @@ func TestRefused(t *testing.T) {
 		"web replicas":                      {[]string{"--set", "database.existingSecret=x", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s", "--set", "web.replicas=2"}, "web.replicas must be 1"},
 		"web route without parent":          {[]string{"--set", "database.existingSecret=x", "--set", "web.enabled=true", "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s", "--set", "httpRoutes.web.enabled=true"}, "httpRoutes.web.parentRefs is required"},
 		"directory with backstage":          {[]string{"--set", "database.existingSecret=x", "--set", "backstage.url=http://b.example.test", "--set", "directory.groups.a.members[0]=user:x"}, "directory and backstage.url are both set"},
+		"directory zero poll":               {[]string{"--set", "database.existingSecret=x", "--set", "directory.pollSeconds=0"}, "pollSeconds"},
 		"directory two sources":             {[]string{"--set", "database.existingSecret=x", "--set", "directory.existingConfigMap=d", "--set", "directory.groups.a.members[0]=user:x"}, "name one source"},
 		"eso without store":                 {[]string{"--set", "database.existingSecret=x", "--set", "externalSecrets.enabled=true"}, "secretStoreRef.name is required"},
 	} {

@@ -83,10 +83,12 @@
           "type": "string"
         },
         "pollSeconds": {
+          "description": "Seconds between re-reads; empty is the default (10). A number must be over 0 (0 would be dropped as unset).",
           "type": [
             "string",
             "number"
-          ]
+          ],
+          "exclusiveMinimum": 0
         }
       },
       "additionalProperties": false

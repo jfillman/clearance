@@ -46,7 +46,7 @@ document, and a file over 1 MiB.
 
 Chart values: `directory.groups` and `directory.apps` are rendered into a ConfigMap and mounted at `/etc/clearance/directory`; or
 `directory.existingConfigMap` mounts a ConfigMap you manage (for example from GitOps) that holds the file as `directory.yaml`.
-`directory.pollSeconds` sets the interval. Setting any of them with `backstage.url` is a render error.
+`directory.pollSeconds` sets the interval (empty is the default; a number must be over 0). Setting `groups`, `apps` or `existingConfigMap` with `backstage.url` is a render error; `pollSeconds` alone is not.
 
 ## Changes are evidence
 
