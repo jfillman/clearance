@@ -1342,6 +1342,23 @@
         ],
         "type": "object"
       },
+      "FileStatus": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "type": "object"
+      },
       "GateAdmission": {
         "properties": {
           "bundle": {
@@ -3844,6 +3861,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "directory": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "error": {
             "type": "string"

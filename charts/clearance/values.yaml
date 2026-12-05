@@ -355,6 +355,21 @@ token:
 agents:
   configMap: ""
 
+# The group directory from a file, for an install with no Backstage (docs/directory.md). groups maps a group name to its
+# members (user:<login>); apps maps an app to its owner group. Rendered into a ConfigMap mounted at /etc/clearance/directory
+# (CLEARANCE_DIRECTORY_FILE) in the core and the api, re-read without a restart. Or existingConfigMap: a ConfigMap you manage
+# (for example from GitOps) with the file as directory.yaml. Setting it with backstage.url is an error.
+directory:
+  groups: {}
+  #  team-web:
+  #    members: [user:alice, user:bob]
+  apps: {}
+  #  web:
+  #    owner: team-web
+  existingConfigMap: ""
+  # CLEARANCE_DIRECTORY_POLL_SECONDS: how often the file is re-read (empty: 10).
+  pollSeconds: ""
+
 # -- People and other identities ---------------------------------------------------------------------------------
 oidc:
   # CLEARANCE_OIDC_ISSUER and CLEARANCE_OIDC_AUDIENCE: people's OIDC issuer and their ID tokens' audience, together.
@@ -440,8 +455,8 @@ githubApp:
   # CLEARANCE_GITHUB_API (empty: https://api.github.com)
   api: ""
 
-# A Backstage catalog: the gate's group directory and app owners. Empty url: nobody is in any group, so no person
-# can clear a tier-2/3 change. The core and the api send a projected service-account token for tokenAudience,
+# A Backstage catalog: the gate's group directory and app owners. Empty url and no `directory` below: nobody is in any
+# group, so no person can clear a tier-2/3 change. With the file directory set instead, it supplies the groups. The core and the api send a projected service-account token for tokenAudience,
 # mounted at /var/run/clearance/backstage-token (BACKSTAGE_TOKEN_FILE).
 backstage:
   url: ""

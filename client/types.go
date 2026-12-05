@@ -1014,6 +1014,8 @@ type Ready struct {
 	Sync *SyncStatus `json:"sync,omitempty"`
 	// SyncReceive is the sync receiver's counters (C-24); absent when the receiver is off.
 	SyncReceive *SyncReceiveStatus `json:"sync_receive,omitempty"`
+	// Directory is the group directory file in force and why a newer file was refused (OS-13); absent when the directory is not a file.
+	Directory *DirectoryStatus `json:"directory,omitempty"`
 	// Indexes says whether the revocation and receipt indexes the packet routes rely on have been read; until they have those routes
 	// answer 503 with Retry-After while the core stays ready.
 	Indexes *IndexStatus `json:"indexes,omitempty"`
@@ -1038,6 +1040,14 @@ type IndexStatus struct {
 	Revocations    bool  `json:"revocations"`
 	Receipts       bool  `json:"receipts"`
 	FailedAttempts int64 `json:"failed_attempts"`
+}
+
+// DirectoryStatus is the group directory file's state in GET /readyz (OS-13): the sha256 of the file in force, and the
+// refusal of the file on disk, if any (the last good file stays in force).
+type DirectoryStatus struct {
+	Source string `json:"source"`
+	Hash   string `json:"hash,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // SyncReceiveStatus is the sync receiver's counters in GET /readyz (C-24): requests by result, batch sizes and the writer queue,

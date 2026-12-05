@@ -44,6 +44,55 @@
       },
       "additionalProperties": false
     },
+    "directory": {
+      "type": "object",
+      "description": "The group directory from a file (docs/directory.md): groups, apps and existingConfigMap are alternatives to backstage.url.",
+      "properties": {
+        "groups": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^user:.+"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "apps": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": [
+              "owner"
+            ],
+            "properties": {
+              "owner": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "existingConfigMap": {
+          "type": "string"
+        },
+        "pollSeconds": {
+          "description": "Seconds between re-reads; empty is the default (10). A number must be over 0 (0 would be dropped as unset).",
+          "type": [
+            "string",
+            "number"
+          ],
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
     "route": {
       "type": "object",
       "properties": {

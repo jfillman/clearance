@@ -174,6 +174,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | Variable | Meaning |
 |---|---|
 | `CLEARANCE_DSN` | The Postgres DSN. Required unless `--memory`. |
+| `CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS` | The [group directory file](directory.md) (OS-13): the gate's groups and app owners without Backstage. The core refuses to start when it and `BACKSTAGE_URL` are both set, or when the file is invalid. The file is re-read every `CLEARANCE_DIRECTORY_POLL_SECONDS` (default 10) without a restart; a valid new file is recorded as `directory.load`, an invalid one is refused and the last good one stays in force. |
 | `CLEARANCE_DB_AUTH` | `password` (default: the DSN's password, exactly as before) or `iam` (a token minted for each connection, no stored password). [Database authentication](#database-authentication). |
 | `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `iam` only: the token provider (default `aws-rds`), its region (default: read from the database host name), and the pinned CA bundle (required). Setting one without `CLEARANCE_DB_AUTH=iam` is an error. The same variables apply to clearance-api, `clearance-slack` and the `chain verify` and `packet` commands. |
 | `CLEARANCE_LISTEN` | Listen address (default `:8080`). |
