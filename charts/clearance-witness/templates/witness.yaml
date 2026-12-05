@@ -65,7 +65,7 @@ spec:
       serviceAccountName: {{ include "witness.fullname" . }}
       automountServiceAccountToken: false
       enableServiceLinks: false
-      {{- with .Values.imagePullSecrets }}
+      {{- with (include "witness.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       securityContext:

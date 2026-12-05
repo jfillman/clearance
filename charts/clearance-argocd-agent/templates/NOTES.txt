@@ -1,0 +1,11 @@
+The Clearance Argo CD gate agent {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
+
+Argo CD pulls two more images, which this chart does not run. Give them to Argo CD's repo-server (docs/install-argocd-plugin.md):
+
+  plugin sidecar image:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") }}
+  CLEARANCE_WAIT_IMAGE:        {{ include "agent.extraImage" (dict "ctx" $ "image" .Values.waitImage "name" "clearance-wait") }}
+{{- if .Values.waitJob.image }}
+  waitJob.image (this chart):  {{ include "agent.mirrorRef" (dict "ctx" $ "ref" .Values.waitJob.image) }}
+{{- end }}
+
+The wait image Argo CD runs and waitJob.image (what the admission policy pins) must be the same reference.

@@ -6,8 +6,15 @@
 podSecurity:
   ids: fixed
 
+# One registry for every image the chart renders (OS-7); an image's own repository, when set, is used as written. See the
+# clearance chart's values.yaml and docs/verify-images.md.
+global:
+  imageRegistry: ""
+  imagePullSecrets: []
+
 image:
-  repository: ghcr.io/jfillman/clearance-witness
+  # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-witness. A value here is used as written.
+  repository: ""
   # Empty: the chart's appVersion.
   tag: ""
   # sha256:..., to pin by digest (the tag is then only a label).

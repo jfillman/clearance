@@ -157,3 +157,27 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if not (has $m (list "fixed" "platform")) }}{{ fail (printf "podSecurity.ids must be fixed or platform, got %q" $m) }}{{ end -}}
 {{- if eq $m "fixed" }}true{{ end -}}
 {{- end -}}
+
+{{- /* OS-7: one registry for every image. global.imageRegistry replaces the registry part of an image this chart renders; a
+       per-image repository, when set, is used as written. global.imagePullSecrets are added to the chart's imagePullSecrets. */ -}}
+{{- define "agent.repo" -}}
+{{- $reg := trimSuffix "/" ((.ctx.Values.global | default dict).imageRegistry | default "") -}}
+{{- if .repo -}}{{ .repo }}{{- else -}}{{ default "ghcr.io" $reg }}/jfillman/{{ .name }}{{- end -}}
+{{- end -}}
+{{- /* A full image reference with its registry replaced by global.imageRegistry (unchanged when that is empty). */ -}}
+{{- define "agent.mirrorRef" -}}
+{{- $reg := trimSuffix "/" ((.ctx.Values.global | default dict).imageRegistry | default "") -}}
+{{- if and $reg .ref -}}
+{{- $path := regexReplaceAll "^([^/]*[.:][^/]*|localhost)/" .ref "" -}}
+{{ $reg }}/{{ $path }}
+{{- else -}}{{ .ref }}{{- end -}}
+{{- end -}}
+{{- define "agent.pullSecrets" -}}
+{{- $g := (.Values.global | default dict) -}}
+{{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
+{{- end -}}
+{{- /* The plugin's and the wait Job's image references for NOTES: (dict "ctx" $ "image" .Values.cmpImage "name" "clearance-cmp") */ -}}
+{{- define "agent.extraImage" -}}
+{{- $r := include "agent.repo" (dict "ctx" .ctx "repo" .image.repository "name" .name) -}}
+{{- if .image.digest -}}{{ $r }}@{{ .image.digest }}{{- else -}}{{ $r }}:{{ .image.tag | default (printf "v%s" .ctx.Chart.AppVersion) }}{{- end -}}
+{{- end -}}

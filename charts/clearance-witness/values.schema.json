@@ -3,6 +3,32 @@
   "title": "clearance-witness chart values (the platform key; other values are documented in values.yaml)",
   "type": "object",
   "properties": {
+    "global": {
+      "type": "object",
+      "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written.",
+      "properties": {
+        "imageRegistry": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9._-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?)?$"
+        },
+        "imagePullSecrets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "podSecurity": {
       "type": "object",
       "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",

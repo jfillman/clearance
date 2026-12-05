@@ -19,7 +19,7 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ .Values.serviceAccount.name }}
-      {{- with .Values.imagePullSecrets }}
+      {{- with (include "observe.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.hostAliases }}
@@ -35,7 +35,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector
-          image: {{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "observe.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-observe-k8s") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - run

@@ -121,7 +121,7 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ $name }}
-      {{- with .Values.imagePullSecrets }}
+      {{- with (include "agent.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       securityContext:
@@ -132,7 +132,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: grant-expiry
-          image: {{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "agent.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-argocd-agent") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: [/grant-expiry]
           args:
@@ -146,9 +146,9 @@ spec:
             {{- end }}
             - --max-cache-age={{ $ge.maxCacheAge }}
             {{- with .Values.waitJob.image }}
-            - --wait-image={{ . }}
+            - --wait-image={{ include "agent.mirrorRef" (dict "ctx" $ "ref" .) }}
             {{- with $.Values.waitJob.previousImage }}
-            - --wait-previous-image={{ . }}
+            - --wait-previous-image={{ include "agent.mirrorRef" (dict "ctx" $ "ref" .) }}
             {{- end }}
             - --wait-url={{ $.Values.waitJob.url | default $.Values.coreURL }}
             {{- with $.Values.waitJob.previousURL }}

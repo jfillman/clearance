@@ -4,7 +4,8 @@ name: release
 # the Helm chart (oci://ghcr.io/jfillman/charts/clearance), the Argo CD gate's three images (clearance-argocd-agent,
 # clearance-cmp, clearance-wait) and the agent chart (oci://ghcr.io/jfillman/charts/clearance-argocd-agent), and reruns the chart's install test on the published
 # chart and image, and the smoke test on the pushed clearance-cmp image of each architecture, before the Release is
-# made. The tag is cut by hand after the version-bump PR merges and main's CI is green (never off a red main).
+# made. Each image's Sigstore bundle, the trusted root it verified against, and a signed manifest of every image and chart by
+# digest are Release assets, so an image verifies with no network (docs/verify-images.md). The tag is cut by hand after the version-bump PR merges and main's CI is green (never off a red main).
 on:
   push:
     tags: ["v*.*.*"]
@@ -141,7 +142,8 @@ jobs:
           IMAGE: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
-          cosign sign --yes "$IMAGE"
+          mkdir -p bundles
+          cosign sign --yes --bundle "bundles/clearance-${GITHUB_REF_NAME}.sigstore.json" "$IMAGE"
           cosign verify "$IMAGE" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yaml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
@@ -160,6 +162,11 @@ jobs:
         with:
           name: sbom
           path: clearance-${{ github.ref_name }}.spdx.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-clearance
+          path: bundles/
           if-no-files-found: error
 
   # The Argo CD gate's images, built like the Go image above: ghcr.io/jfillman/<name>:vX.Y.Z for the agent
@@ -221,9 +228,11 @@ jobs:
       - name: sign the image index (keyless) and verify the signature
         env:
           IMAGE: ${{ steps.ref.outputs.ref }}@${{ steps.build.outputs.digest }}
+          NAME: ${{ matrix.name }}
         run: |
           set -euo pipefail
-          cosign sign --yes "$IMAGE"
+          mkdir -p bundles
+          cosign sign --yes --bundle "bundles/${NAME}-${GITHUB_REF_NAME}.sigstore.json" "$IMAGE"
           cosign verify "$IMAGE" \
             --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yaml@${GITHUB_REF}" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
@@ -240,6 +249,11 @@ jobs:
         with:
           name: digest-${{ matrix.name }}
           path: digests/${{ matrix.name }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.name }}
+          path: bundles/
           if-no-files-found: error
 
   # The smoke test of the clearance-cmp image provider-images PUSHED (I-74): cmp-gates tested an image built for that
@@ -475,15 +489,22 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.11"
+      - uses: sigstore/cosign-installer@v4.1.1
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bundle-*
+          path: dist
+          merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           name: sbom
@@ -493,6 +514,38 @@ jobs:
           pattern: digest-*
           path: digests
           merge-multiple: true
+      # The mirror's one file (OS-7): every image and chart of this release by digest, signed keyless by this workflow (a Sigstore
+      # bundle), with the trusted root the signatures verify against. tools/imagemanifest writes it from the digests the jobs
+      # above recorded; the signature is then verified with the network namespace off, the offline path docs/verify-images.md gives.
+      - name: write the image manifest, sign it, and verify it offline
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          IMAGE: ${{ needs.image.outputs.ref }}
+          IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
+          CHART_DIGEST: ${{ needs.chart.outputs.digest }}
+          AGENT_CHART_DIGEST: ${{ needs.agent-chart.outputs.digest }}
+          OBSERVE_K8S_CHART_DIGEST: ${{ needs.observe-k8s-chart.outputs.digest }}
+          OBSERVE_AWS_CHART_DIGEST: ${{ needs.observe-aws-chart.outputs.digest }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          args=(-version "$GITHUB_REF_NAME" -image "clearance=${IMAGE}@${IMAGE_DIGEST}")
+          for f in digests/*; do
+            n=$(basename "$f")
+            args+=(-image "${n}=ghcr.io/${owner}/${n}@$(cat "$f")")
+          done
+          args+=(-chart "clearance=ghcr.io/${owner}/charts/clearance@${CHART_DIGEST}"
+                 -chart "clearance-argocd-agent=ghcr.io/${owner}/charts/clearance-argocd-agent@${AGENT_CHART_DIGEST}"
+                 -chart "clearance-observe-k8s=ghcr.io/${owner}/charts/clearance-observe-k8s@${OBSERVE_K8S_CHART_DIGEST}"
+                 -chart "clearance-observe-aws=ghcr.io/${owner}/charts/clearance-observe-aws@${OBSERVE_AWS_CHART_DIGEST}")
+          m="clearance-${GITHUB_REF_NAME}-images.json"
+          go run ./tools/imagemanifest "${args[@]}" > "dist/$m"
+          cosign trusted-root create --with-default-services --out dist/trusted_root.json
+          cosign sign-blob --yes --bundle "dist/${m}.sigstore.json" "dist/$m"
+          id="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yaml@${GITHUB_REF}"
+          # No network: a fresh network namespace has no interface but loopback, so this passes only if bundle and root are enough.
+          sudo unshare --net -- "$(command -v cosign)" verify-blob --bundle "dist/${m}.sigstore.json" --trusted-root dist/trusted_root.json \
+            --certificate-identity "$id" --certificate-oidc-issuer https://token.actions.githubusercontent.com "dist/$m"
       - name: publish the GitHub Release with the changelog section as its notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -530,6 +583,7 @@ jobs:
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
           - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`
+          - Mirror and offline verification (docs/verify-images.md): \`clearance-${GITHUB_REF_NAME}-images.json\` lists every image and chart above by digest, signed by \`clearance-${GITHUB_REF_NAME}-images.json.sigstore.json\`; each image's own Sigstore bundle is \`<image>-${GITHUB_REF_NAME}.sigstore.json\`; \`trusted_root.json\` is the trusted root they verify against
           EOF
           # The compatibility table (N-6c) is a release asset: `clearance upgrade check --to $GITHUB_REF_NAME` reads it.
           cp internal/compat/compat.json dist/compat.json

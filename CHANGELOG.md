@@ -11,6 +11,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: mirror-ready charts and images that verify offline (OS-7).** Every chart takes
+  `global.imageRegistry` and `global.imagePullSecrets`: the registry part of every image a chart renders is replaced (the
+  Argo CD agent chart's wait image, its admission policy pin and its notes included), so a disconnected install needs one value.
+  An image's own `repository`, when set, wins; the `repository` defaults are now empty and resolve to the same
+  `ghcr.io/jfillman/<name>` references as before, so a render without the new values is unchanged. Each release attaches
+  `clearance-vX.Y.Z-images.json` (every image and chart by digest), its signature bundle, each image's Sigstore bundle and
+  `trusted_root.json`, so a signature verifies with `cosign verify-blob --bundle ... --trusted-root ...` and no network, with no
+  new key. See `docs/verify-images.md`.
+
 - **OpenShift and KServe support: platform kinds (OS-4).** The gate matches kinds on API group and kind (a `group/Kind` entry), so two
   kinds that share a name in different groups are told apart; bare entries keep their meaning. Tier 3: OpenShift cluster configuration,
   machine configuration, SecurityContextConstraints, Operator Lifecycle Manager kinds, `CustomResourceDefinition`, OpenShift AI's
