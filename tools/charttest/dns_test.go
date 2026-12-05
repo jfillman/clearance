@@ -2,6 +2,7 @@ package charttest
 
 import (
 	"fmt"
+	"os"
 	"testing"
 )
 
@@ -52,8 +53,62 @@ func peerNamespace(peer any) string {
 	return s
 }
 
+// withWeb enables the web UI so its NetworkPolicy renders.
+var withWeb = []string{"--set", "web.enabled=true", "--set", "web.publicURL=https://c.example.test", "--set", "web.issuer=https://i.example.test", "--set", "web.clientSecret.existingSecret=s"}
+
 func openshiftRender(t *testing.T) []obj {
-	return render(t, "-f", valuesFile("verify-values.yaml"), "-f", valuesFile("overlay-openshift.yaml"))
+	return render(t, append([]string{"-f", valuesFile("verify-values.yaml"), "-f", valuesFile("overlay-openshift.yaml")}, withWeb...)...)
+}
+
+// webDNSPorts returns the ports of the DNS rule (to peers in namespace ns) of the web policy.
+func webDNSPorts(t *testing.T, objs []obj, ns string) map[string]bool {
+	t.Helper()
+	for _, o := range objs {
+		if o["kind"] != "NetworkPolicy" || get(o, "metadata", "labels", "app.kubernetes.io/component") != "web" {
+			continue
+		}
+		for _, r := range egressRules([]obj{o}) {
+			if to, _ := r.rule["to"].([]any); len(to) == 1 && peerNamespace(to[0]) == ns {
+				return rulePorts(r.rule)
+			}
+		}
+	}
+	t.Fatalf("the web policy has no DNS rule to %s", ns)
+	return nil
+}
+
+func TestWebDNSRule(t *testing.T) {
+	got := webDNSPorts(t, openshiftRender(t), "openshift-dns")
+	if len(got) != 4 || !got["UDP/53"] || !got["TCP/53"] || !got["UDP/5353"] || !got["TCP/5353"] {
+		t.Errorf("web DNS rule on OpenShift opens %v, want UDP and TCP on 53 and 5353", got)
+	}
+	got = webDNSPorts(t, render(t, append([]string{"-f", valuesFile("verify-values.yaml")}, withWeb...)...), "kube-system")
+	if len(got) != 2 || !got["UDP/53"] || !got["TCP/53"] {
+		t.Errorf("web DNS rule by default opens %v, want UDP and TCP 53", got)
+	}
+}
+
+// A release upgraded with --reuse-values has no networkPolicy.dns.ports: the rule must still be 53, never an empty list (all ports).
+func TestDNSPortsAbsentKeeps53(t *testing.T) {
+	dir := t.TempDir()
+	f := dir + "/v.yaml"
+	if err := os.WriteFile(f, []byte("networkPolicy:\n  dns:\n    ports: null\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"-f", valuesFile("verify-values.yaml"), "-f", f}, withWeb...)
+	objs := render(t, args...)
+	n := 0
+	for _, r := range egressRules(objs) {
+		if to, _ := r.rule["to"].([]any); len(to) == 1 && peerNamespace(to[0]) == "kube-system" {
+			n++
+			if got := rulePorts(r.rule); len(got) != 2 || !got["UDP/53"] || !got["TCP/53"] {
+				t.Errorf("%s: with ports unset the DNS rule opens %v, want UDP and TCP 53", r.policy, got)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no DNS rule rendered")
+	}
 }
 
 func TestOpenShiftDNSRule(t *testing.T) {

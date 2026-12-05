@@ -54,3 +54,10 @@ time or equipment may need your employer's written approval.
 2. Fork the repository and create a branch from `main`.
 3. Keep commits focused and signed off.
 4. Open a pull request and describe what changed and why.
+
+## GitHub Actions are pinned by commit SHA
+
+A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by
+tag, because a tag can be moved to other code. The `actions-pinned` check enforces it
+(`tools/pinned-actions/check.sh`). Resolve a tag with `gh api repos/<owner>/<repo>/commits/<tag> -q .sha`.
+Dependabot keeps the SHAs and their version comments current.

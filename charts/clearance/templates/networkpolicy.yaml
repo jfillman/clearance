@@ -7,7 +7,7 @@
       podSelector:
         matchLabels: {{ toYaml $np.dns.podSelector | nindent 10 }}
   ports:
-    {{- range $np.dns.ports }}
+    {{- range (default (list 53) $np.dns.ports) }}
     - {protocol: UDP, port: {{ . }}}
     - {protocol: TCP, port: {{ . }}}
     {{- end }}
@@ -158,7 +158,7 @@ spec:
           podSelector:
             matchLabels: {{ toYaml $np.dns.podSelector | nindent 14 }}
       ports:
-        {{- range $np.dns.ports }}
+        {{- range (default (list 53) $np.dns.ports) }}
         - {protocol: UDP, port: {{ . }}}
         - {protocol: TCP, port: {{ . }}}
         {{- end }}

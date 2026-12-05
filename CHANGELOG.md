@@ -17,6 +17,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   longer needs a DNS `extraEgress` entry. The rule selects the namespace by its name label and opens 5353 to no other namespace.
   The live check on OpenShift is still owed.
 
+- **Every GitHub Action is pinned by commit SHA.** The workflows and the `terraform/` and `register/` composite
+  actions you run in your own CI now pin each third-party action by full commit SHA with its version in a comment,
+  so a moved tag cannot change what runs. The new `actions-pinned` check keeps it that way, and Dependabot now
+  also updates the actions in `terraform/` and `register/`.
+
 - **OpenShift and KServe support: the group directory from a file (OS-13).** `CLEARANCE_DIRECTORY_FILE` names a YAML file
   (`apiVersion: clearance.directory/v1`: `groups` with `members`, `apps` with an `owner` group) that serves the gate's group, owner
   and owned-apps lookups for an install with no Backstage, so the approver rules work unchanged. Parsing is strict. The core
