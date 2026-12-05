@@ -1,0 +1,3 @@
+# Layered over minimal-values.yaml in CI: platform-assigned IDs (no runAsUser, runAsGroup or fsGroup).
+podSecurity:
+  ids: platform

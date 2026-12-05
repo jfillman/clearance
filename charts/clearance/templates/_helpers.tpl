@@ -569,11 +569,21 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 {{- end }}
 {{- end -}}
 
+{{- /* podSecurity.ids: "fixed" (the default) pins uid and gid 65532; "platform" omits runAsUser, runAsGroup and fsGroup so the platform (OpenShift's restricted-v2 SCC)
+       assigns them from the namespace's range. Everything else in the contexts is the same in both modes. Renders "true" for fixed, nothing for platform. */}}
+{{- define "clearance.fixedIDs" -}}
+{{- $m := (.Values.podSecurity | default dict).ids | default "fixed" -}}
+{{- if not (has $m (list "fixed" "platform")) }}{{ fail (printf "podSecurity.ids must be fixed or platform, got %q" $m) }}{{ end -}}
+{{- if eq $m "fixed" }}true{{ end -}}
+{{- end -}}
+
 {{- define "clearance.podSecurityContext" -}}
 runAsNonRoot: true
+{{- if include "clearance.fixedIDs" . }}
 runAsUser: 65532
 runAsGroup: 65532
 fsGroup: 65532
+{{- end }}
 seccompProfile:
   type: RuntimeDefault
 {{- end -}}
@@ -582,8 +592,10 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 privileged: false
 runAsNonRoot: true
+{{- if include "clearance.fixedIDs" . }}
 runAsUser: 65532
 runAsGroup: 65532
+{{- end }}
 capabilities:
   drop: ["ALL"]
 seccompProfile:

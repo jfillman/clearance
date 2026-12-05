@@ -1,6 +1,12 @@
 # Clearance's Kubernetes audit collector (providers/observe-k8s). Install it on the cluster whose API server audit
 # policy and webhook it serves (hangar-prod; hangar-dev as the lab), in its own namespace. docs/observe-k8s.md is the
 # design; docs/observe-k8s-runbook.md is what the operator does to the API server.
+# fixed (the default): uid and gid 65532 as before. platform: runAsUser, runAsGroup and fsGroup are omitted so the platform
+# assigns them (OpenShift's restricted-v2 SCC). runAsNonRoot, the read-only root filesystem, dropped capabilities, no privilege
+# escalation and the RuntimeDefault seccomp profile stay in both modes.
+podSecurity:
+  ids: fixed
+
 image:
   repository: ghcr.io/jfillman/clearance-observe-k8s
   # Empty: v plus the chart's appVersion (the image's release tag).

@@ -1,0 +1,45 @@
+# clearance
+
+The core, api, web UI, Slack service, GRC service and hosted verify page. `values.yaml` documents every value; `docs/install.md` is the install guide.
+
+## OpenShift and platform-assigned IDs
+
+`podSecurity.ids` takes `fixed` (the default) or `platform`.
+
+- `fixed`: pods and containers run as uid and gid 65532, as in every earlier release. The default render is unchanged.
+- `platform`: `runAsUser`, `runAsGroup` and `fsGroup` are omitted, so the platform assigns them. On OpenShift the default
+  `restricted-v2` SCC takes them from the namespace's range and runs the process with group 0. `runAsNonRoot`, the read-only root
+  filesystem, dropped capabilities, `allowPrivilegeEscalation: false` and the `RuntimeDefault` seccomp profile stay in both modes.
+
+```
+helm install <release> <chart> --set podSecurity.ids=platform -f your-values.yaml
+```
+
+With `fixed` on OpenShift, SCC admission refuses the pods (uid 65532 is outside the namespace's range). Every path a process
+writes is a mounted volume, so an arbitrary uid can write it; no image directory needs to be writable. `tools/image-uid-test.sh`
+starts an image as a random uid with group 0 and a read-only root.
+
+Values are checked by `values.schema.json`.
+
+### Exposure
+
+Each of core, api, web and slack can be exposed by any mix of a Gateway API `HTTPRoute` (`httpRoutes.<component>`), an OpenShift
+`Route` (`route.<component>`) and a Kubernetes `Ingress` (`ingress.<component>`). All are off by default, and `parentRefs` is
+required only when the HTTPRoute is on.
+
+```
+route:
+  core:
+    enabled: true
+    host: clearance.apps.example.test   # optional: the platform assigns one when empty
+    tls:
+      termination: edge                 # or reencrypt (core and api, with tls.enabled)
+      insecureEdgeTerminationPolicy: Redirect
+```
+
+Edge termination sends plain http to the pod, so `tls.plainHttp` stays true; `reencrypt` sends https to the pod's `tls.port` and
+takes `tls.destinationCACertificate` for the CA that signed it. With `networkPolicy.enabled`, allow the router in
+`networkPolicy.<component>.from` (on OpenShift, a namespaceSelector on `network.openshift.io/policy-group: ingress`).
+
+The verify page has the same three choices: `verifyPage.httpRoute.enabled` (default true), `verifyPage.route` and
+`verifyPage.ingress`. A host is required for the Route and the Ingress, and only `/s/` reaches the pod.
