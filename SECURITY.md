@@ -20,7 +20,8 @@ covers upgrading.
 ## Scope
 
 This repository's core server and CLI, its Helm charts, its container images, and the Go and Python clients.
-Problems in a dependency are in scope when they affect Clearance as shipped. To check that an image or release
-asset is the one we published, see [docs/verify-images.md](docs/verify-images.md).
+Problems in a dependency are in scope when they affect Clearance as shipped. To check that a container image,
+chart or the signed image manifest is the one we published, see [docs/verify-images.md](docs/verify-images.md);
+other release assets can be checked against the release's `SHA256SUMS`.
 
 The user interface lives in [jfillman/clearance-ui](https://github.com/jfillman/clearance-ui) and has its own policy.
