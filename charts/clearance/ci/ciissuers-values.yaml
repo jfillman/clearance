@@ -1,0 +1,11 @@
+# Trusted CI issuers beyond GitHub Actions (render tests, helm lint and kubeconform). Off in the default render, which must
+# stay byte-identical. Example names only.
+database:
+  existingSecret: clearance-db
+ciIssuers:
+  - name: gitlab
+    issuer: https://gitlab.example.test
+    audience: clearance
+    allowed: ["repo:gitlab.example.test/acme/*"]
+    keyRefresh: 10m
+    keyMaxStale: 2h

@@ -112,8 +112,8 @@
     },
     "repo": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-      "description": "owner/name, compared lowercased."
+      "pattern": "^[A-Za-z0-9_.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.-]+)+$",
+      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased."
     },
     "pr": {
       "type": "integer",
@@ -248,6 +248,10 @@
     "protected": {
       "type": "boolean",
       "description": "The environment (or workspace) is protected; default true."
+    },
+    "enforcement": {
+      "enum": ["enforce", "record-only"],
+      "description": "How the provider applies the decision; default enforce. record-only: Clearance classifies the change and records what it would have decided (coverage recorded-not-gated), and opens no change: nothing holds, nothing is cleared (docs/gate.md, Record-only mode)."
     },
     "treeDigest": {
       "description": "The manifest-tree digest (docs/gate.md); for a Terraform plan absent or the plan's digest. A placeholder (64 copies of one digit, or sha256 of nothing) is flagged tree:unbound, or refused DG-UNBOUND where the deployment says so.",

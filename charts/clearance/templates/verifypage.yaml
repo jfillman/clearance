@@ -2,8 +2,13 @@
 {{- /* The hosted verify page (P-3): a public, read-only listener of the core. Nothing here renders unless verifyPage.enabled, and it is not to be
        enabled until the security review pass in docs/statement.md has signed it off. No host name, address or alias is rendered from a default. */}}
 {{- $v := .Values.verifyPage }}
-{{- if not $v.httpRoute.parentRefs }}{{ fail "verifyPage.httpRoute.parentRefs is required when verifyPage.enabled" }}{{ end }}
-{{- if not $v.httpRoute.hostnames }}{{ fail "verifyPage.httpRoute.hostnames is required when verifyPage.enabled: the page's hostname is never a default" }}{{ end }}
+{{- if $v.httpRoute.enabled }}
+{{- if not $v.httpRoute.parentRefs }}{{ fail "verifyPage.httpRoute.parentRefs is required when verifyPage.httpRoute.enabled" }}{{ end }}
+{{- if not $v.httpRoute.hostnames }}{{ fail "verifyPage.httpRoute.hostnames is required when verifyPage.httpRoute.enabled: the page's hostname is never a default" }}{{ end }}
+{{- end }}
+{{- if and $v.route.enabled (not $v.route.host) }}{{ fail "verifyPage.route.host is required when verifyPage.route.enabled: the page's hostname is never a default" }}{{ end }}
+{{- if and $v.ingress.enabled (not $v.ingress.host) }}{{ fail "verifyPage.ingress.host is required when verifyPage.ingress.enabled: the page's hostname is never a default" }}{{ end }}
+{{- if not (or $v.httpRoute.enabled $v.route.enabled $v.ingress.enabled) }}{{ fail "verifyPage.enabled needs one of verifyPage.httpRoute.enabled, verifyPage.route.enabled or verifyPage.ingress.enabled: nothing would expose the page" }}{{ end }}
 {{- if and .Values.networkPolicy.enabled (not $v.networkPolicy.from) }}{{ fail "verifyPage.networkPolicy.from is required when verifyPage.enabled with networkPolicy.enabled: the Gateway's pods or namespace" }}{{ end }}
 {{- $hops := int $v.limits.trustedProxyHops }}
 {{- if $v.directExposure }}
@@ -26,6 +31,7 @@ spec:
     {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 4 }}
   ports:
     - {name: verify, port: {{ $v.port }}, targetPort: verify, protocol: TCP}
+{{- if $v.httpRoute.enabled }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -45,6 +51,81 @@ spec:
       backendRefs:
         - name: {{ include "clearance.coreName" . }}-verify
           port: {{ $v.port }}
+{{- end }}
+{{- if $v.route.enabled }}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{ include "clearance.fullname" . }}-verify
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: verify
+  {{- with $v.route.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  host: {{ $v.route.host | quote }}
+  # Only the page's own paths reach the pod; the health probe is not routed.
+  path: /s/
+  to:
+    kind: Service
+    name: {{ include "clearance.coreName" . }}-verify
+    weight: 100
+  port:
+    targetPort: verify
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: {{ $v.route.tls.insecureEdgeTerminationPolicy | default "Redirect" }}
+    {{- with $v.route.tls.certificate }}
+    certificate: |
+      {{- . | nindent 6 }}
+    {{- end }}
+    {{- with $v.route.tls.key }}
+    key: |
+      {{- . | nindent 6 }}
+    {{- end }}
+    {{- with $v.route.tls.caCertificate }}
+    caCertificate: |
+      {{- . | nindent 6 }}
+    {{- end }}
+    {{- with $v.route.tls.externalCertificate }}
+    externalCertificate: {name: {{ . | quote }}}
+    {{- end }}
+  wildcardPolicy: None
+{{- end }}
+{{- if $v.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "clearance.fullname" . }}-verify
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: verify
+  {{- with $v.ingress.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $v.ingress.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  rules:
+    - host: {{ $v.ingress.host | quote }}
+      http:
+        paths:
+          - path: /s/
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "clearance.coreName" . }}-verify
+                port: {name: verify}
+  {{- if $v.ingress.tls.secretName }}
+  tls:
+    - secretName: {{ $v.ingress.tls.secretName | quote }}
+      hosts: [{{ $v.ingress.host | quote }}]
+  {{- end }}
+{{- end }}
 {{- if $v.logKeys }}
 ---
 apiVersion: v1

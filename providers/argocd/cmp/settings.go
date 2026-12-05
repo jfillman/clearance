@@ -47,6 +47,7 @@ var Settings = []Setting{
 	{Name: "CLEARANCE_CMP_CALL_TIMEOUT", Rule: RuleDefault, Default: "20s"},
 	{Name: NetnsEnv, Rule: RuleDefault, Default: "try"},
 	{Name: LKGEnv, Rule: RuleDefault, Default: "off"},
+	{Name: ModeEnv, Rule: RuleDefault, Default: "enforce"},
 	{Name: FSSandboxEnv, Rule: RuleDefault, Default: "try"},
 	{Name: EnvRenderTimeout, Rule: RuleDefault, Default: "30s"},
 	{Name: EnvMaxCPU, Rule: RuleDefault, Default: "30s"},

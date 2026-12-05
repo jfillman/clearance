@@ -11,6 +11,24 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **CI identity support (OS-9): trusted CI issuers beyond GitHub Actions.** Contract additions: the trusted-issuer
+  configuration (`CLEARANCE_CI_ISSUERS`, chart `ciIssuers`) and a new principal form. A verified token from a listed CI issuer
+  (GitLab CI first, GitLab.com or self-managed) is the principal `<name>:repo:<host>/<path>`, kind `ci-identity`, with the
+  repository `<host>/<path>` that `DG-REPO` binds the caller to, so two hosts cannot collide. GitHub Actions is the built-in
+  entry: `CLEARANCE_GITHUB_OIDC_*` and its principals (`github:repo:<owner>/<name>:...`) are unchanged. A change request's `repo`
+  now accepts `<host>/<path>` with subgroups (`schemas/change-request.schema.json`, `schemas/change-description.schema.json`);
+  every value accepted before is still accepted. `clearance register` reads GitLab CI's `CI_SERVER_HOST`, `CI_PROJECT_PATH`,
+  `CI_COMMIT_SHA`, `CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_DIFF_BASE_SHA` and `GITLAB_USER_LOGIN`, and the job token in
+  `CLEARANCE_ID_TOKEN` (`id_tokens`); `docs/gate.md` and `register/README.md` have a `.gitlab-ci.yml` example. Not included:
+  GitLab merge-request status checks.
+
+- **Record-only mode for the Argo CD plugin (OS-3, OpenShift and KServe support).** `CLEARANCE_CMP_MODE=record-only` registers
+  every render and gets the tier and the decision, then never refuses a render and never injects the PreSync wait Job. The
+  core writes one `deploy.recorded` record per registration (`enforcement: record-only`, `would_have`, for example "would hold
+  at tier 2 by rule kind:InferenceService") under a new coverage state, `recorded-not-gated`, and opens no change, so a change
+  synced this way is never counted as cleared and the packet lists it as recorded, not gated. `clearance-cmp doctor` reports
+  the mode. The default is `enforce`, unchanged. The change request gains an optional `enforcement` field.
+
 - OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
   `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.

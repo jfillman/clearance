@@ -70,9 +70,11 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
+        {{- if include "witness.fixedIDs" . }}
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- end }}
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -99,8 +101,10 @@ spec:
             readOnlyRootFilesystem: true
             privileged: false
             runAsNonRoot: true
+            {{- if include "witness.fixedIDs" . }}
             runAsUser: 65532
             runAsGroup: 65532
+            {{- end }}
             capabilities:
               drop: [ALL]
           volumeMounts:

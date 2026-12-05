@@ -9,6 +9,12 @@
 # database.auth may be anything. docs/core.md, The hosted-recorder mode.
 mode: standard
 
+# podSecurity.ids: fixed (the default) runs every pod as uid and gid 65532. platform omits runAsUser, runAsGroup and fsGroup so
+# the platform assigns them (OpenShift's restricted-v2 SCC, from the namespace's range). runAsNonRoot, the read-only root
+# filesystem, dropped capabilities, no privilege escalation and the RuntimeDefault seccomp profile stay in both modes.
+podSecurity:
+  ids: fixed
+
 image:
   repository: ghcr.io/jfillman/clearance
   # Default: "v" + the chart's appVersion (the release that packaged this chart).
@@ -384,6 +390,19 @@ githubActions:
   # CLEARANCE_GITHUB_OIDC_KEY_REFRESH and _KEY_MAX_STALE: as oidc.keyRefresh and keyMaxStale, for GitHub's keys. Needs audience.
   keyRefresh: ""
   keyMaxStale: ""
+
+# Other CI systems whose OIDC ID tokens are trusted as a repository identity (CLEARANCE_CI_ISSUERS; GitLab CI first).
+# GitHub Actions stays the githubActions block above. Each entry: name (the principal prefix: gitlab:repo:<host>/<path>),
+# issuer (https, exactly the token's iss; its host is the <host>), audience, allowed (globs on repo:<host>/<path>, required),
+# and optionally jwksURL (default: the jwks_uri of the issuer's discovery document), repositoryClaim (default project_path),
+# refClaim (default ref), pipelineClaim (default pipeline_id), keyRefresh and keyMaxStale (as foreignClusters[]).
+# The principal is a verifier only when listed in verifiers, for example gitlab:repo:gitlab.example.com/acme/*.
+# ciIssuers:
+#   - name: gitlab
+#     issuer: https://gitlab.example.com
+#     audience: clearance
+#     allowed: ["repo:gitlab.example.com/acme/*"]
+ciIssuers: []
 
 # The HCP Terraform run task (CLEARANCE_HCP_RUN_TASK_CONFIG_FILE, docs/terraform-gate.md). Off unless enabled: the
 # route answers 404. Each installation is one HCP Terraform organization; its HMAC key is key `secretKey` of the
@@ -813,8 +832,30 @@ verifyPage:
   # The Gateway API route for the page. parentRefs and hostnames are required when verifyPage.enabled: the production hostname
   # is never rendered from a default.
   httpRoute:
+    # true (the default): the Gateway API route, which then needs parentRefs and hostnames. false: no HTTPRoute, for an install
+    # that exposes the page with route or ingress below.
+    enabled: true
     parentRefs: []
     hostnames: []
+  # An OpenShift Route or a Kubernetes Ingress for the page, instead of or beside the HTTPRoute. Only /s/ reaches the pod. host is
+  # required (never a default). The listener is plain http behind the router, so the termination is edge.
+  route:
+    enabled: false
+    host: ""
+    annotations: {}
+    tls:
+      insecureEdgeTerminationPolicy: Redirect
+      certificate: ""
+      key: ""
+      caCertificate: ""
+      externalCertificate: ""
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    annotations: {}
+    tls:
+      secretName: ""
   # NetworkPolicyPeers allowed to reach the verify port: your Gateway's pods or namespace. Required when networkPolicy.enabled
   # (an empty list would leave the page unreachable, which is not a deployment).
   networkPolicy:
@@ -1005,6 +1046,45 @@ httpRoutes:
     parentRefs: []
     hostnames: []
     matches: []
+
+# -- OpenShift Routes and Kubernetes Ingresses (optional) ---------------------------------------------------------
+# Beside the Gateway API routes above; any mix may be on. Off by default, and nothing renders for an off one. A Route is
+# route.openshift.io/v1 (edge or re-encrypt TLS); an Ingress is networking.k8s.io/v1. host is optional on a Route (the
+# platform assigns one) and on an Ingress (every host). Edge terminates at the router and sends plain http to the pod
+# (so tls.plainHttp stays true); reencrypt sends https to the pod's tls.port (core and api, with tls.enabled).
+# With networkPolicy.enabled, allow the router in networkPolicy.<component>.from, e.g. a namespaceSelector on
+# network.openshift.io/policy-group: ingress.
+route:
+  core: &routeDefaults
+    enabled: false
+    host: ""
+    path: ""
+    annotations: {}
+    tls:
+      termination: edge          # edge | reencrypt
+      insecureEdgeTerminationPolicy: Redirect   # Redirect | Allow | None
+      # PEM text; empty: the router's default certificate. externalCertificate names a kubernetes.io/tls Secret in this namespace.
+      certificate: ""
+      key: ""
+      caCertificate: ""
+      destinationCACertificate: ""   # reencrypt: the CA that signed the pod's certificate
+      externalCertificate: ""
+  api: *routeDefaults
+  web: *routeDefaults
+  slack: *routeDefaults
+ingress:
+  core: &ingressDefaults
+    enabled: false
+    className: ""
+    host: ""
+    path: /
+    pathType: Prefix
+    annotations: {}
+    tls:
+      secretName: ""
+  api: *ingressDefaults
+  web: *ingressDefaults
+  slack: *ingressDefaults
 
 # `helm test`: a pod that runs `clearance chain verify` against the database (read-only).
 tests:

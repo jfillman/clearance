@@ -484,7 +484,7 @@ func (e *Env) EvidenceList(ctx context.Context, args []string) int {
 		lf.register(fs)
 		fs.StringVar(&tool, "tool", "", "only this tool (repo.pr.open, deploy.clear, ...)")
 		fs.StringVar(&app, "app", "", "only this app")
-		fs.StringVar(&cov, "coverage", "", "only these coverage states (authorized-and-verified, observed-not-attributed, out-of-band-detected, coverage-unavailable, break-glass, attempted-refused)")
+		fs.StringVar(&cov, "coverage", "", "only these coverage states (authorized-and-verified, observed-not-attributed, out-of-band-detected, coverage-unavailable, break-glass, attempted-refused, recorded-not-gated)")
 		fs.StringVar(&since, "since", "", "since: an RFC 3339 time, a date, or a span such as 24h or 7d")
 		fs.StringVar(&until, "until", "", "until (RFC 3339)")
 		fs.StringVar(&principal, "principal", "", "only this principal")

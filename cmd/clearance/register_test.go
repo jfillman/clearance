@@ -299,3 +299,24 @@ func TestTheTreeDigestIsTheManifestTreeOfAfter(t *testing.T) {
 		t.Fatal(code, errOut)
 	}
 }
+
+// GitLab CI (OS-9): the repository is <host>/<project path>, the commit and merge request come from the CI_ variables, and
+// the job's id_tokens variable is the bearer token; nothing asks GitHub for one.
+func TestTheBodyComesFromTheGitLabEnvironment(t *testing.T) {
+	tmp := t.TempDir()
+	env := map[string]string{"CI_SERVER_HOST": "GitLab.Example.Test", "CI_PROJECT_PATH": "Acme/Team/Shop", "CI_COMMIT_SHA": rhead,
+		"CI_MERGE_REQUEST_IID": "7", "GITLAB_USER_LOGIN": "alice", "CLEARANCE_ID_TOKEN": "gitlab-job-token"}
+	var s sent
+	fetched := false
+	fetch := func(context.Context, map[string]string, string) (string, error) { fetched = true; return "", nil }
+	code, _, errb := runRegister(t, argsFor(t, tmp), env, capture(&s, 200, map[string]any{"id": "c1", "state": "cleared", "tier": 0}), fetch)
+	if code != exitCleared {
+		t.Fatalf("code %d %s", code, errb)
+	}
+	if fetched || s.token != "gitlab-job-token" {
+		t.Fatalf("fetched %v token %q", fetched, s.token)
+	}
+	if s.body["repo"] != "gitlab.example.test/acme/team/shop" || s.body["head"] != rhead || s.body["proposer"] != "user:alice" || s.body["pr"] != float64(7) {
+		t.Fatalf("body %v", s.body)
+	}
+}

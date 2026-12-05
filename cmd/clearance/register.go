@@ -86,9 +86,9 @@ func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (
 	fs.StringVar(&a.owner, "owner", "", "the app's owner group (group:<ns>/<name>); default: Clearance looks it up")
 	fs.StringVar(&a.audience, "audience", "clearance", "the OIDC token's audience")
 	fs.StringVar(&a.tokenFile, "token-file", "", "a bearer token Clearance accepts as a verifier, instead of GitHub's OIDC")
-	fs.StringVar(&a.repo, "repo", "", "owner/name (default GITHUB_REPOSITORY)")
-	fs.StringVar(&a.head, "head", "", "the commit (default: the event's PR head, else GITHUB_SHA)")
-	fs.StringVar(&a.base, "base", "", "the base commit (default: the event's PR base)")
+	fs.StringVar(&a.repo, "repo", "", "owner/name (default GITHUB_REPOSITORY); <host>/<path> for another CI issuer (default CI_SERVER_HOST/CI_PROJECT_PATH in GitLab CI)")
+	fs.StringVar(&a.head, "head", "", "the commit (default: the event's PR head, else GITHUB_SHA, else CI_COMMIT_SHA)")
+	fs.StringVar(&a.base, "base", "", "the base commit (default: the event's PR base, else CI_MERGE_REQUEST_DIFF_BASE_SHA)")
 	fs.Func("pr", "default: the event's pull request, else 0 (a pushed commit)", func(s string) error {
 		n, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
@@ -217,17 +217,23 @@ func buildBody(a *registerArgs, env map[string]string) (*registerBody, error) {
 	if repo == "" {
 		repo = env["GITHUB_REPOSITORY"]
 	}
+	if repo == "" && env["CI_SERVER_HOST"] != "" && env["CI_PROJECT_PATH"] != "" {
+		// GitLab CI: the principal of a trusted CI issuer's token is <host>/<path>, and DG-REPO binds the change to it.
+		repo = env["CI_SERVER_HOST"] + "/" + env["CI_PROJECT_PATH"]
+	}
 	repo = strings.ToLower(repo)
-	head := firstOf(a.head, strAt(prDoc, "head", "sha"), env["GITHUB_SHA"])
+	head := firstOf(a.head, strAt(prDoc, "head", "sha"), env["GITHUB_SHA"], env["CI_COMMIT_SHA"])
 	var pr int64
 	if a.pr != nil {
 		pr = *a.pr
 	} else if n, ok := pycompat.AsInt(prDoc["number"]); ok {
 		pr = n
+	} else if n, err := strconv.ParseInt(env["CI_MERGE_REQUEST_IID"], 10, 64); err == nil && n > 0 {
+		pr = n
 	}
-	base := firstOf(a.base, strAt(prDoc, "base", "sha"))
+	base := firstOf(a.base, strAt(prDoc, "base", "sha"), env["CI_MERGE_REQUEST_DIFF_BASE_SHA"])
 	if repo == "" || head == "" {
-		return nil, usagef("the repository and commit come from GITHUB_REPOSITORY and GITHUB_SHA, or --repo and --head")
+		return nil, usagef("the repository and commit come from GITHUB_REPOSITORY and GITHUB_SHA (GitLab CI: CI_SERVER_HOST, CI_PROJECT_PATH and CI_COMMIT_SHA), or --repo and --head")
 	}
 	before, err := render.LoadDir(a.before)
 	if err != nil {
@@ -265,6 +271,8 @@ func buildBody(a *registerArgs, env map[string]string) (*registerBody, error) {
 	if actor == "" {
 		actor = "unknown"
 		if u := env["GITHUB_ACTOR"]; u != "" {
+			actor = "user:" + u
+		} else if u := env["GITLAB_USER_LOGIN"]; u != "" {
 			actor = "user:" + u
 		}
 	}
@@ -364,7 +372,7 @@ func postChange(ctx context.Context, base, token string, body []byte) (int, map[
 func actionsToken(ctx context.Context, env map[string]string, audience string) (string, error) {
 	u, bearer := env["ACTIONS_ID_TOKEN_REQUEST_URL"], env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
 	if u == "" || bearer == "" {
-		return "", usagef("no GitHub Actions OIDC token: give the job `permissions: id-token: write`, or pass --token-file")
+		return "", usagef("no OIDC token: in GitHub Actions give the job `permissions: id-token: write`; in GitLab CI declare `id_tokens: CLEARANCE_ID_TOKEN`; or pass --token-file")
 	}
 	sep := "?"
 	if strings.Contains(u, "?") {
@@ -435,6 +443,9 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 			return fail(err)
 		}
 		token = strings.TrimSpace(string(b))
+	} else if t := strings.TrimSpace(env["CLEARANCE_ID_TOKEN"]); t != "" {
+		// GitLab CI: id_tokens: CLEARANCE_ID_TOKEN: {aud: ...} puts the job's OIDC token in this variable.
+		token = t
 	} else if token, err = fetch(ctx, env, a.audience); err != nil {
 		return fail(err)
 	}

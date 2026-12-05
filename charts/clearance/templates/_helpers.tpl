@@ -451,6 +451,18 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_GITHUB_OIDC_ALLOWED
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
+{{- with .Values.ciIssuers }}
+{{- range $i, $c := . }}
+{{- if not $c.name }}{{ fail (printf "ciIssuers[%d].name is required" $i) }}{{ end }}
+{{- if not $c.issuer }}{{ fail (printf "ciIssuers[%d].issuer is required" $i) }}{{ end }}
+{{- if not (hasPrefix "https://" $c.issuer) }}{{ fail (printf "ciIssuers[%d].issuer must be an https URL" $i) }}{{ end }}
+{{- if not $c.audience }}{{ fail (printf "ciIssuers[%d].audience is required" $i) }}{{ end }}
+{{- if not $c.allowed }}{{ fail (printf "ciIssuers[%d].allowed is required: an issuer signs a token for every project on its host" $i) }}{{ end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" (printf "ciIssuers[%d]" $i) "on" true "need" "" "refresh" $c.keyRefresh "stale" $c.keyMaxStale) }}
+{{- end }}
+- name: CLEARANCE_CI_ISSUERS
+  value: {{ toJson . | quote }}
+{{- end }}
 {{- if .Values.backstage.url }}
 - name: BACKSTAGE_URL
   value: {{ .Values.backstage.url | quote }}
@@ -569,11 +581,21 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 {{- end }}
 {{- end -}}
 
+{{- /* podSecurity.ids: "fixed" (the default) pins uid and gid 65532; "platform" omits runAsUser, runAsGroup and fsGroup so the platform (OpenShift's restricted-v2 SCC)
+       assigns them from the namespace's range. Everything else in the contexts is the same in both modes. Renders "true" for fixed, nothing for platform. */}}
+{{- define "clearance.fixedIDs" -}}
+{{- $m := (.Values.podSecurity | default dict).ids | default "fixed" -}}
+{{- if not (has $m (list "fixed" "platform")) }}{{ fail (printf "podSecurity.ids must be fixed or platform, got %q" $m) }}{{ end -}}
+{{- if eq $m "fixed" }}true{{ end -}}
+{{- end -}}
+
 {{- define "clearance.podSecurityContext" -}}
 runAsNonRoot: true
+{{- if include "clearance.fixedIDs" . }}
 runAsUser: 65532
 runAsGroup: 65532
 fsGroup: 65532
+{{- end }}
 seccompProfile:
   type: RuntimeDefault
 {{- end -}}
@@ -582,8 +604,10 @@ allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 privileged: false
 runAsNonRoot: true
+{{- if include "clearance.fixedIDs" . }}
 runAsUser: 65532
 runAsGroup: 65532
+{{- end }}
 capabilities:
   drop: ["ALL"]
 seccompProfile:

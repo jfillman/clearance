@@ -163,7 +163,7 @@ var (
 	kindNameRx = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)*\z`)
 	providerRx = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}\z`)
 	commitRx   = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?\z`)
-	repoRx     = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\z`)
+	repoRx     = regexp.MustCompile(`^[A-Za-z0-9_.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9_.-]+)+\z`)
 	envRx      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\z`)
 	attrKeyRx  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}\z`)
 	// pointerRx is an RFC 6901 JSON pointer: "/" then tokens in which "~" is only "~0" or "~1".
