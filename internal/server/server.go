@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	dirfile "github.com/jfillman/clearance/internal/directory/file"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -89,6 +90,10 @@ type Options struct {
 	// Sync is the sync sender (C-26), whose status /readyz reports; nil: the sender is off.
 	Sync interface {
 		Status() syncsend.Status
+	}
+	// Directory is the group directory file's status (OS-13), reported by /readyz; nil: no file directory.
+	Directory interface {
+		Status() dirfile.Status
 	}
 	// SyncReceive turns on the receiver (C-24): POST /v1/sync/entries, with these limits. nil: off, and the route is a 404.
 	// The core starts with it only if a provider's routes list sync.entries (a registered appender, which applies to
@@ -583,6 +588,10 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		st := s.opt.Sync.Status()
 		ready.Sync = &st
 	}
+	if s.opt.Directory != nil {
+		st := s.opt.Directory.Status()
+		ready.Directory = &st
+	}
 	if s.sync != nil {
 		st := s.sync.stats.Status()
 		ready.SyncReceive = &st
@@ -660,6 +669,9 @@ type Ready struct {
 	// counters, and why it stopped if it did. Absent when the sender is off. Never unready: a receiver that is down leaves
 	// decisions and records as they are.
 	Sync *syncsend.Status `json:"sync,omitempty"`
+	// Directory is the group directory file in force and, when the file on disk was refused, why (OS-13). Absent when
+	// the directory is not a file. Never unready: the last good file stays in force.
+	Directory *dirfile.Status `json:"directory,omitempty"`
 	// SyncReceive is the receiver's counters (C-24): requests by result, batch sizes and the writer queue, never a label of an
 	// entry, a key, a principal or a provider. Absent when the receiver is off.
 	SyncReceive *syncrecv.Status `json:"sync_receive,omitempty"`

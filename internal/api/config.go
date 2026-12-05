@@ -19,6 +19,7 @@ import (
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/bundles"
 	"github.com/jfillman/clearance/internal/directory/backstage"
+	dirfile "github.com/jfillman/clearance/internal/directory/file"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
@@ -62,6 +63,8 @@ import (
 //	CLEARANCE_GATEWAY_URL               where the runtime's writes go, named in /v1/contract as gateway
 //	CLEARANCE_CORE_URL                  where Clearance's writes go, named in /v1/contract as core
 //	BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE the portal's catalog: a person's groups and the apps they own (unset: none)
+//	CLEARANCE_DIRECTORY_FILE            the group directory file (OS-13), instead of Backstage: the same groups and owned apps
+//	CLEARANCE_DIRECTORY_POLL_SECONDS    how often it is re-read (default 10)
 //	CLEARANCE_LISTEN                    the listen address (the core's name; default :$PORT, PORT default 8080)
 //
 // and the authenticator's (authn.EnvVars: CLEARANCE_AUDIENCE, CLEARANCE_OIDC_*, CLEARANCE_FOREIGN_*,
@@ -89,8 +92,12 @@ type Config struct {
 	TLS                tlsutil.Listener
 	BackstageURL       string
 	BackstageTokenFile string
-	Auth               authn.Authenticator
-	Attest             *AttestTrust // nil: nothing configured, so nothing is verified here
+	// DirectoryFile is the group directory file (CLEARANCE_DIRECTORY_FILE, OS-13): a person's groups and the apps they
+	// own without Backstage. Set with BackstageURL is an error. DirectoryEvery is the re-read interval (<= 0: 10 s).
+	DirectoryFile  string
+	DirectoryEvery time.Duration
+	Auth           authn.Authenticator
+	Attest         *AttestTrust // nil: nothing configured, so nothing is verified here
 }
 
 func list(v string) []string {
@@ -188,6 +195,22 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			u.RawQuery != "" || u.Fragment != "" {
 			return cfg, fmt.Errorf("%s must be an http(s) URL with a host and no credentials, query or fragment", k)
 		}
+	}
+	cfg.DirectoryFile = get("CLEARANCE_DIRECTORY_FILE", "")
+	if cfg.DirectoryFile != "" {
+		if cfg.BackstageURL != "" {
+			return cfg, errors.New("CLEARANCE_DIRECTORY_FILE and BACKSTAGE_URL are both set: name one group directory")
+		}
+		if _, err := dirfile.Check(cfg.DirectoryFile); err != nil {
+			return cfg, fmt.Errorf("CLEARANCE_DIRECTORY_FILE: %w", err)
+		}
+	}
+	if v := get("CLEARANCE_DIRECTORY_POLL_SECONDS", ""); v != "" {
+		secs, err := strconv.ParseFloat(v, 64)
+		if err != nil || secs <= 0 || secs > 3600 {
+			return cfg, errors.New("CLEARANCE_DIRECTORY_POLL_SECONDS is a number of seconds, over 0 and at most 3600")
+		}
+		cfg.DirectoryEvery = time.Duration(secs * float64(time.Second))
 	}
 	if cfg.Auth, err = authn.FromEnv(getenv); err != nil {
 		return cfg, err
@@ -332,8 +355,16 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		cat := backstage.NewCatalog(cfg.BackstageURL, cfg.BackstageTokenFile, 0, log)
 		dir := backstage.NewDirectory(cat, 0, nil)
 		access.Directory, access.Ownership = dir, backstage.NewOwnership(cat, dir, 0, nil)
+	} else if cfg.DirectoryFile != "" {
+		ld := dirfile.NewLoader(cfg.DirectoryFile, log)
+		ld.Every = cfg.DirectoryEvery
+		if _, err := ld.Load(); err != nil {
+			return fmt.Errorf("api: CLEARANCE_DIRECTORY_FILE: %w", err)
+		}
+		go ld.Run(ctx) // the core records each change; the api only follows it
+		access.Directory, access.Ownership = ld.Dir, ld.Dir
 	} else {
-		log.Warn("api: no BACKSTAGE_URL, so no groups and no app owners: a person sees only their own records")
+		log.Warn("api: no BACKSTAGE_URL and no CLEARANCE_DIRECTORY_FILE, so no groups and no app owners: a person sees only their own records")
 	}
 	gp := gate.DefaultPolicy().View()
 	srv, err := New(Options{Store: st, Auth: cfg.Auth, Access: access, Engine: eng, GatePolicy: &gp,

@@ -1,0 +1,19 @@
+{{- if and (include "clearance.directoryOn" .) (not .Values.directory.existingConfigMap) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "clearance.directoryConfigMap" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+data:
+  directory.yaml: |
+    apiVersion: clearance.directory/v1
+    {{- with .Values.directory.groups }}
+    groups:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+    {{- with .Values.directory.apps }}
+    apps:
+      {{- toYaml . | nindent 6 }}
+    {{- end }}
+{{- end }}

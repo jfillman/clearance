@@ -473,6 +473,29 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: BACKSTAGE_TOKEN_FILE
   value: /var/run/clearance/backstage-token
 {{- end }}
+{{- if include "clearance.directoryOn" . }}
+- name: CLEARANCE_DIRECTORY_FILE
+  value: /etc/clearance/directory/directory.yaml
+{{- with .Values.directory.pollSeconds }}
+- name: CLEARANCE_DIRECTORY_POLL_SECONDS
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The file group directory: on when directory.groups, directory.apps or directory.existingConfigMap is set. It replaces
+     Backstage, so both is a render error (the core refuses to start with both). */}}
+{{- define "clearance.directoryOn" -}}
+{{- $d := .Values.directory | default dict -}}
+{{- if or $d.groups $d.apps $d.existingConfigMap -}}
+{{- if .Values.backstage.url }}{{ fail "directory and backstage.url are both set: name one group directory" }}{{ end -}}
+{{- if and $d.existingConfigMap (or $d.groups $d.apps) }}{{ fail "directory.existingConfigMap and directory.groups/apps are both set: name one source" }}{{ end -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "clearance.directoryConfigMap" -}}
+{{- .Values.directory.existingConfigMap | default (printf "%s-directory" (include "clearance.fullname" .)) -}}
 {{- end -}}
 
 {{/* CLEARANCE_BUNDLES: each bundle's file, mounted from its ConfigMap */}}
@@ -549,6 +572,11 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
           audience: {{ .Values.backstage.tokenAudience | quote }}
           expirationSeconds: {{ .Values.backstage.tokenExpirationSeconds }}
 {{- end }}
+{{- if include "clearance.directoryOn" . }}
+- name: directory
+  configMap:
+    name: {{ include "clearance.directoryConfigMap" . }}
+{{- end }}
 {{- if .Values.agents.configMap }}
 - name: agents
   configMap:
@@ -576,6 +604,11 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 {{- if .Values.backstage.url }}
 - name: backstage-token
   mountPath: /var/run/clearance
+  readOnly: true
+{{- end }}
+{{- if include "clearance.directoryOn" . }}
+- name: directory
+  mountPath: /etc/clearance/directory
   readOnly: true
 {{- end }}
 {{- if .Values.agents.configMap }}

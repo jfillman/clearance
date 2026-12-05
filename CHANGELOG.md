@@ -11,6 +11,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: the group directory from a file (OS-13).** `CLEARANCE_DIRECTORY_FILE` names a YAML file
+  (`apiVersion: clearance.directory/v1`: `groups` with `members`, `apps` with an `owner` group) that serves the gate's group, owner
+  and owned-apps lookups for an install with no Backstage, so the approver rules work unchanged. Parsing is strict. The core
+  refuses to start with it and `BACKSTAGE_URL` both set, or with an invalid file; it re-reads the file without a restart, records a
+  valid new file as `directory.load` with the file's hash, and keeps the last good file when a new one is invalid (`/readyz` reports
+  it in a new `directory` field). Chart values `directory.groups`, `directory.apps`, `directory.existingConfigMap`,
+  `directory.pollSeconds`. `clearance doctor directory` checks a file. The file schema, the settings and the chart values are
+  public contract. The OIDC groups claim is later work and not part of this. The live check on OpenShift is pending.
+
 - **OpenShift and KServe support: the install guide (OS-6).** `docs/install-openshift.md` and `docs/examples/openshift/` (a values file for the
   core and api, the agent and observe-k8s charts beside the `ArgoCD` patch). Status Draft: nothing was run on an OpenShift cluster, the
   guide marks each step Rendered or Read, lists every owed live check, and states its known limits (the PreSync wait Job still runs as

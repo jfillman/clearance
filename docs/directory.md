@@ -1,0 +1,76 @@
+# The group directory file (OS-13)
+
+Status: Built. The live check on a test cluster is pending.
+
+The file schema (`clearance.directory/v1`), the settings (`CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS`) and the chart
+values (`directory.*`) are public contract.
+
+The gate decides who may clear a tier 2 or tier 3 change from three lookups: a person's groups, an app's owner group, and the
+apps a person owns. Backstage serves them when `backstage.url` is set. An install with no Backstage serves them from one file.
+The gate's approver rules are the same either way: the owner (or outside) group, never the proposer or a source author, never
+twice.
+
+## The file
+
+```yaml
+apiVersion: clearance.directory/v1
+groups:
+  team-web:
+    members: [user:alice, user:bob]
+  team-data:
+    members: [user:carol]
+apps:
+  web:
+    owner: team-web
+  pipeline:
+    owner: team-data
+```
+
+- `groups` maps a group name to its `members`. A member is `user:<login>`, the form the core puts in approvals (compared without
+  regard to case). A service identity, bot or agent is not a member.
+- `apps` maps an app to its `owner`, a group defined above.
+- Names are lowercase letters, digits, `.`, `_` and `-`.
+- A group is reported as `group:default/<name>`, the form the Backstage directory reports, so a record names the same group
+  whichever directory is in use.
+
+Parsing is strict. These are errors, each named in the message: an unknown field, a member not in the form `user:<login>`, a member
+listed twice, an app owned by a group that is not defined, an app with no owner, a repeated key, an anchor or alias, a second
+document, and a file over 1 MiB.
+
+## Settings
+
+| Setting | Meaning |
+|---|---|
+| `CLEARANCE_DIRECTORY_FILE` | The file. The core and the API both read it. The core refuses to start when it and `BACKSTAGE_URL` are both set, or when the file is invalid. |
+| `CLEARANCE_DIRECTORY_POLL_SECONDS` | How often the file is re-read (default 10, up to 3600). |
+
+Chart values: `directory.groups` and `directory.apps` are rendered into a ConfigMap and mounted at `/etc/clearance/directory`; or
+`directory.existingConfigMap` mounts a ConfigMap you manage (for example from GitOps) that holds the file as `directory.yaml`.
+`directory.pollSeconds` sets the interval. Setting any of them with `backstage.url` is a render error.
+
+## Changes are evidence
+
+The core re-reads the file with no restart. A valid new file is recorded as one `directory.load` record (target `directory:file`,
+`args_sha256` and the result carrying the file's sha256), so the chain shows which directory was in force when a change was cleared.
+The core records the file it starts with too, so a restart adds one record. An invalid new file is refused: the last good file stays
+in force, the refusal is logged, no record is written, and `GET /readyz` carries it:
+
+```json
+"directory": {"source": "file", "hash": "<sha256 in force>", "error": "directory file: ..."}
+```
+
+`/readyz` stays 200: the core is one replica and also serves records. Watch the `directory.error` field.
+
+## Doctor
+
+```
+clearance doctor directory --file directory.yaml --apps web,pipeline
+```
+
+It names the file in use and its hash, exits 1 if the file is invalid, and warns on: an app whose owner group has no members (a
+change nobody can clear), an app named in `--apps` that the file does not list (no owner), and a group that owns no app. The general
+`clearance doctor` (N-3) is not built; this is its directory check.
+
+## Not in this
+
+A directory that reads groups from people's ID tokens (an OIDC groups claim) is later work.

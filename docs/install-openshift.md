@@ -43,7 +43,7 @@ first. Do not run enforce on OpenShift on the strength of this guide: close the 
 | **An OIDC issuer for people** | Your identity provider, for example Okta ([step 2](#2-people-sign-in-oidc)). |
 | **`cert-manager`** | For the grant-expiry webhook's certificate: the cert-manager Operator from OperatorHub, or a Secret you supply (`grantExpiry.tls.existingSecret` and `caBundle`). |
 | **`oc`, `helm` 3.x** | `oc` as a cluster admin for the install. |
-| **A group directory, to move to enforce** | See [People who clear changes](#people-who-clear-changes-a-limit). Not needed for the advisory phase. |
+| **A group directory, to move to enforce** | The [group directory file](directory.md); see [People who clear changes](#people-who-clear-changes-a-limit). Not needed for the advisory phase. |
 
 Network and image access: the cluster must reach `ghcr.io/jfillman` for the images and charts, or you mirror them first
 ([verify-images.md](verify-images.md), including the `ImageDigestMirrorSet`). Pin every image by digest.
@@ -355,12 +355,21 @@ this in the advisory phase: record-only creates no wait Job.
 
 ### People who clear changes: a limit
 
-A tier 2 or tier 3 change is cleared by people from a group directory: the owner or outside group of the app. Today the only
-directory the core reads is a **Backstage catalog** (`backstage.url`: "without it no person can clear a tier 2 or tier 3
-change", [install.md](install.md#people-and-other-identities)). The OpenShift values file does not set it, because an OpenShift
-install has no Backstage. So in enforce, a held change on this install **has no one who can clear it** until a directory is
-configured; the one path that still works is break-glass (admins only). The advisory phase is unaffected. This is an open
-question for the Clearance architect, and a blocker for the enforce phase of this guide.
+A tier 2 or tier 3 change is cleared by people from a group directory: the owner or outside group of the app. An install with no
+Backstage names that directory in **one file** ([The group directory file](directory.md), OS-13, status Built, live check pending):
+the `directory` values of the chart, or a ConfigMap you manage. Before moving to enforce:
+
+1. Write the file: each group with its members as `user:<login>` (the login your OIDC issuer gives, step 2), and each app with its
+   owner group. Use placeholder names only in anything you publish.
+2. `helm upgrade` with `directory.groups` and `directory.apps` (or `directory.existingConfigMap`). The values file in
+   `docs/examples/openshift/` leaves them empty, which is right for the advisory phase.
+3. Run `clearance doctor directory --file directory.yaml --apps <the apps you protect>`: it names an app with no owner and an owner
+   group with no members (a change nobody can clear). Fix each before enforce.
+4. A change to the file takes effect without a restart and is recorded (`directory.load`, with the file's hash), so the chain shows
+   which directory was in force when a change was cleared. An invalid edit is refused: the last good file stays in force and
+   `/readyz` shows the `directory` error.
+
+Break-glass (admins only) remains the path when the directory cannot be fixed in time. The advisory phase is unaffected.
 
 ## Break-glass
 
@@ -434,7 +443,6 @@ order that keeps the cluster safe, and was not run:
 ## Known limits
 
 - The wait Job gap, above.
-- No group directory but Backstage, so no one can clear a held change in enforce, above.
 - No admission backstop for cluster-scoped kinds, above.
 - The chart's DNS egress rule allows port 53 only, above.
 - The collector's default noise rules are not yet neutral (OS-10).
@@ -458,7 +466,7 @@ None of these has been run. Each is to be struck through, with the command and i
 7. What the Warn window actually shows, given that record-only issues no grant (the open question above).
 8. The admission policy and the grant-expiry webhook render, apply and match on OpenShift's API server.
 9. Moving to enforce in the stated order, and the wait Job under the `nonroot-v2` workaround (or its fix).
-10. A group directory for people on OpenShift (the open question above).
+10. The group directory file on OpenShift ([directory.md](directory.md)): in enforce, a tier-2 change is cleared by a member of the app's owner group named in the file, and a person in no group is refused (records quoted).
 11. Break-glass open, close and the record, from the CLI.
 12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
 13. The mirror and offline checks of [verify-images.md](verify-images.md#owed-live-checks).

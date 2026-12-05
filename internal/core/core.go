@@ -56,6 +56,12 @@
 //	                              any group and no person can clear a tier-2/3 change
 //	BACKSTAGE_TOKEN_FILE          the bearer token for Backstage, re-read on every call (default
 //	                              /var/run/clearance/backstage-token: a projected token for the backstage audience)
+//	CLEARANCE_DIRECTORY_FILE      a group directory file (clearance.directory/v1, docs/directory.md): the same lookups
+//	                              as Backstage from one YAML file, for an install with no Backstage. Setting it with
+//	                              BACKSTAGE_URL, or naming an invalid file, refuses to start. The file is re-read
+//	                              without a restart: a valid new file is recorded (directory.load, with its hash);
+//	                              an invalid one is refused, the last good one stays in force, and /readyz says so
+//	CLEARANCE_DIRECTORY_POLL_SECONDS  how often the file is re-read (default 10)
 //	CLEARANCE_SIGNING_KEY_FILE    the clearance token signing key: a PEM ECDSA P-256 private key (SEC 1 or PKCS #8),
 //	                              read once at start. Unset: no tokens are issued (and none of a gate provider's
 //	                              deploys can be admitted on one)
@@ -112,6 +118,7 @@ import (
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/directory/backstage"
+	dirfile "github.com/jfillman/clearance/internal/directory/file"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/githubapp"
@@ -120,6 +127,7 @@ import (
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
 	"github.com/jfillman/clearance/internal/provenance"
+	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/review"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
@@ -171,6 +179,11 @@ type Config struct {
 	BackstageTokenFile string
 	// BackstageTimeout is each Backstage call's deadline (<= 0: backstage.DefaultTimeout).
 	BackstageTimeout time.Duration
+	// DirectoryFile is the group directory file (CLEARANCE_DIRECTORY_FILE, OS-13): the gate's Directory and Owners
+	// without Backstage. Set with BackstageURL is an error.
+	DirectoryFile string
+	// DirectoryEvery is how often the file is re-read (CLEARANCE_DIRECTORY_POLL_SECONDS; <= 0: 10 s).
+	DirectoryEvery time.Duration
 	// Mode is the deployment preset (C-21): ModeStandard (the default, "") or ModeHostedRecorder. See checkMode.
 	Mode string
 	// Signer signs clearance tokens (nil: none are issued); TokenTTL and TokenIssuer are gate.Tokens'.
@@ -339,6 +352,22 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return cfg, errors.New("BACKSTAGE_URL must be an http(s) URL with a host and no credentials, query or fragment")
 		}
 	}
+	cfg.DirectoryFile = get("CLEARANCE_DIRECTORY_FILE", "")
+	if cfg.DirectoryFile != "" {
+		if cfg.BackstageURL != "" {
+			return cfg, errors.New("CLEARANCE_DIRECTORY_FILE and BACKSTAGE_URL are both set: name one group directory")
+		}
+		if _, err := dirfile.Check(cfg.DirectoryFile); err != nil {
+			return cfg, fmt.Errorf("CLEARANCE_DIRECTORY_FILE: %w", err)
+		}
+	}
+	if v := get("CLEARANCE_DIRECTORY_POLL_SECONDS", ""); v != "" {
+		secs, err := strconv.ParseFloat(v, 64)
+		if err != nil || secs <= 0 || secs > 3600 {
+			return cfg, errors.New("CLEARANCE_DIRECTORY_POLL_SECONDS is a number of seconds, over 0 and at most 3600")
+		}
+		cfg.DirectoryEvery = time.Duration(secs * float64(time.Second))
+	}
 	if get("CLEARANCE_SIGNING_KMS", "") != "" {
 		return cfg, errors.New("CLEARANCE_SIGNING_KMS: KMS signing is not built yet; sign with a key file " +
 			"(CLEARANCE_SIGNING_KEY_FILE) until it is (docs/core.md, The clearance token)")
@@ -497,7 +526,9 @@ type Core struct {
 	Engine *decide.Engine
 	Gate   *gate.Service
 	Server *server.Server
-	App    *githubapp.App
+	// Directory keeps the group directory file current (nil: the directory is Backstage, or none).
+	Directory *dirfile.Loader
+	App       *githubapp.App
 	// RunTask is the HCP Terraform run task adapter (nil: off).
 	RunTask *hcprun.Service
 	// Attestor signs change attestations (nil: attestations are off).
@@ -698,8 +729,21 @@ func (c *Core) wire(ctx context.Context) error {
 		cat := backstage.NewCatalog(cfg.BackstageURL, tokenFile, cfg.BackstageTimeout, c.log)
 		g.Directory = backstage.NewDirectory(cat, 0, c.clock)
 		g.Owners = backstage.NewOwners(cat, 0, c.clock)
+	} else if cfg.DirectoryFile != "" {
+		ld := dirfile.NewLoader(cfg.DirectoryFile, c.log)
+		ld.Every = cfg.DirectoryEvery
+		snap, err := ld.Load()
+		if err != nil {
+			return fmt.Errorf("core: CLEARANCE_DIRECTORY_FILE: %w", err)
+		}
+		if err := c.recordDirectory(ctx, snap); err != nil {
+			return err
+		}
+		ld.OnChange = c.recordDirectory
+		c.Directory = ld
+		g.Directory, g.Owners = ld.Dir, ld.Dir
 	} else {
-		c.log.WarnContext(ctx, "gate: no BACKSTAGE_URL, so no group directory and no app owners: "+
+		c.log.WarnContext(ctx, "gate: no BACKSTAGE_URL and no CLEARANCE_DIRECTORY_FILE, so no group directory and no app owners: "+
 			"nobody is in any group and no person can clear a tier-2 or tier-3 change")
 	}
 	if !cfg.Gate.Off && len(cfg.Gate.Protected) == 0 {
@@ -797,7 +841,11 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Sender != nil {
 		snd = c.Sender
 	}
-	srv, err := server.New(ctx, server.Options{Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	var dirStatus interface{ Status() dirfile.Status } // a nil *Loader in it would not be a nil interface
+	if c.Directory != nil {
+		dirStatus = c.Directory
+	}
+	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
@@ -807,6 +855,19 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 	c.Server = srv
 	return nil
+}
+
+// recordDirectory writes the config record of a directory file taking effect: the file's hash, so the chain shows
+// which directory was in force when a change was cleared. The core writes it itself (it is not a provider record).
+func (c *Core) recordDirectory(ctx context.Context, s *dirfile.Snapshot) error {
+	ev := store.Event{"ts": pycompat.ISO(c.clock()), "task_id": nil, "session": nil, "parent": nil,
+		"principal": "platform", "agent": "directory", "tool": "directory.load", "tier": nil, "decision": "allow",
+		"rule": nil, "target": "directory:file", "args_sha256": s.Hash, "result": "loaded sha256:" + s.Hash}
+	w := evidence.Core(c.Config.Version)
+	return c.Store.Atomic(ctx, func(tx store.Tx) error {
+		_, err := tx.Append(ctx, ev, w)
+		return err
+	})
 }
 
 // useKey publishes the signing key's public half (GET /v1/keys) and retires the one used before it.
@@ -871,6 +932,12 @@ func (c *Core) Loops(ctx context.Context) {
 		sent := make(chan struct{})
 		go func() { c.Sender.Run(ctx); close(sent) }()
 		defer func() { <-sent }()
+	}
+	if c.Directory != nil {
+		c.Directory.Every = c.Config.DirectoryEvery
+		dirDone := make(chan struct{})
+		go func() { c.Directory.Run(ctx); close(dirDone) }()
+		defer func() { <-dirDone }()
 	}
 	// A degraded policy bundle loads once its source answers (bundles.Watch); the gate and records never wait on it.
 	watched := make(chan struct{})
@@ -1069,7 +1136,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	pol := c.Engine.Policy()
 	log.Info("clearance core serving", "addr", first.Addr().String(), "memory", cfg.Memory, "policy", pol.Bundle,
 		"policy_version", pol.Version, "bundles", c.Engine.BundleNames(), "providers", len(cfg.Providers), "github_app", c.App != nil,
-		"backstage", cfg.BackstageURL != "")
+		"backstage", cfg.BackstageURL != "", "directory_file", cfg.DirectoryFile != "")
 	if ready != nil {
 		ready(first.Addr().String())
 	}

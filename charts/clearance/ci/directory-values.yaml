@@ -1,0 +1,14 @@
+# The group directory from a file instead of Backstage (render tests, helm lint and kubeconform). Off in the default render,
+# which must stay byte-identical. Placeholder names only.
+database:
+  existingSecret: clearance-db
+directory:
+  groups:
+    team-web:
+      members: [user:alice, user:bob]
+    team-data:
+      members: [user:carol]
+  apps:
+    web:
+      owner: team-web
+  pollSeconds: "5"
