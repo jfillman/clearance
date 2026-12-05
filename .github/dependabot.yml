@@ -1,0 +1,43 @@
+# Dependency updates, weekly and grouped, so the bumps arrive as a few reviewable pull requests instead of many.
+# Security updates for a known vulnerability come from the Dependabot alerts on this repository. The dco check
+# exempts only Dependabot's own commits on its own pull requests (.github/workflows/dco.yaml).
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /cmd/*
+      - /providers/argocd/*
+      - /providers/observe-aws
+      - /providers/observe-k8s
+      - /tools/cmpsmoke
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /clients/python
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
