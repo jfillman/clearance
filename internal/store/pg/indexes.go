@@ -47,6 +47,10 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'tool' = 'observation.health'`},
 	// api.PG.HealthBefore: a scope's health sources (a skip scan over (scope, source)) and each source's records from its
 	// anchor on (a range on seq, ts filtered on the index tuple), with no record read that the answer does not return.
+	// store.Reader.LatestConfig: a principal's newest deploy.config record. Built here, not in Schema, so a database from an
+	// earlier core adopts migration 1 with no DDL change and the build never holds a write.
+	{"clearance_evidence_config", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_config ON clearance_evidence ((record->>'principal'), seq)
+  WHERE record->>'tool' = 'deploy.config'`},
 	{"clearance_evidence_health_src", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_health_src ON clearance_evidence ((record->>'scope'), (COALESCE(record->'source'->>'name', '')), seq, (record->>'ts'))
   WHERE record->>'tool' = 'observation.health'`},
 }
