@@ -11,6 +11,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: DNS egress to `openshift-dns` on 53 and 5353.** New chart value `networkPolicy.dns.ports`
+  (default `[53]`, so the default render is unchanged): the ports the DNS egress rule opens, each on UDP and TCP. The OpenShift
+  overlay and `docs/examples/openshift/` set it with `networkPolicy.dns.namespace: openshift-dns` to `[53, 5353]`, so the example no
+  longer needs a DNS `extraEgress` entry. The rule selects the namespace by its name label and opens 5353 to no other namespace.
+  The live check on OpenShift is still owed.
+
 - **OpenShift and KServe support: the group directory from a file (OS-13).** `CLEARANCE_DIRECTORY_FILE` names a YAML file
   (`apiVersion: clearance.directory/v1`: `groups` with `members`, `apps` with an `owner` group) that serves the gate's group, owner
   and owned-apps lookups for an install with no Backstage, so the approver rules work unchanged. Parsing is strict. The core

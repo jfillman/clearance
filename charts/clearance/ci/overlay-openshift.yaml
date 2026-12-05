@@ -17,3 +17,9 @@ verifyPage:
   route:
     enabled: true
     host: verify.apps.example.test
+# DNS: OpenShift's DNS pods are in openshift-dns and also listen on 5353. One rule, to that namespace's DNS pods, 53 and 5353.
+networkPolicy:
+  dns:
+    namespace: openshift-dns
+    podSelector: {dns.operator.openshift.io/daemonset-dns: default}
+    ports: [53, 5353]

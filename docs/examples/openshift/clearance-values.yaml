@@ -76,25 +76,13 @@ networkPolicy:
     # The web pod reaches your OIDC issuer (discovery, keys, token endpoint): the issuer's address range.
     idp:
       to: [{ipBlock: {cidr: 203.0.113.0/24}}]
-    extraEgress:
-      - to:
-          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-dns}}
-            podSelector: {matchLabels: {dns.operator.openshift.io/daemonset-dns: default}}
-        ports:
-          - {protocol: UDP, port: 5353}
-          - {protocol: TCP, port: 5353}
-  # OpenShift's DNS pods are in openshift-dns. The chart's own DNS rule allows port 53; the pods listen on 5353 (see the
-  # guide: "DNS egress"), so the 5353 rule is added as extraEgress, to the core and api, and to the web pod.
+  # OpenShift's DNS pods are in openshift-dns and listen on 5353 as well as 53 (see the guide: "DNS egress"). The chart's one
+  # DNS rule, for every pod of the release, goes to that namespace (selected by its name label) on both ports.
   dns:
     namespace: openshift-dns
     podSelector: {dns.operator.openshift.io/daemonset-dns: default}
+    ports: [53, 5353]
   extraEgress:
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-dns}}
-          podSelector: {matchLabels: {dns.operator.openshift.io/daemonset-dns: default}}
-      ports:
-        - {protocol: UDP, port: 5353}
-        - {protocol: TCP, port: 5353}
     # Your OIDC issuer's keys (the core and api fetch them): replace with the issuer's address.
     - to:
         - ipBlock: {cidr: 203.0.113.0/24}

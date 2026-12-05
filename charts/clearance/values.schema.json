@@ -44,6 +44,31 @@
       },
       "additionalProperties": false
     },
+    "networkPolicy": {
+      "type": "object",
+      "description": "Only the DNS ports are described here; the other networkPolicy values are documented in values.yaml.",
+      "properties": {
+        "dns": {
+          "type": "object",
+          "properties": {
+            "ports": {
+              "type": "array",
+              "description": "Ports the DNS egress rule opens, each on UDP and TCP, to the pods selected by networkPolicy.dns.namespace and podSelector. Default [53]; OpenShift's openshift-dns pods also use 5353.",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "minItems": 1,
+              "uniqueItems": true,
+              "default": [
+                53
+              ]
+            }
+          }
+        }
+      }
+    },
     "directory": {
       "type": "object",
       "description": "The group directory from a file (docs/directory.md): groups, apps and existingConfigMap are alternatives to backstage.url.",
