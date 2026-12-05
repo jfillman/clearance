@@ -277,8 +277,8 @@ whose last record has gone stale, is `blind` and never clean ([clearance-api.md]
 ## The operational class (revision 5: I-1)
 
 Two optional Decision-group fields, additive (`x-clearance-revision` is 5; the `schema` string is unchanged): `operational_class`
-(a non-empty array of `availability`, `privilege`, `data-integrity`, `security-boundary`, `credential-exposure`, or
-exactly `["none"]`) and `class_mapping` (the mapping version, `opclass/1`). They sit beside `tier` and `policy`, are
+(a non-empty array of `availability`, `privilege`, `data-integrity`, `security-boundary`, `credential-exposure`, `model-change`, or
+exactly `["none"]`) and `class_mapping` (the mapping version, `opclass/2`). They sit beside `tier` and `policy`, are
 verified, and are on every `deploy.*` record about a registered change. The tier is the customer's policy; the class is
 the only axis a cross-tenant comparison may use. The mapping, the `none` result and what is not classified are in
 [gate.md](gate.md#the-operational-class-i-1-built).

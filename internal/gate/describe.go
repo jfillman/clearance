@@ -82,6 +82,13 @@ func objectItem(o ObjectChange) (describe.Item, bool) {
 	if len(o.Images) > 0 {
 		attrs["images"] = slices.Clone(o.Images)
 	}
+	if len(o.Values) > 0 {
+		vs := make([]any, 0, len(o.Values))
+		for _, v := range o.Values {
+			vs = append(vs, map[string]any{"field": v.Field, "from": v.From, "to": v.To})
+		}
+		attrs["values"] = vs
+	}
 	if describe.IsSHA256(o.Digest) {
 		it.Hash = o.Digest
 	} else if o.Digest != "" {
@@ -105,6 +112,16 @@ func itemObject(it describe.Item) ObjectChange {
 	}
 	if d, ok := it.Attrs["digest"].(string); ok && o.Digest == "" {
 		o.Digest = d
+	}
+	if vs, ok := it.Attrs["values"].([]any); ok {
+		for _, raw := range vs {
+			if m, ok := raw.(map[string]any); ok {
+				f, _ := m["field"].(string)
+				from, _ := m["from"].(string)
+				to, _ := m["to"].(string)
+				o.Values = append(o.Values, FieldValue{f, from, to})
+			}
+		}
 	}
 	return o
 }

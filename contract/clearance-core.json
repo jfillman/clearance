@@ -2232,6 +2232,25 @@
         ],
         "type": "object"
       },
+      "GateFieldValue": {
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
       "GateObjectChange": {
         "properties": {
           "apiVersion": {
@@ -2263,6 +2282,12 @@
           },
           "op": {
             "type": "string"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/GateFieldValue"
+            },
+            "type": "array"
           }
         },
         "required": [

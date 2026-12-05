@@ -1,0 +1,198 @@
+package gate_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/gate"
+)
+
+// clusterObj is a cluster-scoped object (no namespace) of apiVersion.
+func clusterObj(apiVersion, kind, name, op string, fields []string) map[string]any {
+	o := obj(kind, name, op, fields, nil, apiVersion)
+	o["namespace"] = ""
+	return o
+}
+
+func hasRule(c *gate.Change, rule string) bool {
+	return slices.ContainsFunc(c.Reasons, func(r gate.Reason) bool { return r.Rule == rule })
+}
+
+// OS-4: every OpenShift, OpenShift AI, GPU and KServe kind maps to its tier, class and rule.
+func TestPlatformKindsTierClassAndRule(t *testing.T) {
+	const (
+		ocpCfg = "config.openshift.io/v1"
+		mc     = "machineconfiguration.openshift.io/v1"
+		olm    = "operators.coreos.com/v1alpha1"
+		olmV1  = "operators.coreos.com/v1"
+		kserve = "serving.kserve.io/v1beta1"
+	)
+	for _, tc := range []struct {
+		apiVersion, kind string
+		namespaced       bool
+		tier             int
+		classes          []string
+	}{
+		{ocpCfg, "ClusterVersion", false, 3, []string{"availability"}},
+		{ocpCfg, "APIServer", false, 3, []string{"security-boundary"}},
+		{ocpCfg, "OAuth", false, 3, []string{"privilege"}},
+		{ocpCfg, "Authentication", false, 3, []string{"privilege"}},
+		{ocpCfg, "Proxy", false, 3, []string{"security-boundary"}},
+		{ocpCfg, "Network", false, 3, []string{"availability", "security-boundary"}},
+		{ocpCfg, "Image", false, 3, []string{"security-boundary"}},
+		{ocpCfg, "Ingress", false, 3, []string{"availability", "security-boundary"}},
+		{mc, "MachineConfig", false, 3, []string{"availability", "security-boundary"}},
+		{mc, "MachineConfigPool", false, 3, []string{"availability"}},
+		{mc, "KubeletConfig", false, 3, []string{"availability"}},
+		{"security.openshift.io/v1", "SecurityContextConstraints", false, 3, []string{"privilege"}},
+		{olm, "Subscription", true, 3, []string{"availability", "privilege"}},
+		{olm, "InstallPlan", true, 3, []string{"availability", "privilege"}},
+		{olm, "CatalogSource", true, 3, []string{"availability", "privilege"}},
+		{olmV1, "OperatorGroup", true, 3, []string{"availability", "privilege"}},
+		{olm, "ClusterServiceVersion", true, 3, []string{"availability", "privilege"}},
+		{"apiextensions.k8s.io/v1", "CustomResourceDefinition", false, 3, []string{"availability"}},
+		{"datasciencecluster.opendatahub.io/v1", "DataScienceCluster", false, 3, []string{"availability"}},
+		{"dscinitialization.opendatahub.io/v1", "DSCInitialization", false, 3, []string{"availability"}},
+		{"nvidia.com/v1", "ClusterPolicy", false, 3, []string{"availability"}},
+		{kserve, "InferenceService", true, 2, []string{"model-change"}},
+		{kserve, "ServingRuntime", true, 2, []string{"model-change"}},
+		{kserve, "ClusterServingRuntime", false, 2, []string{"model-change"}},
+		{"serving.kserve.io/v1alpha1", "InferenceGraph", true, 2, []string{"model-change"}},
+		{"serving.kserve.io/v1alpha1", "LLMInferenceService", true, 2, []string{"model-change"}},
+		{"serving.kserve.io/v1alpha1", "LLMInferenceServiceConfig", true, 2, []string{"model-change"}},
+		{"route.openshift.io/v1", "Route", true, 2, []string{"availability", "security-boundary"}},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			o := clusterObj(tc.apiVersion, tc.kind, "x", "changed", []string{"/spec/x"})
+			if tc.namespaced {
+				o = obj(tc.kind, "x", "changed", []string{"/spec/x"}, nil, tc.apiVersion)
+			}
+			f := newGate(t)
+			c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+			if c.Tier != tc.tier || !slices.Equal(c.OperationalClasses, tc.classes) {
+				t.Fatalf("tier %d classes %v, want %d %v", c.Tier, c.OperationalClasses, tc.tier, tc.classes)
+			}
+			if !hasRule(c, "kind:"+tc.kind) {
+				t.Fatalf("no kind:%s rule in %v", tc.kind, c.Reasons)
+			}
+			if tc.kind == "InferenceService" && !hasRule(c, "kind:InferenceService") {
+				t.Fatal("rule missing")
+			}
+		})
+	}
+}
+
+// Negative: Kyverno's and the GPU operator's ClusterPolicy are told apart by group.
+func TestTwoClusterPolicyKindsHaveTheirOwnClasses(t *testing.T) {
+	f := newGate(t)
+	kyverno := f.register(t, "ci", change(map[string]any{"objects": objs(clusterObj("kyverno.io/v1", "ClusterPolicy", "p", "changed", []string{"/spec"}))}))
+	f = newGate(t)
+	nvidia := f.register(t, "ci", change(map[string]any{"objects": objs(clusterObj("nvidia.com/v1", "ClusterPolicy", "gpu", "changed", []string{"/spec"}))}))
+	if !slices.Equal(kyverno.OperationalClasses, []string{"security-boundary"}) {
+		t.Fatalf("kyverno ClusterPolicy: %v", kyverno.OperationalClasses)
+	}
+	if !slices.Equal(nvidia.OperationalClasses, []string{"availability"}) {
+		t.Fatalf("nvidia ClusterPolicy: %v", nvidia.OperationalClasses)
+	}
+	if kyverno.Tier != 3 || nvidia.Tier != 3 {
+		t.Fatalf("tiers %d %d, want 3 3 (the bare kind keeps its meaning)", kyverno.Tier, nvidia.Tier)
+	}
+}
+
+// Negative: a kind that shares a name with a platform kind in another group takes no platform meaning.
+func TestPlatformKindNamesAreMatchedByGroup(t *testing.T) {
+	for _, tc := range []struct{ apiVersion, kind string }{
+		{"example.com/v1", "Route"}, {"example.com/v1", "Network"}, {"example.com/v1", "Subscription"},
+		{"example.com/v1", "InferenceService"}, {"v1", "Image"},
+	} {
+		f := newGate(t)
+		c := f.register(t, "ci", change(map[string]any{"objects": objs(obj(tc.kind, "x", "changed", []string{"/spec/x"}, nil, tc.apiVersion))}))
+		if c.Tier != 2 || !slices.Equal(c.OperationalClasses, []string{"availability"}) {
+			t.Fatalf("%s/%s: tier %d classes %v, want the unknown-kind default 2 availability", tc.apiVersion, tc.kind, c.Tier, c.OperationalClasses)
+		}
+	}
+}
+
+func TestGPURequestIsTier2Capacity(t *testing.T) {
+	f := newGate(t)
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(obj("Deployment", "m", "changed",
+		[]string{"/spec/template/spec/containers/0/resources/limits/nvidia.com~1gpu"}, nil, "apps/v1"))}))
+	if c.Tier != 2 || !hasRule(c, "capacity:nvidia.com/gpu") || !slices.Equal(c.OperationalClasses, []string{"availability"}) {
+		t.Fatalf("tier %d classes %v reasons %v", c.Tier, c.OperationalClasses, c.Reasons)
+	}
+}
+
+func inferenceService(fields []string, values []any) map[string]any {
+	o := obj("InferenceService", "llm", "changed", fields, nil, "serving.kserve.io/v1beta1")
+	if values != nil {
+		o["values"] = values
+	}
+	return o
+}
+
+// Done-when: a storageUri change's reason names the old and new values.
+func TestStorageURIChangeReasonNamesOldAndNew(t *testing.T) {
+	f := newGate(t)
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(inferenceService(
+		[]string{"/spec/predictor/model/storageUri"},
+		[]any{map[string]any{"field": "/spec/predictor/model/storageUri", "from": "s3://models/llama/v1", "to": "https://user:secret@models.example/llama/v2"}}))}))
+	if c.Tier != 2 || !slices.Equal(c.OperationalClasses, []string{"model-change"}) {
+		t.Fatalf("tier %d classes %v", c.Tier, c.OperationalClasses)
+	}
+	var got string
+	for _, r := range c.Reasons {
+		if r.Rule == "model-change" {
+			got = r.Subject
+		}
+	}
+	for _, want := range []string{`model changed from "s3://models/llama/v1" to "https://REDACTED@models.example/llama/v2"`, "storageUri"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("reason %q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "secret") {
+		t.Fatalf("reason leaks credentials: %q", got)
+	}
+}
+
+func TestRuntimeAndFormatChangesAreModelChangesWithoutValues(t *testing.T) {
+	f := newGate(t)
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(inferenceService(
+		[]string{"/spec/predictor/model/runtime", "/spec/predictor/model/modelFormat/name", "/spec/predictor/minReplicas"}, nil))}))
+	n := 0
+	for _, r := range c.Reasons {
+		if r.Rule == "model-change" {
+			n++
+			if !strings.Contains(r.Subject, "model changed (") {
+				t.Fatalf("reason %q", r.Subject)
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d model-change reasons, want 2 (runtime, modelFormat): %v", n, c.Reasons)
+	}
+}
+
+func TestUnknownClusterScopedKindTier(t *testing.T) {
+	body := func() map[string]any {
+		return change(map[string]any{"objects": objs(clusterObj("example.com/v1", "Widget", "w", "changed", []string{"/spec/x"}))})
+	}
+	f := newGate(t)
+	if c := f.register(t, "ci", body()); c.Tier != 2 {
+		t.Fatalf("default: tier %d, want 2 (today's behaviour)", c.Tier)
+	}
+	f = newGate(t)
+	f.svc.Policy.UnknownClusterTier = 3
+	c := f.register(t, "ci", body())
+	if c.Tier != 3 || !hasRule(c, "cluster-scoped:unknown-kind") {
+		t.Fatalf("setting 3: tier %d reasons %v", c.Tier, c.Reasons)
+	}
+	// A namespaced unknown kind and a known cluster-scoped kind are not moved by the setting.
+	f = newGate(t)
+	f.svc.Policy.UnknownClusterTier = 3
+	c = f.register(t, "ci", change(map[string]any{"objects": objs(obj("Widget", "w", "changed", []string{"/spec/x"}, nil, "example.com/v1"))}))
+	if c.Tier != 2 {
+		t.Fatalf("namespaced unknown kind: tier %d, want 2", c.Tier)
+	}
+}

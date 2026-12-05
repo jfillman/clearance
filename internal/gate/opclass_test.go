@@ -66,7 +66,7 @@ func TestOperationalClassOfTheSeededChanges(t *testing.T) {
 				t.Fatal("no records")
 			}
 			for _, r := range recs {
-				if got := classesOf(t, r); !slices.Equal(got, tc.want) || r["class_mapping"] != "opclass/1" {
+				if got := classesOf(t, r); !slices.Equal(got, tc.want) || r["class_mapping"] != "opclass/2" {
 					t.Fatalf("%v: %v %v", r["tool"], got, r["class_mapping"])
 				}
 				if !slices.Contains(r["verified"].([]any), any("operational_class")) {

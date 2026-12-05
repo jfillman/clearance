@@ -1,6 +1,6 @@
 {
-  "version": "opclass/1",
-  "classes": ["availability", "privilege", "data-integrity", "security-boundary", "credential-exposure"],
+  "version": "opclass/2",
+  "classes": ["availability", "privilege", "data-integrity", "security-boundary", "credential-exposure", "model-change"],
   "none": "none",
   "kinds": {
     "Secret": ["credential-exposure"],
@@ -41,7 +41,35 @@
     "HorizontalPodAutoscaler": ["availability"],
     "PodDisruptionBudget": ["availability"],
     "Job": ["availability"],
-    "CronJob": ["availability"]
+    "CronJob": ["availability"],
+    "config.openshift.io/ClusterVersion": ["availability"],
+    "config.openshift.io/APIServer": ["security-boundary"],
+    "config.openshift.io/OAuth": ["privilege"],
+    "config.openshift.io/Authentication": ["privilege"],
+    "config.openshift.io/Proxy": ["security-boundary"],
+    "config.openshift.io/Network": ["security-boundary", "availability"],
+    "config.openshift.io/Image": ["security-boundary"],
+    "config.openshift.io/Ingress": ["security-boundary", "availability"],
+    "machineconfiguration.openshift.io/MachineConfig": ["availability", "security-boundary"],
+    "machineconfiguration.openshift.io/MachineConfigPool": ["availability"],
+    "machineconfiguration.openshift.io/KubeletConfig": ["availability"],
+    "security.openshift.io/SecurityContextConstraints": ["privilege"],
+    "operators.coreos.com/Subscription": ["privilege", "availability"],
+    "operators.coreos.com/InstallPlan": ["privilege", "availability"],
+    "operators.coreos.com/CatalogSource": ["privilege", "availability"],
+    "operators.coreos.com/OperatorGroup": ["privilege", "availability"],
+    "operators.coreos.com/ClusterServiceVersion": ["privilege", "availability"],
+    "apiextensions.k8s.io/CustomResourceDefinition": ["availability"],
+    "datasciencecluster.opendatahub.io/DataScienceCluster": ["availability"],
+    "dscinitialization.opendatahub.io/DSCInitialization": ["availability"],
+    "nvidia.com/ClusterPolicy": ["availability"],
+    "serving.kserve.io/InferenceService": ["model-change"],
+    "serving.kserve.io/ServingRuntime": ["model-change"],
+    "serving.kserve.io/ClusterServingRuntime": ["model-change"],
+    "serving.kserve.io/InferenceGraph": ["model-change"],
+    "serving.kserve.io/LLMInferenceService": ["model-change"],
+    "serving.kserve.io/LLMInferenceServiceConfig": ["model-change"],
+    "route.openshift.io/Route": ["security-boundary", "availability"]
   },
   "fields": [
     {"contains": "securityContext", "classes": ["privilege"]},
@@ -51,7 +79,8 @@
     {"contains": "secretKeyRef", "classes": ["credential-exposure"]},
     {"contains": "envFrom", "classes": ["credential-exposure"]},
     {"contains": "/volumeClaimTemplates", "classes": ["data-integrity"]},
-    {"contains": "persistentVolumeClaim", "classes": ["data-integrity"]}
+    {"contains": "persistentVolumeClaim", "classes": ["data-integrity"]},
+    {"contains": "nvidia.com~1gpu", "classes": ["availability"]}
   ],
   "paths": [
     {"glob": "**/rbac/**", "classes": ["privilege"]},

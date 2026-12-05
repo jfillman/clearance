@@ -107,10 +107,13 @@ type Policy struct {
 	MaxLinesTier1     int
 	OutsideGroups     []string
 	ReleaseStamps     []string // JSON pointers a release stamps on what it renders: not changes (vocab.GateReleaseStamps)
-	TTLDays           int
-	Approvers         map[int]Approvers
-	RepoPolicyDigest  *string // set by Tightened: the clearance.yaml that shaped this policy
-	Tier2Paths        []string
+	// UnknownClusterTier is the tier of a changed cluster-scoped object whose kind no table names: 2 (the default, what
+	// an unknown kind has always been) or 3 (CLEARANCE_UNKNOWN_CLUSTER_TIER). clearance.yaml cannot lower it.
+	UnknownClusterTier int
+	TTLDays            int
+	Approvers          map[int]Approvers
+	RepoPolicyDigest   *string // set by Tightened: the clearance.yaml that shaped this policy
+	Tier2Paths         []string
 	// Outage is what a provider does with each tier while the core is unreachable (OutageFor; "" is the baseline,
 	// DefaultOutage).
 	Outage [4]string
@@ -132,7 +135,18 @@ func DefaultPolicy() Policy {
 	for _, k := range []string{"Secret", "ExternalSecret", "SecretStore", "ClusterSecretStore", "ClusterExternalSecret", "PushSecret",
 		"ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding", "AppProject",
 		"Job", "CronJob", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding", "ValidatingPolicy",
-		"ClusterPolicy", "Policy", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"} {
+		"ClusterPolicy", "Policy", "MutatingWebhookConfiguration", "ValidatingWebhookConfiguration",
+		// A "group/Kind" entry matches that kind in that API group only (OpenShift and GPU platform configuration).
+		"config.openshift.io/ClusterVersion", "config.openshift.io/APIServer", "config.openshift.io/OAuth",
+		"config.openshift.io/Authentication", "config.openshift.io/Proxy", "config.openshift.io/Network",
+		"config.openshift.io/Image", "config.openshift.io/Ingress",
+		"machineconfiguration.openshift.io/MachineConfig", "machineconfiguration.openshift.io/MachineConfigPool",
+		"machineconfiguration.openshift.io/KubeletConfig", "security.openshift.io/SecurityContextConstraints",
+		"operators.coreos.com/Subscription", "operators.coreos.com/InstallPlan", "operators.coreos.com/CatalogSource",
+		"operators.coreos.com/OperatorGroup", "operators.coreos.com/ClusterServiceVersion",
+		"apiextensions.k8s.io/CustomResourceDefinition",
+		"datasciencecluster.opendatahub.io/DataScienceCluster", "dscinitialization.opendatahub.io/DSCInitialization",
+		"nvidia.com/ClusterPolicy"} {
 		kinds[k] = true
 	}
 	return Policy{
@@ -141,17 +155,18 @@ func DefaultPolicy() Policy {
 		Tier3Fields: []string{"secretKeyRef", "secretRef", "envFrom", "imagePullSecrets", "serviceAccountName",
 			"serviceAccount", "securityContext", "hostNetwork", "hostPID", "hostIPC",
 			"privileged", "capabilities", "/secret/", "automountServiceAccountToken"},
-		Tier3Paths:      []string{"clearance.yaml", "**/clearance.yaml", "**/appproject*.yaml", "**/AppProject*.yaml"},
-		NonruntimePaths: []string{"docs/**", "**/*.md", "*.md", "LICENSE", ".gitignore", "tests/**", "**/tests/**", ".github/**", "CODEOWNERS"},
-		MaxLinesTier1:   MaxLinesTier1,
-		OutsideGroups:   append([]string{}, vocab.Get().OutsideGroups...),
-		ReleaseStamps:   append([]string{}, vocab.Get().GateReleaseStamps...),
-		TTLDays:         DefaultTTLDays,
-		Approvers:       map[int]Approvers{2: {1, 0}, 3: {1, 1}},
-		Outage:          DefaultOutage,
-		TFTier3Types:    DefaultTerraformTier3(),
-		TFTagFields:     append([]string(nil), DefaultTagFields...),
-		PlanTTLDays:     DefaultPlanTTLDays,
+		Tier3Paths:         []string{"clearance.yaml", "**/clearance.yaml", "**/appproject*.yaml", "**/AppProject*.yaml"},
+		NonruntimePaths:    []string{"docs/**", "**/*.md", "*.md", "LICENSE", ".gitignore", "tests/**", "**/tests/**", ".github/**", "CODEOWNERS"},
+		MaxLinesTier1:      MaxLinesTier1,
+		OutsideGroups:      append([]string{}, vocab.Get().OutsideGroups...),
+		ReleaseStamps:      append([]string{}, vocab.Get().GateReleaseStamps...),
+		TTLDays:            DefaultTTLDays,
+		UnknownClusterTier: 2,
+		Approvers:          map[int]Approvers{2: {1, 0}, 3: {1, 1}},
+		Outage:             DefaultOutage,
+		TFTier3Types:       DefaultTerraformTier3(),
+		TFTagFields:        append([]string(nil), DefaultTagFields...),
+		PlanTTLDays:        DefaultPlanTTLDays,
 	}
 }
 

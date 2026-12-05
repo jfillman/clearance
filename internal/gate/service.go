@@ -34,6 +34,9 @@ type Config struct {
 	Admins []string `json:"admins"`
 	// TrustedRegistries narrow tier 1 to images from these prefixes (GatePolicy.trusted_registries; empty = any).
 	TrustedRegistries []string `json:"trustedRegistries"`
+	// UnknownClusterTier is the tier of a changed cluster-scoped object of a kind no table names: 0 or 2 is tier 2 (the
+	// default), 3 is tier 3 (CLEARANCE_UNKNOWN_CLUSTER_TIER).
+	UnknownClusterTier int `json:"unknownClusterTier,omitempty"`
 	// Models are the deployment's model routes, for a definition release's review (nil = not checked).
 	Models []string `json:"models"`
 	// ImageAllow are the runtime-image globs a definition release's runtime.image must match.
@@ -127,6 +130,9 @@ func (s *Service) Watch(id string) (<-chan struct{}, func(), error) { return s.n
 func NewService(cfg Config, st store.Store, clock func() time.Time) *Service {
 	p := DefaultPolicy()
 	p.TrustedRegistries = append([]string(nil), cfg.TrustedRegistries...)
+	if cfg.UnknownClusterTier == 3 {
+		p.UnknownClusterTier = 3
+	}
 	return &Service{Config: cfg, Policy: p, Store: st, Clock: clock}
 }
 

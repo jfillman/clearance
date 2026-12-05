@@ -9,7 +9,7 @@ import (
 
 // The operational class (I-1) says what a change does to the thing it changes, apart from the tier. The tier is the
 // customer's policy and varies by tenant; the class is the only axis a cross-tenant comparison may use. A change has
-// one or more of the five classes below, or OpClassNone when it changes nothing operational.
+// one or more of the six classes below, or OpClassNone when it changes nothing operational.
 //
 // The mapping is data (opclass.json, embedded) with a version, like the control mappings: the version is stored in
 // every record beside the classes, so a record says which mapping computed them.
@@ -19,6 +19,9 @@ const (
 	ClassDataIntegrity      = "data-integrity"
 	ClassSecurityBoundary   = "security-boundary"
 	ClassCredentialExposure = "credential-exposure"
+	// ClassModelChange (opclass/2) is a change to the model a serving object runs: its runtime, its weights or its
+	// format. A sixth class, added to the versioned list with OpenShift and KServe support.
+	ClassModelChange = "model-change"
 
 	// OpClassNone is the defined result for a change with no operational effect: only release stamps or metadata, no
 	// object changed, only non-runtime paths, a plan that changes nothing or only tags, or an agent definition whose
@@ -56,7 +59,7 @@ var opMap = func() opMapping {
 	return m
 }()
 
-// OperationalClassMapping is the version of the mapping the classes were computed with ("opclass/1").
+// OperationalClassMapping is the version of the mapping the classes were computed with ("opclass/2").
 func OperationalClassMapping() string { return opMap.Version }
 
 // OperationalClasses computes the classes for c from what it stores (objects, subject, paths, reasons), sorted and
@@ -102,7 +105,7 @@ func OperationalClasses(c *Change, pol Policy) []string {
 			if ch.Op == "changed" && len(ch.Fields) > 0 && allMetadata(ch.Fields) {
 				continue // a release stamp or metadata only: no change to the object
 			}
-			add(orFallback(opMap.Kinds[ch.Kind]))
+			add(orFallback(kindClasses(ch)))
 			if ch.Op == "changed" {
 				for _, f := range ch.Fields {
 					for _, rule := range opMap.Fields {
@@ -133,6 +136,18 @@ func OperationalClasses(c *Change, pol Policy) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// kindClasses are an object's classes by its kind. An entry of the form "group/Kind" names the kind in one API group
+// and wins over a bare kind, so two kinds that share a name in different groups (Kyverno's and the GPU operator's
+// ClusterPolicy) have their own classes; a bare kind keeps the meaning it always had.
+func kindClasses(ch ObjectChange) []string {
+	if g := ch.Group(); g != "" {
+		if cs, ok := opMap.Kinds[g+"/"+ch.Kind]; ok {
+			return cs
+		}
+	}
+	return opMap.Kinds[ch.Kind]
 }
 
 func typeClasses(typ string) []string {

@@ -2,9 +2,12 @@ package gate
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/gate/render"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/review"
 )
@@ -74,8 +77,11 @@ func objectTier(ch ObjectChange, pol Policy) Reason {
 	if ch.Op == "changed" && len(ch.Fields) > 0 && len(rest) == 0 && allMetadata(ch.Fields) {
 		return Reason{ch.Subject(), "release-stamp", 0}
 	}
-	if pol.Tier3Kinds[ch.Kind] {
+	if pol.tier3Kind(ch) {
 		return Reason{ch.Subject(), "kind:" + ch.Kind, 3}
+	}
+	if pol.UnknownClusterTier >= 3 && ch.Namespace == "" && ch.Op != "unchanged" && !knownKind(ch, pol) {
+		return Reason{ch.Subject(), "cluster-scoped:unknown-kind", 3}
 	}
 	for _, f := range ch.Fields {
 		for _, token := range pol.Tier3Fields {
@@ -87,6 +93,9 @@ func objectTier(ch ObjectChange, pol Policy) Reason {
 	if ch.Op == "changed" && len(ch.Fields) > 0 {
 		if allMetadata(ch.Fields) {
 			return Reason{ch.Subject(), "metadata-only", 0}
+		}
+		if slices.ContainsFunc(rest, func(f string) bool { return strings.Contains(f, gpuField) }) {
+			return Reason{ch.Subject(), "capacity:nvidia.com/gpu", 2}
 		}
 		image := len(rest) > 0
 		for _, f := range rest {
@@ -114,6 +123,73 @@ func objectTier(ch ObjectChange, pol Policy) Reason {
 	}
 	return Reason{ch.Subject(), "kind:" + ch.Kind, 2}
 }
+
+// gpuField is the JSON pointer token of a GPU request or limit ("nvidia.com/gpu", the slash escaped).
+const gpuField = "nvidia.com~1gpu"
+
+// tier3Kind says whether the policy holds the object's kind at tier 3: by its bare kind (as ever) or as "group/Kind".
+func (p Policy) tier3Kind(ch ObjectChange) bool {
+	if p.Tier3Kinds[ch.Kind] {
+		return true
+	}
+	g := ch.Group()
+	return g != "" && p.Tier3Kinds[g+"/"+ch.Kind]
+}
+
+// knownKind says whether a table names the object's kind: the tier-3 kinds or the operational-class kinds.
+func knownKind(ch ObjectChange, pol Policy) bool {
+	if pol.tier3Kind(ch) {
+		return true
+	}
+	if _, ok := opMap.Kinds[ch.Kind]; ok {
+		return true
+	}
+	if g := ch.Group(); g != "" {
+		_, ok := opMap.Kinds[g+"/"+ch.Kind]
+		return ok
+	}
+	return false
+}
+
+// IsInferenceService says whether the object is KServe's InferenceService.
+func IsInferenceService(ch ObjectChange) bool {
+	return ch.Kind == "InferenceService" && ch.Group() == "serving.kserve.io"
+}
+
+// modelReasons are the extra tier-2 reasons of an updated InferenceService whose model changed, one per changed model
+// field, worded for the approver: "model changed from X to Y" when the verifier sent the values.
+func modelReasons(ch ObjectChange) []Reason {
+	if ch.Op != "changed" || !IsInferenceService(ch) {
+		return nil
+	}
+	var out []Reason
+	for _, f := range ch.Fields {
+		if !render.IsModelField(f) {
+			continue
+		}
+		subject := ch.Subject() + ": model changed (" + f + ")"
+		for _, v := range ch.Values {
+			if v.Field == f {
+				subject = fmt.Sprintf("%s: model changed from %s to %s (%s)", ch.Subject(), showValue(v.From), showValue(v.To), f)
+				break
+			}
+		}
+		out = append(out, Reason{subject, "model-change", 2})
+	}
+	return out
+}
+
+// showValue is a value for a reason: quoted, "none" when absent, and a URL's credentials never shown.
+func showValue(v string) string {
+	if v == "" {
+		return "(none)"
+	}
+	return strconv.Quote(redactUserinfo(v))
+}
+
+var userinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s]*@`)
+
+func redactUserinfo(v string) string { return userinfo.ReplaceAllString(v, "${1}REDACTED@") }
 
 func allMetadata(fields []string) bool {
 	for _, f := range fields {
@@ -219,7 +295,9 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 		return Classification{}, err
 	}
 	for _, it := range d.Items {
-		reasons = append(reasons, objectTier(itemObject(it), pol))
+		obj := itemObject(it)
+		reasons = append(reasons, objectTier(obj, pol))
+		reasons = append(reasons, modelReasons(obj)...)
 	}
 	tier := maxTier(reasons)
 	if tier == 1 && req.LinesChanged > int64(pol.MaxLinesTier1) {
