@@ -11,6 +11,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift and KServe support: DNS egress to `openshift-dns` on 53 and 5353.** New chart value `networkPolicy.dns.ports`
+  (default `[53]`, so the default render is unchanged): the ports the DNS egress rule opens, each on UDP and TCP. The OpenShift
+  overlay and `docs/examples/openshift/` set it with `networkPolicy.dns.namespace: openshift-dns` to `[53, 5353]`, so the example no
+  longer needs a DNS `extraEgress` entry. The rule selects the namespace by its name label and opens 5353 to no other namespace.
+  The live check on OpenShift is still owed.
+
 - **Every GitHub Action is pinned by commit SHA.** The workflows and the `terraform/` and `register/` composite
   actions you run in your own CI now pin each third-party action by full commit SHA with its version in a comment,
   so a moved tag cannot change what runs. The new `actions-pinned` check keeps it that way, and Dependabot now
