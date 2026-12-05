@@ -38,7 +38,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ .Values.serviceAccount.name }}
-      {{- with .Values.imagePullSecrets }}
+      {{- with (include "agent.pullSecrets" . | fromYamlArray) }}
       imagePullSecrets: {{ toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.hostAliases }}
@@ -52,7 +52,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: agent
-          image: {{ .Values.image.repository }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
+          image: {{ include "agent.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-argocd-agent") }}:{{ .Values.image.tag | default (printf "v%s" .Chart.AppVersion) }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - --cluster={{ .Values.cluster }}
@@ -86,10 +86,10 @@ spec:
             - --gate-exemption-recheck-timeout={{ .Values.gateRuleOptions.exemptionRecheckTimeout }}
             {{- end }}
             {{- with .Values.waitJob.image }}
-            - --wait-image={{ . }}
+            - --wait-image={{ include "agent.mirrorRef" (dict "ctx" $ "ref" .) }}
             {{- end }}
             {{- with .Values.waitJob.previousImage }}
-            - --wait-previous-image={{ . }}
+            - --wait-previous-image={{ include "agent.mirrorRef" (dict "ctx" $ "ref" .) }}
             {{- end }}
             {{- with .Values.waitJob.url }}
             - --wait-url={{ . }}
