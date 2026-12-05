@@ -41,6 +41,8 @@ type Outcome string
 const (
 	Cleared Outcome = "cleared" // manifests stamped with the grant
 	Held    Outcome = "held"    // manifests plus the PreSync wait Job
+	// Recorded is record-only mode (mode.go): the manifests unstamped and without a wait Job; the core recorded what it would have decided.
+	Recorded Outcome = "recorded"
 )
 
 // Generate is the plugin's `generate` step: render, canonicalise, hash, find or register the change, and write the
@@ -54,6 +56,11 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	// value file ("resolves outside the repository", hangar-prod 2026-11-18). Resolve it once, here.
 	if srcDir, err = filepath.Abs(srcDir); err != nil {
 		return "", newErr(CodeFaultInternal, "the source directory cannot be resolved", err)
+	}
+	if cfg.Mode == ModeRecordOnly {
+		// Every render registers (a cached cleared render would skip the record), and a remembered render is never
+		// served: record-only holds and refuses nothing, so there is nothing for either to protect.
+		cfg.RenderCacheTTL, cfg.LKG = 0, false
 	}
 	// Before anything is fetched: the chart comes only from where the platform says, by the platform's own spelling.
 	cfg, err = cfg.Canonical()
@@ -123,6 +130,9 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	}
 	fmt.Fprintf(d.Stderr, ", netns=%s, fs-sandbox=%s\n", NetnsState(), FSSandboxState())
 
+	if cfg.Mode == ModeRecordOnly {
+		return recordOnly(ctx, d, cfg, tree, out)
+	}
 	now := d.Now()
 	started := time.Now() // wall clock, against the decisions DropRenders records
 	// cleared emits the stamped stream and remembers it (rendercache.go, lkg.go) when the render is what the keys name.
@@ -200,6 +210,44 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 		return "", refusal(cfg, stateCode(ch.State), fmt.Sprintf("change %s is %s (tier %d); nothing syncs", ch.ID, ch.State, ch.Tier), ch.ID,
 			fmt.Errorf("change %s is %s (tier %d)%s; nothing syncs", ch.ID, ch.State, ch.Tier, why))
 	}
+}
+
+// recordOnly is the record-only mode's decision step (mode.go): register the render with enforcement record-only, say on
+// stderr what the core would have decided, and write the manifests with no stamp and no wait Job. It never refuses: a core
+// that cannot be reached or a registration the core refuses is a warning, and the render still goes through (a render that
+// fails before this point still fails, as it does in enforce mode: there is nothing to apply). A change synced this way
+// is never cleared: the core opens no change, so there is no clearance for the sync to be counted under.
+func recordOnly(ctx context.Context, d Deps, cfg Config, tree *Tree, out io.Writer) (Outcome, error) {
+	req, err := registration(cfg, tree)
+	if err == nil {
+		req.Enforcement = client.EnforcementRecordOnly
+		var ch *client.Change
+		if ch, err = registerInTime(ctx, d.Core, req); err == nil {
+			fmt.Fprintf(d.Stderr, "clearance: record-only: %s/%s would be %s at tier %d (not enforced; recorded as %s)\n", cfg.App, cfg.Env, wouldBe(ch.State), ch.Tier, ch.ID)
+		}
+		d.Stats.coreCall(err)
+	}
+	if err != nil {
+		fmt.Fprintf(d.Stderr, "clearance: WARNING record-only: this render was not recorded (%v); it is applied unrecorded, and nothing is held\n", err)
+	}
+	tree.Stamp("")
+	if err := WriteStream(out, tree.Emitted); err != nil {
+		return "", newErr(CodeFaultInternal, "the manifests could not be written to Argo CD", err)
+	}
+	return Recorded, nil
+}
+
+// wouldBe is the plain word for the state a record-only answer carries.
+func wouldBe(state string) string {
+	switch state {
+	case "cleared":
+		return "cleared"
+	case "holding":
+		return "held"
+	case "denied":
+		return "denied"
+	}
+	return state
 }
 
 // emitted classifies emit's error: the tree was already hashed, so a failure to write it is the plugin's.

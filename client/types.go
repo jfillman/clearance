@@ -39,6 +39,9 @@ var RecordKinds = []string{"session.open", "run.launch", "run.delete", "run.fini
 // unreachable (the outage policy), posted once it answers.
 const CoverageUnavailable = "coverage-unavailable"
 
+// EnforcementRecordOnly is ChangeRequest.Enforcement for a provider in record-only mode.
+const EnforcementRecordOnly = "record-only"
+
 // -- POST /access/v1/evaluation ------------------------------------------------------------------------------------
 
 // EvaluationRequest is an AuthZEN 1.0 Access Evaluation (decide.EvaluationRequest; internal/decide's package doc
@@ -603,9 +606,12 @@ type ChangeRequest struct {
 	// Source is the people behind the change (docs/gate.md, The people behind a change): the source pull requests'
 	// authors and mergers and the promoter. The set only grows: a re-registration adds to it, and a shorter or absent set changes
 	// nothing (docs/gate.md).
-	Source       *SourcePeople     `json:"source,omitempty"`
-	Owner        string            `json:"owner,omitempty"`
-	Protected    bool              `json:"protected"`
+	Source    *SourcePeople `json:"source,omitempty"`
+	Owner     string        `json:"owner,omitempty"`
+	Protected bool          `json:"protected"`
+	// Enforcement is "record-only" for a provider in record-only mode: Clearance classifies the change and records what it
+	// would have decided, and opens nothing. Empty (omitted) is the default, enforce.
+	Enforcement  string            `json:"enforcement,omitempty"`
 	TreeDigest   string            `json:"treeDigest"`
 	Paths        []string          `json:"paths"`
 	LinesChanged int64             `json:"linesChanged"`
@@ -726,18 +732,21 @@ type ObjectChange struct {
 
 // Change is a change on record.
 type Change struct {
-	ID           string  `json:"id"`
-	App          string  `json:"app"`
-	Env          string  `json:"env"`
-	Cluster      string  `json:"cluster"`
-	Repo         string  `json:"repo"`
-	PR           int64   `json:"pr"`
-	Head         string  `json:"head"`
-	Base         string  `json:"base"`
-	Proposer     string  `json:"proposer"`
-	ProposerKind string  `json:"proposer_kind"`
-	Agent        *string `json:"agent"`
-	TaskID       *string `json:"task_id"`
+	ID           string `json:"id"`
+	App          string `json:"app"`
+	Env          string `json:"env"`
+	Cluster      string `json:"cluster"`
+	Repo         string `json:"repo"`
+	PR           int64  `json:"pr"`
+	Head         string `json:"head"`
+	Base         string `json:"base"`
+	Proposer     string `json:"proposer"`
+	ProposerKind string `json:"proposer_kind"`
+	// Enforcement is "record-only" on the answer to a record-only registration: State and Tier are what the change
+	// would have had, and no change was opened.
+	Enforcement string  `json:"enforcement,omitempty"`
+	Agent       *string `json:"agent"`
+	TaskID      *string `json:"task_id"`
 	// Source is the people behind the change as registered; nil for a change registered without them.
 	Source *SourcePeople `json:"source,omitempty"`
 	// AlsoBehind is who else is excluded from clearing it, added after the first registration. PeopleNotes counts the

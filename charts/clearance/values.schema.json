@@ -1,0 +1,467 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "clearance chart values (the OpenShift and platform keys; other values are documented in values.yaml)",
+  "type": "object",
+  "properties": {
+    "podSecurity": {
+      "type": "object",
+      "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",
+      "properties": {
+        "ids": {
+          "type": "string",
+          "enum": [
+            "fixed",
+            "platform"
+          ],
+          "default": "fixed"
+        }
+      },
+      "additionalProperties": false
+    },
+    "route": {
+      "type": "object",
+      "properties": {
+        "core": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None"
+                  ]
+                },
+                "certificate": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "caCertificate": {
+                  "type": "string"
+                },
+                "externalCertificate": {
+                  "type": "string"
+                },
+                "termination": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "reencrypt"
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "api": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None"
+                  ]
+                },
+                "certificate": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "caCertificate": {
+                  "type": "string"
+                },
+                "externalCertificate": {
+                  "type": "string"
+                },
+                "termination": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "reencrypt"
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None"
+                  ]
+                },
+                "certificate": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "caCertificate": {
+                  "type": "string"
+                },
+                "externalCertificate": {
+                  "type": "string"
+                },
+                "termination": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "reencrypt"
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "slack": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None"
+                  ]
+                },
+                "certificate": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "caCertificate": {
+                  "type": "string"
+                },
+                "externalCertificate": {
+                  "type": "string"
+                },
+                "termination": {
+                  "type": "string",
+                  "enum": [
+                    "edge",
+                    "reencrypt"
+                  ]
+                },
+                "destinationCACertificate": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "core": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pathType": {
+              "type": "string",
+              "enum": [
+                "Prefix",
+                "Exact",
+                "ImplementationSpecific"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "api": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pathType": {
+              "type": "string",
+              "enum": [
+                "Prefix",
+                "Exact",
+                "ImplementationSpecific"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "web": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pathType": {
+              "type": "string",
+              "enum": [
+                "Prefix",
+                "Exact",
+                "ImplementationSpecific"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "slack": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pathType": {
+              "type": "string",
+              "enum": [
+                "Prefix",
+                "Exact",
+                "ImplementationSpecific"
+              ]
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "verifyPage": {
+      "type": "object",
+      "properties": {
+        "httpRoute": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "parentRefs": {
+              "type": "array"
+            },
+            "hostnames": {
+              "type": "array"
+            }
+          }
+        },
+        "route": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "host": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "insecureEdgeTerminationPolicy": {
+                  "type": "string",
+                  "enum": [
+                    "Redirect",
+                    "Allow",
+                    "None"
+                  ]
+                },
+                "certificate": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "caCertificate": {
+                  "type": "string"
+                },
+                "externalCertificate": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "ingress": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "className": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "annotations": {
+              "type": "object"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "secretName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

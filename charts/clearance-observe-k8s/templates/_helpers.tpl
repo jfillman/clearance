@@ -19,3 +19,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $ns := concat .Values.protectedNamespaces (list .Values.argocd.namespace) .Values.rules.platformGitops.namespaces .Values.watch.extraNamespaces | uniq -}}
 {{- join "," $ns -}}
 {{- end -}}
+
+{{- /* podSecurity.ids: "fixed" (the default) pins uid and gid 65532; "platform" omits runAsUser, runAsGroup and fsGroup so the platform (OpenShift's restricted-v2 SCC)
+       assigns them from the namespace's range. Everything else in the contexts is the same in both modes. Renders "true" for fixed, nothing for platform. */}}
+{{- define "observe-k8s.fixedIDs" -}}
+{{- $m := (.Values.podSecurity | default dict).ids | default "fixed" -}}
+{{- if not (has $m (list "fixed" "platform")) }}{{ fail (printf "podSecurity.ids must be fixed or platform, got %q" $m) }}{{ end -}}
+{{- if eq $m "fixed" }}true{{ end -}}
+{{- end -}}

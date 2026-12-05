@@ -48,9 +48,13 @@ type ChangeRequest struct {
 	ProvenanceReason string
 	UnvouchedCommits []string
 	// Source is the people behind the change (source pull request authors and mergers, the promoter); nil = none sent.
-	Source       *SourcePeople
-	Owner        string // the app's owner group; "" = the core looks it up
-	Protected    bool
+	Source    *SourcePeople
+	Owner     string // the app's owner group; "" = the core looks it up
+	Protected bool
+	// Enforcement is how the provider applies the decision: "" or EnforcementEnforce (the default: the change is
+	// opened, held or cleared) or EnforcementRecordOnly (the change is classified and recorded with what it would have
+	// decided, and never opened, held, cleared or counted as cleared).
+	Enforcement  string
 	TreeDigest   string
 	Paths        []string
 	LinesChanged int64
@@ -93,7 +97,13 @@ func (r ChangeRequest) ID() string {
 	return "ch-" + hex.EncodeToString(h[:])[:16]
 }
 
-var requestKeys = setOf("app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposerKind", "provenanceReason", "unvouchedCommits", "source", "owner",
+// The enforcement values a registration may carry.
+const (
+	EnforcementEnforce    = "enforce"
+	EnforcementRecordOnly = "record-only"
+)
+
+var requestKeys = setOf("enforcement", "app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposerKind", "provenanceReason", "unvouchedCommits", "source", "owner",
 	"protected", "treeDigest", "paths", "linesChanged", "objects", "checks", "policy", "policyCommit", "admission", "agent", "taskId", "definition", "subject")
 var objectKeys = setOf("apiVersion", "kind", "namespace", "name", "op", "fields", "images", "digest")
 var definitionKeys = setOf("name", "path", "old", "new")
@@ -200,6 +210,13 @@ func ParseRequest(v any) (ChangeRequest, error) {
 			return r, bad("protected is a boolean")
 		}
 		r.Protected = b
+	}
+	if v, present := d["enforcement"]; present && v != nil {
+		str, isStr := v.(string)
+		if !isStr || (str != EnforcementEnforce && str != EnforcementRecordOnly) {
+			return r, bad("enforcement is %s or %s", EnforcementEnforce, EnforcementRecordOnly)
+		}
+		r.Enforcement = str
 	}
 	r.TreeDigest = s("treeDigest", nil, plan == nil, "")
 	if err != nil {

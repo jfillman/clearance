@@ -22,6 +22,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `CLEARANCE_ID_TOKEN` (`id_tokens`); `docs/gate.md` and `register/README.md` have a `.gitlab-ci.yml` example. Not included:
   GitLab merge-request status checks.
 
+- **Record-only mode for the Argo CD plugin (OS-3, OpenShift and KServe support).** `CLEARANCE_CMP_MODE=record-only` registers
+  every render and gets the tier and the decision, then never refuses a render and never injects the PreSync wait Job. The
+  core writes one `deploy.recorded` record per registration (`enforcement: record-only`, `would_have`, for example "would hold
+  at tier 2 by rule kind:InferenceService") under a new coverage state, `recorded-not-gated`, and opens no change, so a change
+  synced this way is never counted as cleared and the packet lists it as recorded, not gated. `clearance-cmp doctor` reports
+  the mode. The default is `enforce`, unchanged. The change request gains an optional `enforcement` field.
+
 ## [0.63.0] - 2026-12-05
 
 This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are

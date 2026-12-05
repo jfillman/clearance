@@ -331,6 +331,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			req.Owner = s.Policy.OutsideGroups[0]
 		}
 	}
+	if req.Enforcement == EnforcementRecordOnly {
+		return s.registerRecordOnly(ctx, p, req, body)
+	}
 	var out *Change
 	err = s.op(ctx, func(tx store.Tx, w *writer) (rerr error) {
 		// A registration is all or nothing: any error it returns rolls everything back (nothing superseded, no record).
@@ -989,4 +992,77 @@ func (w *writer) refused(c *Change, person string, via *string, ge *Error) {
 	c.RefusalNotes++
 	w.record(person, via, "deploy.refuse", c, "deny", strp(ge.Rule), ge.Message, map[string]any{"rule": ge.Rule}, map[string]any{"change": c.recordChange()})
 	w.put(c)
+}
+
+// registerRecordOnly is Register for a provider in record-only mode (docs/gate.md, Record-only mode). The change is
+// classified exactly as it would be, and one record says what Clearance would have decided; nothing else is written. No
+// change is opened, so nothing holds, nothing can be approved or cleared, no token or grant is issued, and an earlier or
+// later enforce registration of the same commit is unaffected. The record's coverage is recorded-not-gated, so no
+// packet counts it as authorized-and-verified. The returned view carries the decision it would have taken in state
+// and tier, and enforcement "record-only"; it was never stored.
+func (s *Service) registerRecordOnly(ctx context.Context, p authn.Principal, req ChangeRequest, body any) (*Change, error) {
+	var c Classification
+	var cerr error
+	if !req.Protected {
+		c = unprotected(req, s.Policy)
+	} else {
+		var problems []review.Problem
+		if req.Definition != nil {
+			problems = s.definitionProblems(req)
+		}
+		c, cerr = Classify(req, s.Policy, s.Tools, problems)
+	}
+	var ge *Error
+	if errors.As(cerr, &ge) {
+		c = Classification{3, []Reason{{"clearance.yaml", "policy:loosens", 3}}, "deny", &ge.Rule, ge.Message, nil, s.Policy}
+	} else if cerr != nil {
+		return nil, cerr
+	}
+	var out *Change
+	err := s.op(ctx, func(tx store.Tx, w *writer) error {
+		ch := Open(req, c, w.now, p.ID)
+		ch.State = map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
+		ch.Enforcement = EnforcementRecordOnly
+		would := WouldHave(c)
+		summary := ch.recordChange()
+		summary["state"] = EnforcementRecordOnly // the change was never opened: its state is not a state it is in
+		w.recordVerified([]string{"enforcement", "would_have"}, func() store.Record {
+			return w.record(p.ID, nil, "deploy.recorded", ch, "allow", nil, would["text"].(string), body, map[string]any{
+				"coverage": evidence.CoverageRecordedNotGated, "enforcement": EnforcementRecordOnly, "would_have": would,
+				"change": summary})
+		})
+		out = ch
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out.View(), nil
+}
+
+// WouldHave is what a record-only registration records: the decision the change would have taken, its tier, the rule
+// that decided it and a sentence ("would hold at tier 2 by rule kind:InferenceService").
+func WouldHave(c Classification) map[string]any {
+	rule := ""
+	switch {
+	case c.Rule != nil:
+		rule = *c.Rule
+	default:
+		for _, r := range c.Reasons { // the first reason at the change's tier is the one that set it
+			if r.Tier == c.Tier {
+				rule = r.Rule
+				break
+			}
+		}
+	}
+	verb := map[string]string{"clear": "clear", "hold": "hold", "deny": "deny"}[c.Decision]
+	text := fmt.Sprintf("record-only: would %s at tier %d", verb, c.Tier)
+	if rule != "" {
+		text += " by rule " + rule
+	}
+	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": text}
+	if rule != "" {
+		m["rule"] = rule
+	}
+	return m
 }

@@ -27,9 +27,11 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
+        {{- if include "observe-k8s.fixedIDs" . }}
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: collector

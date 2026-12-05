@@ -1,5 +1,11 @@
 # The witness for Clearance's evidence ledger (C-3). One replica: the witness is a small state machine (the latest
 # checkpoint it cosigned for each log) and two copies with their own state could each cosign a different history.
+# fixed (the default): uid and gid 65532 as before. platform: runAsUser, runAsGroup and fsGroup are omitted so the platform
+# assigns them (OpenShift's restricted-v2 SCC). runAsNonRoot, the read-only root filesystem, dropped capabilities, no privilege
+# escalation and the RuntimeDefault seccomp profile stay in both modes.
+podSecurity:
+  ids: fixed
+
 image:
   repository: ghcr.io/jfillman/clearance-witness
   # Empty: the chart's appVersion.
