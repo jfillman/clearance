@@ -47,6 +47,9 @@ import (
 //	CLEARANCE_GITHUB_OIDC_AUDIENCE  GitHub Actions tokens' audience; GitHub Actions callers are off when unset
 //	CLEARANCE_GITHUB_OIDC_KEY_REFRESH, CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE   the same, for GitHub's key set (only with the audience)
 //	CLEARANCE_GITHUB_OIDC_ALLOWED   comma-separated globs on the sub by name (default "repo:*")
+//	CLEARANCE_CI_ISSUERS            other CI systems whose OIDC tokens are trusted (GitLab CI first), as a JSON list (the CIIssuer
+//	                                type): [{"name":"gitlab","issuer":"https://...","audience":"clearance","allowed":["repo:host/acme/*"]}];
+//	                                GitHub Actions is the built-in entry and keeps the CLEARANCE_GITHUB_OIDC_* settings above
 var EnvVars = []string{
 	"CLEARANCE_AUDIENCE",
 	"CLEARANCE_OIDC_ISSUER", "CLEARANCE_OIDC_AUDIENCE", "CLEARANCE_OIDC_JWKS_URL", "CLEARANCE_OIDC_USER_CLAIM",
@@ -57,7 +60,7 @@ var EnvVars = []string{
 	"CLEARANCE_WORKLOAD_KEY_REFRESH", "CLEARANCE_WORKLOAD_KEY_MAX_STALE",
 	"CLEARANCE_OIDC_KEY_REFRESH", "CLEARANCE_OIDC_KEY_MAX_STALE", "CLEARANCE_FOREIGN_KEY_REFRESH", "CLEARANCE_FOREIGN_KEY_MAX_STALE",
 	"CLEARANCE_GITHUB_OIDC_KEY_REFRESH", "CLEARANCE_GITHUB_OIDC_KEY_MAX_STALE",
-	"CLEARANCE_GITHUB_OIDC_AUDIENCE", "CLEARANCE_GITHUB_OIDC_ALLOWED",
+	"CLEARANCE_GITHUB_OIDC_AUDIENCE", "CLEARANCE_GITHUB_OIDC_ALLOWED", "CLEARANCE_CI_ISSUERS",
 }
 
 // splitList is serve.py's _list: comma-separated, blanks dropped.
@@ -268,6 +271,16 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, c := range foreign {
+		reserved[c.Issuer] = "CLEARANCE_FOREIGN_CLUSTERS"
+	}
+	if single != nil {
+		reserved[single.Issuer] = "CLEARANCE_FOREIGN_ISSUER"
+	}
+	ciIssuers, err := parseCIIssuers(getenv("CLEARANCE_CI_ISSUERS"), reserved)
+	if err != nil {
+		return nil, err
+	}
 	// Each key set has its own policy, set only where its issuer is: a setting for an issuer that is not there is refused.
 	policy := func(prefix string, on bool, what string) (KeyPolicy, error) {
 		r, s := getenv(prefix+"_KEY_REFRESH"), getenv(prefix+"_KEY_MAX_STALE")
@@ -312,6 +325,14 @@ func FromEnv(getenv func(string) string) (Authenticator, error) {
 	if ghAud := get("CLEARANCE_GITHUB_OIDC_AUDIENCE", ""); ghAud != "" {
 		byIssuer[GitHubActionsIssuer] = NewGitHubActionsAuthenticator(ghAud, newKeySet(GitHubActionsJWKS, "github-actions", githubPolicy),
 			splitList(get("CLEARANCE_GITHUB_OIDC_ALLOWED", "repo:*")))
+	}
+	for _, c := range ciIssuers {
+		p, _ := parseKeyPolicyNamed("keyRefresh", "keyMaxStale", c.KeyRefresh, c.KeyMaxStale) // validated by parseCIIssuers
+		a, err := NewCIIssuerAuthenticator(c, ciKeySet(c, p))
+		if err != nil {
+			return nil, err
+		}
+		byIssuer[c.Issuer] = a
 	}
 	var workload Authenticator = NewWorkloadAuthenticator(audience)
 	if wl.JWKS {

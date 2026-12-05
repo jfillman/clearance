@@ -953,6 +953,29 @@ func TestAWorkflowRegistersForItsOwnRepositoryOnly(t *testing.T) {
 	}
 }
 
+// A CI identity from a trusted CI issuer other than GitHub (OS-9) registers a change bound to its host-qualified project,
+// subgroups included, and no other.
+func TestACIIdentityRegistersForItsOwnProjectOnly(t *testing.T) {
+	const repo = "gitlab.example.test/acme/team/shop"
+	svc := gate.NewService(gate.Config{Verifiers: []string{"gitlab:repo:gitlab.example.test/acme/*"}}, memory.New(), (&clock{T0}).now)
+	ci := authn.Principal{ID: "gitlab:repo:" + repo, Kind: authn.KindCIIdentity, Claims: map[string]any{"repository": repo}}
+	body := func(r string) map[string]any {
+		return change(map[string]any{"app": "deploy-scratch", "cluster": "prod-eu", "repo": r, "pr": 0, "base": nil,
+			"proposerKind": nil, "protected": nil, "linesChanged": nil, "objects": nil, "checks": nil,
+			"proposer": "user:alice", "paths": strs([]string{"README.md"}), "owner": "group:default/admins"})
+	}
+	out, err := svc.Register(context.Background(), ci, body(repo))
+	if err != nil || out.State != "cleared" || out.Repo != repo || out.Target != repo+"@aaaaaaa" {
+		t.Fatal(out, err)
+	}
+	for _, other := range []string{"gitlab.example.test/acme/team/other", "other.example.test/acme/team/shop", "acme/team"} {
+		_, err = svc.Register(context.Background(), ci, body(other))
+		if r, s := ruleOf(err); r != "DG-REPO" || s != 403 {
+			t.Fatalf("%s: %v", other, err)
+		}
+	}
+}
+
 // -- the policy-engine verdict in the record (C-8) ---------------------------------------------------------------------
 
 var kyvernoPass = map[string]any{"engine": "kyverno/1.19.0", "verdict": "pass",

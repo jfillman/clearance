@@ -112,8 +112,8 @@
     },
     "repo": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$",
-      "description": "owner/name, compared lowercased."
+      "pattern": "^[A-Za-z0-9_.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.-]+)+$",
+      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased."
     },
     "pr": {
       "type": "integer",

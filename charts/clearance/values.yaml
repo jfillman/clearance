@@ -385,6 +385,19 @@ githubActions:
   keyRefresh: ""
   keyMaxStale: ""
 
+# Other CI systems whose OIDC ID tokens are trusted as a repository identity (CLEARANCE_CI_ISSUERS; GitLab CI first).
+# GitHub Actions stays the githubActions block above. Each entry: name (the principal prefix: gitlab:repo:<host>/<path>),
+# issuer (https, exactly the token's iss; its host is the <host>), audience, allowed (globs on repo:<host>/<path>, required),
+# and optionally jwksURL (default: the jwks_uri of the issuer's discovery document), repositoryClaim (default project_path),
+# refClaim (default ref), pipelineClaim (default pipeline_id), keyRefresh and keyMaxStale (as foreignClusters[]).
+# The principal is a verifier only when listed in verifiers, for example gitlab:repo:gitlab.example.com/acme/*.
+# ciIssuers:
+#   - name: gitlab
+#     issuer: https://gitlab.example.com
+#     audience: clearance
+#     allowed: ["repo:gitlab.example.com/acme/*"]
+ciIssuers: []
+
 # The HCP Terraform run task (CLEARANCE_HCP_RUN_TASK_CONFIG_FILE, docs/terraform-gate.md). Off unless enabled: the
 # route answers 404. Each installation is one HCP Terraform organization; its HMAC key is key `secretKey` of the
 # Secret existingSecret, mounted as a file (mode 0400). The core needs egress to the HCP Terraform host
