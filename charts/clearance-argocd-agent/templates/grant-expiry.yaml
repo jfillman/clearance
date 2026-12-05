@@ -126,7 +126,9 @@ spec:
       {{- end }}
       securityContext:
         runAsNonRoot: true
+        {{- if include "agent.fixedIDs" . }}
         runAsUser: 65532
+        {{- end }}
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: grant-expiry

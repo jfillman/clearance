@@ -44,6 +44,11 @@ jobs:
       - run: helm lint charts/clearance-observe-aws --strict -f charts/clearance-observe-aws/ci/minimal-values.yaml
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml
+      - run: helm lint charts/clearance --strict -f charts/clearance/ci/verify-values.yaml -f charts/clearance/ci/overlay-openshift.yaml
+      - run: helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml -f charts/clearance-argocd-agent/ci/overlay-platform.yaml
+      - run: helm lint charts/clearance-observe-aws --strict -f charts/clearance-observe-aws/ci/minimal-values.yaml -f charts/clearance-observe-aws/ci/overlay-platform.yaml
+      - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-platform.yaml
+      - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
       - name: render tests
         run: go test -v ./tools/charttest/
       - name: kubeconform (Kubernetes schemas, and the CRDs catalog for CNPG, ESO, Gateway API, cert-manager and the Prometheus Operator)
@@ -62,6 +67,22 @@ jobs:
           for f in charts/clearance-argocd-agent/ci/*-values.yaml; do
             echo "== $f"
             helm template t charts/clearance-argocd-agent -n clearance-system -f "$f" |
+              "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+                -schema-location default \
+                -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                -ignore-missing-schemas
+          done
+          # OpenShift and KServe support (OS-1): the Route validated against OpenShift's own schema (tools/schemas/openshift, generated
+          # from the Route CRD of github.com/openshift/api), and every chart in platform-ID mode.
+          echo "== openshift overlay"
+          helm template clearance charts/clearance -n clearance -f charts/clearance/ci/verify-values.yaml -f charts/clearance/ci/overlay-openshift.yaml > "$RUNNER_TEMP/openshift.yaml"
+          "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
+            -schema-location default \
+            -schema-location "$PWD/tools/schemas/openshift/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            "$RUNNER_TEMP/openshift.yaml"   # no -ignore-missing-schemas: a Route with no schema would fail, not be skipped
+          for c in clearance-argocd-agent clearance-observe-aws clearance-observe-k8s clearance-witness; do
+            echo "== $c platform ids"
+            helm template t "charts/$c" -n clearance-system -f "charts/$c/ci/minimal-values.yaml" -f "charts/$c/ci/overlay-platform.yaml" |
               "$(go env GOPATH)/bin/kubeconform" -strict -summary -kubernetes-version 1.35.0 \
                 -schema-location default \
                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
