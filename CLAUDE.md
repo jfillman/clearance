@@ -1,0 +1,69 @@
+# Clearance core: working notes for agents and new contributors
+
+Clearance is change assurance: it decides whether a change may proceed and records every decision in a
+hash-chained evidence chain. This repository is the open-source core (Go, Apache-2.0). It is part of the Hangar
+platform family and keeps that family's look; it must still build, install and run with nothing from Hangar.
+
+Read `README.md` and `CONTRIBUTING.md` first. This file adds what a session needs to work here without a long brief.
+
+## Layout
+
+- `cmd/`: the binaries. `internal/`, `pkg/`: the core packages (decide, gate, evidence, store, api, server, ...).
+- `providers/`: argocd (agent, CMP plugin, grant expiry, CRDs), observe-k8s, observe-aws.
+- `charts/`: five Helm charts (clearance, clearance-argocd-agent, clearance-observe-k8s, clearance-observe-aws,
+  clearance-witness). Chart versions come from the release tag; `Chart.yaml` stays `0.0.0-dev`.
+- `contract/`: the generated OpenAPI documents. `client/`: the Go client. `clients/python/`: the generated Python
+  client. `schemas/`: the published JSON schemas.
+- `register/`, `terraform/`: GitHub Actions. `tools/`: test and release tooling. `docs/`: mkdocs site.
+
+## Checks (what CI runs; run the ones your change touches before opening a PR)
+
+Go 1.26 (CI pins 1.26.11). Python 3.11 and 3.13 for the client.
+
+```
+go vet ./...
+test -z "$(gofmt -l .)"
+go test -race ./...                    # Postgres tests skip without CLEARANCE_TEST_DSN
+tools/fuzz-all.sh 10s
+go run ./tools/pyclient -check && pytest -q clients/python
+helm lint charts/<chart> --strict -f charts/<chart>/ci/<file>-values.yaml
+go test ./tools/charttest/
+tools/dco/check.sh origin/main HEAD
+```
+
+Docker and kind jobs (`tools/chart-install-test/run.sh`, `tools/upgrade-test/run.sh`, the `cmp-*` scripts) run in CI;
+run them locally only when your change touches charts, upgrades or the CMP plugin. Required checks on `main`: `go`,
+`web-ui`, `render`, `install`, `dco`.
+
+## Generated files: regenerate in the same PR
+
+- API contract: `go generate ./internal/server ./internal/api` rewrites `contract/clearance-core.json` and
+  `contract/clearance-api.json`. Tests fail if they are stale.
+- Python client: `go run ./tools/pyclient` (CI runs `-check`).
+- Schema `$id`s: `go test ./schemas -update`, then regenerate the contract.
+- Chart golden files: `tools/charttest/testdata`.
+
+## Rules
+
+- **Sign off every commit**: `git commit -s`, trailer matching the author. The `dco` check covers every non-merge
+  commit.
+- Branch from `main`; one change per pull request; never push to `main`; do not merge your own PR.
+- Merge commits, not squash or rebase.
+- `CHANGELOG.md` (Keep a Changelog): add your entry under `## [Unreleased]` in the same PR as the change. Docs change
+  in the same PR as the behaviour. Release PRs change only `VERSION`, `clients/python/src/clearance_client/_version.py`
+  and `CHANGELOG.md`; maintainers cut tags.
+- **Stand alone.** Nothing here may need a Hangar repository, cluster, chart, service or name to build, install or
+  run. New API groups, labels and annotations derive from the product-domain setting (`internal/product`), never a
+  literal `hangar.io` or `hangarplatform.dev`. Do not add Hangar names to code, charts or docs; existing ones are
+  being removed in a planned separation, so do not remove them either unless your task says so. Hangar's colours,
+  type and the family name are intended.
+- **Public repository.** No customer names, pricing, business reasoning, account ids or hosted-service internals in
+  code, docs, commits, PRs or issues.
+- **Public contract.** A change to an API route or field, the evidence schema, a wire protocol, chart values, CLI
+  flags, a client's surface or a schema needs an approved plan. If yours is not covered, ask first.
+- **Report honestly.** Say which checks you ran, which you skipped, and which fail.
+
+## Asking
+
+Open an issue labelled `needs-architect` with the question, what you checked, and what you would do if you had to
+choose.
