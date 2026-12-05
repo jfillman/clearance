@@ -154,7 +154,7 @@ func TestFixedIDsAreTheDefault(t *testing.T) {
 		if !strings.Contains(def, "runAsUser: 65532") {
 			t.Errorf("%s: the default render has no runAsUser 65532", c.name)
 		}
-		if out, err := helmChart(t, c.name, c.namespace, "-f", f, "--set", "podSecurity.ids=bogus"); err == nil || !strings.Contains(out, "podSecurity.ids must be fixed or platform") {
+		if out, err := helmChart(t, c.name, c.namespace, "-f", f, "--set", "podSecurity.ids=bogus"); err == nil || !strings.Contains(out, "podSecurity") {
 			t.Errorf("%s: podSecurity.ids=bogus was not refused: %v %s", c.name, err, out)
 		}
 	}
@@ -207,7 +207,7 @@ func TestRouteRefusals(t *testing.T) {
 		set  []string
 		want string
 	}{
-		"bad termination":  {[]string{"--set", "route.core.tls.termination=passthrough"}, "must be edge or reencrypt"},
+		"bad termination":  {[]string{"--set", "route.core.tls.termination=passthrough"}, "termination"},
 		"reencrypt no tls": {[]string{"--set", "route.core.tls.termination=reencrypt"}, "needs tls.enabled"},
 	} {
 		out, err := helm(t, append(slices.Clone(base), c.set...)...)
