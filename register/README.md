@@ -51,3 +51,7 @@ binary refuses `--paths-from-git`, which only the Python command had (paths are 
 ([docs/gate.md](../docs/gate.md#the-manifest-tree-digest-built)), the same value Glidepath's `clearance-gate-` check
 computes for the same render. `before` and `after` are directories; an `after` that is not a directory, or holds no
 manifests, is a usage error (exit 2) rather than a change bound to an empty tree.
+
+**GitLab CI.** The same `clearance register` runs from a `.gitlab-ci.yml` job with an `id_tokens` entry named
+`CLEARANCE_ID_TOKEN`; Clearance must list the GitLab instance in `ciIssuers`. See
+[docs/gate.md](../docs/gate.md#register-from-gitlab-ci) for the configuration and the job.

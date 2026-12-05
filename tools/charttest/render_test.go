@@ -194,7 +194,7 @@ func TestMinimal(t *testing.T) {
 	if e["CLEARANCE_DSN"] != "secret:clearance-db/uri" {
 		t.Errorf("core: CLEARANCE_DSN %q", e["CLEARANCE_DSN"])
 	}
-	for _, unset := range []string{"CLEARANCE_PROVIDERS", "CLEARANCE_OIDC_ISSUER", "CLEARANCE_FOREIGN_CLUSTERS", "CLEARANCE_GITHUB_APP_ID",
+	for _, unset := range []string{"CLEARANCE_PROVIDERS", "CLEARANCE_OIDC_ISSUER", "CLEARANCE_FOREIGN_CLUSTERS", "CLEARANCE_CI_ISSUERS", "CLEARANCE_GITHUB_APP_ID",
 		"BACKSTAGE_URL", "CLEARANCE_TRUSTED_REGISTRIES", "CLEARANCE_BUNDLES", "CLEARANCE_BUNDLE_SOURCES",
 		"CLEARANCE_PROTECTED_ENVIRONMENTS", "CLEARANCE_BREAKGLASS_MAX_TTL"} {
 		if _, ok := e[unset]; ok {
@@ -283,7 +283,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 			continue
 		}
 		if alt == nil {
-			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core")}
+			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core")}
 		}
 		covered := false
 		for _, m := range alt {
@@ -406,7 +406,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}
@@ -443,6 +443,8 @@ func TestRefused(t *testing.T) {
 		"foreign clusters without issuer":   {[]string{"--set", "database.existingSecret=x", "--set", "foreignClusters[0].cluster=c", "--set", "foreignClusters[0].serviceAccounts[0]=a/b"}, "foreignClusters[0].issuer is required"},
 		"foreign clusters http issuer":      {[]string{"--set", "database.existingSecret=x", "--set", "foreignClusters[0].cluster=c", "--set", "foreignClusters[0].issuer=http://t", "--set", "foreignClusters[0].serviceAccounts[0]=a/b"}, "must be an https URL"},
 		"foreign clusters without accounts": {[]string{"--set", "database.existingSecret=x", "--set", "foreignClusters[0].cluster=c", "--set", "foreignClusters[0].issuer=https://t"}, "foreignClusters[0].serviceAccounts is required"},
+		"ci issuer without allowed":         {[]string{"--set", "database.existingSecret=x", "--set", "ciIssuers[0].name=gitlab", "--set", "ciIssuers[0].issuer=https://g.example.test", "--set", "ciIssuers[0].audience=a"}, "ciIssuers[0].allowed is required"},
+		"ci issuer http issuer":             {[]string{"--set", "database.existingSecret=x", "--set", "ciIssuers[0].name=gitlab", "--set", "ciIssuers[0].issuer=http://g.example.test", "--set", "ciIssuers[0].audience=a", "--set", "ciIssuers[0].allowed[0]=repo:*"}, "ciIssuers[0].issuer must be an https URL"},
 		"app without secret":                {[]string{"--set", "database.existingSecret=x", "--set", "githubApp.enabled=true", "--set", "githubApp.appId=1"}, "githubApp.enabled needs"},
 		"app without id":                    {[]string{"--set", "database.existingSecret=x", "--set", "githubApp.enabled=true", "--set", "githubApp.existingSecret=s"}, "githubApp.appId is required"},
 		"bad comments":                      {[]string{"--set", "database.existingSecret=x", "--set", "githubApp.comments=all"}, "githubApp.comments is off or agent-failures"},

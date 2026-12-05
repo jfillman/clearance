@@ -16,7 +16,7 @@ import (
 type WhoAmI struct {
 	// Principal is the authenticated caller: user:<login> for a person, the service account's id for a machine.
 	Principal string `json:"principal"`
-	// Kind is the authenticator's kind: person, service-account, github-actions or foreign-workload.
+	// Kind is the authenticator's kind: person, service-account, github-actions, ci-identity or foreign-workload.
 	Kind string `json:"kind"`
 	// Roles are every role the principal holds (person, delegate, auditor, feed, notifier, observer).
 	Roles []string `json:"roles"`

@@ -193,7 +193,7 @@
       "properties": {
         "repo": {
           "type": "string",
-          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          "pattern": "^[A-Za-z0-9_.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.-]+)+$"
         },
         "commit": {
           "$ref": "#/$defs/commit"

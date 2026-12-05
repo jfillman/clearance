@@ -1726,6 +1726,42 @@ carries neither field. A change registered before I-1 has none stored; its recor
 change stores, under the baseline, so they are still present. The classes never move the tier, the requirement or any
 verdict.
 
+## Register from GitLab CI (OS-9, Built; live check not run)
+
+`clearance register` accepts a GitLab CI job's OIDC token, so a GitLab pipeline registers a change the way a GitHub Actions
+workflow does. Clearance trusts the GitLab instance by configuration (`CLEARANCE_CI_ISSUERS`, chart `ciIssuers`; GitLab.com
+or a self-managed host), never by default:
+
+```yaml
+# core configuration (chart values): placeholders, use your own host and group
+ciIssuers:
+  - name: gitlab
+    issuer: https://gitlab.example.com        # the token's iss, exactly
+    audience: clearance
+    allowed: ["repo:gitlab.example.com/acme/*"]   # required; * crosses /, so subgroups are covered
+verifiers: ["gitlab:repo:gitlab.example.com/acme/*"]
+```
+
+```yaml
+# .gitlab-ci.yml
+register:
+  stage: build
+  image: ghcr.io/jfillman/clearance:vX.Y.Z      # pin a release tag
+  id_tokens:
+    CLEARANCE_ID_TOKEN:
+      aud: clearance                              # the entry's audience
+  script:
+    - ./render.sh prod "$CI_COMMIT_SHA~1" > before/all.yaml    # your renderer
+    - ./render.sh prod "$CI_COMMIT_SHA" > after/all.yaml
+    - clearance register --url https://clearance.example.com --app shop --env prod --cluster prod-eu --before before --after after
+```
+
+The principal is `gitlab:repo:gitlab.example.com/acme/shop` and the change's repository is `gitlab.example.com/acme/shop`
+(`<host>/<project path>`, lower-cased): `DG-REPO` lets the job register changes for its own project only. `register` reads
+`CI_SERVER_HOST`, `CI_PROJECT_PATH`, `CI_COMMIT_SHA`, `CI_MERGE_REQUEST_IID`, `CI_MERGE_REQUEST_DIFF_BASE_SHA` and
+`GITLAB_USER_LOGIN` when the GitHub variables are absent; `--repo`, `--head`, `--base` and `--pr` override them. GitLab
+merge-request status checks are not part of this.
+
 ## The manifest-tree digest (Built)
 
 A change binds to what will be applied through one digest, the **manifest-tree digest** of the rendered "after"

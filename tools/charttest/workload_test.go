@@ -449,6 +449,19 @@ func keySetsFullEnv(t *testing.T, deployment string) map[string]bool {
 	return out
 }
 
+// ciIssuersEnv is the variables a Deployment gets from ci/ciissuers-values.yaml (OS-9), which the coverage test looks for, and
+// the list it renders: the entry as JSON, with the key settings of its own.
+func ciIssuersEnv(t *testing.T, deployment string) map[string]bool {
+	t.Helper()
+	objs := render(t, "-f", valuesFile("ciissuers-values.yaml"))
+	e := env(container(t, find(objs, "Deployment", deployment)))
+	want := `[{"allowed":["repo:gitlab.example.test/acme/*"],"audience":"clearance","issuer":"https://gitlab.example.test","keyMaxStale":"2h","keyRefresh":"10m","name":"gitlab"}]`
+	if e["CLEARANCE_CI_ISSUERS"] != want {
+		t.Errorf("CLEARANCE_CI_ISSUERS %s", e["CLEARANCE_CI_ISSUERS"])
+	}
+	return map[string]bool{"CLEARANCE_CI_ISSUERS": e["CLEARANCE_CI_ISSUERS"] != ""}
+}
+
 func TestEveryKeySetVariableIsAChartValue(t *testing.T) {
 	var names []string
 	for _, n := range authn.EnvVars {
