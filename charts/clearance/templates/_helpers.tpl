@@ -455,6 +455,18 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_GITHUB_OIDC_ALLOWED
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
+{{- with .Values.ciIssuers }}
+{{- range $i, $c := . }}
+{{- if not $c.name }}{{ fail (printf "ciIssuers[%d].name is required" $i) }}{{ end }}
+{{- if not $c.issuer }}{{ fail (printf "ciIssuers[%d].issuer is required" $i) }}{{ end }}
+{{- if not (hasPrefix "https://" $c.issuer) }}{{ fail (printf "ciIssuers[%d].issuer must be an https URL" $i) }}{{ end }}
+{{- if not $c.audience }}{{ fail (printf "ciIssuers[%d].audience is required" $i) }}{{ end }}
+{{- if not $c.allowed }}{{ fail (printf "ciIssuers[%d].allowed is required: an issuer signs a token for every project on its host" $i) }}{{ end }}
+{{- $_ := include "clearance.keySetPolicy" (dict "path" (printf "ciIssuers[%d]" $i) "on" true "need" "" "refresh" $c.keyRefresh "stale" $c.keyMaxStale) }}
+{{- end }}
+- name: CLEARANCE_CI_ISSUERS
+  value: {{ toJson . | quote }}
+{{- end }}
 {{- if .Values.backstage.url }}
 - name: BACKSTAGE_URL
   value: {{ .Values.backstage.url | quote }}
