@@ -1,0 +1,104 @@
+# The core and api chart (charts/clearance) on OpenShift: the values of docs/install-openshift.md. Layer your own over it.
+#
+#   helm install clearance oci://ghcr.io/jfillman/charts/clearance --version <a release with OpenShift support> \
+#     -n clearance -f clearance-values.yaml -f my-values.yaml
+#
+# Every host, issuer and cluster name below is a placeholder: replace each one. Nothing here is a secret; the database
+# password, the OIDC client secret and the signing key are Secrets you create (the guide says how).
+
+# Platform-assigned IDs: no runAsUser, runAsGroup or fsGroup, so the restricted-v2 SCC can assign them.
+podSecurity:
+  ids: platform
+
+# The database: a Secret you create (key `uri`). For CloudNativePG from OperatorHub, delete this and set cnpg.enabled: true.
+database:
+  existingSecret: clearance-db
+
+# The callers the core knows. The agent reports the protected pairs of ONE cluster (protection: <principal glob>=<cluster>);
+# the repo-server's plugin registers changes, so it is a verifier. Names are <namespace>/<serviceaccount>.
+providers:
+  - name: argocd-agent
+    version: "1.0.0"
+    principals: ["clearance/clearance-argocd-agent"]
+    protection: ["clearance/clearance-argocd-agent=ocp-example"]
+verifiers:
+  - openshift-gitops/openshift-gitops-argocd-repo-server
+api:
+  feedReaders:
+    - {principal: "clearance/clearance-argocd-agent", cluster: ocp-example}
+
+# People: one OIDC issuer (your identity provider, for example Okta). allowedUsers is required with an issuer.
+oidc:
+  issuer: https://idp.example.test
+  # The web client's client id: its ID token is what the web UI forwards, and its aud is that id (web.clientID, default clearance-web).
+  audience: clearance-web
+  allowedUsers: ["*@example.test"]
+# Who may break glass and deny any held change: user:<login> globs, as the issuer's userClaim names them.
+admins: ["user:admin@example.test"]
+signing:
+  existingSecret: clearance-signing-key
+
+# An unknown cluster-scoped kind is tier 3: OpenShift's configuration is mostly cluster-scoped.
+gate:
+  unknownClusterScopedTier: 3
+
+# The people's web UI (needs the confidential client of your issuer, in a Secret you create).
+web:
+  enabled: true
+  publicURL: https://clearance.apps.example.test
+  issuer: https://idp.example.test
+  clientSecret:
+    existingSecret: clearance-web-client
+
+# Exposure: an OpenShift Route for the people's web UI and one for the core (the repo-server reaches the core in the
+# cluster, so the core's Route is only for CI callers; leave it off if you have none).
+route:
+  web:
+    enabled: true
+    host: clearance.apps.example.test
+  core:
+    enabled: false
+
+# Default-deny NetworkPolicy, with OpenShift's peers. The router's namespace carries the policy-group label; the repo-server
+# and the agent call the core; the router calls the web UI.
+networkPolicy:
+  enabled: true
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-gitops}}
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+  web:
+    from:
+      - namespaceSelector: {matchLabels: {network.openshift.io/policy-group: ingress}}
+    # The web pod reaches your OIDC issuer (discovery, keys, token endpoint): the issuer's address range.
+    idp:
+      to: [{ipBlock: {cidr: 203.0.113.0/24}}]
+    extraEgress:
+      - to:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-dns}}
+            podSelector: {matchLabels: {dns.operator.openshift.io/daemonset-dns: default}}
+        ports:
+          - {protocol: UDP, port: 5353}
+          - {protocol: TCP, port: 5353}
+  # OpenShift's DNS pods are in openshift-dns. The chart's own DNS rule allows port 53; the pods listen on 5353 (see the
+  # guide: "DNS egress"), so the 5353 rule is added as extraEgress, to the core and api, and to the web pod.
+  dns:
+    namespace: openshift-dns
+    podSelector: {dns.operator.openshift.io/daemonset-dns: default}
+  extraEgress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-dns}}
+          podSelector: {matchLabels: {dns.operator.openshift.io/daemonset-dns: default}}
+      ports:
+        - {protocol: UDP, port: 5353}
+        - {protocol: TCP, port: 5353}
+    # Your OIDC issuer's keys (the core and api fetch them): replace with the issuer's address.
+    - to:
+        - ipBlock: {cidr: 203.0.113.0/24}
+      ports: [{protocol: TCP, port: 443}]
+  postgres:
+    to:
+      - ipBlock: {cidr: 10.0.12.0/24}   # where your Postgres is; unused with cnpg.enabled

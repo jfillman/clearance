@@ -36,6 +36,9 @@ spec:
           # The PreSync wait Job's image: needed the first time a change is held for people.
           - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+          # The advisory phase (docs/install-openshift.md): register every render, record what would have happened, refuse and
+          # hold nothing, and create no PreSync wait Job. Delete this entry to enforce (the guide gives the order).
+          - {name: CLEARANCE_CMP_MODE, value: record-only}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
           # 4 renders at once x 512Mi per step, plus 512Mi for the plugin and the cmp-server (Render limits).

@@ -1,0 +1,466 @@
+# Installing Clearance on OpenShift
+
+**Status: Draft. Nothing in this guide has been run on an OpenShift cluster, and the install does not yet work end to end.**
+The chart renders, the policy tests and the image tests that stand in for OpenShift run in CI, and every value file in
+[`docs/examples/openshift/`](examples/openshift/) renders cleanly (`helm template`, exit 0). No pod has been admitted by a
+real `restricted-v2` SCC, no Route has been served, and no Argo CD sync has been gated on OpenShift GitOps. Each step below is
+marked:
+
+- **Rendered**: the command or file was run through `helm template` for this guide, and the output was checked (for example, no
+  `runAsUser` or `fsGroup` in any pod). It was not applied to a cluster.
+- **Read**: the step is taken from the code or the other docs of this repository, which are named. It was not run.
+
+[Owed live checks](#owed-live-checks) lists every claim that waits for a cluster. Nothing here counts as passed until it is
+struck from that list with its output quoted.
+
+**Known gap: the PreSync wait Job.** When a change is held for people, the plugin adds a PreSync Job that waits for the
+decision. That Job still runs as UID and GID 65532 (`providers/argocd/cmp/job.go`), and the admission policy's exemption for it
+pins the same IDs. The default `restricted-v2` SCC does not allow UID 65532 outside a namespace's assigned range, so on
+OpenShift that Job is refused until it follows the platform's IDs too. This is why the guide starts in the advisory phase
+(record-only mode never creates the Job) and why [Moving to enforce](#moving-to-enforce) carries a workaround you must apply
+first. Do not run enforce on OpenShift on the strength of this guide: close the gap, or accept the workaround's scope.
+
+## What you get, and in what order
+
+1. The core and the read API, installed from the chart with platform-assigned IDs, a Route for the web UI and a
+   default-deny NetworkPolicy ([step 3](#3-the-core-and-the-api)).
+2. The Argo CD gate agent and the admission policy, in Warn ([step 4](#4-the-agent-and-the-admission-policy)).
+3. The plugin on OpenShift GitOps, in **record-only** mode ([step 5](#5-the-plugin-on-openshift-gitops)).
+4. Your OpenShift AI, GPU operator and cluster-configuration Applications opted in ([step 6](#6-protect-the-applications)).
+5. An **advisory phase**: every change is registered and recorded with the decision Clearance would have taken, and nothing
+   is held, refused or blocked ([The advisory phase](#the-advisory-phase)). A single-node cluster has no high availability,
+   so this is the right first state.
+6. After a clean Warn window, the move to enforce ([Moving to enforce](#moving-to-enforce)).
+
+## Prerequisites
+
+| You need | Detail |
+|---|---|
+| **OpenShift 4.19 or later** | Single-node OpenShift is fine. OpenShift AI 3.x needs 4.19. `ValidatingAdmissionPolicy` is generally available in these releases' Kubernetes. |
+| **OpenShift GitOps 1.21 or later** | Argo CD 3.4. OpenShift GitOps 1.20 ships Argo CD 3.3, which the plugin does not support: `clearance-cmp doctor` fails its `argocd-version` check ([install-argocd-plugin.md](install-argocd-plugin.md#on-openshift-gitops)). |
+| **A release with OpenShift support** | The OpenShift work (platform IDs, the Route, the packaged admission policy, record-only mode, the platform kinds, the plugin changes, mirror-ready charts) is in the changelog under **Unreleased** at the time of writing. Use the first release whose notes list it, and put its version where this guide says `<release>`. |
+| **Postgres** | Your own, or CloudNativePG from OperatorHub ([step 1](#1-namespace-and-postgres)). |
+| **An OIDC issuer for people** | Your identity provider, for example Okta ([step 2](#2-people-sign-in-oidc)). |
+| **`cert-manager`** | For the grant-expiry webhook's certificate: the cert-manager Operator from OperatorHub, or a Secret you supply (`grantExpiry.tls.existingSecret` and `caBundle`). |
+| **`oc`, `helm` 3.x** | `oc` as a cluster admin for the install. |
+| **A group directory, to move to enforce** | See [People who clear changes](#people-who-clear-changes-a-limit). Not needed for the advisory phase. |
+
+Network and image access: the cluster must reach `ghcr.io/jfillman` for the images and charts, or you mirror them first
+([verify-images.md](verify-images.md), including the `ImageDigestMirrorSet`). Pin every image by digest.
+
+## 1. Namespace and Postgres
+
+**Read** (the commands are the ones in [install.md](install.md#install)).
+
+```shell
+oc new-project clearance
+```
+
+The core is the only writer of the evidence chain and takes Postgres's advisory writer lock; the api reads with a read-only
+role ([install.md](install.md#the-one-writer-rule)). Choose one database:
+
+**Your own Postgres.** Create a database and a login for the core, and ideally a read-only role for the api, then give the core
+its DSN as a Secret (key `uri`; never in a values file). Put the database's address range in
+`networkPolicy.postgres.to` of the values file.
+
+```shell
+oc -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:<password>@<host>:5432/clearance'
+```
+
+**CloudNativePG from OperatorHub.** Install the CloudNativePG operator from OperatorHub, then set `cnpg.enabled: true` in the
+values file and delete `database.existingSecret`. The chart renders a CloudNativePG `Cluster` named `<release>-pg`, a
+`clearance_reader` role for the api and a NetworkPolicy that admits only the core, the api, the test pod, each other and the
+operator (`cnpg.operatorNamespace` names the operator's namespace). Whether the operator's pods and the instances run under
+`restricted-v2` on your cluster is an owed live check.
+
+## 2. People sign-in (OIDC)
+
+**Read** ([web.md](web.md), [install.md](install.md#people-and-other-identities)).
+
+People clear held changes and open break-glass through the web UI and the `clearance` CLI, signed in with your identity
+provider. In the provider (Okta, for example), create one confidential web application for the Clearance web UI:
+
+- authorization-code grant with PKCE, redirect URI `https://clearance.apps.example.test/auth/callback` (your Route's host),
+  scopes `openid email profile`, and `auth_time` in the ID token;
+- note its client ID and secret, and create the secret in the cluster (never in a values file):
+
+```shell
+oc -n clearance create secret generic clearance-web-client --from-literal=client-secret='<the client secret>'
+```
+
+The web UI forwards the person's ID token to the core, and the core requires its audience to be `oidc.audience`. The example
+sets `oidc.audience` to the web client's client ID (`clearance-web`, the value of `web.clientID`), which is the audience an
+ID token of that client carries. A provider that mints tokens for another audience through a trust setting (as Dex does,
+[web.md](web.md#the-token-the-core-accepts-dex-cross-client-trust)) can use `web.upstreamAudience` instead. Which is right for
+your provider, and whether the CLI's device-flow sign-in produces a token the core accepts, are owed live checks.
+
+`oidc.allowedUsers` is required with an issuer and `admins` lists the people who may break glass. Both are in the example.
+
+## 3. The core and the API
+
+The core's signing key (a Secret you create, outside the chart) is [install.md](install.md#the-clearance-token-signing-key):
+
+```shell
+openssl ecparam -name prime256v1 -genkey -noout -out signing-key.pem
+oc -n clearance create secret generic clearance-signing-key --from-file=signing-key.pem=signing-key.pem
+rm signing-key.pem
+```
+
+Edit [`docs/examples/openshift/clearance-values.yaml`](examples/openshift/clearance-values.yaml): every host, issuer, CIDR and
+cluster name in it is a placeholder. Then:
+
+```shell
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version <release> -n clearance \
+  -f clearance-values.yaml
+helm test clearance -n clearance --logs     # chain verify from genesis
+```
+
+**Rendered**: `helm template` with the example file exits 0 and renders the core, the api (two replicas and a
+PodDisruptionBudget), the web UI, one Route, five NetworkPolicies and no `runAsUser`, `runAsGroup` or `fsGroup` anywhere. The
+`helm install` and `helm test` are **Read**.
+
+What the values do on OpenShift:
+
+- **`podSecurity.ids: platform`** omits the fixed 65532 IDs, so `restricted-v2` assigns a UID from the namespace's range and
+  group 0. `runAsNonRoot`, the read-only root filesystem, dropped capabilities and `RuntimeDefault` seccomp stay. The images
+  run as an arbitrary UID because every path they write is a mounted volume; `tools/image-uid-test.sh` runs each image as a
+  random UID in group 0 with a read-only root
+  ([charts/clearance/README.md](../charts/clearance/README.md#openshift-and-platform-assigned-ids)). With the default `fixed`,
+  SCC admission refuses the pods.
+- **`route.web`** exposes the web UI through an OpenShift `Route` with edge termination. `route.core` and `route.api` exist
+  too and are off: the plugin and the agent reach the core inside the cluster. Both HTTPRoute and `Ingress` are still
+  available ([charts/clearance/README.md](../charts/clearance/README.md#exposure)).
+- **`gate.unknownClusterScopedTier: 3`**: a changed cluster-scoped object whose kind no table names is tier 3 (the product
+  default is 2). OpenShift's configuration is mostly cluster-scoped. The known OpenShift, OpenShift AI, GPU operator and KServe
+  kinds are tiered by name ([The gate's platform kinds](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
+- **NetworkPolicy** is default-deny and the example names OpenShift's peers: the `openshift-gitops` namespace (the repo-server
+  calls the core), the router (`network.openshift.io/policy-group: ingress`, calls the web UI), and your issuer and database.
+  Narrow `networkPolicy.kubeAPIServer.cidrs` to your API server's addresses (`oc get endpoints kubernetes -n default`).
+
+### DNS egress
+
+The chart's DNS egress rule allows UDP and TCP **port 53** to the pods selected by `networkPolicy.dns` (default `kube-system`,
+`k8s-app: kube-dns`). On OpenShift, the DNS pods are in `openshift-dns` with the label
+`dns.operator.openshift.io/daemonset-dns: default`, and, as far as the platform's documentation says, they listen on port
+**5353** behind the Service's 53. A NetworkPolicy matches the destination port after the Service is translated, so the chart's
+own rule would not admit DNS, and every pod of the release would fail to resolve names. This is a **Read** claim from the
+platform's behavior, not from a run, and it is an owed live check; the chart has no value for the DNS port. The example works
+around it without a chart change: `networkPolicy.dns` points at `openshift-dns` and `networkPolicy.extraEgress` (the core and
+the api) and `networkPolicy.web.extraEgress` (the web pod) add the port-5353 rule. If the check shows 53 works, delete those
+two entries.
+
+## 4. The agent and the admission policy
+
+**Rendered** (the values), **Read** (everything applied).
+
+The agent chart installs three things: the agent (it reads the cleared grants and writes the `ClearanceGrant` of each
+protected namespace), the grant-expiry webhook, and the admission policy `clearance-protected-writes` with its binding
+([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)).
+
+First, the `ClearanceGrant` CRD, applied before the agent (the order is CRD, then agent, then opt-in). With no product domain
+set it is the file in this repository; the group, label prefix and annotation prefix are the product domain's names
+(`clearance product-domain names` prints them; [product-domain.md](product-domain.md)). Until a domain is chosen, the legacy
+names are in use, and every `<prefix>` below is the printed `keyPrefix`.
+
+```shell
+oc apply -f https://raw.githubusercontent.com/jfillman/clearance/<release>/providers/argocd/crd/clearancegrant-crd.yaml
+```
+
+Create each namespace you will protect (the chart creates a Role and RoleBinding in each, so it must exist), then install the
+agent over the OpenShift GitOps preset:
+
+```shell
+oc create namespace redhat-ods-applications     # skip any that exist
+oc create namespace nvidia-gpu-operator
+helm install clearance-argocd-agent oci://ghcr.io/jfillman/charts/clearance-argocd-agent --version <release> -n clearance \
+  -f values-openshift-gitops.yaml -f agent-values.yaml
+```
+
+`values-openshift-gitops.yaml` is [the chart's preset](../charts/clearance-argocd-agent/values-openshift-gitops.yaml)
+(platform-assigned IDs; namespace `openshift-gitops`; controller `openshift-gitops/openshift-gitops-argocd-application-controller`).
+[`agent-values.yaml`](examples/openshift/agent-values.yaml) is the advisory-phase layer: `optIn.enabled: true`,
+`admission.enabled: true` and `grantExpiry.enabled: true`, with both `gate.enforce` and `grantExpiry.enforce` false.
+
+**Rendered**: the preset plus `agent-values.yaml` exit 0 and render two Deployments (the agent, and the webhook with two
+replicas), a `ValidatingAdmissionPolicy` and binding pair, a `ValidatingWebhookConfiguration`, a Certificate and an Issuer, with
+no `runAsUser` or `fsGroup` on any pod. The only 65532 in the render is the admission policy's pin of the wait Job (the known gap).
+
+In this phase the policy is in **Warn**: the binding's `validationActions` is `[Warn, Audit]` and a missing grant is allowed
+(`parameterNotFoundAction: Allow`), so a write the policy would refuse is admitted with a warning and an audit annotation. The
+webhook is in **audit**: it only allows, and warns on a write enforce would refuse. The admission policy matches **namespaced**
+objects in namespaces labelled protected, written by the Argo CD application controller; it does not cover cluster-scoped
+objects ([Protecting cluster configuration](#protecting-cluster-configuration)).
+
+Record on the core that the agent may report the cluster's pairs: `providers[].protection` and `api.feedReaders` of the example
+values name `clearance/clearance-argocd-agent` and the cluster `ocp-example`; the agent chart's `cluster` must be the same name.
+
+## 5. The plugin on OpenShift GitOps
+
+**Read**, from [install-argocd-plugin.md](install-argocd-plugin.md#on-openshift-gitops), which owns the detail.
+
+The plugin is a sidecar of the Argo CD repo-server. OpenShift GitOps owns the repo-server and reverts a patch of its
+Deployment, so the sidecar goes in through the `ArgoCD` resource:
+
+1. List the repo-server's service account as a verifier on the core (the example does:
+   `openshift-gitops/openshift-gitops-argocd-repo-server`). Confirm its name first:
+   `oc -n openshift-gitops get sa | grep repo-server`. The name is the operator's convention and is an owed live check.
+2. Edit [`docs/examples/openshift/argocd-clearance-cmp.yaml`](examples/openshift/argocd-clearance-cmp.yaml): the core's URL
+   (`http://clearance-core.clearance.svc:8080` in-cluster), `CLEARANCE_CHART_REPOS` (the repositories a chart may be fetched
+   from; with none, every chart is refused), and the two image digests. The file has **no `runAsUser`, `runAsGroup` or
+   `fsGroup`**, and sets `CLEARANCE_CMP_MODE=record-only`.
+3. Merge it into the resource:
+
+```shell
+oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file argocd-clearance-cmp.yaml
+oc -n openshift-gitops rollout status deploy/openshift-gitops-repo-server
+oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp -- clearance-cmp doctor
+```
+
+`doctor` must show no `fail`. In record-only it prints a **warning** for the mode, so a readiness check never reads as an
+enforcing install. A merge patch replaces the whole `sidecarContainers` list: if your `ArgoCD` resource already has sidecars,
+add this one to the list instead. For a user-defined, namespace-scoped Argo CD instance, set `argocd.namespace` and
+`argocd.applicationControllerServiceAccount` in the agent values to that instance's, and patch that instance's own `ArgoCD`
+resource. The agent chart also prints this patch after install when `notes.openshiftGitops` is set (the preset sets it).
+
+## 6. Protect the Applications
+
+**Read.** An Application opts in with the annotation `<prefix>protect: "true"` (exactly that value) on an Application of a
+project listed in `argocd.projects`: the agent switches its source to the plugin, so every render is registered with the core
+([gate.md](gate.md#annotation-opt-in-g-argo-10c-built)). An Application created by an app-of-apps or an ApplicationSet needs the
+parent's `ignoreDifferences` entry described there, or the parent puts the original source back.
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: openshift-ai
+  namespace: openshift-gitops
+  annotations:
+    <prefix>protect: "true"          # the product domain's annotation prefix; `clearance product-domain names`
+spec:
+  project: platform
+  destination: {server: https://kubernetes.default.svc, namespace: redhat-ods-applications}
+  # source: your gitops repository, as before; the agent switches it to the plugin
+```
+
+Do this for the Applications that carry the platform's changes: the OpenShift AI operator and its `DataScienceCluster`, the
+KServe `InferenceService` and `ServingRuntime` objects, the GPU operator's `Subscription` and `ClusterPolicy`, and your cluster
+configuration. What each is tiered at today is the table in
+[the gate's platform kinds](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending): the OpenShift AI,
+GPU operator, operator-lifecycle, SCC, `MachineConfig`, OAuth and cluster-config kinds are tier 3; the KServe serving kinds,
+`Route` and a changed `nvidia.com/gpu` request are tier 2, with the class `model-change` or `availability`. Add kinds of your
+own from a repository's `clearance.yaml` ([the same page](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
+
+### Protecting cluster configuration
+
+The admission policy matches namespaced objects only (its `scope: Namespaced` in `providers/argocd/crd/admission.yaml`). The
+`DataScienceCluster`, `ClusterPolicy`, `SecurityContextConstraints`, `MachineConfig`, `CustomResourceDefinition` and the
+`config.openshift.io` objects are cluster-scoped, so **no admission rule stands behind them**: the only control is the plugin's
+hold at sync, and a sync that skips hooks (`argocd app sync --strategy apply`) or a write that does not come through the
+application controller is not stopped by it. Detecting those is the audit path ([step 7](#7-optional-audit-through-the-cluster-log-forwarder)).
+Say this to the people who rely on the gate. Also, do not protect system namespaces (`openshift-*`, `kube-*`) as destinations
+when you move to enforce: a Deny binding with no active grant in a namespace refuses every matched write there, from any user
+([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built), "Found while testing"). The example protects only
+`redhat-ods-applications` and `nvidia-gpu-operator`.
+
+## 7. Optional: audit through the cluster log forwarder
+
+OpenShift lets you set no kube-apiserver flags, so the audit webhook of the collector cannot be configured. The route to the
+same events is OpenShift Logging: a `ClusterLogForwarder` with an `audit` input sends the API servers' audit logs to
+observe-k8s. The install, the `APIServer` audit profile (`WriteRequestBodies`), the forwarder resource and the research
+record are in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8); the values are
+[`observe-k8s-values.yaml`](examples/openshift/observe-k8s-values.yaml) (**Rendered**, exit 0, no fixed ID). That section is
+**unverified**: it was written from Red Hat's documentation and is listed in its own owed checks. Two cautions:
+
+- Its observations are marked `sourceVerified: false`, because the collector relays a file; a statement counts them as such.
+- The collector's rule defaults still carry names from the platform it was built in (OS-10 removes them). The example sets the
+  Argo CD namespace and controller; read `rules` in the chart's `values.yaml` and clear what does not apply before you rely on the
+  exception list.
+
+## The advisory phase
+
+**Read.** With the plugin in record-only, the admission policy in Warn and grant expiry in audit, **nothing is blocked**. What
+happens ([gate.md](gate.md#record-only-mode-os-3-built-live-check-pending)):
+
+- Every render of an opted-in Application is registered. The core classifies it exactly as in enforce mode (tier, rule, class)
+  and writes one record, `deploy.recorded`, with coverage `recorded-not-gated`, `enforcement: record-only` and
+  `would_have: {decision, tier, rule, text}`, for example `record-only: would hold at tier 2 by rule kind:InferenceService`.
+- No change is opened, nothing holds, no token or grant is issued, and no PreSync wait Job is created. A hold, a denial or an
+  unreachable core is one line on the plugin's stderr and the render goes through. A chart that does not render still fails.
+- A record-only change is **never counted as cleared**: the packet's coverage statement counts it only as
+  `recorded-not-gated`.
+
+Read what it recorded:
+
+```shell
+clearance evidence --coverage recorded-not-gated --since 24h
+clearance coverage
+```
+
+The plugin's log shows each registration, and `argocd app manifests <app>` shows the manifests with no stamp.
+
+**What the Warn window shows is narrow, and this guide cannot yet say how narrow.** Because record-only issues no grant, the
+agent has no cleared tree to merge; the agent labels a namespace protected once its merged grant is active
+([gate.md](gate.md#annotation-opt-in-g-argo-10c-built)), so on a reading of that rule no namespace is labelled and the
+admission policy matches no write. If that holds, the Warn window exercises the policy only on namespaces you label by hand.
+This is an owed live check, and an open question for the Clearance architect: what does the advisory phase's Warn window
+actually measure?
+
+### What a clean window means
+
+Before moving to enforce, over a window your owners agree (a week of normal change, at least), check:
+
+1. `clearance evidence --coverage recorded-not-gated` lists the changes you expected, and none you did not. A change you expected
+   that is missing is an Application not opted in, or a render that failed.
+2. Every `would_have` decision is one your owners accept: each tier 3 reason is a change they would have wanted held, and
+   none is a routine change that would have stopped the platform's own automation.
+3. `clearance coverage` is covered, not degraded or blind (exit 0).
+4. The API server's audit log and the Argo CD controller's warnings show no admission warning from `clearance-protected-writes`
+   or the grant-expiry webhook for a write you did not expect, on any labelled namespace.
+5. `clearance-cmp doctor` has no `fail`, and the grant-expiry webhook's Deployment is Ready.
+
+## Moving to enforce
+
+**Read**, and **do not do this yet on OpenShift** until the [wait Job gap](#the-wait-job-gap) is closed or you accept its
+workaround. The order matters, because each step is the precondition of the next
+([gate.md](gate.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):
+
+1. **Grant expiry to enforce.** `grantExpiry.enforce: true` (`helm upgrade` the agent chart). The webhook now refuses a write
+   an expired grant lists.
+2. **The policy to Deny.** `gate.enforce: true`. The binding flips two fields together: `validationActions` to `[Deny, Audit]`
+   and `parameterNotFoundAction` to `Deny`. The chart refuses Deny unless grant expiry enforces (or
+   `grantExpiry.acceptResidualRisk` is set). Create the grant, then label the namespace protected, never the reverse: a Deny
+   binding with no active grant refuses every matched write in the namespace.
+3. **The plugin to enforce.** Delete the `CLEARANCE_CMP_MODE` entry from the sidecar (or set `enforce`) in the `ArgoCD`
+   resource. From then on a tree nobody cleared is held for people, and `deploy.recorded` stops while `deploy.request` starts.
+   The core does not record the switch as a config record (not built); the records themselves show it.
+
+### The wait Job gap
+
+When a change is held, the plugin injects a PreSync Job that waits for the decision. It runs as UID and GID 65532, and the
+admission policy exempts exactly that Job by pinning them. On `restricted-v2` that Job is refused. Until the plugin's Job and the
+policy's pin follow the platform's IDs, a workaround is to grant the Job's service account a SCC that allows a fixed non-root
+UID. The Job runs as the destination namespace's `default` service account (`automountServiceAccountToken: false`, no
+`serviceAccountName`), so for each protected namespace:
+
+```shell
+oc adm policy add-scc-to-user nonroot-v2 -z default -n <protected namespace>
+```
+
+**Read, unverified.** `nonroot-v2` allows any non-zero UID; whether the Job then also passes on its `fsGroup` and seccomp
+settings is an owed live check. The cost is real: **every pod in that namespace that uses the `default` service account may
+then run as any non-root UID**, which is a wider permission than the namespace had, and SCC changes are tier 3 for the gate
+itself. Prefer a dedicated service account for your workloads and keep `default` for the Job, or wait for the fix. Do not apply
+this in the advisory phase: record-only creates no wait Job.
+
+### People who clear changes: a limit
+
+A tier 2 or tier 3 change is cleared by people from a group directory: the owner or outside group of the app. Today the only
+directory the core reads is a **Backstage catalog** (`backstage.url`: "without it no person can clear a tier 2 or tier 3
+change", [install.md](install.md#people-and-other-identities)). The OpenShift values file does not set it, because an OpenShift
+install has no Backstage. So in enforce, a held change on this install **has no one who can clear it** until a directory is
+configured; the one path that still works is break-glass (admins only). The advisory phase is unaffected. This is an open
+question for the Clearance architect, and a blocker for the enforce phase of this guide.
+
+## Break-glass
+
+**Read** ([gate.md](gate.md#break-glass), [cli.md](cli.md#writes)). An admin (`admins`, or a delegate naming one) opens a window
+of at most four hours on one protected environment: the core records `breakglass.open` before any effect, and every change in the
+window is still reported and tagged with the window's id. It clears nothing and applies nothing: Clearance holds no write
+credential to the cluster, so the window is what you use while you apply a fix by another route.
+
+```shell
+clearance login
+clearance breakglass open --cluster ocp-example --env prod --ttl 30m --reason "<what is broken, ticket id>"
+clearance breakglass list
+clearance breakglass close <id>
+```
+
+`open` is always interactive and asks you to confirm the scope and the reason it will record. When the window ends the core
+writes `breakglass.close` listing what providers reported in it, with the limit that a change made directly appears only if a
+detector watching this environment reported it. The environment must be one Clearance protects (otherwise
+`DG-BREAKGLASS-SCOPE`: there is no glass to break). Break-glass needs the core to be up. When the core is unreachable, the plugin's outage policy and its
+last-known-good setting decide what syncs ([install-argocd-plugin.md](install-argocd-plugin.md#last-known-good-optional-off-by-default)).
+
+## The support bundle
+
+**Not built.** A command that collects the versions, `doctor` output and the logs a support request needs (N-11) does not exist
+yet, so this guide has nothing to run. Until it does, collect by hand and redact: `helm list -A`, `helm get values` (never a
+Secret), `oc -n clearance get pods -o wide`, the pods' logs, `clearance-cmp doctor` from the repo-server sidecar, and
+`clearance coverage`. Do not attach a Secret, a token or a DSN.
+
+## Sizing on a shared GPU node
+
+**Rendered** (the requests and limits below are from `helm template` of the three example files; the sidecar's are from the
+example `ArgoCD` resource).
+
+Clearance asks for no GPU, no `nvidia.com/gpu` and no CPU limit. It sets CPU requests and memory limits only, so it shares a
+GPU node without competing for the device or being CPU-throttled:
+
+| Pod | Replicas | CPU request | Memory request | Memory limit |
+|---|---|---|---|---|
+| core | 1 | 50m | 64Mi | 256Mi |
+| api | 2 | 25m each | 64Mi each | 256Mi each |
+| web UI | 1 | 25m | 64Mi | 256Mi |
+| agent | 1 | 20m | 32Mi | 128Mi |
+| grant-expiry webhook | 2 | 10m each | 24Mi each | 96Mi each |
+| observe-k8s (optional) | 1 | 50m | 64Mi | 384Mi |
+| plugin sidecar, in the repo-server pod | 1 | 50m | 128Mi | 2560Mi |
+
+The requests sum to about 0.22 CPU and 0.45 GiB without the optional collector, and 0.27 CPU and 0.52 GiB with it. The
+limits are larger: the sidecar's 2560Mi covers four renders at once at 512Mi per step plus 512Mi for the plugin, and is the one
+to lower on a small node (`CLEARANCE_CMP_MAX_RENDERS`, `CLEARANCE_CMP_RENDER_MAX_MEMORY`; [Render limits](install-argocd-plugin.md#render-limits-and-the-filesystem-sandbox)).
+Postgres is separate: your own, or CloudNativePG's default of 50m / 128Mi requests and a 512Mi limit, with 2Gi of storage.
+These are the defaults and the chart's, not measurements: a measured run on a single-node cluster is an owed live check.
+
+## Uninstall
+
+**Not built as a tool.** A supported uninstall (N-13) does not exist yet. What follows is from the docs of each part, in the
+order that keeps the cluster safe, and was not run:
+
+1. If the admission policy is in Deny, remove each Application's protection first (delete `<prefix>protect`, which the agent
+   reverses: report the removal, take the label off, put the original sources back), or objects without a stamp are refused
+   ([install-argocd-plugin.md](install-argocd-plugin.md#turning-it-off-again)). Set `gate.enforce: false` first if you can.
+2. Remove the `clearance-cmp` container and its two volumes from the `ArgoCD` resource's `spec.repo`. An Application that still
+   names the plugin shows a `ComparisonError`, never an ungated sync.
+3. `helm uninstall clearance-argocd-agent -n clearance`. You applied the `ClearanceGrant` CRD yourself (step 4), so remove it yourself when
+   no grant is wanted (`oc delete crd clearancegrants.<group>`; `clearance product-domain names` prints the group), and any
+   namespace label the agent set (its `protected-by` label says which are its).
+4. `helm uninstall clearance -n clearance`. **The evidence chain is in Postgres and stays there**: drop the database only when
+   you have exported what you must keep (`clearance packet`, [packet.md](packet.md)). The core's signing key and the web client's
+   Secrets are yours to remove.
+5. Remove the `ClusterLogForwarder`, the observe-k8s release and the `APIServer` audit profile if you set them.
+
+## Known limits
+
+- The wait Job gap, above.
+- No group directory but Backstage, so no one can clear a held change in enforce, above.
+- No admission backstop for cluster-scoped kinds, above.
+- The chart's DNS egress rule allows port 53 only, above.
+- The collector's default noise rules are not yet neutral (OS-10).
+- `oidc.audience` and the CLI's sign-in against a non-Dex issuer, above.
+
+## Owed live checks
+
+None of these has been run. Each is to be struck through, with the command and its output quoted, on a project-owned OpenShift
+4.19 or later cluster with OpenShift GitOps 1.21 or later.
+
+1. The core, api, web UI and agent pods are admitted under `restricted-v2` with `podSecurity.ids: platform`, and `helm test`
+   verifies the chain.
+2. The Route serves the web UI, and sign-in with the issuer works (the audience choice above), from the web UI and from the CLI.
+3. The DNS egress rule: with port 53 only, names do not resolve; with the 5353 entries they do.
+4. CloudNativePG from OperatorHub: the operator and the `Cluster` run under `restricted-v2`, and the NetworkPolicy lets the core
+   and api reach it.
+5. The `ArgoCD` patch rolls the repo-server with the sidecar under `restricted-v2`, and `doctor` has no `fail` (the repo-server
+   service account's name included).
+6. An opted-in Application is switched to the plugin and each sync is registered as `deploy.recorded` with the right tier for an
+   `InferenceService`, a `DataScienceCluster`, a GPU operator `ClusterPolicy` and a `MachineConfig`.
+7. What the Warn window actually shows, given that record-only issues no grant (the open question above).
+8. The admission policy and the grant-expiry webhook render, apply and match on OpenShift's API server.
+9. Moving to enforce in the stated order, and the wait Job under the `nonroot-v2` workaround (or its fix).
+10. A group directory for people on OpenShift (the open question above).
+11. Break-glass open, close and the record, from the CLI.
+12. The OS-8 forwarder path: its own list in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluster-log-forwarder-os-8).
+13. The mirror and offline checks of [verify-images.md](verify-images.md#owed-live-checks).
+14. The sizing table, measured on a single-node cluster.
+15. A reader who has not seen Clearance follows this guide on a fresh cluster and reports every step they could not follow.

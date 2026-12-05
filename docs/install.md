@@ -67,6 +67,11 @@ The core authenticates it as `<namespace>/<serviceaccount>`, which is what `prov
 Services: `<release>-core` and `<release>-api` on port 8080 (`clearance-core` and `clearance-api` when the release is
 named `clearance`).
 
+## OpenShift
+
+On OpenShift (4.19 or later, with OpenShift GitOps 1.21 or later): [Installing Clearance on OpenShift](install-openshift.md), a Draft guide that
+states what has and has not been run, and its known limits.
+
 ## The Argo CD plugin
 
 The deployment gate's Argo CD half, the `clearance-cmp` plugin, is a sidecar of Argo CD's repo-server and installs

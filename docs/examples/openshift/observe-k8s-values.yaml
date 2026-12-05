@@ -1,0 +1,15 @@
+# The observe-k8s chart (charts/clearance-observe-k8s) fed by an OpenShift Logging ClusterLogForwarder: docs/observe-k8s.md,
+# "OpenShift: audit through the cluster log forwarder". Optional: it adds detection of changes made outside Argo CD.
+# Placeholders: replace each one.
+cluster: ocp-example
+coreURL: http://clearance-core.clearance.svc:8080
+protectedNamespaces: [redhat-ods-applications, nvidia-gpu-operator]
+podSecurity: {ids: platform}
+argocd:
+  namespace: openshift-gitops
+rules:
+  # The writer whose changes grants clear: OpenShift GitOps' application controller (as the API server names it).
+  argoControllerSubject: system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller
+webhook:
+  format: forwarder
+  allowedClients: [clearance-log-forwarder]   # the common name of the forwarder's client certificate
