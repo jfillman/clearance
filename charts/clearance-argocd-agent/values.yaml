@@ -38,6 +38,11 @@ tokenAudience: clearance
 argocd:
   namespace: argocd
   projects: []
+  # Argo CD's application controller, <namespace>/<name> of its ServiceAccount: the one identity the admission policy
+  # (admission.enabled) lets write a protected namespace, and the identity the grant-expiry webhook matches. Required
+  # with admission.enabled (the render fails, naming this value). Empty without it: the default account in `namespace`
+  # for the webhook. OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller.
+  applicationControllerServiceAccount: ""
 
 # How the agent is granted access to namespaces. `namespaces` (default): only the ones in protectedNamespaces, one Role and
 # RoleBinding each. `cluster`: every namespace, through one ClusterRole and ClusterRoleBinding (workload list verbs, and with
@@ -145,16 +150,29 @@ gateRuleOptions:
   exemptionRecheckTimeout: 30s
 
 # -- The gate's mode, and the grant-expiry webhook (I-44) -------------------------------------------------------------
-# The admission policy (providers/argocd/crd/admission.yaml) has no clock: an expired grant stops admitting only once the
-# agent marks it invalid, so a stalled agent leaves an expired grant admitting Argo CD's writes. The grant-expiry webhook
-# below is the clock. This chart does not render the policy (the installer does); gate.enforce tells the chart the mode
-# the installer runs the policy in, so the chart can refuse an unsafe pair:
+# The admission policy (templates/admission.yaml, rendered with admission.enabled) has no clock: an expired grant stops
+# admitting only once the agent marks it invalid, so a stalled agent leaves an expired grant admitting Argo CD's writes. The
+# grant-expiry webhook below is the clock. gate.enforce is the policy's mode, and the chart refuses an unsafe pair
+# whether or not it renders the policy (an installer that renders it itself says its mode here):
 #   gate.enforce: true (the policy's first binding Deny) is refused unless grantExpiry.enabled and grantExpiry.enforce are
 #   both true, or grantExpiry.acceptResidualRisk is true. That one rule orders both directions: turn the webhook to enforce
 #   first and the policy to Deny after it; on the way back, gate.enforce false first and grantExpiry.enforce false only in a
 #   later change (docs/gate.md, "The grant-expiry webhook").
 gate:
   enforce: false
+
+# The admission policy and its two bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
+# default): nothing renders, and an installer that renders the policy itself is unchanged. true: ValidatingAdmissionPolicy
+# and binding clearance-protected-writes and clearance-grant-writer, named from productDomain (domainMigration.step 3
+# only), writing as argocd.applicationControllerServiceAccount (required) and the agent's own service account; Warn
+# while gate.enforce is false, Deny when true. The wait Job's pins come from waitJob.* (empty waitJob.image: no exemption).
+# Apply the policy in a LATER Argo CD sync wave than grantExpiry's webhook (see grantExpiry.syncWaves): its Deny may only
+# follow an enforcing webhook.
+admission:
+  enabled: false
+  # The CREATE-only clock (I-44, option 2'): refuse a CREATE after the active grant's expiresAt. Verify it live on a
+  # dry-run create under a grant with a past expiresAt before turning it on.
+  createClock: false
 
 grantExpiry:
   # Render the webhook: its Deployment (the agent's image, command /grant-expiry; never the agent's process), Service,

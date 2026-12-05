@@ -29,6 +29,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   synced this way is never counted as cleared and the packet lists it as recorded, not gated. `clearance-cmp doctor` reports
   the mode. The default is `enforce`, unchanged. The change request gains an optional `enforcement` field.
 
+- OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
+  `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
+  `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.
+
 ## [0.63.0] - 2026-12-05
 
 This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are
