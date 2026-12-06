@@ -200,7 +200,7 @@ func feedClaims(w *optWorld, app, ns, id string, hashes ...string) {
 }
 
 func newAgentDeny(w *optWorld, deny ...string) (*agent.Agent, error) {
-	a, err := agent.New(agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+	a, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
 		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
 		OptIn: agent.OptIn{Enabled: true, DenyApps: deny, Namespaces: []string{"*"}}},
 		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -234,7 +234,7 @@ func (w *optWorld) merged(ns string) (agent.Grant, bool) {
 func (w *optWorld) labelled(ns string) bool { return w.kube.ns[ns][agent.LabelProtected] == "true" }
 
 func mustAgent(t *testing.T, w *optWorld, edit func(*agent.Config)) *agent.Agent {
-	cfg := agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+	cfg := agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
 		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
 		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}}}
 	edit(&cfg)

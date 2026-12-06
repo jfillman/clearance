@@ -103,7 +103,10 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 			if lkey == "" && cfg.chartLookupErr != nil {
 				// The chart host is unreachable: the commit this tag was last cleared at, for these exact inputs.
 				var commit string
-				if lkey, commit = d.Cache.lkgByTag(cfg); lkey != "" {
+				if lkey, commit = d.Cache.lkgByTag(cfg); lkey == "" {
+					lkey, commit = d.Cache.previousLKGCommit(cfg) // the pointer the previous plugin wrote
+				}
+				if lkey != "" {
 					fmt.Fprintf(d.Stderr, "clearance: the chart tag %s could not be resolved (%v); last-known-good uses the commit it was last cleared at, %s\n", cfg.ChartRev, cfg.chartLookupErr, shortRes(commit))
 					cfg.chartCommit = commit
 				}
@@ -305,9 +308,9 @@ func renderTree(ctx context.Context, d Deps, cfg Config, srcDir string) (tree *T
 		return nil, nil, newErr(CodeRenderTree, "the render cannot be hashed", err)
 	}
 	if r.Generic {
-		tree.SetRelease(r.Release)
+		tree.SetRelease(r.Release, cfg.ReleaseAnnotation)
 	} else {
-		tree.SetRelease(releaseFromValues(cfg, srcDir))
+		tree.SetRelease(releaseFromValues(cfg, srcDir), cfg.ReleaseAnnotation)
 	}
 	return tree, r, nil
 }

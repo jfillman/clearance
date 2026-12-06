@@ -339,3 +339,118 @@ func TestTheGatewayChecksSeeWhatTheyShould(t *testing.T) {
 		}
 	}
 }
+
+// ---- no Hangar domain in the Argo CD provider's code (OS-12) ------------------------------------------------------
+
+// The Argo CD provider names an Application's app and environment and a chart's release id through three settings
+// (labels.app, labels.env, annotations.releaseId; CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL,
+// CLEARANCE_RELEASE_ANNOTATION), so no other platform's label or annotation domain is spelled in its code. The product's
+// own legacy group (clearance.hangar.io, N-7) is the one name it still spells, until the product domain is set.
+const providerDir = "providers/argocd"
+
+var hangarDomain = regexp.MustCompile(`(?i)hangar\.io`)
+
+const legacyGroup = "clearance.hangar.io"
+
+func domainChar(c byte) bool {
+	return c == '-' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// exempt is whether the hangar.io at l[at:] ends the complete legacy group name, standing alone as a domain: not the
+// tail of a longer name (x.clearance.hangar.io), nor the head of one (clearance.hangar.io.example).
+func exempt(l string, at int) bool {
+	start := at - len("clearance.")
+	if start < 0 || !strings.EqualFold(l[start:at+len("hangar.io")], legacyGroup) {
+		return false
+	}
+	if start > 0 && (domainChar(l[start-1]) || l[start-1] == '.') {
+		return false
+	}
+	end := at + len("hangar.io")
+	if end < len(l) && (domainChar(l[end]) || (l[end] == '.' && end+1 < len(l) && domainChar(l[end+1]))) {
+		return false
+	}
+	return true
+}
+
+func providerSources(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(filepath.Join(root, providerDir), func(p string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		n := e.Name()
+		switch filepath.Ext(n) {
+		case ".go", ".py", ".yaml", ".yml", ".sh", ".tpl":
+		default:
+			return nil
+		}
+		if strings.HasSuffix(n, "_test.go") || strings.HasPrefix(n, "test_") || strings.Contains(filepath.ToSlash(p), "/testdata/") {
+			return nil
+		}
+		if strings.Contains(filepath.ToSlash(p), "/crd/") { // the product's own CRDs: <plural>.<legacy group> names
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		out = append(out, rel)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// hangarDomainLines is the lines of src that spell a hangar.io name other than the product's own legacy group.
+func hangarDomainLines(src []byte) []string {
+	var out []string
+	for i, l := range lines(src) {
+		for _, m := range hangarDomain.FindAllStringIndex(l, -1) {
+			if !exempt(l, m[0]) {
+				out = append(out, fmt.Sprintf("%d: %.80s", i+1, strings.TrimSpace(l)))
+				break
+			}
+		}
+	}
+	return out
+}
+
+func TestTheArgoProviderNamesNoHangarDomain(t *testing.T) {
+	var found []string
+	for _, rel := range providerSources(t) {
+		for _, l := range hangarDomainLines(read(t, rel)) {
+			found = append(found, rel+":"+l)
+		}
+	}
+	if len(found) > 0 {
+		t.Errorf("the Argo CD provider spells a hangar.io name (make it a setting: labels.app, labels.env, annotations.releaseId):\n%s", strings.Join(found, "\n"))
+	}
+}
+
+// A check that matches nothing proves nothing: it sees a hangar.io name, lets the product's own group through, and
+// reads the provider's code.
+func TestTheArgoProviderCheckSeesWhatItShould(t *testing.T) {
+	got := hangarDomainLines([]byte("a = \"hangar.io/app\"\nb = \"clearance.hangar.io/grant\"\nc = \"x.clearance.hangar.io/y hangar.io/env\"\n"))
+	if len(got) != 2 || !strings.HasPrefix(got[0], "1:") || !strings.HasPrefix(got[1], "3:") {
+		t.Errorf("hits %q", got)
+	}
+	// Isolated: only a name that merely ends in the legacy group, or continues it, is not exempt.
+	for _, l := range []string{"x.clearance.hangar.io/release-id", "clearance.hangar.io.example/k", "xclearance.hangar.io/k"} {
+		if got := hangarDomainLines([]byte(l + "\n")); len(got) != 1 {
+			t.Errorf("%q is exempt: %q", l, got)
+		}
+	}
+	if got := hangarDomainLines([]byte("\"clearance.hangar.io/release\" and (clearance.hangar.io.)\n")); len(got) != 0 {
+		t.Errorf("the complete legacy group is flagged: %q", got)
+	}
+	n := 0
+	for _, rel := range providerSources(t) {
+		if strings.HasSuffix(rel, ".go") {
+			n++
+		}
+	}
+	if n < 30 {
+		t.Errorf("only %d provider Go files", n)
+	}
+}

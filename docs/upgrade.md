@@ -113,6 +113,44 @@ before runs on it, and nothing writes or reads them unless `sync.receive.enabled
 copies of other chains' records. A rollback keeps them (the tables and their rows stay); restoring the pre-upgrade backup does not: that
 backup holds neither migration 3's tables nor any mirrored record received after it was taken.
 
+## Argo CD provider: the three vocabulary settings
+
+Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
+the label that names the environment, and the annotation a chart renders its release id under. They are settings now, and
+empty (the default) is the built-in fallback. The agent resolves an Application's identity from them: with no app label the app is the
+Application's name, with no environment label there is no environment label, and the release id is the plugin's own stamp (taken from
+`releaseTracking.releaseId` in the value files, otherwise there is none). On an Application the agent switched, the agent writes `PARAM_APP` and
+`PARAM_ENV` as the resolved pair; on one configured by hand (left alone by the agent) they stay as set. For the agent the app must then
+be a DNS label (at most 63 characters), as the core requires: an Application whose name is not one is reported as blocked with
+this reason until `labels.app` names the app. An install that relied on the old names must set them to keep the old behaviour:
+
+| What | Agent chart value | Sidecar environment variable | Former built-in name |
+| --- | --- | --- | --- |
+| The label that names the app | `labels.app` | `CLEARANCE_APP_LABEL` | `hangar.io/app` |
+| The label that names the environment | `labels.env` | `CLEARANCE_ENV_LABEL` | `hangar.io/env` |
+| The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
+
+Changing `labels.app` or `labels.env` on a running install re-identifies every protected Application at once, just as relabelling
+them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. The refusals and outcomes of such an Application are attributed to its plugin's own `app` and `env` parameters, the identity the plugin registered under. If your Applications use the
+former names, set both to them before upgrading. Changing `annotations.releaseId` is not a re-identification: it changes which
+release id is read and part of the plugin's cache and last-known-good keys, so entries stored under the old value are not reused.
+
+Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
+disagrees stamps one release id and reads another. (A plugin release stamp on an object wins over the configured annotation, so settings that disagree only affect objects without a stamp; configure both alike all the same.) The chart's NOTES print the sidecar's variables. The plugin's last-known-good
+store is versioned for this change. An entry the previous plugin wrote is served after the upgrade only when the release id
+cannot differ (the plugin looks for the former annotation, `hangar.io/release-id`, as a substring anywhere in the stored stream,
+so a comment that contains it counts):
+
+| `CLEARANCE_RELEASE_ANNOTATION` | An old entry is served |
+| --- | --- |
+| unset | unless its stream contains the former annotation name |
+| the former annotation | always |
+| any other value | never |
+
+An entry the table allows is served only when last-known-good is enabled (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`) and the usual checks
+pass: the core confirms the remembered change, and the outage policy applies as for any last-known-good. An entry that is not
+served leaves that app with no fallback until its next cleared render writes a new entry.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
