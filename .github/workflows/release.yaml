@@ -620,7 +620,7 @@ jobs:
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
           - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`
-          - Witness chart: \`helm install clearance-witness oci://ghcr.io/${owner}/charts/clearance-witness --version ${VERSION}\`, digest \`${WITNESS_CHART_DIGEST}\`
+          - Witness chart: \`helm install clearance-witness oci://ghcr.io/${owner}/charts/clearance-witness --version ${VERSION} -f your-values.yaml\`, digest \`${WITNESS_CHART_DIGEST}\` (your-values.yaml must set existingSecret to the existing signing-key Secret and list the trusted log verifier keys under logs)
           - Mirror and offline verification (docs/verify-images.md): \`clearance-${GITHUB_REF_NAME}-images.json\` lists every image and chart above by digest, signed by \`clearance-${GITHUB_REF_NAME}-images.json.sigstore.json\`; each image's own Sigstore bundle is \`<image>-${GITHUB_REF_NAME}.sigstore.json\`; \`trusted_root.json\` is the trusted root they verify against
           EOF
           # The compatibility table (N-6c) is a release asset: `clearance upgrade check --to $GITHUB_REF_NAME` reads it.
