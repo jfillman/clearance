@@ -21,15 +21,15 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 
 | Artifact | Location | How to verify | Stability |
 |---|---|---|---|
-| Image `clearance` (the core, api and CLI) | `ghcr.io/<owner>/clearance:vX.Y.Z`, linux/amd64 and linux/arm64 | `cosign verify` on the image, with the identity above; SPDX SBOM and provenance attached to the index | Beta |
-| Image `clearance-argocd-agent` | `ghcr.io/<owner>/clearance-argocd-agent:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-cmp` (the Argo CD plugin) | `ghcr.io/<owner>/clearance-cmp:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-wait` (the PreSync wait) | `ghcr.io/<owner>/clearance-wait:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-observe-k8s` | `ghcr.io/<owner>/clearance-observe-k8s:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-observe-aws` | `ghcr.io/<owner>/clearance-observe-aws:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-witness` | `ghcr.io/<owner>/clearance-witness:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-slack` | `ghcr.io/<owner>/clearance-slack:vX.Y.Z` | `cosign verify`, as above | Beta |
-| Image `clearance-grc` | `ghcr.io/<owner>/clearance-grc:vX.Y.Z` | `cosign verify`, as above | Beta |
+| Image `clearance` (the core, api and CLI) | `ghcr.io/<owner>/clearance:vX.Y.Z`, linux/amd64 and linux/arm64 | `cosign verify` on the image, with the identity above; SPDX SBOM and provenance attached to the index | Stable (name and tag scheme) |
+| Image `clearance-argocd-agent` | `ghcr.io/<owner>/clearance-argocd-agent:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-cmp` (the Argo CD plugin) | `ghcr.io/<owner>/clearance-cmp:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-wait` (the PreSync wait) | `ghcr.io/<owner>/clearance-wait:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-observe-k8s` | `ghcr.io/<owner>/clearance-observe-k8s:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-observe-aws` | `ghcr.io/<owner>/clearance-observe-aws:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-witness` | `ghcr.io/<owner>/clearance-witness:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-slack` | `ghcr.io/<owner>/clearance-slack:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-grc` | `ghcr.io/<owner>/clearance-grc:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-vanta-mock` (a test double for the GRC push, for tests only) | `ghcr.io/<owner>/clearance-vanta-mock:vX.Y.Z` | `cosign verify`, as above | Internal |
 | Chart `clearance` | `oci://ghcr.io/<owner>/charts/clearance`, version `X.Y.Z` | `cosign verify ghcr.io/<owner>/charts/clearance@<digest>`; the digest is in the release notes and the signed image manifest | Stable (published values keys) |
 | Chart `clearance-argocd-agent` | `oci://ghcr.io/<owner>/charts/clearance-argocd-agent`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
@@ -39,7 +39,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
 | Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, `contract/`; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Beta |
 | Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
-| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement); Beta (the rest) |
+| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
 | Agent-definition schema | Release asset `agent-definition.schema.json` | `sha256sum -c SHA256SUMS` | Beta |
 | `compat.json` (the compatibility table `clearance upgrade check` reads) | Release asset `compat.json` | `sha256sum -c SHA256SUMS` | Beta |
 | SBOM | Release asset `clearance-vX.Y.Z.spdx.json` (SPDX of the `clearance` image); also attested on the image | `cosign verify-attestation --type spdxjson` on the image, with the identity above; `sha256sum -c SHA256SUMS` for the file | Beta |
@@ -72,7 +72,9 @@ Three words. They say what a release will not change under you.
   `values.yaml`.
 - The HTTP routes in the two contract documents, `contract/clearance-core.json` and `contract/clearance-api.json`
   (methods, paths, parameters, request and response fields, error codes).
-- The evidence and statement schemas, `schemas/evidence.schema.json` and `schemas/statement.schema.json`.
+- The evidence, statement and change-description schemas, `schemas/evidence.schema.json`,
+  `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
+- The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
 - The CLI commands and flags documented in [cli.md](cli.md).
 - The two actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
@@ -86,7 +88,7 @@ Three words. They say what a release will not change under you.
 
 - Everything under `internal/` and `tools/`, test data, and any route or field not in a contract document.
 
-Anything this page does not name, such as the images' contents and flags and the schemas other than the two named
+Anything this page does not name, such as the images' contents and flags and the schemas other than the three named
 stable, is Beta in the table above; read the table's word as the commitment.
 
 ### Check runs and the comment marker
