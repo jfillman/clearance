@@ -17,7 +17,7 @@ import (
 func TestTheStatusHeartbeatRefreshesCheckedAt(t *testing.T) {
 	for _, hb := range []time.Duration{0, 5 * time.Minute} {
 		w := newWorld(t)
-		a, err := agent.New(agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test",
+		a, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test",
 			ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system", StatusHeartbeat: hb},
 			w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		if err != nil {

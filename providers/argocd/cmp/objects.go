@@ -23,14 +23,12 @@ const (
 	AnnTree     = "clearance.hangar.io/tree"     // the tree root (bare hex)
 	AnnGrant    = "clearance.hangar.io/grant"    // the clearance id; only on a cleared change's objects
 	// AnnRelease is the release id the tree carries (G-ARGO-6), copied to every object so the agent can put it on the
-	// deploy.outcome whatever kinds the app has: from the objects' own hangar.io/release-id (the airframe chart
-	// renders it onto the Rollout), else releaseTracking.releaseId of the value files. The chart's annotation is part
+	// deploy.outcome whatever kinds the app has: from the objects' own chart annotation (Config.ReleaseAnnotation, CLEARANCE_RELEASE_ANNOTATION; a chart renders
+	// it onto its workload), else releaseTracking.releaseId of the value files. The chart's annotation is part
 	// of the rendered objects, so the tree digest binds it; the value-file fallback is not rendered output, so the
 	// digest does not bind it: it is only claimed, like every other field of the outcome. A gate annotation: never
 	// hashed.
 	AnnRelease = "clearance.hangar.io/release"
-	// AnnChartRelease is what the chart writes (Hangar's vocabulary: docs/gate.md, "The release-record join").
-	AnnChartRelease = "hangar.io/release-id"
 )
 
 // isClusterScoped is whether kind takes no namespace; the rules are internal/argosrc's (the agent writes the
@@ -49,16 +47,19 @@ type Tree struct {
 	Product product.Migration
 }
 
-// SetRelease sets the tree's release id: the one every object that carries hangar.io/release-id agrees on, else
-// fromValues (releaseTracking.releaseId, for an app with no Rollout). Two objects naming different releases are not
-// one release: none is stamped.
-func (t *Tree) SetRelease(fromValues string) {
+// SetRelease sets the tree's release id: the one every object that carries the annotation chartAnn agrees on
+// ("" reads no object's annotation), else fromValues (releaseTracking.releaseId, for an app with no Rollout). Two
+// objects naming different releases are not one release: none is stamped.
+func (t *Tree) SetRelease(fromValues, chartAnn string) {
 	t.Release = ""
 	id := ""
 	for _, o := range t.Emitted {
 		md := asMap(o["metadata"])
 		ann, _ := md["annotations"].(map[string]any)
-		v, _ := ann[AnnChartRelease].(string)
+		v := ""
+		if chartAnn != "" {
+			v, _ = ann[chartAnn].(string)
+		}
 		if v == "" {
 			continue
 		}

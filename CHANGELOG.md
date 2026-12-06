@@ -11,6 +11,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
+  `labels.app`, `labels.env` and `annotations.releaseId`; the agent reads them as `--app-label`, `--env-label` and
+  `--release-annotation`, and the plugin sidecar as `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL` and
+  `CLEARANCE_RELEASE_ANNOTATION` (the chart's NOTES print them). Empty, the default, is the built-in fallback: the app is
+  the Application's name, there is no environment label, and the release id is the plugin's own stamp. No other platform's
+  label domain is spelled in `providers/argocd` any more (a boundary test holds it). An install that relied on the names
+  that were built in must set the three values; the sidecar and the agent must be set alike.
+
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security

@@ -54,8 +54,17 @@ func tekton(t *testing.T, p string) tektonDigests {
 	return d
 }
 
+// The three vocabulary settings at today's Hangar names (CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL,
+// CLEARANCE_RELEASE_ANNOTATION): the fixtures use them, so the tests that set them show the plugin's output on those
+// fixtures is what it was when the names were built in.
+const (
+	testAppLabel   = "hangar.io/app"
+	testEnvLabel   = "hangar.io/env"
+	testReleaseAnn = "hangar.io/release-id"
+)
+
 func gateAPIConfig() Config {
-	return Config{AppName: "gate-api-prod", Destination: "app-gate-api-prod", Revision: mergeSHA,
+	return Config{AppLabel: testAppLabel, EnvLabel: testEnvLabel, ReleaseAnnotation: testReleaseAnn, AppName: "gate-api-prod", Destination: "app-gate-api-prod", Revision: mergeSHA,
 		SourceRepo: "https://github.com/jfillman/gitops-gate-api.git", SourcePath: ".",
 		App: "gate-api", Env: "prod", Cluster: "hangar-prod",
 		ChartRepo: "https://github.com/jfillman/airframe.git", ChartRev: "v0.3.168", ChartPath: "charts/airframe-application",
@@ -746,7 +755,7 @@ func TestTheReleaseIdIsStampedOnEveryObject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tree.SetRelease("values:hangar-prod/prod") // the chart's own id wins over the values
+	tree.SetRelease("values:hangar-prod/prod", testReleaseAnn) // the chart's own id wins over the values
 	tree.Stamp("ch-1")
 	for _, o := range tree.Emitted {
 		if got := ann(o)[AnnRelease]; got != "c1:hangar-prod/prod" {
@@ -761,7 +770,7 @@ func TestTheReleaseIdIsStampedOnEveryObject(t *testing.T) {
 	}
 	// no Rollout: the values' id
 	tree, _ = Canonicalize([]byte("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n"), "dest", nil)
-	tree.SetRelease("c2:hangar-prod/prod")
+	tree.SetRelease("c2:hangar-prod/prod", testReleaseAnn)
 	tree.Stamp("")
 	if got := ann(tree.Emitted[0])[AnnRelease]; got != "c2:hangar-prod/prod" {
 		t.Errorf("values fallback: %v", got)
@@ -770,7 +779,7 @@ func TestTheReleaseIdIsStampedOnEveryObject(t *testing.T) {
 	two := "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, annotations: {hangar.io/release-id: x, clearance.hangar.io/release: forged}}\n---\n" +
 		"apiVersion: v1\nkind: ConfigMap\nmetadata: {name: b, annotations: {hangar.io/release-id: y}}\n"
 	tree, _ = Canonicalize([]byte(two), "dest", nil)
-	tree.SetRelease("values")
+	tree.SetRelease("values", testReleaseAnn)
 	tree.Stamp("")
 	for _, o := range tree.Emitted {
 		if v, ok := ann(o)[AnnRelease]; ok {
@@ -841,5 +850,43 @@ func TestRelativeSourceDirRendersItsValueFiles(t *testing.T) {
 		if !found {
 			t.Errorf("value file %s was not passed to helm as an absolute path: %v", f, helm)
 		}
+	}
+}
+
+// OS-12: with CLEARANCE_RELEASE_ANNOTATION empty, no object's annotation is read: the release id the plugin stamps is
+// the value files' (else none), even when a chart renders the old name. Set, it is the chart's, as before.
+func TestWithTheDefaultsTheChartsReleaseAnnotationIsNotRead(t *testing.T) {
+	doc := "apiVersion: argoproj.io/v1alpha1\nkind: Rollout\nmetadata: {name: r, annotations: {hangar.io/release-id: 'c1:hangar-prod/prod'}}\n"
+	tree, err := Canonicalize([]byte(doc), "dest", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.SetRelease("values:hangar-prod/prod", "")
+	if tree.Release != "values:hangar-prod/prod" {
+		t.Errorf("release %q: want the value files' id", tree.Release)
+	}
+	tree.SetRelease("", "")
+	if tree.Release != "" {
+		t.Errorf("release %q: want none", tree.Release)
+	}
+	tree.SetRelease("values:hangar-prod/prod", testReleaseAnn)
+	if tree.Release != "c1:hangar-prod/prod" {
+		t.Errorf("release %q: want the chart's id", tree.Release)
+	}
+}
+
+func TestTheVocabularySettingsAreReadAndChecked(t *testing.T) {
+	m := baseEnv()
+	c, err := ParseConfig(getter(m))
+	if err != nil || c.AppLabel != "" || c.EnvLabel != "" || c.ReleaseAnnotation != "" {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	m["CLEARANCE_APP_LABEL"], m["CLEARANCE_ENV_LABEL"], m["CLEARANCE_RELEASE_ANNOTATION"] = testAppLabel, testEnvLabel, testReleaseAnn
+	if c, err = ParseConfig(getter(m)); err != nil || c.AppLabel != testAppLabel || c.EnvLabel != testEnvLabel || c.ReleaseAnnotation != testReleaseAnn {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	m["CLEARANCE_RELEASE_ANNOTATION"] = "not a key"
+	if _, err = ParseConfig(getter(m)); err == nil || !strings.Contains(err.Error(), "CLEARANCE_RELEASE_ANNOTATION") {
+		t.Fatalf("a malformed name: %v", err)
 	}
 }

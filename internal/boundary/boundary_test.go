@@ -339,3 +339,81 @@ func TestTheGatewayChecksSeeWhatTheyShould(t *testing.T) {
 		}
 	}
 }
+
+// ---- no Hangar domain in the Argo CD provider's code (OS-12) ------------------------------------------------------
+
+// The Argo CD provider names an Application's app and environment and a chart's release id through three settings
+// (labels.app, labels.env, annotations.releaseId; CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL,
+// CLEARANCE_RELEASE_ANNOTATION), so no other platform's label or annotation domain is spelled in its code. The product's
+// own legacy group (clearance.hangar.io, N-7) is the one name it still spells, until the product domain is set.
+const providerDir = "providers/argocd"
+
+var legacyProductGroup = regexp.MustCompile(`clearance\.hangar\.io`)
+var hangarDomain = regexp.MustCompile(`(?i)hangar\.io`)
+
+func providerSources(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	err := filepath.WalkDir(filepath.Join(root, providerDir), func(p string, e os.DirEntry, err error) error {
+		if err != nil || e.IsDir() {
+			return err
+		}
+		n := e.Name()
+		switch filepath.Ext(n) {
+		case ".go", ".py", ".yaml", ".yml", ".sh", ".tpl":
+		default:
+			return nil
+		}
+		if strings.HasSuffix(n, "_test.go") || strings.HasPrefix(n, "test_") || strings.Contains(filepath.ToSlash(p), "/testdata/") {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		out = append(out, rel)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// hangarDomainLines is the lines of src that spell a hangar.io name other than the product's own legacy group.
+func hangarDomainLines(src []byte) []string {
+	var out []string
+	for i, l := range lines(src) {
+		if hangarDomain.MatchString(legacyProductGroup.ReplaceAllString(l, "")) {
+			out = append(out, fmt.Sprintf("%d: %.80s", i+1, strings.TrimSpace(l)))
+		}
+	}
+	return out
+}
+
+func TestTheArgoProviderNamesNoHangarDomain(t *testing.T) {
+	var found []string
+	for _, rel := range providerSources(t) {
+		for _, l := range hangarDomainLines(read(t, rel)) {
+			found = append(found, rel+":"+l)
+		}
+	}
+	if len(found) > 0 {
+		t.Errorf("the Argo CD provider spells a hangar.io name (make it a setting: labels.app, labels.env, annotations.releaseId):\n%s", strings.Join(found, "\n"))
+	}
+}
+
+// A check that matches nothing proves nothing: it sees a hangar.io name, lets the product's own group through, and
+// reads the provider's code.
+func TestTheArgoProviderCheckSeesWhatItShould(t *testing.T) {
+	got := hangarDomainLines([]byte("a = \"hangar.io/app\"\nb = \"clearance.hangar.io/grant\"\nc = \"x.clearance.hangar.io/y hangar.io/env\"\n"))
+	if len(got) != 2 || !strings.HasPrefix(got[0], "1:") || !strings.HasPrefix(got[1], "3:") {
+		t.Errorf("hits %q", got)
+	}
+	n := 0
+	for _, rel := range providerSources(t) {
+		if strings.HasSuffix(rel, ".go") {
+			n++
+		}
+	}
+	if n < 30 {
+		t.Errorf("only %d provider Go files", n)
+	}
+}

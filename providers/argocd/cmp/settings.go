@@ -59,6 +59,9 @@ var Settings = []Setting{
 	{Name: "CLEARANCE_CMP_LINK_BASE", Rule: RuleOptional},
 	{Name: product.EnvDomain, Rule: RuleOptional},
 	{Name: product.EnvStep, Rule: RuleOptional},
+	{Name: "CLEARANCE_APP_LABEL", Rule: RuleOptional},
+	{Name: "CLEARANCE_ENV_LABEL", Rule: RuleOptional},
+	{Name: "CLEARANCE_RELEASE_ANNOTATION", Rule: RuleOptional},
 	{Name: MetricsDirEnv, Rule: RuleOptional},
 	{Name: MetricsAddrEnv, Rule: RuleOptional},
 }

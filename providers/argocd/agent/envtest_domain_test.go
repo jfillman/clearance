@@ -42,7 +42,7 @@ func TestEnvtestDomainPass(t *testing.T) {
 	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}}
 	legacy := &agent.API{Base: base, TokenFile: os.Getenv("CLEARANCE_ENVTEST_TOKEN_FILE"), Client: hc, Grants: agent.DefaultGrantAPI, ArgoNS: "argocd-apps"}
 	primary := legacy.ForGroup(m.Names)
-	a, err := agent.New(agent.Config{Cluster: "envtest", Version: "0.0.0-test", ArgoNamespace: "argocd-apps", StateNS: "clearance-system",
+	a, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "envtest", Version: "0.0.0-test", ArgoNamespace: "argocd-apps", StateNS: "clearance-system",
 		Product: m, Resources: []agent.Resource{{Group: "", Version: "v1", Plural: "configmaps"}, {Group: "apps", Version: "v1", Plural: "deployments"}}},
 		primary, nil, nil, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

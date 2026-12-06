@@ -171,7 +171,7 @@ type nsInfo struct {
 // where only one side says, that one does; where neither does, the agent's --environment. A namespace that cannot be
 // read leaves the environment unknown (err) and never falls back. Only namespaces the agent is configured for are read.
 func (a *Agent) optEnvironment(ctx context.Context, app Application, cache map[string]nsInfo) (env string, why string, err error) {
-	appEnv := app.Labels[LabelAppEnv]
+	appEnv := a.appEnvLabel(app)
 	nsEnv := ""
 	if a.configured(app.DestNS) {
 		info, ok := cache[app.DestNS]
@@ -201,7 +201,7 @@ func (a *Agent) optEnvironment(ctx context.Context, app Application, cache map[s
 	}
 	if appEnv != "" && appEnv != eff {
 		return "", fmt.Sprintf("its %s label %q differs from the environment of its namespace (%s: %q; label the namespace %s, else the agent's --environment %q)",
-			LabelAppEnv, appEnv, LabelEnvironment, eff, LabelEnvironment, a.cfg.Environment), nil
+			a.cfg.EnvLabel, appEnv, LabelEnvironment, eff, LabelEnvironment, a.cfg.Environment), nil
 	}
 	return eff, "", nil
 }
@@ -228,7 +228,7 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 		if outside && app.Annotations[AnnSwitched] == "" {
 			continue
 		}
-		c := appClass{app: app, gateApp: app.GateApp(), optedIn: app.Annotations[AnnProtect] == "true",
+		c := appClass{app: app, gateApp: a.gateApp(app), optedIn: app.Annotations[AnnProtect] == "true",
 			denied: a.denied(app), marker: app.Annotations[AnnSwitched]}
 		if outside { // one the agent switched has left the agent's projects: it is put back like an opt-out, and never switched
 			c.left, c.optedIn = true, false

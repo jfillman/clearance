@@ -35,6 +35,17 @@ cluster: ""
 # the environment of every opted-in Application whose namespace has no label.
 environment: prod
 
+# The names the platform gives the Argo CD Applications it labels, so a change is registered under the platform's own
+# vocabulary (docs/install-argocd-plugin.md, "Every setting"). Each is a Kubernetes qualified name, for example
+# example.com/app, or empty. Empty is the built-in fallback: the app is the Application's own name, there is no environment
+# label (the namespace's environment decides), and the release id is the plugin's own stamp. The plugin sidecar takes the
+# same three as CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL and CLEARANCE_RELEASE_ANNOTATION (helm install prints them).
+labels:
+  app: ""   # the Application label that names the app
+  env: ""   # the Application label that names the environment
+annotations:
+  releaseId: ""   # the annotation a chart renders its release id under
+
 # clearance-api (the keys, the grant feed) and the core (records, break-glass), reached from this cluster.
 apiURL: ""
 coreURL: ""

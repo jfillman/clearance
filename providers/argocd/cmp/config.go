@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/product"
 )
 
@@ -77,6 +78,12 @@ type Config struct {
 	// Product is the product-domain migration (N-7; CLEARANCE_PRODUCT_DOMAIN, CLEARANCE_DOMAIN_STEP): which prefixes the
 	// stamp is written under. The zero value is the legacy prefix only, as before.
 	Product product.Migration
+	// AppLabel, EnvLabel and ReleaseAnnotation are the platform's three vocabulary settings (CLEARANCE_APP_LABEL,
+	// CLEARANCE_ENV_LABEL, CLEARANCE_RELEASE_ANNOTATION), the same three the agent reads, so one install can carry the
+	// same triple on both. Empty is the built-in fallback. The plugin takes the app and environment as parameters
+	// (PARAM_APP, PARAM_ENV) and so reads only ReleaseAnnotation: the annotation a chart renders its release id under
+	// (empty: no object's annotation is read, and the release id is the one from the value files, else none).
+	AppLabel, EnvLabel, ReleaseAnnotation string
 }
 
 var (
@@ -126,6 +133,13 @@ func ParseConfig(get func(string) string) (Config, error) {
 	var err error
 	if c.Product, err = product.FromGetenv(get); err != nil {
 		return c, err
+	}
+	c.AppLabel, c.EnvLabel = strings.TrimSpace(get("CLEARANCE_APP_LABEL")), strings.TrimSpace(get("CLEARANCE_ENV_LABEL"))
+	c.ReleaseAnnotation = strings.TrimSpace(get("CLEARANCE_RELEASE_ANNOTATION"))
+	for k, v := range map[string]string{"CLEARANCE_APP_LABEL": c.AppLabel, "CLEARANCE_ENV_LABEL": c.EnvLabel, "CLEARANCE_RELEASE_ANNOTATION": c.ReleaseAnnotation} {
+		if !argosrc.ValidKey(v) {
+			return c, fmt.Errorf("%s %q is not a Kubernetes qualified name (an optional DNS-subdomain prefix, a slash, then a name); leave it empty for the built-in fallback", k, v)
+		}
 	}
 	if c.Netns, err = ParseNetns(get(NetnsEnv)); err != nil {
 		return c, err

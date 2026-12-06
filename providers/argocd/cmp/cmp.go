@@ -305,9 +305,9 @@ func renderTree(ctx context.Context, d Deps, cfg Config, srcDir string) (tree *T
 		return nil, nil, newErr(CodeRenderTree, "the render cannot be hashed", err)
 	}
 	if r.Generic {
-		tree.SetRelease(r.Release)
+		tree.SetRelease(r.Release, cfg.ReleaseAnnotation)
 	} else {
-		tree.SetRelease(releaseFromValues(cfg, srcDir))
+		tree.SetRelease(releaseFromValues(cfg, srcDir), cfg.ReleaseAnnotation)
 	}
 	return tree, r, nil
 }
