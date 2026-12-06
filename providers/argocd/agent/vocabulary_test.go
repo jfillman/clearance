@@ -3,7 +3,6 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -141,43 +140,6 @@ func TestAReleaseIdThatIsOnlyALabelIsNoReleaseForTheAgent(t *testing.T) {
 	}
 }
 
-// OS-12: the app label is a setting, so a settings change can give every switched Application a new identity at once. Such a
-// rewrite waits until the core holds the new pair: a switched Application keeps its plugin parameters while the core is
-// down, and is rewritten once a report has been taken.
-func TestASwitchedApplicationIsNotRewrittenToANewPairBeforeTheCoreHoldsIt(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	if _, p := w.plugin("web-prod"); p["app"] != "web" {
-		t.Fatalf("setup: %v", p)
-	}
-	// the app label setting is dropped (the new default): the Application's name is now its app
-	a, err := agent.New(agent.Config{ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
-		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
-		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}}},
-		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.Load(bg); err != nil {
-		t.Fatal(err)
-	}
-	w.core.reportDown = true
-	before := w.writes()
-	_ = a.ReconcileOptIn(bg)
-	w.noNewWrites(before, "a pass while the core cannot take the new pair", "put") // put: the status ConfigMap
-	if _, p := w.plugin("web-prod"); p["app"] != "web" {
-		t.Fatalf("the plugin source was rewritten to %q before the core held the new pair", p["app"])
-	}
-	w.core.reportDown = false
-	for i := 0; i < 3; i++ {
-		_ = a.ReconcileOptIn(bg)
-	}
-	if _, p := w.plugin("web-prod"); p["app"] != "web-prod" {
-		t.Fatalf("the plugin source is %q after the core took the new pair", p["app"])
-	}
-}
-
 // defaultOptInAgent is an opt-in agent with no app label setting (the Application's name is its app).
 func defaultOptInAgent(t *testing.T, w *optWorld) *agent.Agent {
 	t.Helper()
@@ -194,8 +156,8 @@ func defaultOptInAgent(t *testing.T, w *optWorld) *agent.Agent {
 	return a
 }
 
-// OS-12: while a switched Application waits for the core to take its new pair it keeps its plugin parameters, and its
-// outcomes are recorded under them (what its changes were registered under), so the core attaches them.
+// OS-12: a switched Application keeps the pair its plugin parameters carry (what its changes were registered under), and its
+// outcomes are recorded under it, so the core attaches them, even when the agent would now derive another pair.
 func TestASwitchedApplicationsOutcomeIsRecordedUnderItsRetainedIdentity(t *testing.T) {
 	w := newOptWorld(t)
 	w.addApp("web-prod", "app-web-prod", protect())
@@ -238,57 +200,6 @@ func TestAnApplicationNameThatIsNotADNSLabelIsBlockedWithTheWayOut(t *testing.T)
 	}
 }
 
-// OS-12: an invalid new identity is reported as such, not as waiting for the core.
-func TestAnInvalidNewIdentityIsNotWaitedFor(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	w.app("web-prod") // switched under app=web
-	for i := range w.kube.apps {
-		w.kube.apps[i].Labels[agent.LabelAppName] = "foo.bar"
-	}
-	w.core.reportDown = true
-	_ = w.reconcile()
-	var st map[string]string
-	if err := jsonUnmarshal(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"], &st); err != nil {
-		t.Fatal(err)
-	}
-	if got := st["argocd-apps/web-prod"]; !strings.Contains(got, "not a DNS label") {
-		t.Errorf("status %q: want the DNS-label error, not a wait", got)
-	}
-}
-
-// OS-12: while a switched Application waits for the core to take its new pair, the plugin still registers changes under the
-// pair it holds, so the grant is matched under that pair: the clearances of web/prod keep the namespace's merged grant
-// (and its label) until the rewrite completes. The report and the rewrite use the new pair.
-func TestAGrantIsMatchedUnderTheRetainedPluginIdentityWhileTheCoreHasNotTakenTheNewPair(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-web-prod", t0, deploy("web", hex("a")))}
-	w.feeds.claims[0].Target.App = "web"
-	w.feeds.publish()
-	if err := w.sync(); err != nil {
-		t.Fatal(err)
-	}
-	if w.kube.ns["app-web-prod"][agent.LabelProtected] != "true" {
-		t.Fatalf("setup: the namespace is labelled once its merged grant is active: %v", w.kube.log)
-	}
-	a := defaultOptInAgent(t, w) // the app label setting is dropped: web-prod would now be the app
-	w.core.reportDown = true
-	_ = a.ReconcileOptIn(bg)
-	w.feeds.publish() // the feed moves on: the grant is built again by the agent that no longer names the app by its label
-	if err := a.SyncGrants(bg); err != nil {
-		t.Fatal(err)
-	}
-	if _, p := w.plugin("web-prod"); p["app"] != "web" {
-		t.Fatalf("the rewrite waits: %v", p)
-	}
-	if g, ok := w.merged("app-web-prod"); !ok || len(g.Spec.Objects) == 0 || w.kube.ns["app-web-prod"][agent.LabelProtected] != "true" {
-		t.Errorf("the clearances of the retained identity were dropped: the merged grant is gone or the namespace unlabelled (%v)", w.kube.log)
-	}
-}
-
 // OS-12: the plugin trims its parameters (ParseConfig), so a retained identity read from them is trimmed too.
 func TestARetainedIdentityIsTrimmedLikeThePlugin(t *testing.T) {
 	w := newOptWorld(t)
@@ -316,75 +227,61 @@ func TestARetainedIdentityIsTrimmedLikeThePlugin(t *testing.T) {
 	}
 }
 
-// OS-12: the old pair stays in the report until the rewrite to the new one has landed, even when the rewrite is held or its
-// write fails: the plugin still registers changes under the old pair, and its clearances stay matched only while it is reported.
-func TestTheOldPairStaysReportedUntilTheRewriteHasLanded(t *testing.T) {
+func optInStatus(t *testing.T, w *optWorld, key string) string {
+	t.Helper()
+	var st map[string]string
+	if err := jsonUnmarshal(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"], &st); err != nil {
+		t.Fatal(err)
+	}
+	return st[key]
+}
+
+// OS-12: a switched Application whose desired app or environment differs from the pair its plugin source carries is not
+// rewritten. It is reported blocked with the way out, and is still reported, matched and recorded under the carried pair.
+func TestAnIdentityChangeIsBlockedNotApplied(t *testing.T) {
 	w := newOptWorld(t)
 	w.addApp("web-prod", "app-web-prod", protect())
 	w.mustReconcile()
-	a := defaultOptInAgent(t, w)
-	w.kube.failApp["web-prod"] = errors.New("the write is refused")
-	for i := 0; i < 5; i++ {
-		_ = a.ReconcileOptIn(bg)
-		w.clock.add(70 * time.Second) // past the report debounce
+	w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-web-prod", t0, deploy("web", hex("a")))}
+	w.feeds.claims[0].Target.App = "web"
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
 	}
-	if _, p := w.plugin("web-prod"); p["app"] != "web" {
-		t.Fatalf("setup: the rewrite should not have landed: %v", p)
-	}
-	got := fmt.Sprint(lastReport(w))
-	if !strings.Contains(got, "web/prod") || !strings.Contains(got, "web-prod/prod") {
-		t.Errorf("reported %s: want the old and the new pair until the rewrite lands", got)
-	}
-	delete(w.kube.failApp, "web-prod")
-	for i := 0; i < 12; i++ {
+	a := defaultOptInAgent(t, w) // the app label setting is dropped: web-prod would now be the app
+	before := w.writes()
+	for i := 0; i < 3; i++ {
 		_ = a.ReconcileOptIn(bg)
 		w.clock.add(70 * time.Second)
 	}
-	if _, p := w.plugin("web-prod"); p["app"] != "web-prod" {
-		t.Fatalf("the rewrite did not land: %v", p)
+	w.feeds.publish()
+	if err := a.SyncGrants(bg); err != nil {
+		t.Fatal(err)
 	}
-	if got := fmt.Sprint(lastReport(w)); got != "[web-prod/prod]" {
-		t.Errorf("reported %s after the rewrite landed: want only the new pair", got)
+	w.noNewWrites(before, "an identity change", "put")
+	if _, p := w.plugin("web-prod"); p["app"] != "web" || p["env"] != "prod" {
+		t.Fatalf("the plugin source was rewritten: %v", p)
+	}
+	got := optInStatus(t, w, "argocd-apps/web-prod")
+	want := "blocked: identity change from web/prod to web-prod/prod is not applied automatically; set labels.app/labels.env to keep web/prod, or remove and re-add protection"
+	if got != want {
+		t.Errorf("status %q, want %q", got, want)
+	}
+	if r := fmt.Sprint(lastReport(w)); r != "[web/prod]" {
+		t.Errorf("reported %s: want the carried pair only", r)
+	}
+	if g, ok := w.merged("app-web-prod"); !ok || len(g.Spec.Objects) == 0 || !w.labelled("app-web-prod") {
+		t.Errorf("the clearances of the carried pair were dropped (%v)", w.kube.log)
 	}
 }
 
-// OS-12: an outcome whose post fails is retried on a later list. A source rewrite in between must not move it to a pair its
-// change was not registered under (the core would file it unattached, and the operation would count as posted).
-func TestARetriedOutcomeKeepsThePairItWasFirstSeenUnder(t *testing.T) {
+// OS-12: with the settings unchanged nothing is blocked: a switched Application whose pair is the carried one is just switched.
+func TestNoIdentityChangeIsNotBlocked(t *testing.T) {
 	w := newOptWorld(t)
 	w.addApp("web-prod", "app-web-prod", protect())
 	w.mustReconcile()
-	w.kube.protect("app-web-prod", map[string]string{agent.LabelEnvironment: "prod"})
-	d, _ := stamped(t, "ConfigMap", "cfg", "app-web-prod", "web-prod", ch2, hex("c"))
-	w.kube.objs["app-web-prod"] = []agent.ObjectDetail{d}
-	app := w.app("web-prod")
-	app.Op = succeeded("2026-11-07T12:00:00Z")
-	w.core.down = true
-	_ = w.a.HandleApplication(bg, app)
-	if n := len(w.core.of("deploy.outcome")); n != 0 {
-		t.Fatalf("the post should have failed: %d outcomes", n)
-	}
-	// the plugin parameters move to the new pair before the retry
-	for i := range w.kube.apps {
-		if w.kube.apps[i].Name == "web-prod" {
-			var d map[string]any
-			_ = json.Unmarshal(w.kube.apps[i].Source, &d)
-			for _, p := range d["plugin"].(map[string]any)["parameters"].([]any) {
-				if m := p.(map[string]any); m["name"] == "app" {
-					m["string"] = "web-prod"
-				}
-			}
-			w.kube.apps[i].Source, _ = json.Marshal(d)
-		}
-	}
-	w.core.down = false
-	app = w.app("web-prod")
-	app.Op = succeeded("2026-11-07T12:00:00Z")
-	if err := w.a.HandleApplication(bg, app); err != nil {
-		t.Fatal(err)
-	}
-	outs := w.core.of("deploy.outcome")
-	if len(outs) != 1 || outs[0].Record.App == nil || *outs[0].Record.App != "web" {
-		t.Errorf("outcomes %v: want one, filed under the app the change was registered under (web)", outs)
+	w.mustReconcile()
+	if got := optInStatus(t, w, "argocd-apps/web-prod"); got != "switched" {
+		t.Errorf("status %q, want switched", got)
 	}
 }

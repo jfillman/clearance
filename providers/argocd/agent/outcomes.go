@@ -179,12 +179,6 @@ func firstRevision(r []string) string {
 // OutcomeRecord is the deploy.outcome for a finished operation, with what the live objects' stamps say was applied.
 // It is exported for the tests.
 func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.RecordRequest, error) {
-	return a.outcomeRecord(ctx, app, nil)
-}
-
-// outcomeRecord is OutcomeRecord; under, when set, is the pair the operation's change was registered under (remembered
-// when the operation was first seen), used in place of what the Application's plugin parameters say now.
-func (a *Agent) outcomeRecord(ctx context.Context, app Application, under *Pair) (*client.RecordRequest, error) {
 	objs, err := a.tracked(ctx, app)
 	if err != nil {
 		return nil, err
@@ -228,16 +222,12 @@ func (a *Agent) outcomeRecord(ctx context.Context, app Application, under *Pair)
 	if rel != "" {
 		release = map[string]any{"id": rel} // the record's own release {id}; the core also reads change.release.id (older agents)
 	}
-	recordApp, recordEnv := a.recordApp(app), a.appEnvironment(ctx, app)
-	if under != nil {
-		recordApp, recordEnv = under.App, under.Env
-	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(recordApp), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(a.recordApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": recordEnv,
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.appEnvironment(ctx, app),
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
@@ -251,9 +241,9 @@ func (a *Agent) outcomeRecord(ctx context.Context, app Application, under *Pair)
 	return req, nil
 }
 
-// retainedIdentity is the app and environment an Application on the plugin source holds in its plugin parameters: what
-// its changes were registered under. While a switched Application waits for the core to take a new pair it keeps them, so
-// its outcomes and exceptions are recorded under them (the core attaches them to the change), until the switch completes.
+// retainedIdentity is the app and environment an Application on the plugin source carries in its plugin parameters: what
+// its changes are registered under. The agent never rewrites it to a new pair on its own (an identity change is blocked), so
+// its outcomes and exceptions are recorded under it, trimmed as the plugin trims it.
 func (a *Agent) retainedIdentity(app Application) (appName, env string, ok bool) {
 	_, params, isPlugin := a.pluginSource(app)
 	appName, env = strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"]) // as the plugin's ParseConfig does
@@ -293,23 +283,7 @@ func (a *Agent) environment(ctx context.Context, ns string) string {
 }
 
 func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey string) error {
-	// The pair is fixed when the operation is first seen and kept for its retries: a failed post is tried again on a later
-	// list, and a source rewrite in between must not move the outcome to a pair its change was not registered under (the core
-	// would record it unattached, and the operation would then count as posted). In memory: a restart in that window takes
-	// the pair from the Application as it is then.
-	a.mu.Lock()
-	op, seen := a.outcomePair[appKey]
-	a.mu.Unlock()
-	if !seen || op.op != opKey {
-		op = opPair{op: opKey, pair: Pair{a.recordApp(app), a.appEnvironment(ctx, app)}}
-		a.mu.Lock()
-		if a.outcomePair == nil {
-			a.outcomePair = map[string]opPair{}
-		}
-		a.outcomePair[appKey] = op // one entry per Application: its latest operation
-		a.mu.Unlock()
-	}
-	req, err := a.outcomeRecord(ctx, app, &op.pair)
+	req, err := a.OutcomeRecord(ctx, app)
 	if err != nil {
 		return err
 	}
@@ -319,7 +293,6 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.outcomePair, appKey)
 	a.st.Outcomes[appKey] = opKey
 	a.log.Info("outcome posted", "app", appKey, "operation", opKey, "phase", app.Op.Phase, "seq", ref.Seq)
 	return a.saveLocked(ctx)

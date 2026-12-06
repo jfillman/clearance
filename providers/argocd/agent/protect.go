@@ -43,12 +43,6 @@ func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 		// refuse the whole report: that Application is blocked in switchApp and left out here.
 		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
 			seen[client.ProtectedPair{App: c.gateApp, Env: c.env}] = true
-			// A switched Application whose plugin source still holds an earlier pair keeps that pair reported too, until the
-			// rewrite to the new one has landed (held, blocked or failed writes included): the plugin registers changes under
-			// it, and the core's clearances for it must stay matched (classifyAs honours it only while it is reported).
-			if c.switched && (c.grantApp != c.gateApp || c.grantEnv != c.env) && dnsLabel.MatchString(c.grantApp) && dnsLabel.MatchString(c.grantEnv) {
-				seen[client.ProtectedPair{App: c.grantApp, Env: c.grantEnv}] = true
-			}
 		}
 	}
 	out := make([]client.ProtectedPair, 0, len(seen))

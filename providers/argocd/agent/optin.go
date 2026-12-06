@@ -99,16 +99,15 @@ type appClass struct {
 	app     Application
 	gateApp string // the app a change is registered under
 	env     string
-	// grantApp and grantEnv are the pair whose clearances its grant is built from: the identity its plugin source still
-	// holds while a switched Application waits for the core to take a new pair (its changes are registered under it), else
-	// gateApp and env. Reports and source rewrites use gateApp and env, the desired identity.
-	grantApp, grantEnv string
-	optedIn            bool // the annotation is exactly "true"
-	denied             bool
-	switched           bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
-	foreign            bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
-	isPlugin           bool   // spec.source (or sources[0]) is the plugin source
-	marker             string // the switched annotation: the original shape
+	// identityNote is set on a switched Application whose desired app or environment differs from the pair its plugin source
+	// carries: the agent does not rewrite it (gateApp and env are then the carried pair), and this is why.
+	identityNote string
+	optedIn      bool // the annotation is exactly "true"
+	denied       bool
+	switched     bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
+	foreign      bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
+	isPlugin     bool   // spec.source (or sources[0]) is the plugin source
+	marker       string // the switched annotation: the original shape
 	// envErr: the destination namespace's labels could not be read, so the environment is unknown: the Application is
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
@@ -238,7 +237,6 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.left, c.optedIn = true, false
 		}
 		c.env, c.blockedWhy, c.envErr = a.optEnvironment(ctx, app, cache)
-		c.grantApp, c.grantEnv = c.gateApp, c.env
 		if _, params, ok := a.pluginSource(app); ok {
 			c.isPlugin = true
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
@@ -246,10 +244,13 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.pluginSwitched = params["switched"]
 			if (c.marker == "source" || c.marker == "sources") && params["switched"] == c.marker {
 				c.switched = true
-				// Until the rewrite to a new pair completes, the plugin still registers changes under the pair it holds, which
-				// the core took when it was reported: only such a pair is honoured (the parameter is a tenant-editable spec field).
-				if ra, re, ok := a.retainedIdentity(app); ok && (ra != c.gateApp || re != c.env) && a.reported(Pair{ra, re}) {
-					c.grantApp, c.grantEnv = ra, re
+				// A change of identity (the app label or the settings moved) is not applied to a switched Application: it keeps the
+				// pair its plugin source carries, which is what its changes are registered under, and is reported, matched and
+				// recorded under it. The desired pair is only named in the message.
+				if ca, ce, ok := a.retainedIdentity(app); ok && dnsLabel.MatchString(ca) && dnsLabel.MatchString(ce) && (ca != c.gateApp || ce != c.env) {
+					c.identityNote = fmt.Sprintf("identity change from %s/%s to %s/%s is not applied automatically; set labels.app/labels.env to keep %s/%s, or remove and re-add protection",
+						ca, ce, c.gateApp, c.env, ca, ce)
+					c.gateApp, c.env = ca, ce
 				}
 			} else {
 				c.foreign = true
@@ -713,14 +714,6 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue
 		}
-		// The same rule for a switched Application whose identity changes (its app label or the app and environment settings
-		// changed): its plugin parameters name the pair a change is registered under, so they are rewritten only once the core
-		// holds the new pair, as a first switch is.
-		if c.switched && !regate && c.blockedWhy == "" && !a.pairAccepted(c) && a.identityChanges(c) {
-			a.opt().status[c.key()] = "waiting for the core to take its new pair"
-			a.warnOnce(c.key(), "the Application keeps its plugin parameters for now: the core has not taken its new protected pair")
-			continue
-		}
 		if !scoped {
 			scopes, scopeErr = a.scopeParameter(ctx)
 			scoped = true
@@ -728,6 +721,7 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		if err := a.switchApp(ctx, apps, c, scopes, scopeErr); err != nil {
 			errs = append(errs, fmt.Errorf("switching %s: %w", c.key(), err))
 		}
+		a.noteIdentity(c)
 	}
 	if err := a.writeStatus(ctx, classes); err != nil {
 		errs = append(errs, err)
@@ -877,18 +871,14 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 // restore puts an Application the agent switched back exactly as it was: the label off first (a protected namespace
 // refuses what the original, unstamped, would write), then the original sources, and the marker off, in one patch.
 // pairAccepted is whether the core has taken the Application's pair (it is in the set the core last took).
-// identityChanges is whether a switched Application's plugin source names a different app or environment than the agent now
-// derives for it.
-func (a *Agent) identityChanges(c appClass) bool {
-	_, params, ok := a.pluginSource(c.app)
-	return ok && (params["app"] != c.gateApp || params["env"] != c.env)
-}
-
-// reported is whether the core last took p.
-func (a *Agent) reported(p Pair) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return slices.Contains(a.st.Reported, p)
+// noteIdentity reports a switched Application whose identity change was not applied: blocked, with the way out. Any
+// other status (held, a failed write) says more and stays.
+func (a *Agent) noteIdentity(c appClass) {
+	if c.identityNote == "" || a.opt().status[c.key()] != StatusSwitched {
+		return
+	}
+	a.opt().status[c.key()] = "blocked: " + c.identityNote
+	a.warnOnce(c.key(), "the Application keeps its plugin parameters: "+c.identityNote)
 }
 
 func (a *Agent) pairAccepted(c appClass) bool {

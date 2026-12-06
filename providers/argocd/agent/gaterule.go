@@ -232,11 +232,7 @@ func (a *Agent) setAnswer(key string, acc *acceptance) {
 // the file, or a pair since changed, still names what ended).
 func (acc acceptance) asked(c appClass) appClass {
 	e := acc.exempt
-	retained := c.grantApp != c.gateApp || c.grantEnv != c.env
 	c.exempt, c.ruleName, c.gateApp, c.env, c.askedDigest = &e, acc.rule, acc.pair.App, acc.pair.Env, acc.digest
-	if !retained {
-		c.grantApp, c.grantEnv = c.gateApp, c.env
-	}
 	return c
 }
 
