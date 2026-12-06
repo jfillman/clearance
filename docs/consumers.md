@@ -37,7 +37,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Chart `clearance-observe-aws` | `oci://ghcr.io/<owner>/charts/clearance-observe-aws`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
 | Chart `clearance-witness` | `oci://ghcr.io/<owner>/charts/clearance-witness`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
 | Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
-| Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, and `providers/argocd/crd` (embedded installer YAML); the JSON files in `contract/` and `schemas/` are published as release assets, and their Go packages are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
+| Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, and `providers/argocd/crd` (embedded installer YAML); `contract/clearance-core.json`, `contract/clearance-api.json`, `contract/sync.schema.json` and `schemas/*.schema.json` are published as release assets, and the Go packages of `contract` and `schemas` are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
 | Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
 | Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
 | Agent-definition schema | Release asset `agent-definition.schema.json` | `sha256sum -c SHA256SUMS` | Beta |
@@ -91,7 +91,8 @@ Three words. They say what a release will not change under you.
 **Internal**
 
 - Everything under `internal/` and `tools/`, test data, and any route or field not in a contract document.
-- The Go API of `contract/` and `schemas/`: their JSON files are the published surface.
+- The Go API of `contract/` and `schemas/`: the published surface is the release assets drawn from them
+  (`clearance-core.json`, `clearance-api.json`, `sync.schema.json` and `schemas/*.schema.json`), not every file there.
 
 Anything this page does not name, such as the images' contents and flags and the schemas other than the three named
 stable, is Beta in the table above; read the table's word as the commitment.
