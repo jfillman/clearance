@@ -1,7 +1,6 @@
 # Governance
 
-Clearance is maintained by James Fillman (`jfillman`), who decides what is merged and released. It is part of the
-Hangar platform family.
+Clearance is maintained by James Fillman (`jfillman`), who decides what is merged and released.
 
 ## How changes are made
 
