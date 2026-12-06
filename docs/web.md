@@ -11,6 +11,11 @@ Status: WEB-4, with the Helm chart (WEB-5, below). The bundle itself (WEB-2/WEB-
 `web-ui.lock` (sha256-checked; `make web-ui` fetches it). A plain `go build` from a checkout embeds only a placeholder
 page. The release procedure checks that the lock names the latest clearance-ui release (`CLAUDE.md`).
 
+What a host that embeds the UI's views instead of this server may depend on, and the two identity models (a person's own
+token, as here, or a delegate), is the
+[clearance-ui host contract](https://github.com/jfillman/clearance-ui/blob/main/docs/contract.md); see also
+[consumers.md](consumers.md#clearance-ui).
+
 ## What it guards
 
 | Property | Where it is enforced |

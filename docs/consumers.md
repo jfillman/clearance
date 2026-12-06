@@ -144,6 +144,31 @@ From each action's `action.yml`. Both need `permissions: id-token: write` on the
 
 <!-- /consumers:actions -->
 
+## Clearance UI
+
+The web UI is a separate repository, [clearance-ui](https://github.com/jfillman/clearance-ui), released on its own
+`vX.Y.Z` tags. It is published two ways, and a host chooses one:
+
+- **The package** `@jfillman/clearance-ui`: the views and the design kit, for a host that embeds them in its own
+  application. It is a git-tag dependency (`"@jfillman/clearance-ui": "jfillman/clearance-ui#vX.Y.Z"`), the tagged commit
+  holds the built `dist/`, and nothing builds at install. The tag is the package version.
+- **The tarball** `clearance-ui-web-X.Y.Z.tar.gz`: the standalone shell that `clearance web` serves, attached to that
+  tag's GitHub release with a `clearance-ui-web-X.Y.Z.tar.gz.sha256` file beside it.
+
+**Which UI a Clearance release carries.** `web-ui.lock` in this repository names the clearance-ui repository, the
+`version` and the `sha256` of that version's tarball. The release build runs `make web-ui` (`go run ./tools/webui`),
+which downloads the tarball over https, refuses it unless its sha256 is the one in `web-ui.lock` (the `.sha256` file
+beside the tarball is never read), and extracts it into the binary and image. So the tarball and its sha256 for a
+Clearance release are the `version` and `sha256` lines of `web-ui.lock` at that release's tag, and the package tag is
+`v` plus that `version`. [web.md](web.md#building-the-bundle-in) describes the step.
+
+**What a host may depend on.** [The host contract](https://github.com/jfillman/clearance-ui/blob/main/docs/contract.md)
+lists every export of the package marked stable or beta, what a host supplies (a transport, a router, Material UI's
+theme provider and the query parameters the views navigate by), the peer ranges, what counts as a breaking change, and
+the two identity models: the person's own token (what `clearance web` does) and a delegate that names the person in the
+`X-Clearance-On-Behalf-Of` header, which the core accepts only from principals in `CLEARANCE_DELEGATES`
+([core.md](core.md)). A view that needs an API route a core release lacks is a breaking change of the package.
+
 ## Version policy
 
 One release version covers the images, the charts and the clients: `vX.Y.Z` names them all, and the charts and the
