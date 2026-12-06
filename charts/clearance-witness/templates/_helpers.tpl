@@ -15,7 +15,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.image.digest -}}
 {{ include "witness.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-witness") }}@{{ .Values.image.digest }}
 {{- else -}}
-{{ include "witness.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-witness") }}:{{ default .Chart.AppVersion .Values.image.tag }}
+{{ include "witness.repo" (dict "ctx" . "repo" .Values.image.repository "name" "clearance-witness") }}:{{ default (printf "v%s" .Chart.AppVersion) .Values.image.tag }}
 {{- end -}}
 {{- end -}}
 
