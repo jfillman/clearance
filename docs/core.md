@@ -23,7 +23,7 @@ session. It is one Go module, `github.com/jfillman/clearance`, built as one stat
 | `clearance chain verify` | Verifies an evidence chain from genesis, from a JSONL dump (`--file`, `-` for stdin) or a read-only Postgres connection (`--dsn`, default `$CLEARANCE_DSN`). `--anchor <count>:<head>` checks that a checkpoint taken elsewhere is still held, which catches truncation. | Built |
 | `clearance packet` | The evidence packet job (C-5): a date range and scope to canonical JSON, CSV projections and a PDF, with the originals an offline verifier needs (the records as hashed, an inclusion proof for each under the witnessed checkpoint, the checkpoint with its countersignatures, the attestation bundles). `--dsn` (read-only) or `--file`, `--out`, `--from`/`--to`/`--days`, `--scope`, `--view packet\|freeze\|incident`. `clearance packet oscal` writes the control mappings as a (signed) OSCAL component definition. See [packet.md](packet.md). | Built (C-5) |
 | `clearance ledger keygen` | Makes a signing key for the evidence ledger's log (`--name <origin>`) or a witness (`--witness`): the secret key goes to `--out` (a new file, mode 0600; an existing file is never replaced) and only the public key is printed. See [The evidence ledger](#the-evidence-ledger-c-3). | Built (C-3) |
-| `clearance register` | A customer's CI registers what it deploys with the deployment gate (the diff of two rendered manifest directories), authenticated by the workflow's GitHub Actions OIDC token, a trusted CI issuer's token (GitLab CI: `id_tokens`, [Register from GitLab CI](gate.md#register-from-gitlab-ci)) or `--token-file`. The flags of the Python command it replaced (v0.29.0 and before), except that `--paths-from-git` with a base is refused, because the binary does not shell out. The `register/action.yml` GitHub Action builds this binary at its own ref. Without it, the paths are the files that differ between `--before` and `--after`. | Built |
+| `clearance register` | A customer's CI registers what it deploys with the deployment gate (the diff of two rendered manifest directories), authenticated by the workflow's GitHub Actions OIDC token, a trusted CI issuer's token (GitLab CI: `id_tokens`, [Register from GitLab CI](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run)) or `--token-file`. The flags of the Python command it replaced (v0.29.0 and before), except that `--paths-from-git` with a base is refused, because the binary does not shell out. The `register/action.yml` GitHub Action builds this binary at its own ref. Without it, the paths are the files that differ between `--before` and `--after`. | Built |
 | `clearance conformance` | `--provider <url> --role runtime\|deployment`: starts an in-memory core and a fake target, drives the provider through a fake call or a fake change, and proves hold, clear, release and an outcome whose digest matches the cleared subject, one PASS or FAIL line per rule ([provider-protocol.md](provider-protocol.md)). | Built (R-1f) |
 | `clearance version` | Prints the build version (`-ldflags "-X main.version=vX.Y.Z"`, else the module version). | Built |
 
@@ -55,7 +55,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | `POST /v1/packets/{id}/receipts` | a recipient's signature (a key registered for it) | P-1: the recipient's signed acceptance receipt (DSSE), checked against the registered key and the packet's digest, mappings and checkpoint, recorded as `packet.receipt`. Carried by the next packet's Acceptances section. |
 | `PUT /v1/protection/{cluster}` | a provider whose `protection` list pairs the caller's principal with the cluster | The app and environment pairs one cluster's agent reports as protected (G-ARGO-10c): the whole set replaces what the core holds for that cluster and adds to `CLEARANCE_PROTECTED_ENVIRONMENTS`. A changed set is one `protection.report` record naming the pairs added and removed; an unchanged one records nothing and renews the report's time. [gate.md](gate.md#protected-pairs-from-the-agent). |
 | `GET /v1/protection` | the agent that reports a cluster (its own cluster, and the static list), or an admin; any other provider 403 | The pairs each cluster reported, how old each report is and whether it is stale (older than 15 minutes). Staleness is shown only: the core keeps acting on the last report. |
-| `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's gitops render, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Below](#publishing-declared-targets). |
+| `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's gitops render, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Below](provider-protocol.md#publishing-declared-targets). |
 | `POST /v1/definitions/review` | a verifier, a person, or a delegate naming one | Would Clearance load this agent definition, and how much more may its agent do (the definition-change tier). Stateless, unrecorded. |
 | `POST /v1/provenance` | a verifier | The agent-identity and agent-scope verdicts for a pull request, recorded as `provenance.verify`. |
 | `POST /v1/github/webhook` | GitHub (HMAC signature, no bearer token) | The Clearance GitHub App ([provenance-app.md](provenance-app.md)). |
@@ -516,7 +516,7 @@ outcome.
 
 **The statement.** `_type` `https://in-toto.io/Statement/v1`; `predicateType`
 `https://clearance.hangarplatform.dev/change-attestation/v1`; the schema is
-[`schemas/change-attestation.schema.json`](../schemas/change-attestation.schema.json).
+[`schemas/change-attestation.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/change-attestation.schema.json).
 
 | Part | Carries |
 |---|---|
@@ -1153,7 +1153,7 @@ verifiers, delegates and admin globs work unchanged.
 Signature (RS256 or ES256, never `none` or HMAC), `iss` equal to `CLEARANCE_WORKLOAD_ISSUER`, `aud` containing
 `CLEARANCE_AUDIENCE`, `exp`, `iat` and `nbf` (30 seconds of clock skew), and a `sub` of exactly
 `system:serviceaccount:<namespace>:<name>`. An unknown `kid` refreshes the key set at most once a minute. The keys are
-read with the one issuer-to-key-set derivation in [`pkg/issuerkeys`](../pkg/issuerkeys/issuerkeys.go) (below); this mode
+read with the one issuer-to-key-set derivation in [`pkg/issuerkeys`](https://github.com/jfillman/clearance/blob/main/pkg/issuerkeys/issuerkeys.go) (below); this mode
 adds no second one.
 
 | Variable (chart value) | Meaning |
