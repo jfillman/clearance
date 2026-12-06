@@ -148,15 +148,13 @@ func stampOf(objs []ObjectDetail, ann string) (v string, mixed bool) {
 
 // releaseOf is the release id every stamped object agrees on; mixed when two objects name different ones (no id is
 // then reported: the objects are not one release). The CMP's stamp (on every object) is read first, then what the
-// chart renders under chartAnn (the release-id annotation setting; "" reads only the stamp).
+// chart renders under the annotation chartAnn (the release-id annotation setting; "" reads only the stamp). Annotations only,
+// as the plugin reads them: a label is never a release id, so the two components cannot report different releases.
 func releaseOf(objs []ObjectDetail, chartAnn string) (id string, mixed bool) {
 	for _, o := range objs {
 		v := o.Annotations[AnnStampRelease]
 		if v == "" && chartAnn != "" {
 			v = o.Annotations[chartAnn]
-		}
-		if v == "" && chartAnn != "" {
-			v = o.Labels[chartAnn]
 		}
 		if v == "" {
 			continue

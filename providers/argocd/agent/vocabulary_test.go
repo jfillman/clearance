@@ -118,3 +118,57 @@ func TestTheReleaseAnnotationMayNotBeAGateKey(t *testing.T) {
 		t.Errorf("a chart's own key refused: %v", err)
 	}
 }
+
+// OS-12: the agent and the plugin read the release id from the same place, the annotation and never a label, so a chart
+// that puts it only in a label gives neither a release. (The plugin's side is in the cmp package's test of the same name.)
+func TestAReleaseIdThatIsOnlyALabelIsNoReleaseForTheAgent(t *testing.T) {
+	w := newWorld(t) // the three settings at the hangar names
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	c, _ := stamped(t, "ConfigMap", "cfg", "app-a", "web", ch2, hex("c"))
+	delete(c.Annotations, agent.AnnRelease)
+	c.Labels = map[string]string{agent.AnnRelease: "label-only:hangar-prod/prod"}
+	w.kube.objs["app-a"] = []agent.ObjectDetail{c}
+	if err := w.a.HandleApplication(bg, webApp(succeeded("2026-11-07T12:00:00Z"))); err != nil {
+		t.Fatal(err)
+	}
+	if r := w.core.of("deploy.outcome")[0].Record; r.Release != nil {
+		t.Errorf("release %v: a label was read as a release id", r.Release)
+	}
+}
+
+// OS-12: the app label is a setting, so a settings change can give every switched Application a new identity at once. Such a
+// rewrite waits until the core holds the new pair: a switched Application keeps its plugin parameters while the core is
+// down, and is rewritten once a report has been taken.
+func TestASwitchedApplicationIsNotRewrittenToANewPairBeforeTheCoreHoldsIt(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	if _, p := w.plugin("web-prod"); p["app"] != "web" {
+		t.Fatalf("setup: %v", p)
+	}
+	// the app label setting is dropped (the new default): the Application's name is now its app
+	a, err := agent.New(agent.Config{ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
+		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}}},
+		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Load(bg); err != nil {
+		t.Fatal(err)
+	}
+	w.core.reportDown = true
+	before := w.writes()
+	_ = a.ReconcileOptIn(bg)
+	w.noNewWrites(before, "a pass while the core cannot take the new pair", "put") // put: the status ConfigMap
+	if _, p := w.plugin("web-prod"); p["app"] != "web" {
+		t.Fatalf("the plugin source was rewritten to %q before the core held the new pair", p["app"])
+	}
+	w.core.reportDown = false
+	for i := 0; i < 3; i++ {
+		_ = a.ReconcileOptIn(bg)
+	}
+	if _, p := w.plugin("web-prod"); p["app"] != "web-prod" {
+		t.Fatalf("the plugin source is %q after the core took the new pair", p["app"])
+	}
+}

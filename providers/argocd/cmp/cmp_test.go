@@ -965,3 +965,16 @@ func TestAnOldLastKnownGoodEntryIsNotServedAfterTheDefaultChanged(t *testing.T) 
 		t.Error("the current key equals the version-1 key")
 	}
 }
+
+// OS-12: the plugin reads the release id from annotations only, as the agent does: a label is no release id.
+func TestAReleaseIdThatIsOnlyALabelIsNoReleaseForThePlugin(t *testing.T) {
+	doc := "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, labels: {hangar.io/release-id: label-only}}\n"
+	tree, err := Canonicalize([]byte(doc), "dest", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.SetRelease("", testReleaseAnn)
+	if tree.Release != "" {
+		t.Errorf("release %q: a label was read as a release id", tree.Release)
+	}
+}

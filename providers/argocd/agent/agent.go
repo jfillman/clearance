@@ -45,7 +45,7 @@ type Config struct {
 	Environment string // the environment of a namespace that does not say (clearance.hangar.io/environment)
 	// AppLabel, EnvLabel and ReleaseAnnotation are the three names a platform may set so that changes are registered
 	// under the platform's own vocabulary: the Application label that names the app, the Application label that names
-	// the environment, and the annotation (or label) a chart renders its release id under. Each is a Kubernetes
+	// the environment, and the annotation a chart renders its release id under (an annotation only, as the plugin reads it). Each is a Kubernetes
 	// qualified name or empty. Empty is the built-in fallback: the app is the Application's name, there is no
 	// environment label, and the release id is the plugin's stamp alone.
 	AppLabel, EnvLabel, ReleaseAnnotation string

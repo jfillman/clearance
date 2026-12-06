@@ -682,6 +682,14 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue
 		}
+		// The same rule for a switched Application whose identity changes (its app label or the app and environment settings
+		// changed): its plugin parameters name the pair a change is registered under, so they are rewritten only once the core
+		// holds the new pair, as a first switch is.
+		if c.switched && !regate && c.blockedWhy == "" && !a.pairAccepted(c) && a.identityChanges(c) {
+			a.opt().status[c.key()] = "waiting for the core to take its new pair"
+			a.warnOnce(c.key(), "the Application keeps its plugin parameters for now: the core has not taken its new protected pair")
+			continue
+		}
 		if !scoped {
 			scopes, scopeErr = a.scopeParameter(ctx)
 			scoped = true
@@ -838,6 +846,13 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 // restore puts an Application the agent switched back exactly as it was: the label off first (a protected namespace
 // refuses what the original, unstamped, would write), then the original sources, and the marker off, in one patch.
 // pairAccepted is whether the core has taken the Application's pair (it is in the set the core last took).
+// identityChanges is whether a switched Application's plugin source names a different app or environment than the agent now
+// derives for it.
+func (a *Agent) identityChanges(c appClass) bool {
+	_, params, ok := a.pluginSource(c.app)
+	return ok && (params["app"] != c.gateApp || params["env"] != c.env)
+}
+
 func (a *Agent) pairAccepted(c appClass) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
