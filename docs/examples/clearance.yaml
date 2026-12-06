@@ -1,0 +1,20 @@
+# A repository's clearance.yaml: it can only tighten the platform baseline (docs/gate.md).
+# Validated against schemas/clearance-yaml.schema.json.
+tiers:
+  2:
+    paths: ["*/prod/values-*.yaml"]
+  3:
+    kinds: ["serving.kserve.io/InferenceService", "route.openshift.io/Route"]
+    paths: ["*/prod/network/**"]
+    fields: ["nvidia.com~1gpu"]
+approvers:
+  3:
+    outside: 2
+ttlDays: 3
+outage:
+  1: hold
+workspaces:
+  protected: ["network/*", "prod"]
+  tiers:
+    3: {types: ["aws_route53_*"]}
+    2: {types: ["aws_vpc"]}
