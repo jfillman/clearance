@@ -128,12 +128,16 @@ this reason until `labels.app` names the app. An install that relied on the old 
 | The label that names the environment | `labels.env` | `CLEARANCE_ENV_LABEL` | `hangar.io/env` |
 | The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
 
-An Application the agent already switched is never re-identified automatically. If the app or environment the agent now
-derives for it (because a setting is unset or changed, or its label moved) differs from the pair its plugin source carries, the
-agent leaves the source as it is and reports the Application blocked: "identity change from X/Y to A/B is not applied
-automatically; set labels.app/labels.env to keep X/Y, or remove and re-add protection". It keeps reporting the carried pair,
-matching grants under it and recording outcomes under it, so nothing it was cleared for is lost; to take the new pair, remove
-the protection and add it again.
+An Application the agent already switched is never re-identified automatically, and the pair its plugin source carries is never
+trusted (those parameters can be edited by whoever can edit the spec). If the app or environment the agent now derives for it
+(because a setting is unset or changed, or its label moved) differs from the carried pair, or the carried parameters are missing
+or invalid, the agent leaves the source as it is and reports the Application blocked: "identity change from X/Y to A/B is not
+applied automatically; set labels.app/labels.env to keep X/Y, or remove and re-add protection; until resolved, new syncs of this
+Application are not cleared". It fails closed: the agent reports, matches grants and records outcomes under the pair it derives
+itself, so the plugin's syncs, still registered under the carried pair, stay gated until you resolve the block. Resolve it by
+setting `labels.app` / `labels.env` to keep the carried pair, or by removing and re-adding protection. Before removing
+protection, check that the Application's last outcome has attached to its change (an outcome still pending when protection is
+removed can be filed under the new pair and left unattached).
 
 Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
 disagrees stamps one release id and reads another. The chart's NOTES print the sidecar's variables. The plugin's last-known-good

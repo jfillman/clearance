@@ -23,7 +23,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   relied on the names that were built in must set the three values (agent chart `labels.app`, `labels.env`,
   `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
   and the sidecar alike; unset, the app is the Application's name, there is no environment label and the release id is the
-  plugin's own stamp. An Application already switched is not re-identified: if its derived pair now differs it is reported blocked and keeps the pair its plugin source carries. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
+  plugin's own stamp. An Application already switched is not re-identified: if its derived pair now differs it is reported blocked and not rewritten, and until you resolve that its new syncs are not cleared. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
 - Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
   upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
   contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
@@ -153,10 +153,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
-- An identity change is not applied to a switched Application. When its desired app or environment (the app label, or the
-  three settings) differs from the pair its plugin source carries, the agent does not rewrite it: it reports the
-  Application blocked ("identity change from X/Y to A/B is not applied automatically; set labels.app/labels.env to keep
-  X/Y, or remove and re-add protection"), and keeps reporting, matching grants and recording outcomes under the carried pair.
+- An identity change is not applied to a switched Application, and the pair its plugin source carries is never trusted (those
+  parameters are editable by whoever can edit the spec). When its desired app or environment (the app label, or the three
+  settings) differs from the carried pair, or the carried parameters are missing or invalid, the agent does not rewrite it: it
+  reports the Application blocked ("identity change from X/Y to A/B is not applied automatically; set labels.app/labels.env to
+  keep X/Y, or remove and re-add protection; until resolved, new syncs of this Application are not cleared") and reports,
+  matches grants and records outcomes under the pair it derives itself.
 - With no app label setting, an Application whose name is not a DNS label (for example `web.prod`, or over 63 characters) is
   reported as blocked at once, with the reason and `labels.app` as the way out, instead of waiting for the core.
 - The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only.

@@ -156,26 +156,6 @@ func defaultOptInAgent(t *testing.T, w *optWorld) *agent.Agent {
 	return a
 }
 
-// OS-12: a switched Application keeps the pair its plugin parameters carry (what its changes were registered under), and its
-// outcomes are recorded under it, so the core attaches them, even when the agent would now derive another pair.
-func TestASwitchedApplicationsOutcomeIsRecordedUnderItsRetainedIdentity(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	a := defaultOptInAgent(t, w)
-	w.core.reportDown = true
-	_ = a.ReconcileOptIn(bg)
-	app := w.app("web-prod")
-	app.Op = succeeded("2026-11-07T12:00:00Z")
-	req, err := a.OutcomeRecord(bg, app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Record.App == nil || *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
-		t.Errorf("recorded under %v / %v, want the retained web/prod, not the derived web-prod", req.Record.App, req.Record.Destination["environment"])
-	}
-}
-
 // OS-12: the core takes an app that is a DNS label (63 characters), so with no app label setting an Application whose name is
 // not one cannot be switched. It is reported as blocked at once, with the way out, and never waits for the core.
 func TestAnApplicationNameThatIsNotADNSLabelIsBlockedWithTheWayOut(t *testing.T) {
@@ -200,33 +180,6 @@ func TestAnApplicationNameThatIsNotADNSLabelIsBlockedWithTheWayOut(t *testing.T)
 	}
 }
 
-// OS-12: the plugin trims its parameters (ParseConfig), so a retained identity read from them is trimmed too.
-func TestARetainedIdentityIsTrimmedLikeThePlugin(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	app := w.app("web-prod")
-	for _, src := range []*json.RawMessage{&app.Source} {
-		var d map[string]any
-		_ = json.Unmarshal(*src, &d)
-		for _, p := range d["plugin"].(map[string]any)["parameters"].([]any) {
-			m := p.(map[string]any)
-			if m["name"] == "app" || m["name"] == "env" {
-				m["string"] = " " + m["string"].(string) + " "
-			}
-		}
-		*src, _ = json.Marshal(d)
-	}
-	app.Op = succeeded("2026-11-07T12:00:00Z")
-	req, err := w.a.OutcomeRecord(bg, app)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if req.Record.App == nil || *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
-		t.Errorf("recorded under %v / %v: the parameters were not trimmed", req.Record.App, req.Record.Destination["environment"])
-	}
-}
-
 func optInStatus(t *testing.T, w *optWorld, key string) string {
 	t.Helper()
 	var st map[string]string
@@ -234,45 +187,6 @@ func optInStatus(t *testing.T, w *optWorld, key string) string {
 		t.Fatal(err)
 	}
 	return st[key]
-}
-
-// OS-12: a switched Application whose desired app or environment differs from the pair its plugin source carries is not
-// rewritten. It is reported blocked with the way out, and is still reported, matched and recorded under the carried pair.
-func TestAnIdentityChangeIsBlockedNotApplied(t *testing.T) {
-	w := newOptWorld(t)
-	w.addApp("web-prod", "app-web-prod", protect())
-	w.mustReconcile()
-	w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-web-prod", t0, deploy("web", hex("a")))}
-	w.feeds.claims[0].Target.App = "web"
-	w.feeds.publish()
-	if err := w.sync(); err != nil {
-		t.Fatal(err)
-	}
-	a := defaultOptInAgent(t, w) // the app label setting is dropped: web-prod would now be the app
-	before := w.writes()
-	for i := 0; i < 3; i++ {
-		_ = a.ReconcileOptIn(bg)
-		w.clock.add(70 * time.Second)
-	}
-	w.feeds.publish()
-	if err := a.SyncGrants(bg); err != nil {
-		t.Fatal(err)
-	}
-	w.noNewWrites(before, "an identity change", "put")
-	if _, p := w.plugin("web-prod"); p["app"] != "web" || p["env"] != "prod" {
-		t.Fatalf("the plugin source was rewritten: %v", p)
-	}
-	got := optInStatus(t, w, "argocd-apps/web-prod")
-	want := "blocked: identity change from web/prod to web-prod/prod is not applied automatically; set labels.app/labels.env to keep web/prod, or remove and re-add protection"
-	if got != want {
-		t.Errorf("status %q, want %q", got, want)
-	}
-	if r := fmt.Sprint(lastReport(w)); r != "[web/prod]" {
-		t.Errorf("reported %s: want the carried pair only", r)
-	}
-	if g, ok := w.merged("app-web-prod"); !ok || len(g.Spec.Objects) == 0 || !w.labelled("app-web-prod") {
-		t.Errorf("the clearances of the carried pair were dropped (%v)", w.kube.log)
-	}
 }
 
 // OS-12: with the settings unchanged nothing is blocked: a switched Application whose pair is the carried one is just switched.
@@ -284,4 +198,144 @@ func TestNoIdentityChangeIsNotBlocked(t *testing.T) {
 	if got := optInStatus(t, w, "argocd-apps/web-prod"); got != "switched" {
 		t.Errorf("status %q, want switched", got)
 	}
+}
+
+const blockedTail = "; until resolved, new syncs of this Application are not cleared"
+
+// switchedWithClaims is a switched web-prod (the app label names it web, the environment is prod) whose namespace holds an
+// active merged grant from a cleared web/prod change; devOnly is a cleared web/dev change with an object of its own.
+func switchedWithClaims(t *testing.T) *optWorld {
+	t.Helper()
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	prod := claim(w.feeds, ch1, "app-web-prod", t0, deploy("web", hex("a")))
+	prod.Target.App = "web"
+	dev := claim(w.feeds, ch2, "app-web-prod", t0, deploy("devonly", hex("b")))
+	dev.Target.App, dev.Target.Env = "web", "dev"
+	w.feeds.claims = []token.Claims{prod, dev}
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	g, ok := w.merged("app-web-prod")
+	if !ok || !grantHas(g, "web") || grantHas(g, "devonly") || !w.labelled("app-web-prod") {
+		t.Fatalf("setup: the merged grant should hold the web/prod clearance only: %+v", g.Spec.Objects)
+	}
+	return w
+}
+
+func grantHas(g agent.Grant, name string) bool {
+	for k := range g.Spec.Objects {
+		if strings.Contains(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// OS-12: a switched Application whose desired app or environment differs from the pair its plugin source carries is not
+// rewritten. It is reported blocked with the way out. It fails closed: it is reported and matched under the desired, trusted pair
+// (never the carried one), so clearances of the pair its plugin registers under no longer admit its objects.
+func TestAnIdentityChangeIsBlockedNotApplied(t *testing.T) {
+	w := switchedWithClaims(t)
+	a := defaultOptInAgent(t, w) // the app label setting is dropped: web-prod would now be the app
+	before := w.writes()
+	for i := 0; i < 3; i++ {
+		_ = a.ReconcileOptIn(bg)
+		w.clock.add(70 * time.Second)
+	}
+	w.feeds.publish()
+	if err := a.SyncGrants(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, p := w.plugin("web-prod"); p["app"] != "web" || p["env"] != "prod" {
+		t.Fatalf("the plugin source was rewritten: %v", p)
+	}
+	got := optInStatus(t, w, "argocd-apps/web-prod")
+	want := "blocked: identity change from web/prod to web-prod/prod is not applied automatically; set labels.app/labels.env to keep web/prod, or remove and re-add protection" + blockedTail
+	if got != want {
+		t.Errorf("status %q, want %q", got, want)
+	}
+	if r := fmt.Sprint(lastReport(w)); r != "[web-prod/prod]" {
+		t.Errorf("reported %s: want the desired pair only", r)
+	}
+	if g, ok := w.merged("app-web-prod"); ok && grantHas(g, "web") {
+		t.Errorf("the clearance of the carried pair still admits the Application's objects: %+v", g.Spec.Objects)
+	}
+	_ = before
+}
+
+// OS-12: the plugin parameters are editable by whoever can edit the spec. A tampered environment must not select another
+// environment's clearance: the Application is blocked and matched under its own pair.
+func TestATamperedPluginEnvironmentDoesNotMatchAnotherEnvironmentsGrant(t *testing.T) {
+	w := switchedWithClaims(t)
+	setPluginParam(t, w, "web-prod", "env", "dev")
+	for i := 0; i < 3; i++ {
+		_ = w.reconcile()
+		w.clock.add(70 * time.Second)
+	}
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := w.merged("app-web-prod"); !ok || grantHas(g, "devonly") || !grantHas(g, "web") {
+		t.Errorf("the merged grant after tampering should still be the web/prod one: %+v", g.Spec.Objects)
+	}
+	if _, p := w.plugin("web-prod"); p["env"] != "dev" {
+		t.Errorf("the agent rewrote the tampered source: %v", p)
+	}
+	if got := optInStatus(t, w, "argocd-apps/web-prod"); !strings.HasPrefix(got, "blocked: identity change from web/dev to web/prod") {
+		t.Errorf("status %q", got)
+	}
+}
+
+// OS-12: a missing or invalid plugin parameter is an identity change too: it does not fall back to the desired pair and bypass
+// the wait for the core.
+func TestAMissingOrInvalidPluginParameterIsBlocked(t *testing.T) {
+	for name, v := range map[string]string{"missing": "", "invalid": "Not_A_Label"} {
+		t.Run(name, func(t *testing.T) {
+			w := newOptWorld(t)
+			w.addApp("web-prod", "app-web-prod", protect())
+			w.mustReconcile()
+			setPluginParam(t, w, "web-prod", "app", v)
+			w.core.reportDown = true
+			before := w.writes()
+			_ = w.reconcile()
+			w.noNewWrites(before, "a switched Application with a bad parameter", "put")
+			if got := optInStatus(t, w, "argocd-apps/web-prod"); !strings.HasPrefix(got, "blocked: identity change from ") || !strings.HasSuffix(got, blockedTail) {
+				t.Errorf("status %q", got)
+			}
+		})
+	}
+}
+
+// setPluginParam sets (or, for "", removes) one string parameter of an Application's plugin source, as a person editing the spec would.
+func setPluginParam(t *testing.T, w *optWorld, app, name, value string) {
+	t.Helper()
+	for i := range w.kube.apps {
+		if w.kube.apps[i].Name != app {
+			continue
+		}
+		var d map[string]any
+		if err := json.Unmarshal(w.kube.apps[i].Source, &d); err != nil {
+			t.Fatal(err)
+		}
+		plugin := d["plugin"].(map[string]any)
+		var kept []any
+		for _, p := range plugin["parameters"].([]any) {
+			m := p.(map[string]any)
+			if m["name"] == name {
+				if value == "" {
+					continue
+				}
+				m["string"] = value
+			}
+			kept = append(kept, m)
+		}
+		plugin["parameters"] = kept
+		w.kube.apps[i].Source, _ = json.Marshal(d)
+		return
+	}
+	t.Fatalf("no Application %s", app)
 }
