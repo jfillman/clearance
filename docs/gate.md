@@ -547,8 +547,8 @@ release log already holds a promotion attestation by Rekor index, which is the p
 
 | Record | New fields | Written by, when |
 | --- | --- | --- |
-| Clearance change row and its `deploy.request` | `release: {id}`, the `releaseId` | the registering provider. The CMP reads it from the rendered Rollout's `hangar.io/release-id` (or the values file's `releaseTracking.releaseId` when the app has no Rollout); because it is inside the tree, it is bound by the tree digest, not only claimed. The clearance-gate check sends the same value from `release.yaml` |
-| `deploy.outcome` | `release: {id}` beside `change: {id, tree}` (Built, G-ARGO-6) | the agent, from the objects' `clearance.hangar.io/release` stamp (else the Rollout's `hangar.io/release-id`) and the object's `clearance.hangar.io/grant` |
+| Clearance change row and its `deploy.request` | `release: {id}`, the `releaseId` | the registering provider. The CMP reads it from the rendered object's annotation named by `CLEARANCE_RELEASE_ANNOTATION` (the airframe chart's is `hangar.io/release-id`; unset, none is read) or the values file's `releaseTracking.releaseId` when the app has no Rollout); because it is inside the tree, it is bound by the tree digest, not only claimed. The clearance-gate check sends the same value from `release.yaml` |
+| `deploy.outcome` | `release: {id}` beside `change: {id, tree}` (Built, G-ARGO-6) | the agent, from the objects' `clearance.hangar.io/release` stamp (else the annotation `CLEARANCE_RELEASE_ANNOTATION` / `annotations.releaseId` names, if set) and the object's `clearance.hangar.io/grant` |
 | the attestation predicate (C-2) | `release: {id}` | the core's signer, copied from the change |
 | `release-tracking-<chainId>` ConfigMap | `clearanceId`, `clearanceTree`, `clearanceRequestSeq`, `clearanceRequestHash` | the `clearance-gate` task, right after `POST /v1/clearances` answers (the answer gains the `deploy.request` record's `seq` and `hash`) |
 | glidepath-api `GET /v1/apps/{app}/releases/{chainId}` | `clearance: {id, tree, request: {seq, hash}}` | glidepath-api, from the ConfigMap |
@@ -611,13 +611,13 @@ pull request, change, grant, outcome, attestation, release record, joined by ids
   checks the hash. `matched` is whether the applied digest is the cleared tree; a record with no digest is
   `matched: false`, with `digest` empty. Everything in it is the provider's claim; the core did not observe the target.
   A terraform-plan change keeps its own outcome route.
-- **Which app and environment.** Changes are registered under the Glidepath app and environment names (`gate-api`, `prod`). A tenant-onboarded Application is named `<app>-<env>` and carries `hangar.io/app` and `hangar.io/env` labels, so the agent reports its outcomes (and refused-sync exceptions) under those labels, falling back to the Application's name and the namespace's environment; the outcome attaches only when they equal the change's.
-- **The stamp.** The airframe chart renders `hangar.io/release-id` onto the Rollout, so that id is inside the tree and
+- **Which app and environment.** Changes are registered under the Glidepath app and environment names (`gate-api`, `prod`). A tenant-onboarded Application is named `<app>-<env>` and carries the labels the agent is configured to read (`labels.app` / `CLEARANCE_APP_LABEL`, `labels.env` / `CLEARANCE_ENV_LABEL`; set them to `hangar.io/app` and `hangar.io/env` to keep the former lookups), so the agent reports its outcomes (and refused-sync exceptions) under those labels. With a setting empty it falls back to the Application's name (app) or the namespace's environment (env); the outcome attaches only when they equal the change's.
+- **The stamp.** The airframe chart renders its release id onto the Rollout as the annotation `hangar.io/release-id` (set `annotations.releaseId` / `CLEARANCE_RELEASE_ANNOTATION` to that name to read it; empty reads none), so that id is inside the tree and
   bound by the tree digest. An app with no Rollout has none, so the CMP now copies the release id to every object as
-  `clearance.hangar.io/release`: the one the objects' `hangar.io/release-id` agree on, else `releaseTracking.releaseId`
+  `clearance.hangar.io/release`: the one the objects' configured release annotation agrees on, else `releaseTracking.releaseId`
   of the value files (not rendered output, so the digest does not bind that fallback: it is claimed). Two objects naming different releases get no stamp. It is a gate annotation: never hashed, removed
   before the agent recomputes an object's digest, and a tenant-written one is replaced or removed, never trusted. The
-  agent reads the stamp first, then `hangar.io/release-id`; objects that disagree report no release and
+  agent reads the stamp first, then the configured release annotation (a stamp on an object wins over it, so settings that disagree only affect objects without a stamp; configure the agent and the sidecar alike); objects that disagree report no release and
   `mixed_stamps`.
 
 Not built: registering the release id on the change (`GET /v1/clearances?release=<releaseId>`), and the
@@ -1302,7 +1302,7 @@ every request. Provider identity `argocd-agent/<version>` is in `source.provider
 | Loop | Every | Does |
 | --- | --- | --- |
 | **Grant sync** | 30 s | `GET /v1/keys` (cached 5 min, refetched on an unknown key id), `GET /v1/grant-feeds/<cluster>`; verifies the feed (signature, issuer, cluster, freshness, seq within its epoch), that the tokens beside it are exactly its entries, and each token (signature, expiry, cluster); then writes one `ClearanceGrant` (`clearance.hangar.io/v1`) per cleared change and namespace its objects name, whether or not the namespace is labelled protected yet; `spec.objects` is every object of the tree keyed `<group>/<kind>/<name>` (an empty group for core kinds) to `{rendered, changed}`; labels exactly the newest cleared grant of a namespace `clearance.hangar.io/active=true` and lists on it, in `spec.carried`, the namespace's other live cleared trees (the running tree stays admissible, [below](#the-running-tree-and-the-active-grant)); sets `status.valid` (with `reason`, `checkedAt`); and deletes the grants no entry names |
-| **Outcomes** | a watch | Lists and watches Applications in the Argo CD namespace whose project is protected; for each finished operation (`Succeeded`, `Failed`, `Error`) posts one `deploy.outcome` keyed by `<Application UID>@<operation startedAt>` (`source.operation`), carrying the sync phase, `observed_revision` and `revisions`, health and sync status, and the applied tree digest (`outcome.digests.sha256`, `change.tree`), `change.id` and `change.release.id` read from the `clearance.hangar.io/tree`, `/grant` and `hangar.io/release-id` stamps of the live objects Argo tracks to the Application (`mixed_stamps: true` and no digest when they disagree) |
+| **Outcomes** | a watch | Lists and watches Applications in the Argo CD namespace whose project is protected; for each finished operation (`Succeeded`, `Failed`, `Error`) posts one `deploy.outcome` keyed by `<Application UID>@<operation startedAt>` (`source.operation`), carrying the sync phase, `observed_revision` and `revisions`, health and sync status, and the applied tree digest (`outcome.digests.sha256`, `change.tree`), `change.id` and `change.release.id` read from the `clearance.hangar.io/tree`, `/grant` stamps and the configured release annotation (`annotations.releaseId`) of the live objects Argo tracks to the Application (`mixed_stamps: true` and no digest when they disagree) |
 | **Exceptions** | 60 s | For every object of the scanned kinds in a protected namespace (not those a controller owns, nor `kube-root-ca.crt` and the `default` service account, nor the gate's own PreSync wait Job when it is exactly what the plugin injects: the same field allowlist as admission's exemption, against the pinned image, core URL and host alias of the chart's `waitJob` values; with `waitJob.previousImage` set, the previous pinned image too, for the one release of a wait-image rollover; a Job that only copies its name is reported): no `clearance.hangar.io/rendered` stamp; a stamp no valid grant of the namespace lists for that object; or, when Argo CD's client-side apply left `last-applied-configuration`, content whose hash (without the tracking id and the gate's annotations) is not the stamp. Posts `deploy.exception` (`out-of-band`; `result` says which) once per finding, one record per namespace, reason and writer (the newest field manager); a finding that goes away is forgotten and reported again if it returns. A failed sync whose message is the admission policy's refusal (`ValidatingAdmissionPolicy` or `clearance.hangar.io` in the operation or a resource message) is reported once per operation with `result` "sync refused by the admission policy" |
 
 **Fail closed.** With clearance-api unreachable, or a feed that fails any check (older seq in the same epoch, another
@@ -3138,8 +3138,8 @@ plugin:
   name: clearance
   parameters:
     - {name: sources, string: '<the original spec.source(s) as a JSON array, unchanged>'}
-    - {name: app, string: <hangar.io/app label, else the Application's name>}
-    - {name: env, string: <hangar.io/env label, else the agent's environment>}
+    - {name: app, string: <the label `labels.app` names, else the Application's name>}
+    - {name: env, string: <the label `labels.env` names, else the agent's environment>}
     - {name: cluster, string: <the agent's cluster>}
     - {name: clusterScopedKinds, string: '!Cluster,Composition'}   # only when the cluster's discovery differs from the plugin's rules
 ```
@@ -3169,14 +3169,14 @@ log): a source that already uses a plugin; an Application already on the plugin 
 halves" below); an Application outside the agent's `--projects` (never read into the opt-in at all); an Application whose
 `spec.destination` is not this cluster (a `server` other than `https://kubernetes.default.svc`, a `name` other than `in-cluster`);
 an Application whose destination namespace is not one the agent is configured for (`--optin-namespaces`, the chart's
-`protectedNamespaces`: it could never be labelled, and its unlabel could never be done); an Application whose `hangar.io/env` label
+`protectedNamespaces`: it could never be labelled, and its unlabel could never be done); an Application whose environment label (`labels.env`)
 disagrees with its namespace's `clearance.hangar.io/environment` label; no destination namespace; an app, environment or cluster name that is not a DNS label (the plugin
 requires one; the pair is left out of the report too, because the core would refuse the whole report); every source a chart from
 a repository; discovery never read; a parent that would fight (below). An Application that is `blocked` is still reported as a
 protected pair: protection is not withheld because the switch was (an Application whose environment is ambiguous cannot name a pair
 and is left out of the report).
 
-**The environment an Application is cleared under.** The Application's own `hangar.io/env` label cannot choose it: whoever can label an
+**The environment an Application is cleared under.** The Application's own environment label (`labels.env`) cannot choose it: whoever can label an
 Application could pick a laxer environment, and its tree would be cleared under that policy and merged into a namespace the operator thinks
 is prod. For an opted-in Application the environment is its **configured destination namespace's** `clearance.hangar.io/environment` label,
 and when that namespace has none, **the agent's `--environment`** (the chart's `environment`). An Application whose own label differs from that is

@@ -130,12 +130,13 @@ this reason until `labels.app` names the app. An install that relied on the old 
 | The label that names the environment | `labels.env` | `CLEARANCE_ENV_LABEL` | `hangar.io/env` |
 | The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
 
-Changing `labels.app`, `labels.env` or the release annotation on a running install re-identifies every protected Application at
-once, just as relabelling them would: the agent rewrites each Application's plugin source to the pair the settings now give. If
-your Applications use the former names, set the three values to them before upgrading.
+Changing `labels.app` or `labels.env` on a running install re-identifies every protected Application at once, just as relabelling
+them would: the agent rewrites each Application's plugin source to the pair the settings now give. If your Applications use the
+former names, set both to them before upgrading. Changing `annotations.releaseId` is not a re-identification: it changes which
+release id is read and part of the plugin's cache and last-known-good keys, so entries stored under the old value are not reused.
 
 Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
-disagrees stamps one release id and reads another. The chart's NOTES print the sidecar's variables. The plugin's last-known-good
+disagrees stamps one release id and reads another. (A plugin release stamp on an object wins over the configured annotation, so settings that disagree only affect objects without a stamp; configure both alike all the same.) The chart's NOTES print the sidecar's variables. The plugin's last-known-good
 store is versioned for this change. An entry the previous plugin wrote is served after the upgrade only when the release id
 cannot differ (the plugin looks for the former annotation, `hangar.io/release-id`, as a substring anywhere in the stored stream,
 so a comment that contains it counts):
