@@ -207,3 +207,60 @@ func TestWitnessEnv(t *testing.T) {
 		t.Error("a file of garbage")
 	}
 }
+
+// A note that repeats a configured witness's signature (same name, same key hash) is judged on every copy, in either order:
+// note.Open stops at the first copy that verifies, so this is the receiver's own check.
+func TestWitnessCheckJudgesRepeatedSignatures(t *testing.T) {
+	w1 := newWitnessKey(t, "w1")
+	log := logSigner(t)
+	w, err := ParseWitnessKeys([]byte(w1.vkey), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := logNote(t, log, w1.signer)
+	bad := corrupt(t, good, "w1")
+	line := func(raw []byte) string {
+		for _, l := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(l, "\u2014 w1 ") {
+				return l
+			}
+		}
+		t.Fatal("no w1 line")
+		return ""
+	}
+	withSigs := func(base []byte, lines ...string) []byte {
+		head, _, _ := strings.Cut(string(base), "\n\n")
+		return []byte(head + "\n\n" + strings.Join(lines, "\n") + "\n")
+	}
+	g, b := line(good), line(bad)
+	if g == b {
+		t.Fatal("the corruption changed nothing")
+	}
+	if got, err := w.Check(withSigs(good, g, g)); err != nil || len(got) != 1 {
+		t.Errorf("a valid repeat is one witness: %v %v", got, err)
+	}
+	for name, lines := range map[string][]string{"valid then corrupted": {g, b}, "corrupted then valid": {b, g}} {
+		if got, err := w.Check(withSigs(good, lines...)); err == nil {
+			t.Errorf("%s: accepted %v", name, got)
+		}
+	}
+}
+
+// A key whose written hash is not the hash of its name and key bytes is refused, not silently repaired.
+func TestParseWitnessKeysChecksTheHash(t *testing.T) {
+	w := newWitnessKey(t, "w1")
+	name, rest, _ := strings.Cut(w.vkey, "+")
+	hash, key, _ := strings.Cut(rest, "+")
+	for label, k := range map[string]string{
+		"a non-hex hash":    name + "+zzzzzzzz+" + key,
+		"another hash":      name + "+00000000+" + key,
+		"a hash off by one": name + "+" + strings.Replace(hash, hash[:1], map[bool]string{true: "1", false: "0"}[hash[0] == '0'], 1) + "+" + key,
+	} {
+		if _, err := ParseWitnessKeys([]byte(k), 1); err == nil {
+			t.Errorf("%s: accepted", label)
+		}
+	}
+	if _, err := ParseWitnessKeys([]byte(w.vkey), 1); err != nil {
+		t.Errorf("the real key: %v", err)
+	}
+}

@@ -406,13 +406,15 @@ The receiver checks, in order, and stores only what passes:
 1. The caller may write this stream.
 2. The note parses as a checkpoint and its **origin** equals the stream's.
 3. A signature on it verifies against one of the stream's registered keys. Witness cosignatures are kept as sent and are
-   not required, unless the receiver has witness keys: then they are checked, step 3a.
-3a. With `CLEARANCE_SYNC_WITNESS_KEYS_FILE` set, the note carries valid cosignatures of at least `CLEARANCE_SYNC_WITNESS_MIN`
-   distinct configured witnesses, and no cosignature that names a configured witness (its name and key hash) fails to verify.
-   Otherwise `409 witness-unverified`, recorded, nothing stored ([Witness cosignatures](#witness-cosignatures)).
+   not required, unless the receiver has witness keys: then they are checked, step 5a.
 4. `size <= head.count`: a checkpoint over records the receiver does not hold yet is `409 ahead-of-records` with the head.
 5. The root is **recomputed** over the held hashes (the anchor's frontier extended by the held hashes from the anchor on)
    and must equal the note's root. A mismatch is `root-mismatch`.
+5a. With `CLEARANCE_SYNC_WITNESS_KEYS_FILE` set, the note carries valid cosignatures of at least `CLEARANCE_SYNC_WITNESS_MIN`
+   distinct configured witnesses, and no cosignature that names a configured witness (its name and key hash) fails to verify.
+   Otherwise `409 witness-unverified`, recorded, nothing stored ([Witness cosignatures](#witness-cosignatures)). The check runs
+   after the root check, so a checkpoint that contradicts the held records marks a stream with no binding `diverged`
+   whether or not it is cosigned.
 6. Monotonic: the same size must carry the same root, and a smaller one never lowers the count (`checkpoint-stale` where it
    would).
 
@@ -563,7 +565,7 @@ cosignatures as sent, and with witness keys configured it also **verifies** them
 **Configuring.** `CLEARANCE_SYNC_WITNESS_KEYS_FILE` is a file of witness cosignature verifier keys, one per line (`#` starts a
 comment): the public key `clearance ledger keygen --witness` prints, the form the ledger's witness policy lists a witness under.
 Keys of one name are one witness (a witness's key rotation). `CLEARANCE_SYNC_WITNESS_MIN` (default 1) is how many distinct
-witnesses must have cosigned. A malformed file, a repeated key, a minimum above the distinct witnesses, or either setting with the
+witnesses must have cosigned. A malformed file, a key whose written hash is not the hash of its name and key, a repeated key, a minimum above the distinct witnesses, or either setting with the
 receiver off, or the minimum without the file, stops the core at start. In the chart: `sync.receive.witness.keys` (the lines, in a
 ConfigMap; a change restarts the core) and `sync.receive.witness.min`. The keys are public; no secret is involved.
 
@@ -597,7 +599,9 @@ failed: read again) or `none` (the stream holds no checkpoint or attestation); `
 (an attestation by its `n`), never a note. A failing stored note is **reported and never deleted or hidden**, a warning is logged
 (stream, kind, size, reason; no note content), and `/readyz` counts it in `sync_receive.witness.stored_failing`. It stops nothing:
 a stream is never refused because of an old row, and the check is on the read, not on a decision. clearance-api serves the same
-route from the database without the keys and so has no `witness` member.
+route from the database without the keys and so has no `witness` member. The read loads the stream's checkpoint and attestation
+rows (as `clearance verify --stream` does); the 512 bounds the signature checks, not that read, so a stream with a very large
+number of attestations reads proportionally slower.
 
 **Counters.** With keys, `/readyz` has `sync_receive.witness`: `required`, `witnesses` (names), `verified` and `refused` (notes since
 start) and `stored_failing`.

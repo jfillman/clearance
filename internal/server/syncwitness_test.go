@@ -276,11 +276,46 @@ func TestSyncWitnessRecheckBudgetAndPartial(t *testing.T) {
 	if w := read(); w["checked"] != float64(5) || w["status"] != "verified" {
 		t.Fatalf("a settled stream stays verified: %v", w)
 	}
-	// A new unverified note after that, with one that fails among the unchecked: failing wins over partial.
+	// Three new unverified notes, a failing one among them and one left over by the budget: failing wins over partial.
+	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.cosigned(53, w1)}).is(t, 200, "")
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.checkpoint(55)}).is(t, 200, "")
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.cosigned(60, w1)}).is(t, 200, "")
-	// Newest first: sizes 60 (good) and 55 (never cosigned) are the two the budget reaches; the five before were checked already.
-	if w := read(); w["total"] != float64(7) || w["checked"] != float64(7) || w["status"] != "failing" || w["failing_count"] != float64(1) {
+	// Newest first: sizes 60 (good) and 55 (never cosigned) are the two the budget reaches; 53 and the five before it are not
+	// all checked, and the five before were checked already.
+	if w := read(); w["total"] != float64(8) || w["checked"] != float64(7) || w["status"] != "failing" || w["failing_count"] != float64(1) {
 		t.Fatalf("%v", w)
 	}
+	if w := read(); w["checked"] != float64(8) || w["status"] != "failing" {
+		t.Fatalf("%v", w)
+	}
+}
+
+// A checkpoint of a stream with no binding that contradicts the held records marks the stream diverged whether or not it is
+// cosigned: the witness refusal never hides a divergence. A checkpoint that matches the records and lacks cosignatures is
+// still refused for it.
+func TestSyncWitnessRefusalDoesNotHideDivergence(t *testing.T) {
+	w1 := newWitness(t, "w1")
+	l := newStreamLab(t, "", &syncrecv.Config{MaxRecords: 100, Witnesses: witnessKeys(t, 1, w1)})
+	src := newSender(t, "lab-log").grow(20, "lab")
+	l.register("lab", src, store.SyncBindingNone, nil).is(t, 201, "")
+	l.push("lab", src.batch("lab", 0, 20, 0)).is(t, 200, "")
+	post := func(note string) syncAnswer {
+		return l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": note})
+	}
+	post(src.checkpoint(10)).is(t, 409, "witness-unverified")
+	if l.stream("lab").Diverged {
+		t.Fatal("a checkpoint that matches the records diverged the stream")
+	}
+	// The same key signs another chain's root, with no cosignature.
+	other := newSender(t, "lab-log")
+	other.signer, other.vkey = src.signer, src.vkey
+	other.grow(20, "other")
+	post(other.checkpoint(10)).is(t, 409, "diverged")
+	if !l.stream("lab").Diverged {
+		t.Fatal("the stream is not marked diverged")
+	}
+	if st, _ := l.rd().SyncCheckpoints(context.Background(), "lab"); len(st) != 0 {
+		t.Fatal("something was stored")
+	}
+	post(src.cosigned(10, w1)).is(t, 409, "diverged")
 }

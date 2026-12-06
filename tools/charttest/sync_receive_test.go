@@ -122,6 +122,15 @@ func TestSyncReceiverWitnessKeys(t *testing.T) {
 	if e["CLEARANCE_SYNC_WITNESS_KEYS_FILE"] != "/etc/clearance/sync-witness/keys" || e["CLEARANCE_SYNC_WITNESS_MIN"] != "1" {
 		t.Errorf("%q %q", e["CLEARANCE_SYNC_WITNESS_KEYS_FILE"], e["CLEARANCE_SYNC_WITNESS_MIN"])
 	}
+	mounted := false
+	for _, m := range get(container(t, dep), "volumeMounts").([]any) {
+		if mm, _ := m.(obj); mm["name"] == "sync-witness" && mm["mountPath"] == "/etc/clearance/sync-witness" && mm["readOnly"] == true {
+			mounted = true
+		}
+	}
+	if !mounted {
+		t.Error("the core container does not mount sync-witness read-only at /etc/clearance/sync-witness")
+	}
 	cm := find(on, "ConfigMap", "t-clearance-core-sync-witness")
 	if !strings.Contains(toJSON(t, cm), "example-witness+") {
 		t.Errorf("the keys are not in the ConfigMap: %v", cm)

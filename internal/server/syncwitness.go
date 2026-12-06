@@ -30,6 +30,7 @@ var witnessRecheckBudget = 512
 type witnessCache struct {
 	mu      sync.Mutex
 	streams map[string]*witnessStream
+	fail    int64 // notes that failed, over every stream: kept as notes first fail, not recounted
 }
 
 type witnessStream struct {
@@ -44,17 +45,7 @@ type witnessKey struct {
 func newWitnessCache() *witnessCache { return &witnessCache{streams: map[string]*witnessStream{}} }
 
 // failing is the total of failing notes over every stream; the caller holds mu.
-func (c *witnessCache) failing() int64 {
-	var n int64
-	for _, ws := range c.streams {
-		for _, ok := range ws.checked {
-			if !ok {
-				n++
-			}
-		}
-	}
-	return n
-}
+func (c *witnessCache) failing() int64 { return c.fail }
 
 // checkWitnesses is the write path's check of a checkpoint note: nil when no keys are configured or the note satisfies
 // them, else the refusal to send.
@@ -120,6 +111,7 @@ func (s *Server) witnessState(ctx context.Context, rd store.SyncReader, id strin
 		_, err := w.Check(it.note)
 		ws.checked[it.k] = err == nil
 		if err != nil {
+			c.fail++
 			s.log.WarnContext(ctx, "sync: a stored checkpoint fails the witness keys", "stream", id, "kind", it.k.kind, "size", it.k.size, "reason", err.Error())
 		}
 	}

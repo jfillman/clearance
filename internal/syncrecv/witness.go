@@ -1,6 +1,11 @@
 package syncrecv
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -40,6 +45,9 @@ func ParseWitnessKeys(raw []byte, min int) (*Witnesses, error) {
 		if line = strings.TrimSpace(line); line == "" {
 			continue
 		}
+		if !hashMatches(line) {
+			return nil, fmt.Errorf("line %d: the key's hash is not the hash of its name and key", i+1)
+		}
 		v, err := f_note.NewVerifierForCosignatureV1(line)
 		if err != nil {
 			return nil, fmt.Errorf("line %d is not a cosignature verifier key", i+1)
@@ -62,6 +70,30 @@ func ParseWitnessKeys(raw []byte, min int) (*Witnesses, error) {
 		return nil, fmt.Errorf("the minimum is 1 to %d (the distinct witnesses listed), got %d", len(names), min)
 	}
 	return w, nil
+}
+
+// hashMatches says whether a verifier key's encoded hash (8 hex digits) is the signed-note hash of its name and its
+// algorithm-tagged key bytes: SHA-256 of name, a newline and the key bytes, first four bytes. The library that builds the
+// verifier recomputes the hash and ignores the one written, so a key with a wrong or non-hex hash would be accepted.
+func hashMatches(vkey string) bool {
+	name, rest, ok := strings.Cut(vkey, "+")
+	hash, key64, ok2 := strings.Cut(rest, "+")
+	if !ok || !ok2 || len(hash) != 8 {
+		return false
+	}
+	want, err := hex.DecodeString(hash)
+	if err != nil {
+		return false
+	}
+	key, err := base64.StdEncoding.DecodeString(key64)
+	if err != nil {
+		return false
+	}
+	h := sha256.New()
+	h.Write([]byte(name))
+	h.Write([]byte("\n"))
+	h.Write(key)
+	return bytes.Equal(h.Sum(nil)[:4], want)
 }
 
 // LoadWitnessKeys reads a keys file (ParseWitnessKeys).
@@ -100,7 +132,7 @@ func (w *Witnesses) Names() []string {
 // with fewer than Min distinct configured witnesses' valid cosignatures. Signatures by other names are ignored here (the
 // log's own signature is checked elsewhere). The error names witnesses and counts, never any part of the note.
 func (w *Witnesses) Check(raw []byte) ([]string, error) {
-	n, err := note.Open(raw, note.VerifierList(w.verifiers...))
+	_, err := note.Open(raw, note.VerifierList(w.verifiers...))
 	if err != nil {
 		var bad *note.InvalidSignatureError
 		var none *note.UnverifiedNoteError
@@ -112,10 +144,36 @@ func (w *Witnesses) Check(raw []byte) ([]string, error) {
 		}
 		return nil, errors.New("the checkpoint is not a signed note")
 	}
+	// note.Open skips a second signature with the same name and key hash once one verified, so a note with a valid and a
+	// corrupted signature of one witness could pass in one order and fail in the other. Every signature that names a
+	// configured witness and key hash is verified here, and any that fails refuses the note, in either order.
+	text, sigs, ok := bytes.Cut(raw, []byte("\n\n"))
+	if !ok {
+		return nil, errors.New("the checkpoint is not a signed note")
+	}
+	msg := raw[:len(text)+1]
 	var got []string
-	for _, s := range n.Sigs {
-		if !slices.Contains(got, s.Name) {
-			got = append(got, s.Name)
+	for _, line := range strings.Split(string(sigs), "\n") {
+		rest, isSig := strings.CutPrefix(line, "\u2014 ")
+		if !isSig {
+			continue
+		}
+		name, b64, _ := strings.Cut(rest, " ")
+		sig, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil || len(sig) < 4 {
+			continue // not a signature any verifier could match; note.Open judged the note's form
+		}
+		hash := binary.BigEndian.Uint32(sig)
+		for _, v := range w.verifiers {
+			if v.Name() != name || v.KeyHash() != hash {
+				continue
+			}
+			if !v.Verify(msg, sig[4:]) {
+				return nil, fmt.Errorf("the cosignature of witness %q does not verify", name)
+			}
+			if !slices.Contains(got, name) {
+				got = append(got, name)
+			}
 		}
 	}
 	slices.Sort(got)
