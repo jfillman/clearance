@@ -38,10 +38,22 @@ var ChangeDescriptionV1 []byte
 //go:embed kind.schema.json
 var KindV1 []byte
 
+// PolicyV1 is schemas/policy.schema.json: clearance.policy/v1, a policy bundle (internal/decide ParsePolicyBundle).
+//
+//go:embed policy.schema.json
+var PolicyV1 []byte
+
+// ClearanceYAMLV1 is schemas/clearance-yaml.schema.json: a repository's clearance.yaml as the verifier sends it in
+// the registration's policy (internal/gate Policy.Tightened).
+//
+//go:embed clearance-yaml.schema.json
+var ClearanceYAMLV1 []byte
+
 // SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version:
 // TestTheSchemaIDsComeFromTheBase holds each file's $id to SchemaID, and -update rewrites it.
 var SDK1Schemas = []struct {
 	File    string
 	Name    string
 	Version int
-}{{"change-description.schema.json", "change-description", 1}, {"kind.schema.json", "kind", 1}}
+}{{"change-description.schema.json", "change-description", 1}, {"kind.schema.json", "kind", 1},
+	{"policy.schema.json", "policy", 1}, {"clearance-yaml.schema.json", "clearance-yaml", 1}}
