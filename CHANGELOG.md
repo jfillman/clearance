@@ -13,8 +13,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - **Release assets: the contract documents, the schemas and a `SHA256SUMS` file.** Each release now attaches `clearance-core.json`,
   `clearance-api.json`, `sync.schema.json`, every `*.schema.json` under `schemas/`, the beta `agent-definition.schema.json` and a
-  `SHA256SUMS` covering every asset (`tools/release-assets.sh`). The agent-definition schema's description no longer names a
-  retired endpoint.
+  `SHA256SUMS` covering every asset (`tools/release-assets.sh`).
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
