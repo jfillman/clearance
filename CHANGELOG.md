@@ -27,8 +27,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
   upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
   contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
-  annotation, always; with any other value, never. An entry not served is a one-time miss: that app does one render without
-  a fallback, and its next cleared render writes the entry again.
+  annotation, always; with any other value, never. An entry not served leaves that app with no fallback until its next
+  cleared render writes a new entry.
 
 ### Added
 
@@ -160,6 +160,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   check now runs before the wait for the core to take a new pair.
 - The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only, so the two
   record the same release.
+- While a switched Application waits for the core to take its new pair, its clearances are matched under the identity its
+  plugin parameters still hold (and trimmed as the plugin trims them), so its merged grant and the namespace label are kept
+  and its previously cleared sync is not refused.
 - A switched Application keeps its plugin app/env parameters until the core holds the new pair. Before this, a label or
   setting change could rewrite them first.
 - **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.

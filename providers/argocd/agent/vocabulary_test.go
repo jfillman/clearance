@@ -2,12 +2,14 @@ package agent_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/product"
+	"github.com/jfillman/clearance/internal/token"
 
 	"github.com/jfillman/clearance/providers/argocd/agent"
 )
@@ -250,5 +252,63 @@ func TestAnInvalidNewIdentityIsNotWaitedFor(t *testing.T) {
 	}
 	if got := st["argocd-apps/web-prod"]; !strings.Contains(got, "not a DNS label") {
 		t.Errorf("status %q: want the DNS-label error, not a wait", got)
+	}
+}
+
+// OS-12: while a switched Application waits for the core to take its new pair, the plugin still registers changes under the
+// pair it holds, so the grant is matched under that pair: the clearances of web/prod keep the namespace's merged grant
+// (and its label) until the rewrite completes. The report and the rewrite use the new pair.
+func TestAGrantIsMatchedUnderTheRetainedPluginIdentityWhileTheCoreHasNotTakenTheNewPair(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	w.feeds.claims = []token.Claims{claim(w.feeds, ch1, "app-web-prod", t0, deploy("web", hex("a")))}
+	w.feeds.claims[0].Target.App = "web"
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if w.kube.ns["app-web-prod"][agent.LabelProtected] != "true" {
+		t.Fatalf("setup: the namespace is labelled once its merged grant is active: %v", w.kube.log)
+	}
+	a := defaultOptInAgent(t, w) // the app label setting is dropped: web-prod would now be the app
+	w.core.reportDown = true
+	_ = a.ReconcileOptIn(bg)
+	w.feeds.publish() // the feed moves on: the grant is built again by the agent that no longer names the app by its label
+	if err := a.SyncGrants(bg); err != nil {
+		t.Fatal(err)
+	}
+	if _, p := w.plugin("web-prod"); p["app"] != "web" {
+		t.Fatalf("the rewrite waits: %v", p)
+	}
+	if g, ok := w.merged("app-web-prod"); !ok || len(g.Spec.Objects) == 0 || w.kube.ns["app-web-prod"][agent.LabelProtected] != "true" {
+		t.Errorf("the clearances of the retained identity were dropped: the merged grant is gone or the namespace unlabelled (%v)", w.kube.log)
+	}
+}
+
+// OS-12: the plugin trims its parameters (ParseConfig), so a retained identity read from them is trimmed too.
+func TestARetainedIdentityIsTrimmedLikeThePlugin(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	app := w.app("web-prod")
+	for _, src := range []*json.RawMessage{&app.Source} {
+		var d map[string]any
+		_ = json.Unmarshal(*src, &d)
+		for _, p := range d["plugin"].(map[string]any)["parameters"].([]any) {
+			m := p.(map[string]any)
+			if m["name"] == "app" || m["name"] == "env" {
+				m["string"] = " " + m["string"].(string) + " "
+			}
+		}
+		*src, _ = json.Marshal(d)
+	}
+	app.Op = succeeded("2026-11-07T12:00:00Z")
+	req, err := w.a.OutcomeRecord(bg, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Record.App == nil || *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
+		t.Errorf("recorded under %v / %v: the parameters were not trimmed", req.Record.App, req.Record.Destination["environment"])
 	}
 }

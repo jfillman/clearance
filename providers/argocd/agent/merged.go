@@ -119,7 +119,7 @@ func (a *Agent) liveHeld(held Grant, ns string, claims []*token.Claims, classes 
 	byChange := map[string]chg{}
 	for _, cl := range classes {
 		for _, c := range claims {
-			if c.Target.App != cl.gateApp || c.Target.Env != cl.env || c.Target.Cluster != a.cfg.Cluster || !time.Unix(c.Expires, 0).After(now) {
+			if c.Target.App != cl.grantApp || c.Target.Env != cl.grantEnv || c.Target.Cluster != a.cfg.Cluster || !time.Unix(c.Expires, 0).After(now) {
 				continue
 			}
 			if byApp[cl.key()] == nil {
@@ -199,7 +199,7 @@ func (a *Agent) mergeNamespace(ns string, apps []appClass, claims []*token.Claim
 	for _, app := range apps {
 		var mine []*token.Claims
 		for _, c := range claims {
-			if c.Target.App == app.gateApp && c.Target.Env == app.env && c.Target.Cluster == a.cfg.Cluster &&
+			if c.Target.App == app.grantApp && c.Target.Env == app.grantEnv && c.Target.Cluster == a.cfg.Cluster &&
 				time.Unix(c.Expires, 0).After(now) && len(objectsIn(c, ns)) > 0 {
 				mine = append(mine, c)
 			}

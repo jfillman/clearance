@@ -96,15 +96,19 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // appClass is one Application as the opt-in sees it.
 type appClass struct {
-	app      Application
-	gateApp  string // the app a change is registered under
-	env      string
-	optedIn  bool // the annotation is exactly "true"
-	denied   bool
-	switched bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
-	foreign  bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
-	isPlugin bool   // spec.source (or sources[0]) is the plugin source
-	marker   string // the switched annotation: the original shape
+	app     Application
+	gateApp string // the app a change is registered under
+	env     string
+	// grantApp and grantEnv are the pair whose clearances its grant is built from: the identity its plugin source still
+	// holds while a switched Application waits for the core to take a new pair (its changes are registered under it), else
+	// gateApp and env. Reports and source rewrites use gateApp and env, the desired identity.
+	grantApp, grantEnv string
+	optedIn            bool // the annotation is exactly "true"
+	denied             bool
+	switched           bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
+	foreign            bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
+	isPlugin           bool   // spec.source (or sources[0]) is the plugin source
+	marker             string // the switched annotation: the original shape
 	// envErr: the destination namespace's labels could not be read, so the environment is unknown: the Application is
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
@@ -234,6 +238,7 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.left, c.optedIn = true, false
 		}
 		c.env, c.blockedWhy, c.envErr = a.optEnvironment(ctx, app, cache)
+		c.grantApp, c.grantEnv = c.gateApp, c.env
 		if _, params, ok := a.pluginSource(app); ok {
 			c.isPlugin = true
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
@@ -241,6 +246,11 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.pluginSwitched = params["switched"]
 			if (c.marker == "source" || c.marker == "sources") && params["switched"] == c.marker {
 				c.switched = true
+				// Until the rewrite to a new pair completes, the plugin still registers changes under the pair it holds, which
+				// the core took when it was reported: only such a pair is honoured (the parameter is a tenant-editable spec field).
+				if ra, re, ok := a.retainedIdentity(app); ok && (ra != c.gateApp || re != c.env) && a.reported(Pair{ra, re}) {
+					c.grantApp, c.grantEnv = ra, re
+				}
 			} else {
 				c.foreign = true
 			}
@@ -872,6 +882,13 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 func (a *Agent) identityChanges(c appClass) bool {
 	_, params, ok := a.pluginSource(c.app)
 	return ok && (params["app"] != c.gateApp || params["env"] != c.env)
+}
+
+// reported is whether the core last took p.
+func (a *Agent) reported(p Pair) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Contains(a.st.Reported, p)
 }
 
 func (a *Agent) pairAccepted(c appClass) bool {

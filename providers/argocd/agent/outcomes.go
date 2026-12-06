@@ -246,10 +246,11 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 // its outcomes and exceptions are recorded under them (the core attaches them to the change), until the switch completes.
 func (a *Agent) retainedIdentity(app Application) (appName, env string, ok bool) {
 	_, params, isPlugin := a.pluginSource(app)
-	if !isPlugin || params["app"] == "" || params["env"] == "" {
+	appName, env = strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"]) // as the plugin's ParseConfig does
+	if !isPlugin || appName == "" || env == "" {
 		return "", "", false
 	}
-	return params["app"], params["env"], true
+	return appName, env, true
 }
 
 // recordApp is the app a record of this Application is filed under: the plugin's retained parameter, else the derived name.

@@ -47,7 +47,7 @@ const LKGEnv = "CLEARANCE_CMP_LAST_KNOWN_GOOD"
 // reads none, so a stream stored by the old plugin may carry a release id the same inputs no longer select. A version-1
 // entry is still served (previousLKG) when that cannot be: the setting is unset and its stream has no occurrence of the
 // former annotation name, or the setting names it; any other value is a miss. A miss: the app's next cleared full render writes its
-// entry again (a one-time miss per app). The store has its own bounds, separate from the pre-render cache's
+// entry again (until then the app has no fallback). The store has its own bounds, separate from the pre-render cache's
 // (256 entries, 15 minutes): lkgMaxEntries entries and lkgMaxBytes in all, the entry used longest ago going first, and
 // no lifetime of its own (the core's confirmation is the lifetime). Every cleared full render rewrites its entry, and
 // a pre-render hit marks it used, so an app served from the pre-render cache keeps its last-known-good.

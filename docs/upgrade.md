@@ -142,7 +142,7 @@ so a comment that contains it counts):
 
 An entry the table allows is served only when last-known-good is enabled (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`) and the usual checks
 pass: the core confirms the remembered change, and the outage policy applies as for any last-known-good. An entry that is not
-served is a miss, and it lasts until the app's next cleared render writes a new entry: until then that app has no fallback.
+served leaves that app with no fallback until its next cleared render writes a new entry.
 
 ## Adding a migration
 
