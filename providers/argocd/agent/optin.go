@@ -96,19 +96,15 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // appClass is one Application as the opt-in sees it.
 type appClass struct {
-	app     Application
-	gateApp string // the app a change is registered under
-	env     string
-	// identityNote is set on a switched Application whose desired app or environment differs from the pair its plugin source
-	// carries (or whose carried pair is missing): the agent does not rewrite it, and this is why. gateApp and env stay the
-	// desired, trusted pair.
-	identityNote string
-	optedIn      bool // the annotation is exactly "true"
-	denied       bool
-	switched     bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
-	foreign      bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
-	isPlugin     bool   // spec.source (or sources[0]) is the plugin source
-	marker       string // the switched annotation: the original shape
+	app      Application
+	gateApp  string // the app a change is registered under
+	env      string
+	optedIn  bool // the annotation is exactly "true"
+	denied   bool
+	switched bool   // the agent switched it: the annotation and the plugin source's own `switched` parameter agree
+	foreign  bool   // it is on the plugin and the agent did not put it there (no marker, or the two halves do not agree): never touched
+	isPlugin bool   // spec.source (or sources[0]) is the plugin source
+	marker   string // the switched annotation: the original shape
 	// envErr: the destination namespace's labels could not be read, so the environment is unknown: the Application is
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
@@ -245,18 +241,6 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.pluginSwitched = params["switched"]
 			if (c.marker == "source" || c.marker == "sources") && params["switched"] == c.marker {
 				c.switched = true
-				// A change of identity (the app label or the settings moved) is not applied to a switched Application, and the pair
-				// its plugin source carries is never trusted: those parameters are editable by whoever can edit the spec. It is
-				// reported, matched and recorded under the pair the agent derives itself (the configured app label or the
-				// Application's name, the namespace-derived environment), so the plugin's syncs registered under another pair stay
-				// gated until the operator resolves the block. A missing or invalid parameter counts as a change too.
-				if c.envErr == nil && c.blockedWhy == "" {
-					ca, ce := a.carriedIdentity(app)
-					if ca != c.gateApp || ce != c.env {
-						c.identityNote = fmt.Sprintf("identity change from %s/%s to %s/%s is not applied automatically; set labels.app/labels.env to keep %s/%s, or remove and re-add protection; until resolved, new syncs of this Application are not cleared",
-							orNone(ca), orNone(ce), c.gateApp, c.env, orNone(ca), orNone(ce))
-					}
-				}
 			} else {
 				c.foreign = true
 			}
@@ -803,10 +787,6 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 		return block("it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is")
 	case c.blockedWhy != "":
 		return block(c.blockedWhy)
-	case c.identityNote != "":
-		a.opt().status[key] = "blocked: " + c.identityNote
-		a.warnOnce(key, "the Application keeps its plugin source: "+c.identityNote)
-		return nil
 	case !inCluster(c.app):
 		return block("its destination is not the cluster the agent runs on (spec.destination.server or name)")
 	case c.app.DestNS == "":
@@ -879,23 +859,6 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 // restore puts an Application the agent switched back exactly as it was: the label off first (a protected namespace
 // refuses what the original, unstamped, would write), then the original sources, and the marker off, in one patch.
 // pairAccepted is whether the core has taken the Application's pair (it is in the set the core last took).
-// carriedIdentity is the app and environment a plugin source carries in its parameters, trimmed as the plugin trims them ("" when
-// absent). It is only compared with the desired pair, never used as one.
-func (a *Agent) carriedIdentity(app Application) (appName, env string) {
-	_, params, ok := a.pluginSource(app)
-	if !ok {
-		return "", ""
-	}
-	return strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"])
-}
-
-func orNone(s string) string {
-	if s == "" {
-		return "(none)"
-	}
-	return s
-}
-
 func (a *Agent) pairAccepted(c appClass) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
