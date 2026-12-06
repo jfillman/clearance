@@ -5,7 +5,7 @@ Status: **Built, not yet rolled out.** Code, image, chart and the audit-policy t
 has any audit flag set. [observe-k8s-runbook.md](observe-k8s-runbook.md) is what the operator does to the API server.
 
 The collector watches what is written to a Kubernetes cluster, whoever wrote it, and tells the evidence chain. The
-Argo CD agent ([gate.md](gate.md#the-argo-cd-agent)) sees what is *there*; the collector sees *who did it, and the diff*.
+Argo CD agent ([gate.md](gate.md#the-argo-cd-agent-g-argo-3-built)) sees what is *there*; the collector sees *who did it, and the diff*.
 It is an observed provider ([provider-protocol.md](provider-protocol.md#the-observed-role)): it posts `observation`,
 `assessment`, `resolution` and `observation.health` records, and everything it sees is `observed-not-attributed` until
 [the pipeline](observe-pipeline.md) says otherwise.
@@ -211,7 +211,7 @@ the ReplicaSet, Deployment, Job, CronJob, StatefulSet and DaemonSet controllers,
 exact service accounts and the kinds of their children) is not a change to desired state: counted out of scope when the object has a
 controller `ownerReference` (shown by the body or the before-state), and, for a Metadata-level event that shows nothing of the object,
 on the identity and the kind. A person or another service account creating the same Pod stays out-of-band. See
-[observe-pipeline.md](observe-pipeline.md#stages).
+[observe-pipeline.md](observe-pipeline.md#the-stages).
 
 **One exception, not two.** The Argo CD agent's `deploy.exception` (it names objects and the cluster) and the
 collector's observation (it names who and the diff) of the same change are folded into one row of the packet's

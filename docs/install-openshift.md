@@ -2,7 +2,7 @@
 
 **Status: Draft. Nothing in this guide has been run on an OpenShift cluster, and the install does not yet work end to end.**
 The chart renders, the policy tests and the image tests that stand in for OpenShift run in CI, and every value file in
-[`docs/examples/openshift/`](examples/openshift/) renders cleanly (`helm template`, exit 0). No pod has been admitted by a
+[`docs/examples/openshift/`](https://github.com/jfillman/clearance/tree/main/docs/examples/openshift/) renders cleanly (`helm template`, exit 0). No pod has been admitted by a
 real `restricted-v2` SCC, no Route has been served, and no Argo CD sync has been gated on OpenShift GitOps. Each step below is
 marked:
 
@@ -127,11 +127,11 @@ What the values do on OpenShift:
   group 0. `runAsNonRoot`, the read-only root filesystem, dropped capabilities and `RuntimeDefault` seccomp stay. The images
   run as an arbitrary UID because every path they write is a mounted volume; `tools/image-uid-test.sh` runs each image as a
   random UID in group 0 with a read-only root
-  ([charts/clearance/README.md](../charts/clearance/README.md#openshift-and-platform-assigned-ids)). With the default `fixed`,
+  ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#openshift-and-platform-assigned-ids)). With the default `fixed`,
   SCC admission refuses the pods.
 - **`route.web`** exposes the web UI through an OpenShift `Route` with edge termination. `route.core` and `route.api` exist
   too and are off: the plugin and the agent reach the core inside the cluster. Both HTTPRoute and `Ingress` are still
-  available ([charts/clearance/README.md](../charts/clearance/README.md#exposure)).
+  available ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#exposure)).
 - **`gate.unknownClusterScopedTier: 3`**: a changed cluster-scoped object whose kind no table names is tier 3 (the product
   default is 2). OpenShift's configuration is mostly cluster-scoped. The known OpenShift, OpenShift AI, GPU operator and KServe
   kinds are tiered by name ([The gate's platform kinds](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
@@ -181,7 +181,7 @@ helm install clearance-argocd-agent oci://ghcr.io/jfillman/charts/clearance-argo
   -f values-openshift-gitops.yaml -f agent-values.yaml
 ```
 
-`values-openshift-gitops.yaml` is [the chart's preset](../charts/clearance-argocd-agent/values-openshift-gitops.yaml)
+`values-openshift-gitops.yaml` is [the chart's preset](https://github.com/jfillman/clearance/blob/main/charts/clearance-argocd-agent/values-openshift-gitops.yaml)
 (platform-assigned IDs; namespace `openshift-gitops`; controller `openshift-gitops/openshift-gitops-argocd-application-controller`).
 [`agent-values.yaml`](examples/openshift/agent-values.yaml) is the advisory-phase layer: `optIn.enabled: true`,
 `admission.enabled: true` and `grantExpiry.enabled: true`, with both `gate.enforce` and `grantExpiry.enforce` false.

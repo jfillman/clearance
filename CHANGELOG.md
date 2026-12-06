@@ -120,6 +120,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
   `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.
 
+### Fixed
+
+- **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
+
 ## [0.63.0] - 2026-12-05
 
 This release has **no schema migration**, and its new features (`jwks` workload authentication, the entries receiver) are

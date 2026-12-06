@@ -181,7 +181,7 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke
   test as a random UID with group 0 (`tools/cmp-smoke.sh` with `RUN_USER=1000680000:0`).
 - **Both kinds of instance.** The values preset
-  [`values-openshift-gitops.yaml`](../charts/clearance-argocd-agent/values-openshift-gitops.yaml) of the
+  [`values-openshift-gitops.yaml`](https://github.com/jfillman/clearance/blob/main/charts/clearance-argocd-agent/values-openshift-gitops.yaml) of the
   `clearance-argocd-agent` chart covers the default, cluster-scoped instance: namespace `openshift-gitops`, controller
   `openshift-gitops/openshift-gitops-argocd-application-controller`, platform-assigned IDs. For a user-defined,
   namespace-scoped instance, set `argocd.namespace` to the instance's namespace and
@@ -1017,7 +1017,7 @@ The `detail:` line is the message in the code; these are the common ones, with t
 
 ## Upgrade and rollback
 
-Read [CHANGELOG.md](../CHANGELOG.md) from your running version to the new one, and every **"Upgrading from ..."**
+Read [CHANGELOG.md](https://github.com/jfillman/clearance/blob/main/CHANGELOG.md) from your running version to the new one, and every **"Upgrading from ..."**
 bullet in it, before you roll out. Examples from 0.50 onward: 0.52.0 made `CLEARANCE_CHART_REPOS` required, refused helm
 network dependencies and kustomize remote bases, and refused symlinks that leave the source; 0.52.1 fixed value files
 being refused (skip 0.52.0); 0.52.2 refused kustomize build options outside an allow list; the release after it adds
