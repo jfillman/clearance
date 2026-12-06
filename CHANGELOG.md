@@ -25,8 +25,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- **FS-3: chart defaults for the core's start (provisional).** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
-  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain.
+- **FS-3: chart defaults for the core's start.** `core.resources` is now requests `cpu: 1000m, memory: 128Mi`,
+  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain in one sequential pass (1,000,000 records: about 110 s on one CPU of an Apple M4 Pro, under 40 MB peak).
   `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
   `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
   `docs/core.md` and `docs/install-openshift.md` follow.

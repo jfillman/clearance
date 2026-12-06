@@ -416,7 +416,7 @@ GPU node without competing for the device or being CPU-throttled:
 
 | Pod | Replicas | CPU request | Memory request | Memory limit |
 |---|---|---|---|---|
-| core | 1 | 500m | 128Mi | 512Mi |
+| core | 1 | 1000m | 128Mi | 512Mi |
 | api | 2 | 25m each | 64Mi each | 256Mi each |
 | web UI | 1 | 25m | 64Mi | 256Mi |
 | agent | 1 | 20m | 32Mi | 128Mi |
