@@ -1,0 +1,43 @@
+# Cutting a release, and a patch release line
+
+A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.yaml` publishes it (what it publishes:
+[consumers.md](consumers.md)).
+
+## A release from main
+
+1. A release PR changes only `VERSION`, `clients/python/src/clearance_client/_version.py` and `CHANGELOG.md` (the
+   version's section).
+2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag.
+3. The workflow checks that the tag, `VERSION` and the changelog section agree and that the commit is on `main`. The
+   GitHub Release becomes the latest release.
+
+## A patch release line
+
+A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor version `X.Y` after `main` has moved on.
+
+**Cutting the line**
+
+1. Branch `release/X.Y` from the `vX.Y.0` tag: `git branch release/X.Y vX.Y.0 && git push origin release/X.Y`.
+2. The branch must be covered by the same ruleset as `main` (`clearance-baseline`). The repository owner adds
+   `release/*` to that ruleset's branch targets when the first line is cut. Until then the release workflow fails the
+   tag, because it reads the rules that apply to `release/X.Y` through the API and requires every ruleset that
+   protects `main` to protect it too.
+
+**Landing a fix**
+
+1. Land the fix on `main` first, through the usual pull request.
+2. Cherry-pick it onto a branch from `release/X.Y`, recording the original commit and signing off:
+   `git cherry-pick -x -s <sha>`. Open the pull request against `release/X.Y`; the same checks run.
+3. A release PR for the line changes only `VERSION`, `_version.py` and `CHANGELOG.md`, as on `main`: `VERSION` is
+   `X.Y.Z` and the changelog gets the section for `vX.Y.Z`.
+4. After the merge and a green CI on `release/X.Y`, tag the merge commit `vX.Y.Z` and push the tag.
+
+**What the workflow does with a line tag**
+
+- Accepts a tag whose commit is on `main`, or a `vX.Y.Z` tag with `Z > 0` whose commit is on a protected
+  `origin/release/X.Y`. It refuses `Z = 0` off `main`, a tag on an unprotected release branch, and a tag on any other
+  branch (`tools/release-line.sh`, tested by `tools/release-line_test.sh`).
+- Publishes only the exact version: images and charts are pushed as `vX.Y.Z` and `X.Y.Z` and no other tag
+  (no `latest`, no `X.Y`).
+- Creates the GitHub Release with `--latest=false`, so the latest release stays the newest release from `main`.
+- Leaves the version, `VERSION` and changelog agreement checks unchanged.
