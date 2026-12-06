@@ -81,6 +81,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
 
+- **`GOVERNANCE.md`, `.github/CODEOWNERS` and an "Open source and Clearance Cloud" section in the README.** They say how
+  the project is run and reviewed today (one maintainer, required checks, no required approval yet), that a second
+  maintainer is sought, after which one approval from a maintainer other than the author becomes required, and what
+  stays open source, with the promise that a feature released here stays here under the same licence.
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
