@@ -29,7 +29,7 @@ tmp="$(mktemp)"
   cd "$dist"
   # every regular file in dist/, sorted, by bare name; SHA256SUMS itself is not listed
   find . -maxdepth 1 -type f -print | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r name; do
-    "${sum[@]}" "$name"
+    "${sum[@]}" -- "$name"
   done > "$tmp"
   mv "$tmp" SHA256SUMS
 )
