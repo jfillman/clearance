@@ -15,21 +15,28 @@ import (
 // TestPublicGoSurfaceIsTheAllowlist lists every importable (non-main) package outside internal/ and fails on any
 // difference from tools/publicapi/allowlist.txt: a new public package is a decision, not a side effect.
 func TestPublicGoSurfaceIsTheAllowlist(t *testing.T) {
-	top, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		t.Skipf("not a git checkout: %v", err)
+	// The module root is where go.mod is: no git needed, so the guard also runs from a source tarball.
+	gomod, err := exec.Command("go", "env", "GOMOD").Output()
+	mod := strings.TrimSpace(string(gomod))
+	if err != nil || mod == "" || mod == os.DevNull {
+		t.Fatalf("go env GOMOD: no module found (%v)", err)
 	}
-	root := strings.TrimSpace(string(top))
-	list := exec.Command("go", "list", "-f", `{{if ne .Name "main"}}{{.ImportPath}}{{end}}`, "./...")
-	list.Dir = root
-	out, err := list.Output()
-	if err != nil {
-		t.Fatalf("go list: %v", err)
-	}
+	root := filepath.Dir(mod)
+	// go list sees only the files that build for one GOOS, so a package whose files all carry another platform's
+	// build constraint would be missed. List the module for each platform it ships for.
 	got := map[string]bool{}
-	for _, p := range strings.Fields(string(out)) {
-		if !strings.Contains(p, "/internal/") {
-			got[p] = true
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		list := exec.Command("go", "list", "-f", `{{if ne .Name "main"}}{{.ImportPath}}{{end}}`, "./...")
+		list.Dir = root
+		list.Env = append(os.Environ(), "GOOS="+goos, "CGO_ENABLED=0")
+		out, err := list.Output()
+		if err != nil {
+			t.Fatalf("go list (GOOS=%s): %v", goos, err)
+		}
+		for _, p := range strings.Fields(string(out)) {
+			if !strings.Contains(p, "/internal/") {
+				got[p] = true
+			}
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "tools", "publicapi", "allowlist.txt"))

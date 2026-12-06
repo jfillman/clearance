@@ -1510,7 +1510,7 @@ What cluster scope still limits:
 
 Status: **Built**, off by default; tested in Go (table-driven, a replay of every `test_admission.py` case against the handler) and against a
 real kube-apiserver (`providers/argocd/grantexpiry/test_webhook.py`, envtest, CI `admission-policy`). **Not applied** to any cluster: an
-installer turns it on (values below). Code: [`internal/providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/providers/argocd/grantexpiry/); chart:
+installer turns it on (values below). Code: [`internal/providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/internal/providers/argocd/grantexpiry/); chart:
 `charts/clearance-argocd-agent`, `grantExpiry`.
 
 **What you get.**
