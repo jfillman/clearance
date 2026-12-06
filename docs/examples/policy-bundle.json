@@ -1,0 +1,42 @@
+{
+  "apiVersion": "clearance.policy/v1",
+  "name": "example",
+  "version": "1",
+  "description": "A minimal policy bundle: one tool, two context variables and one rule.",
+  "tools": [
+    {
+      "name": "example.config.write",
+      "tier": 1,
+      "description": "Write a configuration file in a lower environment",
+      "required_args": [
+        "repo",
+        "path"
+      ],
+      "github_cost": 1,
+      "target": "lower",
+      "writes_files": true
+    }
+  ],
+  "vars": [
+    {
+      "name": "has_path",
+      "type": "bool",
+      "expr": "tool.name.startsWith('example.') && 'path' in args && type(args['path']) == string"
+    },
+    {
+      "name": "path_ok",
+      "type": "bool",
+      "expr": "!ctx.has_path || args['path'].startsWith('config/')"
+    }
+  ],
+  "rules": [
+    {
+      "id": "EX001",
+      "name": "path-outside-config",
+      "expr": "ctx.has_path && !ctx.path_ok",
+      "message": "that path is outside config/",
+      "hint": "Write only under config/.",
+      "order": 500
+    }
+  ]
+}

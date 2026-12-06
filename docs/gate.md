@@ -50,6 +50,16 @@ Computed from the rendered diff (objects, not only paths), as the maximum over e
 baseline is platform-owned; a repo's `clearance.yaml` can only **tighten** (add paths to a higher tier, require more
 people), never loosen, the way `cicd.yaml`'s `governance` fields work.
 
+The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](../schemas/clearance-yaml.schema.json)
+(`$id` `https://clearance.hangarplatform.dev/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
+over the JSON the verifier sends as the registration's `policy` (a YAML integer key such as `3:` is the string `"3"`), with
+a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
+a test holds the two to the same verdict. It states the baseline's numbers (people required, the 7-day TTL, the outage
+table). Three things the parser does that
+this page does not otherwise say: `tiers.2` accepts `kinds` and `fields` and ignores them (only its `paths` are applied); an
+empty `tiers`, `approvers` or `workspaces` block is no block, and so is an empty `workspaces.tiers`; and a role may be set to
+the baseline's own number, not only above it.
+
 | Tier | What it covers (baseline) | Cleared by |
 |---|---|---|
 | **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once |

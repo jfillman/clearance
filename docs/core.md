@@ -993,7 +993,12 @@ Built (v0.29.0). A deployment's policy is a **policy bundle**: a JSON file (`api
 the core and clearance-api load from configuration (`CLEARANCE_BUNDLES`) and name, with its version, in every
 decision. Nothing about any deployment is compiled into Clearance: the core's source carries no platform's names
 (`internal/boundary` checks every string literal and identifier of the Go core and every line of its embedded
-data). A bundle holds:
+data). The format is published as a JSON Schema, [`schemas/policy.schema.json`](../schemas/policy.schema.json) (`$id`
+`https://clearance.hangarplatform.dev/schemas/policy/v1.json`, a placeholder until the product domain is set), with a
+minimal worked bundle in [`docs/examples/policy-bundle.json`](examples/policy-bundle.json). The schema follows
+`decide.ParsePolicyBundle` (an unknown key is an error at every level) and states each shape the loader checks; what it
+cannot state (a name used twice, a document naming a source the bundle does not list, CEL that does not compile) the
+loader still refuses at load. A bundle holds:
 
 | Field | What it is |
 |---|---|
