@@ -244,7 +244,7 @@ G-ARGO-6: each section says its own status). Each was spiked on hangar-dev (Argo
 Kubernetes 1.36.5, Kyverno 1.19.0) in scratch namespaces created and deleted for the purpose, in Warn mode only. The
 two measurements that only mean something on hangar-prod (Kyverno's failure modes under prod load, the cross-cluster
 path) are prepared for the user in [spikes/g-argo-1/prod-plan.md](spikes/g-argo-1/prod-plan.md) and are
-**Unverified** until the user runs them. The spike code and manifests are in [spikes/g-argo-1/](spikes/g-argo-1/).
+**Unverified** until the user runs them. The spike code and manifests are in [spikes/g-argo-1/](https://github.com/jfillman/clearance/tree/main/docs/spikes/g-argo-1/).
 The hangar decisions D25 to D29 record the choices.
 
 ### The chosen shapes
@@ -440,7 +440,7 @@ public issuer `https://hangarplatform.dev/oidc/hangar-prod` (`CLEARANCE_FOREIGN_
 
 ### G-ARGO-2: the grant and the admission policy (Built)
 
-Status: **Built** (manifests in [`providers/argocd/crd/`](../providers/argocd/crd/), tested against a real
+Status: **Built** (manifests in [`providers/argocd/crd/`](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/), tested against a real
 kube-apiserver); **not yet applied** anywhere. The agent chart renders them behind `admission.enabled` (below); an
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
@@ -1202,7 +1202,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 ### Not yet
 
 - The providers that file these records: the Argo agent's exceptions and break-glass marker (G-ARGO-3). Terraform
-  drift and untraced-apply detection is **Built** (G-TF-5, [terraform-gate.md](terraform-gate.md#exception-detection-g-tf-5-built-not-deployed)).
+  drift and untraced-apply detection is **Built** (G-TF-5, [terraform-gate.md](terraform-gate.md#exception-detection-g-tf-5-built-a-stage-of-observe-aws-since-o-4)).
   A report located by workspace is not tagged with a break-glass window (windows are per cluster and environment).
   The change-bound outcome route that writes `digest-mismatch` itself is
   **Built** (G-TF-2, [below](#hold-release-and-outcome-for-a-plan-g-tf-2-built)): it writes the record in this
@@ -1500,7 +1500,7 @@ What cluster scope still limits:
 
 Status: **Built**, off by default; tested in Go (table-driven, a replay of every `test_admission.py` case against the handler) and against a
 real kube-apiserver (`providers/argocd/grantexpiry/test_webhook.py`, envtest, CI `admission-policy`). **Not applied** to any cluster: an
-installer turns it on (values below). Code: [`providers/argocd/grantexpiry`](../providers/argocd/grantexpiry/); chart:
+installer turns it on (values below). Code: [`providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/providers/argocd/grantexpiry/); chart:
 `charts/clearance-argocd-agent`, `grantExpiry`.
 
 **What you get.**

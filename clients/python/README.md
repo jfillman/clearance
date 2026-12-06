@@ -73,7 +73,7 @@ the breaker, its failure opens it for another cooldown.
 `tools/pyclient` fails when they are stale, so a change to the core's types or routes carries the regenerated
 client in the same PR. Answers are decoded tolerantly: a field this client does not know is ignored (`strict_responses=True` makes it
 `BadResponse`). A missing required field, a wrong JSON type and data after the JSON value are `BadResponse` in both modes.
-The client's own tests decode with strict mode on, so a field added to the contract without a client update fails CI.
+The client's tests against a real core construct `CoreClient(strict_responses=True)`, and the corpus tests decode with the strict default, so a field added to the contract without a client update fails CI.
 
 The version is the clearance release: the generator reads the repo's root `VERSION` file (`internal/release`),
 which is the version the `vX.Y.Z` tag names (the release workflow checks the two agree). The version bump PR edits
