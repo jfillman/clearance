@@ -39,6 +39,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **A second maintainer.** `riley-roooo` joins `jfillman` in `.github/CODEOWNERS` and `GOVERNANCE.md`. Every pull request now
+  needs an approving review from a maintainer who did not write it.
+
 - **A test keeps `docs/consumers.md` true (`tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
 - **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
   that has added fields to its answers does not break an older client. The new `Options.StrictResponses` (Go) and
