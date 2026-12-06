@@ -153,6 +153,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only, so the two
+  record the same release.
+- A switched Application keeps its plugin app/env parameters until the core holds the new pair. Before this, a label or
+  setting change could rewrite them first.
 - **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 
 ## [0.63.0] - 2026-12-05
