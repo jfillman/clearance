@@ -156,6 +156,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - With no app label setting, an Application whose name is not a DNS label (for example `web.prod`, or over 63 characters) is
   reported as blocked at once, with the reason and `labels.app` as the way out, instead of waiting for the core.
 - The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only.
+- **Flaky `go test -race` in the clearance-cmp plugin tests.** Under `-race` the sandbox tests re-executed the race-built test binary as the render step's shim, and ThreadSanitizer aborted (exit 66, "failed to allocate") once the shim had set its `RLIMIT_DATA`; the tests now build the shim without the detector, as the product ships it. The metrics concurrency test no longer races the 1s lock wait. Test-only; the limits and their enforcement are unchanged.
 - **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 
 ## [0.63.0] - 2026-12-05
