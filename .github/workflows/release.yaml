@@ -633,5 +633,8 @@ jobs:
           # The contract documents, the schemas and SHA256SUMS over everything in dist/ (PC-2).
           tools/release-assets.sh dist
           # A tag from a release line (release/X.Y) is created with --latest=false, so `latest` stays where it was.
-          mapfile -t release_args < <(tools/release-line.sh release-args "$GITHUB_REF_NAME" "$LINE")
+          # Captured first: a failing release-args (an empty or unknown LINE) stops the step here, which a process
+          # substitution would not.
+          args=$(tools/release-line.sh release-args "$GITHUB_REF_NAME" "$LINE")
+          mapfile -t release_args <<< "$args"
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" "${release_args[@]}"
