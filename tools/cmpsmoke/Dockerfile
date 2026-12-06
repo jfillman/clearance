@@ -3,7 +3,7 @@
 # repositories from. Never published. The build context is a directory the script fills:
 #   cmpsmoke   the stub, built for linux (CGO_ENABLED=0)
 #   repos/     the bare fixture repositories
-FROM alpine:3.22
+FROM alpine:3.24
 # git-http-backend is in git-daemon.
 RUN apk add --no-cache git git-daemon
 COPY cmpsmoke /usr/local/bin/cmpsmoke

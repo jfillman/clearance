@@ -1,0 +1,8 @@
+{
+  "apiVersion": "clearance.policy/v1",
+  "name": "broken",
+  "version": "1",
+  "tools": [
+    {"name": "broken.tool", "tier": 4, "target": "lower"}
+  ]
+}
