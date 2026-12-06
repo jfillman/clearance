@@ -11,12 +11,25 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
+  first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
+  built; every other path answers 503 meanwhile. `GET /readyz` answers 503 with the new body
+  `{"state":"verifying","verified":N,"of":M}` while the chain is re-hashed and `{"state":"starting"}` for the rest of the start
+  (`state`, `verified` and `of` are optional fields of `Ready` in the contract). Once ready, the full handler takes over on the
+  same port and the 200 body is unchanged. A SIGTERM during verification stops the core cleanly. The progress is also kept as
+  the gauges `clearance_core_verify_records` and `clearance_core_verify_total_records` (`core.StartProgress.WriteMetrics`); the
+  core has no `/metrics` listener yet, so nothing scrapes them.
 - **A Clearance UI section on the consumer page** (`docs/consumers.md`): the package tag, the tarball and its sha256 (from
   `web-ui.lock`), and a link to clearance-ui's host contract, which marks each of the package's exports stable or beta and
   describes the two identity models. `docs/web.md` links the contract too. Docs only.
 
 ### Changed
 
+- **FS-3: chart defaults for the core's start (provisional).** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
+  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain.
+  `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
+  `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
+  `docs/core.md` and `docs/install-openshift.md` follow.
 - **`docs/consumers.md`: the stability lists match the Go packages row.** `client/`, `pkg/issuerkeys` and `pkg/syncverify` are listed as Stable, `providers/argocd/crd` as Beta, and the Go API of `contract/` and `schemas/` as Internal, as the artifacts table has said since V-1. No code change.
 - **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
   paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and

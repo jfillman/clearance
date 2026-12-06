@@ -209,6 +209,11 @@ type Config struct {
 	// trust inputs.
 	VerifyListen string
 	Statements   server.StatementOptions
+	// VerifyProgress, when set, is called as Build verifies the stored chain from genesis (verified records, chain length).
+	// It runs on Build's goroutine and must not block. Run uses it for /readyz and the verify gauge.
+	VerifyProgress func(verified, of int64)
+	// VerifyBatch is the records read per batch when verifying the chain (0: the store's default, 1000). Tests set it small.
+	VerifyBatch int
 	// TLS is the optional https listener (CLEARANCE_TLS_LISTEN, _CERT_FILE, _KEY_FILE): the same handler beside Listen, the
 	// certificate re-read when the files change. Listen "off" (CLEARANCE_LISTEN=off) drops the plain listener and needs it.
 	TLS tlsutil.Listener
@@ -655,7 +660,7 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	case cfg.DSN == "":
 		return nil, errors.New("core: CLEARANCE_DSN is required (or --memory for an in-memory store, tests only)")
 	default:
-		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth})
+		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth, Progress: cfg.VerifyProgress, VerifyBatch: cfg.VerifyBatch})
 		if err != nil {
 			return nil, fmt.Errorf("core: opening the store: %w", err)
 		}
@@ -1076,19 +1081,13 @@ func (c *Core) refreshFeeds(ctx context.Context) {
 }
 
 // Run builds the core and serves it on cfg.Listen until ctx ends, then drains requests (ShutdownTimeout), stops
-// the loops and closes the store. ready, when set, gets the bound address once the listener is up.
+// the loops and closes the store. ready, when set, gets the bound address once the core is built and serving (the listener itself opens earlier and answers only /healthz and /readyz until then).
 func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr string)) error {
-	c, err := Build(ctx, cfg, nil, log)
-	if err != nil {
-		return err
-	}
-	defer c.Close()
 	if log == nil {
 		log = slog.Default()
 	}
-	if s, ok := cfg.Auth.(authn.Starter); ok {
-		s.Start(ctx) // the workload signing keys' refresh timer, until ctx ends
-	}
+	// The listeners open before Build, which verifies the whole chain and can take minutes on a long one. Until the
+	// server is built they answer /healthz (200) and /readyz (503, with the verify progress) and nothing else.
 	tlsLn, err := cfg.TLS.Listen()
 	if err != nil {
 		return fmt.Errorf("core: %w", err)
@@ -1102,17 +1101,32 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			return fmt.Errorf("core: listen %s: %w", cfg.Listen, err)
 		}
 	}
-	hs := c.Server.HTTPServer(cfg.Listen)
-	loopCtx, stopLoops := context.WithCancel(context.Background())
-	loopsDone := make(chan struct{})
-	go func() { c.Loops(loopCtx); close(loopsDone) }()
+	prog := &StartProgress{}
+	userProgress := cfg.VerifyProgress
+	cfg.VerifyProgress = func(v, of int64) {
+		prog.setVerifying(v, of)
+		if userProgress != nil {
+			userProgress(v, of)
+		}
+	}
+	swap := &SwapHandler{}
+	swap.Set(prog.Handler())
+	newSrv := func(addr string) *http.Server {
+		return &http.Server{
+			Addr: addr, Handler: swap,
+			ReadHeaderTimeout: server.ReadHeaderTimeout, ReadTimeout: server.ReadTimeout, WriteTimeout: server.WriteTimeout,
+			IdleTimeout: server.IdleTimeout, MaxHeaderBytes: 64 << 10,
+			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+		}
+	}
 	serveErr := make(chan error, 3)
+	var hs, ts *http.Server
 	if ln != nil {
+		hs = newSrv(cfg.Listen)
 		go func() { serveErr <- hs.Serve(ln) }()
 	}
-	var ts *http.Server
 	if tlsLn != nil {
-		ts = c.Server.HTTPServer(cfg.TLS.Addr)
+		ts = newSrv(cfg.TLS.Addr)
 		go func() { serveErr <- ts.Serve(tlsLn) }()
 		log.Info("clearance core serving https", "addr", tlsLn.Addr().String())
 	}
@@ -1120,6 +1134,67 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	if first == nil {
 		first = tlsLn
 	}
+	shutdown := func() {
+		sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
+		defer cancel()
+		if hs != nil {
+			_ = hs.Shutdown(sctx)
+		}
+		if ts != nil {
+			_ = ts.Shutdown(sctx)
+		}
+	}
+	log.Info("clearance core listening; verifying before it serves", "addr", first.Addr().String())
+	type built struct {
+		c   *Core
+		err error
+	}
+	buildCtx, cancelBuild := context.WithCancel(ctx)
+	defer cancelBuild()
+	buildDone := make(chan built, 1)
+	go func() {
+		c, err := Build(buildCtx, cfg, nil, log)
+		buildDone <- built{c, err}
+	}()
+	var c *Core
+	select {
+	case b := <-buildDone:
+		if b.err != nil {
+			shutdown()
+			if ctx.Err() != nil {
+				log.Info("clearance core stopped while starting", "reason", b.err.Error())
+				return nil
+			}
+			return b.err
+		}
+		c = b.c
+	case <-ctx.Done():
+		// A stop during verification: close the listeners, wait for Build to notice the cancelled context, release what it opened.
+		shutdown()
+		if b := <-buildDone; b.c != nil {
+			b.c.Close()
+		}
+		log.Info("clearance core stopped while starting")
+		return nil
+	case err := <-serveErr:
+		cancelBuild()
+		shutdown()
+		if b := <-buildDone; b.c != nil {
+			b.c.Close()
+		}
+		if errors.Is(err, http.ErrServerClosed) {
+			err = nil
+		}
+		return err
+	}
+	defer c.Close()
+	if s, ok := cfg.Auth.(authn.Starter); ok {
+		s.Start(ctx) // the workload signing keys' refresh timer, until ctx ends
+	}
+	loopCtx, stopLoops := context.WithCancel(context.Background())
+	loopsDone := make(chan struct{})
+	go func() { c.Loops(loopCtx); close(loopsDone) }()
+	swap.Set(c.Server.HTTPServer(cfg.Listen).Handler)
 	// The verify page (P-3) is a second listener, started only when CLEARANCE_VERIFY_LISTEN is set. With it unset nothing
 	// below runs: there is no socket for the public page.
 	var vs *http.Server
@@ -1128,13 +1203,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		if err != nil {
 			stopLoops()
 			<-loopsDone
-			_ = hs.Close()
-			if ts != nil {
-				_ = ts.Close()
-			}
-			if tlsLn != nil {
-				_ = tlsLn.Close()
-			}
+			shutdown()
 			return fmt.Errorf("core: verify listen %s: %w", cfg.VerifyListen, err)
 		}
 		// The statement index is read in the background, after the core serves, page by page; the page answers 503 until it is warm.
@@ -1158,8 +1227,10 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
 	defer cancel()
-	if err := hs.Shutdown(sctx); err != nil && runErr == nil {
-		runErr = err
+	if hs != nil {
+		if err := hs.Shutdown(sctx); err != nil && runErr == nil {
+			runErr = err
+		}
 	}
 	if ts != nil {
 		_ = ts.Shutdown(sctx)

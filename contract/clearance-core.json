@@ -3907,11 +3907,20 @@
           "mode": {
             "type": "string"
           },
+          "of": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "ok": {
             "type": "boolean"
           },
           "policy": {
             "$ref": "#/components/schemas/DecidePolicyRef"
+          },
+          "state": {
+            "type": "string"
           },
           "sync": {
             "oneOf": [
@@ -3931,6 +3940,12 @@
               {
                 "type": "null"
               }
+            ]
+          },
+          "verified": {
+            "type": [
+              "integer",
+              "null"
             ]
           }
         },
@@ -5627,7 +5642,7 @@
           }
         },
         "security": [],
-        "summary": "The store answers and the policy is loaded.",
+        "summary": "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
         "x-clearance-auth": "none",
         "x-clearance-max-body": 65536
       }

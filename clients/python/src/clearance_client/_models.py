@@ -2426,10 +2426,13 @@ class Ready(Model):
         Field("key_sets", "key_sets", ("list", ("ref", "AuthnKeySetStatus")), False),
         Field("ledger", "ledger", ("nullable", ("ref", "LedgerStatus")), False),
         Field("mode", "mode", ("str",), False),
+        Field("of", "of", ("nullable", ("int",)), False),
         Field("ok", "ok", ("bool",), True),
         Field("policy", "policy", ("ref", "PolicyRef"), True),
+        Field("state", "state", ("str",), False),
         Field("sync", "sync", ("nullable", ("ref", "SyncsendStatus")), False),
         Field("sync_receive", "sync_receive", ("nullable", ("ref", "SyncrecvStatus")), False),
+        Field("verified", "verified", ("nullable", ("int",)), False),
     )
 
     attestation: Attestation
@@ -2441,10 +2444,13 @@ class Ready(Model):
     key_sets: list[AuthnKeySetStatus] | None = None
     ledger: LedgerStatus | None = None
     mode: str | None = None
+    of: int | None = None
     ok: bool
     policy: PolicyRef
+    state: str | None = None
     sync: SyncsendStatus | None = None
     sync_receive: SyncrecvStatus | None = None
+    verified: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)

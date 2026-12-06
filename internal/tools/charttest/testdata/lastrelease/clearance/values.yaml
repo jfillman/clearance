@@ -370,8 +370,8 @@ core:
   # GOMEMLIMIT: "" = goMemLimit.percent of the limit below; "off" = none; or a Go size such as "200MiB".
   goMemLimit: ""
   resources:
-    requests: {cpu: 50m, memory: 64Mi}
-    limits: {memory: 256Mi}
+    requests: {cpu: 500m, memory: 128Mi}
+    limits: {memory: 512Mi}
   # How long the core may take to start: it verifies the whole chain from genesis before it listens.
   startupSeconds: 300
   serviceAccount:

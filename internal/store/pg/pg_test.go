@@ -501,3 +501,24 @@ func TestCancelMidWriteKeepsTheWriterConnectionAndLock(t *testing.T) {
 		t.Fatalf("head %d: the record is committed", n)
 	}
 }
+
+// Open reports the verification as it goes: from 0, rising by a batch, to the chain's length; later verifications do not.
+func TestOpenReportsVerifyProgress(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 7)
+	s.Close()
+	var got [][2]int64
+	s, err := Open(bg, dsn, Options{VerifyBatch: 3, Progress: func(v, of int64) { got = append(got, [2]int64{v, of}) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	want := [][2]int64{{0, 7}, {3, 7}, {6, 7}, {7, 7}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%v, want %v", got, want)
+	}
+	if _, err := s.Verify(bg, nil); err != nil || len(got) != len(want) {
+		t.Fatalf("a later verification reported progress: %v %v", got, err)
+	}
+}

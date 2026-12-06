@@ -653,10 +653,16 @@ type Health struct {
 type Ready struct {
 	OK bool `json:"ok"`
 	// Mode is the core's CLEARANCE_MODE: standard or hosted-recorder. A core that predates the mode leaves it out: absent means standard.
-	Mode   string           `json:"mode,omitempty"`
-	Error  string           `json:"error,omitempty"`
-	Policy decide.PolicyRef `json:"policy"`
-	Head   int64            `json:"head"`
+	Mode  string `json:"mode,omitempty"`
+	Error string `json:"error,omitempty"`
+	// State, Verified and Of appear only in the 503 a core answers while it is starting, before this server exists (then
+	// ok, policy and head are absent): state is "verifying" while the stored chain is re-hashed from genesis, with
+	// verified of the chain's of records done, and "starting" for the rest of the start.
+	State    string           `json:"state,omitempty"`
+	Verified *int64           `json:"verified,omitempty"`
+	Of       *int64           `json:"of,omitempty"`
+	Policy   decide.PolicyRef `json:"policy"`
+	Head     int64            `json:"head"`
 	// Degraded names the policy bundles whose sources could not be read (still 200: see readyz).
 	Degraded []string `json:"degraded,omitempty"`
 	// Attestation says whether the change attestation signer (C-2) runs. Off is not unready: nothing else depends on it.

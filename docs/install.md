@@ -181,10 +181,10 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `core.resources` | requests 50m / 64Mi, limit 256Mi | |
+| `core.resources` | requests 500m / 128Mi, limit 512Mi (provisional until the start benchmark is final) | Sized for the start: the core re-hashes the whole chain from genesis, one core at about 13,000 records a second (a 1M-record chain verifies in about 75 seconds with the full CPU request) and about 31 MB of memory at 100k records on a developer machine. There is no CPU limit on purpose: a limit would throttle that pass. Memory is the request plus headroom for the limit; `GOMEMLIMIT` follows the limit. |
 | `goMemLimit.{enabled,percent}` | true, 85 | Sets `GOMEMLIMIT` on every Go container (core, api, web, slack, grc) to `percent` of that container's own `resources.limits.memory`, computed in the chart (a whole number with a `Ki/Mi/Gi/Ti` or `K/M/G/T` suffix, or bytes); nothing is set for a container with no memory limit. Without it the Go runtime lets the heap reach about twice the live heap and returns freed memory to the OS lazily, so a pod's memory swings well above what it holds and can meet the OOM-killer; with it the collector works harder as the heap nears the limit. The limit also has to cover goroutine stacks and runtime overhead that `GOMEMLIMIT` does not count toward the heap goal, hence under 100%. |
 | `{core,api,web,slack,grc}.goMemLimit` | `""` | Overrides one container: a Go size such as `200MiB`, or `off` for no soft limit. A `GOMEMLIMIT` in the container's `extraEnv` wins over both: the chart then adds none of its own, so the container names it once. Prefer this field to `extraEnv`. The chart refuses a render in which any container's env names a variable twice (for example an `extraEnv` entry that repeats one the chart sets), because Kubernetes and Argo CD patch a container's env by name and a repeated name fails that patch. |
-| `core.startupSeconds` | 300 | The core verifies the whole chain before it listens; a long chain needs time. |
+| `core.startupSeconds` | 300 | The startup probe's budget on `/healthz`. The core listens first and answers `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`) while it verifies the whole chain, so the probe passes once the process is up and a long chain no longer needs a long budget; readiness holds traffic until the verification ends. |
 | `core.serviceAccount.{create,name,annotations}` | create | |
 | `core.{podAnnotations,podLabels,nodeSelector,tolerations,affinity,priorityClassName,hostAliases,extraEnv,extraVolumes,extraVolumeMounts}` | | |
 | `api.enabled` | true | |
@@ -280,8 +280,10 @@ helm test clearance -n clearance --logs
 
 - **The core restarts, never overlaps.** `Recreate` stops the old core before the new one starts: decisions are
   refused for the seconds in between (callers fail closed; the Go and Python clients report the core unavailable).
-  The new core verifies the chain from genesis before it serves; a chain that does not verify stops it from
-  starting rather than being extended.
+  The new core listens at once but answers only `/healthz` and `/readyz` while it verifies the chain from genesis
+  (`/readyz` is 503 with `verified` and `of`); it serves nothing else until that ends, and a chain that does not
+  verify stops it from starting rather than being extended. Read the progress from
+  `/readyz` through a port-forward.
 - **The api rolls.** One new pod at a time, never below `minAvailable`.
 - **Schema.** The core creates its tables with `CREATE ... IF NOT EXISTS` and changes nothing else, so an upgrade
   needs no migration step. Check the release notes for any that does.
