@@ -1,0 +1,4 @@
+# Known invalid: tier 3 may only be raised, so outside: 0 loosens it.
+approvers:
+  3:
+    outside: 0

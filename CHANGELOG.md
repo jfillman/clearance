@@ -37,7 +37,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   the Application's name, there is no environment label, and the release id is the plugin's own stamp. No other platform's
   label domain is spelled in `providers/argocd` any more (a boundary test holds it). An install that relied on the names
   that were built in must set the three values; the sidecar and the agent must be set alike.
+- **Published schemas for the policy bundle and for `clearance.yaml`.** `schemas/policy.schema.json` (`clearance.policy/v1`)
+  and `schemas/clearance-yaml.schema.json` (a repository's `clearance.yaml` as sent in a registration's `policy`), in the
+  same dialect and product-domain `$id` form as the other published schemas, embedded as `schemas.PolicyV1` and
+  `schemas.ClearanceYAMLV1`. Each is derived from the parser that reads the format (`decide.ParsePolicyBundle` and
+  `gate.Policy.Tightened`), and a test holds the schema and the parser to the same verdict on a table of edge cases and
+  validates every policy file and `clearance.yaml` in `docs/examples`, `testdata` and `tests`, plus a known-invalid fixture
+  for each that must be rejected with the failing path. New worked examples: `docs/examples/clearance.yaml` and
+  `docs/examples/policy-bundle.json`. Linked from `docs/core.md` and `docs/gate.md`.
+
+- **Release assets: the contract documents, the schemas and a `SHA256SUMS` file.** Each release now attaches `clearance-core.json`,
+  `clearance-api.json`, `sync.schema.json`, every `*.schema.json` under `schemas/`, the beta `agent-definition.schema.json` and a
+  `SHA256SUMS` covering every asset (`tools/release-assets.sh`).
+
 - **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
+
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
@@ -134,6 +148,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
   `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.
+
+### Fixed
+
+- **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 
 ## [0.63.0] - 2026-12-05
 

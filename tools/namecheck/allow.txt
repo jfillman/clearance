@@ -45,8 +45,10 @@ providers/observe-k8s/collector/health.go 1
 providers/observe-k8s/receiver/receiver.go 2
 schemas/change-attestation.schema.json 3
 schemas/change-description.schema.json 1
+schemas/clearance-yaml.schema.json 1
 schemas/change-request.schema.json 1
 schemas/evidence.schema.json 1
 schemas/kind.schema.json 1
+schemas/policy.schema.json 1
 schemas/schemas.go 1
 schemas/statement.schema.json 1
