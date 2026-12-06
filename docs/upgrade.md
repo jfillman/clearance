@@ -118,7 +118,9 @@ backup holds neither migration 3's tables nor any mirrored record received after
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
 the label that names the environment, and the annotation a chart renders its release id under. They are settings now, and
 empty (the default) is the built-in fallback: the app is the Application's name, there is no environment label, and the release id
-is the plugin's own stamp. An install that relied on the old names must set them to keep the old behaviour:
+is the plugin's own stamp (taken from `releaseTracking.releaseId` in the value files, otherwise there is none). The app must then
+be a DNS label (at most 63 characters), as the core requires: an Application whose name is not one is reported as blocked with
+this reason until `labels.app` names the app. An install that relied on the old names must set them to keep the old behaviour:
 
 | What | Agent chart value | Sidecar environment variable | Former built-in name |
 | --- | --- | --- | --- |
@@ -138,8 +140,9 @@ so a comment that contains it counts):
 | the former annotation | always |
 | any other value | never |
 
-An entry that is not served is a one-time miss: that app does one render without a last-known-good, and the next cleared render
-writes its entry again.
+An entry the table allows is served only when last-known-good is enabled (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`) and the usual checks
+pass: the core confirms the remembered change, and the outage policy applies as for any last-known-good. An entry that is not
+served is a miss, and it lasts until the app's next cleared render writes a new entry: until then that app has no fallback.
 
 ## Adding a migration
 

@@ -153,6 +153,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- While a switched Application waits for the core to take its new pair, its outcomes and exceptions are recorded under the
+  app and environment its plugin parameters still hold, so the core attaches them to its changes.
+- With no app label setting, an Application whose name is not a DNS label (for example `web.prod`, or over 63 characters) is
+  reported as blocked at once, with the reason and `labels.app` as the way out, instead of waiting for the core. The same
+  check now runs before the wait for the core to take a new pair.
 - The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only, so the two
   record the same release.
 - A switched Application keeps its plugin app/env parameters until the core holds the new pair. Before this, a label or

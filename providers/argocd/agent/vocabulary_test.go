@@ -172,3 +172,83 @@ func TestASwitchedApplicationIsNotRewrittenToANewPairBeforeTheCoreHoldsIt(t *tes
 		t.Fatalf("the plugin source is %q after the core took the new pair", p["app"])
 	}
 }
+
+// defaultOptInAgent is an opt-in agent with no app label setting (the Application's name is its app).
+func defaultOptInAgent(t *testing.T, w *optWorld) *agent.Agent {
+	t.Helper()
+	a, err := agent.New(agent.Config{ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
+		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}}},
+		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Load(bg); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// OS-12: while a switched Application waits for the core to take its new pair it keeps its plugin parameters, and its
+// outcomes are recorded under them (what its changes were registered under), so the core attaches them.
+func TestASwitchedApplicationsOutcomeIsRecordedUnderItsRetainedIdentity(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	a := defaultOptInAgent(t, w)
+	w.core.reportDown = true
+	_ = a.ReconcileOptIn(bg)
+	app := w.app("web-prod")
+	app.Op = succeeded("2026-11-07T12:00:00Z")
+	req, err := a.OutcomeRecord(bg, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Record.App == nil || *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
+		t.Errorf("recorded under %v / %v, want the retained web/prod, not the derived web-prod", req.Record.App, req.Record.Destination["environment"])
+	}
+}
+
+// OS-12: the core takes an app that is a DNS label (63 characters), so with no app label setting an Application whose name is
+// not one cannot be switched. It is reported as blocked at once, with the way out, and never waits for the core.
+func TestAnApplicationNameThatIsNotADNSLabelIsBlockedWithTheWayOut(t *testing.T) {
+	for _, name := range []string{"web.prod", strings.Repeat("a", 64)} {
+		w := newOptWorld(t)
+		w.addApp(name, "app-a", protect()).Labels = nil
+		a := defaultOptInAgent(t, w)
+		before := w.writes()
+		_ = a.ReconcileOptIn(bg)
+		w.noNewWrites(before, "a name the core would refuse", "put")
+		var st map[string]string
+		if err := jsonUnmarshal(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"], &st); err != nil {
+			t.Fatal(err)
+		}
+		got := st["argocd-apps/"+name]
+		if !strings.HasPrefix(got, "blocked: ") || !strings.Contains(got, "not a DNS label") || !strings.Contains(got, "labels.app") {
+			t.Errorf("%.20s: status %q: want blocked, the reason and labels.app", name, got)
+		}
+		if len(w.core.reports) != 0 {
+			t.Errorf("a pair the core would refuse was reported: %v", w.core.reports)
+		}
+	}
+}
+
+// OS-12: an invalid new identity is reported as such, not as waiting for the core.
+func TestAnInvalidNewIdentityIsNotWaitedFor(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	w.app("web-prod") // switched under app=web
+	for i := range w.kube.apps {
+		w.kube.apps[i].Labels[agent.LabelAppName] = "foo.bar"
+	}
+	w.core.reportDown = true
+	_ = w.reconcile()
+	var st map[string]string
+	if err := jsonUnmarshal(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"], &st); err != nil {
+		t.Fatal(err)
+	}
+	if got := st["argocd-apps/web-prod"]; !strings.Contains(got, "not a DNS label") {
+		t.Errorf("status %q: want the DNS-label error, not a wait", got)
+	}
+}

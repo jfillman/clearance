@@ -393,12 +393,26 @@ func carrier(srcs []json.RawMessage) (repo, rev, path string, err error) {
 	return "", "", "", errors.New("no git source to carry the plugin (every source is a chart from an HTTP or OCI repository)")
 }
 
-// desiredSource is the plugin source an Application is to have, from its original sources.
-func (a *Agent) desiredSource(c appClass, originals []json.RawMessage, scopes []string, shape string) (json.RawMessage, error) {
+// identityErr is why the Application's app, environment and cluster cannot be the plugin's parameters: each must be a DNS
+// label (the plugin and the core both require it). With no app label setting the app is the Application's own name, which
+// need not be one; the message says how to name the app instead.
+func (a *Agent) identityErr(c appClass) error {
 	for _, p := range []struct{ name, v string }{{"app", c.gateApp}, {"env", c.env}, {"cluster", a.cfg.Cluster}} {
 		if !dnsLabel.MatchString(p.v) {
-			return nil, fmt.Errorf("%s %q is not a DNS label, which the plugin requires", p.name, p.v)
+			hint := ""
+			if p.name == "app" && a.cfg.AppLabel == "" {
+				hint = " (no app label is configured, so the app is the Application's name: set labels.app (CLEARANCE_APP_LABEL) to a label that names the app, or rename the Application)"
+			}
+			return fmt.Errorf("%s %q is not a DNS label, which the plugin requires%s", p.name, p.v, hint)
 		}
+	}
+	return nil
+}
+
+// desiredSource is the plugin source an Application is to have, from its original sources.
+func (a *Agent) desiredSource(c appClass, originals []json.RawMessage, scopes []string, shape string) (json.RawMessage, error) {
+	if err := a.identityErr(c); err != nil {
+		return nil, err
 	}
 	repo, rev, path, err := carrier(originals)
 	if err != nil {
@@ -669,6 +683,13 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 			a.opt().status[c.key()] = "skipped this pass: " + c.envErr.Error()
 			a.warnOnce(c.key(), "the Application is skipped this pass: "+c.envErr.Error())
 			continue
+		}
+		if c.blockedWhy == "" {
+			if err := a.identityErr(c); err != nil { // before any wait for the core: a name that can never be accepted is reported as such
+				a.opt().status[c.key()] = "blocked: " + err.Error()
+				a.warnOnce(c.key(), "the Application asks for protection and is not switched: "+err.Error())
+				continue
+			}
 		}
 		regate := c.ruled && a.exemptReleased(c.key())
 		if c.switched && regate && a.pairAccepted(c) {

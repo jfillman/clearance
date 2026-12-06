@@ -224,7 +224,7 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(a.gateApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(a.recordApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
 		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.appEnvironment(ctx, app),
@@ -241,9 +241,31 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	return req, nil
 }
 
+// retainedIdentity is the app and environment an Application on the plugin source holds in its plugin parameters: what
+// its changes were registered under. While a switched Application waits for the core to take a new pair it keeps them, so
+// its outcomes and exceptions are recorded under them (the core attaches them to the change), until the switch completes.
+func (a *Agent) retainedIdentity(app Application) (appName, env string, ok bool) {
+	_, params, isPlugin := a.pluginSource(app)
+	if !isPlugin || params["app"] == "" || params["env"] == "" {
+		return "", "", false
+	}
+	return params["app"], params["env"], true
+}
+
+// recordApp is the app a record of this Application is filed under: the plugin's retained parameter, else the derived name.
+func (a *Agent) recordApp(app Application) string {
+	if v, _, ok := a.retainedIdentity(app); ok {
+		return v
+	}
+	return a.gateApp(app)
+}
+
 // appEnvironment is the environment a change for app is registered under: the Application's environment label
 // (Config.EnvLabel; whatever stamps it is expected to give the CMP the same value as PARAM_ENV), else the namespace's.
 func (a *Agent) appEnvironment(ctx context.Context, app Application) string {
+	if _, env, ok := a.retainedIdentity(app); ok {
+		return env
+	}
 	if v := a.appEnvLabel(app); v != "" {
 		return v
 	}
