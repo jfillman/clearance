@@ -238,14 +238,47 @@ func ContentHash(lastApplied string, strip ...string) (string, error) {
 // foreignParams are the plugin parameters of an Application on the plugin that the agent did not switch (set up by hand: it
 // is left alone), or nil for any other. The marker is two halves, as in classification: both, agreeing, are the agent's.
 func (a *Agent) foreignParams(app Application) map[string]string {
-	_, params, ok := a.pluginSource(app)
-	if !ok {
+	params := a.soleClearancePluginParams(app)
+	if params == nil {
 		return nil
 	}
 	if m := app.Annotations[AnnSwitched]; (m == "source" || m == "sources") && params["switched"] == m {
 		return nil
 	}
 	return params
+}
+
+// soleClearancePluginParams are the parameters of the one source of the Application that is this agent's plugin, for attribution
+// only: ref-only and other sources are ignored, so spec.sources=[plugin, ref] is read as the plugin source. With none, or more
+// than one, it is nil (the fallback is the agent's own resolution). Classification and the switch still use pluginSource.
+func (a *Agent) soleClearancePluginParams(app Application) map[string]string {
+	srcs := app.Sources
+	if len(srcs) == 0 && len(app.Source) > 0 {
+		srcs = []json.RawMessage{app.Source}
+	}
+	var found map[string]string
+	for _, raw := range srcs {
+		var w struct {
+			Plugin *struct {
+				Name       string `json:"name"`
+				Parameters []struct {
+					Name   string `json:"name"`
+					String string `json:"string"`
+				} `json:"parameters"`
+			} `json:"plugin"`
+		}
+		if json.Unmarshal(raw, &w) != nil || w.Plugin == nil || w.Plugin.Name != a.cfg.OptIn.PluginName {
+			continue
+		}
+		if found != nil {
+			return nil // more than one generating source: not attributable to one
+		}
+		found = map[string]string{}
+		for _, p := range w.Plugin.Parameters {
+			found[p.Name] = p.String
+		}
+	}
+	return found
 }
 
 // attributedApp is the app a refusal record or an outcome is attributed to, and a break-glass window is looked up under. For

@@ -226,14 +226,19 @@ func TestAForeignApplicationWithAnInvalidNameGetsNoRenameAdvice(t *testing.T) {
 // parameter), so an app-scoped break-glass window for that app is found. This is attribution only: the agent's own gateApp is
 // still used for an Application it switched, and nothing here selects a grant.
 func TestARefusalOfAForeignApplicationUsesThePluginsApp(t *testing.T) {
-	for name, tc := range map[string]struct{ src, wantApp string }{
-		"hand-configured":   {handPlugin, "web"},
-		"not on the plugin": {origHelm, "web-prod"},
+	for name, tc := range map[string]struct {
+		srcs    []string
+		wantApp string
+	}{
+		"hand-configured":                    {[]string{handPlugin}, "web"},
+		"multi-source with a ref-only one":   {[]string{handPlugin, origVals}, "web"},
+		"two plugin sources are not one app": {[]string{handPlugin, handPlugin}, "web-prod"},
+		"not on the plugin":                  {[]string{origHelm}, "web-prod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newOptWorld(t)
 			w.kube.protect("app-web", map[string]string{agent.LabelEnvironment: "prod"})
-			w.addApp("web-prod", "app-web", nil, tc.src).Labels = nil
+			w.addApp("web-prod", "app-web", nil, tc.srcs...).Labels = nil
 			web := "web"
 			w.core.windows = []agent.Window{{ID: "bg-1", Cluster: "hangar-prod", Env: "prod", App: &web}}
 			a := defaultOptInAgent(t, w)
