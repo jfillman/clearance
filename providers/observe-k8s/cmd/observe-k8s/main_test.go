@@ -41,7 +41,7 @@ func TestPolicyRenderThenCheck(t *testing.T) {
 // `normalize` turns a recorded export into what `clearance observe replay` reads, and the result runs.
 func TestNormalizeProducesReplayInput(t *testing.T) {
 	var out bytes.Buffer
-	if err := normalize([]string{"--source", "eks", "--scope", "prod-1", "../../readers/testdata/eks.jsonl"}, &out); err != nil {
+	if err := normalize([]string{"--source", "eks", "--scope", "prod-1", "../../../../internal/providers/observe-k8s/readers/testdata/eks.jsonl"}, &out); err != nil {
 		t.Fatal(err)
 	}
 	rs, err := pipeline.Default()

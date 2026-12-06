@@ -83,7 +83,7 @@ each can be rolled back to the one before it by setting the step back.
 
 **Grants are a projection of the feed.** Through step 2 the agent writes every grant to both groups. The same desired
 set, from the same verified pass over the core's signed grant feed, is reconciled into each group (`reconcile` in
-`providers/argocd/agent/grants.go`). Expiry runs on both. No object is copied from one group to the other, and no grant
+`internal/providers/argocd/agent/grants.go`). Expiry runs on both. No object is copied from one group to the other, and no grant
 is migrated by hand. The `D` group's grants carry their labels under `D/` (the agent's REST layer translates at the
 boundary). A failure writing the second group never holds the first.
 
@@ -172,7 +172,7 @@ These keys keep the legacy prefix at every step, and are follow-ups:
 
 1. **Decide `D`** (Strip Board Y-55). The decision is permanent.
 2. **Clearance release.** Set `product.DefaultDomain = "D"`. Point SDK-1's schema base and `FirstPartyPrefix` at it
-   (above). Shrink `tools/namecheck/allow.txt`. Release notes: verifiers accept both predicate types.
+   (above). Shrink `internal/tools/namecheck/allow.txt`. Release notes: verifiers accept both predicate types.
 3. **Core and api.** Set `productDomain: D` on the clearance chart. New attestations carry `https://D/change-attestation/v1`.
    Check that a packet signed before the change still verifies (`clearance verify` on an old packet; the unit test is
    `internal/attest/product_test.go`).
@@ -190,12 +190,12 @@ These keys keep the legacy prefix at every step, and are follow-ups:
 
 The tests in CI cover every step with the example domain: `providers/argocd/crd/test_domain.py` (a real kube-apiserver:
 steps 1, 2 and 3, the rollbacks, the guard refusing while a legacy-only object exists and while a policy reads the
-legacy CRD), the agent's unit tests (`providers/argocd/agent/domain_test.go`), the plugin's
+legacy CRD), the agent's unit tests (`internal/providers/argocd/agent/domain_test.go`), the plugin's
 (`providers/argocd/cmp/domain_test.go`), the webhook's and the chart's.
 
 ## The guard against new Hangar names
 
-`tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) outside the
-docs, the changelog and the test fixtures, beyond `tools/namecheck/allow.txt`. That file lists the legacy defaults and
+`internal/tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) outside the
+docs, the changelog and the test fixtures, beyond `internal/tools/namecheck/allow.txt`. That file lists the legacy defaults and
 the references that predate the guard, as a line count per file. It only ever shrinks. A new legacy name goes through
 `internal/product`, never as a new literal.

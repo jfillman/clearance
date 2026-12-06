@@ -464,10 +464,10 @@ service account (from `serviceAccount.name` and the release namespace), the wait
 group from `productDomain` (the domain's policy alone, so `domainMigration.step: 3`; for steps 1 and 2 render them with
 `clearance product-domain policy`), `admission.createClock`, and Warn or Deny from `gate.enforce` under its existing guard
 (Deny is refused unless grant expiry enforces, or `grantExpiry.acceptResidualRisk` is set). Apply the policy in a later Argo
-CD sync wave than the grant-expiry webhook. CI: a Go test (`tools/charttest`) fails when `admission.yaml` and the chart's
-render with `tools/charttest/testdata/admission-example-values.yaml` differ, renders the Deny and no-CA forms, checks the
+CD sync wave than the grant-expiry webhook. CI: a Go test (`internal/tools/charttest`) fails when `admission.yaml` and the chart's
+render with `internal/tools/charttest/testdata/admission-example-values.yaml` differ, renders the Deny and no-CA forms, checks the
 domain form against `crd.Policy`, and checks the missing-identity failure; the `admission-policy` envtest runs on the
-generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
+generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
 The group `clearance.hangar.io` and the gate's label and annotation prefix are the legacy names. A product domain
 moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
@@ -1288,7 +1288,7 @@ subject kind.
 
 ## The Argo CD agent (G-ARGO-3, Built)
 
-Status: **Built**; tested against a fake Argo CD (`providers/argocd/agent`, `go test`) and **passing the provider
+Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/agent`, `go test`) and **passing the provider
 conformance suite** as `argocd-agent` (G-ARGO-9, with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
 [the provider protocol](provider-protocol.md#the-gates-adapters-g-tf-7-g-argo-9)). The gate is **live on hangar-prod in
 Warn mode, not Deny** (reported by the owner, 2026-11-09): admission warns about what a grant does not list and refuses
@@ -1510,7 +1510,7 @@ What cluster scope still limits:
 
 Status: **Built**, off by default; tested in Go (table-driven, a replay of every `test_admission.py` case against the handler) and against a
 real kube-apiserver (`providers/argocd/grantexpiry/test_webhook.py`, envtest, CI `admission-policy`). **Not applied** to any cluster: an
-installer turns it on (values below). Code: [`providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/providers/argocd/grantexpiry/); chart:
+installer turns it on (values below). Code: [`internal/providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/providers/argocd/grantexpiry/); chart:
 `charts/clearance-argocd-agent`, `grantExpiry`.
 
 **What you get.**
@@ -2918,11 +2918,11 @@ server-side apply, `ignoreDifferences`, pruning), and not the live objects, whos
 
 ### Annotation opt-in (G-ARGO-10c, Built)
 
-Status: **Built** in `providers/argocd/agent` (the opt-in, `optin.go`, `merged.go`, `protect.go`), `internal/gate` and `internal/server`
+Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, `merged.go`, `protect.go`), `internal/gate` and `internal/server`
 (the protected pairs), `internal/argosrc` (the scope rules, now shared with the plugin) and `charts/clearance-argocd-agent`, with unit,
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
-(`tools/charttest`). **Nothing is deployed and nothing here was run against a live cluster: Unverified.** G-ARGO-10d to 10h are
+(`internal/tools/charttest`). **Nothing is deployed and nothing here was run against a live cluster: Unverified.** G-ARGO-10d to 10h are
 not built (below).
 
 An Application opts in with the annotation `clearance.hangar.io/protect: "true"` (exactly that value; `True`, `yes`, `1` and the

@@ -79,6 +79,14 @@ func isTestSupport(rel string) bool {
 	return false
 }
 
+// isProviderOrTool is the provider libraries and test tools that live under internal/ so they are not importable
+// (V-1). They were outside the core's directories before the move and stay outside it: the provider's own check is
+// TestTheArgoProviderNamesNoHangarDomain.
+func isProviderOrTool(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	return strings.HasPrefix(rel, "internal/providers/") || strings.HasPrefix(rel, "internal/tools/")
+}
+
 // coreFiles is every non-test file under the core's directories, by path relative to the module root.
 func coreFiles(t *testing.T) []string {
 	t.Helper()
@@ -89,7 +97,7 @@ func coreFiles(t *testing.T) []string {
 				return err
 			}
 			rel, _ := filepath.Rel(root, p)
-			if !isTestSupport(rel) {
+			if !isTestSupport(rel) && !isProviderOrTool(rel) {
 				out = append(out, filepath.ToSlash(rel))
 			}
 			return nil
@@ -346,7 +354,7 @@ func TestTheGatewayChecksSeeWhatTheyShould(t *testing.T) {
 // (labels.app, labels.env, annotations.releaseId; CLEARANCE_APP_LABEL, CLEARANCE_ENV_LABEL,
 // CLEARANCE_RELEASE_ANNOTATION), so no other platform's label or annotation domain is spelled in its code. The product's
 // own legacy group (clearance.hangar.io, N-7) is the one name it still spells, until the product domain is set.
-const providerDir = "providers/argocd"
+var providerDirs = []string{"providers/argocd", "internal/providers/argocd"}
 
 var hangarDomain = regexp.MustCompile(`(?i)hangar\.io`)
 
@@ -376,28 +384,30 @@ func exempt(l string, at int) bool {
 func providerSources(t *testing.T) []string {
 	t.Helper()
 	var out []string
-	err := filepath.WalkDir(filepath.Join(root, providerDir), func(p string, e os.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return err
-		}
-		n := e.Name()
-		switch filepath.Ext(n) {
-		case ".go", ".py", ".yaml", ".yml", ".sh", ".tpl":
-		default:
+	for _, providerDir := range providerDirs {
+		err := filepath.WalkDir(filepath.Join(root, providerDir), func(p string, e os.DirEntry, err error) error {
+			if err != nil || e.IsDir() {
+				return err
+			}
+			n := e.Name()
+			switch filepath.Ext(n) {
+			case ".go", ".py", ".yaml", ".yml", ".sh", ".tpl":
+			default:
+				return nil
+			}
+			if strings.HasSuffix(n, "_test.go") || strings.HasPrefix(n, "test_") || strings.Contains(filepath.ToSlash(p), "/testdata/") {
+				return nil
+			}
+			if strings.Contains(filepath.ToSlash(p), "/crd/") { // the product's own CRDs: <plural>.<legacy group> names
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			out = append(out, rel)
 			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		if strings.HasSuffix(n, "_test.go") || strings.HasPrefix(n, "test_") || strings.Contains(filepath.ToSlash(p), "/testdata/") {
-			return nil
-		}
-		if strings.Contains(filepath.ToSlash(p), "/crd/") { // the product's own CRDs: <plural>.<legacy group> names
-			return nil
-		}
-		rel, _ := filepath.Rel(root, p)
-		out = append(out, rel)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	return out
 }

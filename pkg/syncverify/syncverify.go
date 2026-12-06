@@ -15,6 +15,8 @@
 // the same wherever it is computed. A refusal is a *Failure: a stable Code (the error vocabulary of
 // contract/sync.schema.json), the index of the record or entry it is about, and whether resending the same request
 // could ever succeed.
+//
+// Stability: Stable (docs/consumers.md): the exported API changes only under the version policy and the deprecation rule.
 package syncverify
 
 import (

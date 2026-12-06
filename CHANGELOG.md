@@ -9,6 +9,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
+  paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and
+  `internal/providers/argocd/grantexpiry`; `providers/observe-aws/{collector,detect,digest,digest/digesttest,feeds,scope}` and
+  `providers/observe-k8s/{auditpolicy,collector,queue,readers,receiver}` moved to the same paths under `internal/providers/`;
+  `tools/charttest`, `tools/imagectx` and `tools/namecheck` are now `internal/tools/...`. No binary, image or chart changes:
+  the `cmd/` directories, Dockerfiles, image and binary names and chart paths stay where they were. What stays importable is
+  listed in `tools/publicapi/allowlist.txt` (`client`, `pkg/issuerkeys`, `pkg/syncverify`, `contract`, `schemas`, and
+  `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
+  comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
+  for their Go API; their JSON files are the published surface.
+
 ### Deprecated
 
 - **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.

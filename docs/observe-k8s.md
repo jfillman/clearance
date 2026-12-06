@@ -32,7 +32,7 @@ It is an observed provider ([provider-protocol.md](provider-protocol.md#the-obse
 - **No Secret body ever leaves the API server's wire into a record, a queue file or a log.** Four layers, any one of
   which is enough:
   1. The shipped audit policy records Secrets at `Metadata` at most, first in the policy so no later rule can widen it
-     (`providers/observe-k8s/auditpolicy`). A **build-failing test** (`TestShippedPolicyNeverRecordsASecretBody`) probes
+     (`internal/providers/observe-k8s/auditpolicy`). A **build-failing test** (`TestShippedPolicyNeverRecordsASecretBody`) probes
      every verb, namespace, user and group the policy names, and `observe-k8s policy check` runs the same probe on any
      policy file. `Render` refuses to emit a policy that fails it.
   2. The receiver cuts `requestObject` and `responseObject` from any event about a Secret (or a service-account token, or
@@ -285,7 +285,7 @@ restarting is not seen on the stream; the reconciler is the backstop for that.
 
 ## Managed clusters (fixture-tested only)
 
-`providers/observe-k8s/readers`: EKS (CloudWatch Logs, the `kube-apiserver-audit` stream, the message is the audit event),
+`internal/providers/observe-k8s/readers`: EKS (CloudWatch Logs, the `kube-apiserver-audit` stream, the message is the audit event),
 GKE (Cloud Logging `k8s.io` entries, mapped to the audit event shape: principal, verb from the method, object from
 `resourceName`, gRPC status to HTTP code, request and response bodies) and AKS (the `kube-audit` or `kube-audit-admin`
 diagnostic category, `properties.log`). Each declares its latency (EKS and GKE 2 min, AKS 5 min; measure your own) and the
@@ -423,7 +423,7 @@ what is assessed, as for any source. The input's field names above are from the 
 
 ## The audit policy
 
-`observe-k8s policy render --namespaces shop,payments` writes it (the template, `providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
+`observe-k8s policy render --namespaces shop,payments` writes it (the template, `internal/providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
 is the documentation). First match wins:
 
 1. Secrets and `serviceaccounts/token` at `Metadata` (reads of Secrets dropped); token and access reviews dropped.

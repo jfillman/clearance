@@ -1366,4 +1366,4 @@ What the core is not, as tests over its non-test source (`internal/`, `cmd/`, `c
   or one of its products, with one recorded exception (the embedded agent-definition schema).
 
 Comments are not checked: they may say where a port came from. Each check has a test that it finds what it should. The image (`Dockerfile`) and the Helm chart (`charts/clearance`) are
-in [install.md](install.md); every variable above is a chart value, and `tools/charttest` fails when one is not.
+in [install.md](install.md); every variable above is a chart value, and `internal/tools/charttest` fails when one is not.

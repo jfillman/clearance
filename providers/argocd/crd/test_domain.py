@@ -137,7 +137,7 @@ def main():
             env = dict(os.environ, CLEARANCE_ENVTEST_API=server, CLEARANCE_ENVTEST_TOKEN_FILE=str(token_file),
                        CLEARANCE_ENVTEST_CA_FILE=str(k.dir / "certs" / "apiserver.crt"), CLEARANCE_ENVTEST_PHASE=phase,
                        CLEARANCE_ENVTEST_DOMAIN=D)
-            r = subprocess.run(["go", "test", "-count=1", "-run", "^TestEnvtestDomainPass$", "-v", "./providers/argocd/agent/"],
+            r = subprocess.run(["go", "test", "-count=1", "-run", "^TestEnvtestDomainPass$", "-v", "./internal/providers/argocd/agent/"],
                                cwd=ROOT, env=env, capture_output=True, text=True)
             return r.returncode == 0, (r.stdout + r.stderr)[-1500:]
 

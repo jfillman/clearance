@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# The Argo CD gate's agent (providers/argocd/agent) and its grant-expiry webhook (providers/argocd/grantexpiry): two static
+# The Argo CD gate's agent (internal/providers/argocd/agent) and its grant-expiry webhook (internal/providers/argocd/grantexpiry): two static
 # binaries on distroless static, nonroot (uid 65532), no shell; the agent is the entrypoint. Build from the repository root:
 #
 #   docker buildx build -f providers/argocd/agent/Dockerfile --platform linux/amd64,linux/arm64 \
@@ -36,7 +36,7 @@ LABEL org.opencontainers.image.title="clearance-argocd-agent" \
       org.opencontainers.image.licenses="NOASSERTION" \
       org.opencontainers.image.version="${VERSION}"
 COPY --from=build /out/argocd-agent /argocd-agent
-# The grant-expiry webhook (providers/argocd/grantexpiry, I-44) ships in the same image and runs as its own Deployment
+# The grant-expiry webhook (internal/providers/argocd/grantexpiry, I-44) ships in the same image and runs as its own Deployment
 # (the chart's grantExpiry, command /grant-expiry): never in the agent's process.
 COPY --from=build /out/grant-expiry /grant-expiry
 USER 65532:65532

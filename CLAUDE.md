@@ -9,7 +9,9 @@ Read `README.md` and `CONTRIBUTING.md` first. This file adds what a session need
 ## Layout
 
 - `cmd/`: the binaries. `internal/`, `pkg/`: the core packages (decide, gate, evidence, store, api, server, ...).
-- `providers/`: argocd (agent, CMP plugin, grant expiry, CRDs), observe-k8s, observe-aws.
+- `providers/`: the `cmd/` mains, Dockerfiles and the CMP plugin and PreSync wait mains of argocd, observe-k8s and observe-aws; their
+  library packages are under `internal/providers/`. The only importable packages are in `tools/publicapi/allowlist.txt`: a new
+  one needs a stability doc (Stable, Beta, Internal) and an approved plan; otherwise put it under `internal/`.
 - `charts/`: five Helm charts (clearance, clearance-argocd-agent, clearance-observe-k8s, clearance-observe-aws,
   clearance-witness). Chart versions come from the release tag; `Chart.yaml` stays `0.0.0-dev`.
 - `contract/`: the generated OpenAPI documents. `client/`: the Go client. `clients/python/`: the generated Python
@@ -27,7 +29,7 @@ go test -race ./...                    # Postgres tests skip without CLEARANCE_T
 tools/fuzz-all.sh 10s
 go run ./tools/pyclient -check && pytest -q clients/python
 helm lint charts/<chart> --strict -f charts/<chart>/ci/<file>-values.yaml
-go test ./tools/charttest/
+go test ./internal/tools/charttest/
 tools/dco/check.sh origin/main HEAD
 ```
 
@@ -41,7 +43,7 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
   `contract/clearance-api.json`. Tests fail if they are stale.
 - Python client: `go run ./tools/pyclient` (CI runs `-check`).
 - Schema `$id`s: `go test ./schemas -update`, then regenerate the contract.
-- Chart golden files: `tools/charttest/testdata`.
+- Chart golden files: `internal/tools/charttest/testdata`.
 
 ## Rules
 
@@ -54,7 +56,7 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
   and `CHANGELOG.md`; maintainers cut tags.
 - **Stand alone.** Nothing here may need a repository, cluster, chart, service or name of the platform family
   (see `README.md`) to build, install or run. New API groups, labels and annotations derive from the product-domain
-  setting (`internal/product`), never a literal domain. `tools/namecheck` fails on any new platform name outside
+  setting (`internal/product`), never a literal domain. `internal/tools/namecheck` fails on any new platform name outside
   `docs/`, the changelog and test fixtures: reword, do not add to its allow list. Existing names are being removed
   in a planned separation, so do not remove them either unless your task says so. The family's colours and type are
   intended.

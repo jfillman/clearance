@@ -2,7 +2,7 @@ package server_test
 
 // O-4: the observe-aws collector through the whole core over HTTP: a console change is an exception with its actor,
 // its Config diff and a resolution, a gated apply is not, a StopLogging flips the account's health, and a redelivery
-// is the core's duplicate. The collector's own logic is tested in providers/observe-aws/collector; this proves the
+// is the core's duplicate. The collector's own logic is tested in internal/providers/observe-aws/collector; this proves the
 // records it builds are ones the core accepts.
 
 import (
@@ -13,12 +13,12 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
+	awsscope "github.com/jfillman/clearance/internal/providers/observe-aws/scope"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/vocab"
 	"github.com/jfillman/clearance/internal/vocab/vocabtest"
-	"github.com/jfillman/clearance/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/providers/observe-aws/detect"
-	awsscope "github.com/jfillman/clearance/providers/observe-aws/scope"
 )
 
 type applies []detect.Apply

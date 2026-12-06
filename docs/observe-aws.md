@@ -146,7 +146,7 @@ account role needs `cloudtrail:DescribeTrails`, `GetTrailStatus` and `GetEventSe
 ## Detector stages (absorbed from G-TF-5)
 
 The untraced-apply witness (state-bucket versions no `deploy.outcome` window explains, with the CloudTrail principal) and the
-scheduled plan as the drift detector (`terraform plan -detailed-exitcode`) are `providers/observe-aws/detect`, unchanged and with
+scheduled plan as the drift detector (`terraform plan -detailed-exitcode`) are `internal/providers/observe-aws/detect`, unchanged and with
 their tests. Exceptions `drift` and `untraced-apply` are raised once (a drift per distinct set of addresses within seven days;
 an untraced version once). The drift stage needs the terraform binary and a checkout, so it runs as `observe-aws --stage drift`
 in a scheduled workflow, or in the collector where a terraform binary is on the PATH.

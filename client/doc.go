@@ -46,4 +46,6 @@
 // The request and answer types mirror the core's Go types field for field; a test walks both by reflection, so a
 // change to the core's types fails this package's tests until the client follows. Answers are decoded strictly
 // (unknown fields are ErrBadResponse) unless Options.AllowUnknownFields.
+//
+// Stability: Stable (docs/consumers.md): the exported API changes only under the version policy and the deprecation rule.
 package client

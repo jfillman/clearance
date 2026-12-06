@@ -18,6 +18,8 @@
 // Namespace labels (D/protected is not read: the legacy protected label stays the namespace selector) and the wait
 // Job's injected label keep their legacy keys in this package; docs/product-domain.md lists them as not migrated yet.
 // An unstamped object is refused at every step: by the legacy policy through step 2, by D's at step 3.
+//
+// Stability: Beta (docs/consumers.md). The package stays importable because the files it embeds, which installers copy and render, cannot move without changing their published paths; the Go API may change in a minor release with a CHANGELOG entry.
 package crd
 
 import (
