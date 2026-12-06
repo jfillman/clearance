@@ -117,8 +117,10 @@ backup holds neither migration 3's tables nor any mirrored record received after
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
 the label that names the environment, and the annotation a chart renders its release id under. They are settings now, and
-empty (the default) is the built-in fallback: the app is the Application's name, there is no environment label, and the release id
-is the plugin's own stamp (taken from `releaseTracking.releaseId` in the value files, otherwise there is none). The app must then
+empty (the default) is the built-in fallback. The agent resolves an Application's identity from them: with no app label the app is the
+Application's name, with no environment label there is no environment label, and the release id is the plugin's own stamp (taken from
+`releaseTracking.releaseId` in the value files, otherwise there is none). Plugin parameters configured by hand (`PARAM_APP`,
+`PARAM_ENV`) stay authoritative for the plugin. For the agent the app must then
 be a DNS label (at most 63 characters), as the core requires: an Application whose name is not one is reported as blocked with
 this reason until `labels.app` names the app. An install that relied on the old names must set them to keep the old behaviour:
 

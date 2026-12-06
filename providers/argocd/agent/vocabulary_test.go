@@ -178,6 +178,33 @@ func TestAnApplicationNameThatIsNotADNSLabelIsBlockedWithTheWayOut(t *testing.T)
 	}
 }
 
+// OS-12: with all three settings empty, a valid Application is switched through the opt-in workflow and its plugin source
+// carries the defaults: the Application's name as the app and the agent's environment.
+func TestAValidApplicationIsSwitchedWithAllThreeSettingsEmpty(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web", "app-web", protect()).Labels = nil
+	a, err := agent.New(agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
+		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}}},
+		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Load(bg); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		_ = a.ReconcileOptIn(bg)
+		w.clock.add(70 * time.Second)
+	}
+	if got := optInStatus(t, w, "argocd-apps/web"); got != "switched" {
+		t.Fatalf("status %q, want switched", got)
+	}
+	if _, p := w.plugin("web"); p["app"] != "web" || p["env"] != "prod" {
+		t.Errorf("the plugin source carries %v, want app web and env prod", p)
+	}
+}
+
 func optInStatus(t *testing.T, w *optWorld, key string) string {
 	t.Helper()
 	var st map[string]string

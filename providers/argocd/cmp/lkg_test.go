@@ -480,3 +480,21 @@ func TestAnEntryOfThePreviousPluginIsServedOnlyWhenItsReleaseIdCannotDiffer(t *t
 		}
 	}
 }
+
+// The version-1 key is pinned independently of lkgHashAtVersion: these two digests were produced by the key function of the
+// release before OS-12 (version 1, no release-annotation input) for these explicit inputs. If the JSON layout of the key
+// moves, the entries that plugin left become unreachable and this fails, whatever the end-to-end cases do with the helper.
+func TestTheVersionOneKeyMatchesThePreviousPluginsDigests(t *testing.T) {
+	cfg := Config{AppName: "web-prod", Destination: "app-web", Revision: "0123456789abcdef0123456789abcdef01234567",
+		SourceRepo: "https://git.example/repo.git", SourcePath: "deploy", Project: "tenants", App: "web", Env: "prod", Cluster: "cluster-a",
+		ChartRepo: "https://charts.example/web.git", ChartRev: "v1.2.3", ChartPath: "chart", ValueFiles: []string{"values.yaml"},
+		KubeVersion: "1.30.0", APIVersions: []string{"v1", "apps/v1"}, CoreURL: "https://core.example"}
+	for commit, want := range map[string]string{
+		"89abcdef0123456789abcdef0123456789abcdef": "f2f6dbcd003920c7546ac1740bbda7f5b36ca8cb0f02d884eb4236143c48f5fc",
+		"tag-pointer": "67946d5474f7ee990ca2c9b25eebfc3365eb87d6f936920a87ccf838e195fa9b",
+	} {
+		if got := lkgHashAtVersion(cfg, commit, 1); got != want {
+			t.Errorf("version-1 key at %q is %s, the previous plugin's is %s", commit, got, want)
+		}
+	}
+}
