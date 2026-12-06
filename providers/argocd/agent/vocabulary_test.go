@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfillman/clearance/internal/product"
+
 	"github.com/jfillman/clearance/providers/argocd/agent"
 )
 
@@ -88,5 +90,31 @@ func TestAMalformedVocabularySettingIsRefused(t *testing.T) {
 		if err == nil {
 			t.Errorf("%q accepted", bad)
 		}
+	}
+}
+
+// OS-12: the release annotation is the chart's own; a key in the gate's key space is refused, under the legacy group and
+// under the active product domain's.
+func TestTheReleaseAnnotationMayNotBeAGateKey(t *testing.T) {
+	m, err := product.NewMigration("clearance.example", "2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		p   product.Migration
+		key string
+	}{
+		{product.Migration{}, "clearance.hangar.io/release"},
+		{product.Migration{}, "clearance.hangar.io/tree"},
+		{m, "clearance.example/release"},
+		{m, "clearance.hangar.io/rendered"},
+	} {
+		_, err := agent.New(agent.Config{ReleaseAnnotation: tc.key, Product: tc.p, Cluster: "c", ArgoNamespace: "argocd", StateNS: "s", Version: "v"}, nil, nil, nil, nil, nil)
+		if err == nil {
+			t.Errorf("%q accepted", tc.key)
+		}
+	}
+	if _, err := agent.New(agent.Config{ReleaseAnnotation: "example.com/release-id", Product: m, Cluster: "c", ArgoNamespace: "argocd", StateNS: "s", Version: "v"}, nil, nil, nil, nil, nil); err != nil {
+		t.Errorf("a chart's own key refused: %v", err)
 	}
 }

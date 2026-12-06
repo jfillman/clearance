@@ -890,3 +890,60 @@ func TestTheVocabularySettingsAreReadAndChecked(t *testing.T) {
 		t.Fatalf("a malformed name: %v", err)
 	}
 }
+
+// OS-12: which annotation is the release id is an input of the render, so a cached render or last-known-good stream
+// made under one setting is not served under another, and an empty setting leaves the keys what they were.
+func TestTheCacheKeysFollowTheReleaseAnnotation(t *testing.T) {
+	cfg := Config{RenderCacheTTL: 1, Revision: "0123456789012345678901234567890123456789", AppName: "a", Destination: "d"}
+	none, lkgNone := renderKey(cfg), lkgHash(cfg, "c")
+	c := cfg
+	c.ReleaseAnnotation = testReleaseAnn
+	if renderKey(c) == none || lkgHash(c, "c") == lkgNone {
+		t.Fatal("setting the release annotation did not change the keys: the cache would serve a stream stamped for another setting")
+	}
+	d := cfg
+	d.ReleaseAnnotation = "example.com/other-release"
+	if renderKey(d) == renderKey(c) || lkgHash(d, "c") == lkgHash(c, "c") {
+		t.Error("two settings share a key")
+	}
+	// the cache itself: an entry stored under one setting is a miss under another
+	dir := t.TempDir()
+	cache := Cache{Dir: dir}
+	now := time.Now()
+	cache.PutRender(renderEntry{Key: renderKey(c), ID: "ch-1", Tree: "t", Stream: []byte("s")}, now.Add(-time.Minute))
+	if _, ok := cache.getEntry(rendersDir, renderKey(d), now); ok {
+		t.Error("an entry stored under one release annotation was found under another")
+	}
+	if _, ok := cache.getEntry(rendersDir, renderKey(c), now); !ok {
+		t.Error("the entry is not found under its own setting")
+	}
+}
+
+// OS-12: the release annotation is the chart's own. A key in the gate's key space (the stamps the plugin writes and
+// strips, under the legacy group or the active product domain) is refused at config time, because stripGate would
+// remove it before the release id is read.
+func TestTheReleaseAnnotationMayNotBeAGateKey(t *testing.T) {
+	for _, tc := range []struct{ domain, step, key string }{
+		{"", "", "clearance.hangar.io/release"},
+		{"", "", "clearance.hangar.io/tree"},
+		{"", "", "clearance.hangar.io/rendered"},
+		{"", "", "clearance.hangar.io/grant"},
+		{"", "", "clearance.hangar.io/anything-else"},
+		{"clearance.example", "2", "clearance.example/release"},
+		{"clearance.example", "3", "clearance.example/tree"},
+		{"clearance.example", "1", "clearance.hangar.io/release"},
+	} {
+		m := baseEnv()
+		m["CLEARANCE_PRODUCT_DOMAIN"], m["CLEARANCE_DOMAIN_STEP"], m["CLEARANCE_RELEASE_ANNOTATION"] = tc.domain, tc.step, tc.key
+		if _, err := ParseConfig(getter(m)); err == nil || !strings.Contains(err.Error(), "CLEARANCE_RELEASE_ANNOTATION") {
+			t.Errorf("%+v: not refused (%v)", tc, err)
+		}
+	}
+	for _, key := range []string{"", testReleaseAnn, "example.com/release-id", "release-id", "clearance.example.org/release"} {
+		m := baseEnv()
+		m["CLEARANCE_PRODUCT_DOMAIN"], m["CLEARANCE_DOMAIN_STEP"], m["CLEARANCE_RELEASE_ANNOTATION"] = "clearance.example", "2", key
+		if _, err := ParseConfig(getter(m)); err != nil {
+			t.Errorf("%q refused: %v", key, err)
+		}
+	}
+}

@@ -142,6 +142,8 @@ func (c *Config) Check() error {
 	case !argosrc.ValidKey(c.AppLabel) || !argosrc.ValidKey(c.EnvLabel) || !argosrc.ValidKey(c.ReleaseAnnotation):
 		return fmt.Errorf("agent: the app label %q, environment label %q and release annotation %q must each be empty or a Kubernetes qualified name (optional DNS-subdomain prefix, a slash, then a name)",
 			c.AppLabel, c.EnvLabel, c.ReleaseAnnotation)
+	case c.Product.Reserved(c.ReleaseAnnotation):
+		return fmt.Errorf("agent: the release annotation %q is in the gate's own key space (the stamp keys are the plugin's and are stripped before a chart's annotation is read): name the chart's own annotation", c.ReleaseAnnotation)
 	case c.OptIn.Rule.File != "" && !c.OptIn.Enabled:
 		return errors.New("agent: a gate rule (--gate-rule-file) needs the opt-in (--optin): the rule switches Applications as the opt-in does")
 	}

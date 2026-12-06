@@ -33,8 +33,30 @@
       "type": "object",
       "description": "The Application labels that name the app and the environment a change is registered under. Empty: the Application's name, and no environment label.",
       "properties": {
-        "app": {"type": "string", "maxLength": 317, "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$"},
-        "env": {"type": "string", "maxLength": 317, "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$"}
+        "app": {
+          "type": "string",
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        },
+        "env": {
+          "type": "string",
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        }
       },
       "additionalProperties": false
     },
@@ -42,7 +64,18 @@
       "type": "object",
       "description": "The annotation a chart renders its release id under. Empty: the plugin's own stamp only.",
       "properties": {
-        "releaseId": {"type": "string", "maxLength": 317, "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]*[A-Za-z0-9])?$"}
+        "releaseId": {
+          "type": "string",
+          "maxLength": 317,
+          "allOf": [
+            {
+              "pattern": "^$|^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$"
+            },
+            {
+              "pattern": "^([^/]{1,253}/)?[^/]*$"
+            }
+          ]
+        }
       },
       "additionalProperties": false
     },

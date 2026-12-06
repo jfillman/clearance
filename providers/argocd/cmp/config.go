@@ -136,6 +136,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 	}
 	c.AppLabel, c.EnvLabel = strings.TrimSpace(get("CLEARANCE_APP_LABEL")), strings.TrimSpace(get("CLEARANCE_ENV_LABEL"))
 	c.ReleaseAnnotation = strings.TrimSpace(get("CLEARANCE_RELEASE_ANNOTATION"))
+	if c.Product.Reserved(c.ReleaseAnnotation) {
+		return c, fmt.Errorf("CLEARANCE_RELEASE_ANNOTATION %q is in the gate's own key space (the stamp keys are written and stripped by the plugin, so the chart's annotation would never be read): name the chart's own annotation", c.ReleaseAnnotation)
+	}
 	for k, v := range map[string]string{"CLEARANCE_APP_LABEL": c.AppLabel, "CLEARANCE_ENV_LABEL": c.EnvLabel, "CLEARANCE_RELEASE_ANNOTATION": c.ReleaseAnnotation} {
 		if !argosrc.ValidKey(v) {
 			return c, fmt.Errorf("%s %q is not a Kubernetes qualified name (an optional DNS-subdomain prefix, a slash, then a name); leave it empty for the built-in fallback", k, v)

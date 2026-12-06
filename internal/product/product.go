@@ -241,6 +241,18 @@ func (m Migration) StampKeys(name string) []string {
 	return []string{Names{}.Key(name), m.Names.Key(name)}
 }
 
+// Reserved reports whether the label or annotation key k is in the gate's own vocabulary: under the legacy group, or
+// under the active product domain's. The stamps the plugin writes and strips (rendered, grant, tree, release) and every
+// other key the gate reads or writes live there, so no setting may name one as a chart's own annotation.
+func (m Migration) Reserved(k string) bool {
+	i := strings.IndexByte(k, '/')
+	if i < 0 {
+		return false
+	}
+	g := k[:i]
+	return g == Names{}.Group() || (m.Active() && g == m.Names.Group())
+}
+
 // AcceptedPredicateTypes are the predicate types a verifier accepts: the legacy one always (packets already signed
 // carry it), the compiled-in default's, and each of extra's.
 func AcceptedPredicateTypes(extra ...Names) []string {
