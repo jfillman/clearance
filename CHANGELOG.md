@@ -9,6 +9,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **A Clearance UI section on the consumer page** (`docs/consumers.md`): the package tag, the tarball and its sha256 (from
+  `web-ui.lock`), and a link to clearance-ui's host contract, which marks each of the package's exports stable or beta and
+  describes the two identity models. `docs/web.md` links the contract too. Docs only.
+
 ### Changed
 
 - **`clearance web` embeds clearance-ui 0.2.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x
