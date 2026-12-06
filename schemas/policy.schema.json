@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/policy/v1.json",
   "title": "clearance.policy/v1",
-  "description": "A policy bundle (docs/core.md, Policy bundles): the tools a deployment's rules govern, the CEL context they read, field-scope documents and deny-if rules. internal/decide ParsePolicyBundle decodes the same shape strictly (an unknown key is an error at every level) and LoadBundle and New check what a schema cannot: that the name is not the core's, that source and var names are unique, that a document names a source the bundle lists, that each CEL expression compiles to the right type and within the cost limit, that rule ids are unique and that a rule's problems names one of the bundle's documents. Where the Go decoder is laxer than this schema (a JSON null for an optional field, a key whose letters differ only in case) the schema is strict: write the file as documented.",
+  "description": "A policy bundle (docs/core.md, Policy bundles): the tools a deployment's rules govern, the CEL context they read, field-scope documents and deny-if rules. internal/decide ParsePolicyBundle decodes the same shape strictly (an unknown key is an error at every level). This schema follows that decoder, with one decoder-only form it does not accept: a key whose letters differ only in case from a documented one (Description for description), which Go's encoding/json matches. The reserved name clearance-core is refused by both the schema and the loader. What a schema cannot state, the loader still refuses: source names used twice (ParsePolicyBundle), tool and rule names used twice, a rule order used twice (an omitted or null order is 0, and orders must be unique across all loaded rules, the core's included), a rule's problems naming no document, a document naming a source the bundle does not list, and CEL that does not compile to the right type within the cost limit.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -298,7 +298,8 @@
             "type": [
               "integer",
               "null"
-            ]
+            ],
+            "description": "Where the rule sits among the core's. An omitted or null order is 0; orders must be unique across all loaded rules, the core's included."
           },
           "problems": {
             "type": [
@@ -445,21 +446,13 @@
             "null"
           ],
           "additionalProperties": false,
-          "description": "Reported for a change to a propose field. Required when an inline rule is propose (a rule read from a source is checked at load).",
-          "required": [
-            "rule",
-            "hint"
-          ],
+          "description": "Reported for a change to a propose field. Complete (a non-empty rule and hint) only when an inline rule is propose; a rule read from a source is checked at load.",
           "properties": {
             "rule": {
-              "type": "string",
-              "minLength": 1,
-              "description": "The rule id the finding reports."
+              "type": "string"
             },
             "hint": {
-              "type": "string",
-              "minLength": 1,
-              "description": "The hint it carries."
+              "type": "string"
             }
           }
         },
@@ -687,7 +680,21 @@
             ],
             "properties": {
               "propose": {
-                "type": "object"
+                "type": "object",
+                "required": [
+                  "rule",
+                  "hint"
+                ],
+                "properties": {
+                  "rule": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hint": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
               }
             }
           }
@@ -772,7 +779,7 @@
       "required": [
         "field"
       ],
-      "description": "A test on one item: exactly one of equals and is_not, and not null.",
+      "description": "A test on one item: exactly one of equals and is_not has a non-null value; the other is absent or null.",
       "properties": {
         "field": {
           "type": "array",
@@ -781,27 +788,39 @@
             "type": "string"
           }
         },
-        "equals": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "is_not": {
-          "not": {
-            "type": "null"
-          }
-        }
+        "equals": {},
+        "is_not": {}
       },
       "oneOf": [
         {
           "required": [
             "equals"
-          ]
+          ],
+          "properties": {
+            "equals": {
+              "not": {
+                "type": "null"
+              }
+            },
+            "is_not": {
+              "type": "null"
+            }
+          }
         },
         {
           "required": [
             "is_not"
-          ]
+          ],
+          "properties": {
+            "is_not": {
+              "not": {
+                "type": "null"
+              }
+            },
+            "equals": {
+              "type": "null"
+            }
+          }
         }
       ]
     }

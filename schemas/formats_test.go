@@ -77,7 +77,11 @@ func yamlAsJSON(t *testing.T, raw []byte) []byte {
 		case map[any]any:
 			out := map[string]any{}
 			for k, e := range x {
-				out[fmt.Sprint(k)] = norm(e)
+				key := fmt.Sprint(k)
+				if _, dup := out[key]; dup {
+					t.Fatalf("yaml keys collide as %q: one would be dropped", key)
+				}
+				out[key] = norm(e)
 			}
 			return out
 		case []any:
@@ -328,6 +332,8 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 		}
 		return out
 	}
+	// Rows ParsePolicyBundle itself must refuse (not a later stage): the source-shape checks.
+	parseRefuses := map[string]bool{"source without versions": true, "source pointer without a slash": true}
 	scope := `{"name":"d","file":"f.yaml","rules":%s,"whole_file":{"rule":"R","hint":"h"},"human":{"rule":"R","hint":"h"},"loosened":{"rule":"R","hint":"h"}%s}`
 	for _, c := range []struct {
 		name  string
@@ -434,6 +440,24 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 		{"counted with null counters", func(m map[string]any) {
 			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":null}]`))}
 		}, false},
+		{"propose finding empty with no propose rule", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"propose":{}`))}
+		}, true},
+		{"propose finding with an empty hint and a propose rule", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, `,"propose":{"rule":"R","hint":""}`))}
+		}, false},
+		{"counted condition with equals and a null is_not", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":1,"is_not":null}]}]}]`))}
+		}, true},
+		{"counted condition with is_not and a null equals", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":null,"is_not":2}]}]}]`))}
+		}, true},
+		{"counted condition with both operands null", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":null,"is_not":null}]}]}]`))}
+		}, false},
+		{"counted condition with neither operand", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"]}]}]}]`))}
+		}, false},
 		{"counted condition with both equals and is_not", func(m map[string]any) {
 			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":1,"is_not":2}]}]}]`))}
 		}, false},
@@ -442,6 +466,9 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 		schemaErr := s.Validate(jsonValue(t, raw))
 		if (schemaErr == nil) != c.valid {
 			t.Errorf("%s: the schema says valid=%v (%v), want %v", c.name, schemaErr == nil, schemaErr, c.valid)
+		}
+		if _, err := decide.ParsePolicyBundle(raw); parseRefuses[c.name] && err == nil {
+			t.Errorf("%s: ParsePolicyBundle accepted it", c.name)
 		}
 		// The loader's verdict: the strict decode and shape checks, then the engine's (tool tier and target, rule
 		// fields), with the CEL of the example compiled.
@@ -476,6 +503,7 @@ func TestKnownGapsBetweenTheSchemaAndTheLoader(t *testing.T) {
 		{"two tools of one name", `"tools":[{"name":"a","target":"none"},{"name":"a","target":"none"}]`, true, false},
 		{"two sources of one name", `"sources":[{"name":"s","version_pointer":"/v","compatible":[1]},{"name":"s","version_pointer":"/v","compatible":[1]}]`, true, false},
 		{"a rule naming no document in problems", `"rules":[{"id":"R1","name":"n","expr":"true","message":"m","hint":"h","problems":"nope"}]`, true, false},
+		{"two rules that both omit order", `"rules":[{"id":"R1","name":"n1","expr":"true","message":"m","hint":"h"},{"id":"R2","name":"n2","expr":"true","message":"m","hint":"h"}]`, true, false},
 		{"a key that differs only in case", `"Description":"x"`, false, true},
 	} {
 		var m map[string]json.RawMessage
@@ -504,6 +532,9 @@ func TestKnownGapsBetweenTheSchemaAndTheLoader(t *testing.T) {
 			if b, loadErr = decide.LoadBundle(raw, nil); loadErr == nil {
 				_, loadErr = decide.New(decide.Options{Bundles: []*decide.Bundle{b}})
 			}
+		}
+		if _, err := decide.ParsePolicyBundle(raw); c.name == "two sources of one name" && err == nil {
+			t.Errorf("%s: ParsePolicyBundle accepted it", c.name)
 		}
 		if got := loadErr == nil; got != c.loaderAccept {
 			t.Errorf("%s: loader accepts=%v (%v), want %v", c.name, got, loadErr, c.loaderAccept)

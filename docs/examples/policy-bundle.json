@@ -26,7 +26,7 @@
     {
       "name": "path_ok",
       "type": "bool",
-      "expr": "!ctx.has_path || args['path'].startsWith('config/')"
+      "expr": "!ctx.has_path || path.norm(args['path']).startsWith('config/')"
     }
   ],
   "rules": [
