@@ -460,6 +460,9 @@ func (s *Server) mirrorBatch(ctx context.Context, tx store.Tx, p authn.Principal
 		if cf != nil {
 			return refusal(statusOf(cf.Code), cf.Code, cf.Message, nil, nil, true), false, nil
 		}
+		if o := s.checkWitnesses([]byte(req.Checkpoint.Note), st); o != nil {
+			return *o, false, nil
+		}
 		proof, err := syncverify.DecodeHashes(req.Checkpoint.ConsistencyProof)
 		if err != nil || len(proof) > 128 {
 			return refusal(http.StatusBadRequest, syncverify.CodeInvalidRequest, "consistency_proof is a list of at most 128 lowercase hex SHA-256 hashes", nil, nil, true), false, nil
@@ -618,6 +621,11 @@ func (s *Server) mirrorCheckpoint(ctx context.Context, tx store.Tx, p authn.Prin
 			return refusal(http.StatusConflict, syncverify.CodeDiverged, "the checkpoint contradicts the records held: the stream is marked diverged", headOf(st), nil, false), true, nil
 		}
 		return refusal(statusOf(f.Code), f.Code, f.Message, headOf(st), nil, true), false, nil
+	}
+	// The witness check comes after the root check, so a checkpoint that contradicts the held records marks a stream with no
+	// binding diverged whether or not it is cosigned: a missing cosignature never hides a divergence.
+	if o := s.checkWitnesses([]byte(noteText), st); o != nil {
+		return *o, false, nil
 	}
 	rootHex := hex.EncodeToString(cp.Root)
 	if last, err := rd.LatestSyncCheckpoint(ctx, st.ID); err == nil {
@@ -850,6 +858,15 @@ func (s *Server) syncGetStream(w http.ResponseWriter, r *http.Request) {
 	case code != 0:
 		syncFail(w, code, syncError{Error: msg})
 	default:
+		// Re-verify what is stored against the witness keys, if any (C-25a). A failure of the check itself is a read that
+		// failed, not an answer about the stream.
+		ws, werr := s.witnessState(r.Context(), s.syncReader(), state.Stream)
+		if werr != nil {
+			s.log.ErrorContext(r.Context(), "sync: the witness cosignatures of a stream could not be re-verified", "error", werr.Error())
+			syncFail(w, http.StatusServiceUnavailable, syncError{Error: "the stream could not be read", Code: syncverify.CodeStoreUnavailable, RetryAfter: retryIn(1)})
+			return
+		}
+		state.Witness = ws
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, state)
 	}

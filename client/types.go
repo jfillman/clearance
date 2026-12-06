@@ -1063,6 +1063,18 @@ type SyncReceiveStatus struct {
 	// them instead of writing one each.
 	RefusalRecords     int64 `json:"refusal_records"`
 	RefusalsSuppressed int64 `json:"refusals_suppressed"`
+	// Witness is present only when the receiver has witness keys configured (C-25a).
+	Witness *SyncReceiveWitness `json:"witness,omitempty"`
+}
+
+// SyncReceiveWitness is the witness-cosignature check's counters: the minimum of distinct witnesses, their names, the checkpoint
+// notes that satisfied the keys and the ones refused since start, and how many stored notes fail them now.
+type SyncReceiveWitness struct {
+	Required      int      `json:"required"`
+	Witnesses     []string `json:"witnesses"`
+	Verified      int64    `json:"verified"`
+	Refused       int64    `json:"refused"`
+	StoredFailing int64    `json:"stored_failing"`
 }
 
 // SyncReceiveStreamRoute is a mirrored-stream route's counters.

@@ -217,6 +217,8 @@ authentication (an audience-bound, expiring token); a request with no token is `
 | Body of a mirror request (records or a checkpoint) | `CLEARANCE_SYNC_MAX_STREAM_BODY` | 4 MiB | 16 MiB |
 | Entries and mirror requests in the receiver at once | `CLEARANCE_SYNC_MAX_QUEUE` | 32 | 1024 |
 | One `sync.refused` record per (provider or stream, code) per | `CLEARANCE_SYNC_REFUSAL_INTERVAL` | `1h` | 1m to 24h |
+| Witness keys a mirrored checkpoint's cosignatures are verified against ([below](#witness-cosignatures)) | `CLEARANCE_SYNC_WITNESS_KEYS_FILE` | unset: nothing is checked | 64 keys, 64 KiB |
+| Distinct witnesses that must have cosigned | `CLEARANCE_SYNC_WITNESS_MIN` (needs the keys file) | 1 | the witnesses listed |
 
 The receiver refuses to start if one entry (16 KiB) and its envelope are larger than the body limit, so a valid entry always
 fits.
@@ -404,10 +406,15 @@ The receiver checks, in order, and stores only what passes:
 1. The caller may write this stream.
 2. The note parses as a checkpoint and its **origin** equals the stream's.
 3. A signature on it verifies against one of the stream's registered keys. Witness cosignatures are kept as sent and are
-   not required.
+   not required, unless the receiver has witness keys: then they are checked, step 5a.
 4. `size <= head.count`: a checkpoint over records the receiver does not hold yet is `409 ahead-of-records` with the head.
 5. The root is **recomputed** over the held hashes (the anchor's frontier extended by the held hashes from the anchor on)
    and must equal the note's root. A mismatch is `root-mismatch`.
+5a. With `CLEARANCE_SYNC_WITNESS_KEYS_FILE` set, the note carries valid cosignatures of at least `CLEARANCE_SYNC_WITNESS_MIN`
+   distinct configured witnesses, and no cosignature that names a configured witness (its name and key hash) fails to verify.
+   Otherwise `409 witness-unverified`, recorded, nothing stored ([Witness cosignatures](#witness-cosignatures)). The check runs
+   after the root check, so a checkpoint that contradicts the held records marks a stream with no binding `diverged`
+   whether or not it is cosigned.
 6. Monotonic: the same size must carry the same root, and a smaller one never lowers the count (`checkpoint-stale` where it
    would).
 
@@ -445,7 +452,8 @@ non-admin, so the route is not an oracle for which streams exist.
 }
 ```
 
-`checkpoint` is the last verified checkpoint, or `null`. `unknown_kinds` lists the record kinds the stream holds that this
+`checkpoint` is the last verified checkpoint, or `null`. `witness` is present only when the receiver has witness keys
+([Witness cosignatures](#witness-cosignatures)). `unknown_kinds` lists the record kinds the stream holds that this
 receiver does not know (a mirrored chain may come from a newer core; such records are stored as claimed data). `lag_hint`
 is an optional advisory object whose content this version does not fix.
 
@@ -546,7 +554,57 @@ fork. A batch ending at `N` below `M` stores an attestation row, one ending at `
 binding whose root contradicts the held hashes marks the stream `diverged` (nothing is deleted, no more writes are taken) and
 answers `409 diverged`, recorded once; a size below the last stored checkpoint's is `checkpoint-stale`; a size above the head is
 `ahead-of-records`, answered with the head and not recorded (the sender sends the records first). Witness cosignatures on a note
-are kept with it as sent and are not verified or required in this release.
+are verified when the receiver has witness keys, and kept with it as sent when it has none ([below](#witness-cosignatures)).
+
+### Witness cosignatures
+
+A checkpoint a log's witnesses have cosigned (C2SP tlog-cosignature/v1) is stronger evidence than the log's signature alone: a
+witness that has seen the real log refuses to cosign a truncated or re-signed one. The receiver keeps a mirrored checkpoint's
+cosignatures as sent, and with witness keys configured it also **verifies** them.
+
+**Configuring.** `CLEARANCE_SYNC_WITNESS_KEYS_FILE` is a file of witness cosignature verifier keys, one per line (`#` starts a
+comment): the public key `clearance ledger keygen --witness` prints, the form the ledger's witness policy lists a witness under.
+Keys of one name are one witness (a witness's key rotation). `CLEARANCE_SYNC_WITNESS_MIN` (default 1) is how many distinct
+witnesses must have cosigned. A malformed file, a key whose written hash is not the hash of its name and key, a repeated key, a minimum above the distinct witnesses, or either setting with the
+receiver off, or the minimum without the file, stops the core at start. In the chart: `sync.receive.witness.keys` (the lines, in a
+ConfigMap; a change restarts the core) and `sync.receive.witness.min`. The keys are public; no secret is involved.
+
+**With no keys configured nothing changes**: no check runs, the answers carry no `witness` member, `/readyz` has no
+`sync_receive.witness`, and every checkpoint is stored as before.
+
+**A new checkpoint is refused, not stored flagged.** With keys, a note that does not satisfy them is `409 witness-unverified` on
+`POST /v1/sync/checkpoints` and on a `POST /v1/sync/records` batch of a stream bound by checkpoint (that batch is all or nothing,
+so none of it is stored), with the stream's head in the body. Refusing, rather than storing the note flagged, is what keeps the
+stored rows trustworthy without a second reading of every row: whatever a configured receiver holds was vouched for by the keys
+when it arrived. It is a failing check, not a degraded one, in both directions: a cosignature that *names a configured witness
+and does not verify* refuses the note even when enough others are valid, and a note with too few valid cosignatures is refused
+whether it carries none or bad ones. Cosignatures by names the receiver does not list are ignored. The refusal is a
+`sync.refused` record like the others (route, stream, code, fixed reason, at most one per (stream, code) per
+`CLEARANCE_SYNC_REFUSAL_INTERVAL`) and counts in `/readyz`. The sender stops on it with the code, as on any refusal it cannot
+repair: its checkpoint has to be cosigned (the witnesses reachable, the keys right) before the stream moves on. Turn the keys
+on only for streams whose sender's checkpoints are witnessed.
+
+**What was stored before is re-verified, on read.** Rows are immutable and the keys can be set after streams exist, so a stored
+checkpoint or partial attestation may never have been checked. `GET /v1/sync/streams/{id}` on the core verifies the notes the
+stream holds against the keys, newest first, at most 512 notes it has not verified yet per read, and remembers each result for the
+life of the process (the keys are fixed for it, so a restart, which a key change is, checks them all again). The answer carries:
+
+```json
+"witness": {"status": "failing", "required": 1, "checked": 4, "total": 4, "failing_count": 2,
+            "failing": [{"kind": "checkpoint", "size": 30}, {"kind": "checkpoint", "size": 20}]}
+```
+
+`status` is `verified` (every held note satisfies the keys), `failing`, `partial` (some notes are not checked yet and none checked
+failed: read again) or `none` (the stream holds no checkpoint or attestation); `failing` names at most 16 notes by kind and size
+(an attestation by its `n`), never a note. A failing stored note is **reported and never deleted or hidden**, a warning is logged
+(stream, kind, size, reason; no note content), and `/readyz` counts it in `sync_receive.witness.stored_failing`. It stops nothing:
+a stream is never refused because of an old row, and the check is on the read, not on a decision. clearance-api serves the same
+route from the database without the keys and so has no `witness` member. The read loads the stream's checkpoint and attestation
+rows (as `clearance verify --stream` does); the 512 bounds the signature checks, not that read, so a stream with a very large
+number of attestations reads proportionally slower.
+
+**Counters.** With keys, `/readyz` has `sync_receive.witness`: `required`, `witnesses` (names), `verified` and `refused` (notes since
+start) and `stored_failing`.
 
 **What a refusal records.** As for entries: an authenticated caller's non-retryable refusal is a `sync.refused` record, at most one
 per (stream, code) per `CLEARANCE_SYNC_REFUSAL_INTERVAL`, with `sync` `{route, stream, code, index, seq, reason, suppressed}`; the
@@ -574,7 +632,7 @@ verified.
 
 ### What is not in this release
 
-Verification of witness cosignatures on a mirrored checkpoint; `unknown_kinds` (always empty: the receiver holds a record of any kind
+`unknown_kinds` (always empty: the receiver holds a record of any kind
 as claimed data and keeps no per-kind schema for mirrored records); `lag_hint`; a `/metrics` listener (the counters of the three
 routes are in `/readyz` under `sync_receive`); a route to delete or to re-anchor a stream (a diverged stream is replaced by registering a
 new id from a new anchor); and a separate read-only role grant in the chart (the grants above are the operator's).
@@ -655,6 +713,7 @@ A batch-level refusal has an HTTP status and this body; a `stopped` entry or rec
 | `checkpoint-required` | `400` | A `checkpoint` stream's batch carries no checkpoint | no, add one |
 | `checkpoint-stale` | `409` | A checkpoint in conflict with, or smaller than, one already accepted | no |
 | `diverged` | `409` | A stream with no binding whose later checkpoint contradicted what it held; it accepts no more writes | no |
+| `witness-unverified` | `409` | The receiver has witness keys and the checkpoint's cosignatures do not satisfy them | no, until the checkpoint is cosigned |
 
 Statuses other than the table's: `401` (not authenticated), `403` (authenticated, not this provider, route or stream),
 `415` (not JSON), `429` and `503` (back-pressure, above). Errors name the entry or record index and the code, not its

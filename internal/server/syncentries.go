@@ -94,6 +94,8 @@ type syncReceiver struct {
 
 	refMu   sync.Mutex
 	refused map[string]*refusalState
+
+	witness *witnessCache // C-25a: which stored notes were re-verified against the witness keys
 }
 
 // refusalState is the last time a (provider, code) wrote a sync.refused record and how many it left out since.
@@ -108,7 +110,7 @@ func newSyncReceiver(cfg syncrecv.Config) (*syncReceiver, error) {
 		return nil, err
 	}
 	return &syncReceiver{cfg: cfg, limiter: syncrecv.NewLimiter(cfg), stats: syncrecv.NewStats(cfg.MaxQueue),
-		refused: map[string]*refusalState{}}, nil
+		refused: map[string]*refusalState{}, witness: newWitnessCache()}, nil
 }
 
 // appenders are the registered providers the principal matches that may append (route and kind).
@@ -540,7 +542,7 @@ func (s *Server) SyncReceiveStatus() *syncrecv.Status {
 	if s.sync == nil {
 		return nil
 	}
-	st := s.sync.stats.Status()
+	st := s.syncStatus()
 	return &st
 }
 
@@ -576,6 +578,8 @@ func refusalReason(code string) string {
 		return "the checkpoint is before the stream's anchor"
 	case syncverify.CodeCheckpointNeeded:
 		return "a checkpoint stream's batch carries no checkpoint"
+	case syncverify.CodeWitnessUnverified:
+		return "the checkpoint's witness cosignatures do not satisfy the receiver's witness keys"
 	case syncverify.CodeDiverged:
 		return "a checkpoint contradicts what a stream with no binding held: the stream is marked diverged"
 	}

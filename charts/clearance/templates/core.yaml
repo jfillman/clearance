@@ -32,7 +32,7 @@ spec:
       labels:
         {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 8 }}
         {{- with .Values.core.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
-      {{- if or .Values.core.podAnnotations .Values.verifyPage.enabled }}
+      {{- if or .Values.core.podAnnotations .Values.verifyPage.enabled (and .Values.sync.receive.enabled .Values.sync.receive.witness.keys) }}
       annotations:
         {{- with .Values.core.podAnnotations }}
         {{- toYaml . | nindent 8 }}
@@ -40,6 +40,10 @@ spec:
         {{- if .Values.verifyPage.enabled }}
         {{- /* A change to the verify page's log keys or to the witness policy restarts the pod: the core reads both files once, at start. */}}
         checksum/verify-config: {{ printf "%s\n%s" .Values.verifyPage.logKeys (.Values.ledger.witnessPolicy | default "") | sha256sum }}
+        {{- end }}
+        {{- if and .Values.sync.receive.enabled .Values.sync.receive.witness.keys }}
+        {{- /* A change to the witness keys or the minimum restarts the pod: the core reads the file once, at start. */}}
+        checksum/sync-witness: {{ printf "%s\n%v" .Values.sync.receive.witness.keys .Values.sync.receive.witness.min | sha256sum }}
         {{- end }}
       {{- end }}
     spec:
@@ -134,6 +138,11 @@ spec:
               mountPath: /etc/clearance/verify
               readOnly: true
             {{- end }}
+            {{- if and .Values.sync.receive.enabled .Values.sync.receive.witness.keys }}
+            - name: sync-witness
+              mountPath: /etc/clearance/sync-witness
+              readOnly: true
+            {{- end }}
             {{- if include "clearance.dbIAM" . }}
             {{- include "clearance.dbCAMount" . | nindent 12 }}
             {{- end }}
@@ -221,6 +230,11 @@ spec:
         - name: verify-config
           configMap:
             name: {{ include "clearance.coreName" . }}-verify
+        {{- end }}
+        {{- if and .Values.sync.receive.enabled .Values.sync.receive.witness.keys }}
+        - name: sync-witness
+          configMap:
+            name: {{ include "clearance.coreName" . }}-sync-witness
         {{- end }}
         {{- if include "clearance.dbIAM" . }}
         {{- include "clearance.dbCAVolume" . | nindent 8 }}
@@ -449,6 +463,14 @@ spec:
             {{- with .refusalInterval }}
             - name: CLEARANCE_SYNC_REFUSAL_INTERVAL
               value: {{ . | quote }}
+            {{- end }}
+            {{- if .witness.keys }}
+            - name: CLEARANCE_SYNC_WITNESS_KEYS_FILE
+              value: /etc/clearance/sync-witness/keys
+            {{- with .witness.min }}
+            - name: CLEARANCE_SYNC_WITNESS_MIN
+              value: {{ include "clearance.wholeNumber" (list "sync.receive.witness.min" .) | quote }}
+            {{- end }}
             {{- end }}
             {{- end }}
             {{- end }}
