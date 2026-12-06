@@ -211,12 +211,15 @@ func TestActionsMatchTheirActionYml(t *testing.T) {
 		if have[a] == nil {
 			have[a] = map[string]bool{}
 		}
-		d := r[4]
-		if d == "`\"\"`" {
-			d = ""
+		// A blank cell means no default; `""` means an explicit empty default. They are kept apart.
+		d := "absent"
+		if r[4] != "" {
+			d = fmt.Sprintf("%q", strings.Trim(r[4], "`"))
+			if r[4] == "`\"\"`" {
+				d = `""`
+			}
 		}
-		d = strings.Trim(d, "`")
-		have[a][fmt.Sprintf("%s %s required=%s default=%q", r[1], strings.Trim(r[2], "`"), requiredWord(r[3]), d)] = true
+		have[a][fmt.Sprintf("%s %s required=%s default=%s", r[1], strings.Trim(r[2], "`"), requiredWord(r[3]), d)] = true
 	}
 	dirs, _ := filepath.Glob("../../*/action.yml")
 	for _, d := range dirs {
@@ -239,17 +242,17 @@ func TestActionsMatchTheirActionYml(t *testing.T) {
 		}
 		want := map[string]bool{}
 		for n, in := range y.Inputs {
-			req, def := "no", ""
+			req, def := "no", "absent"
 			if in.Required {
 				req = "yes"
 			}
 			if in.Default != nil {
-				def = *in.Default
+				def = fmt.Sprintf("%q", *in.Default)
 			}
-			want[fmt.Sprintf("input %s required=%s default=%q", n, req, def)] = true
+			want[fmt.Sprintf("input %s required=%s default=%s", n, req, def)] = true
 		}
 		for n := range y.Outputs {
-			want[fmt.Sprintf("output %s required= default=\"\"", n)] = true
+			want[fmt.Sprintf("output %s required= default=absent", n)] = true
 		}
 		diff(t, "action "+a+": row", rowsOf, want, page, file+" (fix the row)")
 		diff(t, "action "+a+": entry", want, rowsOf, file, page+" (add or fix the row)")
