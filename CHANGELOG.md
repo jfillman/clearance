@@ -28,6 +28,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   for each that must be rejected with the failing path. New worked examples: `docs/examples/clearance.yaml` and
   `docs/examples/policy-bundle.json`. Linked from `docs/core.md` and `docs/gate.md`.
 
+- **Release assets: the contract documents, the schemas and a `SHA256SUMS` file.** Each release now attaches `clearance-core.json`,
+  `clearance-api.json`, `sync.schema.json`, every `*.schema.json` under `schemas/`, the beta `agent-definition.schema.json` and a
+  `SHA256SUMS` covering every asset (`tools/release-assets.sh`).
+
 - **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
 
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
