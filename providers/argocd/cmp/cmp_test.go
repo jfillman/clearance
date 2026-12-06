@@ -947,3 +947,16 @@ func TestTheReleaseAnnotationMayNotBeAGateKey(t *testing.T) {
 		}
 	}
 }
+
+// OS-12: an unset release annotation no longer reads a built-in chart annotation, so the last-known-good key version
+// moved with it: an entry written under the previous selection (version 1) is never found.
+func TestAnOldLastKnownGoodEntryIsNotServedAfterTheDefaultChanged(t *testing.T) {
+	if lkgKeyVersion < 2 {
+		t.Fatalf("lkgKeyVersion %d: the release-id selection changed for an unset setting, so the version must be above 1", lkgKeyVersion)
+	}
+	cfg := Config{LKG: true, Revision: "0123456789012345678901234567890123456789", AppName: "a", Destination: "d"}
+	old := lkgHashAtVersion(cfg, "c", 1)
+	if old == lkgHash(cfg, "c") {
+		t.Error("the current key equals the version-1 key")
+	}
+}
