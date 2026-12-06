@@ -4876,6 +4876,16 @@
           },
           "streams": {
             "$ref": "#/components/schemas/SyncrecvStreamRoute"
+          },
+          "witness": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncrecvWitnessStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -4920,6 +4930,36 @@
           "batch_size",
           "duplicate",
           "requests"
+        ],
+        "type": "object"
+      },
+      "SyncrecvWitnessStatus": {
+        "properties": {
+          "refused": {
+            "type": "integer"
+          },
+          "required": {
+            "type": "integer"
+          },
+          "stored_failing": {
+            "type": "integer"
+          },
+          "verified": {
+            "type": "integer"
+          },
+          "witnesses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "refused",
+          "required",
+          "stored_failing",
+          "verified",
+          "witnesses"
         ],
         "type": "object"
       },

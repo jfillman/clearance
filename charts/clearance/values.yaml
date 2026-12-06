@@ -344,6 +344,16 @@ sync:
     # CLEARANCE_SYNC_REFUSAL_INTERVAL: one sync.refused record per (provider, code) per interval (a Go duration, 1m to 24h;
     # empty: 1h).
     refusalInterval: ""
+    # Witness cosignatures on mirrored checkpoints (C-25a, docs/sync.md). Empty keys (the default): a note's cosignatures are
+    # kept as sent and nothing is checked. With keys, every mirrored checkpoint must carry valid cosignatures of at least `min`
+    # distinct witnesses listed here or it is refused (409 witness-unverified, a sync.refused record), and the checkpoints
+    # already stored are re-verified when a stream is read (GET /v1/sync/streams/{id} `witness`, /readyz). The keys are public:
+    # one cosignature verifier key per line, the form `clearance ledger keygen --witness` prints (CLEARANCE_SYNC_WITNESS_KEYS_FILE,
+    # a ConfigMap the core mounts; a change restarts the core). Needs sync.receive.enabled.
+    witness:
+      keys: ""
+      # CLEARANCE_SYNC_WITNESS_MIN: how many distinct witnesses must have cosigned (0: 1; at most the witnesses listed).
+      min: 0
 token:
   # CLEARANCE_TOKEN_TTL: each token's life, a Go duration (empty: 15m; 1m to 24h, at least 4 x gate.expireSeconds).
   ttl: ""

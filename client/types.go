@@ -10,7 +10,7 @@ import (
 // rather than aliased so a caller links no policy engine or store code. Two deliberate narrowings:
 //
 //   - the core's exact-at-any-size integers (decide.Int) are int64 here: a caller that holds its budgets in int64
-//     sends nothing larger, and a larger value in an answer fails strict decoding (fail closed);
+//     sends nothing larger, and a larger value in an answer fails decoding (fail closed);
 //   - the gate's Python-isoformat timestamps (gate.PyTime) are strings, passed through as the core wrote them.
 
 // Action names (EvaluationRequest.Action.Name).
@@ -1063,6 +1063,18 @@ type SyncReceiveStatus struct {
 	// them instead of writing one each.
 	RefusalRecords     int64 `json:"refusal_records"`
 	RefusalsSuppressed int64 `json:"refusals_suppressed"`
+	// Witness is present only when the receiver has witness keys configured (C-25a).
+	Witness *SyncReceiveWitness `json:"witness,omitempty"`
+}
+
+// SyncReceiveWitness is the witness-cosignature check's counters: the minimum of distinct witnesses, their names, the checkpoint
+// notes that satisfied the keys and the ones refused since start, and how many stored notes fail them now.
+type SyncReceiveWitness struct {
+	Required      int      `json:"required"`
+	Witnesses     []string `json:"witnesses"`
+	Verified      int64    `json:"verified"`
+	Refused       int64    `json:"refused"`
+	StoredFailing int64    `json:"stored_failing"`
 }
 
 // SyncReceiveStreamRoute is a mirrored-stream route's counters.

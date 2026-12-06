@@ -248,7 +248,7 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 				}
 				// The agent sees the finished operation and posts the outcome.
 				core := &recordingCore{HTTPCore: &agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: a.Core.URL, Token: client.FileToken(tokenFile)}}}
-				ag, err := agent.New(agent.Config{Cluster: ch.Cluster, Environment: ch.Env, Version: conformanceVersion,
+				ag, err := agent.New(agent.Config{AppLabel: testAppLabel, EnvLabel: testEnvLabel, ReleaseAnnotation: testReleaseAnn, Cluster: ch.Cluster, Environment: ch.Env, Version: conformanceVersion,
 					ArgoNamespace: "argocd", StateNS: "clearance-system", Projects: []string{"*"}}, kube, nil, core, nil,
 					slog.New(slog.NewTextHandler(io.Discard, nil)))
 				if err == nil {
@@ -257,7 +257,7 @@ func argoAdapter() (*fakes.Adapter, *recordingCore) {
 				if err == nil {
 					now := time.Now().UTC()
 					err = ag.HandleApplication(ctx, agent.Application{Namespace: "argocd", Name: appName, UID: "uid-" + a.ID,
-						Labels:  map[string]string{agent.LabelAppName: ch.App, agent.LabelAppEnv: ch.Env},
+						Labels:  map[string]string{testAppLabel: ch.App, testEnvLabel: ch.Env},
 						Project: "default", DestNS: "conformance", SyncState: "Synced", Health: "Healthy", Revisions: []string{ch.Head},
 						Op: &agent.Operation{Phase: "Succeeded", StartedAt: now.Format(time.RFC3339), FinishedAt: now.Add(time.Second).Format(time.RFC3339),
 							Revisions: []string{ch.Head}}})

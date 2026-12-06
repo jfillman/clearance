@@ -8,6 +8,20 @@ Argo CD pulls two more images, which this chart does not run. Give them to Argo 
   waitJob.image (this chart):  {{ include "agent.mirrorRef" (dict "ctx" $ "ref" .Values.waitJob.image) }}
 {{- end }}
 
+The plugin sidecar reads the same three names as the agent (empty settings are left out; empty means the built-in fallback):
+{{- if .Values.labels.app }}
+  CLEARANCE_APP_LABEL:         {{ .Values.labels.app }}
+{{- end }}
+{{- if .Values.labels.env }}
+  CLEARANCE_ENV_LABEL:         {{ .Values.labels.env }}
+{{- end }}
+{{- if .Values.annotations.releaseId }}
+  CLEARANCE_RELEASE_ANNOTATION: {{ .Values.annotations.releaseId }}
+{{- end }}
+{{- if not (or .Values.labels.app .Values.labels.env .Values.annotations.releaseId) }}
+  (none set: the app is the Application's name, there is no environment label, the release id is the plugin's stamp)
+{{- end }}
+
 The wait image Argo CD runs and waitJob.image (what the admission policy pins) must be the same reference.
 
 {{- if .Values.notes.openshiftGitops }}
@@ -32,6 +46,15 @@ spec:
           - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
           - {name: CLEARANCE_CHART_REPOS, value: "<the repositories a chart may be fetched from>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+{{- with .Values.labels.app }}
+          - {name: CLEARANCE_APP_LABEL, value: {{ . | quote }}}
+{{- end }}
+{{- with .Values.labels.env }}
+          - {name: CLEARANCE_ENV_LABEL, value: {{ . | quote }}}
+{{- end }}
+{{- with .Values.annotations.releaseId }}
+          - {name: CLEARANCE_RELEASE_ANNOTATION, value: {{ . | quote }}}
+{{- end }}
         resources:
           requests: {cpu: 50m, memory: 128Mi}
           limits: {memory: 2560Mi}

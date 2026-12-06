@@ -58,6 +58,9 @@ func run() error {
 	var (
 		cluster       = fs.String("cluster", env("CLEARANCE_CLUSTER", ""), "the protected cluster's name (its grant feed, every record's destination)")
 		environ       = fs.String("environment", env("CLEARANCE_ENVIRONMENT", "prod"), "the environment of a namespace that has no "+agent.LabelEnvironment+" label")
+		appLabel      = fs.String("app-label", env("CLEARANCE_APP_LABEL", ""), "the Application label that names the app a change is registered under (empty: the Application's own name)")
+		envLabel      = fs.String("env-label", env("CLEARANCE_ENV_LABEL", ""), "the Application label that names the environment (empty: none; the namespace's environment decides)")
+		relAnn        = fs.String("release-annotation", env("CLEARANCE_RELEASE_ANNOTATION", ""), "the annotation a chart renders its release id under (empty: only the plugin's own stamp is read)")
 		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md): the API group and prefix the gate moves to; empty: the legacy names, no migration")
 		domainStep    = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step, 1, 2 or 3 (default 1; ignored without --product-domain)")
 		apiURL        = fs.String("api-url", env("CLEARANCE_API_URL", ""), "clearance-api's URL (the grant feed, the keys)")
@@ -166,7 +169,7 @@ func run() error {
 			RenewDeadline: *leaseRen, RetryPeriod: *leaseTry, Log: log}
 		writer = agent.Fenced(kube, e)
 	}
-	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, Issuer: *issuer, Version: version,
+	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, AppLabel: *appLabel, EnvLabel: *envLabel, ReleaseAnnotation: *relAnn, Issuer: *issuer, Version: version,
 		GrantInterval: *grantEvry, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
 		StateNS: *stateNS, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,

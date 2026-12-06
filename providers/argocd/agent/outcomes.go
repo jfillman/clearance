@@ -148,15 +148,13 @@ func stampOf(objs []ObjectDetail, ann string) (v string, mixed bool) {
 
 // releaseOf is the release id every stamped object agrees on; mixed when two objects name different ones (no id is
 // then reported: the objects are not one release). The CMP's stamp (on every object) is read first, then what the
-// chart renders (the Rollout's hangar.io/release-id).
-func releaseOf(objs []ObjectDetail) (id string, mixed bool) {
+// chart renders under the annotation chartAnn (the release-id annotation setting; "" reads only the stamp). Annotations only,
+// as the plugin reads them: a label is never a release id, so the two components cannot report different releases.
+func releaseOf(objs []ObjectDetail, chartAnn string) (id string, mixed bool) {
 	for _, o := range objs {
 		v := o.Annotations[AnnStampRelease]
-		if v == "" {
-			v = o.Annotations[AnnRelease]
-		}
-		if v == "" {
-			v = o.Labels[AnnRelease]
+		if v == "" && chartAnn != "" {
+			v = o.Annotations[chartAnn]
 		}
 		if v == "" {
 			continue
@@ -216,7 +214,7 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if tree != "" {
 		change_["tree"] = "sha256:" + trimSHA(tree)
 	}
-	rel, mixedRel := releaseOf(objs)
+	rel, mixedRel := releaseOf(objs, a.cfg.ReleaseAnnotation)
 	if mixedRel {
 		out["mixed_stamps"] = true
 	}
@@ -226,10 +224,10 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(app.GateApp()), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.appEnvironment(ctx, app),
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.attributedEnv(ctx, app),
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
@@ -243,10 +241,10 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	return req, nil
 }
 
-// appEnvironment is the environment a change for app is registered under: the Application's hangar.io/env label (the
-// tenant-onboarding ApplicationSet stamps the same value into the CMP's PARAM_ENV), else the namespace's.
+// appEnvironment is the environment a change for app is registered under: the Application's environment label
+// (Config.EnvLabel; whatever stamps it is expected to give the CMP the same value as PARAM_ENV), else the namespace's.
 func (a *Agent) appEnvironment(ctx context.Context, app Application) string {
-	if v := app.Labels[LabelAppEnv]; v != "" {
+	if v := a.appEnvLabel(app); v != "" {
 		return v
 	}
 	return a.environment(ctx, app.DestNS)

@@ -593,7 +593,7 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		ready.Directory = &st
 	}
 	if s.sync != nil {
-		st := s.sync.stats.Status()
+		st := s.syncStatus()
 		ready.SyncReceive = &st
 	}
 	writeJSON(w, http.StatusOK, ready)

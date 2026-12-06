@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,8 @@ func receiveFullEnv(t *testing.T) map[string]bool {
 	t.Helper()
 	objs := render(t, append([]string{"-f", valuesFile("full-values.yaml"), "--set", "sync.receive.limits.maxEntries=50",
 		"--set", "sync.receive.limits.maxBody=65536", "--set", "sync.receive.limits.maxRecords=50", "--set", "sync.receive.limits.maxStreamBody=1048576", "--set", "sync.receive.rate.requestsPerSecond=5", "--set", "sync.receive.rate.bytesPerSecond=1000",
-		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}"}, receiveSet[:2]...)...)
+		"--set", "sync.receive.maxQueue=4", "--set", "sync.receive.refusalInterval=10m", "--set", "admins={user:admin}",
+		"--set", "sync.receive.witness.keys=example+00000000+AAAA", "--set", "sync.receive.witness.min=1"}, receiveSet[:2]...)...)
 	out := map[string]bool{}
 	for k := range env(container(t, find(objs, "Deployment", "t-clearance-core"))) {
 		if strings.HasPrefix(k, "CLEARANCE_SYNC_") && !strings.HasPrefix(k, "CLEARANCE_SYNC_SEND") {
@@ -90,8 +92,10 @@ func TestSyncReceiverRefusals(t *testing.T) {
 		"no appender and no admin":        {[]string{"--set", "sync.receive.enabled=true"}, "no one could use"},
 		"a provider that is no appender": {[]string{"--set", "sync.receive.enabled=true",
 			"--set-json", `providers=[{"name":"gw","version":"1","principals":["a/b"]}]`}, "no one could use"},
-		"a fractional record limit": {append(append([]string{}, receiveSet...), "--set-json", "sync.receive.limits.maxRecords=2.7"), "sync.receive.limits.maxRecords"},
-		"half a rate":               {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
+		"a fractional record limit":          {append(append([]string{}, receiveSet...), "--set-json", "sync.receive.limits.maxRecords=2.7"), "sync.receive.limits.maxRecords"},
+		"half a rate":                        {append(append([]string{}, receiveSet...), "--set", "sync.receive.rate.requestsPerSecond=5"), "together"},
+		"witness keys with the receiver off": {[]string{"--set", "sync.receive.witness.keys=example+00000000+AAAA"}, "sync.receive.enabled"},
+		"a witness minimum with no keys":     {append(append([]string{}, receiveSet...), "--set", "sync.receive.witness.min=2"), "witness.keys"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, append([]string{"-f", valuesFile("minimal-values.yaml")}, c.args...)...)
@@ -105,4 +109,52 @@ func TestSyncReceiverRefusals(t *testing.T) {
 	}
 	// An admin alone is a way in: a new receiver is bootstrapped by it.
 	render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "sync.receive.enabled=true", "--set", "admins={user:admin}")
+}
+
+// With witness keys the core gets the keys file from a ConfigMap, the minimum, and a pod annotation that restarts it on a change;
+// without them none of it is rendered.
+func TestSyncReceiverWitnessKeys(t *testing.T) {
+	on := render(t, "-f", valuesFile("sync-witness-values.yaml"))
+	assertHardened(t, on)
+	assertNoClusterScopedObject(t, on)
+	dep := find(on, "Deployment", "t-clearance-core")
+	e := env(container(t, dep))
+	if e["CLEARANCE_SYNC_WITNESS_KEYS_FILE"] != "/etc/clearance/sync-witness/keys" || e["CLEARANCE_SYNC_WITNESS_MIN"] != "1" {
+		t.Errorf("%q %q", e["CLEARANCE_SYNC_WITNESS_KEYS_FILE"], e["CLEARANCE_SYNC_WITNESS_MIN"])
+	}
+	mounted := false
+	for _, m := range get(container(t, dep), "volumeMounts").([]any) {
+		if mm, _ := m.(obj); mm["name"] == "sync-witness" && mm["mountPath"] == "/etc/clearance/sync-witness" && mm["readOnly"] == true {
+			mounted = true
+		}
+	}
+	if !mounted {
+		t.Error("the core container does not mount sync-witness read-only at /etc/clearance/sync-witness")
+	}
+	cm := find(on, "ConfigMap", "t-clearance-core-sync-witness")
+	if !strings.Contains(toJSON(t, cm), "example-witness+") {
+		t.Errorf("the keys are not in the ConfigMap: %v", cm)
+	}
+	if !strings.Contains(toJSON(t, dep), "checksum/sync-witness") || !strings.Contains(toJSON(t, dep), "t-clearance-core-sync-witness") {
+		t.Error("the Deployment neither mounts the keys nor restarts on a change")
+	}
+	off := render(t, "-f", valuesFile("sync-witness-values.yaml"), "--set", "sync.receive.witness.keys=", "--set", "sync.receive.witness.min=0")
+	oe := env(container(t, find(off, "Deployment", "t-clearance-core")))
+	for _, k := range []string{"CLEARANCE_SYNC_WITNESS_KEYS_FILE", "CLEARANCE_SYNC_WITNESS_MIN"} {
+		if _, ok := oe[k]; ok {
+			t.Errorf("%s rendered with no keys", k)
+		}
+	}
+	if len(kinds(on)) != len(kinds(off))+1 {
+		t.Errorf("the keys add exactly one object (a ConfigMap): %v %v", kinds(on), kinds(off))
+	}
+}
+
+func toJSON(t *testing.T, o any) string {
+	t.Helper()
+	b, err := json.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

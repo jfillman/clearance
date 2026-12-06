@@ -4,6 +4,7 @@
 package syncrecv
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -45,6 +46,9 @@ type Config struct {
 	BytesPerSecond    int           // per authenticated principal (default 4 MiB)
 	MaxQueue          int           // entries requests in the receiver at once (default 32)
 	RefusalInterval   time.Duration // one sync.refused record per (provider, code) per interval (default 1h)
+	// Witnesses are the witness keys cosignatures on a mirrored checkpoint are verified against (C-25a). nil: none
+	// configured, a note's cosignatures are kept as sent and nothing is checked (the behaviour before C-25a).
+	Witnesses *Witnesses
 }
 
 // Resolved returns c with every zero field replaced by its default, or the reason it cannot run.
@@ -109,8 +113,11 @@ func (c Config) Limits() syncverify.Limits {
 //	CLEARANCE_SYNC_RATE              "<requests>,<bytes>" per second per authenticated principal (default 20,4194304)
 //	CLEARANCE_SYNC_MAX_QUEUE         entries requests in the receiver at once (default 32, at most 1024)
 //	CLEARANCE_SYNC_REFUSAL_INTERVAL  a Go duration, 1m to 24h: one sync.refused record per (provider, code) per interval (default 1h)
+//	CLEARANCE_SYNC_WITNESS_KEYS_FILE a file of witness cosignature verifier keys, one per line: a mirrored checkpoint must then carry
+//	                                 valid cosignatures (default unset: cosignatures are kept as sent and not checked)
+//	CLEARANCE_SYNC_WITNESS_MIN       how many distinct witnesses must have cosigned (default 1; needs the keys file)
 var envNames = []string{"CLEARANCE_SYNC_MAX_ENTRIES", "CLEARANCE_SYNC_MAX_BODY", "CLEARANCE_SYNC_MAX_RECORDS", "CLEARANCE_SYNC_MAX_STREAM_BODY", "CLEARANCE_SYNC_RATE", "CLEARANCE_SYNC_MAX_QUEUE",
-	"CLEARANCE_SYNC_REFUSAL_INTERVAL"}
+	"CLEARANCE_SYNC_REFUSAL_INTERVAL", "CLEARANCE_SYNC_WITNESS_KEYS_FILE", "CLEARANCE_SYNC_WITNESS_MIN"}
 
 // FromEnv reads the receiver's Config. It returns nil, nil when the receiver is off.
 func FromEnv(getenv func(string) string) (*Config, error) {
@@ -166,6 +173,24 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 			return nil, fmt.Errorf("CLEARANCE_SYNC_REFUSAL_INTERVAL is %s to %s, not %q", MinRefusalInterval, MaxRefusalInterval, v)
 		}
 		c.RefusalInterval = d
+	}
+	min := 1
+	if v := getenv("CLEARANCE_SYNC_WITNESS_MIN"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return nil, fmt.Errorf("CLEARANCE_SYNC_WITNESS_MIN is a whole number of at least 1, not %q", v)
+		}
+		min = n
+		if getenv("CLEARANCE_SYNC_WITNESS_KEYS_FILE") == "" {
+			return nil, errors.New("CLEARANCE_SYNC_WITNESS_MIN is set without CLEARANCE_SYNC_WITNESS_KEYS_FILE: the setting would silently do nothing")
+		}
+	}
+	if f := getenv("CLEARANCE_SYNC_WITNESS_KEYS_FILE"); f != "" {
+		w, err := LoadWitnessKeys(f, min)
+		if err != nil {
+			return nil, fmt.Errorf("CLEARANCE_SYNC_WITNESS_KEYS_FILE: %w", err)
+		}
+		c.Witnesses = w
 	}
 	r, err := c.Resolved()
 	if err != nil {

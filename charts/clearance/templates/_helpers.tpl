@@ -859,8 +859,9 @@ sets, so there is nothing to see here.)
 {{- define "clearance.syncReceiveGuards" -}}
 {{- $r := .Values.sync.receive -}}
 {{- if not $r.enabled }}
-{{- if or $r.limits.maxEntries $r.limits.maxBody $r.limits.maxRecords $r.limits.maxStreamBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
+{{- if or $r.limits.maxEntries $r.limits.maxBody $r.limits.maxRecords $r.limits.maxStreamBody $r.rate.requestsPerSecond $r.rate.bytesPerSecond $r.maxQueue $r.refusalInterval $r.witness.keys $r.witness.min }}{{ fail "sync.receive.* settings need sync.receive.enabled (CLEARANCE_SYNC_* with the receiver off would silently do nothing)" }}{{ end -}}
 {{- else }}
+{{- if and $r.witness.min (not $r.witness.keys) }}{{ fail "sync.receive.witness.min needs sync.receive.witness.keys (CLEARANCE_SYNC_WITNESS_MIN without keys would silently do nothing)" }}{{ end -}}
 {{- $appender := false -}}
 {{- range .Values.providers | default list }}{{ if has "sync.entries" (.routes | default list) }}{{ $appender = true }}{{ end }}{{ end -}}
 {{- if not (or $appender .Values.admins) }}{{ fail "sync.receive.enabled needs a provider whose routes list sync.entries (with kinds [audit.event]) in providers, or admins: with neither, no one could use the receiver" }}{{ end -}}

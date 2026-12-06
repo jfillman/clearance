@@ -42,7 +42,7 @@ var pluginVersion = "dev"
 const (
 	renderCacheMaxEntries = 256
 	renderCacheMaxStream  = 8 << 20
-	renderKeyVersion      = 1
+	renderKeyVersion      = 2 // 2: an unset CLEARANCE_RELEASE_ANNOTATION no longer selects the former built-in chart annotation (OS-12)
 )
 
 // renderEntry is one cached render.
@@ -89,10 +89,11 @@ func renderKey(cfg Config) string {
 		APIVersions                                 []string
 		CoreURL, Netns                              string
 		Stamp                                       string `json:",omitempty"`
+		ReleaseAnnotation                           string `json:",omitempty"` // which chart annotation is the release id (OS-12)
 	}{renderKeyVersion, build, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
 		cfg.SourcePath, cfg.Project, cfg.App, cfg.Env, cfg.Cluster,
 		cfg.ChartRepo, cfg.ChartRev, cfg.ChartPath, cfg.chartCommit,
-		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns, stampKey(cfg)})
+		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, cfg.Netns, stampKey(cfg), cfg.ReleaseAnnotation})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }

@@ -60,9 +60,15 @@ type Options struct {
 	BreakerCooldown time.Duration
 	// MaxResponseBytes caps an answer's body; default 4 MiB.
 	MaxResponseBytes int64
-	// AllowUnknownFields relaxes strict response decoding (an answer with a field this client does not know is
-	// otherwise ErrBadResponse). Off by default: a core newer than its client fails closed until the client is
-	// bumped; turn it on only for a rolling upgrade.
+	// StrictResponses restores strict response decoding: an answer with a field this client does not know is
+	// ErrBadResponse. Off by default, so a client keeps working against a newer core that has added fields to its
+	// answers. Either way a value of the wrong JSON type and data after the JSON value are
+	// ErrBadResponse; tolerance covers unknown fields only.
+	StrictResponses bool
+	// AllowUnknownFields is ignored.
+	//
+	// Deprecated: unknown response fields are now tolerated by default; see StrictResponses. The field remains so
+	// existing code that sets it still compiles.
 	AllowUnknownFields bool
 	// CAFile is a PEM file of extra root certificates (a private in-cluster CA) trusted besides the system roots, for
 	// an https BaseURL. "": the system roots only. The server is always verified; there is no skip. Ignored when
@@ -577,10 +583,11 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 	}
 }
 
-// decode decodes exactly one JSON value into out, strictly unless AllowUnknownFields.
+// decode decodes exactly one JSON value into out, tolerating unknown fields unless
+// Options.StrictResponses.
 func (c *Client) decode(raw []byte, out any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	if !c.opt.AllowUnknownFields {
+	if c.opt.StrictResponses {
 		dec.DisallowUnknownFields()
 	}
 	dec.UseNumber()
