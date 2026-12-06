@@ -24,9 +24,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
   and the sidecar alike; unset, the app is the Application's name, there is no environment label and the release id is the
   plugin's own stamp. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
-- Last-known-good entries from the previous plugin are still served after the upgrade (`lkgKeyVersion` 2 looks up the
-  version-1 key) unless their stream carries the former release annotation: only an app whose chart set it loses its
-  fallback, once, until its next cleared render.
+- Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
+  upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
+  contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
+  annotation, always; with any other value, never. An entry not served is a one-time miss: that app does one render without
+  a fallback, and its next cleared render writes the entry again.
 
 ### Added
 

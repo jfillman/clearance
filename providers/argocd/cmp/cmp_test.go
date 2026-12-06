@@ -954,6 +954,11 @@ func TestAnOldLastKnownGoodEntryIsNotServedAfterTheDefaultChanged(t *testing.T) 
 	if lkgKeyVersion < 2 {
 		t.Fatalf("lkgKeyVersion %d: the release-id selection changed for an unset setting, so the version must be above 1", lkgKeyVersion)
 	}
+	// The pre-render cache key carries the plugin's version, which a rebuild with an unchanged version would not move; its
+	// own version moved with the same change, so no cached render of the old selection is served inside its lifetime.
+	if renderKeyVersion < 2 {
+		t.Fatalf("renderKeyVersion %d: the release-id selection changed for an unset setting, so the version must be above 1", renderKeyVersion)
+	}
 	cfg := Config{LKG: true, Revision: "0123456789012345678901234567890123456789", AppName: "a", Destination: "d"}
 	old := lkgHashAtVersion(cfg, "c", 1)
 	if old == lkgHash(cfg, "c") {

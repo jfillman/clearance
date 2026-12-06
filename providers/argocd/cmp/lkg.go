@@ -45,9 +45,9 @@ const LKGEnv = "CLEARANCE_CMP_LAST_KNOWN_GOOD"
 // lkgKeyVersion changes when the key's inputs do, and when what an unchanged input selects does. 2: before OS-12 the
 // plugin read the release id from a built-in chart annotation by default; now an unset CLEARANCE_RELEASE_ANNOTATION
 // reads none, so a stream stored by the old plugin may carry a release id the same inputs no longer select. A version-1
-// entry is still served (previousLKG) when that cannot be: its stream carries no object with the former annotation, so
-// both selections are the plugin's own stamp. One that does is a miss; the app's next cleared full render writes its
-// entry again, so only an app whose chart set the former annotation does one render without a fallback. The store has its own bounds, separate from the pre-render cache's
+// entry is still served (previousLKG) when that cannot be: the setting is unset and its stream has no occurrence of the
+// former annotation name, or the setting names it; any other value is a miss. A miss: the app's next cleared full render writes its
+// entry again (a one-time miss per app). The store has its own bounds, separate from the pre-render cache's
 // (256 entries, 15 minutes): lkgMaxEntries entries and lkgMaxBytes in all, the entry used longest ago going first, and
 // no lifetime of its own (the core's confirmation is the lifetime). Every cleared full render rewrites its entry, and
 // a pre-render hit marks it used, so an app served from the pre-render cache keeps its last-known-good.

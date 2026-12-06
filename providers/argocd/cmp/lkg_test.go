@@ -392,10 +392,22 @@ func TestAWriteFailureWhileServingIsCoded(t *testing.T) {
 	wantCode(t, err, CodeFaultInternal)
 }
 
-// asPreviousPlugin leaves the cache as the plugin before key version 2 did: the last-known-good entry under its version-1
-// key (its stream with the former chart release annotation in it when withFormer) and the version-1 tag pointer.
-func asPreviousPlugin(t *testing.T, e *env, withFormer bool) string {
+// previousPluginEnv is an env whose last-known-good store is what the plugin before key version 2 left: a real render of an
+// input manifest that has the former chart release annotation (withFormer) or never had it, cached, and then keyed and
+// pointed to as that plugin did (the version-1 key, which has no release-annotation input). It returns the stream stored.
+func previousPluginEnv(t *testing.T, withFormer bool) (*env, string) {
 	t.Helper()
+	e := lkgEnv(t)
+	if !withFormer {
+		var kept []string
+		for _, l := range strings.Split(string(e.exec.render), "\n") {
+			if !strings.Contains(l, product.FormerReleaseAnnotation()) {
+				kept = append(kept, l)
+			}
+		}
+		e.exec.render = []byte(strings.Join(kept, "\n"))
+	}
+	e.gen(t)
 	dir := filepath.Join(e.d.Cache.Dir, lkgDir)
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	if len(files) != 1 {
@@ -409,26 +421,24 @@ func asPreviousPlugin(t *testing.T, e *env, withFormer bool) string {
 	if err := json.Unmarshal(b, &ent); err != nil {
 		t.Fatal(err)
 	}
-	tags, _ := filepath.Glob(filepath.Join(dir, "*.tag"))
-	for _, f := range append(files, tags...) {
-		os.Remove(f)
+	if has := bytes.Contains(ent.Stream, []byte(product.FormerReleaseAnnotation())); has != withFormer {
+		t.Fatalf("the rendered stream has the former annotation: %v, want %v", has, withFormer)
 	}
 	cfg := e.cfg
 	if lkgHashAtVersion(cfg, chartSHA, lkgKeyVersion) != ent.Key {
 		t.Fatalf("the test's inputs do not hash to the stored key: cfg %+v", cfg)
 	}
+	tags, _ := filepath.Glob(filepath.Join(dir, "*.tag"))
+	for _, f := range append(files, tags...) {
+		os.Remove(f)
+	}
 	cfg.ReleaseAnnotation = "" // the previous plugin had no such input
 	ent.Key = lkgHashAtVersion(cfg, chartSHA, 1)
-	// the fixture's chart renders the former annotation, so a stream without it is the fixture's with it renamed away
-	ent.Stream = bytes.ReplaceAll(ent.Stream, []byte(product.FormerReleaseAnnotation()), []byte("example.com/other"))
-	if withFormer {
-		ent.Stream = append(ent.Stream, []byte("\n# "+product.FormerReleaseAnnotation()+": x\n")...)
-	}
 	e.d.Cache.putEntry(lkgDir, ent, time.Time{})
 	if err := os.WriteFile(filepath.Join(dir, lkgHashAtVersion(cfg, "tag-pointer", 1)+".tag"), []byte(ent.Key+" "+chartSHA+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return string(ent.Stream)
+	return e, string(ent.Stream)
 }
 
 // After the upgrade (OS-12), an entry the previous plugin stored is served only when the release id it carries cannot
@@ -448,9 +458,7 @@ func TestAnEntryOfThePreviousPluginIsServedOnlyWhenItsReleaseIdCannotDiffer(t *t
 			{"no former annotation, another setting", false, "example.com/release-id", false},
 		} {
 			t.Run(fmt.Sprintf("chart host down=%v/%s", hostDown, tc.name), func(t *testing.T) {
-				e := lkgEnv(t)
-				e.gen(t)
-				stored := asPreviousPlugin(t, e, tc.withFormer)
+				e, stored := previousPluginEnv(t, tc.withFormer)
 				e.cfg.ReleaseAnnotation = tc.setting
 				if hostDown {
 					e.exec.fail = map[string]error{"git": errors.New("exit status 128: Could not resolve host")}

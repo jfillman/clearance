@@ -42,7 +42,7 @@ var pluginVersion = "dev"
 const (
 	renderCacheMaxEntries = 256
 	renderCacheMaxStream  = 8 << 20
-	renderKeyVersion      = 1
+	renderKeyVersion      = 2 // 2: an unset CLEARANCE_RELEASE_ANNOTATION no longer selects the former built-in chart annotation (OS-12)
 )
 
 // renderEntry is one cached render.
