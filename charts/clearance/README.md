@@ -2,6 +2,13 @@
 
 The core, api, web UI, Slack service, GRC service and hosted verify page. `values.yaml` documents every value; `docs/install.md` is the install guide.
 
+## Sync receiver: witness keys
+
+`sync.receive.witness.keys` is a list of witness cosignature verifier keys (public, one per line, as `clearance ledger keygen --witness`
+prints them); `sync.receive.witness.min` (default 1) is how many distinct witnesses must have cosigned. With keys the core refuses a
+mirrored checkpoint whose cosignatures do not satisfy them (`409 witness-unverified`) and re-verifies the ones already stored when a
+stream is read; empty, nothing is checked and the render is unchanged. A change restarts the core. See `docs/sync.md`.
+
 ## OpenShift and platform-assigned IDs
 
 `podSecurity.ids` takes `fixed` (the default) or `platform`.

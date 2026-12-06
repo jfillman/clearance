@@ -120,6 +120,37 @@ type State struct {
 	// UnknownKinds is always empty in this version: the receiver holds a record of any kind as claimed data and keeps no
 	// per-kind schema registry for mirrored records.
 	UnknownKinds []string `json:"unknown_kinds"`
+	// Witness is what the receiver found when it re-verified the witness cosignatures on the checkpoints and attestations it
+	// holds (C-25a). Absent when the receiver has no witness keys configured, and on the read API, which has none.
+	Witness *WitnessState `json:"witness,omitempty"`
+}
+
+// The statuses of WitnessState.
+const (
+	WitnessVerified = "verified" // every held checkpoint and attestation note satisfies the configured witness keys
+	WitnessFailing  = "failing"  // at least one stored note does not
+	WitnessPartial  = "partial"  // some notes are not checked yet and none checked failed (the per-read budget)
+	WitnessNone     = "none"     // the stream holds no checkpoint or attestation
+)
+
+// WitnessState is a stream's witness-cosignature status: counts and the places that fail, never a note.
+type WitnessState struct {
+	Status   string `json:"status"`
+	Required int    `json:"required"` // distinct witnesses that must have cosigned
+	Checked  int    `json:"checked"`
+	Total    int    `json:"total"`
+	// FailingCount is how many stored notes fail; Failing names up to MaxWitnessFailing of them.
+	FailingCount int              `json:"failing_count"`
+	Failing      []WitnessFailure `json:"failing"`
+}
+
+// MaxWitnessFailing bounds WitnessState.Failing.
+const MaxWitnessFailing = 16
+
+// WitnessFailure names a stored note that fails: a checkpoint by its size, an attestation by its n.
+type WitnessFailure struct {
+	Kind string `json:"kind"` // checkpoint or attestation
+	Size int64  `json:"size"`
 }
 
 // StateOf builds the state a stream row and its last checkpoint give.

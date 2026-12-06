@@ -39,6 +39,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   field). The clients' own tests decode strictly, so a contract change without a client update still fails their CI.
   `Options.AllowUnknownFields` (Go) and `allow_unknown_fields` (Python) are deprecated and ignored; they are still accepted so
   existing code compiles and runs.
+- **The sync receiver verifies witness cosignatures on mirrored checkpoints (C-25a).** New setting `CLEARANCE_SYNC_WITNESS_KEYS_FILE` (chart
+  `sync.receive.witness.keys`, a ConfigMap of public cosignature verifier keys, one per line, the form `clearance ledger keygen --witness`
+  prints) and `CLEARANCE_SYNC_WITNESS_MIN` (chart `sync.receive.witness.min`, default 1). With keys, a mirrored checkpoint on
+  `POST /v1/sync/checkpoints` or on a checkpoint stream's `POST /v1/sync/records` batch must carry valid cosignatures of at least that
+  many distinct witnesses, and none that names a configured witness may fail: otherwise `409 witness-unverified` (a new code in the
+  vocabulary and `contract/sync.schema.json`), a `sync.refused` record, nothing stored. Checkpoints and attestations stored before the
+  keys were set are re-verified when `GET /v1/sync/streams/{id}` reads the stream (at most 512 unverified notes per read, remembered per
+  process): the new optional `witness` member of the answer gives `status` (`verified`, `failing`, `partial`, `none`) with counts and the
+  failing notes by kind and size, and `/readyz` `sync_receive.witness` counts verified, refused and stored-failing notes. A failing stored
+  note is reported and never deleted. With no keys configured nothing changes: no check, no new member, no new counter. Not in this
+  release: `unknown_kinds` and `lag_hint` content.
 - **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
   `labels.app`, `labels.env` and `annotations.releaseId`; the agent reads them as `--app-label`, `--env-label` and
   `--release-annotation`, and the plugin sidecar as `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL` and
