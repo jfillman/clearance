@@ -119,6 +119,19 @@ mkdocs-techdocs-core && mkdocs serve`.
 - [clearance-api](docs/clearance-api.md): the read API, the Go port and the design as built in Python (v0.13.0 to v0.25.0).
 - [The deployment gate](docs/gate.md), [the evidence record](docs/evidence.md), [the provider protocol](docs/provider-protocol.md).
 
+## Open source and Clearance Cloud
+
+Clearance is open source under Apache-2.0: the decision service, the deployment gate, the classifier and policy
+engine, the providers, the evidence chain and its schemas, `clearance verify`, and the Helm charts. You can run all
+of it yourself, with no account and no licence key.
+
+A hosted service, Clearance Cloud, adds things that are hard to run alone, such as hosted retention.
+
+**Our promise:** a feature released in this repository stays here, under the same licence. Verifying evidence never
+needs an account or a paid service.
+
+How the project is run, and how changes are reviewed, is in [GOVERNANCE.md](GOVERNANCE.md).
+
 ## License
 
 Copyright 2026 James Fillman. Licensed under the [Apache License, Version 2.0](LICENSE).
