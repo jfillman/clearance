@@ -52,6 +52,10 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
 - `CHANGELOG.md` (Keep a Changelog): add your entry under `## [Unreleased]` in the same PR as the change. Docs change
   in the same PR as the behaviour. Release PRs change only `VERSION`, `clients/python/src/clearance_client/_version.py`
   and `CHANGELOG.md`; maintainers cut tags.
+- **Release readiness: the embedded UI.** Before a release PR is opened, run `gh release list --repo jfillman/clearance-ui`
+  and compare its latest release with `version=` in `web-ui.lock`. They match, or the release PR body says why the lock
+  is behind. A bump is its own PR (change both lines of the lock, check the sha256 against a download, `make web-ui-verify`).
+  This is a manual step on purpose: CI makes no network call to find the latest release.
 - **Stand alone.** Nothing here may need a repository, cluster, chart, service or name of the platform family
   (see `README.md`) to build, install or run. New API groups, labels and annotations derive from the product-domain
   setting (`internal/product`), never a literal domain. `tools/namecheck` fails on any new platform name outside
