@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Deprecated
+
+- **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.
+  Nothing is deprecated yet. A deprecated item will log one warning per process that names its replacement and removal date,
+  count in `clearance_deprecated_use_total{item="<id>"}`, answer an HTTP request with the `Deprecation`, `Sunset` and
+  `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
+  and two minor releases, whichever is longer, with a `Deprecated` entry here.
+
 ### Added
 
 - **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
