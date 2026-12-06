@@ -74,7 +74,8 @@ func coreServer(t *testing.T) (*core.Core, *httptest.Server) {
 
 func newClient(t *testing.T, base, token string, edit ...func(*client.Options)) *client.Client {
 	t.Helper()
-	opt := client.Options{BaseURL: base, Provider: "autopilot-gateway"}
+	// Strict, so a field added to the core without a client update fails this package's own tests.
+	opt := client.Options{BaseURL: base, Provider: "autopilot-gateway", StrictResponses: true}
 	if token != "" {
 		opt.Token = client.StaticToken(token)
 	}
@@ -518,11 +519,52 @@ func TestUnreadableAnswers(t *testing.T) {
 			}
 		})
 	}
-	// AllowUnknownFields lets a newer core's extra field through.
-	f := newFake(t, cases["unknown field"])
-	if res, err := newClient(t, f.srv.URL, gw, func(o *client.Options) { o.AllowUnknownFields = true }).
-		Evaluate(context.Background(), evalReq()); err != nil || !res.Decision {
+}
+
+func TestTolerantDecodingIgnoresUnknownFieldsOnly(t *testing.T) {
+	extra := strings.Replace(okEval, `"decision": true`, `"decision": true, "extra": 1`, 1)
+	wrongType := strings.Replace(okEval, `"decision": true`, `"decision": "yes"`, 1)
+	if extra == okEval || wrongType == okEval {
+		t.Fatal("test bodies were not built")
+	}
+	for _, strict := range []bool{false, true} {
+		set := func(o *client.Options) { o.StrictResponses = strict }
+		// An unknown field: ignored by default, ErrBadResponse when strict.
+		res, err := newClient(t, newFake(t, status(200, extra)).srv.URL, gw, set).Evaluate(context.Background(), evalReq())
+		if strict {
+			if !errors.Is(err, client.ErrBadResponse) {
+				t.Fatalf("strict, unknown field: %v", err)
+			}
+		} else if err != nil || !res.Decision {
+			t.Fatalf("default, unknown field: %v %v", res, err)
+		}
+		// Everything else is refused in both modes.
+		for name, body := range map[string]string{"wrong type": wrongType,
+			"trailing data": okEval + "{}", "trailing data after extra": extra + "{}"} {
+			_, err := newClient(t, newFake(t, status(200, body)).srv.URL, gw, set).Evaluate(context.Background(), evalReq())
+			if !errors.Is(err, client.ErrBadResponse) {
+				t.Fatalf("strict=%v %s: %v", strict, name, err)
+			}
+		}
+	}
+}
+
+// Code written against the old option still compiles and runs; the option has no effect.
+func TestDeprecatedAllowUnknownFieldsStillCompiles(t *testing.T) {
+	extra := strings.Replace(okEval, `"decision": true`, `"decision": true, "extra": 1`, 1)
+	f := newFake(t, status(200, extra))
+	c, err := client.New(client.Options{BaseURL: f.srv.URL, Provider: "autopilot-gateway", Token: client.StaticToken(gw),
+		AllowUnknownFields: true}) //nolint:staticcheck // the deprecated field, on purpose
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := c.Evaluate(context.Background(), evalReq()); err != nil || !res.Decision {
 		t.Fatal(res, err)
+	}
+	// Setting it does not relax strict mode.
+	strict := newClient(t, f.srv.URL, gw, func(o *client.Options) { o.AllowUnknownFields = true })
+	if _, err := strict.Evaluate(context.Background(), evalReq()); !errors.Is(err, client.ErrBadResponse) {
+		t.Fatal(err)
 	}
 }
 

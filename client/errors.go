@@ -10,8 +10,9 @@ import (
 // it (errors.Is(err, ErrCoreUnavailable)); it is never a deny and never the caller's mistake.
 var ErrCoreUnavailable = errors.New("clearance core unavailable")
 
-// ErrBadResponse is an answer the client could not read: a 2xx body that does not decode strictly into the
-// route's type, an unexpected status, or a body over Options.MaxResponseBytes. The core answered, so it does not
+// ErrBadResponse is an answer the client could not read: a 2xx body that does not decode into the route's
+// type (a wrong JSON type, trailing data, and with Options.StrictResponses an unknown
+// field), an unexpected status, or a body over Options.MaxResponseBytes. The core answered, so it does not
 // count against the breaker; it is still not a decision, so fail closed.
 var ErrBadResponse = errors.New("clearance core: unreadable response")
 

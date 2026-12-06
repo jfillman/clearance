@@ -156,6 +156,7 @@ class CoreClient:
         breaker_threshold: int = DEFAULT_BREAKER_THRESHOLD,
         breaker_cooldown: float = DEFAULT_BREAKER_COOLDOWN,
         max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+        strict_responses: bool = False,
         allow_unknown_fields: bool = False,
         ssl_context: ssl.SSLContext | None = None,
         user_agent: str = f"clearance-core-client/{__version__}",
@@ -180,6 +181,8 @@ class CoreClient:
         self.timeout = timeout
         self.retries = max(retries, 0)
         self.max_response_bytes = max_response_bytes
+        self.strict_responses = strict_responses
+        # Deprecated and ignored: unknown response fields are tolerated unless strict_responses is set.
         self.allow_unknown_fields = allow_unknown_fields
         self._user_agent = user_agent
         self._breaker = _Breaker(breaker_threshold, breaker_cooldown, clock)
@@ -389,7 +392,7 @@ class CoreClient:
             if op.response is None:
                 return data
             try:
-                return op.response.from_dict(data, strict=not self.allow_unknown_fields)
+                return op.response.from_dict(data, strict=self.strict_responses)
             except DecodeError as e:
                 raise BadResponse(op_id, status, str(e)) from None
         if 400 <= status < 500:

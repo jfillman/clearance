@@ -11,6 +11,12 @@ updates:
       go-minor-and-patch:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
+    ignore:
+      # internal/argosrc matches directory include/exclude patterns as Argo CD does, so this library stays at the
+      # version the reference Argo CD release pins (3.5: v0.2.3). v1 rewrote the matching engine; move it only
+      # with the reference Argo CD version and the parity suite.
+      - dependency-name: github.com/gobwas/glob
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     # The workflows, and the composite actions customers run in their own CI.

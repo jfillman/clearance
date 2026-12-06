@@ -34,32 +34,33 @@ const Genesis = evidence.Genesis
 // (contract/sync.schema.json, $defs.errorCode); a test holds the two lists equal.
 const (
 	// The entries route (producer A).
-	CodeInvalidEntry     = "invalid-entry"       // the entry fails the kind's schema or a size limit
-	CodeKeyReused        = "key-reused"          // the key is held, for a different body
-	CodeKindNotAllowed   = "kind-not-allowed"    // a kind other than the entries route's
-	CodeStoreUnavailable = "store-unavailable"   // the database refused or timed out
-	CodeInvalidRequest   = "invalid-request"     // the envelope is not what the route takes (a batch-level 400)
-	CodeTooLarge         = "too-large"           // over a size limit (a batch-level 413)
-	CodeUnknownStream    = "unknown-stream"      // the stream id is not registered (404)
-	CodeChainBroken      = "chain-broken"        // a record's seq, prev_hash or hash is wrong
-	CodeInvalidRecord    = "invalid-record"      // a record's schema, size or storability is wrong
-	CodeGap              = "gap"                 // the batch starts above what is held (409)
-	CodeFork             = "fork"                // the batch disagrees with a record already held (409)
-	CodeBadProof         = "bad-proof"           // the consistency proof does not link the batch to the signed root
-	CodeBadCheckpoint    = "bad-checkpoint"      // the note does not parse, is of another origin or is not signed by a stream key
-	CodeRootMismatch     = "root-mismatch"       // the checkpoint's root is not the root of the held hashes
-	CodeAheadOfRecords   = "ahead-of-records"    // the checkpoint covers records the receiver does not hold (409)
-	CodeBeforeAnchor     = "before-anchor"       // the checkpoint is smaller than the stream's anchor (409)
-	CodeCheckpointNeeded = "checkpoint-required" // a checkpoint stream's batch carries no checkpoint
-	CodeCheckpointStale  = "checkpoint-stale"    // a checkpoint smaller than, or in conflict with, one already accepted
-	CodeDiverged         = "diverged"            // a stream with no binding whose later checkpoint contradicted what it held (409)
+	CodeInvalidEntry      = "invalid-entry"       // the entry fails the kind's schema or a size limit
+	CodeKeyReused         = "key-reused"          // the key is held, for a different body
+	CodeKindNotAllowed    = "kind-not-allowed"    // a kind other than the entries route's
+	CodeStoreUnavailable  = "store-unavailable"   // the database refused or timed out
+	CodeInvalidRequest    = "invalid-request"     // the envelope is not what the route takes (a batch-level 400)
+	CodeTooLarge          = "too-large"           // over a size limit (a batch-level 413)
+	CodeUnknownStream     = "unknown-stream"      // the stream id is not registered (404)
+	CodeChainBroken       = "chain-broken"        // a record's seq, prev_hash or hash is wrong
+	CodeInvalidRecord     = "invalid-record"      // a record's schema, size or storability is wrong
+	CodeGap               = "gap"                 // the batch starts above what is held (409)
+	CodeFork              = "fork"                // the batch disagrees with a record already held (409)
+	CodeBadProof          = "bad-proof"           // the consistency proof does not link the batch to the signed root
+	CodeBadCheckpoint     = "bad-checkpoint"      // the note does not parse, is of another origin or is not signed by a stream key
+	CodeRootMismatch      = "root-mismatch"       // the checkpoint's root is not the root of the held hashes
+	CodeAheadOfRecords    = "ahead-of-records"    // the checkpoint covers records the receiver does not hold (409)
+	CodeBeforeAnchor      = "before-anchor"       // the checkpoint is smaller than the stream's anchor (409)
+	CodeCheckpointNeeded  = "checkpoint-required" // a checkpoint stream's batch carries no checkpoint
+	CodeCheckpointStale   = "checkpoint-stale"    // a checkpoint smaller than, or in conflict with, one already accepted
+	CodeDiverged          = "diverged"            // a stream with no binding whose later checkpoint contradicted what it held (409)
+	CodeWitnessUnverified = "witness-unverified"  // the receiver is configured with witness keys and the checkpoint's cosignatures do not satisfy them (409)
 )
 
 // Codes lists every code of the vocabulary, in the order docs/sync.md and the schema give them.
 var Codes = []string{CodeInvalidEntry, CodeKeyReused, CodeKindNotAllowed, CodeStoreUnavailable, CodeInvalidRequest,
 	CodeTooLarge, CodeUnknownStream, CodeChainBroken, CodeInvalidRecord, CodeGap, CodeFork, CodeBadProof,
 	CodeBadCheckpoint, CodeRootMismatch, CodeAheadOfRecords, CodeBeforeAnchor, CodeCheckpointNeeded, CodeCheckpointStale,
-	CodeDiverged}
+	CodeDiverged, CodeWitnessUnverified}
 
 // Failure is one refusal: which record or entry, which code, in words, and whether the same request can succeed on
 // a retry. Message names an index and a reason from the verifier, never a field's content.

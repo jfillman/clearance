@@ -13,7 +13,23 @@ type Stats struct {
 	limit       int
 	refusals    atomic.Int64 // sync.refused records written
 	held        atomic.Int64 // refusals not recorded because one was written in the interval (counted in the next record)
+
+	witnessOK, witnessRefused, witnessFailing atomic.Int64 // C-25a
 }
+
+// WitnessChecked counts a checkpoint note whose cosignatures satisfied the configured witness keys.
+func (s *Stats) WitnessChecked() { s.witnessOK.Add(1) }
+
+// WitnessRefused counts a checkpoint note refused for its cosignatures.
+func (s *Stats) WitnessRefused() { s.witnessRefused.Add(1) }
+
+// WitnessCounters are the verified and refused counts and the stored-failing gauge.
+func (s *Stats) WitnessCounters() (verified, refused, failing int64) {
+	return s.witnessOK.Load(), s.witnessRefused.Load(), s.witnessFailing.Load()
+}
+
+// SetWitnessFailing sets how many stored notes, over every stream read so far, fail the witness keys.
+func (s *Stats) SetWitnessFailing(n int64) { s.witnessFailing.Store(n) }
 
 // RouteStats is one route's counters.
 type RouteStats struct {
@@ -124,6 +140,18 @@ type Status struct {
 	// refusals it counted into them instead of writing one each.
 	RefusalRecords     int64 `json:"refusal_records"`
 	RefusalsSuppressed int64 `json:"refusals_suppressed"`
+	// Witness is present only when witness keys are configured (C-25a).
+	Witness *WitnessStatus `json:"witness,omitempty"`
+}
+
+// WitnessStatus is the witness-cosignature check's counters since start: checkpoint notes that satisfied the keys, notes
+// refused, and how many stored notes (of the streams read since start) fail them now.
+type WitnessStatus struct {
+	Required      int      `json:"required"`
+	Witnesses     []string `json:"witnesses"`
+	Verified      int64    `json:"verified"`
+	Refused       int64    `json:"refused"`
+	StoredFailing int64    `json:"stored_failing"`
 }
 
 // SyncRoute is POST /v1/sync/entries's counters.

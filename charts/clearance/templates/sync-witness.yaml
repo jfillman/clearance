@@ -1,0 +1,13 @@
+{{- if and .Values.sync.receive.enabled .Values.sync.receive.witness.keys }}
+# The witness keys the sync receiver verifies mirrored checkpoints' cosignatures against (C-25a). Public keys only.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "clearance.coreName" . }}-sync-witness
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+data:
+  keys: |
+    {{- .Values.sync.receive.witness.keys | nindent 4 }}
+{{- end }}

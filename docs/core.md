@@ -916,7 +916,8 @@ Each entry becomes one record in the core's own chain, sealed with the appender'
 duplicate and appends nothing, but only if the entry is the same: a held key is `duplicate: true` when its stored `audit` and `source.sent_at` equal the entry's, and `key-reused` (the batch stops at that entry, nothing after it is stored, and it is not an acknowledgement) when either differs. Its counters are in `GET /readyz` under `sync_receive` (requests by result, batch sizes, the
 writer queue), which never makes the core unready; the core has no `/metrics` listener. Settings: `CLEARANCE_SYNC_MAX_ENTRIES`,
 `CLEARANCE_SYNC_MAX_BODY`, `CLEARANCE_SYNC_MAX_RECORDS`, `CLEARANCE_SYNC_MAX_STREAM_BODY`, `CLEARANCE_SYNC_RATE`,
-`CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`.
+`CLEARANCE_SYNC_MAX_QUEUE`, `CLEARANCE_SYNC_REFUSAL_INTERVAL`, and `CLEARANCE_SYNC_WITNESS_KEYS_FILE` with `CLEARANCE_SYNC_WITNESS_MIN`
+(verify witness cosignatures on mirrored checkpoints; unset, nothing is checked: [sync.md](sync.md#witness-cosignatures)).
 
 With the receiver on, the core also keeps **mirrored streams** (C-25): verified, verbatim copies of other chains, registered by an
 admin (`CLEARANCE_ADMINS`) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the

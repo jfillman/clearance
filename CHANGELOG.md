@@ -21,6 +21,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
   comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
   for their Go API; their JSON files are the published surface.
+- **`clearance web` embeds clearance-ui 0.2.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x
+  and the Coverage view's Resolve panel. `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
+  serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
+  release, or that the release PR says why not. No API, chart value or flag changes.
 
 ### Deprecated
 
@@ -45,6 +49,25 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **A test keeps `docs/consumers.md` true (`internal/tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
+- **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
+  that has added fields to its answers does not break an older client. The new `Options.StrictResponses` (Go) and
+  `strict_responses=True` (Python) restore the old strict decoding, where an unknown field is `ErrBadResponse` / `BadResponse`.
+  A wrong JSON type and data after the JSON value are refused in both modes (the Python client also refuses a missing required
+  field). The clients' own tests decode strictly, so a contract change without a client update still fails their CI.
+  `Options.AllowUnknownFields` (Go) and `allow_unknown_fields` (Python) are deprecated and ignored; they are still accepted so
+  existing code compiles and runs.
+- **The sync receiver verifies witness cosignatures on mirrored checkpoints (C-25a).** New setting `CLEARANCE_SYNC_WITNESS_KEYS_FILE` (chart
+  `sync.receive.witness.keys`, a ConfigMap of public cosignature verifier keys, one per line, the form `clearance ledger keygen --witness`
+  prints) and `CLEARANCE_SYNC_WITNESS_MIN` (chart `sync.receive.witness.min`, default 1). With keys, a mirrored checkpoint on
+  `POST /v1/sync/checkpoints` or on a checkpoint stream's `POST /v1/sync/records` batch must carry valid cosignatures of at least that
+  many distinct witnesses, and none that names a configured witness may fail: otherwise `409 witness-unverified` (a new code in the
+  vocabulary and `contract/sync.schema.json`), a `sync.refused` record, nothing stored. Checkpoints and attestations stored before the
+  keys were set are re-verified when `GET /v1/sync/streams/{id}` reads the stream (at most 512 unverified notes per read, remembered per
+  process): the new optional `witness` member of the answer gives `status` (`verified`, `failing`, `partial`, `none`) with counts and the
+  failing notes by kind and size, and `/readyz` `sync_receive.witness` counts verified, refused and stored-failing notes. A failing stored
+  note is reported and never deleted. With no keys configured nothing changes: no check, no new member, no new counter. Not in this
+  release: `unknown_kinds` and `lag_hint` content.
 - **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
   `labels.app`, `labels.env` and `annotations.releaseId`; the agent reads them as `--app-label`, `--env-label` and
   `--release-annotation`, and the plugin sidecar as `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL` and

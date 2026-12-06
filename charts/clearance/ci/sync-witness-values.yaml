@@ -1,0 +1,17 @@
+# The sync receiver (C-24, C-25a) with witness keys: mirrored checkpoints must carry the listed witnesses' cosignatures. Example
+# names only.
+database:
+  existingSecret: clearance-db
+auth:
+  workload:
+    mode: jwks
+    issuer: https://oidc.example.test/id/EXAMPLE
+admins: ["user:admin"]
+sync:
+  receive:
+    enabled: true
+    witness:
+      # Public cosignature verifier key, generated for this file only (`clearance ledger keygen --witness`).
+      keys: |
+        example-witness+0b9bd9b0+BNSzkri+r7yQpdY+JeNCgAsYU+ReFy3YzucBrQBskuNi
+      min: 1

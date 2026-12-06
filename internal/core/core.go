@@ -85,7 +85,7 @@
 //	_INTERVAL, _MAX_BACKOFF       the sync sender (C-26, syncsend.FromEnv, docs/sync.md): off unless CLEARANCE_SYNC_SEND=true
 //	CLEARANCE_SYNC_RECEIVE, CLEARANCE_SYNC_MAX_ENTRIES, CLEARANCE_SYNC_MAX_BODY, CLEARANCE_SYNC_MAX_RECORDS,
 //	CLEARANCE_SYNC_MAX_STREAM_BODY, CLEARANCE_SYNC_RATE, CLEARANCE_SYNC_MAX_QUEUE,
-//	CLEARANCE_SYNC_REFUSAL_INTERVAL  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
+//	CLEARANCE_SYNC_REFUSAL_INTERVAL, CLEARANCE_SYNC_WITNESS_KEYS_FILE, CLEARANCE_SYNC_WITNESS_MIN  the sync receiver (C-24, syncrecv.FromEnv, docs/sync.md): POST /v1/sync/entries and the mirrored-stream routes (C-25), off unless
 //	                              CLEARANCE_SYNC_RECEIVE=true; it needs a provider with routes ["sync.entries"] or CLEARANCE_ADMINS
 //	CLEARANCE_MODE                standard (default) or hosted-recorder (C-21): a validated preset. hosted-recorder refuses to start
 //	                              without the ledger, with a file log key, without CLEARANCE_SYNC_RECEIVE=true, under

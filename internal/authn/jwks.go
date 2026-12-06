@@ -197,7 +197,6 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 			j.gen++
 		}
 		inUse, since := len(j.keys) > 0, j.okAt
-		j.inflight = nil
 		j.mu.Unlock()
 		if err != nil && inUse && j.Log != nil {
 			// Every failed fetch passes here, and fetches are at least MinRefresh apart, so this is the rate limit.
@@ -213,6 +212,11 @@ func (j *JWKS) start(ctx context.Context, now time.Time) *refresh {
 				"key_set_age", now.Sub(since).Round(time.Second).String(), "max_stale", stale)
 		}
 		j.observe() // a successful fetch ends an expiry
+		// The fetch is in flight until its warning and its expiry change are logged, so a caller that waits for no
+		// fetch in flight (a test, a probe) sees both; a lookup meanwhile waits on r.done, which closes just after.
+		j.mu.Lock()
+		j.inflight = nil
+		j.mu.Unlock()
 		r.err = err
 		close(r.done)
 	}()

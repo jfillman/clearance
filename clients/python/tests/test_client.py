@@ -83,7 +83,7 @@ def test_the_version_is_the_clearance_release():
 
 
 def test_evaluate_allow_and_deny(core):
-    c = cc.CoreClient(core.url, token=GW)
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW)
     allow = c.evaluate(cc.EvaluationRequest.from_dict(corpus_request(PR_OPEN_ALLOWED)))
     assert isinstance(allow, cc.EvaluationResult)
     assert allow.decision is True and allow.decision_id == "0" and allow.record.seq == 0
@@ -94,7 +94,7 @@ def test_evaluate_allow_and_deny(core):
 
 
 def test_outcome_and_record(core):
-    c = cc.CoreClient(core.url, token=GW, provider="autopilot-gateway")
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW, provider="autopilot-gateway")
     allow = c.evaluate(corpus_request(PR_OPEN_ALLOWED))
     ref = c.outcome(allow.decision_id, cc.OutcomeRequest(
         result="ok", effect=cc.Effect(repo="jfillman/gate-api", pr=32, commit=HEAD, branch="agent/fix",
@@ -111,14 +111,14 @@ def test_outcome_and_record(core):
         c.record("run.anything", {"session": "s-1"})
     assert e.value.status == 400 and "is not one of" in e.value.message
 
-    v = cc.CoreClient(core.url, token=CI).verify_provenance(
+    v = cc.CoreClient(core.url, strict_responses=True, token=CI).verify_provenance(
         {"repo": "jfillman/gate-api", "pr": 32, "head": HEAD, "paths": ["app.js"],
          "author": "hangar-autopilot-agents[bot]"})
     assert isinstance(v, cc.ProvenanceVerdict) and v.agent_pr and v.record is not None
 
 
 def test_the_gateways_held_kinds_a_refusal_and_published_definitions(core):
-    c = cc.CoreClient(core.url, token=GW, provider="autopilot-gateway")
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW, provider="autopilot-gateway")
     for kind in ("run.finish", "session.end", "trigger.release", "tool.call"):
         assert kind in cc.RECORD_KINDS
     assert not any(k.startswith("definition.") for k in cc.RECORD_KINDS)
@@ -150,7 +150,7 @@ def test_the_gateways_held_kinds_a_refusal_and_published_definitions(core):
 
 
 def test_publish_definitions_with_the_providers_bundled_set(core):
-    c = cc.CoreClient(core.url, token=GW, provider="autopilot-gateway")
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW, provider="autopilot-gateway")
     bad = {"name": "parachute", "version": "gateway-v0.9.0", "doc": {"name": "parachute"}}
     res = c.publish_definitions([], bundled=[bad])
     assert not res.provided and [r.name for r in res.rejected] == ["parachute"]
@@ -161,7 +161,7 @@ def test_publish_definitions_with_the_providers_bundled_set(core):
 
 
 def test_publish_targets(core):
-    c = cc.CoreClient(core.url, token="hangar-prod/gitops/targets")
+    c = cc.CoreClient(core.url, strict_responses=True, token="hangar-prod/gitops/targets")
     t = {"id": "gate-api-prod", "name": "gate-api", "kind": "k8s-namespace", "group": "hangar-prod", "env": "prod",
          "app": "gate-api", "scope": "hangar-prod",
          "gates": [{"type": "glidepath", "instance": "gate-api-cicd", "mode": "enforce"}],
@@ -185,9 +185,9 @@ def test_the_gate(core):
               "owner": "group:default/team-gate", "protected": True, "treeDigest": "c" * 64,
               "paths": ["hangar-prod/prod/release.yaml"], "linesChanged": 4, "objects": [],
               "checks": {"ci": "pending", "provenance": "not-agent", "render": "ok", "admission": "pass"}}
-    ch = cc.CoreClient(core.url, token=CI).register_change(change)
+    ch = cc.CoreClient(core.url, strict_responses=True, token=CI).register_change(change)
     assert isinstance(ch, cc.GateChange) and ch.id.startswith("ch-")
-    admin = cc.CoreClient(core.url, token="user:admin")
+    admin = cc.CoreClient(core.url, strict_responses=True, token="user:admin")
     if ch.state == "holding":
         d = admin.deny_change(ch.id, "wrong replica count")
         assert isinstance(d, cc.GateChangeWithAuditSeq) and d.state == "denied" and d.audit_seq >= 0
@@ -196,12 +196,12 @@ def test_the_gate(core):
     assert e.value.status in (403, 409)
     # The core's read of one change: the registering verifier may; a person may not (clearance-api is theirs). A
     # core without a signing key issues no token and publishes no key.
-    got = cc.CoreClient(core.url, token=CI).get_clearance(ch.id)
+    got = cc.CoreClient(core.url, strict_responses=True, token=CI).get_clearance(ch.id)
     assert isinstance(got, cc.GateClearanceAnswer) and got.id == ch.id and got.token is None
     with pytest.raises(cc.CoreRequestError) as e:
         admin.get_clearance(ch.id)
     assert e.value.status == 403
-    assert cc.CoreClient(core.url).keys().keys == []
+    assert cc.CoreClient(core.url, strict_responses=True).keys().keys == []
 
 
 def test_a_plan_outcome(core):
@@ -216,7 +216,7 @@ def test_a_plan_outcome(core):
     change = {"app": "network", "env": "lab", "repo": "jfillman/hangar-infra", "pr": 0, "head": HEAD,
               "proposer": "user:dana", "owner": "group:default/team-gate", "paths": ["network/lab/main.tf"],
               "checks": {"ci": "pass", "provenance": "not-agent"}, "subject": plan}
-    ci = cc.CoreClient(core.url, token=CI)
+    ci = cc.CoreClient(core.url, strict_responses=True, token=CI)
     ch = ci.register_change(change)
     assert ch.state == "cleared" and ci.register_change(change).id == ch.id
     outcome = {"applied": True, "planDigest": "sha256:" + digest,
@@ -229,7 +229,7 @@ def test_a_plan_outcome(core):
         ci.record_change_outcome(ch.id, outcome)
     assert e.value.status == 409
     with pytest.raises(cc.CoreRequestError) as e:
-        cc.CoreClient(core.url, token="user:admin").record_change_outcome(ch.id, outcome)
+        cc.CoreClient(core.url, strict_responses=True, token="user:admin").record_change_outcome(ch.id, outcome)
     assert e.value.status == 403
 
 
@@ -237,19 +237,19 @@ def test_refusals_are_request_errors_not_outages(core):
     req = corpus_request(PR_OPEN_ALLOWED)
     for token, status in ((None, 401), ("someone/else", 403), ("user:alice", 403)):
         with pytest.raises(cc.CoreRequestError) as e:
-            cc.CoreClient(core.url, token=token).evaluate(req)
+            cc.CoreClient(core.url, strict_responses=True, token=token).evaluate(req)
         assert e.value.status == status
 
 
 def test_probes(core):
-    c = cc.CoreClient(core.url)
+    c = cc.CoreClient(core.url, strict_responses=True)
     assert c.healthz().ok is True
     r = c.readyz()
     assert r.ok is True and r.head == -1
 
 
 def test_an_unreachable_core_is_core_unavailable(core):
-    c = cc.CoreClient(core.url, token=GW)
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW)
     assert c.healthz().ok
     core.stop()
     for call in (lambda: c.evaluate(corpus_request(PR_OPEN_ALLOWED)), lambda: c.outcome("0", {"result": "ok"})):
@@ -259,7 +259,7 @@ def test_an_unreachable_core_is_core_unavailable(core):
 
 
 def test_the_breaker_against_a_stopped_core(core):
-    c = cc.CoreClient(core.url, token=GW)
+    c = cc.CoreClient(core.url, strict_responses=True, token=GW)
     req = corpus_request(PR_OPEN_ALLOWED)
     assert c.evaluate(req).decision
     core.stop()
@@ -400,22 +400,35 @@ def test_client_errors_are_distinct_and_not_retried(fake):
 
 @pytest.mark.parametrize("body", [
     b"not json",
-    json.dumps({**OK_EVAL, "extra": 1}).encode(),
     json.dumps({**OK_EVAL, "decision": "yes"}).encode(),
     json.dumps({k: v for k, v in OK_EVAL.items() if k != "decision"}).encode(),
     json.dumps(OK_EVAL).encode() + b" " * 2048,
+    json.dumps(OK_EVAL).encode() + b"{}",
+    json.dumps({**OK_EVAL, "extra": 1}).encode() + b"{}",
 ])
-def test_unreadable_answers(fake, body):
+@pytest.mark.parametrize("strict", [False, True])
+def test_unreadable_answers(fake, body, strict):
     f = fake(answer(200, body))
-    c = cc.CoreClient(f.url, token=GW, max_response_bytes=1024)
+    c = cc.CoreClient(f.url, token=GW, max_response_bytes=1024, strict_responses=strict)
     with pytest.raises(cc.BadResponse):
         c.evaluate(eval_req())
     assert c.breaker_state == cc.CLOSED and f.hits == 1
 
 
-def test_allow_unknown_fields(fake):
+def test_an_unknown_field_is_ignored_by_default_and_refused_when_strict(fake):
+    f = fake(answer(200, {**OK_EVAL, "extra": 1}))
+    assert cc.CoreClient(f.url, token=GW).evaluate(eval_req()).decision
+    strict = cc.CoreClient(f.url, token=GW, strict_responses=True)
+    with pytest.raises(cc.BadResponse):
+        strict.evaluate(eval_req())
+    assert strict.breaker_state == cc.CLOSED
+
+
+def test_allow_unknown_fields_is_accepted_and_ignored(fake):
     f = fake(answer(200, {**OK_EVAL, "extra": 1}))
     assert cc.CoreClient(f.url, token=GW, allow_unknown_fields=True).evaluate(eval_req()).decision
+    with pytest.raises(cc.BadResponse):
+        cc.CoreClient(f.url, token=GW, allow_unknown_fields=True, strict_responses=True).evaluate(eval_req())
 
 
 def test_the_token_file_is_read_on_every_request(fake, tmp_path: Path):
@@ -542,7 +555,7 @@ def test_a_path_prefix_is_kept(fake):
 
 def test_the_async_client(core):
     async def run():
-        c = cc.AsyncCoreClient(core.url, token=GW)
+        c = cc.AsyncCoreClient(core.url, strict_responses=True, token=GW)
         res = await c.evaluate(corpus_request(PR_OPEN_ALLOWED))
         health = await c.healthz()
         await c.aclose()

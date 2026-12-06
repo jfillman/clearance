@@ -174,6 +174,25 @@ stable item is a major release.
 
 Beta items may change in any minor release; the CHANGELOG says so. Internal items carry no promise.
 
+### Client compatibility
+
+The promise runs one way: a client keeps working against a **newer** core release whose contract documents have the
+same major API revision as the client was built for (the Python client's `CONTRACT_VERSION`; for the Go client, the
+revision in `contract/` at the release tag it is pinned to). The release-to-revision table above shows which releases
+those are. The clients ignore a response field they do not know, so an additive (minor) revision does not break them.
+Strict response decoding (`Options.StrictResponses` in Go, `strict_responses=True` in Python) refuses unknown fields
+again, for callers that want that.
+
+A client newer than its core is not covered. Its models may require a response field the older core does not send
+(the Python client refuses a change view without `task_id`, which older cores lack, in either mode), and a request
+option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
+first, or pin the client to the core's release.
+
+Clients released before this change are strict by default. They already have an opt-in that tolerates unknown fields
+without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
+those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
+ignored.
+
 ## Deprecation
 
 A stable item is marked deprecated in the CHANGELOG and on this page for at least one minor release before it is
@@ -188,7 +207,9 @@ No stable item is deprecated now.
 Four names derive from the product-domain setting ([product-domain.md](product-domain.md)): the schema `$id` base, the
 change-attestation predicate type, the API group of the `ClearanceGrant` CRD, and the label and annotation key prefix.
 Each is stable in its domain-derived form: `https://D/schemas/`, `https://D/change-attestation/v1`, the group `D` and the
-prefix `D/`, where `D` is the configured domain.
+prefix `D/`, where `D` is the configured domain. The schema `$id` base applies only to the schemas published from the
+change-description work on (`change-description`, `kind`, `policy` and `clearance-yaml`); the schemas published before
+them, the evidence and statement schemas among them, keep their own `$id` whatever the domain.
 
 The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
 under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.
