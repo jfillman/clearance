@@ -151,6 +151,12 @@ func (c *Config) Check() error {
 }
 
 // Agent is the controller. Create it with New, run it with Run (the three loops), or call the loops' steps.
+// opPair is the pair an operation's outcome is filed under.
+type opPair struct {
+	op   string
+	pair Pair
+}
+
 type Agent struct {
 	cfg   Config
 	kube  Kube
@@ -162,6 +168,9 @@ type Agent struct {
 	mu   sync.Mutex // the state, and the keys
 	st   State
 	keys keyCache
+	// outcomePair is the pair an Application's latest operation's outcome is filed under, from when it was first seen until
+	// it is posted (guarded by mu): see postOutcome.
+	outcomePair map[string]opPair
 
 	schemaMu sync.Mutex
 	schema   schemaState

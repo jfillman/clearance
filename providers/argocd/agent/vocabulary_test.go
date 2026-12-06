@@ -3,10 +3,13 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/token"
@@ -310,5 +313,78 @@ func TestARetainedIdentityIsTrimmedLikeThePlugin(t *testing.T) {
 	}
 	if req.Record.App == nil || *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
 		t.Errorf("recorded under %v / %v: the parameters were not trimmed", req.Record.App, req.Record.Destination["environment"])
+	}
+}
+
+// OS-12: the old pair stays in the report until the rewrite to the new one has landed, even when the rewrite is held or its
+// write fails: the plugin still registers changes under the old pair, and its clearances stay matched only while it is reported.
+func TestTheOldPairStaysReportedUntilTheRewriteHasLanded(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	a := defaultOptInAgent(t, w)
+	w.kube.failApp["web-prod"] = errors.New("the write is refused")
+	for i := 0; i < 5; i++ {
+		_ = a.ReconcileOptIn(bg)
+		w.clock.add(70 * time.Second) // past the report debounce
+	}
+	if _, p := w.plugin("web-prod"); p["app"] != "web" {
+		t.Fatalf("setup: the rewrite should not have landed: %v", p)
+	}
+	got := fmt.Sprint(lastReport(w))
+	if !strings.Contains(got, "web/prod") || !strings.Contains(got, "web-prod/prod") {
+		t.Errorf("reported %s: want the old and the new pair until the rewrite lands", got)
+	}
+	delete(w.kube.failApp, "web-prod")
+	for i := 0; i < 12; i++ {
+		_ = a.ReconcileOptIn(bg)
+		w.clock.add(70 * time.Second)
+	}
+	if _, p := w.plugin("web-prod"); p["app"] != "web-prod" {
+		t.Fatalf("the rewrite did not land: %v", p)
+	}
+	if got := fmt.Sprint(lastReport(w)); got != "[web-prod/prod]" {
+		t.Errorf("reported %s after the rewrite landed: want only the new pair", got)
+	}
+}
+
+// OS-12: an outcome whose post fails is retried on a later list. A source rewrite in between must not move it to a pair its
+// change was not registered under (the core would file it unattached, and the operation would count as posted).
+func TestARetriedOutcomeKeepsThePairItWasFirstSeenUnder(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web-prod", "app-web-prod", protect())
+	w.mustReconcile()
+	w.kube.protect("app-web-prod", map[string]string{agent.LabelEnvironment: "prod"})
+	d, _ := stamped(t, "ConfigMap", "cfg", "app-web-prod", "web-prod", ch2, hex("c"))
+	w.kube.objs["app-web-prod"] = []agent.ObjectDetail{d}
+	app := w.app("web-prod")
+	app.Op = succeeded("2026-11-07T12:00:00Z")
+	w.core.down = true
+	_ = w.a.HandleApplication(bg, app)
+	if n := len(w.core.of("deploy.outcome")); n != 0 {
+		t.Fatalf("the post should have failed: %d outcomes", n)
+	}
+	// the plugin parameters move to the new pair before the retry
+	for i := range w.kube.apps {
+		if w.kube.apps[i].Name == "web-prod" {
+			var d map[string]any
+			_ = json.Unmarshal(w.kube.apps[i].Source, &d)
+			for _, p := range d["plugin"].(map[string]any)["parameters"].([]any) {
+				if m := p.(map[string]any); m["name"] == "app" {
+					m["string"] = "web-prod"
+				}
+			}
+			w.kube.apps[i].Source, _ = json.Marshal(d)
+		}
+	}
+	w.core.down = false
+	app = w.app("web-prod")
+	app.Op = succeeded("2026-11-07T12:00:00Z")
+	if err := w.a.HandleApplication(bg, app); err != nil {
+		t.Fatal(err)
+	}
+	outs := w.core.of("deploy.outcome")
+	if len(outs) != 1 || outs[0].Record.App == nil || *outs[0].Record.App != "web" {
+		t.Errorf("outcomes %v: want one, filed under the app the change was registered under (web)", outs)
 	}
 }

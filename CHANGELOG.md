@@ -153,6 +153,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- A switched Application's earlier pair stays in the protected-pair report until the rewrite to its new pair has landed, and
+  an outcome whose post is retried is filed under the pair it was first seen under, so a rewrite in between cannot leave it
+  unattached.
 - While a switched Application waits for the core to take its new pair, its outcomes and exceptions are recorded under the
   app and environment its plugin parameters still hold, so the core attaches them to its changes.
 - With no app label setting, an Application whose name is not a DNS label (for example `web.prod`, or over 63 characters) is
