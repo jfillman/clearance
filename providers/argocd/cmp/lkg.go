@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // Last-known-good (hardening F5). When the plugin itself faults before the decision (a panic, a tool that cannot start
@@ -39,12 +42,17 @@ import (
 // LKGEnv is the setting.
 const LKGEnv = "CLEARANCE_CMP_LAST_KNOWN_GOOD"
 
-// lkgKeyVersion changes when the key's inputs do. The store has its own bounds, separate from the pre-render cache's
+// lkgKeyVersion changes when the key's inputs do, and when what an unchanged input selects does. 2: before OS-12 the
+// plugin read the release id from a built-in chart annotation by default; now an unset CLEARANCE_RELEASE_ANNOTATION
+// reads none, so a stream stored by the old plugin may carry a release id the same inputs no longer select. A version-1
+// entry is still served (previousLKG) when that cannot be: the setting is unset and its stream has no occurrence of the
+// former annotation name, or the setting names it; any other value is a miss. A miss: the app's next cleared full render writes its
+// entry again (until then the app has no fallback). The store has its own bounds, separate from the pre-render cache's
 // (256 entries, 15 minutes): lkgMaxEntries entries and lkgMaxBytes in all, the entry used longest ago going first, and
 // no lifetime of its own (the core's confirmation is the lifetime). Every cleared full render rewrites its entry, and
 // a pre-render hit marks it used, so an app served from the pre-render cache keeps its last-known-good.
 const (
-	lkgKeyVersion = 1
+	lkgKeyVersion = 2
 	lkgMaxEntries = 1024
 	lkgMaxBytes   = 256 << 20
 	// lookupTimeout bounds the tag lookup (with or without last-known-good): an unreachable chart host must leave the
@@ -80,7 +88,9 @@ func lkgTagKey(cfg Config) string {
 	return lkgHash(cfg, "tag-pointer")
 }
 
-func lkgHash(cfg Config, commit string) string {
+func lkgHash(cfg Config, commit string) string { return lkgHashAtVersion(cfg, commit, lkgKeyVersion) }
+
+func lkgHashAtVersion(cfg Config, commit string, version int) string {
 	api := append([]string{}, cfg.APIVersions...)
 	sort.Strings(api)
 	b, _ := json.Marshal(struct {
@@ -95,10 +105,11 @@ func lkgHash(cfg Config, commit string) string {
 		APIVersions                                 []string
 		CoreURL                                     string
 		Stamp                                       string `json:",omitempty"`
-	}{lkgKeyVersion, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
+		ReleaseAnnotation                           string `json:",omitempty"` // which chart annotation is the release id (OS-12)
+	}{version, cfg.AppName, cfg.Destination, cfg.Revision, cfg.SourceRepo,
 		cfg.SourcePath, cfg.Project, cfg.App, cfg.Env, cfg.Cluster,
 		cfg.ChartRepo, cfg.ChartRev, cfg.ChartPath, commit,
-		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, stampKey(cfg)})
+		cfg.ValueFiles, cfg.ValuesJSON, cfg.KustomizeDir, cfg.ExtraCluster, cfg.KubeVersion, api, cfg.CoreURL, stampKey(cfg), cfg.ReleaseAnnotation})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
@@ -152,6 +163,48 @@ func (c Cache) lkgByTag(cfg Config) (key, commit string) {
 	return f[0], f[1]
 }
 
+// previousLKGCommit reads the key-version-1 pointer when the current one is absent: the commit its inputs were last cleared at,
+// returned with the current key (serveLKG then finds the entry through previousLKG). Same hint rules as lkgByTag.
+func (c Cache) previousLKGCommit(cfg Config) (key, commit string) {
+	old := cfg
+	old.ReleaseAnnotation = ""
+	tk := lkgHashAtVersion(old, "tag-pointer", 1)
+	if cfg.Sources != "" || cfg.ChartRepo == "" || !cfg.LKG || !sha40.MatchString(cfg.Revision) || c.Dir == "" {
+		return "", ""
+	}
+	b, err := os.ReadFile(filepath.Join(c.Dir, lkgDir, tk+".tag"))
+	if err != nil {
+		return "", ""
+	}
+	f := strings.Fields(string(b))
+	if len(f) != 2 || len(f[0]) != 64 || !sha40.MatchString(f[1]) || lkgHashAtVersion(old, f[1], 1) != f[0] {
+		return "", ""
+	}
+	return lkgHash(cfg, f[1]), f[1]
+}
+
+// previousLKG is the entry the previous key version stored for cfg's inputs, when it is still right to serve it. The
+// release id is the one input whose selection changed (an unset CLEARANCE_RELEASE_ANNOTATION used to read the former
+// built-in chart annotation, product.FormerReleaseAnnotation, and now reads none). The entry is served only when the
+// selection cannot differ: its stream carries no object with the former annotation (then both selections are the
+// plugin's own stamp), or the setting names the former annotation itself (then both read it). Otherwise it is a miss.
+func (c Cache) previousLKG(cfg Config, now time.Time) (renderEntry, bool) {
+	old := cfg
+	old.ReleaseAnnotation = ""
+	e, ok := c.getEntry(lkgDir, lkgHashAtVersion(old, cfg.chartCommit, 1), now)
+	if !ok {
+		return renderEntry{}, false
+	}
+	former := product.FormerReleaseAnnotation()
+	switch {
+	case cfg.ReleaseAnnotation == former:
+	case cfg.ReleaseAnnotation == "" && !bytes.Contains(e.Stream, []byte(former)):
+	default:
+		return renderEntry{}, false
+	}
+	return e, true
+}
+
 // touchLKG marks the last-known-good of key used (a pre-render hit served these inputs without a full render).
 func (c Cache) touchLKG(key string, now time.Time) {
 	if key != "" && c.Dir != "" {
@@ -173,6 +226,9 @@ func serveLKG(ctx context.Context, d Deps, cfg Config, key string, fault *CmpErr
 		return miss("no key: generic mode, a revision that is not a commit, a chart tag the remote does not have, or no commit ever cleared for this tag")
 	}
 	e, ok := d.Cache.getEntry(lkgDir, key, d.Now())
+	if !ok {
+		e, ok = d.Cache.previousLKG(cfg, d.Now())
+	}
 	if !ok {
 		return miss("nothing was cleared for this exact gitops revision, chart commit and parameters")
 	}

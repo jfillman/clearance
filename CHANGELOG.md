@@ -17,6 +17,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
   and two minor releases, whichever is longer, with a `Deprecated` entry here.
 
+### Breaking
+
+- **Argo CD provider: the app label, environment label and release-id annotation are no longer built in.** An install that
+  relied on the names that were built in must set the three values (agent chart `labels.app`, `labels.env`,
+  `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
+  and the sidecar alike; unset, the agent resolves the app as the Application's name, with no environment label, and the release id is the
+  plugin's own stamp (on an Application the agent switched it writes `PARAM_APP` and `PARAM_ENV` as the resolved pair; one configured on the plugin by hand is left alone and keeps its parameters). Changing `labels.app` or `labels.env` on a running install re-identifies every Application the agent switched at once (one configured by hand keeps its parameters until you change them). A hand-configured Application's refusals and outcomes are attributed to its plugin's own app and env parameters, just as relabelling them would; changing the release annotation changes release selection and the plugin's cache keys. If your Applications use the former names, set the three values to them BEFORE upgrading. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
+- Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
+  upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
+  contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
+  annotation, always; with any other value, never. An entry not served leaves that app with no fallback until its next
+  cleared render writes a new entry.
+
 ### Added
 
 - **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
@@ -26,6 +39,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   field). The clients' own tests decode strictly, so a contract change without a client update still fails their CI.
   `Options.AllowUnknownFields` (Go) and `allow_unknown_fields` (Python) are deprecated and ignored; they are still accepted so
   existing code compiles and runs.
+- **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
+  `labels.app`, `labels.env` and `annotations.releaseId`; the agent reads them as `--app-label`, `--env-label` and
+  `--release-annotation`, and the plugin sidecar as `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL` and
+  `CLEARANCE_RELEASE_ANNOTATION` (the chart's NOTES print them). Empty, the default, is the built-in fallback: the app is
+  the Application's name, there is no environment label, and the release id is the plugin's own stamp. No other platform's
+  label domain is spelled in `providers/argocd` any more (a boundary test holds it). An install that relied on the names
+  that were built in must set the three values; the sidecar and the agent must be set alike.
 - **The consumer page, `docs/consumers.md`.** One table of every artifact a release publishes with its location, how to verify it and a stability word; what is stable, beta and internal; the version policy (one release version, each contract document's own revision, what a breaking change needs while the core is 0.x); the deprecation rule; and the names that follow the product domain. The check-run names and the actions' inputs and outputs are in their own tables.
 - **Published schemas for the policy bundle and for `clearance.yaml`.** `schemas/policy.schema.json` (`clearance.policy/v1`)
   and `schemas/clearance-yaml.schema.json` (a repository's `clearance.yaml` as sent in a registration's `policy`), in the
@@ -141,6 +161,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- With no app label setting, an Application whose name is not a DNS label (for example `web.prod`, or over 63 characters) is
+  reported as blocked at once, with the reason and `labels.app` as the way out, instead of waiting for the core.
+- The agent no longer reads a release id from a label. Like the plugin, it reads the configured annotation only.
 - **Flaky `go test -race` in the clearance-cmp plugin tests.** Under `-race` the sandbox tests re-executed the race-built test binary as the render step's shim, and ThreadSanitizer aborted (exit 66, "failed to allocate") once the shim had set its `RLIMIT_DATA`; the tests now build the shim without the detector, as the product ships it. The metrics concurrency test no longer races the 1s lock wait. Test-only; the limits and their enforcement are unchanged.
 - **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 

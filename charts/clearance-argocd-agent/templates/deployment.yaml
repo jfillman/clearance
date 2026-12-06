@@ -57,6 +57,15 @@ spec:
           args:
             - --cluster={{ .Values.cluster }}
             - --environment={{ .Values.environment }}
+            {{- with .Values.labels.app }}
+            - --app-label={{ . }}
+            {{- end }}
+            {{- with .Values.labels.env }}
+            - --env-label={{ . }}
+            {{- end }}
+            {{- with .Values.annotations.releaseId }}
+            - --release-annotation={{ . }}
+            {{- end }}
             - --api-url={{ .Values.apiURL }}
             - --core-url={{ .Values.coreURL }}
             - --issuer={{ .Values.issuer }}

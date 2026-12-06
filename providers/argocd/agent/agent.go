@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/product"
 )
 
@@ -42,8 +43,14 @@ type Feeds interface {
 type Config struct {
 	Cluster     string // the protected cluster this agent runs on: its feed, and every record's destination
 	Environment string // the environment of a namespace that does not say (clearance.hangar.io/environment)
-	Issuer      string // the tokens' and feeds' iss (CLEARANCE_TOKEN_ISSUER; default clearance)
-	Version     string // the agent's version: argocd-agent/<version> on every record
+	// AppLabel, EnvLabel and ReleaseAnnotation are the three names a platform may set so that changes are registered
+	// under the platform's own vocabulary: the Application label that names the app, the Application label that names
+	// the environment, and the annotation a chart renders its release id under (an annotation only, as the plugin reads it). Each is a Kubernetes
+	// qualified name or empty. Empty is the built-in fallback: the app is the Application's name, there is no
+	// environment label, and the release id is the plugin's stamp alone.
+	AppLabel, EnvLabel, ReleaseAnnotation string
+	Issuer                                string // the tokens' and feeds' iss (CLEARANCE_TOKEN_ISSUER; default clearance)
+	Version                               string // the agent's version: argocd-agent/<version> on every record
 
 	GrantInterval time.Duration // grant sync, default 30 s
 	ScanInterval  time.Duration // exception scan, default 60 s
@@ -132,6 +139,11 @@ func (c *Config) Check() error {
 		return errors.New("agent: the state namespace is required")
 	case c.Version == "":
 		return errors.New("agent: the version is required")
+	case !argosrc.ValidKey(c.AppLabel) || !argosrc.ValidKey(c.EnvLabel) || !argosrc.ValidKey(c.ReleaseAnnotation):
+		return fmt.Errorf("agent: the app label %q, environment label %q and release annotation %q must each be empty or a Kubernetes qualified name (optional DNS-subdomain prefix, a slash, then a name)",
+			c.AppLabel, c.EnvLabel, c.ReleaseAnnotation)
+	case c.Product.Reserved(c.ReleaseAnnotation):
+		return fmt.Errorf("agent: the release annotation %q is in the gate's own key space (the stamp keys are the plugin's and are stripped before a chart's annotation is read): name the chart's own annotation", c.ReleaseAnnotation)
 	case c.OptIn.Rule.File != "" && !c.OptIn.Enabled:
 		return errors.New("agent: a gate rule (--gate-rule-file) needs the opt-in (--optin): the rule switches Applications as the opt-in does")
 	}
