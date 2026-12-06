@@ -269,6 +269,32 @@ func TestClearanceYAMLSchemaAgreesWithTheGate(t *testing.T) {
 		{"workspaces unprotected", `{"workspaces":{"unprotected":["prod"]}}`, false},
 		{"workspaces tier 1", `{"workspaces":{"tiers":{"1":{"types":["a"]}}}}`, false},
 		{"workspaces tier key", `{"workspaces":{"tiers":{"3":{"kinds":["a"]}}}}`, false},
+		{"tiers falsy 0", `{"tiers":0}`, true},
+		{"tiers falsy false", `{"tiers":false}`, true},
+		{"tiers falsy empty string", `{"tiers":""}`, true},
+		{"tiers falsy empty list", `{"tiers":[]}`, true},
+		{"tiers truthy true", `{"tiers":true}`, false},
+		{"tiers truthy number", `{"tiers":1}`, false},
+		{"tiers truthy string", `{"tiers":"x"}`, false},
+		{"tiers truthy list", `{"tiers":[1]}`, false},
+		{"approvers falsy 0", `{"approvers":0}`, true},
+		{"approvers falsy false", `{"approvers":false}`, true},
+		{"approvers falsy empty string", `{"approvers":""}`, true},
+		{"approvers falsy empty list", `{"approvers":[]}`, true},
+		{"approvers falsy null", `{"approvers":null}`, true},
+		{"approvers truthy string", `{"approvers":"two"}`, false},
+		{"workspaces falsy 0", `{"workspaces":0}`, true},
+		{"workspaces falsy false", `{"workspaces":false}`, true},
+		{"workspaces falsy empty string", `{"workspaces":""}`, true},
+		{"workspaces falsy empty list", `{"workspaces":[]}`, true},
+		{"workspaces falsy null", `{"workspaces":null}`, true},
+		{"workspaces truthy list", `{"workspaces":["prod"]}`, false},
+		{"workspaces.tiers falsy 0", `{"workspaces":{"tiers":0}}`, true},
+		{"workspaces.tiers falsy false", `{"workspaces":{"tiers":false}}`, true},
+		{"workspaces.tiers falsy empty string", `{"workspaces":{"tiers":""}}`, true},
+		{"workspaces.tiers falsy empty list", `{"workspaces":{"tiers":[]}}`, true},
+		{"workspaces.tiers falsy null", `{"workspaces":{"tiers":null}}`, true},
+		{"workspaces.tiers truthy true", `{"workspaces":{"tiers":true}}`, false},
 		{"workspaces types not strings", `{"workspaces":{"tiers":{"3":{"types":[1]}}}}`, false},
 	} {
 		_, gateErr := gate.DefaultPolicy().Tightened(decodeMap(t, []byte(c.doc)))
@@ -351,6 +377,63 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 		{"keyed with protected values and no protected_change", func(m map[string]any) {
 			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":["flight"]}]`))}
 		}, false},
+		{"null description", func(m map[string]any) { m["description"] = nil }, true},
+		{"null tools", func(m map[string]any) { m["tools"] = nil }, true},
+		{"null pr_tools", func(m map[string]any) { m["pr_tools"] = nil }, true},
+		{"null profile_sections", func(m map[string]any) { m["profile_sections"] = nil }, true},
+		{"null sources", func(m map[string]any) { m["sources"] = nil }, true},
+		{"null vars", func(m map[string]any) { m["vars"] = nil; m["rules"] = nil }, true},
+		{"null arg_checks", func(m map[string]any) { m["arg_checks"] = nil }, true},
+		{"null documents", func(m map[string]any) { m["documents"] = nil }, true},
+		{"null app", func(m map[string]any) { m["app"] = nil }, true},
+		{"null rules", func(m map[string]any) { m["rules"] = nil }, true},
+		{"null apiVersion", func(m map[string]any) { m["apiVersion"] = nil }, false},
+		{"null name", func(m map[string]any) { m["name"] = nil }, false},
+		{"null version", func(m map[string]any) { m["version"] = nil }, false},
+		{"empty tool name", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["name"] = "" }, true},
+		{"null tool name", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["name"] = nil }, true},
+		{"null tool tier", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["tier"] = nil }, true},
+		{"null tool description", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["description"] = nil }, true},
+		{"null tool required_args", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["required_args"] = nil }, true},
+		{"null tool github_cost", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["github_cost"] = nil }, true},
+		{"null tool propose_only", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["propose_only"] = nil }, true},
+		{"null tool writes_files", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["writes_files"] = nil }, true},
+		{"null tool reads_repo", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["reads_repo"] = nil }, true},
+		{"null tool receipt", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["receipt"] = nil }, true},
+		{"null tool target", func(m map[string]any) { m["tools"].([]any)[0].(map[string]any)["target"] = nil }, false},
+		{"null rule order", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["order"] = nil }, true},
+		{"null rule problems", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["problems"] = nil }, true},
+		{"null rule hint", func(m map[string]any) { m["rules"].([]any)[0].(map[string]any)["hint"] = nil }, false},
+		{"null arg check checks", func(m map[string]any) {
+			m["arg_checks"] = []any{map[string]any{"when": "true", "checks": nil}}
+		}, true},
+		{"document with null inline", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":null}`, ""))}
+		}, true},
+		{"document with null propose and null invariants", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"propose":null,"keyed":null,"counted":null`))}
+		}, true},
+		{"document null propose with a propose rule", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"propose"}]}`, `,"propose":null`))}
+		}, false},
+		{"pointer rule with null why, proposeOn, order and default", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[{"pattern":"/a","agentScope":"open","why":null,"proposeOn":null,"order":null,"default":null}]}`, ""))}
+		}, true},
+		{"keyed with null protected and protected_change", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":null,"protected_change":null}]`))}
+		}, true},
+		{"keyed with null changed", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":null}]`))}
+		}, false},
+		{"keyed with protected and null protected_change", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"keyed":[{"rule":"R","at":"/e","key":"name","attribute":"tier","changed":{"message":"m"},"protected":["x"],"protected_change":null}]`))}
+		}, false},
+		{"counted with null items, name and when", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","items":null,"counters":[{"name":null,"when":null,"fewer":{"message":"m"}}]}]`))}
+		}, true},
+		{"counted with null counters", func(m map[string]any) {
+			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":null}]`))}
+		}, false},
 		{"counted condition with both equals and is_not", func(m map[string]any) {
 			m["documents"] = []any{json.RawMessage(fmt.Sprintf(scope, `{"inline":[]}`, `,"counted":[{"rule":"R","at":"/p","counters":[{"fewer":{"message":"m"},"when":[{"field":["a"],"equals":1,"is_not":2}]}]}]`))}
 		}, false},
@@ -373,4 +456,65 @@ func TestPolicySchemaAgreesWithTheParser(t *testing.T) {
 			t.Errorf("%s: the loader says valid=%v (%v), want %v", c.name, loadErr == nil, loadErr, c.valid)
 		}
 	}
+}
+
+// TestKnownGapsBetweenTheSchemaAndTheLoader: what a JSON Schema cannot say, so the loader refuses what the schema
+// accepts, or the decoder accepts what the schema refuses. Each is listed in the pull request; the test keeps the
+// list true (a gap that closes fails here, to be removed from the list).
+func TestKnownGapsBetweenTheSchemaAndTheLoader(t *testing.T) {
+	s := compile(t, schemas.PolicyV1)
+	base, err := os.ReadFile("../docs/examples/policy-bundle.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name         string
+		doc          string
+		schemaAccept bool
+		loaderAccept bool
+	}{
+		{"two tools of one name", `"tools":[{"name":"a","target":"none"},{"name":"a","target":"none"}]`, true, false},
+		{"two sources of one name", `"sources":[{"name":"s","version_pointer":"/v","compatible":[1]},{"name":"s","version_pointer":"/v","compatible":[1]}]`, true, false},
+		{"a rule naming no document in problems", `"rules":[{"id":"R1","name":"n","expr":"true","message":"m","hint":"h","problems":"nope"}]`, true, false},
+		{"a key that differs only in case", `"Description":"x"`, false, true},
+	} {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(base, &m); err != nil {
+			t.Fatal(err)
+		}
+		var extra map[string]json.RawMessage
+		if err := json.Unmarshal([]byte("{"+c.doc+"}"), &extra); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		delete(m, "vars") // the example's rule reads a variable; the cases above need none
+		m["rules"] = orRules(m["rules"], extra["rules"])
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.Validate(jsonValue(t, raw)) == nil; got != c.schemaAccept {
+			t.Errorf("%s: schema accepts=%v, want %v", c.name, got, c.schemaAccept)
+		}
+		_, loadErr := decide.ParsePolicyBundle(raw)
+		if loadErr == nil {
+			var b *decide.Bundle
+			if b, loadErr = decide.LoadBundle(raw, nil); loadErr == nil {
+				_, loadErr = decide.New(decide.Options{Bundles: []*decide.Bundle{b}})
+			}
+		}
+		if got := loadErr == nil; got != c.loaderAccept {
+			t.Errorf("%s: loader accepts=%v (%v), want %v", c.name, got, loadErr, c.loaderAccept)
+		}
+	}
+}
+
+// orRules is the rules the case names, else none (the example's rule reads a variable the case drops).
+func orRules(_, own json.RawMessage) json.RawMessage {
+	if own != nil {
+		return own
+	}
+	return json.RawMessage("[]")
 }

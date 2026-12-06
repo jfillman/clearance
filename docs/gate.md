@@ -56,8 +56,8 @@ over the JSON the verifier sends as the registration's `policy` (a YAML integer 
 a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
 a test holds the two to the same verdict. It states the baseline's numbers (people required, the 7-day TTL, the outage
 table). Three things the parser does that
-this page does not otherwise say: `tiers.2` accepts `kinds` and `fields` and ignores them (only its `paths` are applied); an
-empty `tiers`, `approvers` or `workspaces` block is no block, and so is an empty `workspaces.tiers`; and a role may be set to
+this page does not otherwise say: `tiers.2` accepts `kinds` and `fields` and ignores them (only its `paths` are applied); a
+falsy `tiers`, `approvers`, `workspaces` or `workspaces.tiers` (null, `{}`, `[]`, `0`, `false`, `""`) is no block (write null or `{}`); and a role may be set to
 the baseline's own number, not only above it.
 
 | Tier | What it covers (baseline) | Cleared by |

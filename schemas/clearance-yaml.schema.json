@@ -7,112 +7,138 @@
   "additionalProperties": false,
   "properties": {
     "tiers": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "2": {
+      "description": "Tiers 2 and 3 only: tiers 0 and 1 cannot be widened. The gate reads the block only when it is truthy, so null, {}, [], 0, false and \"\" are all no block; only null or {} is recommended.",
+      "anyOf": [
+        {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "kinds": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Accepted, and with no effect: only paths of tier 2 are applied."
+            "2": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kinds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Accepted, and with no effect: only paths of tier 2 are applied."
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Globs on repository paths raised to at least tier 2."
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Accepted, and with no effect: only paths of tier 2 are applied."
+                }
+              }
             },
-            "paths": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Globs on repository paths raised to at least tier 2."
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Accepted, and with no effect: only paths of tier 2 are applied."
+            "3": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kinds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Kinds raised to tier 3: a bare Kind, or group/Kind."
+                },
+                "paths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Globs on repository paths raised to tier 3."
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Field tokens raised to tier 3 (a JSON-pointer fragment: / is ~1)."
+                }
+              }
             }
           }
         },
-        "3": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "kinds": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Kinds raised to tier 3: a bare Kind, or group/Kind."
-            },
-            "paths": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Globs on repository paths raised to tier 3."
-            },
-            "fields": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              },
-              "description": "Field tokens raised to tier 3 (a JSON-pointer fragment: / is ~1)."
-            }
-          }
+        {
+          "enum": [
+            null,
+            0,
+            false,
+            ""
+          ]
+        },
+        {
+          "type": "array",
+          "maxItems": 0
         }
-      },
-      "description": "Tiers 2 and 3 only: tiers 0 and 1 cannot be widened. An empty or null value is no block."
+      ]
     },
     "approvers": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "2": {
+      "description": "People required per tier and role; each may only be raised above the baseline (tier 2: 1 owner, 0 outside; tier 3: 1 owner, 1 outside). Any falsy value (null, {}, [], 0, false, \"\") is no block; only null or {} is recommended.",
+      "anyOf": [
+        {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "owner": {
-              "type": "integer",
-              "minimum": 1
+            "2": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "outside": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
             },
-            "outside": {
-              "type": "integer",
-              "minimum": 0
+            "3": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "owner": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "outside": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
             }
           }
         },
-        "3": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "owner": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "outside": {
-              "type": "integer",
-              "minimum": 1
-            }
-          }
+        {
+          "enum": [
+            null,
+            0,
+            false,
+            ""
+          ]
+        },
+        {
+          "type": "array",
+          "maxItems": 0
         }
-      },
-      "description": "People required per tier and role; each may only be raised above the baseline (tier 2: 1 owner, 0 outside; tier 3: 1 owner, 1 outside)."
+      ]
     },
     "ttlDays": {
       "type": "integer",
@@ -146,60 +172,86 @@
       }
     },
     "workspaces": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "protected": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1
-          },
-          "description": "Globs on a Terraform state key or workspace name to protect: more, never fewer."
-        },
-        "tiers": {
-          "type": [
-            "object",
-            "null"
-          ],
+      "description": "Terraform workspaces, tighten-only. Any falsy value (null, {}, [], 0, false, \"\") is no block; only null or {} is recommended.",
+      "anyOf": [
+        {
+          "type": "object",
           "additionalProperties": false,
           "properties": {
-            "2": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "types": {
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "description": "Resource types whose tag-only update stays tier 2."
-                }
-              }
+            "protected": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "Globs on a Terraform state key or workspace name to protect: more, never fewer."
             },
-            "3": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "types": {
+            "tiers": {
+              "description": "Tiers 2 and 3 only. Any falsy value (null, {}, [], 0, false, \"\") is no block; only null or {} is recommended.",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "2": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "types": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "description": "Resource types whose tag-only update stays tier 2."
+                        }
+                      }
+                    },
+                    "3": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "types": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "description": "More tier-3 resource types."
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "enum": [
+                    null,
+                    0,
+                    false,
+                    ""
+                  ]
+                },
+                {
                   "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "description": "More tier-3 resource types."
+                  "maxItems": 0
                 }
-              }
+              ]
             }
-          },
-          "description": "Tiers 2 and 3 only. An empty or null value is no block."
+          }
+        },
+        {
+          "enum": [
+            null,
+            0,
+            false,
+            ""
+          ]
+        },
+        {
+          "type": "array",
+          "maxItems": 0
         }
-      },
-      "description": "Terraform workspaces, tighten-only. An empty or null value is no block."
+      ]
     }
   }
 }

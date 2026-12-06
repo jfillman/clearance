@@ -28,40 +28,60 @@
       "description": "The bundle's declared version, named in every decision."
     },
     "description": {
-      "type": "string"
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "tools": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "description": "The tools the bundle's rules govern. A name is registered once, and a tripwire name never.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "name",
           "target"
         ],
         "properties": {
           "name": {
-            "type": "string",
-            "minLength": 1
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The decoder accepts an empty name."
           },
           "tier": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 0,
             "maximum": 3,
             "description": "0 when omitted."
           },
           "description": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "required_args": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             }
           },
           "github_cost": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "target": {
             "enum": [
@@ -72,16 +92,28 @@
             "description": "Which environment the tool acts on (R012)."
           },
           "propose_only": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "writes_files": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "reads_repo": {
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "receipt": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             }
@@ -90,21 +122,30 @@
       }
     },
     "pr_tools": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "string"
       },
       "description": "Tools whose receipt is a pull request."
     },
     "profile_sections": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "string"
       },
       "description": "Definition profile sections whose `apps` list scopes an agent."
     },
     "sources": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "description": "Documents read at load. Names are unique.",
       "items": {
         "type": "object",
@@ -136,7 +177,10 @@
       }
     },
     "vars": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "description": "ctx.<name> variables, in order; a later one may read an earlier one.",
       "items": {
         "type": "object",
@@ -166,13 +210,15 @@
       }
     },
     "arg_checks": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "when",
-          "checks"
+          "when"
         ],
         "properties": {
           "when": {
@@ -181,7 +227,10 @@
             "description": "CEL bool: the calls the checks apply to."
           },
           "checks": {
-            "type": "array",
+            "type": [
+              "array",
+              "null"
+            ],
             "items": {
               "type": "string"
             },
@@ -191,18 +240,27 @@
       }
     },
     "documents": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "description": "Field-scope documents (internal/docscope).",
       "items": {
         "$ref": "#/$defs/document"
       }
     },
     "app": {
-      "type": "string",
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "CEL string over the call alone: the application the call acts on."
     },
     "rules": {
-      "type": "array",
+      "type": [
+        "array",
+        "null"
+      ],
       "description": "Deny-if rules placed among the core's by order. Ids are unique.",
       "items": {
         "type": "object",
@@ -237,10 +295,16 @@
             "minLength": 1
           },
           "order": {
-            "type": "integer"
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "problems": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "description": "The name of one of this bundle's documents."
           }
         }
@@ -280,7 +344,10 @@
               ],
               "properties": {
                 "inline": {
-                  "type": "array",
+                  "type": [
+                    "array",
+                    "null"
+                  ],
                   "items": {
                     "$ref": "#/$defs/pointerRule"
                   }
@@ -299,7 +366,10 @@
                   "minLength": 1
                 },
                 "pointer": {
-                  "type": "string",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
                   "description": "A JSON pointer; omitted or empty is the whole document."
                 }
               }
@@ -370,7 +440,10 @@
           }
         },
         "propose": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "additionalProperties": false,
           "description": "Reported for a change to a propose field. Required when an inline rule is propose (a rule read from a source is checked at load).",
           "required": [
@@ -391,7 +464,10 @@
           }
         },
         "keyed": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -442,11 +518,17 @@
                 }
               },
               "protected": {
-                "type": "array",
+                "type": [
+                  "array",
+                  "null"
+                ],
                 "description": "Attribute values whose items may not be added, removed or changed."
               },
               "protected_change": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "additionalProperties": false,
                 "description": "The problem for a protected item; required when protected is not empty.",
                 "required": [
@@ -472,6 +554,7 @@
                   ],
                   "properties": {
                     "protected": {
+                      "type": "array",
                       "minItems": 1
                     }
                   }
@@ -479,14 +562,22 @@
                 "then": {
                   "required": [
                     "protected_change"
-                  ]
+                  ],
+                  "properties": {
+                    "protected_change": {
+                      "type": "object"
+                    }
+                  }
                 }
               }
             ]
           }
         },
         "counted": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -505,7 +596,10 @@
                 "minLength": 1
               },
               "items": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "description": "The entry's key holding its items; empty means the entry itself."
               },
               "counters": {
@@ -519,10 +613,16 @@
                   ],
                   "properties": {
                     "name": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "when": {
-                      "type": "array",
+                      "type": [
+                        "array",
+                        "null"
+                      ],
                       "items": {
                         "$ref": "#/$defs/condition"
                       }
@@ -565,6 +665,7 @@
                 ],
                 "properties": {
                   "inline": {
+                    "type": "array",
                     "contains": {
                       "required": [
                         "agentScope"
@@ -583,7 +684,12 @@
           "then": {
             "required": [
               "propose"
-            ]
+            ],
+            "properties": {
+              "propose": {
+                "type": "object"
+              }
+            }
           }
         }
       ]
@@ -610,28 +716,23 @@
           ]
         },
         "why": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "Why the field is human-only; the finding's hint when set."
         },
         "order": {
-          "description": "For tighten: \"bool\", \"int\" or a list, loosest first.",
-          "oneOf": [
-            {
-              "enum": [
-                "bool",
-                "int"
-              ]
-            },
-            {
-              "type": "array"
-            }
-          ]
+          "description": "For tighten: \"bool\", \"int\" or a list, loosest first. The loader reads any JSON value here and the check meets it when it compares; these two forms are the ones it understands."
         },
         "default": {
           "description": "The value an unset field has."
         },
         "proposeOn": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "enum": [
               "added",
@@ -650,6 +751,7 @@
             ],
             "properties": {
               "proposeOn": {
+                "type": "array",
                 "minItems": 1
               }
             }
