@@ -166,7 +166,9 @@ Clearance release are the `version` and `sha256` lines of `web-ui.lock` at that 
 lists every export of the package marked stable or beta, what a host supplies (a transport, a router, Material UI's
 theme provider and the query parameters the views navigate by), the peer ranges, what counts as a breaking change, and
 the two identity models: the person's own token (what `clearance web` does) and a delegate that names the person in the
-`X-Clearance-On-Behalf-Of` header, which the core accepts only from principals in `CLEARANCE_DELEGATES`
+on-behalf-of header (`X-Clearance-On-Behalf-Of` by default; a deployment can rename it with
+`CLEARANCE_ON_BEHALF_OF_HEADER`, so a host sends the name its core is set to), which the core accepts only from
+principals in `CLEARANCE_DELEGATES`
 ([core.md](core.md)). A view that needs an API route a core release lacks is a breaking change of the package.
 
 ## Version policy
