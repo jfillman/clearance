@@ -190,6 +190,20 @@ func TestCheckRunsMatchTheApp(t *testing.T) {
 	}
 }
 
+// requiredWord maps the page's Required column to action.yml's flag. The page may name the steps that need an input
+// (the terraform action's "release, report"): "all steps" is required in action.yml, a list of steps is optional there
+// and enforced by the command. Outputs have an empty cell.
+func requiredWord(cell string) string {
+	switch cell {
+	case "", "yes", "no":
+		return cell
+	case "all steps":
+		return "yes"
+	default:
+		return "no"
+	}
+}
+
 func TestActionsMatchTheirActionYml(t *testing.T) {
 	have := map[string]map[string]bool{} // action -> "kind name required default"
 	for _, r := range rows(t, "actions") {
@@ -202,7 +216,7 @@ func TestActionsMatchTheirActionYml(t *testing.T) {
 			d = ""
 		}
 		d = strings.Trim(d, "`")
-		have[a][fmt.Sprintf("%s %s required=%s default=%q", r[1], strings.Trim(r[2], "`"), r[3], d)] = true
+		have[a][fmt.Sprintf("%s %s required=%s default=%q", r[1], strings.Trim(r[2], "`"), requiredWord(r[3]), d)] = true
 	}
 	dirs, _ := filepath.Glob("../../*/action.yml")
 	for _, d := range dirs {
