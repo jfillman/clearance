@@ -9,7 +9,6 @@ import (
 // misbehaving tool (CMP_TEST_HOG) in the limit tests.
 func TestMain(m *testing.M) {
 	maybeShim()
-	useRaceFreeShim()
 	if dir := os.Getenv("CMP_TEST_METRICS_RECORD"); dir != "" { // a render process recording its run (metrics_test.go)
 		recordForTest(dir)
 	}
@@ -29,6 +28,7 @@ func TestMain(m *testing.M) {
 		os.Stdout.Write([]byte{keep[0][0]})
 		os.Exit(0)
 	}
+	useRaceFreeShim() // after the child modes: they never run the shim, and os.Exit would skip cleanupShim
 	code := m.Run()
 	cleanupShim()
 	os.Exit(code)
