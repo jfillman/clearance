@@ -23,7 +23,7 @@
 //   - ErrCoreUnavailable (*UnavailableError): the breaker is open, the connection failed, an attempt timed out, or
 //     the core answered 5xx. The caller's outage policy acts on it.
 //   - *APIError: a 4xx; the request is wrong or not allowed. Not retried, does not move the breaker.
-//   - ErrBadResponse (*ResponseError): an answer that does not decode strictly into the route's type.
+//   - ErrBadResponse (*ResponseError): an answer that does not decode into the route's type (strictly, with Options.StrictResponses).
 //   - ErrToken: the TokenSource failed; nothing was sent.
 //
 // The caller's own context ending returns its error (context.Canceled or DeadlineExceeded), not
@@ -44,6 +44,8 @@
 // # Wire types
 //
 // The request and answer types mirror the core's Go types field for field; a test walks both by reflection, so a
-// change to the core's types fails this package's tests until the client follows. Answers are decoded strictly
-// (unknown fields are ErrBadResponse) unless Options.AllowUnknownFields.
+// change to the core's types fails this package's tests until the client follows. Answers are decoded tolerantly: a
+// field this client does not know is ignored, so a newer core's added fields do not break it. A wrong JSON type
+// and trailing data are still ErrBadResponse; Options.StrictResponses also refuses
+// an unknown field.
 package client

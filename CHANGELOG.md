@@ -32,6 +32,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
+  that has added fields to its answers does not break an older client. The new `Options.StrictResponses` (Go) and
+  `strict_responses=True` (Python) restore the old strict decoding, where an unknown field is `ErrBadResponse` / `BadResponse`.
+  A wrong JSON type and data after the JSON value are refused in both modes (the Python client also refuses a missing required
+  field). The clients' own tests decode strictly, so a contract change without a client update still fails their CI.
+  `Options.AllowUnknownFields` (Go) and `allow_unknown_fields` (Python) are deprecated and ignored; they are still accepted so
+  existing code compiles and runs.
 - **The sync receiver verifies witness cosignatures on mirrored checkpoints (C-25a).** New setting `CLEARANCE_SYNC_WITNESS_KEYS_FILE` (chart
   `sync.receive.witness.keys`, a ConfigMap of public cosignature verifier keys, one per line, the form `clearance ledger keygen --witness`
   prints) and `CLEARANCE_SYNC_WITNESS_MIN` (chart `sync.receive.witness.min`, default 1). With keys, a mirrored checkpoint on

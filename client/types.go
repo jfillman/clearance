@@ -10,7 +10,7 @@ import (
 // rather than aliased so a caller links no policy engine or store code. Two deliberate narrowings:
 //
 //   - the core's exact-at-any-size integers (decide.Int) are int64 here: a caller that holds its budgets in int64
-//     sends nothing larger, and a larger value in an answer fails strict decoding (fail closed);
+//     sends nothing larger, and a larger value in an answer fails decoding (fail closed);
 //   - the gate's Python-isoformat timestamps (gate.PyTime) are strings, passed through as the core wrote them.
 
 // Action names (EvaluationRequest.Action.Name).
