@@ -92,7 +92,7 @@ jobs:
           python -m build clients/python --outdir dist
           # the same contents check as CI: the generated modules ship, at this release's version
           python -m zipfile -l "dist/clearance_core_client-${VERSION}-py3-none-any.whl" | grep -q 'clearance_client/_models.py'
-          (cd dist && sha256sum * > SHA256SUMS)
+          (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist
@@ -625,5 +625,7 @@ jobs:
           EOF
           # The compatibility table (N-6c) is a release asset: `clearance upgrade check --to $GITHUB_REF_NAME` reads it.
           cp internal/compat/compat.json dist/compat.json
+          # The contract documents, the schemas and SHA256SUMS over everything in dist/ (PC-2).
+          tools/release-assets.sh dist
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Clearance $GITHUB_REF_NAME" --notes-file notes.md
