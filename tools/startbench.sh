@@ -13,7 +13,18 @@ admin=${CLEARANCE_TEST_DSN:?CLEARANCE_TEST_DSN must name a local PostgreSQL (a r
 case $n in '' | *[!0-9]*) echo "N must be a number" >&2; exit 2 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 db=clr_startbench_$n
-dsn=$(printf '%s' "$admin" | sed -E "s#^([a-z]+://[^/]*)/[^?]*#\\1/$db#")
+# The benchmark database's DSN is the admin DSN with its database replaced (a DSN with no path gets one). Any other form
+# is refused before a database is touched, so the admin database is never written to.
+if [[ $admin =~ ^(postgres(ql)?://[^/?]*)(/[^?]*)?(\?.*)?$ ]]; then
+	dsn=${BASH_REMATCH[1]}/$db${BASH_REMATCH[4]}
+else
+	echo "CLEARANCE_TEST_DSN must be a postgres:// or postgresql:// URI" >&2
+	exit 2
+fi
+if [ "$dsn" = "$admin" ]; then
+	echo "refusing: the benchmark DSN equals the admin DSN" >&2
+	exit 2
+fi
 
 case $(uname -s) in
 Darwin) timecmd=(/usr/bin/time -l); rss() { awk '/maximum resident set size/ {printf "%.0f", $1/1048576}' "$1"; } ;;

@@ -35,36 +35,41 @@ func benchN() int64 {
 	return 10000
 }
 
-// benchDB returns a database holding a chain of at least benchN() records, and that count.
+// benchDB returns a database holding a chain of at least benchN() records, and the count it actually holds (a
+// reused database may hold more than N: the benchmarks divide by what they read, not by N).
 func benchDB(tb testing.TB) (string, int64) {
 	tb.Helper()
 	dsn := os.Getenv("CLEARANCE_BENCH_DSN")
 	if dsn == "" {
 		dsn = newDB(tb)
 	}
-	n := benchN()
-	if err := fill(dsn, n); err != nil {
+	have, err := fill(dsn, benchN())
+	if err != nil {
 		tb.Fatal(err)
 	}
-	return dsn, n
+	return dsn, have
 }
 
-// fill appends through the writer's normal path until the chain holds n records.
-func fill(dsn string, n int64) error {
+// fill appends through the writer's normal path until the chain holds at least n records, and returns how many it
+// holds.
+func fill(dsn string, n int64) (int64, error) {
 	s, err := Open(bg, dsn, quiet)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer s.Close()
-	_, err = chaingen.Append(bg, s, n)
-	return err
+	if _, err = chaingen.Append(bg, s, n); err != nil {
+		return 0, err
+	}
+	seq, _, err := s.Head(bg)
+	return seq + 1, err
 }
 
 func TestFillChain(t *testing.T) {
 	if os.Getenv("CLEARANCE_BENCH_FILL") == "" || os.Getenv("CLEARANCE_BENCH_DSN") == "" {
 		t.Skip("CLEARANCE_BENCH_FILL and CLEARANCE_BENCH_DSN not set")
 	}
-	if err := fill(os.Getenv("CLEARANCE_BENCH_DSN"), benchN()); err != nil {
+	if _, err := fill(os.Getenv("CLEARANCE_BENCH_DSN"), benchN()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -77,8 +82,8 @@ func TestStartBenchSmoke(t *testing.T) {
 	}
 	const n = 10000
 	dsn := newDB(t)
-	if err := fill(dsn, n); err != nil {
-		t.Fatal(err)
+	if have, err := fill(dsn, n); err != nil || have != n {
+		t.Fatalf("filled to %d records (want %d): %v", have, n, err)
 	}
 	r, err := OpenReader(bg, dsn, quiet)
 	if err != nil {
@@ -140,6 +145,9 @@ func BenchmarkVerifyStream(b *testing.B) {
 func BenchmarkOpen(b *testing.B) {
 	dsn, n := benchDB(b)
 	perCore(func() {
+		// The setup above (benchDB's fill runs an Open of its own) is not part of the measurement.
+		b.ResetTimer()
+		b.StopTimer()
 		for i := 0; i < b.N; i++ {
 			b.StartTimer()
 			s, err := Open(bg, dsn, quiet)

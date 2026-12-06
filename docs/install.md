@@ -278,18 +278,20 @@ with the number of records, and today it reads the chain more than once. Measure
 
 | Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |
 |---|---|---|---|
-| 100,000 | 24,900 records/s, 4.0 s | 16,000 records/s, 6.3 s | 23 MB |
-| 1,000,000 | 21,700 records/s, 46.1 s | 12,200 records/s, 81.8 s | 29 MB |
+| 100,000 | about 50,000 records/s, 2.0 s (43,000 to 64,000) | about 64,000 records/s, 1.6 s (57,000 to 67,000) | 23 to 40 MB |
+| 1,000,000 | about 51,000 records/s, 19.6 s (49,000 to 62,000) | about 64,000 records/s, 15.6 s (57,000 to 66,000) | 29 to 50 MB |
 
-Roughly: plan for 20,000 records per second per core for a verify pass, and about 80 seconds of start per million
-records. Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe
-allowances (`startupProbe` failure threshold times period) above the start time you expect.
+Each cell is the median of three to four runs on the same chain, with the range in brackets. Roughly: plan for 40,000
+records per second per core (the low end of the range) for a verify pass, so about 25 seconds of start per million
+records. `Open` was as fast as a single verify pass in these runs: the time is the chain read, not the other work `Open` does.
+Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe allowances
+(`startupProbe` failure threshold times period) above the start time you expect.
 
 **Method.** `tools/startbench.sh N` builds an N-record chain in a local PostgreSQL through the normal append path
 (`internal/store/pg/chaingen`: 60% decisions, 15% outcomes and 25% observations, each a few hundred bytes to about 1 KB),
 then runs `BenchmarkVerifyStream` and `BenchmarkOpen` with `GOMAXPROCS=1`, one iteration each, and prints records/s,
 seconds and peak RSS from `/usr/bin/time`. The figures above are from one Apple M4 Pro (48 GiB, arm64, macOS), PostgreSQL
-17.12 on the same machine over loopback, the machine otherwise idle. A network hop to the database, slower disks or a
+17.12 on the same machine over loopback, the machine shared with other work (load average 9 to 13), which is why the runs spread. A network hop to the database, slower disks or a
 cold cache will make them worse; run the script against your own database to size yours.
 
 ## Upgrade
