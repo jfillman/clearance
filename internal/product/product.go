@@ -241,6 +241,13 @@ func (m Migration) StampKeys(name string) []string {
 	return []string{Names{}.Key(name), m.Names.Key(name)}
 }
 
+// FormerReleaseAnnotation is the chart annotation the Argo CD plugin read for a release id when no setting named one,
+// before CLEARANCE_RELEASE_ANNOTATION existed: the legacy product domain's parent domain and /release-id. It is kept
+// only so a last-known-good entry stored then is served after the upgrade when its stream cannot differ in release id.
+func FormerReleaseAnnotation() string {
+	return strings.TrimPrefix(LegacyDomain, "clearance.") + "/release-id"
+}
+
 // Reserved reports whether the label or annotation key k is in the gate's own vocabulary: under the legacy group, or
 // under the active product domain's. The stamps the plugin writes and strips (rendered, grant, tree, release) and every
 // other key the gate reads or writes live there, so no setting may name one as a chart's own annotation.

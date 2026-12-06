@@ -128,8 +128,10 @@ is the plugin's own stamp. An install that relied on the old names must set them
 
 Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
 disagrees stamps one release id and reads another. The chart's NOTES print the sidecar's variables. The plugin's last-known-good
-store is versioned for this change: entries written by the previous plugin are not served, so each app does one render without
-a last-known-good fallback after the upgrade, and the next cleared render writes its entry again.
+store is versioned for this change. An entry written by the previous plugin is still served after the upgrade, unless its stream
+carries the former release annotation (`hangar.io/release-id`): then the old default selected that release id and the new one
+does not, so it is not served. Only an app whose chart set that annotation loses its fallback, once: it does one render without a
+last-known-good, and the next cleared render writes its entry again.
 
 ## Adding a migration
 
