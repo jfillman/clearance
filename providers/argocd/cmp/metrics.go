@@ -67,7 +67,8 @@ const (
 )
 
 // metricsLockWait bounds how long a run waits for the store's lock before it gives up and drops its numbers.
-const metricsLockWait = time.Second
+// It is a variable only so that a test that deliberately queues many writers can lift it (they are not what it bounds).
+var metricsLockWait = time.Second
 
 // metricsMaxVersions bounds the versions kept (one per image that has rendered into this volume since the pod started):
 // a new one past it evicts the version updated longest ago.

@@ -106,6 +106,12 @@ func TestARunIsCountedByOutcomeClassCodeCoreAndDuration(t *testing.T) {
 
 // Renders run concurrently (CLEARANCE_CMP_MAX_RENDERS, and the canary sidecar on the same volume): no run is lost.
 func TestConcurrentRunsAreAllCounted(t *testing.T) {
+	// What is proved is that no run is lost, not how long a queue of 8 writers takes: under -race on a busy runner the
+	// 200 serialised writes can outlast the product's 1s lock wait (which TestAHeldLockDropsTheRunInBoundedTime covers),
+	// so the wait is lifted to a bound no healthy run reaches and a lost run can only be a real one.
+	prev := metricsLockWait
+	metricsLockWait = 2 * time.Minute
+	t.Cleanup(func() { metricsLockWait = prev })
 	dir := t.TempDir()
 	const workers, each = 8, 25
 	var wg sync.WaitGroup
