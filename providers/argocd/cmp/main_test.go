@@ -28,5 +28,8 @@ func TestMain(m *testing.M) {
 		os.Stdout.Write([]byte{keep[0][0]})
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	useRaceFreeShim() // after the child modes: they never run the shim, and os.Exit would skip cleanupShim
+	code := m.Run()
+	cleanupShim()
+	os.Exit(code)
 }

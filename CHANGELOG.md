@@ -20,10 +20,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ### Added
 
 - **The consumer page, `docs/consumers.md`.** One table of every artifact a release publishes with its location, how to verify it and a stability word; what is stable, beta and internal; the version policy (one release version, each contract document's own revision, what a breaking change needs while the core is 0.x); the deprecation rule; and the names that follow the product domain. The check-run names and the actions' inputs and outputs are in their own tables.
+- **Published schemas for the policy bundle and for `clearance.yaml`.** `schemas/policy.schema.json` (`clearance.policy/v1`)
+  and `schemas/clearance-yaml.schema.json` (a repository's `clearance.yaml` as sent in a registration's `policy`), in the
+  same dialect and product-domain `$id` form as the other published schemas, embedded as `schemas.PolicyV1` and
+  `schemas.ClearanceYAMLV1`. Each is derived from the parser that reads the format (`decide.ParsePolicyBundle` and
+  `gate.Policy.Tightened`), and a test holds the schema and the parser to the same verdict on a table of edge cases and
+  validates every policy file and `clearance.yaml` in `docs/examples`, `testdata` and `tests`, plus a known-invalid fixture
+  for each that must be rejected with the failing path. New worked examples: `docs/examples/clearance.yaml` and
+  `docs/examples/policy-bundle.json`. Linked from `docs/core.md` and `docs/gate.md`.
+
 - **Release assets: the contract documents, the schemas and a `SHA256SUMS` file.** Each release now attaches `clearance-core.json`,
   `clearance-api.json`, `sync.schema.json`, every `*.schema.json` under `schemas/`, the beta `agent-definition.schema.json` and a
   `SHA256SUMS` covering every asset (`tools/release-assets.sh`).
+
 - **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
+
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
@@ -123,6 +134,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- **Flaky `go test -race` in the clearance-cmp plugin tests.** Under `-race` the sandbox tests re-executed the race-built test binary as the render step's shim, and ThreadSanitizer aborted (exit 66, "failed to allocate") once the shim had set its `RLIMIT_DATA`; the tests now build the shim without the detector, as the product ships it. The metrics concurrency test no longer races the 1s lock wait. Test-only; the limits and their enforcement are unchanged.
 - **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 
 ## [0.63.0] - 2026-12-05
