@@ -22,6 +22,12 @@ A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor ver
    `release/*` to that ruleset's branch targets when the first line is cut. Until then the release workflow fails the
    tag, because it reads the rules that apply to `release/X.Y` through the API and requires every ruleset that
    protects `main` to protect it too.
+3. The line must carry the release-line support before its first patch tag: `tools/release-line.sh` and the
+   `release.yaml` that calls it. A line cut from a tag that already contains them (any release after this change)
+   has them. A line cut from an older tag does not, and its workflow refuses every tag that is not on `main`: before
+   the first patch tag, open a pull request against `release/X.Y` that brings over only those two files from `main`
+   (`git checkout origin/main -- tools/release-line.sh .github/workflows/release.yaml`, then check that the copied
+   workflow still matches what that line builds), signed off.
 
 **Landing a fix**
 

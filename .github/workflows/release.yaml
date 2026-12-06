@@ -597,6 +597,7 @@ jobs:
           OBSERVE_K8S_CHART_DIGEST: ${{ needs.observe-k8s-chart.outputs.digest }}
           OBSERVE_AWS_CHART_DIGEST: ${{ needs.observe-aws-chart.outputs.digest }}
           WITNESS_CHART_DIGEST: ${{ needs.witness-chart.outputs.digest }}
+          LINE: ${{ needs.check.outputs.line }}
         run: |
           go run ./tools/releasenotes "$VERSION" CHANGELOG.md > notes.md
           owner="${GITHUB_REPOSITORY_OWNER,,}"

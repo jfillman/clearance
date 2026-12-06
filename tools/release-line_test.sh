@@ -55,5 +55,6 @@ main_args=$("$tool" release-args v1.4.0 main | tr '\n' ' ')
 [ "$main_args" = "--verify-tag --title Clearance v1.4.0 --notes-file notes.md " ] || { echo "FAIL: main args: $main_args"; fail=1; }
 "$tool" release-args v1.2.1 release/1.2 | grep -qx -- '--latest=false' || { echo "FAIL: line tag lacks --latest=false"; fail=1; }
 "$tool" release-args v1.4.0 main | grep -q -- '--latest' && { echo "FAIL: main tag passes a --latest flag"; fail=1; }
+"$tool" release-args v1.4.0 '' >/dev/null 2>&1 && { echo "FAIL: release-args accepts an empty line"; fail=1; }
 [ "$fail" = 0 ] || exit 1
 echo "all release-line tests passed"

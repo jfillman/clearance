@@ -51,6 +51,10 @@ check_tag() {
 
 release_args() {
   local tag=$1 line=$2
+  case $line in
+    main | release/[0-9]*.[0-9]*) ;;
+    *) echo "::error::release-args: line must be main or release/X.Y, got '$line'" >&2; return 1 ;;
+  esac
   printf '%s\n' --verify-tag --title "Clearance $tag" --notes-file notes.md
   if [ "$line" != main ]; then printf '%s\n' --latest=false; fi
 }
