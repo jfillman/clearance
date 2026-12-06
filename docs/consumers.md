@@ -172,6 +172,16 @@ stable item is a major release.
 
 Beta items may change in any minor release; the CHANGELOG says so. Internal items carry no promise.
 
+### Client compatibility
+
+A client works with any core release whose contract documents have the same major API revision as the client was
+built for: the Python client's `CONTRACT_VERSION`, and for the Go client the revision in `contract/` at the release tag
+it is pinned to. The release-to-revision table above shows which releases those are: the clients ignore a field they
+do not know, so an additive (minor) revision does not break them. Strict response decoding (`Options.StrictResponses` in
+Go, `strict_responses=True` in Python) refuses unknown fields again, for callers that want the old behaviour.
+
+Clients released before this change stay strict, so their users still match the client to the core until they upgrade.
+
 ## Deprecation
 
 A stable item is marked deprecated in the CHANGELOG and on this page for at least one minor release before it is
