@@ -123,7 +123,7 @@ func migration(t *testing.T, step string) product.Migration {
 
 // domainAgent is the world's agent with a migration set and its other groups.
 func (w *world) domainAgent(m product.Migration, groups agent.GrantGroups) *agent.Agent {
-	a, err := agent.New(agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test",
+	a, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test",
 		Wait: agent.TestWaitPin, Product: m,
 		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system"},
 		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))

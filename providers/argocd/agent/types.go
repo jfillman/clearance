@@ -23,13 +23,8 @@ const (
 	AnnGrant    = "clearance.hangar.io/grant"    // the grant (change id) the object was rendered for
 	AnnTree     = "clearance.hangar.io/tree"     // the tree digest it was rendered in
 	AnnTracking = "argocd.argoproj.io/tracking-id"
-	AnnRelease  = "hangar.io/release-id"
-	// LabelAppName and LabelAppEnv are the Glidepath app and environment names the tenant-onboarding ApplicationSet
-	// stamps on each Application (named <app>-<env>); changes are registered under them.
-	LabelAppName = "hangar.io/app"
-	LabelAppEnv  = "hangar.io/env"
-	// AnnStampRelease is the release id the CMP stamped on every object (G-ARGO-6); AnnRelease is what the chart
-	// renders onto the Rollout. The agent reads the stamp first.
+	// AnnStampRelease is the release id the CMP stamped on every object (G-ARGO-6). The agent reads it first, then the
+	// annotation Config.ReleaseAnnotation names (what a chart renders onto its workload), when one is set.
 	AnnStampRelease = "clearance.hangar.io/release"
 
 	// AnnProtect is the opt-in (G-ARGO-10c): on an Application, exactly "true" asks for the Clearance plugin.
@@ -219,11 +214,22 @@ func Terminal(phase string) bool {
 
 func rawJSON(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
 
-// GateApp is the app name a change is registered under (Glidepath's): the Application's hangar.io/app label, else its
-// name (an Application that is not tenant-onboarded is named for the app).
-func (a Application) GateApp() string {
-	if v := a.Labels[LabelAppName]; v != "" {
-		return v
+// gateApp is the app name a change is registered under: the value of the Application label Config.AppLabel names, else
+// the Application's own name (an Application that is not labelled is named for the app; so is every one when no label is
+// configured).
+func (a *Agent) gateApp(app Application) string {
+	if a.cfg.AppLabel != "" {
+		if v := app.Labels[a.cfg.AppLabel]; v != "" {
+			return v
+		}
 	}
-	return a.Name
+	return app.Name
+}
+
+// appEnvLabel is the environment the Application's own label names, "" when none is configured or the label is unset.
+func (a *Agent) appEnvLabel(app Application) string {
+	if a.cfg.EnvLabel == "" {
+		return ""
+	}
+	return app.Labels[a.cfg.EnvLabel]
 }

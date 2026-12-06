@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // lkgEnv is cachedEnv with last-known-good on and the pre-render cache off, so a second run renders in full and a
@@ -388,4 +390,111 @@ func TestAWriteFailureWhileServingIsCoded(t *testing.T) {
 		t.Fatalf("outcome %q", o)
 	}
 	wantCode(t, err, CodeFaultInternal)
+}
+
+// previousPluginEnv is an env whose last-known-good store is what the plugin before key version 2 left: a real render of an
+// input manifest that has the former chart release annotation (withFormer) or never had it, cached, and then keyed and
+// pointed to as that plugin did (the version-1 key, which has no release-annotation input). It returns the stream stored.
+func previousPluginEnv(t *testing.T, withFormer bool) (*env, string) {
+	t.Helper()
+	e := lkgEnv(t)
+	if !withFormer {
+		var kept []string
+		for _, l := range strings.Split(string(e.exec.render), "\n") {
+			if !strings.Contains(l, product.FormerReleaseAnnotation()) {
+				kept = append(kept, l)
+			}
+		}
+		e.exec.render = []byte(strings.Join(kept, "\n"))
+	}
+	e.gen(t)
+	dir := filepath.Join(e.d.Cache.Dir, lkgDir)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) != 1 {
+		t.Fatalf("%d last-known-good entries, want 1", len(files))
+	}
+	b, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ent renderEntry
+	if err := json.Unmarshal(b, &ent); err != nil {
+		t.Fatal(err)
+	}
+	if has := bytes.Contains(ent.Stream, []byte(product.FormerReleaseAnnotation())); has != withFormer {
+		t.Fatalf("the rendered stream has the former annotation: %v, want %v", has, withFormer)
+	}
+	cfg := e.cfg
+	if lkgHashAtVersion(cfg, chartSHA, lkgKeyVersion) != ent.Key {
+		t.Fatalf("the test's inputs do not hash to the stored key: cfg %+v", cfg)
+	}
+	tags, _ := filepath.Glob(filepath.Join(dir, "*.tag"))
+	for _, f := range append(files, tags...) {
+		os.Remove(f)
+	}
+	cfg.ReleaseAnnotation = "" // the previous plugin had no such input
+	ent.Key = lkgHashAtVersion(cfg, chartSHA, 1)
+	e.d.Cache.putEntry(lkgDir, ent, time.Time{})
+	if err := os.WriteFile(filepath.Join(dir, lkgHashAtVersion(cfg, "tag-pointer", 1)+".tag"), []byte(ent.Key+" "+chartSHA+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return e, string(ent.Stream)
+}
+
+// After the upgrade (OS-12), an entry the previous plugin stored is served only when the release id it carries cannot
+// differ: its stream has no object with the former built-in chart annotation. With it, the old default selected that
+// annotation and the new one does not, so it is a miss.
+func TestAnEntryOfThePreviousPluginIsServedOnlyWhenItsReleaseIdCannotDiffer(t *testing.T) {
+	for _, hostDown := range []bool{false, true} {
+		for _, tc := range []struct {
+			name       string
+			withFormer bool
+			setting    string
+			wantServed bool
+		}{
+			{"no former annotation, unset", false, "", true},
+			{"former annotation, unset", true, "", false},
+			{"former annotation, setting names it", true, product.FormerReleaseAnnotation(), true},
+			{"no former annotation, another setting", false, "example.com/release-id", false},
+		} {
+			t.Run(fmt.Sprintf("chart host down=%v/%s", hostDown, tc.name), func(t *testing.T) {
+				e, stored := previousPluginEnv(t, tc.withFormer)
+				e.cfg.ReleaseAnnotation = tc.setting
+				if hostDown {
+					e.exec.fail = map[string]error{"git": errors.New("exit status 128: Could not resolve host")}
+				} else {
+					e.exec.fail = map[string]error{"helm": toolMissing}
+				}
+				out, err := e.run(t)
+				if tc.wantServed {
+					if err != nil || !strings.Contains(e.err.String(), "LAST-KNOWN-GOOD served") {
+						t.Fatalf("the previous plugin's entry was not served: %v\n%s", err, e.err.String())
+					}
+					if out != stored {
+						t.Error("the served stream differs from the stored one")
+					}
+				} else if err == nil || out != "" {
+					t.Fatalf("an entry whose release id selection can differ was served:\n%s", e.err.String())
+				}
+			})
+		}
+	}
+}
+
+// The version-1 key is pinned independently of lkgHashAtVersion: these two digests were produced by the key function of the
+// release before OS-12 (version 1, no release-annotation input) for these explicit inputs. If the JSON layout of the key
+// moves, the entries that plugin left become unreachable and this fails, whatever the end-to-end cases do with the helper.
+func TestTheVersionOneKeyMatchesThePreviousPluginsDigests(t *testing.T) {
+	cfg := Config{AppName: "web-prod", Destination: "app-web", Revision: "0123456789abcdef0123456789abcdef01234567",
+		SourceRepo: "https://git.example/repo.git", SourcePath: "deploy", Project: "tenants", App: "web", Env: "prod", Cluster: "cluster-a",
+		ChartRepo: "https://charts.example/web.git", ChartRev: "v1.2.3", ChartPath: "chart", ValueFiles: []string{"values.yaml"},
+		KubeVersion: "1.30.0", APIVersions: []string{"v1", "apps/v1"}, CoreURL: "https://core.example"}
+	for commit, want := range map[string]string{
+		"89abcdef0123456789abcdef0123456789abcdef": "f2f6dbcd003920c7546ac1740bbda7f5b36ca8cb0f02d884eb4236143c48f5fc",
+		"tag-pointer": "67946d5474f7ee990ca2c9b25eebfc3365eb87d6f936920a87ccf838e195fa9b",
+	} {
+		if got := lkgHashAtVersion(cfg, commit, 1); got != want {
+			t.Errorf("version-1 key at %q is %s, the previous plugin's is %s", commit, got, want)
+		}
+	}
 }

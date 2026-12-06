@@ -118,7 +118,7 @@ func (w *ruleWorld) writeRule(rule string) {
 }
 
 func (w *ruleWorld) restartRule() *agent.Agent {
-	cfg := agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+	cfg := agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
 		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
 		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"*"}, Rule: agent.GateRule{File: w.file}}}
 	if w.edit != nil {
@@ -433,7 +433,7 @@ func TestAMatchedApplicationOutsideTheNamespacesIsBlockedAndReported(t *testing.
 }
 
 func TestARuleNeedsTheOptIn(t *testing.T) {
-	_, err := agent.New(agent.Config{Cluster: "c", ArgoNamespace: "argocd", StateNS: "s", Version: "v",
+	_, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "c", ArgoNamespace: "argocd", StateNS: "s", Version: "v",
 		OptIn: agent.OptIn{Rule: agent.GateRule{File: "/rule.yaml"}}}, nil, nil, nil, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "--optin") {
 		t.Fatalf("refused: %v", err)

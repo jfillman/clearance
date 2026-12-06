@@ -16,3 +16,12 @@ func SetMaxPendingBytes(n int) int { old := MaxPendingBytes; MaxPendingBytes = n
 
 // SetMaxStateBytes sets the serialized-state bound a queued record may reach, for a test, and returns the old one.
 func SetMaxStateBytes(n int) int { old := MaxStateBytes; MaxStateBytes = n; return old }
+
+// Today's Hangar names for the three vocabulary settings: the fixtures use them, and the tests that set the Config's
+// AppLabel, EnvLabel and ReleaseAnnotation to them show the agent's output on those fixtures is what it was when the
+// names were built in.
+const (
+	LabelAppName = "hangar.io/app"
+	LabelAppEnv  = "hangar.io/env"
+	AnnRelease   = "hangar.io/release-id"
+)
