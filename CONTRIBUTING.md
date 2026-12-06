@@ -54,6 +54,7 @@ time or equipment may need your employer's written approval.
 2. Fork the repository and create a branch from `main`.
 3. Keep commits focused and signed off.
 4. Open a pull request and describe what changed and why.
+5. A change to an item listed as stable in [docs/consumers.md](docs/consumers.md) follows the version policy on that page.
 
 ## GitHub Actions are pinned by commit SHA
 

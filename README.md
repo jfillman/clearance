@@ -100,6 +100,8 @@ image (SPDX SBOM, keyless cosign signature), packages and pushes the chart at th
 test on the published chart and image, and publishes a GitHub Release whose notes are the version's section of
 [CHANGELOG.md](CHANGELOG.md) (no section, no release) plus the image index and chart digests. The version-bump PR
 edits `VERSION`, runs `go run ./tools/pyclient` and adds that section; `internal/release`'s test fails without it.
+[docs/consumers.md](docs/consumers.md) lists every artifact a release publishes, how to verify it, and which parts are stable,
+beta or internal.
 
 ## History
 
