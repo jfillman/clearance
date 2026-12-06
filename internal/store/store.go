@@ -20,6 +20,9 @@ import (
 // LockKey is pg.py's LOCK_KEY ("clr0"): one Clearance writer per database, Python or Go.
 const LockKey int64 = 0x636C7230
 
+// StatementIssueTool is the tool of the record that issues a verification statement: HasCoreStatement looks for it.
+const StatementIssueTool = "statement.issue"
+
 // Genesis is the prev_hash of record 0.
 const Genesis = "0000000000000000000000000000000000000000000000000000000000000000"
 
@@ -228,6 +231,13 @@ type Reader interface {
 	// LatestConfig is the newest deploy.config record the principal wrote (the last enforcement mode recorded for it).
 	// ErrNotFound when there is none.
 	LatestConfig(ctx context.Context, principal string) (Record, error)
+	// HasOutcome is whether any record names the decision at seq as its outcome_of.seq: the one-outcome-per-decision
+	// check, answered by the outcome index on a Postgres store and by a scan in memory.
+	HasOutcome(ctx context.Context, seq int64) (bool, error)
+	// HasCoreStatement is whether a statement.issue record the core wrote itself is on the chain: its provider is
+	// evidence.CoreProviderName, its boundary is deployment, and both tool and statement are among its verified fields.
+	// A record with the same tool name written by a registered provider is not one.
+	HasCoreStatement(ctx context.Context) (bool, error)
 	// Assurance is the record's assurance state, kept beside it, never inside the hash.
 	Assurance(ctx context.Context, seq int64) (string, error)
 

@@ -81,8 +81,8 @@ HTML, and verifies it offline. **The hosted proof on the production hostname is 
   (asserted: the chain's head is unchanged after many reads, refusals and 429s). Only the authenticated issue and revoke write,
   and both are idempotent.
 - **Nothing anonymous starts or drives the index.** One goroutine reads the chain's tail about once a second (one cheap `Head` read when nothing is
-  new). It is started only by: the startup pass when the chain already holds a statement the core issued (the same single pass that builds the
-  outcome index: no second scan), an admin's issue, revoke or list, and the verify listener being enabled. It is **never** started by an anonymous
+  new). It is started only by: the startup pass when the chain already holds a statement the core issued (one indexed `EXISTS` query: the core
+  reads no chain at start), an admin's issue, revoke or list, and the verify listener being enabled. It is **never** started by an anonymous
   request: on a core that has never issued a statement, `GET /v1/statement-keys` answers at once with the key in use (the whole set, since no statement
   exists to need another) and touches neither the index nor the store (asserted: zero store calls, no goroutine). Once statements exist and the snapshot is
   cold or older than ten seconds, it is `503`, never an empty set. A long chain warms page by page, each page applied as it is read, so a read that times

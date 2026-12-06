@@ -113,6 +113,14 @@ before runs on it, and nothing writes or reads them unless `sync.receive.enabled
 copies of other chains' records. A rollback keeps them (the tables and their rows stay); restoring the pre-upgrade backup does not: that
 backup holds neither migration 3's tables nor any mirrored record received after it was taken.
 
+Migration 4 (`outcome-lookups`, release 0.64.0) is an expand migration: two partial indexes on `clearance_evidence`, one on the decision
+seq an outcome record names (`record->'outcome_of'->>'seq'`, for records that have `outcome_of`) and one on `seq` for `statement.issue`
+records. The core now answers "does this decision already have an outcome" and "has the core issued a statement" from them, and no
+longer reads the whole chain when it starts. A core of the release before runs on the new schema (it ignores the indexes). The indexes
+are built by the migration itself, before the core serves, not in the background: the build reads every record once and holds off writes
+to the chain while it runs, so on a long chain plan the first start of the new release for that wait (the pull request that added it
+reports the time measured on a one-million-record chain). A rollback keeps the indexes.
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
