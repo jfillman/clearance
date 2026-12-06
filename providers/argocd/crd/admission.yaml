@@ -1,6 +1,6 @@
 # GENERATED (OS-2) by `helm template` from charts/clearance-argocd-agent/templates/admission.yaml with
-# tools/charttest/testdata/admission-example-values.yaml. Do not edit: change the template, then run
-#   UPDATE_ADMISSION=1 go test ./tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender
+# internal/tools/charttest/testdata/admission-example-values.yaml. Do not edit: change the template, then run
+#   UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender
 # A test fails when this file and the chart's render differ.
 # G-ARGO-2 (Built): the hard gate on a protected namespace, native ValidatingAdmissionPolicy (no webhook, in-process).
 # The chart renders it behind admission.enabled (default false). In Warn mode (gate.enforce false, the default) the first

@@ -11,6 +11,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
+  paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and
+  `internal/providers/argocd/grantexpiry`; `providers/observe-aws/{collector,detect,digest,digest/digesttest,feeds,scope}` and
+  `providers/observe-k8s/{auditpolicy,collector,queue,readers,receiver}` moved to the same paths under `internal/providers/`;
+  `tools/charttest`, `tools/imagectx` and `tools/namecheck` are now `internal/tools/...`. No binary, image or chart changes:
+  the `cmd/` directories, Dockerfiles, image and binary names and chart paths stay where they were. What stays importable is
+  listed in `tools/publicapi/allowlist.txt` (`client`, `pkg/issuerkeys`, `pkg/syncverify`, `contract`, `schemas`, and
+  `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
+  comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
+  for their Go API; their JSON files are the published surface.
 - **`clearance web` embeds clearance-ui 0.2.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x
   and the Coverage view's Resolve panel. `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
   serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
@@ -42,7 +52,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - **A second maintainer.** `riley-roooo` joins `jfillman` in `.github/CODEOWNERS` and `GOVERNANCE.md`. Every pull request now
   needs an approving review from a maintainer who did not write it.
 
-- **A test keeps `docs/consumers.md` true (`tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
+- **A test keeps `docs/consumers.md` true (`internal/tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
 - **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
   that has added fields to its answers does not break an older client. The new `Options.StrictResponses` (Go) and
   `strict_responses=True` (Python) restore the old strict decoding, where an unknown field is `ErrBadResponse` / `BadResponse`.

@@ -29,13 +29,13 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/auditpolicy"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/collector"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/readers"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
 	"github.com/jfillman/clearance/internal/vocab"
-	agent "github.com/jfillman/clearance/providers/argocd/agent"
-	"github.com/jfillman/clearance/providers/observe-k8s/auditpolicy"
-	"github.com/jfillman/clearance/providers/observe-k8s/collector"
-	"github.com/jfillman/clearance/providers/observe-k8s/queue"
-	"github.com/jfillman/clearance/providers/observe-k8s/readers"
-	"github.com/jfillman/clearance/providers/observe-k8s/receiver"
 )
 
 var version = "dev"

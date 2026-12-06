@@ -3,7 +3,7 @@ package main
 // G-ARGO-9: the Argo CD gate passes the provider conformance suite (docs/provider-protocol.md). The adapter below is
 // the test-only control interface in front of the real components, run in process: the plugin's Generate (the CMP:
 // render, hash, find or register the change, stamp or inject the PreSync wait Job) and the agent's outcome handling
-// (providers/argocd/agent), with a fake Argo CD in between. The fake Argo CD syncs what the plugin emitted when it is
+// (internal/providers/argocd/agent), with a fake Argo CD in between. The fake Argo CD syncs what the plugin emitted when it is
 // cleared, applies it to the harness's target, and leaves the stamped objects and a finished operation for the agent.
 // Nothing in either binary serves the control interface.
 
@@ -26,7 +26,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/conformance"
 	"github.com/jfillman/clearance/internal/conformance/fakes"
-	agent "github.com/jfillman/clearance/providers/argocd/agent"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 )
 
 const conformanceVersion = "0.0.0-conformance"

@@ -10,6 +10,8 @@
 //
 // The API is small on purpose: an Issuer value and its two methods carry every input, so a new input is a new field, not a
 // new signature, and every refusal is an error that errors.Is matches against one of the Err values below.
+//
+// Stability: Stable (docs/consumers.md): the exported API changes only under the version policy and the deprecation rule.
 package issuerkeys
 
 import (

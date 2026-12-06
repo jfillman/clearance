@@ -1,0 +1,6 @@
+github.com/jfillman/clearance/client
+github.com/jfillman/clearance/contract
+github.com/jfillman/clearance/pkg/issuerkeys
+github.com/jfillman/clearance/pkg/syncverify
+github.com/jfillman/clearance/providers/argocd/crd
+github.com/jfillman/clearance/schemas

@@ -1,4 +1,4 @@
-// Command grant-expiry is the Argo CD gate's grant-expiry webhook (providers/argocd/grantexpiry, I-44): a
+// Command grant-expiry is the Argo CD gate's grant-expiry webhook (internal/providers/argocd/grantexpiry, I-44): a
 // ValidatingWebhook beside the admission policy that refuses an Argo CD write a ClearanceGrant lists only in expired
 // entries, on its own clock. It reads the active grants (list and watch, nothing else), holds no Clearance credential
 // and writes nothing to the cluster. Settings are flags, each defaulting to an environment variable.
@@ -21,9 +21,9 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/product"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/argocd/grantexpiry"
 	"github.com/jfillman/clearance/internal/tlsutil"
-	agent "github.com/jfillman/clearance/providers/argocd/agent"
-	"github.com/jfillman/clearance/providers/argocd/grantexpiry"
 )
 
 var version = "dev"

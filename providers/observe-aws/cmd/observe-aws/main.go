@@ -19,11 +19,11 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/feeds"
+	"github.com/jfillman/clearance/internal/providers/observe-aws/scope"
 	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/providers/observe-aws/detect"
-	"github.com/jfillman/clearance/providers/observe-aws/feeds"
-	"github.com/jfillman/clearance/providers/observe-aws/scope"
 )
 
 var version = "dev"
