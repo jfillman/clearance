@@ -11,6 +11,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
+  that has added fields to its answers does not break an older client. The new `Options.StrictResponses` (Go) and
+  `strict_responses=True` (Python) restore the old strict decoding, where an unknown field is `ErrBadResponse` / `BadResponse`.
+  A wrong JSON type and data after the JSON value are refused in both modes (the Python client also refuses a missing required
+  field). The clients' own tests decode strictly, so a contract change without a client update still fails their CI.
+  `Options.AllowUnknownFields` (Go) and `allow_unknown_fields` (Python) are deprecated and ignored; they are still accepted so
+  existing code compiles and runs.
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security

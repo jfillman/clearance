@@ -400,22 +400,35 @@ def test_client_errors_are_distinct_and_not_retried(fake):
 
 @pytest.mark.parametrize("body", [
     b"not json",
-    json.dumps({**OK_EVAL, "extra": 1}).encode(),
     json.dumps({**OK_EVAL, "decision": "yes"}).encode(),
     json.dumps({k: v for k, v in OK_EVAL.items() if k != "decision"}).encode(),
     json.dumps(OK_EVAL).encode() + b" " * 2048,
+    json.dumps(OK_EVAL).encode() + b"{}",
+    json.dumps({**OK_EVAL, "extra": 1}).encode() + b"{}",
 ])
-def test_unreadable_answers(fake, body):
+@pytest.mark.parametrize("strict", [False, True])
+def test_unreadable_answers(fake, body, strict):
     f = fake(answer(200, body))
-    c = cc.CoreClient(f.url, token=GW, max_response_bytes=1024)
+    c = cc.CoreClient(f.url, token=GW, max_response_bytes=1024, strict_responses=strict)
     with pytest.raises(cc.BadResponse):
         c.evaluate(eval_req())
     assert c.breaker_state == cc.CLOSED and f.hits == 1
 
 
-def test_allow_unknown_fields(fake):
+def test_an_unknown_field_is_ignored_by_default_and_refused_when_strict(fake):
+    f = fake(answer(200, {**OK_EVAL, "extra": 1}))
+    assert cc.CoreClient(f.url, token=GW).evaluate(eval_req()).decision
+    strict = cc.CoreClient(f.url, token=GW, strict_responses=True)
+    with pytest.raises(cc.BadResponse):
+        strict.evaluate(eval_req())
+    assert strict.breaker_state == cc.CLOSED
+
+
+def test_allow_unknown_fields_is_accepted_and_ignored(fake):
     f = fake(answer(200, {**OK_EVAL, "extra": 1}))
     assert cc.CoreClient(f.url, token=GW, allow_unknown_fields=True).evaluate(eval_req()).decision
+    with pytest.raises(cc.BadResponse):
+        cc.CoreClient(f.url, token=GW, allow_unknown_fields=True, strict_responses=True).evaluate(eval_req())
 
 
 def test_the_token_file_is_read_on_every_request(fake, tmp_path: Path):
