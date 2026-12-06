@@ -3944,6 +3944,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "witness": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SyncstreamWitnessState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3953,6 +3963,55 @@
           "head",
           "stream",
           "unknown_kinds"
+        ],
+        "type": "object"
+      },
+      "SyncstreamWitnessFailure": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "size"
+        ],
+        "type": "object"
+      },
+      "SyncstreamWitnessState": {
+        "properties": {
+          "checked": {
+            "type": "integer"
+          },
+          "failing": {
+            "items": {
+              "$ref": "#/components/schemas/SyncstreamWitnessFailure"
+            },
+            "type": "array"
+          },
+          "failing_count": {
+            "type": "integer"
+          },
+          "required": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checked",
+          "failing",
+          "failing_count",
+          "required",
+          "status",
+          "total"
         ],
         "type": "object"
       },
