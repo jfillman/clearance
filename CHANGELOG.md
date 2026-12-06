@@ -11,6 +11,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **`docs/consumers.md`: the stability lists match the Go packages row.** `client/`, `pkg/issuerkeys` and `pkg/syncverify` are listed as Stable, `providers/argocd/crd` as Beta, and the Go API of `contract/` and `schemas/` as Internal, as the artifacts table has said since V-1. No code change.
 - **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
   paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and
   `internal/providers/argocd/grantexpiry`; `providers/observe-aws/{collector,detect,digest,digest/digesttest,feeds,scope}` and

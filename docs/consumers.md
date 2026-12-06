@@ -80,15 +80,18 @@ Three words. They say what a release will not change under you.
 - The CLI commands and flags documented in [cli.md](cli.md).
 - The two actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
+- The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
+  lists every importable package and a test fails on any other.
 
 **Beta**
 
 - The Python client, `clearance-core-client`.
-- The Go packages `client/`, `pkg/issuerkeys`, `pkg/syncverify` and `contract/`.
+- The Go package `providers/argocd/crd` (it embeds the installer YAML).
 
 **Internal**
 
 - Everything under `internal/` and `tools/`, test data, and any route or field not in a contract document.
+- The Go API of `contract/` and `schemas/`: their JSON files are the published surface.
 
 Anything this page does not name, such as the images' contents and flags and the schemas other than the three named
 stable, is Beta in the table above; read the table's word as the commitment.
