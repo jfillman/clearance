@@ -24,6 +24,12 @@ func useRaceFreeShim() {
 	if !shimSupported {
 		return
 	}
+	// The build needs the package source. A test binary run elsewhere (copied out, or only listing its tests) skips
+	// it, and its shim stays the race-built binary, as before this helper.
+	if _, err := os.Stat("cmp.go"); err != nil {
+		fmt.Fprintln(os.Stderr, "race-free shim: package source not in the working directory; the shim runs race-built")
+		return
+	}
 	dir, err := os.MkdirTemp("", "cmp-shim-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "race-free shim:", err)
