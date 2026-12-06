@@ -39,6 +39,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   the Application's name, there is no environment label, and the release id is the plugin's own stamp. No other platform's
   label domain is spelled in `providers/argocd` any more (a boundary test holds it). An install that relied on the names
   that were built in must set the three values; the sidecar and the agent must be set alike.
+- **The consumer page, `docs/consumers.md`.** One table of every artifact a release publishes with its location, how to verify it and a stability word; what is stable, beta and internal; the version policy (one release version, each contract document's own revision, what a breaking change needs while the core is 0.x); the deprecation rule; and the names that follow the product domain. The check-run names and the actions' inputs and outputs are in their own tables.
 - **Published schemas for the policy bundle and for `clearance.yaml`.** `schemas/policy.schema.json` (`clearance.policy/v1`)
   and `schemas/clearance-yaml.schema.json` (a repository's `clearance.yaml` as sent in a registration's `policy`), in the
   same dialect and product-domain `$id` form as the other published schemas, embedded as `schemas.PolicyV1` and

@@ -1,0 +1,195 @@
+# What a release publishes, and what you may depend on
+
+Status: Built. This page is for anyone who consumes a Clearance release: installs its charts, pulls its images, calls
+its API, imports its clients, uses its actions or checks its check runs. It lists every artifact a release publishes
+with where it lives and how to verify it, then says which parts are **stable**, **beta** or **internal**, how
+versions move, and how an item leaves.
+
+The artifact list is the release workflow, `.github/workflows/release.yaml`, which runs on a `vX.Y.Z` tag. Locations and
+signing identities below are copied from it. Replace `vX.Y.Z` with the release tag, `X.Y.Z` with its version, and
+`<owner>` with the repository owner (`jfillman` for the upstream project).
+
+## What each release publishes
+
+The signing identity for everything signed is the release workflow of this repository at the tag:
+`https://github.com/<owner>/clearance/.github/workflows/release.yaml@refs/tags/vX.Y.Z`, with the OIDC issuer
+`https://token.actions.githubusercontent.com`. No long-lived release key exists. `cosign verify` and `cosign
+verify-attestation` take them as `--certificate-identity` and `--certificate-oidc-issuer`
+([verify-images.md](verify-images.md) has the full commands, offline too).
+
+<!-- consumers:artifacts -->
+
+| Artifact | Location | How to verify | Stability |
+|---|---|---|---|
+| Image `clearance` (the core, api and CLI) | `ghcr.io/<owner>/clearance:vX.Y.Z`, linux/amd64 and linux/arm64 | `cosign verify` on the image, with the identity above; SPDX SBOM and provenance attached to the index | Stable (name and tag scheme) |
+| Image `clearance-argocd-agent` | `ghcr.io/<owner>/clearance-argocd-agent:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-cmp` (the Argo CD plugin) | `ghcr.io/<owner>/clearance-cmp:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-wait` (the PreSync wait) | `ghcr.io/<owner>/clearance-wait:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-observe-k8s` | `ghcr.io/<owner>/clearance-observe-k8s:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-observe-aws` | `ghcr.io/<owner>/clearance-observe-aws:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-witness` | `ghcr.io/<owner>/clearance-witness:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-slack` | `ghcr.io/<owner>/clearance-slack:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-grc` | `ghcr.io/<owner>/clearance-grc:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-vanta-mock` (a test double for the GRC push, for tests only) | `ghcr.io/<owner>/clearance-vanta-mock:vX.Y.Z` | `cosign verify`, as above | Internal |
+| Chart `clearance` | `oci://ghcr.io/<owner>/charts/clearance`, version `X.Y.Z` | `cosign verify ghcr.io/<owner>/charts/clearance@<digest>`; the digest is in the release notes and the signed image manifest | Stable (published values keys) |
+| Chart `clearance-argocd-agent` | `oci://ghcr.io/<owner>/charts/clearance-argocd-agent`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
+| Chart `clearance-observe-k8s` | `oci://ghcr.io/<owner>/charts/clearance-observe-k8s`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
+| Chart `clearance-observe-aws` | `oci://ghcr.io/<owner>/charts/clearance-observe-aws`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
+| Chart `clearance-witness` | `oci://ghcr.io/<owner>/charts/clearance-witness`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
+| Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
+| Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, `contract/`; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Beta |
+| Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
+| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
+| Agent-definition schema | Release asset `agent-definition.schema.json` | `sha256sum -c SHA256SUMS` | Beta |
+| `compat.json` (the compatibility table `clearance upgrade check` reads) | Release asset `compat.json` | `sha256sum -c SHA256SUMS` | Beta |
+| SBOM | Release asset `clearance-vX.Y.Z.spdx.json` (SPDX of the `clearance` image); also attested on the image | `cosign verify-attestation --type spdxjson` on the image, with the identity above; `sha256sum -c SHA256SUMS` for the file | Beta |
+| Image manifest and trust root | Release assets `clearance-vX.Y.Z-images.json` (every image and chart by digest), its `.sigstore.json` bundle, each image's `<image>-vX.Y.Z.sigstore.json` bundle and `trusted_root.json` | `cosign verify-blob --bundle ... --trusted-root trusted_root.json` with the identity above, offline ([verify-images.md](verify-images.md)) | Beta |
+| `SHA256SUMS` | Release asset `SHA256SUMS`: one line per other file in the release | Integrity only, not authenticity: it is not signed. Check it against the release page; use the signed image manifest for the images and charts | Stable |
+| Action `register` | `<owner>/clearance/register@vX.Y.Z`, from `register/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
+| Action `terraform` | `<owner>/clearance/terraform@vX.Y.Z`, from `terraform/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
+
+<!-- /consumers:artifacts -->
+
+`SHA256SUMS` is written by `tools/release-assets.sh` just before the release is created. It lists every regular file in the
+release's `dist/` directory by bare name (wheel, sdist, SBOM, `compat.json`, the contract documents, the schemas, the image
+manifest, the Sigstore bundles and `trusted_root.json`), sorted, and does not list itself.
+
+The Go module packages and the two actions are not built or signed by the workflow: the tag itself is the publication.
+
+## Stability
+
+Three words. They say what a release will not change under you.
+
+- **Stable**: documented, tested, and changed only under the [version policy](#version-policy) and the
+  [deprecation rule](#deprecation).
+- **Beta**: usable and kept working in practice, but it may change in a minor release with a CHANGELOG entry and no
+  deprecation period.
+- **Internal**: not a surface. It can change or disappear in any release without notice.
+
+**Stable**
+
+- The five charts' published values keys, as documented in each chart's README (`charts/<chart>/README.md`) and
+  `values.yaml`.
+- The HTTP routes in the two contract documents, `contract/clearance-core.json` and `contract/clearance-api.json`
+  (methods, paths, parameters, request and response fields, error codes).
+- The evidence, statement and change-description schemas, `schemas/evidence.schema.json`,
+  `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
+- The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
+- The CLI commands and flags documented in [cli.md](cli.md).
+- The two actions' inputs and outputs (tables below).
+- The check-run names and title prefix and the comment marker (table below).
+
+**Beta**
+
+- The Python client, `clearance-core-client`.
+- The Go packages `client/`, `pkg/issuerkeys`, `pkg/syncverify` and `contract/`.
+
+**Internal**
+
+- Everything under `internal/` and `tools/`, test data, and any route or field not in a contract document.
+
+Anything this page does not name, such as the images' contents and flags and the schemas other than the three named
+stable, is Beta in the table above; read the table's word as the commitment.
+
+### Check runs and the comment marker
+
+The GitHub App posts two check runs on a pull request's head and at most one comment, from `internal/githubapp/githubapp.go`.
+Tools that read them match on these strings.
+
+<!-- consumers:check-runs -->
+
+| Item | Value | Meaning | Stability |
+|---|---|---|---|
+| Check-run name | `Clearance / agent-identity` | The agent-identity verdict | Stable |
+| Check-run name | `Clearance / agent-scope` | The agent-scope verdict | Stable |
+| Title prefix | `needs a person: ` | Starts the title of the agent-scope check run of a pull request that needs a person's merge; the run is neutral, never success | Stable |
+| Comment marker | `<!-- clearance:provenance -->` | Marks the App's comment on the pull request. The App posts the comment only when its comments setting is `agent-failures`, the pull request is agent-authored and a verdict failed; a passing pull request gets the two check runs and no comment | Stable |
+
+<!-- /consumers:check-runs -->
+
+### The two actions' inputs and outputs
+
+From each action's `action.yml`. Both need `permissions: id-token: write` on the calling job. The `terraform` action's `step` input is `hold`, `release` or `report`; its Required column says which steps need each input (checked against `action.yml` and the `clearance hold`, `release` and `report` commands). An input marked `no` is optional in every step.
+
+<!-- consumers:actions -->
+
+| Action | Kind | Name | Required | Default |
+|---|---|---|---|---|
+| `register` | input | `url` | yes | |
+| `register` | input | `app` | yes | |
+| `register` | input | `env` | yes | |
+| `register` | input | `cluster` | yes | |
+| `register` | input | `after` | yes | |
+| `register` | input | `before` | no | `""` |
+| `register` | input | `audience` | no | `clearance` |
+| `register` | input | `args` | no | `""` |
+| `register` | output | `result` | | |
+| `terraform` | input | `step` | all steps | |
+| `terraform` | input | `url` | all steps | |
+| `terraform` | input | `plan` | all steps | |
+| `terraform` | input | `clearance` | release, report | `""` |
+| `terraform` | input | `app` | hold | `""` |
+| `terraform` | input | `env` | hold | `""` |
+| `terraform` | input | `backend` | hold | `""` |
+| `terraform` | input | `state-key` | hold | `""` |
+| `terraform` | input | `workspace` | no | `default` |
+| `terraform` | input | `binary` | no | `terraform` |
+| `terraform` | input | `json` | no | `""` |
+| `terraform` | input | `apply-log` | report | `""` |
+| `terraform` | input | `audience` | no | `clearance` |
+| `terraform` | input | `args` | no | `""` |
+| `terraform` | output | `clearance` | | |
+| `terraform` | output | `result` | | |
+| `terraform` | output | `state` | | |
+
+<!-- /consumers:actions -->
+
+## Version policy
+
+One release version covers the images, the charts and the clients: `vX.Y.Z` names them all, and the charts and the
+Python client are built at that version.
+
+Each contract document keeps its own `info.version` as an **API revision**, separate from the release version. A minor
+revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
+in that release's copy of the document, which is also a release asset.
+
+| Contract document | Current revision | First shipped in |
+|---|---|---|
+| `clearance-core.json` | 1.0.0 | v0.27.0 |
+| `clearance-api.json` | 1.1.0 | v0.31.0 |
+
+The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
+(`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
+
+While the core is 0.x:
+
+- A breaking change to a stable item needs a **minor** release bump, a CHANGELOG entry under a **Breaking** heading, and
+  an upgrade note in [upgrade.md](upgrade.md).
+- Patch releases never break a stable item.
+
+From 1.0 the release version follows [semantic versioning](https://semver.org/spec/v2.0.0.html): a breaking change to a
+stable item is a major release.
+
+Beta items may change in any minor release; the CHANGELOG says so. Internal items carry no promise.
+
+## Deprecation
+
+A stable item is marked deprecated in the CHANGELOG and on this page for at least one minor release before it is
+removed; [deprecations.md](deprecations.md) holds the full policy (the longer period it sets, at least 90 days and two
+minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
+working.
+
+No stable item is deprecated now.
+
+## Names that depend on the product domain
+
+Four names derive from the product-domain setting ([product-domain.md](product-domain.md)): the schema `$id` base, the
+change-attestation predicate type, the API group of the `ClearanceGrant` CRD, and the label and annotation key prefix.
+Each is stable in its domain-derived form: `https://D/schemas/`, `https://D/change-attestation/v1`, the group `D` and the
+prefix `D/`, where `D` is the configured domain.
+
+The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
+under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.
+
+Treat a schema `$id` as an identifier, not as a URL to fetch: it need not resolve. Take the schema from the release
+asset, or from `schemas/` at the tag.
