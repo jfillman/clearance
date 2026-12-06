@@ -48,4 +48,6 @@
 // field this client does not know is ignored, so a newer core's added fields do not break it. A wrong JSON type
 // and trailing data are still ErrBadResponse; Options.StrictResponses also refuses
 // an unknown field.
+//
+// Stability: Stable (docs/consumers.md): the exported API changes only under the version policy and the deprecation rule.
 package client

@@ -170,7 +170,7 @@ jobs:
           if-no-files-found: error
 
   # The Argo CD gate's images, built like the Go image above: ghcr.io/jfillman/<name>:vX.Y.Z for the agent
-  # (providers/argocd/agent), the Argo CD plugin sidecar (clearance-cmp) and the PreSync wait Job (clearance-wait),
+  # (internal/providers/argocd/agent), the Argo CD plugin sidecar (clearance-cmp) and the PreSync wait Job (clearance-wait),
   # amd64 and arm64, SBOM and provenance on the index, the index signed keyless with this workflow's identity. Each
   # leg uploads its index digest as an artifact for the release notes.
   provider-images:

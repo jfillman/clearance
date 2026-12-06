@@ -703,7 +703,7 @@ func TestTheStampIsWhatTheAgentRecomputesFromLastApplied(t *testing.T) {
 	}
 }
 
-// agentContentHash is providers/argocd/agent.ContentHash (G-ARGO-3), reproduced: that package is on another branch.
+// agentContentHash is internal/providers/argocd/agent.ContentHash (G-ARGO-3), reproduced: that package is on another branch.
 func agentContentHash(t *testing.T, o map[string]any) string {
 	t.Helper()
 	md := o["metadata"].(map[string]any)

@@ -1,5 +1,5 @@
 name: chart
-# charts/clearance: helm lint, render tests (tools/charttest) and kubeconform, then the install test on a fresh kind
+# charts/clearance: helm lint, render tests (internal/tools/charttest) and kubeconform, then the install test on a fresh kind
 # cluster with no Airframe, Glidepath or Autopilot: a plain Postgres, the chart from this checkout, the image built
 # from this checkout, and a fake provider (tools/chart-install-test). release.yaml reruns the install test on the
 # published chart and image. release.yaml also calls this workflow (workflow_call, `chart-gates`) on the tagged commit
@@ -52,7 +52,7 @@ jobs:
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-openshift-forwarder.yaml
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
       - name: render tests
-        run: go test -v ./tools/charttest/
+        run: go test -v ./internal/tools/charttest/
       - name: kubeconform (Kubernetes schemas, and the CRDs catalog for CNPG, ESO, Gateway API, cert-manager and the Prometheus Operator)
         run: |
           set -euo pipefail

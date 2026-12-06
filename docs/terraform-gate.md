@@ -141,7 +141,7 @@ directory. The repository needs `autopilot.githubWorkflows: ["repo:jfillman/hang
 ## Exception detection (G-TF-5, Built; a stage of observe-aws since O-4)
 
 The two detectors are no longer a command of their own: they are stages of the AWS collector
-([observe-aws.md](observe-aws.md); `providers/observe-aws/detect`). The untraced-apply stage runs inside the collector
+([observe-aws.md](observe-aws.md); `internal/providers/observe-aws/detect`). The untraced-apply stage runs inside the collector
 every 30 minutes; the drift stage runs where the terraform binary is (`observe-aws --stage drift`, or in the collector
 when the binary is on its PATH). The text below describes the stages; read `terraform-detector` as `observe-aws` and
 `--only drift|untraced` as `--stage drift|untraced`. The gate only sees applies that go through it. The stages look at what

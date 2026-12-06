@@ -1,4 +1,4 @@
-// Command argocd-agent is the Argo CD gate's agent on a protected cluster (providers/argocd/agent). Settings come
+// Command argocd-agent is the Argo CD gate's agent on a protected cluster (internal/providers/argocd/agent). Settings come
 // from flags, each defaulting to an environment variable; it holds no secret: its identity is the pod's projected
 // service-account token.
 package main
@@ -16,7 +16,7 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/providers/argocd/agent"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 )
 
 var version = "dev"

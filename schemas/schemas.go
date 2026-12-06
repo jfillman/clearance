@@ -1,5 +1,7 @@
 // Package schemas holds Clearance's published schemas, embedded so a Go route can serve the exact bytes the repo
 // publishes. evidence.schema.json is clearance.evidence/v1 (docs/evidence.md); its $id is the stable URL.
+//
+// Stability: Internal for this Go API (docs/consumers.md). The published surface is the JSON schemas in this directory, which are release assets; do not import this package.
 package schemas
 
 import _ "embed"
