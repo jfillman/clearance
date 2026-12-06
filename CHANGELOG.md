@@ -11,6 +11,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **A test keeps `docs/consumers.md` true (`tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
 - **The consumer page, `docs/consumers.md`.** One table of every artifact a release publishes with its location, how to verify it and a stability word; what is stable, beta and internal; the version policy (one release version, each contract document's own revision, what a breaking change needs while the core is 0.x); the deprecation rule; and the names that follow the product domain. The check-run names and the actions' inputs and outputs are in their own tables.
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent

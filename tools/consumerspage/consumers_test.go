@@ -180,7 +180,7 @@ func TestCheckRunsMatchTheApp(t *testing.T) {
 		got := have[item]
 		sort.Strings(got)
 		if g := strings.Join(got, "\n"); g != w {
-			t.Errorf("%s: %q lists %q but internal/githubapp/githubapp.go has %q: change %s or the constant", page, item, g, w, page)
+			t.Errorf("%s: %q lists %q but internal/githubapp/githubapp.go has %q: change %s or the constant", page, item, strings.ReplaceAll(g, "\n", " and "), strings.ReplaceAll(w, "\n", " and "), page)
 		}
 	}
 	for item := range have {
