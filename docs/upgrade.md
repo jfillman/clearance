@@ -119,8 +119,8 @@ Before this release the Argo CD agent and plugin read three names that were buil
 the label that names the environment, and the annotation a chart renders its release id under. They are settings now, and
 empty (the default) is the built-in fallback. The agent resolves an Application's identity from them: with no app label the app is the
 Application's name, with no environment label there is no environment label, and the release id is the plugin's own stamp (taken from
-`releaseTracking.releaseId` in the value files, otherwise there is none). Plugin parameters configured by hand (`PARAM_APP`,
-`PARAM_ENV`) stay authoritative for the plugin. For the agent the app must then
+`releaseTracking.releaseId` in the value files, otherwise there is none). On an Application the agent switched, the agent writes `PARAM_APP` and
+`PARAM_ENV` as the resolved pair; on one configured by hand (left alone by the agent) they stay as set. For the agent the app must then
 be a DNS label (at most 63 characters), as the core requires: an Application whose name is not one is reported as blocked with
 this reason until `labels.app` names the app. An install that relied on the old names must set them to keep the old behaviour:
 
@@ -131,7 +131,7 @@ this reason until `labels.app` names the app. An install that relied on the old 
 | The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
 
 Changing `labels.app` or `labels.env` on a running install re-identifies every protected Application at once, just as relabelling
-them would: the agent rewrites each Application's plugin source to the pair the settings now give. If your Applications use the
+them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. If your Applications use the
 former names, set both to them before upgrading. Changing `annotations.releaseId` is not a re-identification: it changes which
 release id is read and part of the plugin's cache and last-known-good keys, so entries stored under the old value are not reused.
 

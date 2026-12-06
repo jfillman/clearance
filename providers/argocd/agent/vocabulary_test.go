@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -202,6 +203,59 @@ func TestAValidApplicationIsSwitchedWithAllThreeSettingsEmpty(t *testing.T) {
 	}
 	if _, p := w.plugin("web"); p["app"] != "web" || p["env"] != "prod" {
 		t.Errorf("the plugin source carries %v, want app web and env prod", p)
+	}
+}
+
+const handPlugin = `{"repoURL":"https://git.example.test/o/r.git","path":".","plugin":{"name":"clearance","parameters":[{"name":"app","string":"web"},{"name":"env","string":"prod"}]}}`
+
+// OS-12: an Application set up on the plugin by hand is left alone, so the rename advice for a name that is not a DNS label
+// (which is for an Application the agent would switch) is not given for it, and its status is not overwritten.
+func TestAForeignApplicationWithAnInvalidNameGetsNoRenameAdvice(t *testing.T) {
+	w := newOptWorld(t)
+	w.addApp("web.prod", "app-web", protect(), handPlugin).Labels = nil
+	a := defaultOptInAgent(t, w)
+	before := w.writes()
+	_ = a.ReconcileOptIn(bg)
+	w.noNewWrites(before, "a hand-configured plugin Application", "put")
+	if got := optInStatus(t, w, "argocd-apps/web.prod"); strings.Contains(got, "not a DNS label") || strings.Contains(got, "labels.app") {
+		t.Errorf("status %q: the agent leaves this Application alone and gives no rename advice", got)
+	}
+}
+
+// OS-12: a refused sync of an Application set up by hand is attributed to the app its plugin registered under (its own app
+// parameter), so an app-scoped break-glass window for that app is found. This is attribution only: the agent's own gateApp is
+// still used for an Application it switched, and nothing here selects a grant.
+func TestARefusalOfAForeignApplicationUsesThePluginsApp(t *testing.T) {
+	for name, tc := range map[string]struct{ src, wantApp string }{
+		"hand-configured":   {handPlugin, "web"},
+		"not on the plugin": {origHelm, "web-prod"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOptWorld(t)
+			w.kube.protect("app-web", map[string]string{agent.LabelEnvironment: "prod"})
+			w.addApp("web-prod", "app-web", nil, tc.src).Labels = nil
+			web := "web"
+			w.core.windows = []agent.Window{{ID: "bg-1", Cluster: "hangar-prod", Env: "prod", App: &web}}
+			a := defaultOptInAgent(t, w)
+			app := w.app("web-prod")
+			app.UID = "uid-web"
+			app.Op = &agent.Operation{Phase: "Failed", StartedAt: "2026-11-07T12:00:00Z", FinishedAt: "2026-11-07T12:00:01Z",
+				Message: "admission webhook: ValidatingAdmissionPolicy refused"}
+			if err := a.HandleApplication(bg, app); err != nil {
+				t.Fatal(err)
+			}
+			ex := w.core.of("deploy.exception")
+			if len(ex) != 1 {
+				t.Fatalf("%d exceptions, want 1", len(ex))
+			}
+			if got := *ex[0].Record.App; got != tc.wantApp {
+				t.Errorf("attributed to %q, want %q", got, tc.wantApp)
+			}
+			has := strings.Contains(fmt.Sprint(ex[0].Record.Exception["detail"]), "break-glass window bg-1")
+			if has != (tc.wantApp == "web") {
+				t.Errorf("break-glass window found: %v (app %q)", has, tc.wantApp)
+			}
+		})
 	}
 }
 

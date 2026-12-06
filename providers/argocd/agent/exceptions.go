@@ -235,6 +235,20 @@ func ContentHash(lastApplied string, strip ...string) (string, error) {
 	return "", nil
 }
 
+// refusalApp is the app a refused sync is attributed to and its break-glass window is looked up under. For an Application
+// on the plugin that the agent did not switch (set up by hand: it is left alone), it is the plugin's own app parameter, the
+// identity the plugin registered under. Otherwise it is the agent's gateApp. This is attribution in a record and the text of
+// its detail only: it is never used to match a grant, to report a protected pair, or to decide what is cleared.
+func (a *Agent) refusalApp(app Application) string {
+	if _, params, ok := a.pluginSource(app); ok {
+		m := app.Annotations[AnnSwitched]
+		if !((m == "source" || m == "sources") && params["switched"] == m) && params["app"] != "" {
+			return params["app"]
+		}
+	}
+	return a.gateApp(app)
+}
+
 func (a *Agent) breakglassFor(windows []Window, env, app string) string {
 	for _, w := range windows {
 		if (w.Env == env || w.Env == "*") && (w.App == nil || *w.App == app) {
@@ -344,14 +358,14 @@ func (a *Agent) reportRefusedSync(ctx context.Context, app Application, opKey st
 	req := &client.RecordRequest{Kind: "deploy.exception", Record: client.ProviderEvent{
 		Principal:   client.String("argocd-application-controller"),
 		Target:      client.String(fmt.Sprintf("%s/%s", app.DestNS, app.Name)),
-		App:         client.String(a.gateApp(app)),
+		App:         client.String(a.refusalApp(app)),
 		Result:      client.String(ReasonRefused),
 		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": env, "application": app.Name, "namespace": app.DestNS},
 		Source:      map[string]any{"provider": a.Provider(), "operation": opKey},
 		Exception: map[string]any{"kind": "out-of-band", "objects": objs, "detected_at": a.now().UTC().Format(time.RFC3339),
 			"detail": truncate(why, 1000)}}}
 	if w, err := a.core.Breakglass(ctx, a.cfg.Cluster); err == nil {
-		if id := a.breakglassFor(w, env, a.gateApp(app)); id != "" {
+		if id := a.breakglassFor(w, env, a.refusalApp(app)); id != "" {
 			req.Record.Exception["detail"] = truncate(why, 900) + "; break-glass window " + id + " is open here"
 		}
 	}

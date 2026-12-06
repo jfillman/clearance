@@ -684,7 +684,7 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 			a.warnOnce(c.key(), "the Application is skipped this pass: "+c.envErr.Error())
 			continue
 		}
-		if c.blockedWhy == "" {
+		if c.blockedWhy == "" && !c.foreign { // a foreign Application is left as it is: no rename advice for one the agent does not manage
 			if err := a.identityErr(c); err != nil { // before any wait for the core: a name that can never be accepted is reported as such
 				a.opt().status[c.key()] = "blocked: " + err.Error()
 				a.warnOnce(c.key(), "the Application asks for protection and is not switched: "+err.Error())
