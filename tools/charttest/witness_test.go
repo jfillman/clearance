@@ -2,6 +2,7 @@ package charttest
 
 import (
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -13,7 +14,11 @@ func TestWitnessDefaultImageTagIsThePublishedTag(t *testing.T) {
 	if err != nil {
 		t.Skip("helm is not on PATH")
 	}
-	out, err := exec.Command(bin, "template", "t", "../../charts/clearance-witness", "--app-version", "0.64.0",
+	dir := t.TempDir()
+	if out, err := exec.Command(bin, "package", "../../charts/clearance-witness", "--version", "0.64.0", "--app-version", "0.64.0", "-d", dir).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	out, err := exec.Command(bin, "template", "t", filepath.Join(dir, "clearance-witness-0.64.0.tgz"),
 		"-f", "../../charts/clearance-witness/ci/minimal-values.yaml").CombinedOutput()
 	if err != nil {
 		t.Fatal(string(out))
