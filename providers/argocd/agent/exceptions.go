@@ -235,18 +235,37 @@ func ContentHash(lastApplied string, strip ...string) (string, error) {
 	return "", nil
 }
 
-// refusalApp is the app a refused sync is attributed to and its break-glass window is looked up under. For an Application
-// on the plugin that the agent did not switch (set up by hand: it is left alone), it is the plugin's own app parameter, the
-// identity the plugin registered under. Otherwise it is the agent's gateApp. This is attribution in a record and the text of
-// its detail only: it is never used to match a grant, to report a protected pair, or to decide what is cleared.
-func (a *Agent) refusalApp(app Application) string {
-	if _, params, ok := a.pluginSource(app); ok {
-		m := app.Annotations[AnnSwitched]
-		if !((m == "source" || m == "sources") && params["switched"] == m) && params["app"] != "" {
-			return params["app"]
-		}
+// foreignParams are the plugin parameters of an Application on the plugin that the agent did not switch (set up by hand: it
+// is left alone), or nil for any other. The marker is two halves, as in classification: both, agreeing, are the agent's.
+func (a *Agent) foreignParams(app Application) map[string]string {
+	_, params, ok := a.pluginSource(app)
+	if !ok {
+		return nil
+	}
+	if m := app.Annotations[AnnSwitched]; (m == "source" || m == "sources") && params["switched"] == m {
+		return nil
+	}
+	return params
+}
+
+// attributedApp is the app a refusal record or an outcome is attributed to, and a break-glass window is looked up under. For
+// an Application the agent leaves alone it is the plugin's own app parameter (trimmed, as the plugin reads it), the identity
+// the plugin registered under; otherwise it is the agent's gateApp. This is attribution in a record only: it is never used to
+// match a grant, to report a protected pair, or to decide what is cleared.
+func (a *Agent) attributedApp(app Application) string {
+	if v := strings.TrimSpace(a.foreignParams(app)["app"]); v != "" {
+		return v
 	}
 	return a.gateApp(app)
+}
+
+// attributedEnv is the environment a record is attributed to: for an Application the agent leaves alone, the plugin's own env
+// parameter (trimmed) when it has one, otherwise appEnvironment. Attribution only, like attributedApp.
+func (a *Agent) attributedEnv(ctx context.Context, app Application) string {
+	if v := strings.TrimSpace(a.foreignParams(app)["env"]); v != "" {
+		return v
+	}
+	return a.appEnvironment(ctx, app)
 }
 
 func (a *Agent) breakglassFor(windows []Window, env, app string) string {
@@ -354,18 +373,18 @@ func (a *Agent) reportRefusedSync(ctx context.Context, app Application, opKey st
 	if done {
 		return nil
 	}
-	env := a.appEnvironment(ctx, app)
+	env := a.attributedEnv(ctx, app)
 	req := &client.RecordRequest{Kind: "deploy.exception", Record: client.ProviderEvent{
 		Principal:   client.String("argocd-application-controller"),
 		Target:      client.String(fmt.Sprintf("%s/%s", app.DestNS, app.Name)),
-		App:         client.String(a.refusalApp(app)),
+		App:         client.String(a.attributedApp(app)),
 		Result:      client.String(ReasonRefused),
 		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": env, "application": app.Name, "namespace": app.DestNS},
 		Source:      map[string]any{"provider": a.Provider(), "operation": opKey},
 		Exception: map[string]any{"kind": "out-of-band", "objects": objs, "detected_at": a.now().UTC().Format(time.RFC3339),
 			"detail": truncate(why, 1000)}}}
 	if w, err := a.core.Breakglass(ctx, a.cfg.Cluster); err == nil {
-		if id := a.breakglassFor(w, env, a.refusalApp(app)); id != "" {
+		if id := a.breakglassFor(w, env, a.attributedApp(app)); id != "" {
 			req.Record.Exception["detail"] = truncate(why, 900) + "; break-glass window " + id + " is open here"
 		}
 	}

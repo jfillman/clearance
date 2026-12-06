@@ -131,7 +131,7 @@ this reason until `labels.app` names the app. An install that relied on the old 
 | The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
 
 Changing `labels.app` or `labels.env` on a running install re-identifies every protected Application at once, just as relabelling
-them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. If your Applications use the
+them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. The refusals and outcomes of such an Application are attributed to its plugin's own `app` and `env` parameters, the identity the plugin registered under. If your Applications use the
 former names, set both to them before upgrading. Changing `annotations.releaseId` is not a re-identification: it changes which
 release id is read and part of the plugin's cache and last-known-good keys, so entries stored under the old value are not reused.
 

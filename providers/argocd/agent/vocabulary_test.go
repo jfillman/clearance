@@ -259,6 +259,49 @@ func TestARefusalOfAForeignApplicationUsesThePluginsApp(t *testing.T) {
 	}
 }
 
+// OS-12: an outcome is attributed like a refusal: an Application the agent leaves alone is filed under its plugin's own app and
+// env parameters (the identity the plugin registered the change under), one the agent switched under the agent's gateApp.
+func TestAnOutcomeIsFiledUnderThePluginsIdentityForAForeignApplication(t *testing.T) {
+	foreign := strings.Replace(handPlugin, `"string":"prod"`, `"string":" staging "`, 1)
+	for name, tc := range map[string]struct {
+		src, wantApp, wantEnv string
+		switchFirst           bool
+	}{
+		"foreign":  {foreign, "web", "staging", false},
+		"switched": {origHelm, "web-prod", "prod", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOptWorld(t)
+			w.kube.protect("app-web", map[string]string{agent.LabelEnvironment: "prod"})
+			w.addApp("web-prod", "app-web", protect(), tc.src).Labels = nil
+			a := defaultOptInAgent(t, w)
+			if tc.switchFirst {
+				for i := 0; i < 3; i++ {
+					_ = a.ReconcileOptIn(bg)
+					w.clock.add(70 * time.Second)
+				}
+				if got := optInStatus(t, w, "argocd-apps/web-prod"); got != "switched" {
+					t.Fatalf("setup: status %q, want switched", got)
+				}
+			}
+			app := w.app("web-prod")
+			app.UID = "uid-web"
+			app.Op = &agent.Operation{Phase: "Succeeded", StartedAt: "2026-11-07T12:00:00Z", FinishedAt: "2026-11-07T12:00:01Z"}
+			if err := a.HandleApplication(bg, app); err != nil {
+				t.Fatal(err)
+			}
+			out := w.core.of("deploy.outcome")
+			if len(out) != 1 {
+				t.Fatalf("%d outcomes, want 1", len(out))
+			}
+			r := out[0].Record
+			if *r.App != tc.wantApp || r.Destination["environment"] != tc.wantEnv {
+				t.Errorf("outcome filed under %s/%v, want %s/%s", *r.App, r.Destination["environment"], tc.wantApp, tc.wantEnv)
+			}
+		})
+	}
+}
+
 func optInStatus(t *testing.T, w *optWorld, key string) string {
 	t.Helper()
 	var st map[string]string

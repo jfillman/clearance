@@ -224,10 +224,10 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	}
 	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
-		App:    client.String(a.gateApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
+		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
 		Result: client.String(result),
-		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.appEnvironment(ctx, app),
+		Destination: map[string]any{"cluster": a.cfg.Cluster, "environment": a.attributedEnv(ctx, app),
 			"application": app.Name, "namespace": app.DestNS},
 		Outcome: out, Source: src}}
 	if len(change_) > 0 {
