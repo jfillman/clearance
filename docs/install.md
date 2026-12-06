@@ -271,6 +271,27 @@ token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `led
 render that lacks any of them, naming the key, as the core refuses to start. Chart checks (at render): the ledger, the minted key, `sync.receive.enabled`, and no signing key, GitHub App or run task; the receiver's own way-in rule (a provider that lists `sync.entries`, or `admins`) is a chart check of the receiver too, but `admins` alone only bootstraps: submitting entries needs a provider matching the caller's principal, with `routes` including `sync.entries` and `kinds` including `audit.event`. Core-only checks (at start): `--insecure-dev-auth`, which the chart never sets, and anything set through `core.extraEnv`. `database.auth` may be either value. See
 [core.md](core.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
 
+## Sizing: start time grows with the chain
+
+The core verifies the whole evidence chain from genesis before it listens, so the time from process start to ready grows
+with the number of records, and today it reads the chain more than once. Measured on one core:
+
+| Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |
+|---|---|---|---|
+| 100,000 | 24,900 records/s, 4.0 s | 16,000 records/s, 6.3 s | 23 MB |
+| 1,000,000 | 21,700 records/s, 46.1 s | 12,200 records/s, 81.8 s | 29 MB |
+
+Roughly: plan for 20,000 records per second per core for a verify pass, and about 80 seconds of start per million
+records. Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe
+allowances (`startupProbe` failure threshold times period) above the start time you expect.
+
+**Method.** `tools/startbench.sh N` builds an N-record chain in a local PostgreSQL through the normal append path
+(`internal/store/pg/chaingen`: 60% decisions, 15% outcomes and 25% observations, each a few hundred bytes to about 1 KB),
+then runs `BenchmarkVerifyStream` and `BenchmarkOpen` with `GOMAXPROCS=1`, one iteration each, and prints records/s,
+seconds and peak RSS from `/usr/bin/time`. The figures above are from one Apple M4 Pro (48 GiB, arm64, macOS), PostgreSQL
+17.12 on the same machine over loopback, the machine otherwise idle. A network hop to the database, slower disks or a
+cold cache will make them worse; run the script against your own database to size yours.
+
 ## Upgrade
 
 ```shell

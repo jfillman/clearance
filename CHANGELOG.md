@@ -11,6 +11,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Start-time measurement (FS-1).** Start time grows with the chain: the core verifies the whole evidence chain before it
+  listens. `tools/startbench.sh N` generates an N-record chain in a local PostgreSQL (`internal/store/pg/chaingen`, test
+  tooling) and prints verify throughput (records/s), start seconds and peak RSS per core; `BenchmarkVerifyStream` and
+  `BenchmarkOpen` run at `GOMAXPROCS=1`, and a 10,000-record smoke test runs in CI. `docs/install.md` has a Sizing note with
+  the measured numbers. No startup behaviour changes.
 - **A Clearance UI section on the consumer page** (`docs/consumers.md`): the package tag, the tarball and its sha256 (from
   `web-ui.lock`), and a link to clearance-ui's host contract, which marks each of the package's exports stable or beta and
   describes the two identity models. `docs/web.md` links the contract too. Docs only.
