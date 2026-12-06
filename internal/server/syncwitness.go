@@ -23,7 +23,7 @@ import (
 // nothing, because a read that changed what a stream accepts would put the decision on the read path.
 
 // witnessRecheckBudget is how many stored notes one GET verifies; a stream with more converges over several reads.
-const witnessRecheckBudget = 512
+var witnessRecheckBudget = 512
 
 // witnessCache remembers which stored notes were verified, per stream, for the life of the process: the rows are
 // immutable and the keys fixed for the process, so a note verified once is never verified again.

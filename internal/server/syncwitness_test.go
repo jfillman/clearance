@@ -236,3 +236,51 @@ func TestSyncWitnessStateOfAnEmptyStream(t *testing.T) {
 		t.Fatalf("%s", g.raw)
 	}
 }
+
+// A stream with more unverified notes than the per-read budget is partial until enough reads have checked them all; a failing
+// note found along the way turns it to failing at once, and nothing is checked twice.
+func TestSyncWitnessRecheckBudgetAndPartial(t *testing.T) {
+	defer server.SetWitnessRecheckBudget(2)()
+	w1 := newWitness(t, "w1")
+	l := newStreamLab(t, "", nil) // no keys: everything is stored as sent
+	src := newSender(t, "lab-log").grow(60, "lab")
+	l.register("lab", src, store.SyncBindingNone, nil).is(t, 201, "")
+	l.push("lab", src.batch("lab", 0, 60, 0)).is(t, 200, "")
+	for _, n := range []int{10, 20, 30, 40, 50} {
+		l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.cosigned(n, w1)}).is(t, 200, "")
+	}
+	srv, err := server.New(context.Background(), server.Options{Store: l.core.Store, Engine: l.core.Engine, Auth: core.DevAuthenticator(),
+		Providers: l.core.Config.Providers, Version: "test", Log: quiet, SyncAdmins: []string{adminTok},
+		SyncReceive: &syncrecv.Config{MaxRecords: 100, Witnesses: witnessKeys(t, 1, w1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	l2 := &syncLab{fixture: &fixture{t: t, core: l.core, srv: ts}, clock: l.clock}
+	read := func() map[string]any {
+		g := l2.call("GET", "/v1/sync/streams/lab", writerA, nil).is(t, 200, "")
+		conforms(t, "streamState", g.raw)
+		return witnessOf(t, g)
+	}
+	for i, want := range []float64{2, 4, 5} {
+		w := read()
+		wantStatus := "partial"
+		if want == 5 {
+			wantStatus = "verified"
+		}
+		if w["checked"] != want || w["total"] != float64(5) || w["status"] != wantStatus || w["failing_count"] != float64(0) {
+			t.Fatalf("read %d: %v", i+1, w)
+		}
+	}
+	if w := read(); w["checked"] != float64(5) || w["status"] != "verified" {
+		t.Fatalf("a settled stream stays verified: %v", w)
+	}
+	// A new unverified note after that, with one that fails among the unchecked: failing wins over partial.
+	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.checkpoint(55)}).is(t, 200, "")
+	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.cosigned(60, w1)}).is(t, 200, "")
+	// Newest first: sizes 60 (good) and 55 (never cosigned) are the two the budget reaches.
+	if w := read(); w["total"] != float64(7) || w["checked"] != float64(7-5) || w["status"] != "failing" || w["failing_count"] != float64(1) {
+		t.Fatalf("%v", w)
+	}
+}
