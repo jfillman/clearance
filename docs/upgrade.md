@@ -113,6 +113,24 @@ before runs on it, and nothing writes or reads them unless `sync.receive.enabled
 copies of other chains' records. A rollback keeps them (the tables and their rows stay); restoring the pre-upgrade backup does not: that
 backup holds neither migration 3's tables nor any mirrored record received after it was taken.
 
+## Argo CD provider: the three vocabulary settings
+
+Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
+the label that names the environment, and the annotation a chart renders its release id under. They are settings now, and
+empty (the default) is the built-in fallback: the app is the Application's name, there is no environment label, and the release id
+is the plugin's own stamp. An install that relied on the old names must set them to keep the old behaviour:
+
+| What | Agent chart value | Sidecar environment variable | Former built-in name |
+| --- | --- | --- | --- |
+| The label that names the app | `labels.app` | `CLEARANCE_APP_LABEL` | `hangar.io/app` |
+| The label that names the environment | `labels.env` | `CLEARANCE_ENV_LABEL` | `hangar.io/env` |
+| The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
+
+Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
+disagrees stamps one release id and reads another. The chart's NOTES print the sidecar's variables. The plugin's last-known-good
+store is versioned for this change: entries written by the previous plugin are not served, so each app does one render without
+a last-known-good fallback after the upgrade, and the next cleared render writes its entry again.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

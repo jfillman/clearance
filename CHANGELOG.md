@@ -17,6 +17,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
   and two minor releases, whichever is longer, with a `Deprecated` entry here.
 
+### Breaking
+
+- **Argo CD provider: the app label, environment label and release-id annotation are no longer built in.** An install that
+  relied on the names that were built in must set the three values (agent chart `labels.app`, `labels.env`,
+  `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
+  and the sidecar alike; unset, the app is the Application's name, there is no environment label and the release id is the
+  plugin's own stamp. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
+- Last-known-good entries from the previous plugin are not served after the upgrade (`lkgKeyVersion` 2), so each app does one
+  render without a fallback.
+
 ### Added
 
 - **OpenShift support: the app label, environment label and release-id annotation are settings.** The agent chart takes
