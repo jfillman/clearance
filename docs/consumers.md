@@ -205,7 +205,9 @@ No stable item is deprecated now.
 Four names derive from the product-domain setting ([product-domain.md](product-domain.md)): the schema `$id` base, the
 change-attestation predicate type, the API group of the `ClearanceGrant` CRD, and the label and annotation key prefix.
 Each is stable in its domain-derived form: `https://D/schemas/`, `https://D/change-attestation/v1`, the group `D` and the
-prefix `D/`, where `D` is the configured domain.
+prefix `D/`, where `D` is the configured domain. The schema `$id` base applies only to the schemas published from the
+change-description work on (`change-description`, `kind`, `policy` and `clearance-yaml`); the schemas published before
+them, the evidence and statement schemas among them, keep their own `$id` whatever the domain.
 
 The legacy strings in use today stay accepted for reading after the cutover to a domain of its own, and are retired only
 under the [deprecation rule](#deprecation). The legacy forms are listed in product-domain.md.
