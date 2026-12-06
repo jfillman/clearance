@@ -92,7 +92,7 @@ jobs:
           python -m build clients/python --outdir dist
           # the same contents check as CI: the generated modules ship, at this release's version
           python -m zipfile -l "dist/clearance_core_client-${VERSION}-py3-none-any.whl" | grep -q 'clearance_client/_models.py'
-          (cd dist && sha256sum * > SHA256SUMS)
+          (cd dist && sha256sum -- * > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist
@@ -428,6 +428,40 @@ jobs:
           echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           cosign sign --yes "ghcr.io/${owner}/charts/clearance-observe-aws@${digest}"
 
+  # The witness chart (charts/clearance-witness) at the tag's version, pushed to
+  # oci://ghcr.io/jfillman/charts/clearance-witness and signed keyless.
+  witness-chart:
+    needs: [check, provider-images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v3.21.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - id: push
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml
+          helm package charts/clearance-witness --version "$VERSION" --app-version "$VERSION" -d dist
+          helm push "dist/clearance-witness-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          digest=$(sed -n 's/^Digest: //p' push.log)
+          test -n "$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "$GH_TOKEN" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "ghcr.io/${owner}/charts/clearance-witness@${digest}"
+
   # The card's done bar on the published artifacts: helm install oci://ghcr.io/jfillman/charts/clearance on a fresh
   # kind cluster (no Airframe, no Glidepath) passes the install test, with the published image.
   install-test:
@@ -485,7 +519,7 @@ jobs:
 
   release:
     # cmp-published: the pushed clearance-cmp image passed the smoke test on amd64 and on arm64.
-    needs: [check, cmp-gates, go-gates, chart-gates, upgrade-gates, wheel, image, chart, provider-images, cmp-published, observe-k8s-chart, agent-chart, observe-aws-chart, install-test]
+    needs: [check, cmp-gates, go-gates, chart-gates, upgrade-gates, wheel, image, chart, provider-images, cmp-published, observe-k8s-chart, agent-chart, observe-aws-chart, witness-chart, install-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -526,6 +560,7 @@ jobs:
           AGENT_CHART_DIGEST: ${{ needs.agent-chart.outputs.digest }}
           OBSERVE_K8S_CHART_DIGEST: ${{ needs.observe-k8s-chart.outputs.digest }}
           OBSERVE_AWS_CHART_DIGEST: ${{ needs.observe-aws-chart.outputs.digest }}
+          WITNESS_CHART_DIGEST: ${{ needs.witness-chart.outputs.digest }}
         run: |
           set -euo pipefail
           owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -537,7 +572,8 @@ jobs:
           args+=(-chart "clearance=ghcr.io/${owner}/charts/clearance@${CHART_DIGEST}"
                  -chart "clearance-argocd-agent=ghcr.io/${owner}/charts/clearance-argocd-agent@${AGENT_CHART_DIGEST}"
                  -chart "clearance-observe-k8s=ghcr.io/${owner}/charts/clearance-observe-k8s@${OBSERVE_K8S_CHART_DIGEST}"
-                 -chart "clearance-observe-aws=ghcr.io/${owner}/charts/clearance-observe-aws@${OBSERVE_AWS_CHART_DIGEST}")
+                 -chart "clearance-observe-aws=ghcr.io/${owner}/charts/clearance-observe-aws@${OBSERVE_AWS_CHART_DIGEST}"
+                 -chart "clearance-witness=ghcr.io/${owner}/charts/clearance-witness@${WITNESS_CHART_DIGEST}")
           m="clearance-${GITHUB_REF_NAME}-images.json"
           go run ./tools/imagemanifest "${args[@]}" > "dist/$m"
           cosign trusted-root create --with-default-services --out dist/trusted_root.json
@@ -556,6 +592,7 @@ jobs:
           AGENT_CHART_DIGEST: ${{ needs.agent-chart.outputs.digest }}
           OBSERVE_K8S_CHART_DIGEST: ${{ needs.observe-k8s-chart.outputs.digest }}
           OBSERVE_AWS_CHART_DIGEST: ${{ needs.observe-aws-chart.outputs.digest }}
+          WITNESS_CHART_DIGEST: ${{ needs.witness-chart.outputs.digest }}
         run: |
           go run ./tools/releasenotes "$VERSION" CHANGELOG.md > notes.md
           owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -583,9 +620,12 @@ jobs:
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
           - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`
+          - Witness chart: \`helm install clearance-witness oci://ghcr.io/${owner}/charts/clearance-witness --version ${VERSION} -f your-values.yaml\`, digest \`${WITNESS_CHART_DIGEST}\` (your-values.yaml must set existingSecret to the existing signing-key Secret and list the trusted log verifier keys under logs)
           - Mirror and offline verification (docs/verify-images.md): \`clearance-${GITHUB_REF_NAME}-images.json\` lists every image and chart above by digest, signed by \`clearance-${GITHUB_REF_NAME}-images.json.sigstore.json\`; each image's own Sigstore bundle is \`<image>-${GITHUB_REF_NAME}.sigstore.json\`; \`trusted_root.json\` is the trusted root they verify against
           EOF
           # The compatibility table (N-6c) is a release asset: `clearance upgrade check --to $GITHUB_REF_NAME` reads it.
           cp internal/compat/compat.json dist/compat.json
+          # The contract documents, the schemas and SHA256SUMS over everything in dist/ (PC-2).
+          tools/release-assets.sh dist
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Clearance $GITHUB_REF_NAME" --notes-file notes.md

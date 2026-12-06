@@ -1,0 +1,828 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clearance.hangarplatform.dev/schemas/policy/v1.json",
+  "title": "clearance.policy/v1",
+  "description": "A policy bundle (docs/core.md, Policy bundles): the tools a deployment's rules govern, the CEL context they read, field-scope documents and deny-if rules. internal/decide ParsePolicyBundle decodes the same shape strictly (an unknown key is an error at every level). This schema follows that decoder, with one decoder-only form it does not accept: a key whose letters differ only in case from a documented one (Description for description), which Go's encoding/json matches. The reserved name clearance-core is refused by both the schema and the loader. What a schema cannot state, the loader still refuses: source names used twice (ParsePolicyBundle), tool and rule names used twice, a rule order used twice (an omitted or null order is 0, and orders must be unique across all loaded rules, the core's included), a rule's problems naming no document, a document naming a source the bundle does not list, and CEL that does not compile to the right type within the cost limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "name",
+    "version"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "clearance.policy/v1"
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "not": {
+        "const": "clearance-core"
+      },
+      "description": "The bundle's name, as decisions name it (clearance-core+<name>). clearance-core is the core's own and cannot be used."
+    },
+    "version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The bundle's declared version, named in every decision."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tools": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "The tools the bundle's rules govern. A name is registered once, and a tripwire name never.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The decoder accepts an empty name."
+          },
+          "tier": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 3,
+            "description": "0 when omitted."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_args": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "github_cost": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "target": {
+            "enum": [
+              "none",
+              "lower",
+              "upper"
+            ],
+            "description": "Which environment the tool acts on (R012)."
+          },
+          "propose_only": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "writes_files": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reads_repo": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "receipt": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "pr_tools": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Tools whose receipt is a pull request."
+    },
+    "profile_sections": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      },
+      "description": "Definition profile sections whose `apps` list scopes an agent."
+    },
+    "sources": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Documents read at load. Names are unique.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "version_pointer",
+          "compatible"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "version_pointer": {
+            "type": "string",
+            "pattern": "^/",
+            "description": "JSON pointer to the document's integer version."
+          },
+          "compatible": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "integer"
+            },
+            "description": "The versions the bundle was written against; any other fails the load."
+          }
+        }
+      }
+    },
+    "vars": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "ctx.<name> variables, in order; a later one may read an earlier one.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type",
+          "expr"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[^. ]+$"
+          },
+          "type": {
+            "enum": [
+              "bool",
+              "int"
+            ]
+          },
+          "expr": {
+            "type": "string",
+            "minLength": 1,
+            "description": "CEL over the call."
+          }
+        }
+      }
+    },
+    "arg_checks": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "when"
+        ],
+        "properties": {
+          "when": {
+            "type": "string",
+            "minLength": 1,
+            "description": "CEL bool: the calls the checks apply to."
+          },
+          "checks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "CEL bool each: one that is true is one bad argument (R008)."
+          }
+        }
+      }
+    },
+    "documents": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Field-scope documents (internal/docscope).",
+      "items": {
+        "$ref": "#/$defs/document"
+      }
+    },
+    "app": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "CEL string over the call alone: the application the call acts on."
+    },
+    "rules": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Deny-if rules placed among the core's by order. Ids are unique.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "expr",
+          "message",
+          "hint"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expr": {
+            "type": "string",
+            "minLength": 1,
+            "description": "CEL bool."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1
+          },
+          "hint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Where the rule sits among the core's. An omitted or null order is 0; orders must be unique across all loaded rules, the core's included."
+          },
+          "problems": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of one of this bundle's documents."
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "file",
+        "rules",
+        "whole_file",
+        "human",
+        "loosened"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The file's base name the check applies to."
+        },
+        "rules": {
+          "description": "Pointer rules, inline or read from a source at a JSON pointer: exactly one.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "inline"
+              ],
+              "properties": {
+                "inline": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/$defs/pointerRule"
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "source"
+              ],
+              "properties": {
+                "source": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "pointer": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "A JSON pointer; omitted or empty is the whole document."
+                }
+              }
+            }
+          ]
+        },
+        "whole_file": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Reported when the file cannot be reasoned about.",
+          "required": [
+            "rule",
+            "hint"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The rule id the finding reports."
+            },
+            "hint": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The hint it carries."
+            }
+          }
+        },
+        "human": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Reported for a human-only or uncovered field.",
+          "required": [
+            "rule",
+            "hint"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The rule id the finding reports."
+            },
+            "hint": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The hint it carries."
+            }
+          }
+        },
+        "loosened": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Reported for a tighten-only field moved the other way.",
+          "required": [
+            "rule",
+            "hint"
+          ],
+          "properties": {
+            "rule": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The rule id the finding reports."
+            },
+            "hint": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The hint it carries."
+            }
+          }
+        },
+        "propose": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "description": "Reported for a change to a propose field. Complete (a non-empty rule and hint) only when an inline rule is propose; a rule read from a source is checked at load.",
+          "properties": {
+            "rule": {
+              "type": "string"
+            },
+            "hint": {
+              "type": "string"
+            }
+          }
+        },
+        "keyed": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "at",
+              "key",
+              "attribute",
+              "changed"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attribute": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": {
+                "type": "array",
+                "description": "The collection when `at` is not a list."
+              },
+              "changed": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The problem when an item's attribute changes.",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "May name {key}, {before}, {after} and {what}."
+                  },
+                  "hint": {
+                    "type": "string"
+                  }
+                }
+              },
+              "protected": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "description": "Attribute values whose items may not be added, removed or changed."
+              },
+              "protected_change": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": false,
+                "description": "The problem for a protected item; required when protected is not empty.",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "May name {key}, {before}, {after} and {what}."
+                  },
+                  "hint": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "required": [
+                    "protected"
+                  ],
+                  "properties": {
+                    "protected": {
+                      "type": "array",
+                      "minItems": 1
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "protected_change"
+                  ],
+                  "properties": {
+                    "protected_change": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "counted": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rule",
+              "at",
+              "counters"
+            ],
+            "properties": {
+              "rule": {
+                "type": "string",
+                "minLength": 1
+              },
+              "at": {
+                "type": "string",
+                "minLength": 1
+              },
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The entry's key holding its items; empty means the entry itself."
+              },
+              "counters": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fewer"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "when": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/$defs/condition"
+                      }
+                    },
+                    "fewer": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "description": "The problem when the count falls.",
+                      "required": [
+                        "message"
+                      ],
+                      "properties": {
+                        "message": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "May name {key}, {before}, {after} and {what}."
+                        },
+                        "hint": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "rules"
+            ],
+            "properties": {
+              "rules": {
+                "required": [
+                  "inline"
+                ],
+                "properties": {
+                  "inline": {
+                    "type": "array",
+                    "contains": {
+                      "required": [
+                        "agentScope"
+                      ],
+                      "properties": {
+                        "agentScope": {
+                          "const": "propose"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "propose"
+            ],
+            "properties": {
+              "propose": {
+                "type": "object",
+                "required": [
+                  "rule",
+                  "hint"
+                ],
+                "properties": {
+                  "rule": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hint": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "pointerRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pattern",
+        "agentScope"
+      ],
+      "properties": {
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A JSON-pointer pattern: * is one segment, ** any number."
+        },
+        "agentScope": {
+          "enum": [
+            "human",
+            "open",
+            "tighten",
+            "propose"
+          ]
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why the field is human-only; the finding's hint when set."
+        },
+        "order": {
+          "description": "For tighten: \"bool\", \"int\" or a list, loosest first. The loader reads any JSON value here and the check meets it when it compares; these two forms are the ones it understands."
+        },
+        "default": {
+          "description": "The value an unset field has."
+        },
+        "proposeOn": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "enum": [
+              "added",
+              "changed",
+              "removed"
+            ]
+          },
+          "description": "Only for a propose rule: the kinds of change that are propose; any other is human."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "proposeOn"
+            ],
+            "properties": {
+              "proposeOn": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "agentScope": {
+                "const": "propose"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field"
+      ],
+      "description": "A test on one item: exactly one of equals and is_not has a non-null value; the other is absent or null.",
+      "properties": {
+        "field": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "equals": {},
+        "is_not": {}
+      },
+      "oneOf": [
+        {
+          "required": [
+            "equals"
+          ],
+          "properties": {
+            "equals": {
+              "not": {
+                "type": "null"
+              }
+            },
+            "is_not": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "required": [
+            "is_not"
+          ],
+          "properties": {
+            "is_not": {
+              "not": {
+                "type": "null"
+              }
+            },
+            "equals": {
+              "type": "null"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

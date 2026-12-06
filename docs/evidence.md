@@ -5,7 +5,7 @@ hash-chained log. This page is the record's contract: the schema, the versioning
 the schema froze are read, and the record check on real hangar-dev records.
 
 Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](#observations-clearanceevidencev11-o-1)). The schema is published at
-[`schemas/evidence.schema.json`](../schemas/evidence.schema.json) (`$id`
+[`schemas/evidence.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/evidence.schema.json) (`$id`
 `https://clearance.hangarplatform.dev/schemas/evidence/v1.json`, embedded in the Go binary as
 `github.com/jfillman/clearance/schemas.EvidenceV1`). The Go core is the one writer
 (`internal/evidence.Seal`, used by `store/memory` and `store/pg`). Until v0.29.0 the Python gateway (`audit.py`

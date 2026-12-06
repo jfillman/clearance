@@ -394,7 +394,7 @@ group `group:default/conformance-owners`), one for the target. The change's prop
 `user:conformance-proposer`. The core's clock is the harness's, so it can move a change past its TTL. A proxy in front
 of the core notes each decision's spend and can make the core answer 503 or drop the connection.
 
-Assertion ids are pinned in [`testdata/conformance/assertions.json`](../testdata/conformance/assertions.json)
+Assertion ids are pinned in [`testdata/conformance/assertions.json`](https://github.com/jfillman/clearance/blob/main/testdata/conformance/assertions.json)
 (suite `clearance-conformance/v1`).
 
 ### Runtime

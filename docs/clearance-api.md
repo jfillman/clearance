@@ -158,7 +158,7 @@ registry joined with the **observed** records, so Tower makes one call however m
 
 **The registry** is declared, never inferred from records. Each source that publishes (a cluster's gitops render, an
 account's bootstrap) sends the whole set of targets it declares with `PUT /v1/targets/{source}` on the core
-([core.md](core.md#publishing-declared-targets), [provider-protocol.md](provider-protocol.md#publishing-declared-targets));
+([provider-protocol.md](provider-protocol.md#publishing-declared-targets));
 the core validates it strictly, stores it per source (`clearance_targets`) and records a changed set once as
 `targets.load` with the set's digest. `GET /v1/targets` serves the union (`source`, `group`, `kind`, `env`, `app`
 filter; a target id two sources declare is a `conflicts` entry and the first source's by name is kept):
