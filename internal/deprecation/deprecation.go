@@ -93,24 +93,30 @@ func (it Item) message() string {
 		it.What, it.DeprecatedIn, it.Replacement, it.RemoveAfter.UTC().Format(time.DateOnly))
 }
 
-// count increments the counter for id and reports whether this is the first use in the process.
-func (r *Registry) count(id string) (Item, bool, bool) {
+// count increments the counter for id.
+func (r *Registry) count(id string) (Item, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	it, ok := r.items[id]
-	if !ok {
-		return it, false, false
+	if ok {
+		r.counts[id]++
 	}
-	r.counts[id]++
-	first := !r.logged[id]
-	r.logged[id] = true
-	return it, true, first
+	return it, ok
+}
+
+// firstLog reports whether key has not been logged yet in this process, and marks it logged.
+func (r *Registry) firstLog(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	first := !r.logged[key]
+	r.logged[key] = true
+	return first
 }
 
 // Use records one use of the item: the counter always goes up, and the first use in the process logs one warning that
 // names the replacement and the removal date. An unknown id is logged once as an error and counts nothing.
 func (r *Registry) Use(id string) {
-	it, known, first := r.count(id)
+	it, known := r.count(id)
 	r.mu.Lock()
 	l := r.log
 	r.mu.Unlock()
@@ -119,14 +125,10 @@ func (r *Registry) Use(id string) {
 	}
 	switch {
 	case !known:
-		r.mu.Lock()
-		again := r.logged["?"+id]
-		r.logged["?"+id] = true
-		r.mu.Unlock()
-		if !again {
+		if r.firstLog("?" + id) {
 			l.Error("deprecation: use of an item that is not in the registry", "item", id)
 		}
-	case first:
+	case r.firstLog(id):
 		l.Warn(it.message(), "item", id, "replacement", it.Replacement, "removal_not_before", it.RemoveAfter.UTC().Format(time.DateOnly))
 	}
 }
@@ -171,8 +173,12 @@ func (r *Registry) SetHeaders(h http.Header, id string) {
 	if !ok {
 		return
 	}
-	h.Set("Deprecation", "@"+strconv.FormatInt(it.DeprecatedOn.Unix(), 10))
-	h.Set("Sunset", it.RemoveAfter.UTC().Format(http.TimeFormat))
+	if !it.DeprecatedOn.IsZero() {
+		h.Set("Deprecation", "@"+strconv.FormatInt(it.DeprecatedOn.Unix(), 10))
+	}
+	if !it.RemoveAfter.IsZero() {
+		h.Set("Sunset", it.RemoveAfter.UTC().Format(http.TimeFormat))
+	}
 	h.Add("Link", `<`+DocsURL+`>; rel="deprecation"; type="text/html"`)
 }
 
@@ -217,7 +223,7 @@ func NewCLIWarner(w io.Writer) *CLIWarner { return Default.NewCLIWarner(w) }
 
 // Flag records the use of a deprecated flag and prints the warning the first time in this invocation.
 func (c *CLIWarner) Flag(flag, id string) {
-	it, known, _ := c.r.count(id)
+	it, known := c.r.count(id)
 	if !known || c.seen[id] {
 		return
 	}

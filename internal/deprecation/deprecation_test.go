@@ -129,3 +129,21 @@ func TestItemEndToEnd(t *testing.T) {
 		t.Fatal("one of log, metric, headers, CLI warning is missing")
 	}
 }
+
+func TestCLIBeforeUseStillLogs(t *testing.T) {
+	r, buf := newTest(t)
+	r.NewCLIWarner(&bytes.Buffer{}).Flag("--old", testItem.ID)
+	r.Use(testItem.ID)
+	if strings.Count(buf.String(), "level=WARN") != 1 {
+		t.Fatalf("Use after Flag must log once: %s", buf)
+	}
+}
+
+func TestUnsetDatesSkipHeaders(t *testing.T) {
+	r := NewRegistry(nil, Item{ID: "D-nodates"})
+	h := http.Header{}
+	r.SetHeaders(h, "D-nodates")
+	if h.Get("Deprecation") != "" || h.Get("Sunset") != "" || h.Get("Link") == "" {
+		t.Fatalf("headers: %v", h)
+	}
+}

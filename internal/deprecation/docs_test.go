@@ -14,7 +14,7 @@ func TestDocsTableMatchesRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(?m)^\|\s*(D-[a-z0-9-]+)\s*\|`).FindAllStringSubmatch(string(b), -1) {
+	for _, m := range regexp.MustCompile("(?m)^\\|\\s*`?(D-[a-z0-9-]+)`?\\s*\\|").FindAllStringSubmatch(string(b), -1) {
 		if docs[m[1]] {
 			t.Errorf("docs table lists %s twice", m[1])
 		}
