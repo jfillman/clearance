@@ -140,7 +140,7 @@ func TestReleaseAssetsMatchTheWorkflow(t *testing.T) {
 		}
 		for _, f := range ticks(r[1]) {
 			// versioned or per-image names (X.Y.Z, <image>) are made by the workflow, not copied from the tree
-			if strings.ContainsAny(f, "<") || strings.Contains(f, "X.Y.Z") || strings.HasPrefix(f, "/") || !strings.ContainsAny(f, ".") && f != "SHA256SUMS" {
+			if strings.ContainsAny(f, "<") || strings.Contains(f, "X.Y.Z") || strings.HasPrefix(f, ".") || !strings.ContainsAny(f, ".") && f != "SHA256SUMS" {
 				continue
 			}
 			if strings.Contains(f, "*") { // "every *.schema.json under schemas/"
