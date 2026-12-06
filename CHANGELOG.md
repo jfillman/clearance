@@ -9,9 +9,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Deprecated
+
+- **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.
+  Nothing is deprecated yet. A deprecated item will log one warning per process that names its replacement and removal date,
+  count in `clearance_deprecated_use_total{item="<id>"}`, answer an HTTP request with the `Deprecation`, `Sunset` and
+  `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
+  and two minor releases, whichever is longer, with a `Deprecated` entry here.
+
 ### Added
 
 - **The consumer page, `docs/consumers.md`.** One table of every artifact a release publishes with its location, how to verify it and a stability word; what is stable, beta and internal; the version policy (one release version, each contract document's own revision, what a breaking change needs while the core is 0.x); the deprecation rule; and the names that follow the product domain. The check-run names and the actions' inputs and outputs are in their own tables.
+- **Release assets: the contract documents, the schemas and a `SHA256SUMS` file.** Each release now attaches `clearance-core.json`,
+  `clearance-api.json`, `sync.schema.json`, every `*.schema.json` under `schemas/`, the beta `agent-definition.schema.json` and a
+  `SHA256SUMS` covering every asset (`tools/release-assets.sh`).
+- **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
@@ -108,6 +120,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
   `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.
+
+### Fixed
+
+- **Docs: links fixed so `mkdocs build --strict` passes.** Relative links that left `docs/` now point at the GitHub source, and cross-page anchors point at the headings that exist now. No content removed.
 
 ## [0.63.0] - 2026-12-05
 

@@ -44,14 +44,15 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | `compat.json` (the compatibility table `clearance upgrade check` reads) | Release asset `compat.json` | `sha256sum -c SHA256SUMS` | Beta |
 | SBOM | Release asset `clearance-vX.Y.Z.spdx.json` (SPDX of the `clearance` image); also attested on the image | `cosign verify-attestation --type spdxjson` on the image, with the identity above; `sha256sum -c SHA256SUMS` for the file | Beta |
 | Image manifest and trust root | Release assets `clearance-vX.Y.Z-images.json` (every image and chart by digest), its `.sigstore.json` bundle, each image's `<image>-vX.Y.Z.sigstore.json` bundle and `trusted_root.json` | `cosign verify-blob --bundle ... --trusted-root trusted_root.json` with the identity above, offline ([verify-images.md](verify-images.md)) | Beta |
-| `SHA256SUMS` | Release asset `SHA256SUMS`, one line per asset | Integrity only, not authenticity: it is not signed. Check it against the release page; use the signed image manifest for the images and charts | Stable |
+| `SHA256SUMS` | Release asset `SHA256SUMS`: one line per other file in the release | Integrity only, not authenticity: it is not signed. Check it against the release page; use the signed image manifest for the images and charts | Stable |
 | Action `register` | `<owner>/clearance/register@vX.Y.Z`, from `register/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
 | Action `terraform` | `<owner>/clearance/terraform@vX.Y.Z`, from `terraform/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
 
 <!-- /consumers:artifacts -->
 
-A release also attaches a `SHA256SUMS` that, once the release assets are published by `tools/release-assets.sh`, covers
-every other file in the release; before that it covered the wheel and sdist only.
+`SHA256SUMS` is written by `tools/release-assets.sh` just before the release is created. It lists every regular file in the
+release's `dist/` directory by bare name (wheel, sdist, SBOM, `compat.json`, the contract documents, the schemas, the image
+manifest, the Sigstore bundles and `trusted_root.json`), sorted, and does not list itself.
 
 The Go module packages and the two actions are not built or signed by the workflow: the tag itself is the publication.
 
@@ -90,7 +91,7 @@ stable, is Beta in the table above; read the table's word as the commitment.
 
 ### Check runs and the comment marker
 
-The GitHub App posts two check runs on a pull request's head and one comment, from `internal/githubapp/githubapp.go`.
+The GitHub App posts two check runs on a pull request's head and at most one comment, from `internal/githubapp/githubapp.go`.
 Tools that read them match on these strings.
 
 <!-- consumers:check-runs -->
@@ -100,13 +101,13 @@ Tools that read them match on these strings.
 | Check-run name | `Clearance / agent-identity` | The agent-identity verdict | Stable |
 | Check-run name | `Clearance / agent-scope` | The agent-scope verdict | Stable |
 | Title prefix | `needs a person: ` | Starts the title of the agent-scope check run of a pull request that needs a person's merge; the run is neutral, never success | Stable |
-| Comment marker | `<!-- clearance:provenance -->` | Marks the App's comment on the pull request | Stable |
+| Comment marker | `<!-- clearance:provenance -->` | Marks the App's comment on the pull request. The App posts the comment only when its comments setting is `agent-failures`, the pull request is agent-authored and a verdict failed; a passing pull request gets the two check runs and no comment | Stable |
 
 <!-- /consumers:check-runs -->
 
 ### The two actions' inputs and outputs
 
-From each action's `action.yml`. Both need `permissions: id-token: write` on the calling job.
+From each action's `action.yml`. Both need `permissions: id-token: write` on the calling job. The `terraform` action's `step` input is `hold`, `release` or `report`; its Required column says which steps need each input (checked against `action.yml` and the `clearance hold`, `release` and `report` commands). An input marked `no` is optional in every step.
 
 <!-- consumers:actions -->
 
@@ -121,18 +122,18 @@ From each action's `action.yml`. Both need `permissions: id-token: write` on the
 | `register` | input | `audience` | no | `clearance` |
 | `register` | input | `args` | no | `""` |
 | `register` | output | `result` | | |
-| `terraform` | input | `step` | yes | |
-| `terraform` | input | `url` | yes | |
-| `terraform` | input | `plan` | yes | |
-| `terraform` | input | `clearance` | no | `""` |
-| `terraform` | input | `app` | no | `""` |
-| `terraform` | input | `env` | no | `""` |
-| `terraform` | input | `backend` | no | `""` |
-| `terraform` | input | `state-key` | no | `""` |
+| `terraform` | input | `step` | all steps | |
+| `terraform` | input | `url` | all steps | |
+| `terraform` | input | `plan` | all steps | |
+| `terraform` | input | `clearance` | release, report | `""` |
+| `terraform` | input | `app` | hold | `""` |
+| `terraform` | input | `env` | hold | `""` |
+| `terraform` | input | `backend` | hold | `""` |
+| `terraform` | input | `state-key` | hold | `""` |
 | `terraform` | input | `workspace` | no | `default` |
 | `terraform` | input | `binary` | no | `terraform` |
 | `terraform` | input | `json` | no | `""` |
-| `terraform` | input | `apply-log` | no | `""` |
+| `terraform` | input | `apply-log` | report | `""` |
 | `terraform` | input | `audience` | no | `clearance` |
 | `terraform` | input | `args` | no | `""` |
 | `terraform` | output | `clearance` | | |
@@ -172,7 +173,8 @@ Beta items may change in any minor release; the CHANGELOG says so. Internal item
 ## Deprecation
 
 A stable item is marked deprecated in the CHANGELOG and on this page for at least one minor release before it is
-removed. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
+removed; [deprecations.md](deprecations.md) holds the full policy (the longer period it sets, at least 90 days and two
+minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
 working.
 
 No stable item is deprecated now.

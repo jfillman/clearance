@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/deprecation"
 )
 
 // Two opt-in listeners for seeing the process's memory, both off by default and never on the service port:
@@ -75,6 +77,7 @@ func (s *Server) MetricsHandler() http.Handler {
 		g("clearance_api_coverage_inflight", "gauge", "Coverage computations running.", float64(len(s.covSem)))
 		g("clearance_api_coverage_waiting", "gauge", "Coverage reads waiting for a slot.", float64(s.covWaiters.Load()))
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		_ = deprecation.WriteMetrics(&b)
 		_, _ = w.Write([]byte(b.String()))
 	})
 }

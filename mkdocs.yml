@@ -9,6 +9,7 @@ nav:
   - What a release publishes and what is stable: consumers.md
   - The Go core (clearance): core.md
   - Upgrading, rolling back and version skew (N-6): upgrade.md
+  - Deprecations: deprecations.md
   - The read API and the write path (clearance-api): clearance-api.md
   - TLS to the core and the API: tls.md
   - The person CLI (clearance, clr): cli.md
