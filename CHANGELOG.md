@@ -9,6 +9,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **`clearance web` embeds clearance-ui 0.2.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x
+  and the Coverage view's Resolve panel. `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
+  serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
+  release, or that the release PR says why not. No API, chart value or flag changes.
+
 ### Deprecated
 
 - **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.
