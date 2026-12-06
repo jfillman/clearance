@@ -28,6 +28,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   for each that must be rejected with the failing path. New worked examples: `docs/examples/clearance.yaml` and
   `docs/examples/policy-bundle.json`. Linked from `docs/core.md` and `docs/gate.md`.
 
+- **The witness chart is published with each release.** `clearance-witness` is packaged at the tag's version, pushed to `oci://ghcr.io/<owner>/charts`, signed keyless, and listed with its digest in the release notes and the signed image manifest, like the other charts.
+
 - **OpenShift support: the PreSync wait Job takes its IDs from `podSecurity.ids`.** The plugin builds the wait Job with uid and gid
   65532 by default (`fixed`, unchanged byte for byte). The new plugin setting `CLEARANCE_POD_IDS=platform`, matching the agent
   chart's `podSecurity.ids: platform`, omits `runAsUser`, `runAsGroup` and `fsGroup` from the Job's pod and container security
