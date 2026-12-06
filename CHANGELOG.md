@@ -28,8 +28,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
   comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
   for their Go API; their JSON files are the published surface.
-- **`clearance web` embeds clearance-ui 0.2.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x
-  and the Coverage view's Resolve panel. `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
+- **`clearance web` embeds clearance-ui 0.3.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x,
+  the Coverage view's Resolve panel (0.2.0), and works at phone width (0.3.0: the navigation folds into a menu and wide
+  tables scroll in their own box). `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
   serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
   release, or that the release PR says why not. No API, chart value or flag changes.
 
