@@ -20,7 +20,7 @@
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status.
 #
 # The policy has no clock for an UPDATE (I-44): expiry reaches it only through the agent's status.valid. The grant-expiry
-# webhook (charts/clearance-argocd-agent grantExpiry, internal/providers/argocd/grantexpiry) is the clock beside it, and an
+# webhook (charts/clearance-argocd-agent grantExpiry, providers/argocd/grantexpiry) is the clock beside it, and an
 # optional CREATE-only clock is the createclock variable below (admission.createClock; off as shipped).
 #
 # Every matchConditions expression is has()-guarded: a CEL error in a match condition is a cluster-wide refusal under

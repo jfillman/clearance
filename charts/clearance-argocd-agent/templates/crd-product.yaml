@@ -1,6 +1,6 @@
 {{- /* N-7 (docs/product-domain.md): the ClearanceGrant CRD under the product domain, beside the legacy one, when
 productDomain is set; nothing otherwise. files/clearancegrant-crd.yaml is providers/argocd/crd/clearancegrant-crd.yaml
-(internal/tools/charttest holds them equal), with the legacy domain replaced, as `clearance product-domain crd` prints it. Kept on
+(tools/charttest holds them equal), with the legacy domain replaced, as `clearance product-domain crd` prints it. Kept on
 uninstall and on a rollback to no domain: deleting a CRD deletes every grant in it. */ -}}
 {{- with include "agent.domain" . }}
 {{- $src := $.Files.Get "files/clearancegrant-crd.yaml" }}

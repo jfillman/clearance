@@ -2,7 +2,7 @@
 # published to the cluster by the grant-sync agent (G-ARGO-3) from the signed grant feed (C-10). Namespaced, in the
 # protected namespace it covers. Only the agent's service account writes it (policy clearance-grant-writer), and only
 # the agent writes status.valid, which is how expiry reaches the admission policy: Kubernetes CEL in admission has no clock
-# (the grant-expiry webhook, internal/providers/argocd/grantexpiry, is the clock beside it: I-44).
+# (the grant-expiry webhook, providers/argocd/grantexpiry, is the clock beside it: I-44).
 #
 # docs/gate.md "Phase 2 design pass" (c) and "G-ARGO-2: the grant and the admission policy" say how it is used.
 apiVersion: apiextensions.k8s.io/v1
