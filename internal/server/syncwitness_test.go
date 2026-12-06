@@ -279,8 +279,8 @@ func TestSyncWitnessRecheckBudgetAndPartial(t *testing.T) {
 	// A new unverified note after that, with one that fails among the unchecked: failing wins over partial.
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.checkpoint(55)}).is(t, 200, "")
 	l.postTo("/v1/sync/checkpoints", writerA, map[string]any{"stream": "lab", "note": src.cosigned(60, w1)}).is(t, 200, "")
-	// Newest first: sizes 60 (good) and 55 (never cosigned) are the two the budget reaches.
-	if w := read(); w["total"] != float64(7) || w["checked"] != float64(7-5) || w["status"] != "failing" || w["failing_count"] != float64(1) {
+	// Newest first: sizes 60 (good) and 55 (never cosigned) are the two the budget reaches; the five before were checked already.
+	if w := read(); w["total"] != float64(7) || w["checked"] != float64(7) || w["status"] != "failing" || w["failing_count"] != float64(1) {
 		t.Fatalf("%v", w)
 	}
 }
