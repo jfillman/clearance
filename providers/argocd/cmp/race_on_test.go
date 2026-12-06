@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
+	"strings"
 )
 
 // raceEnabled: the race detector maps its shadow memory as data, so a race-built binary cannot run under RLIMIT_DATA.
@@ -24,9 +26,9 @@ func useRaceFreeShim() {
 	if !shimSupported {
 		return
 	}
-	// The build needs the package source. A test binary run elsewhere (copied out, or only listing its tests) skips
-	// it, and its shim stays the race-built binary, as before this helper.
-	if _, err := os.Stat("cmp.go"); err != nil {
+	// The build needs this package's source. A test binary run elsewhere (copied out, or only listing its tests)
+	// skips it, and its shim stays the race-built binary, as before this helper.
+	if !inPackageDir() {
 		fmt.Fprintln(os.Stderr, "race-free shim: package source not in the working directory; the shim runs race-built")
 		return
 	}
@@ -43,6 +45,16 @@ func useRaceFreeShim() {
 		os.Exit(2)
 	}
 	selfOnce.Do(func() { selfExe = bin })
+}
+
+// inPackageDir: the working directory holds the package this test binary was built from.
+func inPackageDir() bool {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return false
+	}
+	out, err := exec.Command("go", "list", "-f", "{{.ImportPath}}", ".").Output()
+	return err == nil && strings.TrimSpace(string(out)) == strings.TrimSuffix(bi.Path, ".test")
 }
 
 func cleanupShim() {
