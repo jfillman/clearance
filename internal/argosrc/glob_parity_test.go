@@ -2,9 +2,12 @@ package argosrc
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -58,7 +61,7 @@ var globParityInputs = [][2]string{
 func globParityTable() []globParityCase {
 	out := make([]globParityCase, 0, len(globParityInputs))
 	for _, in := range globParityInputs {
-		out = append(out, globParityCase{Pattern: in[0], Text: in[1], Match: globMatch(in[0], in[1])})
+		out = append(out, globParityCase{Pattern: in[0], Text: in[1], Match: globMatch(GlobEngine35, in[0], in[1])})
 	}
 	return out
 }
@@ -84,5 +87,79 @@ func TestGlobParityGolden(t *testing.T) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is not what gobwas/glob v0.2.3 answers for the table: run go test ./internal/argosrc -run TestGlobParityGolden -update and commit it", path)
+	}
+}
+
+// globEngineAnswers is the allowlist of the table's cases on which the 3.6 engine (gobwas/glob v1.0.0, the vendored
+// internal/argosrc/globv1) answers differently from the 3.5 engine (v0.2.3). Each entry states the expected result of
+// each engine, so a change in either fails here. They are the differences internal/argosrc/globparity finds between the
+// real v1.0.0 module and the recorded v0.2.3 answers. A difference not listed fails, and so does a listed one that no
+// longer differs.
+var globEngineAnswers = map[string]struct {
+	Want35, Want36 bool
+	Reason         string
+}{
+	`"a/**/c.yaml" against "a/c.yaml"`: {true, false, "3.5 lets /**/ match a single slash; 3.6 needs both slashes"},
+	`"?" against ""`:                   {true, false, "3.5's ? matches the empty string; 3.6 needs one character"},
+	`"?語" against "日語"`:                {false, true, "3.5's ? does not match a multi-byte character before a literal suffix; 3.6's does"},
+	`"{a" against "a"`:                 {true, false, "3.5 compiles an unclosed {; 3.6 rejects the pattern, which then matches nothing"},
+	`"{a,b" against "a"`:               {true, false, "3.5 compiles an unclosed {; 3.6 rejects the pattern, which then matches nothing"},
+	`"{{a}" against "a"`:               {true, false, "3.5 compiles an unclosed {; 3.6 rejects the pattern, which then matches nothing"},
+	`"a\\" against "a"`:                {true, false, "3.5 drops a trailing backslash; 3.6 rejects the pattern, which then matches nothing"},
+}
+
+// TestGlobEnginesAgainstTheTable runs the parity table through both engines: the 3.5 engine must give the recorded
+// v0.2.3 answers, and the 3.6 engine the same answers except where globEngineAnswers says otherwise.
+func TestGlobEnginesAgainstTheTable(t *testing.T) {
+	b, err := os.ReadFile("testdata/globparity.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table []globParityCase
+	if err := json.Unmarshal(b, &table); err != nil || len(table) < 100 {
+		t.Fatalf("the golden table: %d cases, %v", len(table), err)
+	}
+	seen := map[string]bool{}
+	for _, c := range table {
+		k := fmt.Sprintf("%q against %q", c.Pattern, c.Text)
+		got35, got36 := globMatch(GlobEngine35, c.Pattern, c.Text), globMatch(GlobEngine36, c.Pattern, c.Text)
+		if got35 != c.Match {
+			t.Errorf("%s: the 3.5 engine says %v, recorded v0.2.3 says %v", k, got35, c.Match)
+		}
+		if got35 == got36 {
+			continue
+		}
+		seen[k] = true
+		a, ok := globEngineAnswers[k]
+		switch {
+		case !ok:
+			t.Errorf("%s: 3.5 says %v, 3.6 says %v, and the case is not in the allowlist", k, got35, got36)
+		case a.Want35 != got35 || a.Want36 != got36:
+			t.Errorf("%s: 3.5 says %v, 3.6 says %v; the allowlist expects %v and %v", k, got35, got36, a.Want35, a.Want36)
+		}
+	}
+	for k, a := range globEngineAnswers {
+		if !seen[k] {
+			t.Errorf("allowlist entry %s no longer differs: remove it", k)
+		}
+		if strings.TrimSpace(a.Reason) == "" {
+			t.Errorf("allowlist entry %s has no reason", k)
+		}
+	}
+}
+
+func TestParseGlobEngine(t *testing.T) {
+	for v, want := range map[string]string{"": GlobEngine35, "3.5": GlobEngine35, " 3.6 ": GlobEngine36} {
+		if got, err := ParseGlobEngine(v); err != nil || got != want {
+			t.Errorf("%q: %q %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"3.4", "3.7", "3", "v3.6", "latest"} {
+		if _, err := ParseGlobEngine(v); err == nil {
+			t.Errorf("%q was accepted", v)
+		}
+	}
+	if _, err := Render(context.Background(), Options{Run: nil, Work: "x", GlobEngine: "9"}, Request{}); err == nil {
+		t.Error("Render accepted an unknown engine")
 	}
 }

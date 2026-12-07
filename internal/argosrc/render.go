@@ -22,6 +22,9 @@ type Options struct {
 	// Local are repositories already checked out (checkout.go): a source naming one at its revision is copied from
 	// it, not fetched. The plugin gives the Application's own repository, from the checkout Argo CD hands it.
 	Local []Checkout
+	// GlobEngine is the matcher a Directory source's include and exclude use: GlobEngine35 (the default, also empty) or
+	// GlobEngine36 (CF-5). Render refuses any other value.
+	GlobEngine string
 }
 
 // Request is everything Argo CD knows about the Application besides its sources.
@@ -111,6 +114,9 @@ func Render(ctx context.Context, o Options, req Request) (*Result, error) {
 	}
 	if len(req.Sources) == 0 {
 		return nil, sourcesErr(errors.New("the Application has no source"))
+	}
+	if _, err := ParseGlobEngine(o.GlobEngine); err != nil {
+		return nil, err
 	}
 	st := &state{o: o, multi: len(req.Sources) > 1, refs: map[string]refTarget{}, cos: map[[2]string]checkout{}}
 	for i, s := range req.Sources {

@@ -46,6 +46,7 @@ spec:
           - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
           - {name: CLEARANCE_CHART_REPOS, value: "<the repositories a chart may be fetched from>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+          - {name: CLEARANCE_ARGOCD_GLOB, value: {{ .Values.argocd.globEngine | default "3.5" | quote }}}
 {{- with .Values.labels.app }}
           - {name: CLEARANCE_APP_LABEL, value: {{ . | quote }}}
 {{- end }}

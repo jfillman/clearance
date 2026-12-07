@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
+  default and today's behaviour, or `3.6`) selects the matcher for a Directory source's `include` and `exclude`; the agent
+  chart's `argocd.globEngine` renders it. `3.6` uses a vendored copy of gobwas/glob v1.0.0 (`internal/argosrc/globv1`, MIT,
+  recorded in `NOTICE`), so on Argo CD 3.6 the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
+  Any other value stops the plugin at start. Off by default; no new module dependency.
+
 ## [0.64.0] - 2026-12-07
 
 This release has **one schema migration**, 4 (`outcome-lookups`), an expand migration: two partial indexes, built by the

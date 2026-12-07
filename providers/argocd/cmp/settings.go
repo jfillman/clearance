@@ -49,6 +49,7 @@ var Settings = []Setting{
 	{Name: NetnsEnv, Rule: RuleDefault, Default: "try"},
 	{Name: LKGEnv, Rule: RuleDefault, Default: "off"},
 	{Name: ModeEnv, Rule: RuleDefault, Default: "enforce"},
+	{Name: GlobEngineEnv, Rule: RuleDefault, Default: "3.5"},
 	{Name: FSSandboxEnv, Rule: RuleDefault, Default: "try"},
 	{Name: EnvRenderTimeout, Rule: RuleDefault, Default: "30s"},
 	{Name: EnvMaxCPU, Rule: RuleDefault, Default: "30s"},

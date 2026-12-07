@@ -158,6 +158,10 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 		bad("setting", err.Error(), "set "+LKGEnv+" to off or on, or remove it (off)")
 		blank[LKGEnv] = true
 	}
+	if _, err := ParseGlobEngine(env.Get(GlobEngineEnv)); err != nil {
+		bad("setting", err.Error(), "set "+GlobEngineEnv+" to 3.5 or 3.6, or remove it (3.5)")
+		blank[GlobEngineEnv] = true
+	}
 	if _, err := ParseMode(env.Get(ModeEnv)); err != nil {
 		bad("setting", err.Error(), "set "+ModeEnv+" to enforce or record-only, or remove it (enforce)")
 		blank[ModeEnv] = true
