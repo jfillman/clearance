@@ -65,22 +65,32 @@ func pairsOfCapped(classes []appClass, canRewrite func(appClass) bool) (pairs []
 		}
 	}
 	carried = len(seen)
-	for _, c := range classes { // sorted by name: the same Applications are in the batch on every pass
-		// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
-		// refuse the whole report: that Application is blocked in switchApp and left out here.
-		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
-			p := client.ProtectedPair{App: c.gateApp, Env: c.env}
-			switch {
-			case seen[p]:
-				// Only an Application the agent can rewrite moves off its old pair; one it leaves alone (set up on the
-				// plugin by hand, or aimed somewhere it may not switch) keeps carrying it, so it frees no room.
-				if !carries(c.carried, p) && canRewrite != nil && canRewrite(c) {
-					movable++
+	// Spare slots go to the targets of Applications the agent can rewrite first, then to the others (a foreign Application,
+	// one in a namespace the agent is not configured for), in the order of the names within each: a target nobody will
+	// rewrite to must not hold the last slot while a relabel the agent can do waits. With no canRewrite none counts as
+	// rewritable and the order is the names' alone.
+	for round := 0; round < 2; round++ {
+		for _, c := range classes { // sorted by name: the same Applications are in the batch on every pass
+			rewritable := canRewrite != nil && canRewrite(c)
+			if rewritable != (round == 0) {
+				continue
+			}
+			// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
+			// refuse the whole report: that Application is blocked in switchApp and left out here.
+			if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
+				p := client.ProtectedPair{App: c.gateApp, Env: c.env}
+				switch {
+				case seen[p]:
+					// Only an Application the agent can rewrite moves off its old pair; one it leaves alone (set up on the
+					// plugin by hand, or aimed somewhere it may not switch) keeps carrying it, so it frees no room.
+					if !carries(c.carried, p) && rewritable {
+						movable++
+					}
+				case len(seen) < maxReportPairs:
+					seen[p] = true
+				default:
+					waiting++
 				}
-			case len(seen) < maxReportPairs:
-				seen[p] = true
-			default:
-				waiting++
 			}
 		}
 	}
@@ -325,12 +335,21 @@ func (a *Agent) send(ctx context.Context, req *client.ProtectionRequest, cur []P
 			}
 			a.noteRefused(ctx, err)
 		}
+		if ae := (*client.APIError)(nil); !errors.As(err, &ae) || ae.Status >= 500 {
+			// No answer, or a failure inside the core: the report may have been committed. What the core holds is unknown
+			// until a report is acknowledged, so the last acknowledged digest is not reused and no pair counts as held.
+			a.repMu.Lock()
+			a.reportUnknown = true
+			a.rep = report{}
+			a.repMu.Unlock()
+		}
 		a.warnOnce("core/protection", "the protected pairs could not be reported to the core (removals wait; the core keeps the last set): "+truncate(err.Error(), 200))
 		return 0, false
 	}
 	a.opt().status["core/protection"] = ""
 	a.repMu.Lock()
 	a.refusedSince = time.Time{}
+	a.reportUnknown = false
 	a.lastSend = a.now()
 	a.repMu.Unlock()
 	a.forgetOnce(ctx, "report-refused")

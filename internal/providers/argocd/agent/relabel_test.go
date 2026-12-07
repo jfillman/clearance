@@ -26,12 +26,13 @@ type gateHolding struct {
 	svc *gate.Service
 	st  store.Store
 	ctx context.Context
+	n   int // registrations so far: each probe gets its own PR, so its change ID is its own
 }
 
 func newGateHolding(t *testing.T) *gateHolding {
 	st := memory.New()
 	svc := gate.NewService(gate.Config{Verifiers: []string{"app-*-cicd/pipeline-runner"}, Protected: []string{"hangar-none/*"}}, st, func() time.Time { return t0 })
-	return &gateHolding{svc, st, context.Background()}
+	return &gateHolding{svc: svc, st: st, ctx: context.Background()}
 }
 
 // take stores what the core holds now (the fake core's last report), as the route does.
@@ -53,8 +54,9 @@ func (g *gateHolding) take(t *testing.T, w *optWorld) {
 // register registers a change for app/env the way the plugin's verifier does.
 func (g *gateHolding) register(t *testing.T, app, env, tree string) *gate.Change {
 	t.Helper()
+	g.n++
 	body := map[string]any{"app": app, "env": env, "cluster": "hangar-prod", "repo": "example/gitops-" + app,
-		"pr": json.Number("7"), "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "proposer": "user:dana",
+		"pr": json.Number(fmt.Sprint(6 + g.n)), "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "proposer": "user:dana",
 		"proposerKind": "person", "owner": "group:default/team", "protected": true, "treeDigest": tree,
 		"paths": []any{"hangar-prod/" + env + "/release.yaml"}, "linesChanged": json.Number("4"),
 		"objects": []any{},
@@ -656,5 +658,61 @@ func TestAMultiSourcePluginApplicationDoesNotHideAStall(t *testing.T) {
 	}
 	if heldPairs(w) != "a/prod,b/prod" {
 		t.Fatalf("a carried pair was dropped to make room: the core holds %q", heldPairs(w))
+	}
+}
+
+// A report whose answer was lost may have been committed by the core without a pair the agent's last acknowledged
+// report held. An Application that wants that pair is not rewritten on the strength of the old acknowledgement, and the
+// agent does not skip the next report because the set matches the last acknowledged digest.
+func TestALostReportAnswerDoesNotLetARewriteUseAnOlderAcknowledgement(t *testing.T) {
+	w := switchedWeb(t)
+	w.kube.ns["app-b"] = map[string]string{agent.LabelEnvironment: "staging"}
+	addAPI := func() {
+		w.addApp("api-staging", "app-b", protect())
+		setLabel(w, "api-staging", agent.LabelAppName, "api")
+		setLabel(w, "api-staging", agent.LabelAppEnv, "staging")
+	}
+	addAPI()
+	w.mustReconcile()
+	if heldPairs(w) != "api/staging,web/prod" {
+		t.Fatalf("setup: %q", heldPairs(w))
+	}
+	gone := func() {
+		for i := range w.kube.apps {
+			if w.kube.apps[i].Name == "api-staging" {
+				w.kube.apps = append(w.kube.apps[:i], w.kube.apps[i+1:]...)
+				return
+			}
+		}
+		t.Fatal("setup: no api-staging")
+	}
+	gone()
+	w.core.loseReport = true // the core commits the removal, the answer never arrives
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if heldPairs(w) != "web/prod" {
+		t.Fatalf("setup: the lost report did not commit: %q", heldPairs(w))
+	}
+	// The Application comes back (a new one, not switched), wanting api/staging again.
+	addAPI()
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if w.isSwitched("api-staging") && !strings.Contains(heldPairs(w), "api/staging") {
+		t.Fatalf("api-staging was switched while the core holds %q", heldPairs(w))
+	}
+	// Once the core answers, the pair is held and the Application is switched.
+	w.clock.add(6 * time.Minute)
+	w.mustReconcile()
+	if !strings.Contains(heldPairs(w), "api/staging") || !w.isSwitched("api-staging") {
+		t.Fatalf("held %q, switched %v", heldPairs(w), w.isSwitched("api-staging"))
+	}
+}
+
+// Two probes for different environments of one app are two changes: a stored result is never read for the second.
+func TestProtectionProbesHaveDistinctChangeIDs(t *testing.T) {
+	g := newGateHolding(t)
+	a, b := g.register(t, "web", "prod", hex("c")), g.register(t, "web", "staging", hex("c"))
+	if a.ID == b.ID {
+		t.Fatalf("both probes are change %s", a.ID)
 	}
 }

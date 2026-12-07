@@ -20,7 +20,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   lost state). While the Application asks for protection, a pair leaves the report only once a rewrite has landed and been
   read back, or the Application is gone. An opt-out is the exception: the owner asked for no protection, so the pair is
   reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
-  core holds that pair, including from a source with no valid pair; the one exception is the re-gate of an Application an
+  core holds that pair (after a report that got no answer, only once a later report is acknowledged), including from a source
+  with no valid pair; at the cap, spare report slots go to Applications the agent can rewrite first; the one exception is the re-gate of an Application an
   exemption had released, which switches at once. It is safe while the core is unreachable (the plugin registers nothing) and
   where the core's own list protects the pair; if, while the core is reachable and the pair is not otherwise protected, the report fails or is
   refused, or the re-gated Application's target pair was left out of the report by the 5,000-pair cap, a re-gated

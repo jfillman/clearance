@@ -909,6 +909,12 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 // refuses what the original, unstamped, would write), then the original sources, and the marker off, in one patch.
 // pairAccepted is whether the core has taken the Application's pair (it is in the set the core last took).
 func (a *Agent) pairAccepted(c appClass) bool {
+	a.repMu.Lock()
+	unknown := a.reportUnknown // the last report got no answer: what the core holds is unknown until one is acknowledged
+	a.repMu.Unlock()
+	if unknown {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Contains(a.st.Reported, Pair{c.gateApp, c.env})
