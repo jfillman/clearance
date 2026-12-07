@@ -1,6 +1,6 @@
 name: release-assets
 # The release's contract documents, schemas and SHA256SUMS (tools/release-assets.sh) against a scratch dist/; the same
-# script runs in the release job.
+# script runs in the release job; and the release line tag check (tools/release-line.sh).
 on:
   pull_request:
   push:
@@ -16,3 +16,5 @@ jobs:
           persist-credentials: false
       - name: Test the release asset script
         run: tools/release-assets_test.sh
+      - name: Test the release line check
+        run: tools/release-line_test.sh
