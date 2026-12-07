@@ -37,7 +37,7 @@ type report struct {
 // An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its plugin source still
 // carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs does not send it).
 func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
-	out, digest, _, _ := pairsOfCapped(classes)
+	out, digest, _, _, _ := pairsOfCapped(classes)
 	return out, digest
 }
 
@@ -49,9 +49,10 @@ var maxReportPairs = defaultMaxReportPairs
 // pairsOfCapped is pairsOf with the core's cap kept: every carried pair is always in the set (a render may register under
 // it), and the target pairs of the Applications that make one are added in the order of the Applications' names while there
 // is room. The ones left out wait for a later pass, when the Applications moved before them have been read back and their old
-// pairs have left; waiting says how many, and carried how many distinct pairs the plugin sources carry. Carried pairs alone
-// over the cap make a report the core refuses, as before.
-func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest string, waiting, carried int) {
+// pairs have left; waiting says how many, carried how many distinct pairs the plugin sources carry, and movable how many
+// Applications move to a pair that is already in the set (another Application carries it), which needs no room. Carried
+// pairs alone over the cap make a report the core refuses, as before.
+func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest string, waiting, carried, movable int) {
 	seen := map[client.ProtectedPair]bool{}
 	for _, c := range classes {
 		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
@@ -70,6 +71,9 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 			p := client.ProtectedPair{App: c.gateApp, Env: c.env}
 			switch {
 			case seen[p]:
+				if !carries(c.carried, p) {
+					movable++
+				}
 			case len(seen) < maxReportPairs:
 				seen[p] = true
 			default:
@@ -89,7 +93,17 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 	})
 	raw, _ := json.Marshal(out)
 	sum := sha256.Sum256(raw)
-	return out, hex.EncodeToString(sum[:]), waiting, carried
+	return out, hex.EncodeToString(sum[:]), waiting, carried, movable
+}
+
+// carries says whether p is one of the pairs an Application's plugin sources carry.
+func carries(carried []Pair, p client.ProtectedPair) bool {
+	for _, c := range carried {
+		if c.App == p.App && c.Env == p.Env {
+			return true
+		}
+	}
+	return false
 }
 
 // reportPairs makes sure the core holds the current set: it reports when the set changed since the core last took
@@ -112,7 +126,7 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 			return false
 		}
 	}
-	pairs, digest, waiting, carried := pairsOfCapped(classes)
+	pairs, digest, waiting, carried, movable := pairsOfCapped(classes)
 	if carried > maxReportPairs {
 		a.warnOnce("core/protection-cap", fmt.Sprintf("the pairs the plugin sources carry (%d) exceed the core's cap of %d per report: the core refuses the report and no Application is rewritten until fewer pairs are carried", carried, maxReportPairs))
 	} else {
@@ -126,7 +140,9 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 	// Carried pairs that fill the cap leave no room for any target: nothing is read back, so nothing moves. A carried pair is
 	// never dropped to make room (a render may still register under it), so this does not clear by itself. A report that is
 	// full only because some targets fitted is not a stall: those Applications move, and the rest wait for the next batch.
-	if waiting > 0 && carried >= maxReportPairs {
+	// Nor is one where an Application moves to a pair another already carries: its rewrite needs no room, and when it is
+	// read back its old pair leaves and makes room for the next.
+	if waiting > 0 && carried >= maxReportPairs && movable == 0 {
 		why := fmt.Sprintf("the report is full of pairs the plugin sources still carry (%d of the core's cap of %d) and %d more wait for room: no Application can move to its new pair. Relabelling fewer Applications at a time does not help at the cap; the cluster must carry fewer than %d distinct app/environment pairs (remove or consolidate protected pairs)",
 			carried, maxReportPairs, waiting, maxReportPairs)
 		a.log.Warn(why, "carried", carried, "cap", maxReportPairs, "waiting", waiting)

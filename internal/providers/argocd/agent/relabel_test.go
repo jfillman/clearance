@@ -500,3 +500,45 @@ func TestACarriedSetThatFillsTheCapStallsTheRelabelAndSaysSo(t *testing.T) {
 		t.Fatalf("the stall is not surfaced: %q", got)
 	}
 }
+
+// A full report is not a stall when an Application moves to a pair another Application already carries: that rewrite
+// needs no room, and once it is read back its old pair leaves and makes room for the next target.
+func TestAMoveToAPairAlreadyCarriedIsNotAStall(t *testing.T) {
+	old := agent.SetMaxReportPairs(2)
+	defer agent.SetMaxReportPairs(old)
+	g := newGateHolding(t)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	w.addApp("a-prod", "app-a", protect())
+	w.addApp("b-prod", "app-a", protect())
+	w.mustReconcile()
+	if heldPairs(w) != "a/prod,b/prod" {
+		t.Fatalf("setup: the core holds %q", heldPairs(w))
+	}
+	setLabel(w, "a-prod", agent.LabelAppName, "b") // to b/prod, which b-prod carries: needs no room
+	setLabel(w, "b-prod", agent.LabelAppName, "c") // to c/prod, which waits for room
+	for pass := 0; pass < 12 && heldPairs(w) != "b/prod,c/prod"; pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		for _, r := range w.core.reports {
+			if len(r.Pairs) > 2 {
+				t.Fatalf("a report of %d pairs passes the cap of 2", len(r.Pairs))
+			}
+		}
+		var st map[string]string
+		_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+		if got := st["core/protection-cap"]; got != "" {
+			t.Fatalf("pass %d: a move to a pair already carried is reported as a stall: %q", pass, got)
+		}
+		g.take(t, w)
+		for _, nm := range []string{"a-prod", "b-prod"} {
+			_, p := w.plugin(nm)
+			if c := g.register(t, p["app"], p["env"], hex("c")); !c.Protected {
+				t.Fatalf("pass %d: a change under %s/%s was not protected", pass, p["app"], p["env"])
+			}
+		}
+	}
+	if heldPairs(w) != "b/prod,c/prod" {
+		t.Fatalf("the moves did not complete: the core holds %q", heldPairs(w))
+	}
+}
