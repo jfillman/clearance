@@ -131,21 +131,25 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
-The same release adds the background verification (FS-5): about a minute after every start, and then every `CLEARANCE_VERIFY_INTERVAL`
+The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then every `CLEARANCE_VERIFY_INTERVAL`
 (chart `core.verifyInterval`, default 24h), the core re-verifies the whole chain. If it finds a bad record the core refuses every
 write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts, so alert on
 `clearance_chain_suspect` and on a core that stays unready. After the upgrade, expect the first pass to read the whole chain once.
 
 ## Restoring from a backup
 
-From release 0.65.0, restoring the database from a backup older than the last start makes the next start refuse with:
+From release 0.65.0, a restore of the whole database also restores `clearance_verified_checkpoints` as it was when the backup was
+taken, so the checkpoints match the chain and the next start does not refuse. The start refuses only when the chain and its
+checkpoints no longer match: `clearance_evidence` was restored or truncated without the checkpoint table (a table-level restore, or
+a copy of the evidence table into a database that keeps its own checkpoints), or the checkpoint table comes from a newer copy than
+the evidence. The refusal reads:
 
 ```
 pg: the chain is shorter than a signed verified checkpoint: it was truncated or restored from an older copy
 ```
 
-The refusal is expected. `clearance_verified_checkpoints` still holds checkpoints the core signed after the backup was taken, for
-records the restored chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
+The refusal is expected in those cases. `clearance_verified_checkpoints` holds checkpoints the core signed for records the
+chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
 checkpoints past the restored chain's length, then start the core again:
 
 ```sql
