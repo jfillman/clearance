@@ -196,6 +196,15 @@ most 5 digits, so the sum below cannot wrap in Sprig's unchecked 64-bit arithmet
 {{- $secs -}}
 {{- end -}}
 
+{{/* A duration of one unit (90s, 15m, 50h) in seconds, for a PromQL comparison and a comparison with another duration. (dict "v" value "name" "path.of.value") */}}
+{{- define "clearance.alertSeconds" -}}
+{{- $d := toString .v -}}
+{{- if not (regexMatch "^[0-9]{1,6}[hms]$" $d) }}{{ fail (printf "%s %q is not a duration of one unit (90s, 15m, 50h)" .name $d) }}{{ end -}}
+{{- $n := atoi (regexFind "^[0-9]+" $d) -}}
+{{- if eq $n 0 }}{{ fail (printf "%s %q must be above zero" .name $d) }}{{ end -}}
+{{- if hasSuffix "h" $d }}{{ mul $n 3600 }}{{ else if hasSuffix "m" $d }}{{ mul $n 60 }}{{ else }}{{ $n }}{{ end -}}
+{{- end -}}
+
 {{/* auth.workload.maxTokenAge in seconds: above 0 and up to 24h; empty is the core's default, 1h. The longest token lifetime the core
 accepts with jwks. */}}
 {{- define "clearance.workloadMaxAgeSeconds" -}}

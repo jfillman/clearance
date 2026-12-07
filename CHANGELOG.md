@@ -47,6 +47,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
   `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
   docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+- **An opt-in alert rule for the chain's health (FS-8).** New chart values `core.alerts.enabled` (default `false`: nothing is
+  rendered), `core.alerts.labels` (`{}`, on both objects, for the operator's selectors) and `core.alerts.verifiedStaleAfter`
+  (default `50h`, one unit). Enabled, the chart renders a `PodMonitor` for the core pods and a `PrometheusRule` with
+  `ClearanceChainSuspect` (critical, `clearance_chain_suspect == 1`, `for: 0m`) and `ClearanceChainVerificationStale` (warning: no
+  clean background pass within `verifiedStaleAfter`, `for: 2h` so a core on its first pass does not fire). Needs the Prometheus
+  Operator's CRDs. The chart refuses to render when it is enabled and `core.metricsListen` is empty, and when
+  `verifiedStaleAfter` is not longer than `core.verifyInterval`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md; the rules have a `promtool test rules` case in the render tests.
 
 ### Security
 

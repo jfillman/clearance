@@ -1366,6 +1366,20 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records
     the last clean pass covered, 0 before the first), `clearance_chain_verified_timestamp_seconds` (when it ended, 0 before the
     first) and `clearance_chain_suspect` (0 or 1).
+  - **Alerts (FS-8, Beta).** Chart `core.alerts.enabled: true` renders a `PodMonitor` for the core pods and a `PrometheusRule`
+    (Prometheus Operator CRDs needed; `core.alerts.labels` carries the labels your operator selects on). It needs
+    `core.metricsListen`: the chart refuses to render without it. Two alerts:
+    - `ClearanceChainSuspect` (critical): `clearance_chain_suspect == 1`, `for: 0m`. Writes are refused. The first bad seq is in the
+      `/readyz` body (reach the pod directly); a restart does not clear the condition.
+    - `ClearanceChainVerificationStale` (warning): `clearance_chain_verified_timestamp_seconds == 0 or time() - clearance_chain_verified_timestamp_seconds > verifiedStaleAfter`
+      (default `50h`: two intervals of margin over the default 24h), `for: 2h`. The timestamp is 0 until the first clean pass, so a
+      fresh core matches the expression from its start; the 2 h `for` is the room for that first pass. On a 1M-record chain the
+      first pass starts at once after a start from a checkpoint (about a minute after a start from genesis) and verifies at about
+      30,000 to 60,000 records/s depending on CPU, so it ends in well under a minute; 2 h covers chains of 100M records and
+      more at the low rate. There is no `> 0` guard on purpose: a core that never completes a first pass should fire, and a guard
+      would silence exactly that. A core whose pass keeps failing, or that restarts before a pass ends for longer than 2 h, fires too.
+      `verifiedStaleAfter` must be longer than `core.verifyInterval`. While the core is chain-suspect no pass is clean, so both alerts
+      fire after 2 h; route the critical one first.
 - **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
   count to `clearance_verified_checkpoints` (`count`, `head`, `origin`, `key_id`, `sig`, `at`), signed by the ledger log key
   when the ledger is on and else by the signing key (`CLEARANCE_SIGNING_KEY_FILE`). With neither key it writes none and says so

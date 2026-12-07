@@ -1,0 +1,117 @@
+package charttest
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+var alertsOn = []string{"-f", "" /* set below */, "--set", "core.alerts.enabled=true", "--set", "core.metricsListen=:9090"}
+
+func alertArgs(extra ...string) []string {
+	a := append([]string{}, alertsOn...)
+	a[1] = valuesFile("full-values.yaml")
+	return append(a, extra...)
+}
+
+// FS-8: the alerts are off by default, and on they render a PodMonitor and a PrometheusRule for the core.
+func TestCoreAlertsOffByDefault(t *testing.T) {
+	for _, o := range render(t, "-f", valuesFile("full-values.yaml")) {
+		if k := o["kind"]; k == "PrometheusRule" || k == "PodMonitor" {
+			t.Errorf("%v rendered with core.alerts.enabled unset", k)
+		}
+	}
+}
+
+func TestCoreAlertsRender(t *testing.T) {
+	objs := render(t, alertArgs("--set", "core.alerts.labels.release=prom")...)
+	rule, pm := find(objs, "PrometheusRule", "t-clearance-core"), find(objs, "PodMonitor", "t-clearance-core")
+	if rule == nil || pm == nil {
+		t.Fatalf("PrometheusRule and PodMonitor: %v", kinds(objs))
+	}
+	for _, o := range []obj{rule, pm} {
+		if get(o, "metadata", "labels", "release") != "prom" {
+			t.Errorf("core.alerts.labels missing on %v", get(o, "kind"))
+		}
+	}
+	if get(pm, "spec", "podMetricsEndpoints", 0, "port") != "metrics" || get(pm, "spec", "selector", "matchLabels", "app.kubernetes.io/component") != "core" {
+		t.Errorf("the PodMonitor scrapes the core's metrics port: %v", get(pm, "spec"))
+	}
+	var names []string
+	for _, r := range get(rule, "spec", "groups", 0, "rules").([]any) {
+		names = append(names, get(r, "alert").(string))
+		if get(r, "alert") == "ClearanceChainVerificationStale" && !strings.HasSuffix(get(r, "expr").(string), "> 180000") {
+			t.Errorf("verifiedStaleAfter 50h is 180000 s: %v", get(r, "expr"))
+		}
+	}
+	if strings.Join(names, ",") != "ClearanceChainSuspect,ClearanceChainVerificationStale" {
+		t.Errorf("alerts %v", names)
+	}
+	// One unit in other forms.
+	m := render(t, alertArgs("--set", "core.alerts.verifiedStaleAfter=3000m")...)
+	for _, r := range get(find(m, "PrometheusRule", "t-clearance-core"), "spec", "groups", 0, "rules").([]any) {
+		if get(r, "alert") == "ClearanceChainVerificationStale" && !strings.HasSuffix(get(r, "expr").(string), "> 180000") {
+			t.Errorf("3000m is 180000 s: %v", get(r, "expr"))
+		}
+	}
+}
+
+func TestCoreAlertsRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"no listener":        {[]string{"-f", valuesFile("full-values.yaml"), "--set", "core.alerts.enabled=true"}, "core.alerts.enabled needs core.metricsListen"},
+		"stale equals":       {alertArgs("--set", "core.verifyInterval=50h", "--set", "core.alerts.verifiedStaleAfter=50h"), "core.alerts.verifiedStaleAfter"},
+		"stale below":        {alertArgs("--set", "core.alerts.verifiedStaleAfter=20h"), "must be longer than core.verifyInterval"},
+		"stale unit in mins": {alertArgs("--set", "core.alerts.verifiedStaleAfter=1440m"), "must be longer than core.verifyInterval"},
+		"stale two units":    {alertArgs("--set", "core.alerts.verifiedStaleAfter=50h30m"), "not a duration of one unit"},
+		"stale zero":         {alertArgs("--set", "core.alerts.verifiedStaleAfter=0h"), "must be above zero"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := helm(t, tc.args...)
+			if err == nil {
+				t.Fatalf("rendered; want a refusal mentioning %q", tc.want)
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Fatalf("refused with %q; want %q", out, tc.want)
+			}
+		})
+	}
+}
+
+// The rendered rules, run through promtool's rule unit tests: each alert fires and does not fire. Skipped without promtool.
+func TestCoreAlertRulesPromtool(t *testing.T) {
+	bin, err := exec.LookPath("promtool")
+	if err != nil {
+		t.Skip("promtool is not on PATH")
+	}
+	rule := find(render(t, alertArgs()...), "PrometheusRule", "t-clearance-core")
+	if rule == nil {
+		t.Fatal("no PrometheusRule")
+	}
+	b, err := yaml.Marshal(get(rule, "spec"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rules.yaml"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests, err := os.ReadFile("testdata/core-alerts-promtool.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tests.yaml"), tests, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "test", "rules", "tests.yaml")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("promtool test rules: %v\n%s", err, out)
+	}
+}
