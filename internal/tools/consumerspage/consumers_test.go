@@ -125,6 +125,9 @@ func copiedAssets(t *testing.T) map[string]bool {
 				got[filepath.Base(f)] = true
 			}
 		}
+		for _, c := range regexp.MustCompile(`(?m)^cp [^\n]* "\$dist/([\w.-]+)"`).FindAllStringSubmatch(sc, -1) {
+			got[c[1]] = true // a file copied under a new name
+		}
 		if strings.Contains(sc, "SHA256SUMS") {
 			got["SHA256SUMS"] = true
 		}
