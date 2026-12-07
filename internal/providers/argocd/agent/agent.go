@@ -170,6 +170,9 @@ type Agent struct {
 	optS     *optState  // the opt-in's memory (the opt-in loop's own)
 	repMu    sync.Mutex // rep
 	rep      report     // the last set of protected pairs the core took
+	// reportUnknown: the last report got no answer (or a server error), so the core may hold a set other than the one last
+	// acknowledged; until a report is acknowledged no pair counts as held (pairAccepted) and rep is not reused.
+	reportUnknown bool
 	// explained: the opt-outs the core has been told about (memory; a restart tells it once more, inside its hourly bound)
 	explained    map[string]bool
 	lastSend     time.Time // when the core last took a report

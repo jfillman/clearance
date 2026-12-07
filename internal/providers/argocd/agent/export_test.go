@@ -25,3 +25,9 @@ const (
 	LabelAppEnv  = "hangar.io/env"
 	AnnRelease   = "hangar.io/release-id"
 )
+
+// SetMaxReportPairs sets the report's pair cap for a test and returns the old one.
+func SetMaxReportPairs(n int) int { old := maxReportPairs; maxReportPairs = n; return old }
+
+// DefaultMaxReportPairs is the cap the agent assumes the core holds.
+const DefaultMaxReportPairs = defaultMaxReportPairs
