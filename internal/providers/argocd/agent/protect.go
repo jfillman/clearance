@@ -33,16 +33,60 @@ type report struct {
 	at     time.Time
 }
 
-// pairsOf is the sorted, de-duplicated set of pairs the Applications that ask for protection make, and its digest.
-// An Application whose environment is ambiguous (blocked) is not in it; one whose environment is unknown makes the
-// whole set unknown (reportPairs does not send it).
-func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
+// maxReportPairs is the most pairs one report may hold: the core's cap (gate.MaxProtectedPairs; a test pins the two equal).
+const defaultMaxReportPairs = 5000
+
+var maxReportPairs = defaultMaxReportPairs
+
+// pairsOfCapped is the sorted, de-duplicated set of pairs the Applications that ask for protection make, and its digest,
+// with the core's cap kept. An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its
+// plugin source still carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs
+// does not send it). Every caller that compares against what was reported must pass the predicate reportPairs passes. Cap: every carried pair is always in the set (a render may register under
+// it), and the target pairs of the Applications that make one are added in the order of the Applications' names while there
+// is room. The ones left out wait for a later pass, when the Applications moved before them have been read back and their old
+// pairs have left; waiting says how many, carried how many distinct pairs the plugin sources carry, and movable how many
+// Applications move to a pair that is already in the set (another Application carries it), which needs no room: only one
+// canRewrite says the agent can rewrite counts, since one it leaves alone keeps its old pair. Carried
+// pairs alone over the cap make a report the core refuses, as before.
+func pairsOfCapped(classes []appClass, canRewrite func(appClass) bool) (pairs []client.ProtectedPair, digest string, waiting, carried, movable int) {
 	seen := map[client.ProtectedPair]bool{}
 	for _, c := range classes {
-		// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
-		// refuse the whole report: that Application is blocked in switchApp and left out here.
-		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
-			seen[client.ProtectedPair{App: c.gateApp, Env: c.env}] = true
+		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
+		// a render registers under it until a rewrite has landed and been read back from the cluster (CF-1).
+		if c.protectedIntent() {
+			for _, p := range c.carried {
+				seen[client.ProtectedPair{App: p.App, Env: p.Env}] = true
+			}
+		}
+	}
+	carried = len(seen)
+	// Spare slots go to the targets of Applications the agent can rewrite first, then to the others (a foreign Application,
+	// one in a namespace the agent is not configured for), in the order of the names within each: a target nobody will
+	// rewrite to must not hold the last slot while a relabel the agent can do waits. With no canRewrite none counts as
+	// rewritable and the order is the names' alone.
+	for round := 0; round < 2; round++ {
+		for _, c := range classes { // sorted by name: the same Applications are in the batch on every pass
+			rewritable := canRewrite != nil && canRewrite(c)
+			if rewritable != (round == 0) {
+				continue
+			}
+			// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
+			// refuse the whole report: that Application is blocked in switchApp and left out here.
+			if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
+				p := client.ProtectedPair{App: c.gateApp, Env: c.env}
+				switch {
+				case seen[p]:
+					// Only an Application the agent can rewrite moves off its old pair; one it leaves alone (set up on the
+					// plugin by hand, or aimed somewhere it may not switch) keeps carrying it, so it frees no room.
+					if !carries(c.carried, p) && rewritable {
+						movable++
+					}
+				case len(seen) < maxReportPairs:
+					seen[p] = true
+				default:
+					waiting++
+				}
+			}
 		}
 	}
 	out := make([]client.ProtectedPair, 0, len(seen))
@@ -57,7 +101,24 @@ func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 	})
 	raw, _ := json.Marshal(out)
 	sum := sha256.Sum256(raw)
-	return out, hex.EncodeToString(sum[:])
+	return out, hex.EncodeToString(sum[:]), waiting, carried, movable
+}
+
+// rewritable says whether switchApp could rewrite the Application: it makes every check switchApp makes about the
+// Application itself (switchBlocked).
+func (a *Agent) rewritable(c appClass) bool {
+	_, why := a.switchBlocked(c)
+	return why == ""
+}
+
+// carries says whether p is one of the pairs an Application's plugin sources carry.
+func carries(carried []Pair, p client.ProtectedPair) bool {
+	for _, c := range carried {
+		if c.App == p.App && c.Env == p.Env {
+			return true
+		}
+	}
+	return false
 }
 
 // reportPairs makes sure the core holds the current set: it reports when the set changed since the core last took
@@ -80,7 +141,30 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 			return false
 		}
 	}
-	pairs, digest := pairsOf(classes)
+	pairs, digest, waiting, carried, movable := pairsOfCapped(classes, a.rewritable)
+	if carried > maxReportPairs {
+		a.warnOnce("core/protection-cap", fmt.Sprintf("the pairs the plugin sources carry (%d) exceed the core's cap of %d per report: the core refuses the report and no Application is rewritten until fewer pairs are carried", carried, maxReportPairs))
+	} else {
+		a.unwarn("core/protection-cap")
+	}
+	if waiting > 0 {
+		a.warnOnce("core/protection-batch", fmt.Sprintf("a relabel is being done in batches: %d Application pairs wait for room in the core's report of %d pairs (they move as earlier ones are read back)", waiting, maxReportPairs))
+	} else {
+		a.unwarn("core/protection-batch")
+	}
+	// Carried pairs that fill the cap leave no room for any target: nothing is read back, so nothing moves. A carried pair is
+	// never dropped to make room (a render may still register under it), so this does not clear by itself. A report that is
+	// full only because some targets fitted is not a stall: those Applications move, and the rest wait for the next batch.
+	// Nor is one where an Application moves to a pair another already carries: its rewrite needs no room, and when it is
+	// read back its old pair leaves and makes room for the next.
+	if waiting > 0 && carried >= maxReportPairs && movable == 0 {
+		why := fmt.Sprintf("the report is full of pairs the plugin sources still carry (%d of the core's cap of %d) and %d more wait for room: no Application can move to its new pair. Relabelling fewer Applications at a time does not help at the cap; the cluster must carry fewer than %d distinct app/environment pairs (remove or consolidate protected pairs)",
+			carried, maxReportPairs, waiting, maxReportPairs)
+		a.log.Warn(why, "carried", carried, "cap", maxReportPairs, "waiting", waiting)
+		a.opt().status["core/protection-cap"] = why
+	} else {
+		a.opt().status["core/protection-cap"] = ""
+	}
 	cur := make([]Pair, len(pairs))
 	for i, p := range pairs {
 		cur[i] = Pair{p.App, p.Env}
@@ -158,7 +242,9 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 		return out
 	}
 	reason := optOutReason(classes, removed, cur, unexplained)
-	if (len(removed) > 0 || reason != "") && len(added) > 0 { // the additions first, on their own (also beside an opt-out's explanation)
+	// (Not when the union of the held set and the additions would pass the core's cap: then one report carries both, as a
+	// batched relabel needs, and the removal's debounce applies to it.)
+	if (len(removed) > 0 || reason != "") && len(added) > 0 && len(prev)+len(added) <= maxReportPairs { // the additions first, on their own (also beside an opt-out's explanation)
 		union := append(append([]Pair(nil), prev...), added...)
 		sort.Slice(union, func(i, j int) bool {
 			if union[i].App != union[j].App {
@@ -244,12 +330,21 @@ func (a *Agent) send(ctx context.Context, req *client.ProtectionRequest, cur []P
 			}
 			a.noteRefused(ctx, err)
 		}
+		if ae := (*client.APIError)(nil); !errors.As(err, &ae) || ae.Status >= 500 {
+			// No answer, or a failure inside the core: the report may have been committed. What the core holds is unknown
+			// until a report is acknowledged, so the last acknowledged digest is not reused and no pair counts as held.
+			a.repMu.Lock()
+			a.reportUnknown = true
+			a.rep = report{}
+			a.repMu.Unlock()
+		}
 		a.warnOnce("core/protection", "the protected pairs could not be reported to the core (removals wait; the core keeps the last set): "+truncate(err.Error(), 200))
 		return 0, false
 	}
 	a.opt().status["core/protection"] = ""
 	a.repMu.Lock()
 	a.refusedSince = time.Time{}
+	a.reportUnknown = false
 	a.lastSend = a.now()
 	a.repMu.Unlock()
 	a.forgetOnce(ctx, "report-refused")
@@ -332,10 +427,13 @@ func optOutReason(classes []appClass, removed, cur []Pair, unexplained []appClas
 				who = append(who, c.key())
 			}
 		}
-		if len(who) > 0 {
+		switch {
+		case len(who) > 0:
 			parts = append(parts, fmt.Sprintf("%s no longer asks (%s/%s)", strings.Join(who, ", "), p.App, p.Env))
-		} else {
+		case len(classes) == 0: // no Application is in the agent's view at all: the one case a deletion can be told from a rename
 			parts = append(parts, fmt.Sprintf("application deleted (%s/%s)", p.App, p.Env))
+		default: // an app name is no evidence of deletion (a relabel to another app leaves the Application in place)
+			parts = append(parts, fmt.Sprintf("no Application carries the pair any more (%s/%s)", p.App, p.Env))
 		}
 	}
 	if len(parts) == 0 {
@@ -349,9 +447,10 @@ func optOutReason(classes []appClass, removed, cur []Pair, unexplained []appClas
 }
 
 // reportedMatches says whether the core holds the set the Applications make now: an unlabelling that follows an
-// opt-out waits for this, so a removal is on the core's record before the namespace is touched.
+// opt-out waits for this, so a removal is on the core's record before the namespace is touched. It selects the pairs with
+// the rule reportPairs uses (a.rewritable): at the cap a different rule picks other target pairs and never matches.
 func (a *Agent) reportedMatches(classes []appClass) bool {
-	_, digest := pairsOf(classes)
+	_, digest, _, _, _ := pairsOfCapped(classes, a.rewritable)
 	a.repMu.Lock()
 	defer a.repMu.Unlock()
 	return a.rep.digest == digest
