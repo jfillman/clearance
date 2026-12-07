@@ -12,9 +12,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ### Fixed
 
 - Argo CD agent: an Application an exemption released, and that the rule gates again, now waits for the core to take its
-  protected pair like every other switch while the core is reachable (the agent's last call to it got an HTTP answer, of any
-  status: a 4xx or a 5xx counts as reachable). Before, it was switched at once, so if the report failed or was refused, or the
-  5,000-pair cap left its pair out, its changes could clear at tier 0 until the core held the pair. With no answer from the
+  protected pair like every other switch while the core is reachable (the agent's last call to it got a 2xx or 4xx answer; a 5xx or no answer counts as unreachable). Before, it was switched at once, so if the report failed or was refused, or the
+  5,000-pair cap left its pair out, its changes could clear at tier 0 until the core held the pair. With a 5xx or no answer from the
   core it is still switched at once: the plugin registers nothing then, and the switch stops the Application rendering
   unprotected.
 

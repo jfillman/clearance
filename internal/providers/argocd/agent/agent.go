@@ -173,7 +173,7 @@ type Agent struct {
 	// reportUnknown: the last report got no answer (or a server error), so the core may hold a set other than the one last
 	// acknowledged; until a report is acknowledged no pair counts as held (pairAccepted) and rep is not reused.
 	reportUnknown bool
-	// coreAnswered: the agent's last call to the core got an HTTP answer (any status, a 4xx or a 5xx included); false when it
+	// coreAnswered: the agent's last call to the core got a 2xx or 4xx answer; false for a 5xx or no answer, and
 	// got none (and before any call). The re-gate of an exemption-released Application switches at once only when it is false.
 	coreAnswered bool
 	// explained: the opt-outs the core has been told about (memory; a restart tells it once more, inside its hourly bound)
@@ -344,8 +344,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// answerTracker wraps the core and notes, after every call, whether it got an HTTP answer. An answer of any status counts
-// (a 4xx or a 5xx: the core is up); a transport error or no answer does not. Cancellation of the agent's own context is not
+// answerTracker wraps the core and notes, after every call, whether it got an answer it can act on. A 2xx or 4xx counts (the
+// core is up, a 408 or 429 included); a 5xx or a transport error does not (an unhealthy core cannot take a registration either). Cancellation of the agent's own context is not
 // the core's silence, so it leaves the note as it was.
 type answerTracker struct {
 	Core
@@ -354,7 +354,7 @@ type answerTracker struct {
 
 func (t *answerTracker) note(ctx context.Context, err error) {
 	var ae *client.APIError
-	answered := err == nil || errors.As(err, &ae)
+	answered := err == nil || (errors.As(err, &ae) && ae.Status < 500)
 	if !answered && ctx.Err() != nil {
 		return
 	}
@@ -387,7 +387,7 @@ func (t *answerTracker) ProtectionSeq(ctx context.Context, cluster string) (int6
 	return s, p, err
 }
 
-// coreReachable is whether the agent's last call to the core got an HTTP answer (any status).
+// coreReachable is whether the agent's last call to the core got a 2xx or 4xx answer.
 func (a *Agent) coreReachable() bool {
 	a.repMu.Lock()
 	defer a.repMu.Unlock()

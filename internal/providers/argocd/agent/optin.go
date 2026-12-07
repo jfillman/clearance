@@ -727,7 +727,7 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		}
 		// A pair is added at the core before its Application is switched: not until the core has taken it. That holds for an
 		// Application an exemption released that the rule gates again as well (CF-4), while the core is reachable: the agent's
-		// last call to it got an HTTP answer, of any status (a 4xx or a 5xx included). Then the plugin registers under whatever
+		// last call to it got a 2xx or 4xx answer (a 5xx or no answer counts as unreachable). Then the plugin registers under whatever
 		// the core holds, so a switch ahead of the pair would clear its changes at tier 0. With no answer the plugin registers
 		// nothing (it serves a cached clearance or holds: providers/argocd/cmp/cmp.go:179, errors.go:80), and the switch is what
 		// stops the exempted Application from rendering unprotected: then it is made at once, and its pair is in every report.

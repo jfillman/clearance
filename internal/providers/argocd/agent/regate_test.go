@@ -63,8 +63,9 @@ func TestAReGatedApplicationWaitsWhenTheCoreRefusesItsPair(t *testing.T) {
 	}
 }
 
-// The same for a 5xx: the core answered, so it is reachable.
-func TestAReGatedApplicationWaitsWhenTheCoreAnswersWithAServerError(t *testing.T) {
+// A 5xx is not an answer the plugin can use (an unhealthy core cannot take a registration either): the core counts as
+// unreachable, and the re-gate switches at once.
+func TestAReGatedApplicationIsSwitchedAtOnceWhenTheCoreAnswersWithAServerError(t *testing.T) {
 	w := releasedWorld(t)
 	revoke(w)
 	w.core.refuse = func(*client.ProtectionRequest) error {
@@ -72,8 +73,8 @@ func TestAReGatedApplicationWaitsWhenTheCoreAnswersWithAServerError(t *testing.T
 	}
 	w.clock.add(11 * time.Minute)
 	_ = w.reconcile()
-	if w.isSwitched("web-prod") {
-		t.Fatal("switched while the core has not taken its pair")
+	if !w.isSwitched("web-prod") {
+		t.Fatal("not switched while the core answers with a server error")
 	}
 }
 
