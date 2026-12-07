@@ -16,7 +16,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
   checkpoint whose signature verifies with a key the core holds. A chain shorter than a signed checkpoint, or whose record at the
   checkpoint has another hash (a rewrite from an earlier record, however consistent), is refused at start with a named error;
-  a checkpoint that does not verify is skipped and logged, and the start falls back to genesis. The start logs where it began.
+  a checkpoint that does not verify (or is malformed, including an infinite time) is skipped and logged, and the start falls back to
+  genesis. A checkpoint is never replaced: when a row already exists for the count (for example one signed by a rotated-out key),
+  the core logs that it was not replaced instead of success. The start logs where it began.
   Migration 5 (`verified-checkpoints`) is an expand migration: the release before runs on its schema. The first start after the
   upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
   the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.

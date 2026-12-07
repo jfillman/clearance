@@ -373,7 +373,8 @@ func TestThePreviousReleaseRunsOnTheSchemaOfMigrationFive(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendN(t, cand, 4)
-	if err := cand.WriteCheckpoint(bg, evidence.Checkpoint{Count: 4, Head: cand.committedHead().Head}, newEd(t, "k1", "o")); err != nil {
+	k := newEd(t, "k1", "o") // one key: it signs the checkpoint and verifies it on the last start
+	if err := cand.WriteCheckpoint(bg, evidence.Checkpoint{Count: 4, Head: cand.committedHead().Head}, k); err != nil {
 		t.Fatal(err)
 	}
 	cand.Close()
@@ -387,9 +388,81 @@ func TestThePreviousReleaseRunsOnTheSchemaOfMigrationFive(t *testing.T) {
 	}
 	back.Close()
 	// Back on the new release: the old checkpoint (count 4) is a prefix of the chain, and the start reads the 2 after it.
-	_, _, err = openWith(t, dsn, keysOf(newEd(t, "k1", "o").verifier()))
+	s, rows, err := openWith(t, dsn, keysOf(k.verifier()))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if from := s.StartedFrom(); !from.FromCheckpoint || from.Count != 4 || len(from.Skipped) != 0 || *rows != 2 {
+		t.Fatalf("the start did not resume from the count-4 checkpoint over the 2 new records: rows %d, %+v", *rows, from)
+	}
+}
+
+// A second checkpoint at a count that already has a row is not stored, and says so: after a key rotation the old row at the
+// count is one the core cannot verify, and the start from genesis writes a checkpoint at that same count.
+func TestACheckpointAtACountThatHasARowIsNotReplacedAndSaysSo(t *testing.T) {
+	dsn, hs := chainOf(t, 5)
+	old, rotated := newEd(t, "k-old", "o"), newEd(t, "k-new", "o")
+	checkpoint(t, dsn, hs, 5, old)
+	s, rows, err := openWith(t, dsn, keysOf(rotated.verifier()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if from := s.StartedFrom(); from.FromCheckpoint || *rows != 5 || len(from.Skipped) != 1 || from.Skipped[0] != "count=5 "+SkipUnknownKey {
+		t.Fatalf("rows %d, %+v", *rows, from)
+	}
+	wrote, err := s.WriteStartCheckpoint(bg, rotated)
+	if wrote || !errors.Is(err, ErrCheckpointExists) {
+		t.Fatalf("WriteStartCheckpoint = %v %v, want false and ErrCheckpointExists", wrote, err)
+	}
+	if err := s.WriteCheckpoint(bg, evidence.Checkpoint{Count: 5, Head: hs[4]}, rotated); !errors.Is(err, ErrCheckpointExists) {
+		t.Fatalf("WriteCheckpoint = %v, want ErrCheckpointExists", err)
+	}
+	// The row is the old one, untouched.
+	var key string
+	conn, cerr := pgx.Connect(bg, dsn)
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	defer conn.Close(bg)
+	if err := conn.QueryRow(bg, `SELECT key_id FROM clearance_verified_checkpoints WHERE count = 5`).Scan(&key); err != nil || key != "k-old" {
+		t.Fatalf("the stored row: %q %v", key, err)
+	}
+	// Once the chain grows, the next full verification stores a checkpoint at the higher count and the start uses it.
+	appendN(t, s, 2)
+	s.Close()
+	s2, _, err := openWith(t, dsn, keysOf(rotated.verifier()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wrote, err := s2.WriteStartCheckpoint(bg, rotated); !wrote || err != nil {
+		t.Fatalf("WriteStartCheckpoint on the longer chain = %v %v", wrote, err)
+	}
+	s2.Close()
+	s3, rows, err := openWith(t, dsn, keysOf(rotated.verifier()))
+	if err != nil || !s3.StartedFrom().FromCheckpoint || s3.StartedFrom().Count != 7 || *rows != 0 {
+		t.Fatalf("rows %d, %+v, %v", *rows, s3.StartedFrom(), err)
+	}
+}
+
+// A row whose time is infinity cannot scan into a time.Time: it is skipped as malformed, as any other bad row, not a
+// failure to start.
+func TestACheckpointWithAnInfiniteTimeIsSkippedAsMalformed(t *testing.T) {
+	for _, at := range []string{"infinity", "-infinity"} {
+		t.Run(at, func(t *testing.T) {
+			dsn, hs := chainOf(t, 8)
+			k := newEd(t, "k1", "o")
+			checkpoint(t, dsn, hs, 4, k)
+			checkpoint(t, dsn, hs, 6, k)
+			sqlOn(t, dsn, `UPDATE clearance_verified_checkpoints SET at = $1::timestamptz WHERE count = 6`, at)
+			s, rows, err := openWith(t, dsn, keysOf(k.verifier()))
+			if err != nil {
+				t.Fatalf("Open = %v, want the row skipped", err)
+			}
+			from := s.StartedFrom()
+			if !from.FromCheckpoint || from.Count != 4 || *rows != 4 || len(from.Skipped) != 1 || from.Skipped[0] != "count=6 "+SkipMalformed {
+				t.Fatalf("rows %d, %+v", *rows, from)
+			}
+		})
 	}
 }
 
