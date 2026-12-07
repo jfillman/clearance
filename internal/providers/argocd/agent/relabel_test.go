@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -559,6 +561,53 @@ func TestAForeignApplicationDoesNotHideAStall(t *testing.T) {
 	hand := strings.Replace(handPlugin, `"string":"web"`, `"string":"a"`, 1) // carries a/prod
 	w.addApp("f-prod", "app-a", protect(), hand)
 	setLabel(w, "f-prod", agent.LabelAppName, "b") // targets b/prod, which b-prod carries; the agent never rewrites it
+	setLabel(w, "b-prod", agent.LabelAppName, "c") // to c/prod, which waits for room that never comes
+	var stall string
+	for pass := 0; pass < 6 && stall == ""; pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		var st map[string]string
+		_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+		stall = st["core/protection-cap"]
+	}
+	if stall == "" {
+		t.Fatalf("the full set is not reported as a stall; the core holds %q", heldPairs(w))
+	}
+	if heldPairs(w) != "a/prod,b/prod" {
+		t.Fatalf("a carried pair was dropped to make room: the core holds %q", heldPairs(w))
+	}
+}
+
+// The same for an Application the agent switched whose destination has since moved to a namespace the agent is not configured
+// for: switchApp blocks it, so it keeps carrying its old pair and a move to a carried pair frees no room for it.
+func TestAnApplicationAimedOutsideTheConfiguredNamespacesDoesNotHideAStall(t *testing.T) {
+	old := agent.SetMaxReportPairs(2)
+	defer agent.SetMaxReportPairs(old)
+	w := newOptWorld(t)
+	a, err := agent.New(agent.Config{AppLabel: agent.LabelAppName, EnvLabel: agent.LabelAppEnv, ReleaseAnnotation: agent.AnnRelease, Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
+		OptIn: agent.OptIn{Enabled: true, DenyApps: agent.DefaultDenyApps, Namespaces: []string{"app-*"}}},
+		w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Load(bg); err != nil {
+		t.Fatal(err)
+	}
+	w.a = a
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	w.addApp("a-prod", "app-a", protect())
+	w.addApp("b-prod", "app-a", protect())
+	w.mustReconcile()
+	if heldPairs(w) != "a/prod,b/prod" {
+		t.Fatalf("setup: the core holds %q", heldPairs(w))
+	}
+	for i := range w.kube.apps {
+		if w.kube.apps[i].Name == "a-prod" {
+			w.kube.apps[i].DestNS = "elsewhere" // not app-*: switchApp blocks it
+		}
+	}
+	setLabel(w, "a-prod", agent.LabelAppName, "b") // targets b/prod, which b-prod carries
 	setLabel(w, "b-prod", agent.LabelAppName, "c") // to c/prod, which waits for room that never comes
 	var stall string
 	for pass := 0; pass < 6 && stall == ""; pass++ {

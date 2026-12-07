@@ -37,7 +37,7 @@ type report struct {
 // An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its plugin source still
 // carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs does not send it).
 func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
-	out, digest, _, _, _ := pairsOfCapped(classes)
+	out, digest, _, _, _ := pairsOfCapped(classes, nil)
 	return out, digest
 }
 
@@ -50,9 +50,10 @@ var maxReportPairs = defaultMaxReportPairs
 // it), and the target pairs of the Applications that make one are added in the order of the Applications' names while there
 // is room. The ones left out wait for a later pass, when the Applications moved before them have been read back and their old
 // pairs have left; waiting says how many, carried how many distinct pairs the plugin sources carry, and movable how many
-// Applications move to a pair that is already in the set (another Application carries it), which needs no room. Carried
+// Applications move to a pair that is already in the set (another Application carries it), which needs no room: only one
+// canRewrite says the agent can rewrite counts, since one it leaves alone keeps its old pair. Carried
 // pairs alone over the cap make a report the core refuses, as before.
-func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest string, waiting, carried, movable int) {
+func pairsOfCapped(classes []appClass, canRewrite func(appClass) bool) (pairs []client.ProtectedPair, digest string, waiting, carried, movable int) {
 	seen := map[client.ProtectedPair]bool{}
 	for _, c := range classes {
 		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
@@ -73,7 +74,7 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 			case seen[p]:
 				// Only an Application the agent can rewrite moves off its old pair; one it leaves alone (set up on the
 				// plugin by hand, or aimed somewhere it may not switch) keeps carrying it, so it frees no room.
-				if !carries(c.carried, p) && rewritable(c) {
+				if !carries(c.carried, p) && canRewrite != nil && canRewrite(c) {
 					movable++
 				}
 			case len(seen) < maxReportPairs:
@@ -98,9 +99,10 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 	return out, hex.EncodeToString(sum[:]), waiting, carried, movable
 }
 
-// rewritable says whether switchApp could rewrite the Application, by the checks it makes without the agent's configuration.
-func rewritable(c appClass) bool {
-	return !c.foreign && inCluster(c.app) && c.app.DestNS != ""
+// rewritable says whether switchApp could rewrite the Application, by the checks it makes before it reads the sources: not
+// foreign, aimed at this cluster, at a destination namespace the agent is configured for.
+func (a *Agent) rewritable(c appClass) bool {
+	return !c.foreign && c.blockedWhy == "" && inCluster(c.app) && a.configured(c.app.DestNS)
 }
 
 // carries says whether p is one of the pairs an Application's plugin sources carry.
@@ -133,7 +135,7 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 			return false
 		}
 	}
-	pairs, digest, waiting, carried, movable := pairsOfCapped(classes)
+	pairs, digest, waiting, carried, movable := pairsOfCapped(classes, a.rewritable)
 	if carried > maxReportPairs {
 		a.warnOnce("core/protection-cap", fmt.Sprintf("the pairs the plugin sources carry (%d) exceed the core's cap of %d per report: the core refuses the report and no Application is rewritten until fewer pairs are carried", carried, maxReportPairs))
 	} else {
