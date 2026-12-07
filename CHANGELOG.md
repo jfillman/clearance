@@ -29,6 +29,7 @@ below lists. Read it and `docs/upgrade.md` before upgrading.
 
 ### Added
 
+- **PC-6: the golden decision corpus is a release asset (beta).** The release attaches `golden-corpus.jsonl` and `golden-subjects.jsonl` (from `testdata/golden/`), covered by `SHA256SUMS`, and `docs/consumers.md` lists them: the decision-replay corpus, and the gate subject corpus with the gate policy each line was recorded under.
 - **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
   first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
   built; every other path answers 503 meanwhile. `GET /readyz` answers 503 with the new body
