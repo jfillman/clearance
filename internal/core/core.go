@@ -8,6 +8,7 @@
 //	CLEARANCE_DB_AUTH             password (default: the DSN's password) or iam (a token per connection; docs/core.md, Database authentication)
 //	CLEARANCE_DB_IAM_PROVIDER, CLEARANCE_DB_IAM_REGION, CLEARANCE_DB_SSL_ROOT_CERT_FILE   iam only: the token provider, its region, the pinned CA
 //	CLEARANCE_LISTEN              listen address (default :8080)
+//	CLEARANCE_METRICS_LISTEN      host:port for /metrics (Go runtime numbers and the verify gauges); unset: none (metrics.go)
 //	CLEARANCE_PROVIDERS           the registered providers, JSON (server.Provider; required to serve decisions)
 //	CLEARANCE_BUNDLES, CLEARANCE_BUNDLE_SOURCES, CLEARANCE_BUNDLE_SOURCE_WAIT, CLEARANCE_ENV_*
 //	                              the policy bundles and environment naming (internal/bundles; default: the core
@@ -210,6 +211,10 @@ type Config struct {
 	// trust inputs.
 	VerifyListen string
 	Statements   server.StatementOptions
+	// MetricsListen is the opt-in /metrics listener's address (CLEARANCE_METRICS_LISTEN, FS-7): the Go runtime's memory and
+	// goroutine numbers, the verify-progress gauges and the deprecation counter, as Prometheus text on its own port. ""
+	// (the default): no listener. It opens before the chain is verified, so the start can be watched. Unauthenticated.
+	MetricsListen string
 	// VerifyProgress, when set, is called as Build verifies the stored chain from genesis (verified records, chain length).
 	// It runs on Build's goroutine and must not block. Run uses it for /readyz and the verify gauge.
 	VerifyProgress func(verified, of int64)
@@ -425,6 +430,11 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.VerifyInterval, err = ParseVerifyInterval(get("CLEARANCE_VERIFY_INTERVAL", "")); err != nil {
 		return cfg, err
+	}
+	if cfg.MetricsListen = get("CLEARANCE_METRICS_LISTEN", ""); cfg.MetricsListen != "" {
+		if _, port, perr := net.SplitHostPort(cfg.MetricsListen); perr != nil || port == "" {
+			return cfg, fmt.Errorf("CLEARANCE_METRICS_LISTEN %q is not host:port", cfg.MetricsListen)
+		}
 	}
 	cfg.TokenIssuer = get("CLEARANCE_TOKEN_ISSUER", gate.DefaultTokenIssuer)
 	if len(cfg.TokenIssuer) > 200 || strings.ContainsAny(cfg.TokenIssuer, " \t\r\n") {
@@ -1146,8 +1156,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		}
 	}
-	serveErr := make(chan error, 3)
-	var hs, ts *http.Server
+	serveErr := make(chan error, 4)
+	var hs, ts, ms *http.Server
 	if ln != nil {
 		hs = newSrv(cfg.Listen)
 		go func() { serveErr <- hs.Serve(ln) }()
@@ -1164,12 +1174,26 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	shutdown := func() {
 		sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
 		defer cancel()
+		if ms != nil {
+			_ = ms.Shutdown(sctx)
+		}
 		if hs != nil {
 			_ = hs.Shutdown(sctx)
 		}
 		if ts != nil {
 			_ = ts.Shutdown(sctx)
 		}
+	}
+	// The opt-in metrics listener opens with the others, so the verify gauges can be scraped while the chain is verified.
+	if cfg.MetricsListen != "" {
+		mln, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			shutdown()
+			return fmt.Errorf("core: metrics listen %s: %w", cfg.MetricsListen, err)
+		}
+		ms = MetricsServer(cfg.MetricsListen, prog)
+		go func() { serveErr <- ms.Serve(mln) }()
+		log.Info("clearance core metrics serving (unauthenticated)", "addr", mln.Addr().String())
 	}
 	log.Info("clearance core listening; verifying before it serves", "addr", first.Addr().String())
 	type built struct {
@@ -1264,6 +1288,9 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	if vs != nil {
 		_ = vs.Shutdown(sctx)
+	}
+	if ms != nil {
+		_ = ms.Shutdown(sctx)
 	}
 	stopLoops()
 	<-loopsDone
