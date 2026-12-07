@@ -18,7 +18,7 @@ changes too (FS-3): it listens before it verifies the chain, answers `/healthz` 
 it is ready, and the core chart's resource defaults are now requests of 500m CPU and 128Mi memory with a 512Mi memory limit
 (was 50m, 64Mi and 256Mi; still no CPU limit). It also carries release lines from `release/X.Y` for patch releases of an older
 minor version, the published witness chart and the contract and schema release assets, a deprecation registry, the
-embedded clearance-ui 0.3.0, the start-time measurement (FS-1) and database lookups for outcomes and statements (FS-2), and the golden corpus as release assets (PC-6).
+embedded clearance-ui 0.3.0, the start-time measurement (FS-1) and database lookups for outcomes and statements (FS-2), the golden corpus as release assets (PC-6), and bounded reads of a sync stream (CF-3).
 
 **Upgrade note: the Argo CD provider's labels and release-id annotation are no longer built in.** An install that relied on
 the app label, the environment label and the release-id annotation names that were built in must now set all three (agent
