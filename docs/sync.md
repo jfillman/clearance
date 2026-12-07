@@ -587,7 +587,9 @@ on only for streams whose sender's checkpoints are witnessed.
 **What was stored before is re-verified, on read.** Rows are immutable and the keys can be set after streams exist, so a stored
 checkpoint or partial attestation may never have been checked. `GET /v1/sync/streams/{id}` on the core verifies the notes the
 stream holds against the keys, newest first, at most 512 notes it has not verified yet per read, and remembers each result for the
-life of the process (the keys are fixed for it, so a restart, which a key change is, checks them all again). The answer carries:
+life of the process (the keys are fixed for it, so a restart, which a key change is, checks them all again). The read is bounded
+by the budget, not by the stream's age: it fetches only the newest unverified notes from the stream's primary keys and counts the
+rest. The answer carries:
 
 ```json
 "witness": {"status": "failing", "required": 1, "checked": 4, "total": 4, "failing_count": 2,

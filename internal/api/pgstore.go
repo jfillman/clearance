@@ -682,6 +682,13 @@ func (s *PG) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttes
 	return s.R.SyncAttestations(ctx, id)
 }
 
+func (s *PG) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	return s.R.SyncNoteCounts(ctx, id)
+}
+func (s *PG) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	return s.R.SyncNotes(ctx, id, kind, lo, hi, limit)
+}
+
 func (s *PG) SigningKeys(ctx context.Context, since time.Time) ([]store.SigningKey, error) {
 	return s.R.SigningKeys(ctx, since)
 }
