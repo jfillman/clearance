@@ -186,6 +186,10 @@ func (s *Service) VerifyAgainstChain(ctx context.Context) error {
 	if err := s.lg.Audit(ctx, s.chain); err != nil {
 		return err
 	}
+	// One consistent point: the audit is bounded by the volume's size read before it, the root by the checkpoint read here, and
+	// the chain's head is read after both. The chain only grows and the ledger and the checkpoints trail it, so a volume or a
+	// checkpoint that advances during the pass is never ahead of the head read last: only a chain that is really shorter
+	// than a checkpoint is behind. Reading the head first would make normal growth look like a short chain the other way.
 	held, err := s.st.LedgerCheckpoint(ctx)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil

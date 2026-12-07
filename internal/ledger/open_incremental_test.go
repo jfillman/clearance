@@ -171,3 +171,59 @@ func TestChainBehindStillRefusesAtStartFromACheckpoint(t *testing.T) {
 		t.Fatal("the refusal read records: it must be O(1)")
 	}
 }
+
+// hookChain runs fn once, on the first chain read after arm, as the pass is under way.
+type hookChain struct {
+	ledger.Chain
+	mu    sync.Mutex
+	armed bool
+	fn    func()
+}
+
+func (h *hookChain) Records(ctx context.Context, from int64, limit int) ([]store.Record, error) {
+	h.mu.Lock()
+	fn := h.fn
+	if h.armed {
+		h.armed = false
+	} else {
+		fn = nil
+	}
+	h.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	return h.Chain.Records(ctx, from, limit)
+}
+
+// A chain, ledger and witnessed checkpoint that advance while the background pass runs are normal: the pass compares one
+// consistent point and finds nothing.
+func TestBackgroundAuditIgnoresGrowthDuringThePass(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	appendN(t, st, "a", 10)
+	hc := &hookChain{Chain: st}
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), hc, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s)
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+
+	hc.mu.Lock()
+	hc.armed = true
+	hc.fn = func() {
+		appendN(t, st, "b", 5)
+		run(t, s, "15 witnessed during the pass", witnessedAll(s, st))
+	}
+	hc.mu.Unlock()
+	if err := s.VerifyAgainstChain(bg); err != nil {
+		t.Fatalf("growth during the pass is not a finding: %v", err)
+	}
+	if cp, _ := st.LedgerCheckpoint(bg); cp.Size != 15 {
+		t.Fatalf("the hook did not advance the witnessed checkpoint: %d", cp.Size)
+	}
+	if err := s.VerifyAgainstChain(bg); err != nil {
+		t.Fatalf("the next pass: %v", err)
+	}
+}
