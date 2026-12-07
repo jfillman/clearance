@@ -22,14 +22,39 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
   core holds that pair, including from a source with no valid pair; the one exception is the re-gate of an Application an
   exemption had released, which switches at once. It is safe while the core is unreachable (the plugin registers nothing) and
-  where the core's own list protects the pair; if the report fails or is refused while the core is reachable and the pair is
-  not otherwise protected, a re-gated Application's registration may clear at tier 0 until the core holds the pair. Outcomes and refusals of an Application
+  where the core's own list protects the pair; if, while the core is reachable and the pair is not otherwise protected, the report fails or is
+  refused, or the re-gated Application's target pair was left out of the report by the 5,000-pair cap, a re-gated
+  Application's registration may clear at tier 0 until the core holds the pair (known gap; a follow-up makes the re-gate
+  wait for the core while it is reachable). Outcomes and refusals of an Application
   with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
   change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
   every source's pair). A relabel of so many Applications that old and new pairs together pass the core's 5,000-pair report cap is done in batches across passes (carried pairs are never dropped to make room; the agent logs how many wait). If carried pairs alone fill the cap nothing can move: the fleet must carry fewer than 5,000 distinct pairs, and the agent logs and shows the stall in its status (`core/protection-cap`) while every carried pair stays protected. No API, schema, chart value or flag changes. Upgrade by deploying the new agent.
 
+## [0.64.0] - 2026-12-07
+
+This release has **one schema migration**, 4 (`outcome-lookups`), an expand migration: two partial indexes, built by the
+migration itself before the core serves. A core of the release before runs on the new schema, so rolling back to 0.63.0 works.
+On a long chain, plan for the first start of this release to wait for the index build (`docs/upgrade.md`). The core's start
+changes too (FS-3): it listens before it verifies the chain, answers `/healthz` 200 and `/readyz` 503 with its progress until
+it is ready, and the core chart's resource defaults are now requests of 500m CPU and 128Mi memory with a 512Mi memory limit
+(was 50m, 64Mi and 256Mi; still no CPU limit). It also carries release lines from `release/X.Y` for patch releases of an older
+minor version, the published witness chart and the contract and schema release assets, a deprecation registry, the
+embedded clearance-ui 0.3.0, the start-time measurement (FS-1) and database lookups for outcomes and statements (FS-2), the golden corpus as release assets (PC-6), bounded reads of a sync stream (CF-3), and a glob parity test between Argo CD 3.5 and 3.6 (CF-2).
+
+**Upgrade note: the Argo CD provider's labels and release-id annotation are no longer built in.** An install that relied on
+the app label, the environment label and the release-id annotation names that were built in must now set all three (agent
+chart `labels.app`, `labels.env`, `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`,
+`CLEARANCE_RELEASE_ANNOTATION`), on the agent and the sidecar alike. Unset, the app is the Application's name, there is no
+environment label, and last-known-good entries from the previous plugin are served only in the cases the Breaking entry
+below lists. Read it and `docs/upgrade.md` before upgrading.
+
 ### Added
 
+- **CF-2: glob parity between Argo CD 3.5 and 3.6.** A test-only module (`internal/argosrc/globparity`, not imported by the core) runs
+  directory include/exclude patterns through Argo CD 3.6's matcher (gobwas/glob v1.0.0) and compares them with the plugin's
+  (v0.2.3, as Argo CD 3.2 to 3.5); CI runs it and fails on a difference not listed with a reason. Seven cases differ and are
+  listed in `docs/install-argocd-plugin.md`: one is a common pattern (`a/**/c.yaml` matches `a/c.yaml` on 3.5 and the plugin,
+  not on 3.6), the other six are malformed or unusual patterns. The plugin keeps 3.5's answers. No behaviour change.
 - **PC-6: the golden decision corpus is a release asset (beta).** The release attaches `golden-corpus.jsonl` and `golden-subjects.jsonl` (from `testdata/golden/`), covered by `SHA256SUMS`, and `docs/consumers.md` lists them: the decision-replay corpus, and the gate subject corpus with the gate policy each line was recorded under.
 - **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
   first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
@@ -54,66 +79,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - **A Clearance UI section on the consumer page** (`docs/consumers.md`): the package tag, the tarball and its sha256 (from
   `web-ui.lock`), and a link to clearance-ui's host contract, which marks each of the package's exports stable or beta and
   describes the two identity models. `docs/web.md` links the contract too. Docs only.
-
-### Changed
-
-- **CF-3: a read of a sync stream does bounded work.** `GET /v1/sync/streams/{id}` with witness keys configured no longer
-  loads and sorts every checkpoint and attestation of the stream. It reads the newest notes it has not verified yet (at most
-  the per-read budget of 512, plus one per kind) from the `(stream, size)` and `(stream, n)` primary keys, and two counts.
-  The response is unchanged byte for byte (a test runs the old full read and the new one over the same streams and compares).
-  No schema change: the existing primary keys are the index. The store gains `SyncNoteCounts` and `SyncNotes` on both stores.
-
-- **FS-3: chart defaults for the core's start.** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
-  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain in one sequential pass (about 25 s per million records per core at the low end of the measurements in PR 313, so half a core verifies 1,000,000 records in about 50 s; the ledger check, when on, adds to the start).
-  `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
-  `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
-  `docs/core.md` and `docs/install-openshift.md` follow.
-- **FS-2: outcome and statement lookups come from the database, so the server no longer reads the chain a second time to start** (the store still verifies the whole chain when it opens). The one-outcome-per-decision
-  rule (a second outcome for a decision is still `409 decision N already has an outcome`) is now checked in the same transaction as the append, by an
-  indexed lookup of `outcome_of.seq`, instead of an in-memory map built at start; whether the core has issued a statement is one indexed `EXISTS` at
-  start. Schema migration 4 (`outcome-lookups`, expand: a core of the release before runs on it) builds the two partial indexes before the core serves;
-  the build reads every record once, so the first start of this release on a long chain waits for it (`docs/upgrade.md`). The store interface gains
-  `HasOutcome` and `HasCoreStatement`, on Postgres and in memory alike. No API, schema or wire change.
-
-- **`docs/consumers.md`: the stability lists match the Go packages row.** `client/`, `pkg/issuerkeys` and `pkg/syncverify` are listed as Stable, `providers/argocd/crd` as Beta, and the Go API of `contract/` and `schemas/` as Internal, as the artifacts table has said since V-1. No code change.
-- **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
-  paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and
-  `internal/providers/argocd/grantexpiry`; `providers/observe-aws/{collector,detect,digest,digest/digesttest,feeds,scope}` and
-  `providers/observe-k8s/{auditpolicy,collector,queue,readers,receiver}` moved to the same paths under `internal/providers/`;
-  `tools/charttest`, `tools/imagectx` and `tools/namecheck` are now `internal/tools/...`. No binary, image or chart changes:
-  the `cmd/` directories, Dockerfiles, image and binary names and chart paths stay where they were. What stays importable is
-  listed in `tools/publicapi/allowlist.txt` (`client`, `pkg/issuerkeys`, `pkg/syncverify`, `contract`, `schemas`, and
-  `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
-  comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
-  for their Go API; their JSON files are the published surface.
-- **`clearance web` embeds clearance-ui 0.3.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x,
-  the Coverage view's Resolve panel (0.2.0), and works at phone width (0.3.0: the navigation folds into a menu and wide
-  tables scroll in their own box). `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
-  serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
-  release, or that the release PR says why not. No API, chart value or flag changes.
-
-### Deprecated
-
-- **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.
-  Nothing is deprecated yet. A deprecated item will log one warning per process that names its replacement and removal date,
-  count in `clearance_deprecated_use_total{item="<id>"}`, answer an HTTP request with the `Deprecation`, `Sunset` and
-  `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
-  and two minor releases, whichever is longer, with a `Deprecated` entry here.
-
-### Breaking
-
-- **Argo CD provider: the app label, environment label and release-id annotation are no longer built in.** An install that
-  relied on the names that were built in must set the three values (agent chart `labels.app`, `labels.env`,
-  `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
-  and the sidecar alike; unset, the agent resolves the app as the Application's name, with no environment label, and the release id is the
-  plugin's own stamp (on an Application the agent switched it writes `PARAM_APP` and `PARAM_ENV` as the resolved pair; one configured on the plugin by hand is left alone and keeps its parameters). Changing `labels.app` or `labels.env` on a running install re-identifies every Application the agent switched at once (one configured by hand keeps its parameters until you change them). A hand-configured Application's refusals and outcomes are attributed to its plugin's own app and env parameters, just as relabelling them would; changing the release annotation changes release selection and the plugin's cache keys. If your Applications use the former names, set the three values to them BEFORE upgrading. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
-- Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
-  upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
-  contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
-  annotation, always; with any other value, never. An entry not served leaves that app with no fallback until its next
-  cleared render writes a new entry.
-
-### Added
 
 - **A test keeps `docs/consumers.md` true (`internal/tools/consumerspage`).** It runs with `go test ./...` and fails when a chart the release workflow pushes, or a release asset it copies into `dist/`, is missing from the page or the page lists one that is not published; when the check-run names, title prefix or comment marker differ from `internal/githubapp`; or when an action's inputs and outputs differ from its `action.yml`.
 - **Clients tolerate a newer core.** The Go and Python clients now ignore a field in an answer that they do not know, so a core
@@ -257,6 +222,63 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - OpenShift and KServe support (OS-2): the Argo CD agent chart renders the admission policy and its bindings behind
   `admission.enabled` (default `false`), with `argocd.applicationControllerServiceAccount` for the controller's identity.
   `providers/argocd/crd/admission.yaml` is now generated from the chart template and a test fails on drift.
+
+### Changed
+
+- **CF-3: a read of a sync stream does bounded work.** `GET /v1/sync/streams/{id}` with witness keys configured no longer
+  loads and sorts every checkpoint and attestation of the stream. It reads the newest notes it has not verified yet (at most
+  the per-read budget of 512, plus one per kind) from the `(stream, size)` and `(stream, n)` primary keys, and two counts.
+  The response is unchanged byte for byte (a test runs the old full read and the new one over the same streams and compares).
+  No schema change: the existing primary keys are the index. The store gains `SyncNoteCounts` and `SyncNotes` on both stores.
+- **FS-3: chart defaults for the core's start.** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
+  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain in one sequential pass (about 25 s per million records per core at the low end of the measurements in PR 313, so half a core verifies 1,000,000 records in about 50 s; the ledger check, when on, adds to the start).
+  `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
+  `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
+  `docs/core.md` and `docs/install-openshift.md` follow.
+- **FS-2: outcome and statement lookups come from the database, so the server no longer reads the chain a second time to start** (the store still verifies the whole chain when it opens). The one-outcome-per-decision
+  rule (a second outcome for a decision is still `409 decision N already has an outcome`) is now checked in the same transaction as the append, by an
+  indexed lookup of `outcome_of.seq`, instead of an in-memory map built at start; whether the core has issued a statement is one indexed `EXISTS` at
+  start. Schema migration 4 (`outcome-lookups`, expand: a core of the release before runs on it) builds the two partial indexes before the core serves;
+  the build reads every record once, so the first start of this release on a long chain waits for it (`docs/upgrade.md`). The store interface gains
+  `HasOutcome` and `HasCoreStatement`, on Postgres and in memory alike. No API, schema or wire change.
+
+- **`docs/consumers.md`: the stability lists match the Go packages row.** `client/`, `pkg/issuerkeys` and `pkg/syncverify` are listed as Stable, `providers/argocd/crd` as Beta, and the Go API of `contract/` and `schemas/` as Internal, as the artifacts table has said since V-1. No code change.
+- **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
+  paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and
+  `internal/providers/argocd/grantexpiry`; `providers/observe-aws/{collector,detect,digest,digest/digesttest,feeds,scope}` and
+  `providers/observe-k8s/{auditpolicy,collector,queue,readers,receiver}` moved to the same paths under `internal/providers/`;
+  `tools/charttest`, `tools/imagectx` and `tools/namecheck` are now `internal/tools/...`. No binary, image or chart changes:
+  the `cmd/` directories, Dockerfiles, image and binary names and chart paths stay where they were. What stays importable is
+  listed in `tools/publicapi/allowlist.txt` (`client`, `pkg/issuerkeys`, `pkg/syncverify`, `contract`, `schemas`, and
+  `providers/argocd/crd`, Beta, because its embedded YAML files cannot move), each with a stability statement in its package
+  comment, and a test fails when a new importable package appears outside `internal/`. `contract` and `schemas` are Internal
+  for their Go API; their JSON files are the published surface.
+- **`clearance web` embeds clearance-ui 0.3.0** (was 0.1.0). The served UI now has the read-error handling added in 0.1.x,
+  the Coverage view's Resolve panel (0.2.0), and works at phone width (0.3.0: the navigation folds into a menu and wide
+  tables scroll in their own box). `web-ui.lock` is bumped with its sha256, `docs/web.md` no longer says the binary
+  serves a placeholder, and the release procedure (`CLAUDE.md`) now asks that the lock names the latest clearance-ui
+  release, or that the release PR says why not. No API, chart value or flag changes.
+
+### Deprecated
+
+- **A deprecation registry, and the list of what is deprecated.** New package `internal/deprecation` and `docs/deprecations.md`.
+  Nothing is deprecated yet. A deprecated item will log one warning per process that names its replacement and removal date,
+  count in `clearance_deprecated_use_total{item="<id>"}`, answer an HTTP request with the `Deprecation`, `Sunset` and
+  `Link: rel="deprecation"` headers, and print a stderr warning for a flag. The policy: removal only after at least 90 days
+  and two minor releases, whichever is longer, with a `Deprecated` entry here.
+
+### Breaking
+
+- **Argo CD provider: the app label, environment label and release-id annotation are no longer built in.** An install that
+  relied on the names that were built in must set the three values (agent chart `labels.app`, `labels.env`,
+  `annotations.releaseId`; sidecar `CLEARANCE_APP_LABEL`, `CLEARANCE_ENV_LABEL`, `CLEARANCE_RELEASE_ANNOTATION`), on the agent
+  and the sidecar alike; unset, the agent resolves the app as the Application's name, with no environment label, and the release id is the
+  plugin's own stamp (on an Application the agent switched it writes `PARAM_APP` and `PARAM_ENV` as the resolved pair; one configured on the plugin by hand is left alone and keeps its parameters). Changing `labels.app` or `labels.env` on a running install re-identifies every Application the agent switched at once (one configured by hand keeps its parameters until you change them). A hand-configured Application's refusals and outcomes are attributed to its plugin's own app and env parameters, just as relabelling them would; changing the release annotation changes release selection and the plugin's cache keys. If your Applications use the former names, set the three values to them BEFORE upgrading. The names to set are in [upgrading](docs/upgrade.md#argo-cd-provider-the-three-vocabulary-settings).
+- Last-known-good entries from the previous plugin (`lkgKeyVersion` 2 looks up the version-1 key) are served after the
+  upgrade only when the release id cannot differ: with `CLEARANCE_RELEASE_ANNOTATION` unset, unless the entry's stream
+  contains the former annotation name anywhere (a substring match, so a comment counts); with it set to the former
+  annotation, always; with any other value, never. An entry not served leaves that app with no fallback until its next
+  cleared render writes a new entry.
 
 ### Fixed
 
