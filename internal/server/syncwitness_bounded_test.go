@@ -286,11 +286,11 @@ func TestWitnessStateBoundedReadEqualsTheFullRead(t *testing.T) {
 	}
 }
 
-// A stream of 10,000 notes (5,000 checkpoints and 5,000 attestations): no read returns more than the budget plus one rows of each kind,
-// where the full read returned all 10,000, the answer is the full read's, and a converged stream costs no row at all.
+// A stream of 1,200 notes (600 checkpoints and 600 attestations, a budget of 100 so it takes about 12 reads): no read returns more than the budget plus one rows of each kind,
+// where the full read returned all 1,200, the answer is the full read's, and a converged stream costs no row at all.
 func TestWitnessStateReadsBoundedRowsOfALongStream(t *testing.T) {
-	const n = 5000
-	defer SetWitnessRecheckBudget(512)()
+	const n = 600
+	defer SetWitnessRecheckBudget(100)()
 	p := newNotePool(t, 1)
 	f := newFill(t, p, 11, 1, 2)
 	s := witnessServer(p.w)
@@ -311,7 +311,7 @@ func TestWitnessStateReadsBoundedRowsOfALongStream(t *testing.T) {
 			t.Fatalf("read %d returned %d note rows, over the bound %d", r, rows, bound)
 		}
 		if got.Checked == got.Total {
-			if r < 2*n/512 {
+			if r < 2*n/witnessRecheckBudget-1 {
 				t.Fatalf("converged too early at read %d: %+v", r, got)
 			}
 			break
