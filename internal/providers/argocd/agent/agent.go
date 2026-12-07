@@ -173,6 +173,9 @@ type Agent struct {
 	// reportUnknown: the last report got no answer (or a server error), so the core may hold a set other than the one last
 	// acknowledged; until a report is acknowledged no pair counts as held (pairAccepted) and rep is not reused.
 	reportUnknown bool
+	// coreAnswered: the agent's last call to the core got an HTTP answer (any status, a 4xx or a 5xx included); false when it
+	// got none (and before any call). The re-gate of an exemption-released Application switches at once only when it is false.
+	coreAnswered bool
 	// explained: the opt-outs the core has been told about (memory; a restart tells it once more, inside its hourly bound)
 	explained    map[string]bool
 	lastSend     time.Time // when the core last took a report
@@ -203,7 +206,9 @@ func New(cfg Config, kube Kube, feeds Feeds, core Core, now func() time.Time, lo
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Agent{cfg: cfg, kube: kube, feeds: feeds, core: core, now: now, log: log}, nil
+	a := &Agent{cfg: cfg, kube: kube, feeds: feeds, now: now, log: log}
+	a.core = &answerTracker{Core: core, a: a}
+	return a, nil
 }
 
 // Provider is argocd-agent/<version>, which every record carries in source.provider.
@@ -227,7 +232,7 @@ type State struct {
 	Once map[string]string `json:"once,omitempty"`
 	// The gate rule's (W-42) memory: the last good rule file and its digest (used when the file cannot be read at a
 	// restart), the Applications the rule gates (Application key -> rule entry), the rule-caused releases in the window,
-	// and the Applications an exemption released (Application key -> when), which are gated again without waiting for the core.
+	// and the Applications an exemption released (Application key -> when), which are gated again without waiting for the core only while it is unreachable (CF-4).
 	RuleRaw        string            `json:"ruleRaw,omitempty"`
 	RuleDigest     string            `json:"ruleDigest,omitempty"`
 	RuleGated      map[string]string `json:"ruleGated,omitempty"`
@@ -337,4 +342,54 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	wg.Wait()
 	return ctx.Err()
+}
+
+// answerTracker wraps the core and notes, after every call, whether it got an HTTP answer. An answer of any status counts
+// (a 4xx or a 5xx: the core is up); a transport error or no answer does not. Cancellation of the agent's own context is not
+// the core's silence, so it leaves the note as it was.
+type answerTracker struct {
+	Core
+	a *Agent
+}
+
+func (t *answerTracker) note(ctx context.Context, err error) {
+	var ae *client.APIError
+	answered := err == nil || errors.As(err, &ae)
+	if !answered && ctx.Err() != nil {
+		return
+	}
+	t.a.repMu.Lock()
+	t.a.coreAnswered = answered
+	t.a.repMu.Unlock()
+}
+
+func (t *answerTracker) Record(ctx context.Context, req *client.RecordRequest) (*client.RecordRef, error) {
+	r, err := t.Core.Record(ctx, req)
+	t.note(ctx, err)
+	return r, err
+}
+
+func (t *answerTracker) Breakglass(ctx context.Context, cluster string) ([]Window, error) {
+	w, err := t.Core.Breakglass(ctx, cluster)
+	t.note(ctx, err)
+	return w, err
+}
+
+func (t *answerTracker) ReportProtection(ctx context.Context, cluster string, req *client.ProtectionRequest) (*client.ProtectionResult, error) {
+	r, err := t.Core.ReportProtection(ctx, cluster, req)
+	t.note(ctx, err)
+	return r, err
+}
+
+func (t *answerTracker) ProtectionSeq(ctx context.Context, cluster string) (int64, []client.ProtectedPair, error) {
+	s, p, err := t.Core.ProtectionSeq(ctx, cluster)
+	t.note(ctx, err)
+	return s, p, err
+}
+
+// coreReachable is whether the agent's last call to the core got an HTTP answer (any status).
+func (a *Agent) coreReachable() bool {
+	a.repMu.Lock()
+	defer a.repMu.Unlock()
+	return a.coreAnswered
 }
