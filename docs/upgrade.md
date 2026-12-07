@@ -131,6 +131,26 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
+## Restoring from a backup
+
+From release 0.65.0, restoring the database from a backup older than the last start makes the next start refuse with:
+
+```
+pg: the chain is shorter than a signed verified checkpoint: it was truncated or restored from an older copy
+```
+
+The refusal is expected. `clearance_verified_checkpoints` still holds checkpoints the core signed after the backup was taken, for
+records the restored chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
+checkpoints past the restored chain's length, then start the core again:
+
+```sql
+DELETE FROM clearance_verified_checkpoints
+WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
+```
+
+The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
+restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint (see above).
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
