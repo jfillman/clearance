@@ -20,6 +20,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   Migration 5 (`verified-checkpoints`) is an expand migration: the release before runs on its schema. The first start after the
   upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
   the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
+- **Background full verification, and the chain-suspect state (FS-5).** The core re-verifies the whole evidence chain after it
+  serves: once about a minute after the start, then every `CLEARANCE_VERIFY_INTERVAL` (new; a Go duration, default 24h, at
+  least 1h; chart `core.verifyInterval`). A pass reads the chain on the read pool, without the writer lock and up to the count it
+  saw when it began; a clean pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count`
+  and `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
+  **chain-suspect** until it restarts: every write answers 503, `/readyz` answers 503 with the new body
+  `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Ready` and `Starting` are
+  unchanged), the core logs at error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the
+  core verifies every record since the last signed checkpoint before it serves and the whole chain within the interval, so an
+  edit of an old record is caught after the start, not before it. Ships with FS-4.
 
 ## [0.64.0] - 2026-12-07
 

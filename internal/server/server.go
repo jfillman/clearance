@@ -522,6 +522,15 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ReadyTimeout)
 	defer cancel()
+	// A full verification of the chain found a bad record (FS-5): the core refuses every write until it restarts, so it is
+	// not ready, and says which record and why.
+	if cs, ok := s.opt.Store.(store.ChainSuspecter); ok {
+		if sp := cs.ChainSuspect(); sp != nil {
+			s.log.ErrorContext(r.Context(), "readyz: the evidence chain is suspect", "seq", sp.Seq, "reason", sp.Reason)
+			writeJSON(w, http.StatusServiceUnavailable, Suspect{State: "chain-suspect", Seq: sp.Seq, Reason: sp.Reason})
+			return
+		}
+	}
 	seq, _, err := s.opt.Store.Head(ctx)
 	pol := s.opt.Engine.Policy()
 	if err != nil {
@@ -627,6 +636,14 @@ type Starting struct {
 	State    string `json:"state"`
 	Verified *int64 `json:"verified,omitempty"`
 	Of       *int64 `json:"of,omitempty"`
+}
+
+// Suspect is the 503 GET /readyz answers once a full verification of the evidence chain found a bad record (FS-5): state is
+// "chain-suspect", seq the first bad record and reason what is wrong with it. The core refuses every write until it restarts.
+type Suspect struct {
+	State  string `json:"state"`
+	Seq    int64  `json:"seq"`
+	Reason string `json:"reason"`
 }
 
 // Ready is GET /readyz's answer: the policy bundle and the chain's head seq (-1 empty).

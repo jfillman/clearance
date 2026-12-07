@@ -156,8 +156,8 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
-		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, or still starting", OneOf{Ready{}, Starting{}}}},
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason, until the core restarts.",
+		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, still starting, or the chain is suspect", OneOf{Ready{}, Starting{}, Suspect{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
 	{

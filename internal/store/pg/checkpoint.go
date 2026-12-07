@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 // verifiedCheckpointsDDL is migration 5: the signed verified checkpoints (FS-4). The table is not part of the evidence
@@ -216,6 +217,9 @@ func (s *Store) WriteCheckpoint(ctx context.Context, cp evidence.Checkpoint, sg 
 	if s.closed {
 		return errors.New("pg: store closed")
 	}
+	if sp := s.suspect.Load(); sp != nil {
+		return suspectError(sp) // no checkpoint is signed over a chain that failed a verification
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.opt.WriteTimeout)
 	defer cancel()
 	if err := s.ensureWriter(ctx); err != nil {
@@ -235,4 +239,50 @@ func (s *Store) WriteStartCheckpoint(ctx context.Context, sg CheckpointSigner) (
 		return false, nil
 	}
 	return true, s.WriteCheckpoint(ctx, s.fullyVerified, sg)
+}
+
+// suspectError is what Atomic and WriteCheckpoint return in the chain-suspect state: it wraps store.ErrChainSuspect and
+// names the first bad record.
+func suspectError(sp *store.Suspect) error {
+	return fmt.Errorf("%w (record %d: %s)", store.ErrChainSuspect, sp.Seq, sp.Reason)
+}
+
+// ChainSuspect is the record that failed a full verification (EnterChainSuspect), or nil.
+func (s *Store) ChainSuspect() *store.Suspect { return s.suspect.Load() }
+
+// EnterChainSuspect puts the store in the chain-suspect state (FS-5): every Atomic from now on returns an error that wraps
+// store.ErrChainSuspect, and nothing clears it but a restart. The first call wins, so the state names the first bad record
+// found. A write already in flight finishes; none starts after this returns.
+func (s *Store) EnterChainSuspect(bad *evidence.BadRecord) {
+	s.suspect.CompareAndSwap(nil, &store.Suspect{Seq: bad.Seq, Reason: bad.Reason})
+	func() { // returns once an Atomic that started before the swap has finished
+		s.mu.Lock()
+		defer s.mu.Unlock()
+	}()
+}
+
+// VerifyChain verifies the chain from genesis up to the count it holds when the pass begins, on the read pool: it never
+// takes the writer lock, appends during the pass are neither blocked nor part of it, and a record edited in place anywhere
+// below the snapshot is found. It returns the checkpoint of that prefix, or a *evidence.BadRecord (a chain that is
+// shorter than the snapshot is a bad record at the first missing seq). Any other error is a failed read, not a finding.
+func (s *Store) VerifyChain(ctx context.Context) (evidence.Checkpoint, error) {
+	seq, _, err := s.Reader.Head(ctx)
+	if err != nil {
+		return evidence.Start, fmt.Errorf("pg: read the chain's head: %w", err)
+	}
+	n := seq + 1
+	if n <= 0 {
+		return evidence.Start, nil
+	}
+	opt := s.Reader.opt
+	opt.Progress = nil
+	opt.verifyTo = n
+	cp, err := verifyStream(ctx, s.Reader.pool, evidence.Start, opt, nil)
+	if err != nil {
+		return cp, err
+	}
+	if cp.Count < n {
+		return cp, &evidence.BadRecord{Seq: cp.Count, Reason: fmt.Sprintf("the chain held %d records when the pass began and now ends at %d (a record was removed)", n, cp.Count)}
+	}
+	return cp, nil
 }

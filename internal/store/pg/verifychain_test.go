@@ -1,0 +1,121 @@
+package pg
+
+import (
+	"errors"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/storetest"
+)
+
+func appendOne(s *Store) error {
+	return s.Atomic(bg, func(tx store.Tx) error {
+		_, err := tx.Append(bg, store.Event{"tool": "t", "i": 1}, storetest.Writer)
+		return err
+	})
+}
+
+// A pass verifies up to the count it read when it began, on the read pool: a writer is not blocked while it runs, and what it
+// appends is not part of that pass.
+func TestVerifyChainDoesNotBlockAppendsAndStopsAtItsSnapshot(t *testing.T) {
+	dsn := newDB(t)
+	var armed atomic.Bool
+	started, release := make(chan struct{}), make(chan struct{})
+	var once atomic.Bool
+	s, err := Open(bg, dsn, Options{VerifyBatch: 3, rowRead: func() {
+		if armed.Load() && once.CompareAndSwap(false, true) {
+			close(started)
+			<-release
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	appendN(t, s, 9)
+	armed.Store(true)
+	type res struct {
+		cp  evidence.Checkpoint
+		err error
+	}
+	done := make(chan res, 1)
+	go func() { cp, err := s.VerifyChain(bg); done <- res{cp, err} }()
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the pass never started reading")
+	}
+	wrote := make(chan error, 1)
+	go func() { wrote <- errors.Join(appendOne(s), appendOne(s)) }()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("an append was blocked by the running pass")
+	}
+	close(release)
+	r := <-done
+	if r.err != nil || r.cp.Count != 9 {
+		t.Fatalf("the pass covers the 9 records it saw, not the 2 appended during it: %+v %v", r.cp, r.err)
+	}
+	if h := hashes(t, dsn); r.cp.Head != h[8] {
+		t.Fatalf("head %s is not record 8's hash %s", r.cp.Head, h[8])
+	}
+	// The next pass covers them.
+	if r, err := s.VerifyChain(bg); err != nil || r.Count != 11 {
+		t.Fatalf("next pass: %+v %v", r, err)
+	}
+}
+
+// A record edited in place under a running store is a *BadRecord naming it; the store then refuses every write and every
+// checkpoint with store.ErrChainSuspect, names the first bad record, and stays that way.
+func TestVerifyChainFindsAnEditAndSuspectRefusesWrites(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 8)
+	if _, err := s.VerifyChain(bg); err != nil {
+		t.Fatal(err)
+	}
+	if s.ChainSuspect() != nil {
+		t.Fatal("suspect before any finding")
+	}
+	sqlOn(t, dsn, `UPDATE clearance_evidence SET record = jsonb_set(record, '{i}', '99') WHERE seq = 5`)
+	_, err := s.VerifyChain(bg)
+	var bad *evidence.BadRecord
+	if !errors.As(err, &bad) || bad.Seq != 5 {
+		t.Fatalf("an edit of record 5: %v", err)
+	}
+	s.EnterChainSuspect(bad)
+	s.EnterChainSuspect(&evidence.BadRecord{Seq: 7, Reason: "a later finding"}) // the first stays
+	if sp := s.ChainSuspect(); sp == nil || sp.Seq != 5 {
+		t.Fatalf("suspect: %+v", sp)
+	}
+	err = appendOne(s)
+	if !errors.Is(err, store.ErrChainSuspect) || !strings.Contains(err.Error(), "record 5") {
+		t.Fatalf("a write in chain-suspect: %v", err)
+	}
+	if err := s.WriteCheckpoint(bg, evidence.Checkpoint{Count: 4, Head: strings.Repeat("a", 64)}, newEC(t, "k")); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("a checkpoint in chain-suspect: %v", err)
+	}
+	if hs := hashes(t, dsn); len(hs) != 8 {
+		t.Fatalf("a refused write reached the chain: %d records", len(hs))
+	}
+}
+
+// A removed record is found too (a row is missing), and a chain shorter than the snapshot is a finding, not a success.
+func TestVerifyChainFindsAMissingRow(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 6)
+	sqlOn(t, dsn, `DELETE FROM clearance_evidence WHERE seq = 3`)
+	var bad *evidence.BadRecord
+	if _, err := s.VerifyChain(bg); !errors.As(err, &bad) || bad.Seq != 3 {
+		t.Fatalf("a missing row: %v", err)
+	}
+}

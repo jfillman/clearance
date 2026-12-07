@@ -29,6 +29,22 @@ const Genesis = "000000000000000000000000000000000000000000000000000000000000000
 // ErrWriterLocked is returned by Open when another writer holds LockKey.
 var ErrWriterLocked = errors.New("store: another Clearance writer holds the database")
 
+// ErrChainSuspect is what Atomic returns once a full verification of the chain found a bad record (FS-5): the store
+// writes nothing more until the process restarts. The HTTP layers answer 503.
+var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written until the core restarts")
+
+// Suspect says which record failed a full verification of the chain, and why.
+type Suspect struct {
+	Seq    int64  // the first bad record's seq
+	Reason string // what is wrong with it
+}
+
+// ChainSuspecter is a store that can enter the chain-suspect state; /readyz reads it.
+type ChainSuspecter interface {
+	// ChainSuspect is the record that failed a full verification, or nil while none has.
+	ChainSuspect() *Suspect
+}
+
 // ErrNotFound is returned by single-row reads.
 var ErrNotFound = errors.New("store: not found")
 

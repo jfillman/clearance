@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/jfillman/clearance/internal/server"
 )
@@ -32,7 +33,19 @@ type StartProgress struct {
 	verifying atomic.Bool
 	verified  atomic.Int64
 	of        atomic.Int64
+
+	// The background verification (FS-5): the count of the last clean pass and when it ended, and whether a pass found a bad record.
+	bgCount atomic.Int64
+	bgAt    atomic.Int64 // unix seconds; 0 before the first clean pass
+	suspect atomic.Bool
 }
+
+func (p *StartProgress) setVerified(count int64, at time.Time) {
+	p.bgCount.Store(count)
+	p.bgAt.Store(at.Unix())
+}
+
+func (p *StartProgress) setSuspect() { p.suspect.Store(true) }
 
 func (p *StartProgress) setVerifying(verified, of int64) {
 	p.verified.Store(verified)
@@ -78,11 +91,27 @@ func (p *StartProgress) Handler() http.Handler {
 //
 //	clearance_core_verify_records        gauge  records of the chain verified so far at start
 //	clearance_core_verify_total_records  gauge  records the chain held when the verification began
+//	clearance_chain_verified_count                gauge  records the last clean background pass verified (0 before the first)
+//	clearance_chain_verified_timestamp_seconds    gauge  when that pass ended, Unix seconds (0 before the first)
+//	clearance_chain_suspect                       gauge  1 once a background pass found a bad record, until restart; else 0
 func (p *StartProgress) WriteMetrics(w io.Writer) error {
 	_, v, of := p.Snapshot()
 	_, err := fmt.Fprintf(w, "# HELP clearance_core_verify_records Records of the evidence chain verified so far at start.\n"+
 		"# TYPE clearance_core_verify_records gauge\nclearance_core_verify_records %d\n"+
 		"# HELP clearance_core_verify_total_records Records the evidence chain held when verification began.\n"+
 		"# TYPE clearance_core_verify_total_records gauge\nclearance_core_verify_total_records %d\n", v, of)
+	if err != nil {
+		return err
+	}
+	sus := 0
+	if p.suspect.Load() {
+		sus = 1
+	}
+	_, err = fmt.Fprintf(w, "# HELP clearance_chain_verified_count Records of the evidence chain the last clean background verification covered.\n"+
+		"# TYPE clearance_chain_verified_count gauge\nclearance_chain_verified_count %d\n"+
+		"# HELP clearance_chain_verified_timestamp_seconds When the last clean background verification ended, in Unix seconds.\n"+
+		"# TYPE clearance_chain_verified_timestamp_seconds gauge\nclearance_chain_verified_timestamp_seconds %d\n"+
+		"# HELP clearance_chain_suspect 1 when a background verification found a bad record: the core refuses writes until it restarts.\n"+
+		"# TYPE clearance_chain_suspect gauge\nclearance_chain_suspect %d\n", p.bgCount.Load(), p.bgAt.Load(), sus)
 	return err
 }

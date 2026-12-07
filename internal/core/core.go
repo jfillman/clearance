@@ -30,6 +30,7 @@
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
+//	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -214,6 +215,12 @@ type Config struct {
 	VerifyProgress func(verified, of int64)
 	// VerifyBatch is the records read per batch when verifying the chain (0: the store's default, 1000). Tests set it small.
 	VerifyBatch int
+	// VerifyInterval is how often the background verification re-checks the whole chain (CLEARANCE_VERIFY_INTERVAL, FS-5; a
+	// Go duration of at least 1h; 0: 24h). A pass also runs soon after the start.
+	VerifyInterval time.Duration
+	// Progress is the verify progress and the background-verification gauges. Run sets it, and the metrics listener reads it;
+	// nil: Build makes its own.
+	Progress *StartProgress
 	// TLS is the optional https listener (CLEARANCE_TLS_LISTEN, _CERT_FILE, _KEY_FILE): the same handler beside Listen, the
 	// certificate re-read when the files change. Listen "off" (CLEARANCE_LISTEN=off) drops the plain listener and needs it.
 	TLS tlsutil.Listener
@@ -416,6 +423,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
+	if cfg.VerifyInterval, err = ParseVerifyInterval(get("CLEARANCE_VERIFY_INTERVAL", "")); err != nil {
+		return cfg, err
+	}
 	cfg.TokenIssuer = get("CLEARANCE_TOKEN_ISSUER", gate.DefaultTokenIssuer)
 	if len(cfg.TokenIssuer) > 200 || strings.ContainsAny(cfg.TokenIssuer, " \t\r\n") {
 		return cfg, errors.New("CLEARANCE_TOKEN_ISSUER is at most 200 characters, without spaces")
@@ -549,6 +559,7 @@ type Core struct {
 	settleHook, expireHook func(context.Context) ([]string, error)
 	clock                  func() time.Time
 	log                    *slog.Logger
+	progress               *StartProgress
 	closeFn                func()
 	once                   sync.Once
 }
@@ -666,7 +677,10 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		}
 		st = p
 	}
-	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close}
+	if cfg.Progress == nil {
+		cfg.Progress = &StartProgress{}
+	}
+	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
 	if err := c.wire(ctx); err != nil {
 		c.Close()
 		return nil, err
@@ -955,6 +969,10 @@ func (c *Core) Loops(ctx context.Context) {
 		go func() { c.Directory.Run(ctx); close(dirDone) }()
 		defer func() { <-dirDone }()
 	}
+	// The background verification (FS-5): every record is re-checked from genesis, off the writer's lock.
+	verified := make(chan struct{})
+	go func() { c.runVerifier(ctx); close(verified) }()
+	defer func() { <-verified }()
 	// A degraded policy bundle loads once its source answers (bundles.Watch); the gate and records never wait on it.
 	watched := make(chan struct{})
 	go func() { bundles.Watch(ctx, c.Config.Policy, c.Engine, c.log); close(watched) }()
@@ -1103,6 +1121,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		}
 	}
 	prog := &StartProgress{}
+	cfg.Progress = prog
 	userProgress := cfg.VerifyProgress
 	cfg.VerifyProgress = func(v, of int64) {
 		prog.setVerifying(v, of)

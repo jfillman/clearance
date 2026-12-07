@@ -131,6 +131,11 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
+The same release adds the background verification (FS-5): about a minute after every start, and then every `CLEARANCE_VERIFY_INTERVAL`
+(chart `core.verifyInterval`, default 24h), the core re-verifies the whole chain. If it finds a bad record the core refuses every
+write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts, so alert on
+`clearance_chain_suspect` and on a core that stays unready. After the upgrade, expect the first pass to read the whole chain once.
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
