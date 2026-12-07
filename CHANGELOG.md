@@ -15,6 +15,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   directory include/exclude patterns through Argo CD 3.6's matcher (gobwas/glob v1.0.0) and compares them with the plugin's
   (v0.2.3, as Argo CD 3.2 to 3.5); CI runs it and fails on a difference not listed with a reason. Seven differences, all on
   malformed or unusual patterns, are in `docs/install-argocd-plugin.md`. No behaviour change.
+- **PC-6: the golden decision corpus is a release asset (beta).** The release attaches `golden-corpus.jsonl` and `golden-subjects.jsonl` (from `testdata/golden/`), covered by `SHA256SUMS`, and `docs/consumers.md` lists them: the decision-replay corpus, and the gate subject corpus with the gate policy each line was recorded under.
 - **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
   first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
   built; every other path answers 503 meanwhile. `GET /readyz` answers 503 with the new body
