@@ -159,7 +159,9 @@ func TestParseGlobEngine(t *testing.T) {
 			t.Errorf("%q was accepted", v)
 		}
 	}
-	if _, err := Render(context.Background(), Options{Run: nil, Work: "x", GlobEngine: "9"}, Request{}); err == nil {
-		t.Error("Render accepted an unknown engine")
+	// Run and Work are set, so the refusal below is the engine check and not the required-options one.
+	_, err := Render(context.Background(), func() Options { o := opts(t, &recorder{}); o.GlobEngine = "9"; return o }(), Request{})
+	if err == nil || !strings.Contains(err.Error(), "glob engine") {
+		t.Errorf("Render with an unknown engine: %v", err)
 	}
 }

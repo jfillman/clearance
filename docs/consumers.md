@@ -89,8 +89,10 @@ Three words. They say what a release will not change under you.
 
 - The Python client, `clearance-core-client`.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
-- The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`) and the agent
-  chart's `argocd.globEngine` that renders it ([install-argocd-plugin.md](install-argocd-plugin.md)).
+- The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`). The agent
+  chart's `argocd.globEngine`, which renders it into the sidecar patch, is a new values key and follows the Stable
+  chart-values rule above like every other key; only the sidecar setting is Beta
+  ([install-argocd-plugin.md](install-argocd-plugin.md)).
 
 **Internal**
 

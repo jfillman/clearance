@@ -109,14 +109,16 @@ func Render(ctx context.Context, o Options, req Request) (*Result, error) {
 	if o.Run == nil || o.Work == "" {
 		return nil, errors.New("argosrc: Options.Run and Options.Work are required")
 	}
+	engine, err := ParseGlobEngine(o.GlobEngine)
+	if err != nil {
+		return nil, err
+	}
+	o.GlobEngine = engine // the trimmed, canonical value: globMatch compares it exactly
 	if req.AppName == "" {
 		return nil, sourcesErr(errors.New("the Application's name is required"))
 	}
 	if len(req.Sources) == 0 {
 		return nil, sourcesErr(errors.New("the Application has no source"))
-	}
-	if _, err := ParseGlobEngine(o.GlobEngine); err != nil {
-		return nil, err
 	}
 	st := &state{o: o, multi: len(req.Sources) > 1, refs: map[string]refTarget{}, cos: map[[2]string]checkout{}}
 	for i, s := range req.Sources {

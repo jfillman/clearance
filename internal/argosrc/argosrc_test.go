@@ -521,7 +521,7 @@ func TestDirectoryGlobEngine(t *testing.T) {
 	repo := gitRepo(t, map[string]string{"d/a/c.yaml": cm("ac"), "d/a/b/c.yaml": cm("abc"), "d/x.yaml": cm("x")})
 	for _, c := range []struct{ engine, include, want string }{
 		{"", "a/**/c.yaml", "ac,abc"}, {GlobEngine35, "a/**/c.yaml", "ac,abc"}, {GlobEngine36, "a/**/c.yaml", "abc"},
-		{GlobEngine35, "{x.yaml", "x"}, {GlobEngine36, "{x.yaml", ""},
+		{GlobEngine35, "{x.yaml", "x"}, {GlobEngine36, "{x.yaml", ""}, {" 3.6 ", "a/**/c.yaml", "abc"},
 	} {
 		need(t, "helm")
 		o := opts(t, &recorder{})
