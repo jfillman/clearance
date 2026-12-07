@@ -3907,20 +3907,11 @@
           "mode": {
             "type": "string"
           },
-          "of": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
           "ok": {
             "type": "boolean"
           },
           "policy": {
             "$ref": "#/components/schemas/DecidePolicyRef"
-          },
-          "state": {
-            "type": "string"
           },
           "sync": {
             "oneOf": [
@@ -3940,12 +3931,6 @@
               {
                 "type": "null"
               }
-            ]
-          },
-          "verified": {
-            "type": [
-              "integer",
-              "null"
             ]
           }
         },
@@ -4539,6 +4524,29 @@
           "population",
           "sample",
           "tier"
+        ],
+        "type": "object"
+      },
+      "Starting": {
+        "properties": {
+          "of": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "verified": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -5634,11 +5642,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Ready"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Ready"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Starting"
+                    }
+                  ]
                 }
               }
             },
-            "description": "not ready"
+            "description": "not ready, or still starting"
           }
         },
         "security": [],

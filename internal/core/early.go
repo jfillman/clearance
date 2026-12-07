@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"sync/atomic"
+
+	"github.com/jfillman/clearance/internal/server"
 )
 
 // SwapHandler is the handler of the core's listeners: it serves whatever was last Set, so the early handler (health and
@@ -43,13 +45,6 @@ func (p *StartProgress) Snapshot() (verifying bool, verified, of int64) {
 	return p.verifying.Load(), p.verified.Load(), p.of.Load()
 }
 
-// startingBody is the early /readyz answer. state is "verifying" while the store verifies, then "starting".
-type startingBody struct {
-	State    string `json:"state"`
-	Verified *int64 `json:"verified,omitempty"`
-	Of       *int64 `json:"of,omitempty"`
-}
-
 // Handler answers /healthz (200: the process is up) and /readyz (503 with the progress) and nothing else: no API route
 // exists on a chain that is not yet verified.
 func (p *StartProgress) Handler() http.Handler {
@@ -64,9 +59,9 @@ func (p *StartProgress) Handler() http.Handler {
 		case "/healthz":
 			_ = json.NewEncoder(w).Encode(map[string]bool{"ok": true})
 		case "/readyz":
-			body := startingBody{State: "starting"}
+			body := server.Starting{State: "starting"}
 			if v, done, of := p.Snapshot(); v {
-				body = startingBody{State: "verifying", Verified: &done, Of: &of}
+				body = server.Starting{State: "verifying", Verified: &done, Of: &of}
 			}
 			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -74,7 +69,7 @@ func (p *StartProgress) Handler() http.Handler {
 		default:
 			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(startingBody{State: "starting"})
+			_ = json.NewEncoder(w).Encode(server.Starting{State: "starting"})
 		}
 	})
 }

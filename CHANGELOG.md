@@ -15,7 +15,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
   built; every other path answers 503 meanwhile. `GET /readyz` answers 503 with the new body
   `{"state":"verifying","verified":N,"of":M}` while the chain is re-hashed and `{"state":"starting"}` for the rest of the start
-  (`state`, `verified` and `of` are optional fields of `Ready` in the contract). Once ready, the full handler takes over on the
+  (published in the contract as the new `Starting` schema: `/readyz`'s 503 is `oneOf` `Ready` and `Starting`; `Ready` is unchanged). Once ready, the full handler takes over on the
   same port and the 200 body is unchanged. A SIGTERM during verification stops the core cleanly. The progress is also kept as
   the gauges `clearance_core_verify_records` and `clearance_core_verify_total_records` (`core.StartProgress.WriteMetrics`); the
   core has no `/metrics` listener yet, so nothing scrapes them.

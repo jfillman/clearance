@@ -114,6 +114,12 @@ func Contract() ([]byte, error) {
 			resp := map[string]any{"description": r.Description}
 			if _, text := r.Body.(PlainText); text {
 				resp["content"] = map[string]any{"text/plain": map[string]any{"schema": map[string]any{"type": "string"}}}
+			} else if of, ok := r.Body.(OneOf); ok {
+				alts := make([]any, 0, len(of))
+				for _, b := range of {
+					alts = append(alts, g.schema(reflect.TypeOf(b)))
+				}
+				resp["content"] = map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": alts}}}
 			} else if r.Body != nil {
 				resp["content"] = map[string]any{"application/json": map[string]any{"schema": g.schema(reflect.TypeOf(r.Body))}}
 			}

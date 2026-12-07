@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -88,70 +89,70 @@ func get(addr, path string) (int, []byte, error) {
 	return resp.StatusCode, b, nil
 }
 
-// A core on a chain that takes seconds to verify listens at once: /healthz is 200, /readyz is 503 with a rising
-// "verified" until the chain is read, and then the full handler answers 200 on the same port. Nothing else is served meanwhile.
+// A core on a chain that is still verifying listens at once: /healthz is 200, /readyz is 503 with the progress, and every
+// other route is 503. The verification is held in the progress callback while those are probed, so the probes cannot race
+// its end; once it is released the full handler takes over on the same port.
 func TestRunListensWhileTheChainVerifies(t *testing.T) {
 	dsn := earlyDSN(t)
 	const records = 200
 	seedChain(t, dsn, records)
 	addr := freeAddr(t)
 	cfg := Config{DSN: dsn, Listen: addr, Auth: DevAuthenticator(), Version: "test", ExpireEvery: time.Hour, VerifyBatch: 10}
-	cfg.VerifyProgress = func(int64, int64) { time.Sleep(100 * time.Millisecond) } // 20 batches: about two seconds
+	held := make(chan struct{})    // closed when verification has reached a batch boundary and is held
+	release := make(chan struct{}) // closed to let it finish
+	var once sync.Once
+	cfg.VerifyProgress = func(v, _ int64) {
+		if v >= 30 {
+			once.Do(func() { close(held) })
+			<-release
+		}
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil) }()
 
-	var seen []int64
-	var sawOf int64
+	select {
+	case <-held:
+	case <-time.After(60 * time.Second):
+		t.Fatal("verification never reached the hold")
+	}
+	code, body, err := get(addr, "/readyz")
+	if err != nil || code != 503 {
+		t.Fatalf("readyz while held: %d %s %v", code, body, err)
+	}
+	var r struct {
+		State    string `json:"state"`
+		Verified *int64 `json:"verified"`
+		Of       *int64 `json:"of"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		t.Fatal(err, string(body))
+	}
+	if r.State != "verifying" || r.Verified == nil || r.Of == nil || *r.Of != records || *r.Verified < 30 || *r.Verified >= records {
+		t.Fatalf("progress body while held: %s", body)
+	}
+	if hc, _, err := get(addr, "/healthz"); err != nil || hc != 200 {
+		t.Fatalf("healthz while verifying: %d %v", hc, err)
+	}
+	if c, _, _ := get(addr, "/v1/version"); c != 503 {
+		t.Fatalf("an API route answered %d while the chain verifies", c)
+	}
+
+	close(release)
 	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		code, body, err := get(addr, "/readyz")
-		if err != nil {
-			time.Sleep(10 * time.Millisecond) // not listening yet
-			continue
-		}
-		if code == 200 {
+	for {
+		if c, b, err := get(addr, "/readyz"); err == nil && c == 200 && strings.Contains(string(b), `"ok":true`) {
 			break
 		}
-		if code != 503 {
-			t.Fatalf("readyz %d %s", code, body)
-		}
-		var r struct {
-			State    string `json:"state"`
-			Verified *int64 `json:"verified"`
-			Of       *int64 `json:"of"`
-		}
-		if err := json.Unmarshal(body, &r); err != nil {
-			t.Fatal(err, string(body))
-		}
-		if r.State == "verifying" {
-			if r.Verified == nil || r.Of == nil {
-				t.Fatalf("verifying without numbers: %s", body)
-			}
-			if n := len(seen); n == 0 || seen[n-1] != *r.Verified {
-				seen = append(seen, *r.Verified)
-			}
-			sawOf = *r.Of
-			if hc, _, err := get(addr, "/healthz"); err != nil || hc != 200 {
-				t.Fatalf("healthz while verifying: %d %v", hc, err)
-			}
-			if c, _, _ := get(addr, "/v1/version"); c != 503 {
-				t.Fatalf("an API route answered %d while the chain verifies", c)
-			}
+		if time.Now().After(deadline) {
+			t.Fatal("never became ready after the release")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if sawOf != records || len(seen) < 3 {
-		t.Fatalf("progress seen %v of %d", seen, sawOf)
-	}
-	for i := 1; i < len(seen); i++ {
-		if seen[i] <= seen[i-1] {
-			t.Fatalf("verified did not rise: %v", seen)
-		}
-	}
-	if c, b, err := get(addr, "/readyz"); err != nil || c != 200 || !strings.Contains(string(b), `"ok":true`) {
-		t.Fatalf("after verification: %d %s %v", c, b, err)
+	// The full handler answers the API route: it asks for a bearer token (401) instead of the early 503.
+	if c, b, err := get(addr, "/v1/version"); err != nil || c != 401 {
+		t.Fatalf("an API route after the handoff: %d %s %v", c, b, err)
 	}
 	cancel()
 	select {

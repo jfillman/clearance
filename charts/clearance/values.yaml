@@ -565,10 +565,10 @@ core:
     # limit would throttle exactly that pass.
     requests: {cpu: 500m, memory: 128Mi}
     limits: {memory: 512Mi}
-  # The startup probe's budget. The core listens first and answers /healthz (200) and /readyz (503 with the verify
-  # progress) while it verifies the whole chain from genesis, so the probe passes once the process is up; readiness
-  # holds traffic until the verification ends. Raise this only for a slow start before the listener (a database that
-  # takes long to accept connections or to migrate).
+  # The startup probe's budget on /healthz. The core listens first and answers /healthz (200) and /readyz (503 with the
+  # verify progress) while it verifies the whole chain from genesis, so the probe passes once the process is up. It does
+  # not bound the verification: readiness (/readyz) holds traffic until that ends. Raise this only for a slow start
+  # before the listener opens.
   startupSeconds: 300
   serviceAccount:
     create: true

@@ -290,6 +290,7 @@ func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, dbauth
 // OpenReader opens the read-only store. It neither locks nor migrates, and does not verify the chain (Verify does).
 func OpenReader(ctx context.Context, dsn string, opt Options) (*Reader, error) {
 	opt = opt.withDefaults()
+	opt.Progress = nil // only Open's first verification reports progress
 	cfg, _, err := poolConfig(dsn, opt, true)
 	if err != nil {
 		return nil, err
@@ -446,7 +447,10 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 	v := evidence.Resume(from)
 	var total int64
 	if opt.Progress != nil {
-		if err := q.QueryRow(ctx, "SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence").Scan(&total); err != nil {
+		tctx, tcancel := deadline(ctx, opt)
+		err := q.QueryRow(tctx, "SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence").Scan(&total)
+		tcancel()
+		if err != nil {
 			return v.Checkpoint(), fmt.Errorf("pg: read chain: %w", err)
 		}
 		opt.Progress(int64(v.Checkpoint().Count), total)
