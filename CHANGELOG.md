@@ -199,6 +199,11 @@ below lists. Read it and `docs/upgrade.md` before upgrading.
 
 ### Changed
 
+- **CF-3: a read of a sync stream does bounded work.** `GET /v1/sync/streams/{id}` with witness keys configured no longer
+  loads and sorts every checkpoint and attestation of the stream. It reads the newest notes it has not verified yet (at most
+  the per-read budget of 512, plus one per kind) from the `(stream, size)` and `(stream, n)` primary keys, and two counts.
+  The response is unchanged byte for byte (a test runs the old full read and the new one over the same streams and compares).
+  No schema change: the existing primary keys are the index. The store gains `SyncNoteCounts` and `SyncNotes` on both stores.
 - **FS-3: chart defaults for the core's start.** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
   limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain in one sequential pass (about 25 s per million records per core at the low end of the measurements in PR 313, so half a core verifies 1,000,000 records in about 50 s; the ledger check, when on, adds to the start).
   `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on

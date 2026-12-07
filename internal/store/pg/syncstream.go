@@ -171,6 +171,53 @@ func latestSyncCheckpoint(ctx context.Context, q querier, opt Options, id string
 	return c, nil
 }
 
+// syncNoteCounts counts by the (stream, size) and (stream, n) primary keys: an index-only aggregate, no heap row is read.
+func syncNoteCounts(ctx context.Context, q querier, opt Options, id string) (int64, int64, error) {
+	ctx, cancel := deadline(ctx, opt)
+	defer cancel()
+	var c, a int64
+	err := q.QueryRow(ctx, `SELECT (SELECT count(*) FROM clearance_sync_checkpoints WHERE stream = $1),
+  (SELECT count(*) FROM clearance_sync_attestations WHERE stream = $1)`, id).Scan(&c, &a)
+	if err != nil {
+		return 0, 0, fmt.Errorf("pg: sync note counts: %w", err)
+	}
+	return c, a, nil
+}
+
+const (
+	syncNotesCheckpointsSQL  = `SELECT size, note FROM clearance_sync_checkpoints WHERE stream = $1 AND size >= $2 AND size <= $3 ORDER BY size DESC LIMIT $4`
+	syncNotesAttestationsSQL = `SELECT n, note FROM clearance_sync_attestations WHERE stream = $1 AND n >= $2 AND n <= $3 ORDER BY n DESC LIMIT $4`
+)
+
+// syncNotes is a backward range scan of the primary key (stream, size) or (stream, n) with a LIMIT.
+func syncNotes(ctx context.Context, q querier, opt Options, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	var sql string
+	switch kind {
+	case store.SyncNoteCheckpoint:
+		sql = syncNotesCheckpointsSQL
+	case store.SyncNoteAttestation:
+		sql = syncNotesAttestationsSQL
+	default:
+		return nil, fmt.Errorf("pg: sync notes: unknown kind %q", kind)
+	}
+	ctx, cancel := deadline(ctx, opt)
+	defer cancel()
+	rows, err := q.Query(ctx, sql, id, lo, hi, limit)
+	if err != nil {
+		return nil, fmt.Errorf("pg: sync notes: %w", err)
+	}
+	defer rows.Close()
+	var out []store.SyncNote
+	for rows.Next() {
+		var n store.SyncNote
+		if err := rows.Scan(&n.Size, &n.Note); err != nil {
+			return nil, fmt.Errorf("pg: sync notes: %w", err)
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 func syncAttestations(ctx context.Context, q querier, opt Options, id string) ([]store.SyncAttestation, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
@@ -205,6 +252,12 @@ func (r *Reader) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCh
 }
 func (r *Reader) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return latestSyncCheckpoint(ctx, r.pool, r.opt, id)
+}
+func (r *Reader) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	return syncNoteCounts(ctx, r.pool, r.opt, id)
+}
+func (r *Reader) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	return syncNotes(ctx, r.pool, r.opt, id, kind, lo, hi, limit)
 }
 func (r *Reader) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
 	return syncAttestations(ctx, r.pool, r.opt, id)
@@ -259,6 +312,26 @@ func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncChe
 	}
 	defer done()
 	return latestSyncCheckpoint(ctx, q, t.s.opt, id)
+}
+
+func (t *tx) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	ctx = t.ctx
+	q, done, err := t.q()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer done()
+	return syncNoteCounts(ctx, q, t.s.opt, id)
+}
+
+func (t *tx) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	ctx = t.ctx
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return syncNotes(ctx, q, t.s.opt, id, kind, lo, hi, limit)
 }
 
 func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {

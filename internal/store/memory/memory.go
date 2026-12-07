@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
@@ -45,6 +46,8 @@ type Store struct {
 	lkeys   []store.LedgerKey       // the ledger's public keys (C-19), oldest first
 	syn     map[string]*memStream   // the mirrored streams (C-25)
 	closed  bool
+
+	syncNoteRows atomic.Int64 // note rows SyncNotes returned (SyncNoteRowsRead)
 }
 
 var _ store.Store = (*Store)(nil)
