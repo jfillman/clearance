@@ -87,6 +87,8 @@ plugin runs is fenced in:
 | **A kernel with Landlock (recommended)** | For the filesystem sandbox that keeps the clearance token out of a render step's reach: Linux 5.13 or later with `landlock` among the active LSMs (`cat /sys/kernel/security/lsm` on the node, or `doctor`'s `fs-sandbox` line; Ubuntu's and Fedora's stock kernels enable it, check other node images), and a container seccomp profile that allows `landlock_create_ruleset`, `landlock_add_rule` and `landlock_restrict_self` (containerd's and Docker's `RuntimeDefault` do). Nothing to install. Without it renders still work, unprotected, and `doctor` warns. |
 | **Chart repositories the platform trusts** | Behind the gate the **plugin**, not Argo CD, fetches the chart, so the AppProject's `sourceRepos` do not apply to it. You write the allow list yourself (`CLEARANCE_CHART_REPOS`). There is no default and no wildcard. |
 
+Directory `include` and `exclude` patterns: Argo CD 3.6 links a rewritten glob matcher (gobwas/glob v1.0.0) where 3.2 to 3.5 and the plugin use v0.2.3. A test-only module (`internal/argosrc/globparity`) runs 114 patterns and paths through 3.6's matcher and compares them with the plugin's answers; ordinary patterns (`*`, `**`, `?`, braces, character classes, escapes, a leading `./`) match alike, and the differences found are an unclosed `{` or a trailing `\` (a pattern 3.6 rejects, so it matches nothing, where 3.5 and the plugin accept it), `a/**/c.yaml` (matches `a/c.yaml` on 3.5 and the plugin, not on 3.6), and `?` before a literal after a multi-byte character (matches on 3.6 only). The plugin follows 3.5 for these.
+
 ## The sidecar
 
 The sidecar is a container of the repo-server pod:
