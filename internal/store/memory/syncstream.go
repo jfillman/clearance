@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/jfillman/clearance/internal/store"
@@ -91,6 +92,76 @@ func (s *Store) LatestSyncCheckpoint(ctx context.Context, id string) (store.Sync
 		return store.SyncCheckpoint{}, store.ErrNotFound
 	}
 	return m.cps[len(m.cps)-1], nil
+}
+
+// SyncNoteRowsRead is how many note rows SyncNotes has returned over the store's life: the evidence the witness re-check
+// reads a bounded number of rows (the count of a stream is O(1) here and reads none).
+func (s *Store) SyncNoteRowsRead() int64 { return s.syncNoteRows.Load() }
+
+func (m *memStream) counts() (int64, int64) { return int64(len(m.cps)), int64(len(m.atts)) }
+
+// notes returns up to limit notes of the kind in [lo, hi], largest first; cps and atts are sorted by size and n.
+func (m *memStream) notes(kind string, lo, hi int64, limit int) []store.SyncNote {
+	var out []store.SyncNote
+	switch kind {
+	case store.SyncNoteCheckpoint:
+		i := sort.Search(len(m.cps), func(i int) bool { return m.cps[i].Size > hi })
+		for i--; i >= 0 && len(out) < limit && m.cps[i].Size >= lo; i-- {
+			out = append(out, store.SyncNote{Size: m.cps[i].Size, Note: m.cps[i].Note})
+		}
+	case store.SyncNoteAttestation:
+		i := sort.Search(len(m.atts), func(i int) bool { return m.atts[i].N > hi })
+		for i--; i >= 0 && len(out) < limit && m.atts[i].N >= lo; i-- {
+			out = append(out, store.SyncNote{Size: m.atts[i].N, Note: m.atts[i].Note})
+		}
+	}
+	return out
+}
+
+func (s *Store) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	c, a := m.counts()
+	return c, a, nil
+}
+
+func (s *Store) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	m, err := s.syncGet(id)
+	if err != nil {
+		return nil, err
+	}
+	out := m.notes(kind, lo, hi, limit)
+	s.syncNoteRows.Add(int64(len(out)))
+	return out, nil
+}
+
+func (t *tx) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	if err := t.lock(); err != nil {
+		return 0, 0, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	c, a := m.counts()
+	return c, a, nil
+}
+
+func (t *tx) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	if err := t.lock(); err != nil {
+		return nil, err
+	}
+	defer t.mu.Unlock()
+	m, err := t.syncView(id)
+	if err != nil {
+		return nil, err
+	}
+	out := m.notes(kind, lo, hi, limit)
+	t.s.syncNoteRows.Add(int64(len(out)))
+	return out, nil
 }
 
 func cloneAtts(in []store.SyncAttestation) []store.SyncAttestation {

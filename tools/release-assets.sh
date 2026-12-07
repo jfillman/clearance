@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release assets (PC-2): copies the contract documents and schemas into the release's dist/ directory, each under its own
+# Release assets (PC-2): copies the contract documents, schemas and golden corpus into the release's dist/ directory, each under its own
 # file name, then writes dist/SHA256SUMS over every file there. The release job calls it just before `gh release create`;
 # it can be dry-run against a scratch directory:
 #   tools/release-assets.sh <dist-dir> [repo-root]
@@ -21,6 +21,10 @@ for f in "${files[@]}"; do
   [ -f "$root/$f" ] || { echo "release-assets: missing $f" >&2; exit 1; }
   cp "$root/$f" "$dist/$(basename "$f")"
 done
+
+# The golden decision corpus (PC-6, beta), published under a golden- prefix so the names say what they are.
+cp "$root/testdata/golden/corpus.jsonl" "$dist/golden-corpus.jsonl"
+cp "$root/testdata/golden/subjects.jsonl" "$dist/golden-subjects.jsonl"
 
 if command -v sha256sum >/dev/null 2>&1; then sum=(sha256sum); else sum=(shasum -a 256); fi
 rm -f "$dist/SHA256SUMS"
