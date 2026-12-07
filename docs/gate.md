@@ -3447,6 +3447,7 @@ The agent keeps nothing the cluster does not: a restart starts from the Applicat
 | a destination namespace's labels cannot be read | that Application skipped: no rewrite, no pair removed, no opt-out acted on; the grant pass changes nothing | reads again |
 | a clearance is revoked or goes to exception (feed readable) | the next grant pass removes its objects from the merged grant; with none left the grant is **empty, active and valid** and the label stays | nothing |
 | every clearance in the namespace has expired | each object goes at its own expiry; at the last one the grant is **inactive and invalid**, the label stays, every write is refused | a new clearance |
+| an Application's env label disagrees with its namespace's (a relabel) | it is `blocked` and not rewritten; the pair its plugin source still carries (`PARAM_APP`, `PARAM_ENV`) stays in every report, so changes the plugin registers under it stay protected; the pair leaves once a rewrite has landed and been read back | fix the label, or the namespace's |
 | the Application is deleted | its pair is left out of the next report, reason `application deleted`; the namespace is unlabelled once the core has it, then the grant goes | label off, grant removed |
 | a refused unlabel of a namespace the agent is not configured for | not held against the opt-out: the Application is put back | puts it back |
 | a refused unlabel of a configured namespace | the Application is not put back, the grant stays | retries |

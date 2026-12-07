@@ -109,6 +109,10 @@ type appClass struct {
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
 	blockedWhy string
+	// carried: the pair the plugin source on the Application carries now (its app and env parameters, trimmed as the plugin
+	// reads them), which is what a render registers its change under until a rewrite lands. hasCarried: it is a pair the core
+	// could hold (both DNS labels). Read from the cluster on every pass, so nothing about it is lost with the agent's memory.
+	carried []Pair
 	// left: the Application the agent switched has left the agent's projects; it is put back like an opt-out.
 	left bool
 	// restoreBad: why the original sources in the plugin parameter cannot be put back (present and well formed is required
@@ -234,6 +238,7 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.left, c.optedIn = true, false
 		}
 		c.env, c.blockedWhy, c.envErr = a.optEnvironment(ctx, app, cache)
+		c.carried = a.carriedPairs(app)
 		if _, params, ok := a.pluginSource(app); ok {
 			c.isPlugin = true
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
@@ -288,6 +293,31 @@ func (a *Agent) applyRule(ctx context.Context, rule *Rule, c *appClass, owner bo
 	} else if owner {
 		a.settleReservation(ctx, key, !c.switched)
 	}
+}
+
+// carriedPairs are the pairs the plugin sources on the Application name (PARAM_APP and PARAM_ENV, trimmed as the plugin
+// reads them): every source renders under its own, so each is one a change may be registered under. A source whose values
+// are empty or not DNS labels names none: the plugin refuses to run on it (providers/argocd/cmp/config.go, validate), so
+// nothing is registered under it and there is no fallback pair to carry.
+func (a *Agent) carriedPairs(app Application) []Pair {
+	srcs := app.Sources
+	if len(srcs) == 0 && len(app.Source) > 0 {
+		srcs = []json.RawMessage{app.Source}
+	}
+	var out []Pair
+	for _, params := range a.pluginParamSets(srcs) {
+		p := Pair{strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"])}
+		if dnsLabel.MatchString(p.App) && dnsLabel.MatchString(p.Env) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// moving is whether the Application is to be written to a pair the plugin does not carry now: another pair, or one where
+// the plugin carries none the core could hold (empty or invalid parameters). The core holds the target pair first.
+func (c appClass) moving() bool {
+	return c.blockedWhy == "" && c.envErr == nil && !(len(c.carried) == 1 && c.carried[0] == Pair{c.gateApp, c.env})
 }
 
 // restorable checks that the original source in the plugin parameter is present and well formed, in the shape the marker
@@ -697,8 +727,15 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		}
 		// A pair is added at the core before its Application is switched: not until the core has taken it. The exception is
 		// an Application an exemption released that the rule gates again (it lapsed, or its acceptance was revoked or
-		// dropped, which is when the core may be down): it is switched at once, and its pair is in every report from now on.
-		if !c.switched && c.blockedWhy == "" && !regate && !a.pairAccepted(c) {
+		// dropped, which is when the core may be down): it is switched at once, and its pair is in every report from now on. That
+		// path is safe when the core is unreachable (the plugin registers nothing: providers/argocd/cmp/cmp.go:179, errors.go:80), when the
+		// platform's own list protects the pair, and when the report sent earlier in this pass was taken. If the report fails or is
+		// refused while the core is reachable and the pair is not otherwise protected, a change registered under the re-gated
+		// Application's pair may clear at tier 0 until the core holds it (a known gap, tracked apart from CF-1).
+		// The same wait for a switched Application that is to move to another pair (or has none the core could hold): its target
+		// pair is held by the core before the rewrite, so a change under it is protected from the first render (the old pair
+		// stays reported until the rewrite is seen). Only the re-gate skips the wait: see below.
+		if (!c.switched || c.moving()) && c.blockedWhy == "" && !regate && !a.pairAccepted(c) {
 			a.opt().status[c.key()] = "waiting for the core to take its pair"
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue
@@ -774,6 +811,40 @@ func (a *Agent) wrote(ctx context.Context, key string, err error) {
 	}
 }
 
+// switchBlocked says why switchApp would leave the Application as it is ("" when it would rewrite it), by everything it checks
+// about the Application itself, and returns the original sources it would rewrite from. The scope check, which depends on
+// the AppProjects read this pass, is not here. pairsOfCapped uses it too, so it never counts as movable an Application that
+// switchApp blocks.
+func (a *Agent) switchBlocked(c appClass) ([]json.RawMessage, string) {
+	switch {
+	case c.foreign:
+		return nil, "it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is"
+	case c.blockedWhy != "":
+		return nil, c.blockedWhy
+	case !inCluster(c.app):
+		return nil, "its destination is not the cluster the agent runs on (spec.destination.server or name)"
+	case c.app.DestNS == "":
+		return nil, "it has no destination namespace"
+	case !a.configured(c.app.DestNS):
+		return nil, "its destination namespace " + c.app.DestNS + " is not one the agent is configured for (protectedNamespaces): it could never be labelled"
+	}
+	originals, err := a.originals(c.app)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if !c.switched {
+		for _, raw := range originals {
+			var s struct {
+				Plugin *struct{} `json:"plugin"`
+			}
+			if json.Unmarshal(raw, &s) == nil && s.Plugin != nil {
+				return nil, "a source already uses a plugin (the plugin renders helm, kustomize and directories only)"
+			}
+		}
+	}
+	return originals, ""
+}
+
 // switchApp makes an Application that asks to be protected a plugin Application, or leaves it as it is and says why.
 func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, scopes []string, scopeErr error) error {
 	key := c.key()
@@ -782,31 +853,9 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 		a.warnOnce(key, "the Application asks for protection and is not switched: "+why)
 		return nil
 	}
-	switch {
-	case c.foreign:
-		return block("it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is")
-	case c.blockedWhy != "":
-		return block(c.blockedWhy)
-	case !inCluster(c.app):
-		return block("its destination is not the cluster the agent runs on (spec.destination.server or name)")
-	case c.app.DestNS == "":
-		return block("it has no destination namespace")
-	case !a.configured(c.app.DestNS):
-		return block("its destination namespace " + c.app.DestNS + " is not one the agent is configured for (protectedNamespaces): it could never be labelled")
-	}
-	originals, err := a.originals(c.app)
-	if err != nil {
-		return block(err.Error())
-	}
-	if !c.switched {
-		for _, raw := range originals {
-			var s struct {
-				Plugin *struct{} `json:"plugin"`
-			}
-			if json.Unmarshal(raw, &s) == nil && s.Plugin != nil {
-				return block("a source already uses a plugin (the plugin renders helm, kustomize and directories only)")
-			}
-		}
+	originals, why := a.switchBlocked(c)
+	if why != "" {
+		return block(why)
 	}
 	if scopeErr != nil {
 		return block(scopeErr.Error())
@@ -860,6 +909,12 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 // refuses what the original, unstamped, would write), then the original sources, and the marker off, in one patch.
 // pairAccepted is whether the core has taken the Application's pair (it is in the set the core last took).
 func (a *Agent) pairAccepted(c appClass) bool {
+	a.repMu.Lock()
+	unknown := a.reportUnknown // the last report got no answer: what the core holds is unknown until one is acknowledged
+	a.repMu.Unlock()
+	if unknown {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return slices.Contains(a.st.Reported, Pair{c.gateApp, c.env})
@@ -990,6 +1045,9 @@ func (a *Agent) writeStatus(ctx context.Context, classes []appClass) error {
 	}
 	if st := a.ruleStatus(); st != "" {
 		cur["gate/rule"] = st
+	}
+	if st := s.status["core/protection-cap"]; st != "" {
+		cur["core/protection-cap"] = st
 	}
 	if st := s.status["core/protection"]; st != "" {
 		cur["core/protection"] = st
