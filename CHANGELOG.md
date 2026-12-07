@@ -9,6 +9,18 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
+  checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
+  ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
+  checkpoint whose signature verifies with a key the core holds. A chain shorter than a signed checkpoint, or whose record at the
+  checkpoint has another hash (a rewrite from an earlier record, however consistent), is refused at start with a named error;
+  a checkpoint that does not verify is skipped and logged, and the start falls back to genesis. The start logs where it began.
+  Migration 5 (`verified-checkpoints`) is an expand migration: the release before runs on its schema. The first start after the
+  upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
+  the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
+
 ## [0.64.0] - 2026-12-07
 
 This release has **one schema migration**, 4 (`outcome-lookups`), an expand migration: two partial indexes, built by the

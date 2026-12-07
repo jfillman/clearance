@@ -121,6 +121,16 @@ are built by the migration itself, before the core serves, not in the background
 to the chain while it runs, so on a long chain plan the first start of the new release for that wait (the pull request that added it
 reports the time measured on a one-million-record chain). A rollback keeps the indexes.
 
+Migration 5 (`verified-checkpoints`, release 0.65.0) is an expand migration: one new table, `clearance_verified_checkpoints`, that the
+core writes after it has verified the chain from genesis and reads at the next start, to verify only the records after the newest
+checkpoint it signed (FS-4; [core.md](core.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
+reads the table), so rolling back works, and `internal/store/pg` tests exactly that. The first start after the upgrade verifies from
+genesis, as every start did, and writes the first checkpoint; a core with no ledger log key and no signing key writes none and always
+verifies from genesis. A rollback keeps the table: the older core appends to the chain without touching it, and the newer core, when it
+returns, starts from the old checkpoint and verifies the records written since. Restoring a pre-upgrade backup drops the table with the
+rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
+start refuses a chain shorter than a checkpoint it can read.
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
