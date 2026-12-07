@@ -271,6 +271,29 @@ token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `led
 render that lacks any of them, naming the key, as the core refuses to start. Chart checks (at render): the ledger, the minted key, `sync.receive.enabled`, and no signing key, GitHub App or run task; the receiver's own way-in rule (a provider that lists `sync.entries`, or `admins`) is a chart check of the receiver too, but `admins` alone only bootstraps: submitting entries needs a provider matching the caller's principal, with `routes` including `sync.entries` and `kinds` including `audit.event`. Core-only checks (at start): `--insecure-dev-auth`, which the chart never sets, and anything set through `core.extraEnv`. `database.auth` may be either value. See
 [core.md](core.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
 
+## Sizing: start time grows with the chain
+
+The core verifies the whole evidence chain from genesis before it listens, so the time from process start to ready grows
+with the number of records, and today it reads the chain more than once. Measured on one core:
+
+| Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |
+|---|---|---|---|
+| 100,000 | about 50,000 records/s, 2.0 s (43,000 to 64,000) | about 64,000 records/s, 1.6 s (57,000 to 67,000) | 23 to 40 MB |
+| 1,000,000 | about 51,000 records/s, 19.6 s (49,000 to 62,000) | about 64,000 records/s, 15.6 s (57,000 to 66,000) | 29 to 50 MB |
+
+Each cell is the median of three to four runs on the same chain, with the range in brackets. Roughly: plan for 40,000
+records per second per core (the low end of the range) for a verify pass, so about 25 seconds of start per million
+records. `Open` was as fast as a single verify pass in these runs: the time is the chain read, not the other work `Open` does.
+Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe allowances
+(`startupProbe` failure threshold times period) above the start time you expect.
+
+**Method.** `tools/startbench.sh N` builds an N-record chain in a local PostgreSQL through the normal append path
+(`internal/store/pg/chaingen`: 60% decisions, 15% outcomes and 25% observations, each a few hundred bytes to about 1 KB),
+then runs `BenchmarkVerifyStream` and `BenchmarkOpen` with `GOMAXPROCS=1`, one iteration each, and prints records/s,
+seconds and peak RSS from `/usr/bin/time`. The figures above are from one Apple M4 Pro (48 GiB, arm64, macOS), PostgreSQL
+17.12 on the same machine over loopback, the machine shared with other work (load average 9 to 13), which is why the runs spread. A network hop to the database, slower disks or a
+cold cache will make them worse; run the script against your own database to size yours.
+
 ## Upgrade
 
 ```shell

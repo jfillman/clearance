@@ -19,6 +19,18 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   same port and the 200 body is unchanged. A SIGTERM during verification stops the core cleanly. The progress is also kept as
   the gauges `clearance_core_verify_records` and `clearance_core_verify_total_records` (`core.StartProgress.WriteMetrics`); the
   core has no `/metrics` listener yet, so nothing scrapes them.
+
+- **Start-time measurement (FS-1).** Start time grows with the chain: the core verifies the whole evidence chain before it
+  listens. `tools/startbench.sh N` generates an N-record chain in a local PostgreSQL (`internal/store/pg/chaingen`, test
+  tooling) and prints verify throughput (records/s), start seconds and peak RSS per core; `BenchmarkVerifyStream` and
+  `BenchmarkOpen` run at `GOMAXPROCS=1`, and a 10,000-record smoke test runs in CI. `docs/install.md` has a Sizing note with
+  the measured numbers. No startup behaviour changes.
+- **Release lines: patch releases for an older minor version.** `release.yaml` now also accepts a tag `vX.Y.Z` with `Z > 0`
+  whose commit is on `origin/release/X.Y`, provided that branch is covered by every ruleset that covers `main` (checked
+  through the rules API; the run fails if it is not). A tag on `main` behaves as before. A tag from a release line publishes
+  only its exact version (the release already pushed no floating image or chart tags) and creates its GitHub Release with
+  `--latest=false`, so `latest` does not move. The check is `tools/release-line.sh`, tested by `tools/release-line_test.sh`
+  in CI (`release-assets` workflow); `docs/releasing.md` describes cutting a line. No release branch exists yet.
 - **A Clearance UI section on the consumer page** (`docs/consumers.md`): the package tag, the tarball and its sha256 (from
   `web-ui.lock`), and a link to clearance-ui's host contract, which marks each of the package's exports stable or beta and
   describes the two identity models. `docs/web.md` links the contract too. Docs only.
@@ -30,6 +42,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
   `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
   `docs/core.md` and `docs/install-openshift.md` follow.
+- **FS-2: outcome and statement lookups come from the database, so the server no longer reads the chain a second time to start** (the store still verifies the whole chain when it opens). The one-outcome-per-decision
+  rule (a second outcome for a decision is still `409 decision N already has an outcome`) is now checked in the same transaction as the append, by an
+  indexed lookup of `outcome_of.seq`, instead of an in-memory map built at start; whether the core has issued a statement is one indexed `EXISTS` at
+  start. Schema migration 4 (`outcome-lookups`, expand: a core of the release before runs on it) builds the two partial indexes before the core serves;
+  the build reads every record once, so the first start of this release on a long chain waits for it (`docs/upgrade.md`). The store interface gains
+  `HasOutcome` and `HasCoreStatement`, on Postgres and in memory alike. No API, schema or wire change.
+
 - **`docs/consumers.md`: the stability lists match the Go packages row.** `client/`, `pkg/issuerkeys` and `pkg/syncverify` are listed as Stable, `providers/argocd/crd` as Beta, and the Go API of `contract/` and `schemas/` as Internal, as the artifacts table has said since V-1. No code change.
 - **V-1: the public Go surface is narrower; the provider packages and three test tools moved under `internal/`.** Go import
   paths only: `providers/argocd/agent` and `providers/argocd/grantexpiry` are now `internal/providers/argocd/agent` and

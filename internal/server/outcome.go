@@ -112,10 +112,6 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 
 	s.outcomeMu.Lock()
 	defer s.outcomeMu.Unlock()
-	if s.outcomes[seq] {
-		writeError(w, http.StatusConflict, "decision "+id+" already has an outcome")
-		return
-	}
 	var rec store.Record
 	var refusal *httpError
 	err = s.opt.Store.Atomic(r.Context(), func(tx store.Tx) error {
@@ -125,6 +121,14 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(recs) == 0 {
 			refusal = &httpError{http.StatusNotFound, "no such decision"}
+			return errRefused
+		}
+		has, err := tx.HasOutcome(r.Context(), seq)
+		if err != nil {
+			return err
+		}
+		if has {
+			refusal = &httpError{http.StatusConflict, "decision " + id + " already has an outcome"}
 			return errRefused
 		}
 		d := recs[0]
@@ -197,7 +201,6 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the outcome could not be recorded")
 		return
 	}
-	s.outcomes[seq] = true
 	writeJSON(w, http.StatusOK, refOf(rec))
 }
 

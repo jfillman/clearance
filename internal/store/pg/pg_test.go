@@ -27,7 +27,7 @@ var dbN atomic.Int64
 
 // newDB creates a scratch database on CLEARANCE_TEST_DSN's server (the advisory lock is per database, so each
 // test gets its own) and returns its DSN; it is dropped when the test ends.
-func newDB(t *testing.T) string {
+func newDB(t testing.TB) string {
 	t.Helper()
 	admin := os.Getenv("CLEARANCE_TEST_DSN")
 	if admin == "" {

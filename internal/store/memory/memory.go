@@ -685,6 +685,84 @@ func (v view) latestConfig(principal string) (store.Record, error) {
 	return nil, store.ErrNotFound
 }
 
+func (s *Store) HasOutcome(ctx context.Context, seq int64) (bool, error) {
+	v, err := s.view()
+	if err != nil {
+		return false, err
+	}
+	return v.hasOutcome(seq), nil
+}
+
+func (t *tx) HasOutcome(ctx context.Context, seq int64) (bool, error) {
+	v, err := t.view()
+	if err != nil {
+		return false, err
+	}
+	return v.hasOutcome(seq), nil
+}
+
+func (s *Store) HasCoreStatement(ctx context.Context) (bool, error) {
+	v, err := s.view()
+	if err != nil {
+		return false, err
+	}
+	return v.hasCoreStatement(), nil
+}
+
+func (t *tx) HasCoreStatement(ctx context.Context) (bool, error) {
+	v, err := t.view()
+	if err != nil {
+		return false, err
+	}
+	return v.hasCoreStatement(), nil
+}
+
+// hasOutcome: some record's outcome_of.seq is seq (the Postgres index compares the number's text; a seq is written without
+// leading zeros, so the two agree).
+func (v view) hasOutcome(seq int64) bool {
+	want := strconv.FormatInt(seq, 10)
+	for _, b := range v.records {
+		r := decode(b)
+		of, ok := r["outcome_of"].(map[string]any)
+		if !ok {
+			continue
+		}
+		switch n := of["seq"].(type) {
+		case json.Number:
+			if n.String() == want {
+				return true
+			}
+		case string:
+			if n == want {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (v view) hasCoreStatement() bool {
+	for _, b := range v.records {
+		r := decode(b)
+		if r["tool"] != store.StatementIssueTool || r["boundary"] != "deployment" {
+			continue
+		}
+		if pv, _ := r["provider"].(map[string]any); pv["name"] != evidence.CoreProviderName {
+			continue
+		}
+		tool, stmt := false, false
+		vs, _ := r["verified"].([]any)
+		for _, x := range vs {
+			tool = tool || x == "tool"
+			stmt = stmt || x == "statement"
+		}
+		if tool && stmt {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) Receipts(ctx context.Context, repo string, pr int, tools []string) ([]store.Record, error) {
 	v, err := s.view()
 	if err != nil {
