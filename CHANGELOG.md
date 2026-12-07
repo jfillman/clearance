@@ -21,8 +21,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   read back, or the Application is gone. An opt-out is the exception: the owner asked for no protection, so the pair is
   reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
   core holds that pair, including from a source with no valid pair; the one exception is the re-gate of an Application an
-  exemption had released, which switches at once and cannot clear through an unheld pair (the plugin registers nothing while
-  the core is unreachable, and the core's own list protects a pair it refused to drop). Outcomes and refusals of an Application
+  exemption had released, which switches at once. It is safe while the core is unreachable (the plugin registers nothing) and
+  where the core's own list protects the pair; if the report fails or is refused while the core is reachable and the pair is
+  not otherwise protected, a re-gated Application's registration may clear at tier 0 until the core holds the pair. Outcomes and refusals of an Application
   with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
   change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
   every source's pair). No API, schema, chart value or flag changes. Upgrade by deploying the new agent.

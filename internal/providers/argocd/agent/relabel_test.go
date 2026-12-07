@@ -359,3 +359,25 @@ func TestAReGatedApplicationsPairIsHeldWhenItIsSwitched(t *testing.T) {
 		t.Fatalf("re-gated: switched %v, the core holds %v", w.isSwitched("web-prod"), w.core.held)
 	}
 }
+
+// An Application relabelled to another app still exists: once the rewrite is read back the removal must not say it was deleted.
+func TestAnAppNameChangeIsNotReportedAsADeletion(t *testing.T) {
+	w := switchedWeb(t)
+	setLabel(w, "web-prod", agent.LabelAppName, "api")
+	for i := 0; i < 3; i++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+	}
+	if heldPairs(w) != "api/prod" {
+		t.Fatalf("the core holds %q", heldPairs(w))
+	}
+	var removal string
+	for _, r := range w.core.reports {
+		if strings.Contains(r.Reason, "web/prod") {
+			removal = r.Reason
+		}
+	}
+	if removal == "" || strings.Contains(removal, "deleted") || !strings.Contains(removal, "no Application carries the pair any more (web/prod)") {
+		t.Fatalf("removal reason %q", removal)
+	}
+}

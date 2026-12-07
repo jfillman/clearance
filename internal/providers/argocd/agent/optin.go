@@ -728,10 +728,10 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		// A pair is added at the core before its Application is switched: not until the core has taken it. The exception is
 		// an Application an exemption released that the rule gates again (it lapsed, or its acceptance was revoked or
 		// dropped, which is when the core may be down): it is switched at once, and its pair is in every report from now on. That
-		// path cannot clear a change at tier 0 through a pair the core does not hold: with the core unreachable the plugin
-		// registers nothing (it serves a cached clearance or holds: providers/argocd/cmp/cmp.go:179, errors.go:80), and a pair
-		// the platform's own list protects is protected whatever the report says. When the core is reachable the pass has
-		// just sent the report that holds the pair, before this loop.
+		// path is safe when the core is unreachable (the plugin registers nothing: providers/argocd/cmp/cmp.go:179, errors.go:80), when the
+		// platform's own list protects the pair, and when the report sent earlier in this pass was taken. If the report fails or is
+		// refused while the core is reachable and the pair is not otherwise protected, a change registered under the re-gated
+		// Application's pair may clear at tier 0 until the core holds it (a known gap, tracked apart from CF-1).
 		// The same wait for a switched Application that is to move to another pair (or has none the core could hold): its target
 		// pair is held by the core before the rewrite, so a change under it is protected from the first render (the old pair
 		// stays reported until the rewrite is seen). Only the re-gate skips the wait: see below.
