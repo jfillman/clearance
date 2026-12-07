@@ -59,7 +59,6 @@ jobs:
             grep -E "^--- PASS: $t " "$RUNNER_TEMP/real-binary.log"
           done
           ! grep -E 'is not installed|is not on PATH' "$RUNNER_TEMP/real-binary.log"
-        env:
       # Fuzz the parsers (section 12): every Fuzz* target in the module, 10s each (tools/fuzz-all.sh finds them), but
       # the plugin's path and parameter targets, which cmp.yaml's cmp-fuzz job runs for 30s each.
       - run: tools/fuzz-all.sh 10s
