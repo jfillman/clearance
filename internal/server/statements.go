@@ -32,7 +32,7 @@ import (
 
 // Record kinds the statement routes write.
 const (
-	ToolStatementIssue  = "statement.issue"
+	ToolStatementIssue  = store.StatementIssueTool
 	ToolStatementRevoke = "statement.revoke"
 )
 

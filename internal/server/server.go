@@ -140,9 +140,9 @@ type Server struct {
 	mux     *http.ServeMux
 	handler http.Handler
 
-	// outcomeMu serializes outcomes, so the has-an-outcome check and the record it guards are one step.
+	// outcomeMu serializes outcomes in this process; the has-an-outcome check (store.Reader.HasOutcome) runs in the same
+	// transaction as the append it guards.
 	outcomeMu sync.Mutex
-	outcomes  map[int64]bool // decision seqs that have an outcome
 
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
@@ -203,7 +203,8 @@ type Server struct {
 	protectionRefused refusedSet
 }
 
-// New builds the server and its outcome index (one pass over the chain).
+// New builds the server. It does not read the chain (the store verified it when it opened): the start-up pass is one
+// indexed lookup.
 func New(ctx context.Context, opt Options) (*Server, error) {
 	if opt.Store == nil || opt.Engine == nil || opt.Auth == nil {
 		return nil, errors.New("server: Store, Engine and Auth are required")
@@ -303,49 +304,19 @@ func (s *Server) HTTPServer(addr string) *http.Server {
 	}
 }
 
-// startupPass is the one read of the whole chain at start: the index of decisions that have an outcome, and whether any statement the
-// core issued exists (then the statement index is kept in the background from the start; otherwise nothing runs for statements until
-// an admin issues one or the verify listener is enabled).
+// startupPass sets what the core needs to know before it serves: whether any statement the core issued exists (then the statement
+// index is kept in the background from the start; otherwise nothing runs for statements until an admin issues one or the verify
+// listener is enabled). It is one indexed query, not a read of the chain.
 func (s *Server) startupPass(ctx context.Context) error {
-	idx, seen, err := outcomeIndex(ctx, s.opt.Store)
+	seen, err := s.opt.Store.HasCoreStatement(ctx)
 	if err != nil {
-		return fmt.Errorf("server: reading the outcome index: %w", err)
+		return fmt.Errorf("server: looking for an issued statement: %w", err)
 	}
-	s.outcomes = idx
 	s.stmtSeen.Store(seen)
 	if seen {
 		s.StartStatements()
 	}
 	return nil
-}
-
-// outcomeIndex is every decision seq an outcome record names, from the whole chain, and whether a statement.issue record the core wrote
-// itself is on it.
-func outcomeIndex(ctx context.Context, st store.Reader) (map[int64]bool, bool, error) {
-	seen := false
-	idx := map[int64]bool{}
-	const page = 5000
-	for from := int64(0); ; {
-		recs, err := st.Records(ctx, from, page)
-		if err != nil {
-			return nil, false, err
-		}
-		for _, r := range recs {
-			if r["tool"] == ToolStatementIssue && coreStatementRecord(r) {
-				seen = true
-			}
-			if of, ok := r["outcome_of"].(map[string]any); ok {
-				if seq, ok := gate.SeqInt(of["seq"]); ok {
-					idx[seq] = true
-				}
-			}
-		}
-		if len(recs) < page {
-			return idx, seen, nil
-		}
-		last, _ := gate.SeqInt(recs[len(recs)-1]["seq"])
-		from = last + 1
-	}
 }
 
 // -- middleware ---------------------------------------------------------------------------------------------------

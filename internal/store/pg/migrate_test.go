@@ -107,13 +107,13 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if info.Version != 3 || info.MinCore != "0.0.0" || info.NoRollback || len(info.Migrations) != 3 {
+	if info.Version != 4 || info.MinCore != "0.0.0" || info.NoRollback || len(info.Migrations) != 4 {
 		t.Fatalf("schema info: %+v", info)
 	}
 	if m := info.Migrations[0]; !m.Adopted || m.Name != "baseline" || m.Kind != KindExpand || m.CoreVersion != "0.58.0" {
 		t.Fatalf("migration 1 was not adopted: %+v", m)
 	}
-	// Migrations 2 and 3 are real DDL (new tables), not an adoption: they are the only changes to the catalog below.
+	// Migrations 2, 3 and 4 are real DDL (new tables and indexes), not an adoption: they are the only changes to the catalog below.
 	if m := info.Migrations[1]; m.Adopted || m.Name != "ledger-keys" || m.Kind != KindExpand {
 		t.Fatalf("migration 2: %+v", m)
 	}
@@ -122,8 +122,9 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 	after := catalog(t, dsn)
 	var changed []string
 	for _, d := range diff(before, after) {
-		if strings.Contains(d, "clearance_ledger_keys") || strings.Contains(d, "clearance_sync_") {
-			continue // migrations 2 and 3's own tables, key constraints and indexes
+		if strings.Contains(d, "clearance_ledger_keys") || strings.Contains(d, "clearance_sync_") ||
+			strings.Contains(d, "clearance_evidence_outcome_of") || strings.Contains(d, "clearance_evidence_statement_issue") {
+			continue // migrations 2, 3 and 4's own tables, key constraints and indexes
 		}
 		if !strings.Contains(d, "clearance_evidence_") || !isMapIndex(d) {
 			changed = append(changed, d)
@@ -150,7 +151,7 @@ func TestAnIncompleteLegacyDatabaseRunsMigrationOne(t *testing.T) {
 	exec(t, dsn, schemaV0573+"; DROP TABLE clearance_packets; ALTER TABLE clearance_signing_keys DROP COLUMN revoked_at")
 	s := open(t, dsn)
 	info, _ := s.SchemaInfo(bg)
-	if len(info.Migrations) != 3 || info.Migrations[0].Adopted {
+	if len(info.Migrations) != 4 || info.Migrations[0].Adopted {
 		t.Fatalf("an incomplete database was adopted without DDL: %+v", info.Migrations)
 	}
 	exec(t, dsn, "SELECT count(*) FROM clearance_packets; SELECT revoked_at FROM clearance_signing_keys")
@@ -162,7 +163,7 @@ func TestAFreshDatabaseRunsMigrationOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Version != 3 || len(info.Migrations) != 3 || info.Migrations[0].Adopted || info.Migrations[1].Adopted {
+	if info.Version != 4 || len(info.Migrations) != 4 || info.Migrations[0].Adopted || info.Migrations[1].Adopted {
 		t.Fatalf("%+v", info)
 	}
 	// A second start applies nothing.
@@ -170,7 +171,7 @@ func TestAFreshDatabaseRunsMigrationOne(t *testing.T) {
 	s2 := open(t, dsn2)
 	s2.Close()
 	s3 := open(t, dsn2)
-	if i, _ := s3.SchemaInfo(bg); len(i.Migrations) != 3 {
+	if i, _ := s3.SchemaInfo(bg); len(i.Migrations) != 4 {
 		t.Fatalf("%+v", i)
 	}
 }

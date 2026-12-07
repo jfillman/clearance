@@ -46,6 +46,8 @@ func Run(t *testing.T, open Opener) {
 		{"EventRecord", testEventRecord},
 		{"LatestHealth", testLatestHealth},
 		{"LatestConfig", testLatestConfig},
+		{"HasOutcome", testHasOutcome},
+		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
 		{"Changes", testChanges},
 		{"Definitions", testDefinitions},
@@ -440,6 +442,94 @@ func testLatestConfig(t *testing.T, open Opener) {
 	}
 	if _, err := s.LatestConfig(bg, "nobody"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+// testHasOutcome: a decision has an outcome once a record names its seq in outcome_of, in the transaction that appends it and
+// after, and a decision nobody names has none.
+func testHasOutcome(t *testing.T, open Opener) {
+	s := open(t, nil)
+	appendOne(t, s, store.Event{"tool": "a"})
+	appendOne(t, s, store.Event{"tool": "b"})
+	for _, seq := range []int64{0, 1, 7} {
+		if has, err := s.HasOutcome(bg, seq); err != nil || has {
+			t.Fatalf("HasOutcome(%d) before any outcome = %v, %v", seq, has, err)
+		}
+	}
+	err := s.Atomic(bg, func(tx store.Tx) error {
+		if _, err := tx.Append(bg, store.Event{"tool": "a", "outcome_of": map[string]any{"seq": json.Number("1"), "hash": "x"}}, Writer); err != nil {
+			return err
+		}
+		// Visible inside the transaction that wrote it.
+		if has, err := tx.HasOutcome(bg, 1); err != nil || !has {
+			t.Errorf("HasOutcome(1) in the transaction = %v, %v", has, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for seq, want := range map[int64]bool{0: false, 1: true, 2: false, 7: false, 11: false} {
+		if has, err := s.HasOutcome(bg, seq); err != nil || has != want {
+			t.Errorf("HasOutcome(%d) = %v, %v; want %v", seq, has, err, want)
+		}
+	}
+	// 1 is not 11 or 10: the match is the whole number.
+	appendOne(t, s, store.Event{"tool": "a", "outcome_of": map[string]any{"seq": json.Number("10"), "hash": "x"}})
+	if has, _ := s.HasOutcome(bg, 1); !has {
+		t.Error("seq 1 lost")
+	}
+	if has, _ := s.HasOutcome(bg, 100); has {
+		t.Error("seq 100 matched 10")
+	}
+}
+
+// testHasCoreStatement: only a statement.issue the core wrote itself counts: the core's provider, the deployment boundary,
+// and tool and statement among the fields it verified.
+func testHasCoreStatement(t *testing.T, open Opener) {
+	s := open(t, nil)
+	has := func() bool {
+		t.Helper()
+		v, err := s.HasCoreStatement(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	ev := func() store.Event {
+		return store.Event{"tool": "statement.issue", "boundary": "deployment", "statement": map[string]any{"id": "s1"}}
+	}
+	core := func(verified ...string) evidence.Writer {
+		w := evidence.Writer{Provider: Writer.Provider, Verified: map[string]bool{"provider": true}}
+		for _, v := range verified {
+			w.Verified[v] = true
+		}
+		return w
+	}
+	put := func(e store.Event, w evidence.Writer) {
+		t.Helper()
+		if err := s.Atomic(bg, func(tx store.Tx) error { _, err := tx.Append(bg, e, w); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if has() {
+		t.Fatal("an empty chain has a statement")
+	}
+	put(store.Event{"tool": "statement.revoke", "boundary": "deployment"}, core("tool", "statement"))
+	other := core("tool", "statement")
+	other.Provider = evidence.Provider{Name: "someone-else", Version: "1"}
+	put(ev(), other)             // not the core's provider
+	put(ev(), core("tool"))      // statement not verified
+	put(ev(), core("statement")) // tool not verified
+	e := ev()
+	e["boundary"] = "runtime"
+	put(e, core("tool", "statement")) // not the deployment boundary
+	if has() {
+		t.Fatal("a record that is not a core statement counted")
+	}
+	put(ev(), core("tool", "statement"))
+	if !has() {
+		t.Fatal("a core statement did not count")
 	}
 }
 
