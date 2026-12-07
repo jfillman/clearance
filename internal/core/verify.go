@@ -92,7 +92,11 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 	if sg == nil {
 		return true // no key: the pass still ran and still guards the chain; there is nothing to sign
 	}
-	if err := v.WriteCheckpoint(ctx, cp, sg); err != nil {
+	switch err := v.WriteCheckpoint(ctx, cp, sg); {
+	case errors.Is(err, pg.ErrCheckpointExists):
+		// The chain did not grow since the checkpoint at this count; that row is kept.
+		c.log.InfoContext(ctx, "store: a verified checkpoint already exists at this count and was kept", "count", cp.Count)
+	case err != nil:
 		c.log.WarnContext(ctx, "store: the verified checkpoint was not written", "error", err)
 	}
 	return true
