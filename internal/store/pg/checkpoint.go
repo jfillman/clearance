@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
@@ -82,6 +83,10 @@ var (
 	// ErrCheckpointHeadMismatch: the hash of the record a valid checkpoint ends at is not the checkpoint's head, so the chain
 	// was rewritten from some record at or before it.
 	ErrCheckpointHeadMismatch = errors.New("pg: the chain disagrees with a signed verified checkpoint: a record it covers was changed")
+	// ErrCheckpointExists: WriteCheckpoint stored nothing because a row already exists for that count. It is never replaced,
+	// whoever signed it: after a key rotation that row may be one the core can no longer verify, and the next checkpoint is
+	// then the first one written at a higher count.
+	ErrCheckpointExists = errors.New("pg: a checkpoint is already stored for this count and was not replaced")
 )
 
 // Why a checkpoint was not used (StartInfo.Skipped).
@@ -112,6 +117,8 @@ type storedCheckpoint struct {
 	head, origin, key string
 	sig               []byte
 	at                time.Time
+	// atFinite is false when the stored time is 'infinity' or '-infinity': the row is malformed.
+	atFinite bool
 }
 
 // chooseStart picks the checkpoint Open verifies from: the newest whose signature verifies with a key the core holds. A
@@ -144,11 +151,13 @@ func (s *Store) chooseStart(ctx context.Context) (evidence.Checkpoint, StartInfo
 	var cps []storedCheckpoint
 	for rows.Next() {
 		var c storedCheckpoint
-		if err := rows.Scan(&c.count, &c.head, &c.origin, &c.key, &c.sig, &c.at); err != nil {
+		var at pgtype.Timestamptz // scans 'infinity' too, where a time.Time would fail the whole start
+		if err := rows.Scan(&c.count, &c.head, &c.origin, &c.key, &c.sig, &at); err != nil {
 			rows.Close()
 			cancel()
 			return evidence.Start, info, fmt.Errorf("pg: read verified checkpoints: %w", err)
 		}
+		c.at, c.atFinite = at.Time, at.Valid && at.InfinityModifier == pgtype.Finite
 		cps = append(cps, c)
 	}
 	rows.Close()
@@ -166,7 +175,7 @@ func (s *Store) chooseStart(ctx context.Context) (evidence.Checkpoint, StartInfo
 			s.opt.Logger.Warn("clearance store: a verified checkpoint was not used", "count", c.count, "key_id", c.key, "reason", reason)
 		}
 		msg, err := CheckpointMessage(c.count, c.head, c.origin)
-		if err != nil {
+		if err != nil || !c.atFinite {
 			skip(SkipMalformed)
 			continue
 		}
@@ -202,7 +211,8 @@ func (s *Store) chooseStart(ctx context.Context) (evidence.Checkpoint, StartInfo
 }
 
 // WriteCheckpoint signs cp (a prefix of the chain that was verified) and stores it. Nothing is read from the chain: the
-// caller vouches that cp came out of a verification. A checkpoint already stored for the count is left alone.
+// caller vouches that cp came out of a verification. A checkpoint already stored for the count is left alone and
+// ErrCheckpointExists is returned.
 func (s *Store) WriteCheckpoint(ctx context.Context, cp evidence.Checkpoint, sg CheckpointSigner) error {
 	msg, err := CheckpointMessage(cp.Count, cp.Head, sg.Origin())
 	if err != nil {
@@ -225,20 +235,28 @@ func (s *Store) WriteCheckpoint(ctx context.Context, cp evidence.Checkpoint, sg 
 	if err := s.ensureWriter(ctx); err != nil {
 		return err
 	}
-	if _, err := s.conn.Exec(ctx, `INSERT INTO clearance_verified_checkpoints (count, head, origin, key_id, sig, at) VALUES ($1, $2, $3, $4, $5, now())
-ON CONFLICT (count) DO NOTHING`, cp.Count, cp.Head, sg.Origin(), keyID, sig); err != nil {
+	tag, err := s.conn.Exec(ctx, `INSERT INTO clearance_verified_checkpoints (count, head, origin, key_id, sig, at) VALUES ($1, $2, $3, $4, $5, now())
+ON CONFLICT (count) DO NOTHING`, cp.Count, cp.Head, sg.Origin(), keyID, sig)
+	if err != nil {
 		return fmt.Errorf("pg: store a verified checkpoint: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w (count=%d)", ErrCheckpointExists, cp.Count)
 	}
 	return nil
 }
 
 // WriteStartCheckpoint writes the checkpoint of the full verification Open made from genesis. After a start from a
-// checkpoint it writes nothing (false): only a pass over the whole chain makes a new one.
+// checkpoint it writes nothing (false, nil): only a pass over the whole chain makes a new one. When a row already exists for
+// the count it returns false and an error that wraps ErrCheckpointExists.
 func (s *Store) WriteStartCheckpoint(ctx context.Context, sg CheckpointSigner) (bool, error) {
 	if s.fullyVerified.Count == 0 {
 		return false, nil
 	}
-	return true, s.WriteCheckpoint(ctx, s.fullyVerified, sg)
+	if err := s.WriteCheckpoint(ctx, s.fullyVerified, sg); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // suspectError is what Atomic and WriteCheckpoint return in the chain-suspect state: it wraps store.ErrChainSuspect and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -91,6 +92,8 @@ func (c *Core) writeStartCheckpoint(ctx context.Context) {
 	}
 	wrote, err := w.WriteStartCheckpoint(ctx, sg)
 	switch {
+	case errors.Is(err, pg.ErrCheckpointExists):
+		c.log.WarnContext(ctx, "store: a verified checkpoint already exists at this count and was not replaced; if it is signed by a key this core no longer holds, the next start verifies from genesis again until the chain grows and a new checkpoint is written", "error", err)
 	case err != nil:
 		c.log.WarnContext(ctx, "store: the verified checkpoint was not written", "error", err)
 	case wrote:
