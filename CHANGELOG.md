@@ -11,6 +11,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Start-time measurement (FS-1).** Start time grows with the chain: the core verifies the whole evidence chain before it
+  listens. `tools/startbench.sh N` generates an N-record chain in a local PostgreSQL (`internal/store/pg/chaingen`, test
+  tooling) and prints verify throughput (records/s), start seconds and peak RSS per core; `BenchmarkVerifyStream` and
+  `BenchmarkOpen` run at `GOMAXPROCS=1`, and a 10,000-record smoke test runs in CI. `docs/install.md` has a Sizing note with
+  the measured numbers. No startup behaviour changes.
 - **Release lines: patch releases for an older minor version.** `release.yaml` now also accepts a tag `vX.Y.Z` with `Z > 0`
   whose commit is on `origin/release/X.Y`, provided that branch is covered by every ruleset that covers `main` (checked
   through the rules API; the run fails if it is not). A tag on `main` behaves as before. A tag from a release line publishes
