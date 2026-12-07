@@ -189,7 +189,7 @@ func TestACompletedRelabelDropsTheOldPairOnlyAfterTheRewriteIsObserved(t *testin
 		t.Fatalf("after the rewrite was observed the core holds %q", heldPairs(w))
 	}
 	g.mustProtect(t, w, "web", "staging", "after the old pair left")
-	if r := w.core.reports[len(w.core.reports)-1]; !strings.Contains(r.Reason, "moved") {
+	if r := w.core.reports[len(w.core.reports)-1]; !strings.Contains(r.Reason, "no Application carries the pair any more (web/prod)") || strings.Contains(r.Reason, "read back") {
 		t.Errorf("the removal's reason: %q", r.Reason)
 	}
 }
@@ -280,5 +280,82 @@ func TestAPluginSourceWithoutAValidPairCarriesNone(t *testing.T) {
 	w.mustReconcile()
 	if heldPairs(w) != "" {
 		t.Fatalf("a pair the plugin cannot register under was reported: %q", heldPairs(w))
+	}
+}
+
+// Deleting web/prod while web/staging remains is not told apart from a move: the reason makes no claim about a rewrite.
+func TestARemovalReasonDoesNotClaimAMoveItCannotSee(t *testing.T) {
+	w := switchedWeb(t)
+	w.addApp("web-staging", "app-b", protect())
+	w.kube.ns["app-b"] = map[string]string{agent.LabelEnvironment: "staging"}
+	setLabel(w, "web-staging", agent.LabelAppName, "web")
+	setLabel(w, "web-staging", agent.LabelAppEnv, "staging")
+	w.clock.add(6 * time.Minute)
+	w.mustReconcile()
+	w.clock.add(6 * time.Minute)
+	w.mustReconcile()
+	if heldPairs(w) != "web/prod,web/staging" {
+		t.Fatalf("setup: %q", heldPairs(w))
+	}
+	for i := range w.kube.apps {
+		if w.kube.apps[i].Name == "web-prod" {
+			w.kube.apps = append(w.kube.apps[:i], w.kube.apps[i+1:]...)
+			break
+		}
+	}
+	w.clock.add(6 * time.Minute)
+	w.mustReconcile()
+	r := w.core.reports[len(w.core.reports)-1]
+	if heldPairs(w) != "web/staging" || strings.Contains(r.Reason, "read back") || strings.Contains(r.Reason, "moved") ||
+		!strings.Contains(r.Reason, "no Application carries the pair any more (web/prod)") {
+		t.Fatalf("held %q, reason %q", heldPairs(w), r.Reason)
+	}
+}
+
+// A switched Application whose plugin source carries no pair the core could hold is not rewritten to its target pair until
+// the core holds that pair.
+func TestARewriteFromNoValidPairWaitsForTheCore(t *testing.T) {
+	g := newGateHolding(t)
+	w := switchedWeb(t)
+	for i := range w.kube.apps { // the plugin's env parameter is emptied by hand
+		if w.kube.apps[i].Name == "web-prod" {
+			w.kube.apps[i].Source = json.RawMessage(strings.Replace(string(w.kube.apps[i].Source), `"string":"prod"`, `"string":""`, 1))
+		}
+	}
+	if _, p := w.plugin("web-prod"); p["env"] != "" {
+		t.Fatalf("setup: %v", p)
+	}
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "staging"}
+	setLabel(w, "web-prod", agent.LabelAppEnv, "staging")
+	w.core.reportDown = true
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if _, p := w.plugin("web-prod"); p["env"] != "" {
+		t.Fatalf("rewritten to web/staging before the core held it: %v", p)
+	}
+	w.core.reportDown = false
+	w.clock.add(6 * time.Minute)
+	w.mustReconcile()
+	if _, p := w.plugin("web-prod"); p["env"] != "staging" {
+		t.Fatalf("not rewritten once the core held the pair: %v", p)
+	}
+	g.mustProtect(t, w, "web", "staging", "after the rewrite")
+}
+
+// The re-gate of an exempted Application switches at once; with the core reachable its pair is held when it does.
+func TestAReGatedApplicationsPairIsHeldWhenItIsSwitched(t *testing.T) {
+	w := newRuleWorld(t, tenantsRule)
+	w.addApp("web-prod", "app-web-prod", nil)
+	w.mustReconcile()
+	w.writeRule(exemptRule(t0.Add(30 * 24 * time.Hour).Format(time.RFC3339)))
+	w.clock.add(2 * time.Minute)
+	w.mustReconcile()
+	if w.isSwitched("web-prod") || len(w.core.held) != 0 {
+		t.Fatalf("setup: switched %v, held %v", w.isSwitched("web-prod"), w.core.held)
+	}
+	w.clock.add(31 * 24 * time.Hour)
+	w.mustReconcile()
+	if !w.isSwitched("web-prod") || len(w.core.held) != 1 || w.core.held[0].App != "web" {
+		t.Fatalf("re-gated: switched %v, the core holds %v", w.isSwitched("web-prod"), w.core.held)
 	}
 }

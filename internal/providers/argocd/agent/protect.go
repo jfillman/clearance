@@ -334,20 +334,21 @@ func optOutReason(classes []appClass, removed, cur []Pair, unexplained []appClas
 			continue
 		}
 		var who []string
-		moved := false
+		sameApp := false // an Application with this app name is still in the set (in another environment, or unable to be put in the report)
 		for _, c := range classes {
 			if c.gateApp == p.App && c.env == p.Env && !c.protectedIntent() {
 				who = append(who, c.key())
 			}
-			if c.protectedIntent() && c.gateApp == p.App {
-				moved = true
+			if c.gateApp == p.App || slices.ContainsFunc(c.carried, func(q Pair) bool { return q.App == p.App }) {
+				sameApp = true
 			}
 		}
-		if len(who) > 0 {
+		switch {
+		case len(who) > 0:
 			parts = append(parts, fmt.Sprintf("%s no longer asks (%s/%s)", strings.Join(who, ", "), p.App, p.Env))
-		} else if moved {
-			parts = append(parts, fmt.Sprintf("application moved to another pair, the rewrite was read back (%s/%s)", p.App, p.Env))
-		} else {
+		case sameApp: // not told apart from a move: no claim about which
+			parts = append(parts, fmt.Sprintf("no Application carries the pair any more (%s/%s)", p.App, p.Env))
+		default:
 			parts = append(parts, fmt.Sprintf("application deleted (%s/%s)", p.App, p.Env))
 		}
 	}

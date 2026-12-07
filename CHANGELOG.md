@@ -15,13 +15,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   environment label disagreed with its namespace's out of its protected-pair report, and does not rewrite such an Application
   (it is blocked). The plugin kept registering that Application's changes under the old pair, the next full report left the
   pair out, and the core cleared those changes at tier 0 (`unprotected`) unless the environment is on
-  `CLEARANCE_PROTECTED_ENVIRONMENTS`. The report now also holds the pair the plugin source on each Application that asks for
-  protection carries (`PARAM_APP` and `PARAM_ENV` of every plugin source, read from the cluster on every pass, so it holds across an agent restart
-  and a lost state). A pair leaves the report only once a rewrite has landed and been read back, or the Application is
-  deleted. A switched Application that moves to another pair is rewritten only after the core holds the new pair. Outcomes
-  and refusals of an Application on the plugin are attributed to the pair the plugin carries, so an outcome after a relabel
-  attaches to the change that was registered. No API, schema, chart value or flag changes. Upgrade by deploying the new
-  agent; reports then carry the carried pair of any blocked Application at the next pass.
+  `CLEARANCE_PROTECTED_ENVIRONMENTS`. The report now also holds the pair of every plugin source on each Application that asks
+  for protection (`PARAM_APP` and `PARAM_ENV`, read from the cluster on every pass, so it holds across an agent restart and a
+  lost state). While the Application asks for protection, a pair leaves the report only once a rewrite has landed and been
+  read back, or the Application is gone. An opt-out is the exception: the owner asked for no protection, so the pair is
+  reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
+  core holds that pair, including from a source with no valid pair; the one exception is the re-gate of an Application an
+  exemption had released, which switches at once and cannot clear through an unheld pair (the plugin registers nothing while
+  the core is unreachable, and the core's own list protects a pair it refused to drop). Outcomes and refusals of an Application
+  with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
+  change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
+  every source's pair). No API, schema, chart value or flag changes. Upgrade by deploying the new agent.
 
 ### Added
 
