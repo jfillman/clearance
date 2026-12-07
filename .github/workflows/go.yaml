@@ -45,6 +45,9 @@ jobs:
       - run: go build -o /dev/null ./providers/observe-k8s/cmd/observe-k8s
       - run: test -z "$(gofmt -l .)"
       - run: go test -race ./...
+      # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers
+      # of the v0.2.3 matcher the core links (internal/argosrc/testdata/globparity.json). Fails on an unlisted difference.
+      - run: cd internal/argosrc/globparity && go test -count=1 -v ./...
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
           CLEARANCE_AGENT_SCHEMA: ${{ github.workspace }}/.autopilot/src/autopilot/engine/schemas/agent-definition.schema.json

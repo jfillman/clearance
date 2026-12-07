@@ -1,0 +1,572 @@
+[
+  {
+    "pattern": "sub/*",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "sub/*",
+    "text": "sub/e.yaml",
+    "match": true
+  },
+  {
+    "pattern": "sub/*",
+    "text": "sub/deep/f.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a.yaml,sub/*.yaml}",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a.yaml,sub/*.yaml}",
+    "text": "sub/e.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a.yaml,sub/*.yaml}",
+    "text": "sub/deep/f.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a.yaml,sub/*.yaml}",
+    "text": "b.yaml",
+    "match": false
+  },
+  {
+    "pattern": "*.yaml",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "*.yaml",
+    "text": "sub/e.yaml",
+    "match": true
+  },
+  {
+    "pattern": "*.yaml",
+    "text": "m1.yml",
+    "match": false
+  },
+  {
+    "pattern": "sub/deep/*",
+    "text": "sub/deep/f.yaml",
+    "match": true
+  },
+  {
+    "pattern": "sub/deep/*",
+    "text": "sub/e.yaml",
+    "match": false
+  },
+  {
+    "pattern": "*",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "*",
+    "text": "sub/e.yaml",
+    "match": true
+  },
+  {
+    "pattern": "*",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "**",
+    "text": "a/b/c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "**/*.yaml",
+    "text": "a/b/c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "**/*.yaml",
+    "text": "c.yaml",
+    "match": false
+  },
+  {
+    "pattern": "a/**",
+    "text": "a/b/c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "a/**",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "a/**/c.yaml",
+    "text": "a/b/c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "a/**/c.yaml",
+    "text": "a/c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "**/**",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "***",
+    "text": "abc",
+    "match": true
+  },
+  {
+    "pattern": "?.yaml",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "?.yaml",
+    "text": "ab.yaml",
+    "match": false
+  },
+  {
+    "pattern": "a?c",
+    "text": "a/c",
+    "match": true
+  },
+  {
+    "pattern": "a?c",
+    "text": "abc",
+    "match": true
+  },
+  {
+    "pattern": "?",
+    "text": "é",
+    "match": true
+  },
+  {
+    "pattern": "?",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "{a,b}.yaml",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a,b}.yaml",
+    "text": "c.yaml",
+    "match": false
+  },
+  {
+    "pattern": "{a,b}",
+    "text": "ab",
+    "match": false
+  },
+  {
+    "pattern": "{a,{b,c}}.yaml",
+    "text": "c.yaml",
+    "match": true
+  },
+  {
+    "pattern": "{a,}",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "{a,}",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "{}",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "{,}",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "{a",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "a}",
+    "text": "a}",
+    "match": true
+  },
+  {
+    "pattern": "{*.yaml,*.yml}",
+    "text": "x.yml",
+    "match": true
+  },
+  {
+    "pattern": "{a/*,b}",
+    "text": "a/x",
+    "match": true
+  },
+  {
+    "pattern": "{a,b",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "x{a,b}y{c,d}",
+    "text": "xbyd",
+    "match": true
+  },
+  {
+    "pattern": "[abc].yaml",
+    "text": "b.yaml",
+    "match": true
+  },
+  {
+    "pattern": "[abc].yaml",
+    "text": "d.yaml",
+    "match": false
+  },
+  {
+    "pattern": "[a-c].yaml",
+    "text": "b.yaml",
+    "match": true
+  },
+  {
+    "pattern": "[a-c].yaml",
+    "text": "d.yaml",
+    "match": false
+  },
+  {
+    "pattern": "[!a-c].yaml",
+    "text": "d.yaml",
+    "match": true
+  },
+  {
+    "pattern": "[!a-c].yaml",
+    "text": "b.yaml",
+    "match": false
+  },
+  {
+    "pattern": "[^a-c].yaml",
+    "text": "d.yaml",
+    "match": false
+  },
+  {
+    "pattern": "[^a-c].yaml",
+    "text": "b.yaml",
+    "match": false
+  },
+  {
+    "pattern": "[a-]",
+    "text": "-",
+    "match": false
+  },
+  {
+    "pattern": "[-a]",
+    "text": "-",
+    "match": true
+  },
+  {
+    "pattern": "[]a]",
+    "text": "]",
+    "match": false
+  },
+  {
+    "pattern": "[a",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "[]",
+    "text": "",
+    "match": false
+  },
+  {
+    "pattern": "[z-a]",
+    "text": "m",
+    "match": false
+  },
+  {
+    "pattern": "[a-c-e]",
+    "text": "d",
+    "match": false
+  },
+  {
+    "pattern": "[[:alpha:]]",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "[a-c]*",
+    "text": "bxyz",
+    "match": true
+  },
+  {
+    "pattern": "[a-c]*",
+    "text": "dxyz",
+    "match": false
+  },
+  {
+    "pattern": "[é]",
+    "text": "é",
+    "match": true
+  },
+  {
+    "pattern": "[a/b]",
+    "text": "/",
+    "match": true
+  },
+  {
+    "pattern": "[*]",
+    "text": "*",
+    "match": true
+  },
+  {
+    "pattern": "[?]",
+    "text": "x",
+    "match": false
+  },
+  {
+    "pattern": "\\*.yaml",
+    "text": "*.yaml",
+    "match": true
+  },
+  {
+    "pattern": "\\*.yaml",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "\\?",
+    "text": "?",
+    "match": true
+  },
+  {
+    "pattern": "\\?",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "\\{a,b\\}",
+    "text": "{a,b}",
+    "match": true
+  },
+  {
+    "pattern": "\\{a,b\\}",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "\\[a\\]",
+    "text": "[a]",
+    "match": true
+  },
+  {
+    "pattern": "\\\\",
+    "text": "\\",
+    "match": true
+  },
+  {
+    "pattern": "a\\",
+    "text": "a\\",
+    "match": false
+  },
+  {
+    "pattern": "a\\",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "\\a",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "[\\]]",
+    "text": "]",
+    "match": true
+  },
+  {
+    "pattern": "[\\-]",
+    "text": "-",
+    "match": false
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "text": "a,b",
+    "match": true
+  },
+  {
+    "pattern": "{a\\,b,c}",
+    "text": "c",
+    "match": true
+  },
+  {
+    "pattern": "./a.yaml",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "./a.yaml",
+    "text": "./a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "./*",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "./*",
+    "text": "./a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "./sub/*",
+    "text": "sub/e.yaml",
+    "match": false
+  },
+  {
+    "pattern": "*",
+    "text": "./a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "../*",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "/a.yaml",
+    "text": "a.yaml",
+    "match": false
+  },
+  {
+    "pattern": "/a.yaml",
+    "text": "/a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "",
+    "text": "",
+    "match": true
+  },
+  {
+    "pattern": "",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "a.yaml",
+    "text": "a.yaml",
+    "match": true
+  },
+  {
+    "pattern": "a.yaml",
+    "text": "A.yaml",
+    "match": false
+  },
+  {
+    "pattern": "a.yaml",
+    "text": "axyaml",
+    "match": false
+  },
+  {
+    "pattern": "é*",
+    "text": "éa",
+    "match": true
+  },
+  {
+    "pattern": "*é",
+    "text": "aé",
+    "match": true
+  },
+  {
+    "pattern": "日本*",
+    "text": "日本語",
+    "match": true
+  },
+  {
+    "pattern": "?語",
+    "text": "日語",
+    "match": false
+  },
+  {
+    "pattern": "a*b*c",
+    "text": "aXbYc",
+    "match": true
+  },
+  {
+    "pattern": "a*b*c",
+    "text": "abc",
+    "match": true
+  },
+  {
+    "pattern": "a*b*c",
+    "text": "acb",
+    "match": false
+  },
+  {
+    "pattern": "*a",
+    "text": "ba",
+    "match": true
+  },
+  {
+    "pattern": "*a",
+    "text": "ab",
+    "match": false
+  },
+  {
+    "pattern": "a*",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "**a**",
+    "text": "xax",
+    "match": true
+  },
+  {
+    "pattern": "[",
+    "text": "[",
+    "match": false
+  },
+  {
+    "pattern": "[a-",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "{",
+    "text": "{",
+    "match": false
+  },
+  {
+    "pattern": "{{a}",
+    "text": "a",
+    "match": true
+  },
+  {
+    "pattern": "{a,b}}",
+    "text": "a}",
+    "match": true
+  },
+  {
+    "pattern": "[!",
+    "text": "a",
+    "match": false
+  },
+  {
+    "pattern": "[a-c",
+    "text": "b",
+    "match": false
+  },
+  {
+    "pattern": "{a,[b}",
+    "text": "a",
+    "match": false
+  }
+]
