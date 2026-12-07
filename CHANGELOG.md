@@ -18,7 +18,7 @@ changes too (FS-3): it listens before it verifies the chain, answers `/healthz` 
 it is ready, and the core chart's resource defaults are now requests of 500m CPU and 128Mi memory with a 512Mi memory limit
 (was 50m, 64Mi and 256Mi; still no CPU limit). It also carries release lines from `release/X.Y` for patch releases of an older
 minor version, the published witness chart and the contract and schema release assets, a deprecation registry, the
-embedded clearance-ui 0.3.0, the start-time measurement (FS-1) and database lookups for outcomes and statements (FS-2), the golden corpus as release assets (PC-6), and bounded reads of a sync stream (CF-3).
+embedded clearance-ui 0.3.0, the start-time measurement (FS-1) and database lookups for outcomes and statements (FS-2), the golden corpus as release assets (PC-6), bounded reads of a sync stream (CF-3), and a glob parity test between Argo CD 3.5 and 3.6 (CF-2).
 
 **Upgrade note: the Argo CD provider's labels and release-id annotation are no longer built in.** An install that relied on
 the app label, the environment label and the release-id annotation names that were built in must now set all three (agent
@@ -31,8 +31,9 @@ below lists. Read it and `docs/upgrade.md` before upgrading.
 
 - **CF-2: glob parity between Argo CD 3.5 and 3.6.** A test-only module (`internal/argosrc/globparity`, not imported by the core) runs
   directory include/exclude patterns through Argo CD 3.6's matcher (gobwas/glob v1.0.0) and compares them with the plugin's
-  (v0.2.3, as Argo CD 3.2 to 3.5); CI runs it and fails on a difference not listed with a reason. Seven differences, all on
-  malformed or unusual patterns, are in `docs/install-argocd-plugin.md`. No behaviour change.
+  (v0.2.3, as Argo CD 3.2 to 3.5); CI runs it and fails on a difference not listed with a reason. Seven cases differ and are
+  listed in `docs/install-argocd-plugin.md`: one is a common pattern (`a/**/c.yaml` matches `a/c.yaml` on 3.5 and the plugin,
+  not on 3.6), the other six are malformed or unusual patterns. The plugin keeps 3.5's answers. No behaviour change.
 - **PC-6: the golden decision corpus is a release asset (beta).** The release attaches `golden-corpus.jsonl` and `golden-subjects.jsonl` (from `testdata/golden/`), covered by `SHA256SUMS`, and `docs/consumers.md` lists them: the decision-replay corpus, and the gate subject corpus with the gate policy each line was recorded under.
 - **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
   first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
