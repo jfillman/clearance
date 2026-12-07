@@ -235,19 +235,6 @@ func ContentHash(lastApplied string, strip ...string) (string, error) {
 	return "", nil
 }
 
-// foreignParams are the plugin parameters of an Application on the plugin that the agent did not switch (set up by hand: it
-// is left alone), or nil for any other. The marker is two halves, as in classification: both, agreeing, are the agent's.
-func (a *Agent) foreignParams(app Application) map[string]string {
-	params := a.soleClearancePluginParams(app)
-	if params == nil {
-		return nil
-	}
-	if m := app.Annotations[AnnSwitched]; (m == "source" || m == "sources") && params["switched"] == m {
-		return nil
-	}
-	return params
-}
-
 // soleClearancePluginParams are the parameters of the one source of the Application that is this agent's plugin, for attribution
 // only: ref-only and other sources are ignored, so spec.sources=[plugin, ref] is read as the plugin source. With none, or more
 // than one, it is nil (the fallback is the agent's own resolution). Classification and the switch still use pluginSource.
@@ -256,7 +243,16 @@ func (a *Agent) soleClearancePluginParams(app Application) map[string]string {
 	if len(srcs) == 0 && len(app.Source) > 0 {
 		srcs = []json.RawMessage{app.Source}
 	}
-	var found map[string]string
+	sets := a.pluginParamSets(srcs)
+	if len(sets) != 1 {
+		return nil // none, or more than one generating source: not attributable to one
+	}
+	return sets[0]
+}
+
+// pluginParamSets are the parameters of every source that is this agent's plugin, in source order. Each renders under its own.
+func (a *Agent) pluginParamSets(srcs []json.RawMessage) []map[string]string {
+	var out []map[string]string
 	for _, raw := range srcs {
 		var w struct {
 			Plugin *struct {
@@ -270,32 +266,31 @@ func (a *Agent) soleClearancePluginParams(app Application) map[string]string {
 		if json.Unmarshal(raw, &w) != nil || w.Plugin == nil || w.Plugin.Name != a.cfg.OptIn.PluginName {
 			continue
 		}
-		if found != nil {
-			return nil // more than one generating source: not attributable to one
-		}
-		found = map[string]string{}
+		found := map[string]string{}
 		for _, p := range w.Plugin.Parameters {
 			found[p.Name] = p.String
 		}
+		out = append(out, found)
 	}
-	return found
+	return out
 }
 
 // attributedApp is the app a refusal record or an outcome is attributed to, and a break-glass window is looked up under. For
-// an Application the agent leaves alone it is the plugin's own app parameter (trimmed, as the plugin reads it), the identity
-// the plugin registered under; otherwise it is the agent's gateApp. This is attribution in a record only: it is never used to
+// an Application on the plugin it is the plugin's own app parameter (trimmed, as the plugin reads it): the identity the
+// change was registered under, which differs from the Application's labels between a relabel and the rewrite that follows
+// it. Otherwise it is the agent's gateApp. This is attribution in a record only: it is never used to
 // match a grant, to report a protected pair, or to decide what is cleared.
 func (a *Agent) attributedApp(app Application) string {
-	if v := strings.TrimSpace(a.foreignParams(app)["app"]); v != "" {
+	if v := strings.TrimSpace(a.soleClearancePluginParams(app)["app"]); v != "" {
 		return v
 	}
 	return a.gateApp(app)
 }
 
-// attributedEnv is the environment a record is attributed to: for an Application the agent leaves alone, the plugin's own env
+// attributedEnv is the environment a record is attributed to: for an Application on the plugin, its own env
 // parameter (trimmed) when it has one, otherwise appEnvironment. Attribution only, like attributedApp.
 func (a *Agent) attributedEnv(ctx context.Context, app Application) string {
-	if v := strings.TrimSpace(a.foreignParams(app)["env"]); v != "" {
+	if v := strings.TrimSpace(a.soleClearancePluginParams(app)["env"]); v != "" {
 		return v
 	}
 	return a.appEnvironment(ctx, app)

@@ -136,6 +136,26 @@ The same release adds the background verification (FS-5): about a minute after e
 write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts, so alert on
 `clearance_chain_suspect` and on a core that stays unready. After the upgrade, expect the first pass to read the whole chain once.
 
+## Restoring from a backup
+
+From release 0.65.0, restoring the database from a backup older than the last start makes the next start refuse with:
+
+```
+pg: the chain is shorter than a signed verified checkpoint: it was truncated or restored from an older copy
+```
+
+The refusal is expected. `clearance_verified_checkpoints` still holds checkpoints the core signed after the backup was taken, for
+records the restored chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
+checkpoints past the restored chain's length, then start the core again:
+
+```sql
+DELETE FROM clearance_verified_checkpoints
+WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
+```
+
+The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
+restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint (see above).
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,
@@ -154,7 +174,7 @@ this reason until `labels.app` names the app. An install that relied on the old 
 | The annotation that carries the release id | `annotations.releaseId` | `CLEARANCE_RELEASE_ANNOTATION` | `hangar.io/release-id` |
 
 Changing `labels.app` or `labels.env` on a running install re-identifies every protected Application at once, just as relabelling
-them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. The refusals and outcomes of such an Application are attributed to its plugin's own `app` and `env` parameters, the identity the plugin registered under. If your Applications use the
+them would: the agent rewrites the plugin source of each Application it switched to the pair the settings now give. An Application configured on the plugin by hand is left alone: update its `PARAM_APP` and `PARAM_ENV` yourself when its derived identity changes. The refusals and outcomes of an Application with exactly one plugin source are attributed to that source's own `app` and `env` parameters, the identity the plugin registers under (between a relabel and the rewrite that follows it, that is still the old pair); with two or more plugin sources they keep the agent's own resolution. The agent's report, by contrast, holds the pair of every plugin source. While an Application asks for protection its old pair stays in the report until the rewrite has landed and been read back (an opt-out removes it first, as before), and the core holds the new pair before the agent rewrites an Application to it (the re-gate of an exemption-released Application switches at once). A report holds at most 5,000 pairs (the core's cap) and always holds every pair a plugin source still carries, so a fleet whose old and new pairs together pass the cap is moved in batches across passes: the new pairs are added in the order of the Applications' names while there is room, each Application is rewritten once the core holds its pair, and the old pairs leave as the rewrites are read back, making room for the next batch. The agent logs how many wait. The boundary: a carried pair is never dropped to make room, so if the pairs the plugin sources carry fill the cap (5,000 distinct pairs) no new pair can be added, nothing is read back, and no Application moves; past the cap the core also refuses the report. Relabelling fewer Applications at a time does not help there: the cluster must carry fewer than 5,000 distinct app/environment pairs (remove or consolidate protected pairs). Every pair carried stays protected meanwhile. The agent logs the stall each pass with the numbers and shows it under `core/protection-cap` in the state ConfigMap's status (`optin.json`). If your Applications use the
 former names, set both to them before upgrading. Changing `annotations.releaseId` is not a re-identification: it changes which
 release id is read and part of the plugin's cache and last-known-good keys, so entries stored under the old value are not reused.
 
