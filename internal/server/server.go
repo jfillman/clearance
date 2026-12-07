@@ -203,7 +203,8 @@ type Server struct {
 	protectionRefused refusedSet
 }
 
-// New builds the server. It reads no chain: the start-up pass is one indexed lookup.
+// New builds the server. It does not read the chain (the store verified it when it opened): the start-up pass is one
+// indexed lookup.
 func New(ctx context.Context, opt Options) (*Server, error) {
 	if opt.Store == nil || opt.Engine == nil || opt.Auth == nil {
 		return nil, errors.New("server: Store, Engine and Auth are required")

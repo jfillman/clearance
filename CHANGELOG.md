@@ -17,7 +17,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- **FS-2: outcome and statement lookups come from the database, so the core no longer reads the whole chain to start.** The one-outcome-per-decision
+- **FS-2: outcome and statement lookups come from the database, so the server no longer reads the chain a second time to start** (the store still verifies the whole chain when it opens). The one-outcome-per-decision
   rule (a second outcome for a decision is still `409 decision N already has an outcome`) is now checked in the same transaction as the append, by an
   indexed lookup of `outcome_of.seq`, instead of an in-memory map built at start; whether the core has issued a statement is one indexed `EXISTS` at
   start. Schema migration 4 (`outcome-lookups`, expand: a core of the release before runs on it) builds the two partial indexes before the core serves;
