@@ -25,6 +25,16 @@ if [ "$dsn" = "$admin" ]; then
 	echo "refusing: the benchmark DSN equals the admin DSN" >&2
 	exit 2
 fi
+# A query parameter can name the database too (dbname=, also percent-encoded), and it wins over the path: refuse it.
+query=${BASH_REMATCH[4]#\?}
+for kv in ${query//&/ }; do
+	key=$(printf '%b' "${kv%%=*}" | sed 's/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')
+	key=$(printf '%b' "$key" | tr '[:upper:]' '[:lower:]')
+	if [ "$key" = dbname ]; then
+		echo "refusing: CLEARANCE_TEST_DSN selects its database with a dbname query parameter; put it in the path" >&2
+		exit 2
+	fi
+done
 
 case $(uname -s) in
 Darwin) timecmd=(/usr/bin/time -l); rss() { awk '/maximum resident set size/ {printf "%.0f", $1/1048576}' "$1"; } ;;
@@ -35,6 +45,11 @@ drop() { psql "$admin" -qc "DROP DATABASE IF EXISTS $db WITH (FORCE)"; }
 if [ "${STARTBENCH_FRESH:-}" = 1 ]; then drop; fi
 if ! psql "$admin" -Atqc "SELECT 1 FROM pg_database WHERE datname = '$db'" | grep -q 1; then
 	psql "$admin" -qc "CREATE DATABASE $db"
+fi
+# The check that matters: the server itself says which database the benchmark DSN reaches.
+if [ "$(psql "$dsn" -Atqc 'SELECT current_database()')" != "$db" ]; then
+	echo "refusing: the benchmark DSN does not reach $db" >&2
+	exit 2
 fi
 
 tmp=$(mktemp -d)
