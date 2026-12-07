@@ -250,3 +250,35 @@ func TestAnOutcomeAfterARelabelAttachesToTheChangeItAnswers(t *testing.T) {
 		t.Fatal("the change has no outcome")
 	}
 }
+
+func pluginSrc(app, env string) string {
+	return `{"repoURL":"https://git.example.test/org/gitops.git","path":"charts/x","plugin":{"name":"clearance","parameters":[{"name":"app","string":"` + app + `"},{"name":"env","string":"` + env + `"},{"name":"cluster","string":"hangar-prod"}]}}`
+}
+
+// An Application with two plugin sources renders under each source's own pair: blocked, both stay reported and protected.
+func TestEveryPluginSourceOfABlockedApplicationKeepsItsPair(t *testing.T) {
+	g := newGateHolding(t)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	a := w.addApp("web-prod", "app-a", protect(), pluginSrc("web", "prod"), pluginSrc("web-worker", "prod"))
+	a.Labels[agent.LabelAppEnv] = "dev" // disagrees with the namespace: blocked, never rewritten
+	w.mustReconcile()
+	if heldPairs(w) != "web-worker/prod,web/prod" && heldPairs(w) != "web/prod,web-worker/prod" {
+		t.Fatalf("the core holds %q", heldPairs(w))
+	}
+	g.mustProtect(t, w, "web", "prod", "first source")
+	g.mustProtect(t, w, "web-worker", "prod", "second source")
+}
+
+// A plugin source with an empty or invalid app or env names no pair: the plugin refuses to run on it (cmp/config.go validate),
+// so nothing is registered under it and there is no fallback to carry.
+func TestAPluginSourceWithoutAValidPairCarriesNone(t *testing.T) {
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	a := w.addApp("web-prod", "app-a", protect(), pluginSrc("web", ""))
+	a.Labels[agent.LabelAppEnv] = "dev"
+	w.mustReconcile()
+	if heldPairs(w) != "" {
+		t.Fatalf("a pair the plugin cannot register under was reported: %q", heldPairs(w))
+	}
+}

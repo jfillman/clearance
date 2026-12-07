@@ -112,8 +112,7 @@ type appClass struct {
 	// carried: the pair the plugin source on the Application carries now (its app and env parameters, trimmed as the plugin
 	// reads them), which is what a render registers its change under until a rewrite lands. hasCarried: it is a pair the core
 	// could hold (both DNS labels). Read from the cluster on every pass, so nothing about it is lost with the agent's memory.
-	carried    Pair
-	hasCarried bool
+	carried []Pair
 	// left: the Application the agent switched has left the agent's projects; it is put back like an opt-out.
 	left bool
 	// restoreBad: why the original sources in the plugin parameter cannot be put back (present and well formed is required
@@ -239,7 +238,7 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.left, c.optedIn = true, false
 		}
 		c.env, c.blockedWhy, c.envErr = a.optEnvironment(ctx, app, cache)
-		c.carried, c.hasCarried = a.carriedPair(app)
+		c.carried = a.carriedPairs(app)
 		if _, params, ok := a.pluginSource(app); ok {
 			c.isPlugin = true
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
@@ -296,24 +295,28 @@ func (a *Agent) applyRule(ctx context.Context, rule *Rule, c *appClass, owner bo
 	}
 }
 
-// carriedPair is the pair the plugin source of the Application names (PARAM_APP and PARAM_ENV, trimmed as the plugin reads
-// them), when it names one the core could hold. It is the pair a render registers its change under, whatever the
-// Application's labels say now.
-func (a *Agent) carriedPair(app Application) (Pair, bool) {
-	params := a.soleClearancePluginParams(app)
-	if params == nil {
-		return Pair{}, false
+// carriedPairs are the pairs the plugin sources on the Application name (PARAM_APP and PARAM_ENV, trimmed as the plugin
+// reads them): every source renders under its own, so each is one a change may be registered under. A source whose values
+// are empty or not DNS labels names none: the plugin refuses to run on it (providers/argocd/cmp/config.go, validate), so
+// nothing is registered under it and there is no fallback pair to carry.
+func (a *Agent) carriedPairs(app Application) []Pair {
+	srcs := app.Sources
+	if len(srcs) == 0 && len(app.Source) > 0 {
+		srcs = []json.RawMessage{app.Source}
 	}
-	p := Pair{strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"])}
-	if !dnsLabel.MatchString(p.App) || !dnsLabel.MatchString(p.Env) {
-		return Pair{}, false
+	var out []Pair
+	for _, params := range a.pluginParamSets(srcs) {
+		p := Pair{strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"])}
+		if dnsLabel.MatchString(p.App) && dnsLabel.MatchString(p.Env) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
 	}
-	return p, true
+	return out
 }
 
 // moving is whether the Application is to be rewritten to another pair than the plugin carries now.
 func (c appClass) moving() bool {
-	return c.hasCarried && c.blockedWhy == "" && c.envErr == nil && c.carried != (Pair{c.gateApp, c.env})
+	return len(c.carried) > 0 && c.blockedWhy == "" && c.envErr == nil && !(len(c.carried) == 1 && c.carried[0] == Pair{c.gateApp, c.env})
 }
 
 // restorable checks that the original source in the plugin parameter is present and well formed, in the shape the marker

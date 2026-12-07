@@ -243,7 +243,16 @@ func (a *Agent) soleClearancePluginParams(app Application) map[string]string {
 	if len(srcs) == 0 && len(app.Source) > 0 {
 		srcs = []json.RawMessage{app.Source}
 	}
-	var found map[string]string
+	sets := a.pluginParamSets(srcs)
+	if len(sets) != 1 {
+		return nil // none, or more than one generating source: not attributable to one
+	}
+	return sets[0]
+}
+
+// pluginParamSets are the parameters of every source that is this agent's plugin, in source order. Each renders under its own.
+func (a *Agent) pluginParamSets(srcs []json.RawMessage) []map[string]string {
+	var out []map[string]string
 	for _, raw := range srcs {
 		var w struct {
 			Plugin *struct {
@@ -257,15 +266,13 @@ func (a *Agent) soleClearancePluginParams(app Application) map[string]string {
 		if json.Unmarshal(raw, &w) != nil || w.Plugin == nil || w.Plugin.Name != a.cfg.OptIn.PluginName {
 			continue
 		}
-		if found != nil {
-			return nil // more than one generating source: not attributable to one
-		}
-		found = map[string]string{}
+		found := map[string]string{}
 		for _, p := range w.Plugin.Parameters {
 			found[p.Name] = p.String
 		}
+		out = append(out, found)
 	}
-	return found
+	return out
 }
 
 // attributedApp is the app a refusal record or an outcome is attributed to, and a break-glass window is looked up under. For

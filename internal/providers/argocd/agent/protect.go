@@ -43,8 +43,10 @@ func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 		// refuse the whole report: that Application is blocked in switchApp and left out here.
 		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
 		// a render registers under it until a rewrite has landed and been read back from the cluster (CF-1).
-		if c.protectedIntent() && c.hasCarried {
-			seen[client.ProtectedPair{App: c.carried.App, Env: c.carried.Env}] = true
+		if c.protectedIntent() {
+			for _, p := range c.carried {
+				seen[client.ProtectedPair{App: p.App, Env: p.Env}] = true
+			}
 		}
 		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
 			seen[client.ProtectedPair{App: c.gateApp, Env: c.env}] = true
