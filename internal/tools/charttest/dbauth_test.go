@@ -9,8 +9,20 @@ import (
 )
 
 // helmDir is helm template of any chart directory, with the same release name and namespace as helm().
+// intendedDefaultChanges are the chart default changes made since the frozen last release, applied to its render as
+// explicit overrides so every other difference still fails the comparison. FS-3: the core's start re-hashes the whole
+// chain, so its CPU request is half a core and its memory is 128Mi with a 512Mi limit (was 50m, 64Mi, 256Mi).
+var intendedDefaultChanges = []string{
+	"--set", "core.resources.requests.cpu=500m",
+	"--set", "core.resources.requests.memory=128Mi",
+	"--set", "core.resources.limits.memory=512Mi",
+}
+
 func helmDir(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
+	if dir == lastRelease {
+		args = append(append([]string{}, args...), intendedDefaultChanges...)
+	}
 	bin, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm is not on PATH")

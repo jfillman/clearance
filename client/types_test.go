@@ -43,6 +43,7 @@ func TestWireTypesMirrorTheCore(t *testing.T) {
 		{client.WaitAnswer{}, server.WaitAnswer{}},
 		{client.JWKS{}, token.JWKS{}},
 		{client.Ready{}, server.Ready{}},
+		{client.Starting{}, server.Starting{}},
 	}
 	for _, p := range pairs {
 		ct, st := reflect.TypeOf(p.client), reflect.TypeOf(p.core)

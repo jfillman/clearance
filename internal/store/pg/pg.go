@@ -193,8 +193,12 @@ type Options struct {
 	CallTimeout      time.Duration // deadline for a call whose context has none (default 10s)
 	WriteTimeout     time.Duration // bound on one Atomic write, which runs detached from its caller's cancellation (default 5s)
 	VerifyBatch      int           // records per batch when verifying the chain (default 1000)
-	MaxConns         int32         // pool size (default pgxpool's)
-	Logger           *slog.Logger  // default slog.Default()
+	// Progress, when set, is called by Open while it verifies the chain from genesis: once at the start and after every
+	// batch, with the records verified so far and the chain's length when the read began. It runs on the verifying
+	// goroutine, so it must not block. Later verifications (Reader.Verify, a re-verify) never call it.
+	Progress func(verified, of int64)
+	MaxConns int32        // pool size (default pgxpool's)
+	Logger   *slog.Logger // default slog.Default()
 	// CoreVersion is the running core's release (X.Y.Z, with or without a v). The schema version guard (N-6b) refuses to
 	// open a database whose schema needs a newer core; "" or a version that is not X.Y.Z (a development build) is not guarded.
 	CoreVersion string
@@ -286,6 +290,7 @@ func poolConfig(dsn string, opt Options, readOnly bool) (*pgxpool.Config, dbauth
 // OpenReader opens the read-only store. It neither locks nor migrates, and does not verify the chain (Verify does).
 func OpenReader(ctx context.Context, dsn string, opt Options) (*Reader, error) {
 	opt = opt.withDefaults()
+	opt.Progress = nil // only Open's first verification reports progress
 	cfg, _, err := poolConfig(dsn, opt, true)
 	if err != nil {
 		return nil, err
@@ -370,7 +375,9 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.conn.Close(context.Background())
 		return nil, fmt.Errorf("pg: %w", err)
 	}
-	cp, err := verifyStream(ctx, s.conn, evidence.Start, s.opt, nil)
+	vopt := s.opt
+	s.Reader.opt.Progress = nil // only this first verification reports progress
+	cp, err := verifyStream(ctx, s.conn, evidence.Start, vopt, nil)
 	if err != nil {
 		s.Close()
 		return nil, err
@@ -438,6 +445,16 @@ func (r *Reader) Verify(ctx context.Context, each func(seq int64, hash string)) 
 func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt Options, each func(seq int64, hash string)) (evidence.Checkpoint, error) {
 	batch := opt.VerifyBatch
 	v := evidence.Resume(from)
+	var total int64
+	if opt.Progress != nil {
+		tctx, tcancel := deadline(ctx, opt)
+		err := q.QueryRow(tctx, "SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence").Scan(&total)
+		tcancel()
+		if err != nil {
+			return v.Checkpoint(), fmt.Errorf("pg: read chain: %w", err)
+		}
+		opt.Progress(int64(v.Checkpoint().Count), total)
+	}
 	for {
 		n, err := func() (int, error) {
 			cctx, cancel := deadline(ctx, opt)
@@ -483,6 +500,9 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 		}()
 		if err != nil {
 			return v.Checkpoint(), err
+		}
+		if opt.Progress != nil {
+			opt.Progress(int64(v.Checkpoint().Count), max(total, int64(v.Checkpoint().Count)))
 		}
 		if n < batch {
 			return v.Checkpoint(), nil

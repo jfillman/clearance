@@ -34,6 +34,9 @@ const (
 	DefaultMaxBody    = 64 << 10
 )
 
+// OneOf is a Response body that may be any one of several Go types: the contract says oneOf over their schemas.
+type OneOf []any
+
 // Response is one documented answer of a route.
 type Response struct {
 	Status      int
@@ -153,8 +156,8 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded.",
-		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready", Ready{}}},
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
+		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, or still starting", OneOf{Ready{}, Starting{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
 	{

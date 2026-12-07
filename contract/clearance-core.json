@@ -4527,6 +4527,29 @@
         ],
         "type": "object"
       },
+      "Starting": {
+        "properties": {
+          "of": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "verified": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "StatementIssued": {
         "properties": {
           "created": {
@@ -5619,15 +5642,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Ready"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Ready"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Starting"
+                    }
+                  ]
                 }
               }
             },
-            "description": "not ready"
+            "description": "not ready, or still starting"
           }
         },
         "security": [],
-        "summary": "The store answers and the policy is loaded.",
+        "summary": "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
         "x-clearance-auth": "none",
         "x-clearance-max-body": 65536
       }

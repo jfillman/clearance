@@ -181,10 +181,10 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Default | Meaning |
 |---|---|---|
-| `core.resources` | requests 50m / 64Mi, limit 256Mi | |
+| `core.resources` | requests 500m / 128Mi, limit 512Mi | Sized for the start: the core re-hashes the whole chain from genesis in one sequential pass, so only one core is ever busy and more CPU does not speed it up. Measured on one CPU (`GOMAXPROCS=1`; Apple M4 Pro, PostgreSQL 17.12 over loopback, a loaded machine, medians of 3 to 4 runs; method in [PR 313](https://github.com/jfillman/clearance/pull/313)): 1,000,000 records verify (`verifyStream`) at about 51,000 records/s (19.6 s) and a full store open at about 64,000 records/s (15.6 s), with 29 to 50 MB peak RSS; 100,000 records open in 1.6 s. The planning figure is the low end, 40,000 records/s per core, about 25 s of start per million records; at the half-core request a 1M-record chain verifies in about 50 s, inside two minutes. The store pass is only part of the start: with the evidence ledger on, the ledger check adds more. A slower CPU or a remote database takes longer in proportion: `/readyz` governs that wait, not `core.startupSeconds`: it holds traffic until the verification ends, so watch it (the startup probe only needs the process up). There is no CPU limit on purpose: a limit would throttle that pass. Memory is the measured peak plus headroom for serving; `GOMEMLIMIT` follows the limit. |
 | `goMemLimit.{enabled,percent}` | true, 85 | Sets `GOMEMLIMIT` on every Go container (core, api, web, slack, grc) to `percent` of that container's own `resources.limits.memory`, computed in the chart (a whole number with a `Ki/Mi/Gi/Ti` or `K/M/G/T` suffix, or bytes); nothing is set for a container with no memory limit. Without it the Go runtime lets the heap reach about twice the live heap and returns freed memory to the OS lazily, so a pod's memory swings well above what it holds and can meet the OOM-killer; with it the collector works harder as the heap nears the limit. The limit also has to cover goroutine stacks and runtime overhead that `GOMEMLIMIT` does not count toward the heap goal, hence under 100%. |
 | `{core,api,web,slack,grc}.goMemLimit` | `""` | Overrides one container: a Go size such as `200MiB`, or `off` for no soft limit. A `GOMEMLIMIT` in the container's `extraEnv` wins over both: the chart then adds none of its own, so the container names it once. Prefer this field to `extraEnv`. The chart refuses a render in which any container's env names a variable twice (for example an `extraEnv` entry that repeats one the chart sets), because Kubernetes and Argo CD patch a container's env by name and a repeated name fails that patch. |
-| `core.startupSeconds` | 300 | The core verifies the whole chain before it listens; a long chain needs time. |
+| `core.startupSeconds` | 300 | The startup probe's budget on `/healthz`; it does not bound the chain verification, which `/readyz` governs. The core listens first and answers `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`) while it verifies the whole chain, so the probe passes once the process is up and a long chain no longer needs a long budget; readiness (`/readyz`) holds traffic until the verification ends. Raise it only for a slow start before the listener opens. |
 | `core.serviceAccount.{create,name,annotations}` | create | |
 | `core.{podAnnotations,podLabels,nodeSelector,tolerations,affinity,priorityClassName,hostAliases,extraEnv,extraVolumes,extraVolumeMounts}` | | |
 | `api.enabled` | true | |
@@ -273,8 +273,9 @@ render that lacks any of them, naming the key, as the core refuses to start. Cha
 
 ## Sizing: start time grows with the chain
 
-The core verifies the whole evidence chain from genesis before it listens, so the time from process start to ready grows
-with the number of records, and today it reads the chain more than once. Measured on one core:
+The core listens first and then verifies the whole evidence chain from genesis before it is ready, so the time from
+process start to ready grows with the number of records. Until then `/readyz` answers 503 with its progress
+(`{"state":"verifying","verified":N,"of":M}`). Measured on one core:
 
 | Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |
 |---|---|---|---|
@@ -284,8 +285,9 @@ with the number of records, and today it reads the chain more than once. Measure
 Each cell is the median of three to four runs on the same chain, with the range in brackets. Roughly: plan for 40,000
 records per second per core (the low end of the range) for a verify pass, so about 25 seconds of start per million
 records. `Open` was as fast as a single verify pass in these runs: the time is the chain read, not the other work `Open` does.
-Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe allowances
-(`startupProbe` failure threshold times period) above the start time you expect.
+Memory stays flat, because the chain is streamed in batches. No probe allowance needs raising for this: the startup
+probe (`/healthz`) passes once the process listens, and the readiness probe (`/readyz`) keeps traffic away until
+verification ends. Expect a new core pod to take that long before it serves, and a rolling update to wait that long for it.
 
 **Method.** `tools/startbench.sh N` builds an N-record chain in a local PostgreSQL through the normal append path
 (`internal/store/pg/chaingen`: 60% decisions, 15% outcomes and 25% observations, each a few hundred bytes to about 1 KB),
@@ -303,8 +305,10 @@ helm test clearance -n clearance --logs
 
 - **The core restarts, never overlaps.** `Recreate` stops the old core before the new one starts: decisions are
   refused for the seconds in between (callers fail closed; the Go and Python clients report the core unavailable).
-  The new core verifies the chain from genesis before it serves; a chain that does not verify stops it from
-  starting rather than being extended.
+  The new core listens at once but answers only `/healthz` and `/readyz` while it verifies the chain from genesis
+  (`/readyz` is 503 with `verified` and `of`); it serves nothing else until that ends, and a chain that does not
+  verify stops it from starting rather than being extended. Read the progress from
+  `/readyz` through a port-forward.
 - **The api rolls.** One new pod at a time, never below `minAvailable`.
 - **Schema.** The core creates its tables with `CREATE ... IF NOT EXISTS` and changes nothing else, so an upgrade
   needs no migration step. Check the release notes for any that does.

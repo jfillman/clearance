@@ -724,10 +724,10 @@ func TestGoMemLimit(t *testing.T) {
 		return v, ok
 	}
 	objs := render(t, "-f", valuesFile("minimal-values.yaml"))
-	// the defaults: both workloads have a 256Mi limit; 85% of 268435456 bytes
-	for _, n := range []string{"t-clearance-api", "t-clearance-core"} {
-		if v, ok := limit(objs, n); !ok || v != "228170137" {
-			t.Errorf("%s GOMEMLIMIT = %q (set %v), want 228170137", n, v, ok)
+	// the defaults: the api has a 256Mi limit (85% of 268435456 bytes) and the core 512Mi (85% of 536870912)
+	for n, want := range map[string]string{"t-clearance-api": "228170137", "t-clearance-core": "456340275"} {
+		if v, ok := limit(objs, n); !ok || v != want {
+			t.Errorf("%s GOMEMLIMIT = %q (set %v), want %s", n, v, ok, want)
 		}
 	}
 	objs = render(t, "-f", valuesFile("minimal-values.yaml"), "--set", "goMemLimit.percent=50", "--set", "api.resources.limits.memory=1Gi",

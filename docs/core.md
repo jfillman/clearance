@@ -1321,7 +1321,10 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   `"clr0"`) on a dedicated connection and holds it for the store's life. Every write runs on that connection, and a
   second writer, Python or Go, fails to open, because two writers would fork the chain.
 - **Verified on open.** The chain is verified from genesis, streamed in batches, so an edited, deleted or reordered
-  row stops the core from starting instead of being extended. The hash is the Python one byte for byte
+  row stops the core from starting instead of being extended. The core listens before it verifies, but serves only
+  `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`, then `{"state":"starting"}` for the rest
+  of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
+  serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the Python one byte for byte
   (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
 - **Read-only mode** (`pg.OpenReader`) is for clearance-api and `clearance chain verify --dsn`: no lock, no
   migration, every session read-only. Every statement runs under a statement timeout and a context deadline.

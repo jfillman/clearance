@@ -620,6 +620,15 @@ type Health struct {
 	OK bool `json:"ok"`
 }
 
+// Starting is the 503 GET /readyz answers while the core is starting, before this server exists (it has none of Ready's
+// fields). state is "verifying" while the stored chain is re-hashed from genesis, with verified of the chain's of records
+// done, and "starting" for the rest of the start.
+type Starting struct {
+	State    string `json:"state"`
+	Verified *int64 `json:"verified,omitempty"`
+	Of       *int64 `json:"of,omitempty"`
+}
+
 // Ready is GET /readyz's answer: the policy bundle and the chain's head seq (-1 empty).
 type Ready struct {
 	OK bool `json:"ok"`

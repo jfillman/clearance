@@ -11,6 +11,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
+  first and serves only `/healthz` (200) and `/readyz` until the store has verified the chain from genesis and the server is
+  built; every other path answers 503 meanwhile. `GET /readyz` answers 503 with the new body
+  `{"state":"verifying","verified":N,"of":M}` while the chain is re-hashed and `{"state":"starting"}` for the rest of the start
+  (published in the contract as the new `Starting` schema: `/readyz`'s 503 is `oneOf` `Ready` and `Starting`; `Ready` is unchanged). Once ready, the full handler takes over on the
+  same port and the 200 body is unchanged. A SIGTERM during verification stops the core cleanly. The progress is also kept as
+  the gauges `clearance_core_verify_records` and `clearance_core_verify_total_records` (`core.StartProgress.WriteMetrics`); the
+  core has no `/metrics` listener yet, so nothing scrapes them.
+
 - **Start-time measurement (FS-1).** Start time grows with the chain: the core verifies the whole evidence chain before it
   listens. `tools/startbench.sh N` generates an N-record chain in a local PostgreSQL (`internal/store/pg/chaingen`, test
   tooling) and prints verify throughput (records/s), start seconds and peak RSS per core; `BenchmarkVerifyStream` and
@@ -28,6 +37,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **FS-3: chart defaults for the core's start.** `core.resources` is now requests `cpu: 500m, memory: 128Mi`,
+  limit `memory: 512Mi` (was `50m`, `64Mi`, `256Mi`; still no CPU limit), because the start re-hashes the whole chain in one sequential pass (about 25 s per million records per core at the low end of the measurements in PR 313, so half a core verifies 1,000,000 records in about 50 s; the ledger check, when on, adds to the start).
+  `core.startupSeconds` (300) is unchanged but now only bounds the time to a listening process: the startup probe on
+  `/healthz` passes once the core is up, and `/readyz` holds traffic until verification ends. `docs/install.md`,
+  `docs/core.md` and `docs/install-openshift.md` follow.
 - **FS-2: outcome and statement lookups come from the database, so the server no longer reads the chain a second time to start** (the store still verifies the whole chain when it opens). The one-outcome-per-decision
   rule (a second outcome for a decision is still `409 decision N already has an outcome`) is now checked in the same transaction as the append, by an
   indexed lookup of `outcome_of.seq`, instead of an in-memory map built at start; whether the core has issued a statement is one indexed `EXISTS` at

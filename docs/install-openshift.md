@@ -416,7 +416,7 @@ GPU node without competing for the device or being CPU-throttled:
 
 | Pod | Replicas | CPU request | Memory request | Memory limit |
 |---|---|---|---|---|
-| core | 1 | 50m | 64Mi | 256Mi |
+| core | 1 | 500m | 128Mi | 512Mi |
 | api | 2 | 25m each | 64Mi each | 256Mi each |
 | web UI | 1 | 25m | 64Mi | 256Mi |
 | agent | 1 | 20m | 32Mi | 128Mi |
@@ -424,7 +424,7 @@ GPU node without competing for the device or being CPU-throttled:
 | observe-k8s (optional) | 1 | 50m | 64Mi | 384Mi |
 | plugin sidecar, in the repo-server pod | 1 | 50m | 128Mi | 2560Mi |
 
-The requests sum to about 0.22 CPU and 0.45 GiB without the optional collector, and 0.27 CPU and 0.52 GiB with it. The
+The requests sum to about 0.67 CPU and 0.52 GiB without the optional collector, and 0.72 CPU and 0.58 GiB with it. The
 limits are larger: the sidecar's 2560Mi covers four renders at once at 512Mi per step plus 512Mi for the plugin, and is the one
 to lower on a small node (`CLEARANCE_CMP_MAX_RENDERS`, `CLEARANCE_CMP_RENDER_MAX_MEMORY`; [Render limits](install-argocd-plugin.md#render-limits-and-the-filesystem-sandbox)).
 Postgres is separate: your own, or CloudNativePG's default of 50m / 128Mi requests and a 512Mi limit, with 2Gi of storage.
