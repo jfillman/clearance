@@ -428,6 +428,12 @@ func TestABulkRelabelAboveTheCapMovesInBatches(t *testing.T) {
 		if r := w.core.reports[len(w.core.reports)-1]; len(r.Pairs) > 10 {
 			t.Fatalf("pass %d: a report of %d pairs passes the cap of 10", pass, len(r.Pairs))
 		}
+		// 8 carried pairs under a cap of 10 leave room for 2 targets a pass: that is a batch, not a stall.
+		var st map[string]string
+		_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+		if got := st["core/protection-cap"]; got != "" {
+			t.Fatalf("pass %d: a batch where some targets fit is reported as a stall: %q", pass, got)
+		}
 		g.take(t, w)
 		for _, nm := range names {
 			_, p := w.plugin(nm + "-prod")
