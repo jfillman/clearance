@@ -148,6 +148,24 @@ type SyncReader interface {
 	LatestSyncCheckpoint(ctx context.Context, id string) (SyncCheckpoint, error)
 	// SyncAttestations are the partial attestations held, by n.
 	SyncAttestations(ctx context.Context, id string) ([]SyncAttestation, error)
+	// SyncNoteCounts are how many checkpoints and attestations the stream holds: an index-only count, no row is returned.
+	SyncNoteCounts(ctx context.Context, id string) (checkpoints, attestations int64, err error)
+	// SyncNotes are up to limit notes of the kind (SyncNoteCheckpoint or SyncNoteAttestation) whose size (a checkpoint's
+	// size, an attestation's n) lies in [lo, hi], newest (largest) first. It reads the (stream, size) primary key, so the
+	// work is bounded by limit, not by the stream's age.
+	SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]SyncNote, error)
+}
+
+// The kinds of SyncNote.
+const (
+	SyncNoteCheckpoint  = "checkpoint"
+	SyncNoteAttestation = "attestation"
+)
+
+// SyncNote is the part of a checkpoint or an attestation the witness re-check needs: its place and its signed note.
+type SyncNote struct {
+	Size int64 // a checkpoint's size, an attestation's n
+	Note string
 }
 
 // SyncWriter writes the mirrored streams; a Tx implements it.

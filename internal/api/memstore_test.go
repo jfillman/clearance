@@ -707,6 +707,12 @@ func (m *memStore) LatestSyncCheckpoint(ctx context.Context, id string) (store.S
 func (m *memStore) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
 	return m.syn.SyncAttestations(ctx, id)
 }
+func (m *memStore) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
+	return m.syn.SyncNoteCounts(ctx, id)
+}
+func (m *memStore) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	return m.syn.SyncNotes(ctx, id, kind, lo, hi, limit)
+}
 
 func (m *memStore) SigningKeys(_ context.Context, since time.Time) ([]store.SigningKey, error) {
 	out := []store.SigningKey{}
