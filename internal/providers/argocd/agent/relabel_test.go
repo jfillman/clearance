@@ -447,3 +447,50 @@ func TestABulkRelabelAboveTheCapMovesInBatches(t *testing.T) {
 }
 
 func heldN(w *optWorld) int { return len(w.core.held) }
+
+// Carried pairs that fill the cap leave no room for a target: nothing is rewritten, no carried pair is dropped, no report
+// passes the cap, every change under the current pairs stays protected, and the stall is surfaced in the agent's status.
+func TestACarriedSetThatFillsTheCapStallsTheRelabelAndSaysSo(t *testing.T) {
+	old := agent.SetMaxReportPairs(6)
+	defer agent.SetMaxReportPairs(old)
+	g := newGateHolding(t)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	const n = 6
+	var names []string
+	for i := 0; i < n; i++ {
+		names = append(names, fmt.Sprintf("w%d", i))
+		w.addApp(names[i]+"-prod", "app-a", protect())
+	}
+	w.mustReconcile()
+	if heldN(w) != n {
+		t.Fatalf("setup: the core holds %q", heldPairs(w))
+	}
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "staging"}
+	for _, nm := range names {
+		setLabel(w, nm+"-prod", agent.LabelAppEnv, "staging")
+	}
+	for pass := 0; pass < 4; pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		for _, r := range w.core.reports {
+			if len(r.Pairs) > 6 {
+				t.Fatalf("a report of %d pairs passes the cap of 6", len(r.Pairs))
+			}
+		}
+		g.take(t, w)
+		for _, nm := range names {
+			if _, p := w.plugin(nm + "-prod"); p["env"] != "prod" {
+				t.Fatalf("pass %d: %s was rewritten with no room in the report: %v", pass, nm, p)
+			}
+			if c := g.register(t, nm, "prod", hex("c")); !c.Protected {
+				t.Fatalf("pass %d: a change under %s/prod was not protected", pass, nm)
+			}
+		}
+	}
+	var st map[string]string
+	_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+	if got := st["core/protection-cap"]; !strings.Contains(got, "full of pairs the plugin sources still carry (6 of the core's cap of 6)") || !strings.Contains(got, "6 more wait") {
+		t.Fatalf("the stall is not surfaced: %q", got)
+	}
+}

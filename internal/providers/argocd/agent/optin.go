@@ -1028,6 +1028,9 @@ func (a *Agent) writeStatus(ctx context.Context, classes []appClass) error {
 	if st := a.ruleStatus(); st != "" {
 		cur["gate/rule"] = st
 	}
+	if st := s.status["core/protection-cap"]; st != "" {
+		cur["core/protection-cap"] = st
+	}
 	if st := s.status["core/protection"]; st != "" {
 		cur["core/protection"] = st
 	}

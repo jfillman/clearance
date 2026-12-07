@@ -121,6 +121,16 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 	} else {
 		a.unwarn("core/protection-batch")
 	}
+	// A report full of carried pairs leaves no room for any target: nothing is read back, so nothing moves. A carried pair is
+	// never dropped to make room (a render may still register under it), so this does not clear by itself.
+	if waiting > 0 && len(pairs) >= maxReportPairs {
+		why := fmt.Sprintf("the report is full of pairs the plugin sources still carry (%d of the core's cap of %d) and %d more wait for room: no Application can move to its new pair. Relabelling fewer Applications at a time does not help at the cap; the cluster must carry fewer than %d distinct app/environment pairs (remove or consolidate protected pairs)",
+			len(pairs), maxReportPairs, waiting, maxReportPairs)
+		a.log.Warn(why, "carried", len(pairs), "cap", maxReportPairs, "waiting", waiting)
+		a.opt().status["core/protection-cap"] = why
+	} else {
+		a.opt().status["core/protection-cap"] = ""
+	}
 	cur := make([]Pair, len(pairs))
 	for i, p := range pairs {
 		cur[i] = Pair{p.App, p.Env}

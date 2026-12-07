@@ -26,7 +26,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   not otherwise protected, a re-gated Application's registration may clear at tier 0 until the core holds the pair. Outcomes and refusals of an Application
   with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
   change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
-  every source's pair). A relabel of so many Applications that old and new pairs together pass the core's 5,000-pair report cap is done in batches across passes (carried pairs are never dropped to make room; the agent logs how many wait). No API, schema, chart value or flag changes. Upgrade by deploying the new agent.
+  every source's pair). A relabel of so many Applications that old and new pairs together pass the core's 5,000-pair report cap is done in batches across passes (carried pairs are never dropped to make room; the agent logs how many wait). If carried pairs alone fill the cap nothing can move: the fleet must carry fewer than 5,000 distinct pairs, and the agent logs and shows the stall in its status (`core/protection-cap`) while every carried pair stays protected. No API, schema, chart value or flag changes. Upgrade by deploying the new agent.
 
 ### Added
 
