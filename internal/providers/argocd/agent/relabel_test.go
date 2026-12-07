@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -381,3 +382,68 @@ func TestAnAppNameChangeIsNotReportedAsADeletion(t *testing.T) {
 		t.Fatalf("removal reason %q", removal)
 	}
 }
+
+// The agent's cap is the core's.
+func TestTheReportCapIsTheCores(t *testing.T) {
+	if agent.DefaultMaxReportPairs != gate.MaxProtectedPairs {
+		t.Fatalf("agent %d, core %d", agent.DefaultMaxReportPairs, gate.MaxProtectedPairs)
+	}
+}
+
+// A relabel of more Applications than the report can hold twice over (their old pairs and their new ones) moves in batches:
+// no report passes the cap, every old pair stays held until its rewrite is read back, and every rewrite waits for the core.
+func TestABulkRelabelAboveTheCapMovesInBatches(t *testing.T) {
+	old := agent.SetMaxReportPairs(10)
+	defer agent.SetMaxReportPairs(old)
+	g := newGateHolding(t)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	const n = 8
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("w%d", i)
+		w.addApp(names[i]+"-prod", "app-a", protect())
+	}
+	w.mustReconcile()
+	for _, nm := range names {
+		if !w.isSwitched(nm + "-prod") {
+			t.Fatalf("setup: %s not switched", nm)
+		}
+	}
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "staging"}
+	for _, nm := range names {
+		setLabel(w, nm+"-prod", agent.LabelAppEnv, "staging")
+	}
+	done := func() bool {
+		for _, nm := range names {
+			if _, p := w.plugin(nm + "-prod"); p["env"] != "staging" {
+				return false
+			}
+		}
+		return true
+	}
+	for pass := 0; pass < 20 && !(done() && heldN(w) == n); pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		if r := w.core.reports[len(w.core.reports)-1]; len(r.Pairs) > 10 {
+			t.Fatalf("pass %d: a report of %d pairs passes the cap of 10", pass, len(r.Pairs))
+		}
+		g.take(t, w)
+		for _, nm := range names {
+			_, p := w.plugin(nm + "-prod")
+			if c := g.register(t, nm, p["env"], hex("c")); !c.Protected {
+				t.Fatalf("pass %d: a change under %s/%s was not protected", pass, nm, p["env"])
+			}
+		}
+	}
+	if !done() || heldN(w) != n {
+		t.Fatalf("the relabel did not complete: done %v, held %q", done(), heldPairs(w))
+	}
+	for _, p := range w.core.held {
+		if p.Env != "staging" {
+			t.Fatalf("an old pair is still held: %q", heldPairs(w))
+		}
+	}
+}
+
+func heldN(w *optWorld) int { return len(w.core.held) }

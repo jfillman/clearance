@@ -37,10 +37,22 @@ type report struct {
 // An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its plugin source still
 // carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs does not send it).
 func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
+	out, digest, _ := pairsOfCapped(classes)
+	return out, digest
+}
+
+// maxReportPairs is the most pairs one report may hold: the core's cap (gate.MaxProtectedPairs; a test pins the two equal).
+const defaultMaxReportPairs = 5000
+
+var maxReportPairs = defaultMaxReportPairs
+
+// pairsOfCapped is pairsOf with the core's cap kept: every carried pair is always in the set (a render may register under
+// it), and the target pairs of the Applications that make one are added in the order of the Applications' names while there
+// is room. The ones left out wait for a later pass, when the Applications moved before them have been read back and their old
+// pairs have left; waiting says how many. Carried pairs alone over the cap make a report the core refuses, as before.
+func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest string, waiting int) {
 	seen := map[client.ProtectedPair]bool{}
 	for _, c := range classes {
-		// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
-		// refuse the whole report: that Application is blocked in switchApp and left out here.
 		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
 		// a render registers under it until a rewrite has landed and been read back from the cluster (CF-1).
 		if c.protectedIntent() {
@@ -48,8 +60,19 @@ func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 				seen[client.ProtectedPair{App: p.App, Env: p.Env}] = true
 			}
 		}
+	}
+	for _, c := range classes { // sorted by name: the same Applications are in the batch on every pass
+		// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
+		// refuse the whole report: that Application is blocked in switchApp and left out here.
 		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
-			seen[client.ProtectedPair{App: c.gateApp, Env: c.env}] = true
+			p := client.ProtectedPair{App: c.gateApp, Env: c.env}
+			switch {
+			case seen[p]:
+			case len(seen) < maxReportPairs:
+				seen[p] = true
+			default:
+				waiting++
+			}
 		}
 	}
 	out := make([]client.ProtectedPair, 0, len(seen))
@@ -64,7 +87,7 @@ func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 	})
 	raw, _ := json.Marshal(out)
 	sum := sha256.Sum256(raw)
-	return out, hex.EncodeToString(sum[:])
+	return out, hex.EncodeToString(sum[:]), waiting
 }
 
 // reportPairs makes sure the core holds the current set: it reports when the set changed since the core last took
@@ -87,7 +110,17 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 			return false
 		}
 	}
-	pairs, digest := pairsOf(classes)
+	pairs, digest, waiting := pairsOfCapped(classes)
+	if len(pairs) > maxReportPairs {
+		a.warnOnce("core/protection-cap", fmt.Sprintf("the pairs the plugin sources carry (%d) exceed the core's cap of %d per report: the core refuses the report and no Application is rewritten until fewer pairs are carried", len(pairs), maxReportPairs))
+	} else {
+		a.unwarn("core/protection-cap")
+	}
+	if waiting > 0 {
+		a.warnOnce("core/protection-batch", fmt.Sprintf("a relabel is being done in batches: %d Application pairs wait for room in the core's report of %d pairs (they move as earlier ones are read back)", waiting, maxReportPairs))
+	} else {
+		a.unwarn("core/protection-batch")
+	}
 	cur := make([]Pair, len(pairs))
 	for i, p := range pairs {
 		cur[i] = Pair{p.App, p.Env}
@@ -165,7 +198,9 @@ func (a *Agent) reportPairs(ctx context.Context, classes []appClass) bool {
 		return out
 	}
 	reason := optOutReason(classes, removed, cur, unexplained)
-	if (len(removed) > 0 || reason != "") && len(added) > 0 { // the additions first, on their own (also beside an opt-out's explanation)
+	// (Not when the union of the held set and the additions would pass the core's cap: then one report carries both, as a
+	// batched relabel needs, and the removal's debounce applies to it.)
+	if (len(removed) > 0 || reason != "") && len(added) > 0 && len(prev)+len(added) <= maxReportPairs { // the additions first, on their own (also beside an opt-out's explanation)
 		union := append(append([]Pair(nil), prev...), added...)
 		sort.Slice(union, func(i, j int) bool {
 			if union[i].App != union[j].App {
