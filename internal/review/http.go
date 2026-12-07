@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/vocab"
 	"io"
 	"net/http"
@@ -140,8 +139,6 @@ func (h *Handler) review(w http.ResponseWriter, r *http.Request) {
 		httpjson.Write(w, http.StatusForbidden, map[string]any{"error": na.Error()})
 	case errors.As(err, &br):
 		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": br.Error()})
-	case errors.Is(err, store.ErrChainSuspect):
-		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing until it restarts"})
 	case err != nil:
 		httpjson.Write(w, http.StatusInternalServerError, map[string]any{"error": "internal error"})
 	default:

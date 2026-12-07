@@ -21,7 +21,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
   the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
 - **Background full verification, and the chain-suspect state (FS-5).** The core re-verifies the whole evidence chain after it
-  serves: once about a minute after the start, then every `CLEARANCE_VERIFY_INTERVAL` (new; a Go duration, default 24h, at
+  serves: once after the start (at once after a start from a checkpoint, about a minute after a start from genesis), then every `CLEARANCE_VERIFY_INTERVAL` (new; a Go duration, default 24h, at
   least 1h; chart `core.verifyInterval`). A pass reads the chain on the read pool, without the writer lock and up to the count it
   saw when it began; a clean pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count`
   and `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in

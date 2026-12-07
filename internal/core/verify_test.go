@@ -20,6 +20,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -250,4 +251,39 @@ func TestVerifyIntervalSetting(t *testing.T) {
 			t.Errorf("%q was accepted", v)
 		}
 	}
+}
+
+// After a start from a checkpoint the first pass runs with no delay (that open did not read the records before the checkpoint);
+// after a start from genesis it waits verifyFirstDelay.
+func TestFirstPassIsImmediateAfterAStartFromACheckpoint(t *testing.T) {
+	dsn := earlyDSN(t)
+	seedChain(t, dsn, 6)
+	sg := newSigner(t)
+	c := verifyCore(t, dsn, sg, io.Discard) // from genesis: writes the first checkpoint
+	if d := c.firstDelay(); d != verifyFirstDelay || d == 0 {
+		t.Fatalf("after a start from genesis: %s", d)
+	}
+	c.Close()
+	c2 := verifyCore(t, dsn, sg, io.Discard)
+	if !c2.Store.(*pg.Store).StartedFrom().FromCheckpoint {
+		t.Fatal("the second start did not use the checkpoint")
+	}
+	if d := c2.firstDelay(); d != 0 {
+		t.Fatalf("after a start from a checkpoint: %s", d)
+	}
+	old := verifyFirstDelay
+	verifyFirstDelay = time.Hour // the loop must not wait for this
+	t.Cleanup(func() { verifyFirstDelay = old })
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { c2.runVerifier(ctx); close(done) }()
+	deadline := time.Now().Add(30 * time.Second)
+	for metric(t, c2.progress, "clearance_chain_verified_count") != "6" {
+		if time.Now().After(deadline) {
+			t.Fatal("no immediate first pass")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
 }

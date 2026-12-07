@@ -24,7 +24,8 @@ const (
 	verifyRetry = 10 * time.Minute
 )
 
-// verifyFirstDelay is how long after the loop starts the first pass runs: after the core serves, not on top of its start.
+// verifyFirstDelay is how long after the loop starts the first pass runs after a start from genesis: after the core serves,
+// not on top of its start.
 var verifyFirstDelay = time.Minute
 
 // ParseVerifyInterval parses CLEARANCE_VERIFY_INTERVAL: a Go duration from MinVerifyInterval up; "" is the default.
@@ -134,6 +135,16 @@ func (c *Core) ledgerHeld(ctx context.Context) (int64, error) {
 	return cp.Size, err
 }
 
+// firstDelay is how long the loop waits before its first pass: none when the open started from a checkpoint, because that
+// open checked only the checkpoint's head and the records after it, so an edit of an older record (the case this pass exists
+// for) is not yet seen, and the core would accept writes until the pass; after a start from genesis the chain was just verified.
+func (c *Core) firstDelay() time.Duration {
+	if s, ok := c.Store.(interface{ StartedFrom() pg.StartInfo }); ok && s.StartedFrom().FromCheckpoint {
+		return 0
+	}
+	return verifyFirstDelay
+}
+
 // runVerifier is the verifier loop: a first pass soon after the start, then one every VerifyInterval, until ctx ends or the
 // store is chain-suspect (it does not clear, so another pass would only repeat the finding).
 func (c *Core) runVerifier(ctx context.Context) {
@@ -144,7 +155,7 @@ func (c *Core) runVerifier(ctx context.Context) {
 	if every <= 0 {
 		every = DefaultVerifyInterval
 	}
-	wait := verifyFirstDelay
+	wait := c.firstDelay()
 	for {
 		t := time.NewTimer(wait)
 		select {

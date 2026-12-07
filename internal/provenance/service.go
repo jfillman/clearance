@@ -157,6 +157,10 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out, err := h.Svc.Provenance(r.Context(), p, body)
+	h.finish(w, out, err)
+}
+
+func (h *Handler) finish(w http.ResponseWriter, out Verdict, err error) {
 	var nv *NotVerifier
 	var br *BadRequest
 	switch {
