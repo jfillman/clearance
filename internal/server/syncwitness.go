@@ -108,21 +108,24 @@ func (ws *witnessStream) cover(kind string, lo, hi int64) {
 	ws.covered[i] = out
 }
 
-// candidates are up to need notes of the kind that are not checked, newest first, and whether the store has no more of them.
-func (ws *witnessStream) candidates(ctx context.Context, rd store.SyncReader, id, kind string, need int) ([]store.SyncNote, bool, error) {
+// candidates are up to need notes of the kind that are not checked, newest first, whether the store has no more of them,
+// and the largest size of any row the walk read, checked or not (-1 when it read none).
+func (ws *witnessStream) candidates(ctx context.Context, rd store.SyncReader, id, kind string, need int) ([]store.SyncNote, bool, int64, error) {
 	var out []store.SyncNote
+	top := int64(-1)
 	for _, g := range ws.gaps(kind) {
 		hi := g.hi
 		for hi >= g.lo {
 			if len(out) >= need {
-				return out, false, nil
+				return out, false, top, nil
 			}
 			lim := need - len(out)
 			page, err := rd.SyncNotes(ctx, id, kind, g.lo, hi, lim)
 			if err != nil {
-				return nil, false, err
+				return nil, false, -1, err
 			}
 			for _, n := range page {
+				top = max(top, n.Size)
 				if _, done := ws.checked[witnessKey{kind, n.Size}]; !done {
 					out = append(out, n)
 				}
@@ -133,7 +136,7 @@ func (ws *witnessStream) candidates(ctx context.Context, rd store.SyncReader, id
 			hi = page[len(page)-1].Size - 1
 		}
 	}
-	return out, true, nil
+	return out, true, top, nil
 }
 
 // checkWitnesses is the write path's check of a checkpoint note: nil when no keys are configured or the note satisfies
@@ -232,11 +235,12 @@ func (s *Server) recheck(ctx context.Context, rd store.SyncReader, w *syncrecv.W
 	}
 	kinds := [2]string{store.SyncNoteCheckpoint, store.SyncNoteAttestation}
 	var cand [2][]store.SyncNote
+	var seen [2]int64 // the largest size of the kind the walk read
 	exhausted := true
 	for i, k := range kinds {
 		var ex bool
 		var err error
-		if cand[i], ex, err = ws.candidates(ctx, rd, id, k, budget+1); err != nil {
+		if cand[i], ex, seen[i], err = ws.candidates(ctx, rd, id, k, budget+1); err != nil {
 			return 0, false, err
 		}
 		exhausted = exhausted && ex
@@ -276,16 +280,19 @@ func (s *Server) recheck(ctx context.Context, rd store.SyncReader, w *syncrecv.W
 			s.log.WarnContext(ctx, "sync: a stored checkpoint fails the witness keys", "stream", id, "kind", k.kind, "size", k.size, "reason", err.Error())
 		}
 	}
-	// Everything of a kind from the next unchecked note up to the newest one taken is now checked.
+	// Everything of a kind from the next unchecked note up to the newest row the walk read is now checked: the notes taken, and
+	// the checked rows it skipped (a rescan after an out-of-order note records them too, so later reads do not read them again).
 	for i, k := range kinds {
-		if took[i] == 0 {
+		if seen[i] < 0 {
 			continue
 		}
 		lo := int64(0)
 		if took[i] < len(cand[i]) {
 			lo = cand[i][took[i]].Size + 1
 		}
-		ws.cover(k, lo, cand[i][0].Size)
+		if lo <= seen[i] {
+			ws.cover(k, lo, seen[i])
+		}
 	}
 	// What remains unchecked beyond the budget's notes: none when every kind ran dry and the budget took all it had.
 	for i := range kinds {

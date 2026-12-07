@@ -386,3 +386,40 @@ func TestWitnessStateConcurrentCommitDoesNotRescan(t *testing.T) {
 		t.Fatalf("next read %+v", *again)
 	}
 }
+
+// After a note arrives out of order inside the checked ranges and one read has found it, the reads that follow cost what a
+// converged stream costs: the rescan records the ranges it walked, for both kinds, not only up to the note it found.
+func TestWitnessStateRescanRecordsWhatItWalked(t *testing.T) {
+	defer SetWitnessRecheckBudget(100)()
+	p := newNotePool(t, 1)
+	f := newFill(t, p, 9, 0, 0)
+	s := witnessServer(p.w)
+	for i := 1; i <= 40; i++ {
+		f.checkpoint(int64(i) * 3)
+		f.attestation(int64(i) * 3)
+	}
+	ctx := context.Background()
+	for r := 0; r < 2; r++ {
+		if _, err := s.witnessState(ctx, f.st, f.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// New notes below the newest, one of each kind, in a range already recorded as checked; one is low and one is high.
+	f.checkpoint(61)
+	f.attestation(100)
+	var last int64
+	for r := 0; r < 5; r++ {
+		got, err := s.witnessState(ctx, f.st, f.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := f.st.SyncNoteRowsRead() - last
+		last += rows
+		if got.Total != 82 {
+			t.Fatalf("read %d: %+v", r, *got)
+		}
+		if r >= 1 && rows != 0 {
+			t.Fatalf("read %d after the rescan returned %d note rows, want 0", r, rows)
+		}
+	}
+}
