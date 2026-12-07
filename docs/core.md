@@ -669,14 +669,25 @@ of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger
 
 1. refuses if the chain holds fewer records than the last checkpoint a witness signed (the chain was truncated or restored
    from an older copy: `ErrChainBehind`), or fewer than the volume holds;
-2. compares every entry the volume holds with the chain's record hash of the same seq and **names the first altered row**
-   (`*AlteredRow`: seq, the hash the chain holds, the hash the ledger committed to);
-3. writes the chain's record hashes the volume lacks to it, in seq order, until it matches the chain: an empty or lost
-   volume is rebuilt entirely, a stale one is caught up. The root the volume computes must equal the root computed from
-   the chain independently;
-4. computes the root of the chain's first *N* records, where *N* is the last witnessed checkpoint's size, and **refuses to
-   serve if it disagrees with that checkpoint's root** (`ErrRootMismatch`): a rebuilt volume reaches the same root, so the
-   checkpoint a witness already signed still matches; a chain that was rewritten does not.
+2. compares the entries the volume holds with the chain's record hash of the same seq and **names the first altered row**
+   (`*AlteredRow`: seq, the hash the chain holds, the hash the ledger committed to). When the store started from a signed
+   verified checkpoint (FS-4) this audits only the entries from that checkpoint's count; otherwise it audits from record 0;
+3. writes the chain's record hashes the volume lacks to it, in seq order, until it matches the chain (a stale volume is caught
+   up reading only the missing records; an empty or lost volume is rebuilt entirely, and **that start reads the whole chain
+   and is slow**, in proportion to the chain's length: it has to be, to serve). A rebuilt or from-scratch volume's root must
+   equal the root computed from the chain independently;
+4. when the store did not start from a checkpoint, computes the root of the chain's first *N* records, where *N* is the last
+   witnessed checkpoint's size, and **refuses to serve if it disagrees with that checkpoint's root** (`ErrRootMismatch`): a
+   rebuilt volume reaches the same root, so the checkpoint a witness already signed still matches; a chain that was
+   rewritten does not.
+
+A start from a verified checkpoint therefore takes time in proportion to the records added since it, not to the chain: it
+reads no record below the checkpoint's count and does not recompute the witnessed root from every leaf. The refusal in step 1
+(`ErrChainBehind`) stays a constant-time check. What a short start leaves out is done by the background verification (FS-5):
+each pass also audits every volume entry against the chain from record 0 and compares the chain's root at the last witnessed
+checkpoint with that checkpoint's root. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain
+shorter than the last witnessed checkpoint puts the core in chain-suspect, the same state as a bad record (below), with
+the seq of the altered entry, or of the last record the checkpoint covered, in `/readyz`.
 
 The core does not start with an inconsistent ledger. A witness that is merely down does not stop a start (the checkpoint
 of the rebuilt tree is sent when it returns; the witness answers with its own size and the log sends the proof from there).

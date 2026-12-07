@@ -149,21 +149,58 @@ func Open(ctx context.Context, cfg Config, chain Chain, st store.Ledger, clock f
 		return nil, err
 	}
 	if have {
-		roots, err := Roots(ctx, chain, held.Size)
-		if err != nil {
-			_ = s.closeLog()
-			return nil, err
-		}
-		if hex.EncodeToString(roots[0]) != held.Root {
-			_ = s.closeLog()
-			return nil, fmt.Errorf("%w: the chain's first %d records hash to %s, the checkpoint a witness signed says %s",
-				ErrRootMismatch, held.Size, hex.EncodeToString(roots[0]), held.Root)
+		// From a verified checkpoint the root over every leaf is the background pass's (VerifyAgainstChain); otherwise it is
+		// checked here, as before.
+		if s.cfg.Log.AuditFrom <= 0 {
+			if err := s.checkWitnessedRoot(ctx, held); err != nil {
+				_ = s.closeLog()
+				return nil, err
+			}
 		}
 		s.witnessed = held.Size
 	}
 	s.chainN, s.progress = seq+1, clock()
 	s.ledgerN, _ = s.lg.Size(ctx)
 	return s, nil
+}
+
+// checkWitnessedRoot is the test that the chain's first held.Size records still hash to the root a witness signed.
+func (s *Service) checkWitnessedRoot(ctx context.Context, held store.LedgerCheckpoint) error {
+	roots, err := Roots(ctx, s.chain, held.Size)
+	if err != nil {
+		return err
+	}
+	if hex.EncodeToString(roots[0]) != held.Root {
+		return fmt.Errorf("%w: the chain's first %d records hash to %s, the checkpoint a witness signed says %s",
+			ErrRootMismatch, held.Size, hex.EncodeToString(roots[0]), held.Root)
+	}
+	return nil
+}
+
+// VerifyAgainstChain is the ledger's part of the background verification (FS-5, FS-6): it audits every entry the volume holds
+// against the chain from record 0 (*AlteredRow names the first that differs) and compares the chain's root at the last witnessed
+// checkpoint with that checkpoint's (ErrRootMismatch), the two tests a start from a verified checkpoint leaves out. A chain
+// shorter than the checkpoint is ErrChainBehind. Any other error is a failed read, not a finding. It reads the chain from
+// record 0 and takes no lock.
+func (s *Service) VerifyAgainstChain(ctx context.Context) error {
+	if err := s.lg.Audit(ctx, s.chain); err != nil {
+		return err
+	}
+	held, err := s.st.LedgerCheckpoint(ctx)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	seq, _, err := s.chain.Head(ctx)
+	if err != nil {
+		return err
+	}
+	if held.Size > seq+1 {
+		return fmt.Errorf("%w: a witness signed a checkpoint of %d records and the chain holds %d", ErrChainBehind, held.Size, seq+1)
+	}
+	return s.checkWitnessedRoot(ctx, held)
 }
 
 func (s *Service) closeLog() error {

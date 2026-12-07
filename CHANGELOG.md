@@ -30,6 +30,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   unchanged), the core logs at error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the
   core verifies every record since the last signed checkpoint before it serves and the whole chain within the interval, so an
   edit of an old record is caught after the start, not before it. Ships with FS-4.
+- **The evidence ledger opens in time proportional to the new records (FS-6).** When the store started from a signed verified
+  checkpoint, `ledger.Open` audits the volume's entries against the chain only from that checkpoint's count, writes the
+  entries the volume lacks reading only those records, and no longer recomputes the witnessed root from every leaf; a chain
+  shorter than the last witnessed checkpoint is still refused at once. What the short start leaves out moves to the
+  background verification: each pass also audits every volume entry against the chain from record 0 and compares the chain's
+  root with the last witnessed checkpoint's, and an altered entry or a root mismatch puts the core in chain-suspect (the
+  `/readyz` 503 above). A lost or empty volume is still rebuilt in full at start, which reads the whole chain and is slow. No
+  setting, route or chart value changes.
 
 ### Security
 

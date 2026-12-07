@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
 )
 
@@ -68,6 +70,10 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 	}
 	start := time.Now()
 	cp, err := v.VerifyChain(ctx)
+	if err == nil && c.Ledger != nil {
+		// FS-6: the ledger's full entry audit and its witnessed-root comparison, which a start from a checkpoint leaves out.
+		err = c.verifyLedger(ctx)
+	}
 	var bad *evidence.BadRecord
 	switch {
 	case errors.As(err, &bad):
@@ -95,6 +101,37 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 		c.log.WarnContext(ctx, "store: the verified checkpoint was not written", "error", err)
 	}
 	return true
+}
+
+// verifyLedger is the ledger's part of a background pass. An altered volume entry, a chain that no longer hashes to the root a
+// witness signed and a chain shorter than the last witnessed checkpoint are findings, returned as a *evidence.BadRecord; any
+// other error is a failed read.
+func (c *Core) verifyLedger(ctx context.Context) error {
+	err := c.Ledger.VerifyAgainstChain(ctx)
+	var ar *ledger.AlteredRow
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ar):
+		return &evidence.BadRecord{Seq: ar.Seq, Reason: fmt.Sprintf("the evidence ledger's entry differs from the chain's hash (chain %s, ledger %s)", ar.Chain, ar.Ledger)}
+	case errors.Is(err, ledger.ErrRootMismatch), errors.Is(err, ledger.ErrChainBehind):
+		seq := int64(0)
+		if held, herr := c.ledgerHeld(ctx); herr == nil && held > 0 {
+			seq = held - 1
+		}
+		return &evidence.BadRecord{Seq: seq, Reason: err.Error()}
+	}
+	return err
+}
+
+// ledgerHeld is the size of the last witnessed checkpoint the store holds.
+func (c *Core) ledgerHeld(ctx context.Context) (int64, error) {
+	lst, ok := c.Store.(store.Ledger)
+	if !ok {
+		return 0, errors.New("no ledger store")
+	}
+	cp, err := lst.LedgerCheckpoint(ctx)
+	return cp.Size, err
 }
 
 // runVerifier is the verifier loop: a first pass soon after the start, then one every VerifyInterval, until ctx ends or the

@@ -57,6 +57,12 @@ type LogConfig struct {
 	BatchAge time.Duration
 	// HTTPClient talks to the witnesses (default: a client with a 30s timeout).
 	HTTPClient *http.Client
+	// AuditFrom is the count of the newest verified checkpoint the store started from (FS-6): the start audits the volume's
+	// entries against the chain only from there, and neither recomputes the witnessed root from every leaf nor checks the
+	// rebuilt volume's root against the whole chain. The full audit and root comparison are then the caller's to run in the
+	// background (Service.VerifyAgainstChain). 0 (the default): the start does all of it, as before. A lost or empty volume
+	// is rebuilt in full whatever AuditFrom is: that start reads the whole chain and is slow.
+	AuditFrom int64
 }
 
 // Log is the opened ledger: a Tessera log of record hashes.
@@ -245,7 +251,8 @@ func OpenLog(ctx context.Context, cfg LogConfig, chain Chain) (*Log, error) {
 	return l, nil
 }
 
-// level is steps 1 and 2 of OpenLog.
+// level is steps 1 and 2 of OpenLog. With cfg.AuditFrom set and a volume that already holds entries it audits only the entries
+// from AuditFrom and skips the root over the whole chain; an empty volume is rebuilt in full and checked in full.
 func (l *Log) level(ctx context.Context, st *posix.Storage, chain Chain) error {
 	mw, lr, err := st.MigrationWriter(ctx, tessera.NewMigrationOptions())
 	if err != nil {
@@ -263,7 +270,8 @@ func (l *Log) level(ctx context.Context, st *posix.Storage, chain Chain) error {
 	if int64(have) > n {
 		return fmt.Errorf("%w: %d against %d", ErrChainBehind, have, n)
 	}
-	if err := auditEntries(ctx, lr.ReadEntryBundle, chain, 0, int64(have), int64(have)); err != nil {
+	from := min(max(l.cfg.AuditFrom, 0), int64(have))
+	if err := auditEntries(ctx, lr.ReadEntryBundle, chain, from, int64(have), int64(have)); err != nil {
 		return err
 	}
 	if int64(have) == n {
@@ -271,9 +279,29 @@ func (l *Log) level(ctx context.Context, st *posix.Storage, chain Chain) error {
 	}
 	// Write the bundles that hold entries [have, n), from the chain.
 	for idx := have / layout.EntryBundleWidth; idx*layout.EntryBundleWidth < uint64(n); idx++ {
-		from := int64(idx * layout.EntryBundleWidth)
-		to := min(from+layout.EntryBundleWidth, n)
+		base := int64(idx * layout.EntryBundleWidth)
+		from, to := base, min(base+layout.EntryBundleWidth, n)
 		var bundle bytes.Buffer
+		if int64(have) > base {
+			// The bundle the volume ends in is rewritten longer: its entries below have are the volume's own (audited
+			// above or by the background pass), so only the chain's records from have on are read.
+			raw, err := lr.ReadEntryBundle(ctx, idx, layout.PartialTileSize(0, idx, uint64(have)))
+			if err != nil {
+				return fmt.Errorf("ledger: reading entry bundle %d: %w", idx, err)
+			}
+			var b api.EntryBundle
+			if err := b.UnmarshalText(raw); err != nil {
+				return fmt.Errorf("ledger: entry bundle %d: %w", idx, err)
+			}
+			if int64(len(b.Entries)) != int64(have)-base {
+				return fmt.Errorf("ledger: entry bundle %d holds %d entries, not the log's %d", idx, len(b.Entries), int64(have)-base)
+			}
+			for _, e := range b.Entries {
+				bundle.Write(binary.BigEndian.AppendUint16(nil, uint16(len(e))))
+				bundle.Write(e)
+			}
+			from = int64(have)
+		}
 		err := eachHash(ctx, chain, from, to, func(_ int64, h []byte) error {
 			bundle.Write(binary.BigEndian.AppendUint16(nil, uint16(len(h))))
 			bundle.Write(h)
@@ -289,6 +317,9 @@ func (l *Log) level(ctx context.Context, st *posix.Storage, chain Chain) error {
 	got, err := mw.AwaitIntegration(ctx, uint64(n))
 	if err != nil {
 		return fmt.Errorf("ledger: integrating the chain into the volume: %w", err)
+	}
+	if l.cfg.AuditFrom > 0 && have > 0 {
+		return nil // the root over every leaf is the background pass's: reading the whole chain here is what FS-6 removes
 	}
 	want, err := Roots(ctx, chain, n)
 	if err != nil {

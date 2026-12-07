@@ -1,0 +1,173 @@
+package ledger_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
+)
+
+// recordingChain remembers the lowest chain seq read through Records since the last reset.
+type recordingChain struct {
+	ledger.Chain
+	mu  sync.Mutex
+	low int64
+}
+
+func newRecording(c ledger.Chain) *recordingChain { return &recordingChain{Chain: c, low: -1} }
+
+func (r *recordingChain) reset() { r.mu.Lock(); r.low = -1; r.mu.Unlock() }
+
+func (r *recordingChain) lowest() int64 { r.mu.Lock(); defer r.mu.Unlock(); return r.low }
+
+func (r *recordingChain) Records(ctx context.Context, from int64, limit int) ([]store.Record, error) {
+	r.mu.Lock()
+	if r.low < 0 || from < r.low {
+		r.low = from
+	}
+	r.mu.Unlock()
+	return r.Chain.Records(ctx, from, limit)
+}
+
+// FS-6: with a verified checkpoint's count the start audits the volume's entries only from that count and does not recompute the
+// witnessed root from every leaf, so it reads only the new records; without one it reads from record 0 as before.
+func TestOpenReadsOnlyRecordsAfterTheVerifiedCount(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	dir := logDir(t)
+	appendN(t, st, "a", 10)
+	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+	appendN(t, st, "b", 3)
+
+	rec := newRecording(st)
+	cfg := lab.config(dir, logKey(k))
+	cfg.Log.AuditFrom = 10
+	s2, err := ledger.Open(bg, cfg, rec, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.lowest(); got != 10 {
+		t.Fatalf("a start from a checkpoint of 10 read from record %d, want 10", got)
+	}
+	run(t, s2, "13 witnessed", witnessedAll(s2, st))
+	closeSvc(t, s2)
+
+	rec.reset() // the probe is not vacuous: the same start without the count reads the chain from 0
+	s3, err := ledger.Open(bg, lab.config(dir, logKey(k)), rec, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s3)
+	if got := rec.lowest(); got != 0 {
+		t.Fatalf("a start without a verified count read from record %d, want 0", got)
+	}
+}
+
+// An altered entry below the verified count is not looked at by the start; the background pass (Service.VerifyAgainstChain) finds it.
+func TestBackgroundAuditFindsAnAlteredEntryTheStartSkipped(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	dir := logDir(t)
+	appendN(t, st, "a", 10)
+	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+
+	bad := tampered{Chain: st, seq: 6, hash: strings.Repeat("ab", 32)}
+	cfg := lab.config(dir, logKey(k))
+	cfg.Log.AuditFrom = 10
+	s2, err := ledger.Open(bg, cfg, bad, st, nil, quiet())
+	if err != nil {
+		t.Fatalf("the start must not read below the verified count: %v", err)
+	}
+	defer closeSvc(t, s2)
+	var ar *ledger.AlteredRow
+	if err := s2.VerifyAgainstChain(bg); !errors.As(err, &ar) || ar.Seq != 6 {
+		t.Fatalf("the background audit: %v", err)
+	}
+}
+
+// A chain that no longer hashes to the root a witness signed: the start (from a checkpoint) does not recompute it, the
+// background pass does and answers ErrRootMismatch. A clean chain passes.
+func TestBackgroundAuditFindsARootMismatchTheStartSkipped(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	dir := logDir(t)
+	appendN(t, st, "a", 10)
+	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+	held, _ := st.LedgerCheckpoint(bg)
+
+	cfg := lab.config(dir, logKey(k))
+	cfg.Log.AuditFrom = 10
+	s2, err := ledger.Open(bg, cfg, st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeSvc(t, s2)
+	s3, err := ledger.Open(bg, cfg, st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s3.VerifyAgainstChain(bg); err != nil {
+		t.Fatalf("a clean ledger fails the background audit: %v", err)
+	}
+	closeSvc(t, s3)
+
+	forked := held
+	forked.Root = strings.Repeat("0", 64)
+	s4, err := ledger.Open(bg, cfg, st, &fixedLedger{forked}, nil, quiet())
+	if err != nil {
+		t.Fatalf("the start must not recompute the witnessed root from the leaves: %v", err)
+	}
+	defer closeSvc(t, s4)
+	if err := s4.VerifyAgainstChain(bg); !errors.Is(err, ledger.ErrRootMismatch) {
+		t.Fatalf("want ErrRootMismatch, got %v", err)
+	}
+}
+
+// ErrChainBehind stays a refusal at the start, whatever the verified count.
+func TestChainBehindStillRefusesAtStartFromACheckpoint(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	appendN(t, st, "a", 10)
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+	held, _ := st.LedgerCheckpoint(bg)
+
+	short := newChain(t)
+	appendN(t, short, "a", 4)
+	cfg := lab.config(logDir(t), logKey(k))
+	cfg.Log.AuditFrom = 4
+	rec := newRecording(short)
+	if _, err := ledger.Open(bg, cfg, rec, &fixedLedger{held}, nil, quiet()); !errors.Is(err, ledger.ErrChainBehind) {
+		t.Fatalf("want ErrChainBehind, got %v", err)
+	}
+	if rec.lowest() != -1 {
+		t.Fatal("the refusal read records: it must be O(1)")
+	}
+}
