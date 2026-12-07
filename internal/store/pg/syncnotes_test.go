@@ -1,6 +1,7 @@
 package pg
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -9,6 +10,9 @@ import (
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/pkg/syncverify"
 )
+
+// rows513 matches the actual row count in an EXPLAIN line (PostgreSQL 18 prints two decimals).
+var rows513 = regexp.MustCompile(`rows=513(\.00)? `)
 
 // explain is the plan of sql with the rows it actually read, on a table the planner has statistics for.
 func explain(t *testing.T, conn *pgx.Conn, sql string, args ...any) string {
@@ -82,7 +86,7 @@ func TestSyncNotesAreBoundedReadsOfThePrimaryKeys(t *testing.T) {
 		if !strings.Contains(p, "Index Scan Backward using "+c.index) || strings.Contains(p, "Seq Scan") || strings.Contains(p, "Sort") {
 			t.Fatalf("%s does not read the primary key backward:\n%s", c.name, p)
 		}
-		if !strings.Contains(p, "rows=513 ") {
+		if !rows513.MatchString(p) {
 			t.Fatalf("%s read more or fewer than the 513 rows asked for:\n%s", c.name, p)
 		}
 	}

@@ -248,7 +248,7 @@ func TestWitnessStateBoundedReadEqualsTheFullRead(t *testing.T) {
 		{"two required, single cosignatures fail", 2, 40, 0, 10, 100, 100, 3, 8},
 		{"spoiled notes beyond the failing cap", 1, 25, 30, 0, 150, 120, 7, 12},
 		{"budget one", 1, 1, 5, 5, 20, 20, 2, 45},
-		{"budget covers all", 2, 512, 5, 5, 60, 60, 1, 3},
+		{"budget covers all", 2, 512, 5, 5, 60, 60, 3, 3},
 		{"empty", 1, 10, 0, 0, 0, 0, 1, 2},
 	}
 	for _, sh := range shapes {
@@ -276,7 +276,7 @@ func TestWitnessStateBoundedReadEqualsTheFullRead(t *testing.T) {
 					f.attestation(top)
 				}
 				if r == 2 && sh.cps > 5 {
-					f.checkpoint(sh.step*3 - 1) // out of order, below checked notes
+					f.checkpoint(sh.step*3 - 1) // out of order: new sizes inside a range already covered (reaches the fallback only with a step above 1 and a budget that covered it)
 					f.attestation(sh.step*4 - 1)
 				}
 			}
@@ -330,5 +330,59 @@ func TestWitnessStateReadsBoundedRowsOfALongStream(t *testing.T) {
 	compare(t, s, old, f, "one new note")
 	if d := f.st.SyncNoteRowsRead() - before; d != 1 {
 		t.Fatalf("one new note cost %d note rows", d)
+	}
+}
+
+// hookReader runs hook once, before the first note page it serves: a commit that lands between the counts and the note reads.
+type hookReader struct {
+	store.SyncReader
+	hook func()
+}
+
+func (h *hookReader) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
+	if h.hook != nil {
+		fn := h.hook
+		h.hook = nil
+		fn()
+	}
+	return h.SyncReader.SyncNotes(ctx, id, kind, lo, hi, limit)
+}
+
+// A note committed while a read runs does not make that read scan the stream: the counts are taken first, so the new note is
+// left to the next read, and the read stays within the row bound.
+func TestWitnessStateConcurrentCommitDoesNotRescan(t *testing.T) {
+	defer SetWitnessRecheckBudget(20)()
+	p := newNotePool(t, 1)
+	f := newFill(t, p, 5, 0, 0)
+	s := witnessServer(p.w)
+	for i := 1; i <= 200; i++ {
+		f.checkpoint(int64(i) * 2)
+	}
+	ctx := context.Background()
+	// Converge on the stream as it is, then commit one note mid-read, newer than everything.
+	for r := 0; r < 15; r++ {
+		if _, err := s.witnessState(ctx, f.st, f.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := f.st.SyncNoteRowsRead()
+	rd := &hookReader{SyncReader: f.st, hook: func() { f.checkpoint(1000) }}
+	got, err := s.witnessState(ctx, rd, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := f.st.SyncNoteRowsRead() - before; rows > int64(2*(witnessRecheckBudget+1)) {
+		t.Fatalf("the read with a concurrent commit returned %d note rows", rows)
+	}
+	if got.Total != 201 || got.Checked != 201 || got.Status != syncstream.WitnessVerified {
+		t.Fatalf("answer %+v", *got)
+	}
+	// The next read sees the same stream.
+	again, err := s.witnessState(ctx, f.st, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Total != 201 || again.Checked != 201 {
+		t.Fatalf("next read %+v", *again)
 	}
 }

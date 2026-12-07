@@ -587,9 +587,9 @@ on only for streams whose sender's checkpoints are witnessed.
 **What was stored before is re-verified, on read.** Rows are immutable and the keys can be set after streams exist, so a stored
 checkpoint or partial attestation may never have been checked. `GET /v1/sync/streams/{id}` on the core verifies the notes the
 stream holds against the keys, newest first, at most 512 notes it has not verified yet per read, and remembers each result for the
-life of the process (the keys are fixed for it, so a restart, which a key change is, checks them all again). The read is bounded
-by the budget, not by the stream's age: it fetches only the newest unverified notes from the stream's primary keys and counts the
-rest. The answer carries:
+life of the process (the keys are fixed for it, so a restart, which a key change is, checks them all again). The note rows read
+and the signature checks are bounded by the budget, not by the stream's age: the read fetches only the newest unverified notes
+from the stream's primary keys. Two index-only counts give `total`; their cost still grows with the stream. The answer carries:
 
 ```json
 "witness": {"status": "failing", "required": 1, "checked": 4, "total": 4, "failing_count": 2,
@@ -601,9 +601,9 @@ failed: read again) or `none` (the stream holds no checkpoint or attestation); `
 (an attestation by its `n`), never a note. A failing stored note is **reported and never deleted or hidden**, a warning is logged
 (stream, kind, size, reason; no note content), and `/readyz` counts it in `sync_receive.witness.stored_failing`. It stops nothing:
 a stream is never refused because of an old row, and the check is on the read, not on a decision. clearance-api serves the same
-route from the database without the keys and so has no `witness` member. The read loads the stream's checkpoint and attestation
-rows (as `clearance verify --stream` does); the 512 bounds the signature checks, not that read, so a stream with a very large
-number of attestations reads proportionally slower.
+route from the database without the keys and so has no `witness` member. The 512 bounds the signature checks and the note rows
+read; the two counts of the stream's notes are index-only and grow with the stream's size. A note that arrives out of order
+inside a range already checked is found by one rescan of the stream, once.
 
 **Counters.** With keys, `/readyz` has `sync_receive.witness`: `required`, `witnesses` (names), `verified` and `refused` (notes since
 start) and `stored_failing`.

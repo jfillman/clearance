@@ -154,9 +154,13 @@ func (s *Server) checkWitnesses(note []byte, st store.SyncStream) *syncOutcome {
 
 // witnessState re-verifies the notes a stream holds against the configured keys (nil when none are configured).
 //
-// It reads a bounded number of rows however old the stream is: the newest notes of each kind that are not yet checked (at
-// most the budget, plus one to find where the checked ones resume) and two counts. Every field of the answer is a function
-// of the checked set and the counts alone: Total is the two counts, Checked the notes checked, FailingCount and Failing the
+// It reads a bounded number of note rows however old the stream is: the newest notes of each kind that are not yet checked
+// (at most the budget, plus one to find where the checked ones resume), after two counts, which are index-only and grow with
+// the stream. The counts come first so a concurrent commit cannot raise Total past the checked set during the read; the new
+// note is counted by the next read. The one exception to the row bound is a note that arrived out of order inside a range recorded
+// as checked (the counts then exceed the checked set with nothing unchecked outside the ranges): one rescan of the stream
+// finds it and rebuilds the ranges, so that cost is paid once per such arrival, never by a concurrent commit. Every field of
+// the answer is a function of the checked set and the counts alone: Total is the two counts, Checked the notes checked, FailingCount and Failing the
 // notes that failed (Failing the 16 newest), and Status follows from those. A note that is neither checked nor among the
 // budget's newest unchecked is never needed, so it is never read.
 func (s *Server) witnessState(ctx context.Context, rd store.SyncReader, id string) (*syncstream.WitnessState, error) {
@@ -175,28 +179,29 @@ func (s *Server) witnessState(ctx context.Context, rd store.SyncReader, id strin
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 
-	budget := witnessRecheckBudget
-	used, exhausted, err := s.recheck(ctx, rd, w, ws, id, budget)
-	if err != nil {
-		return nil, err
-	}
+	// The counts are read first, so a note committed while this read runs is not in Total and cannot make it exceed what the
+	// checked set can reach (a later read counts it). Rows are never deleted, so a checked note is always among those counted
+	// unless it arrived after the counts: Total is raised to Checked then, and only then.
 	cps, atts, err := rd.SyncNoteCounts(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	total := int(cps + atts)
+	budget := witnessRecheckBudget
+	used, exhausted, err := s.recheck(ctx, rd, w, ws, id, budget)
+	if err != nil {
+		return nil, err
+	}
 	if exhausted && used < budget && len(ws.checked) < total {
 		// The store holds an unchecked note inside a range recorded as checked (a note that arrived out of order while the
-		// range was recorded). Forget the ranges and look again; checked still decides what is skipped.
+		// range was recorded). Forget the ranges and look again; checked still decides what is skipped. The scan ends at
+		// the budget, and the ranges are rebuilt from what it walked, so this is paid once per such note, not per read.
 		ws.covered = [2][]sizeSpan{}
 		if _, _, err := s.recheck(ctx, rd, w, ws, id, budget-used); err != nil {
 			return nil, err
 		}
-		if cps, atts, err = rd.SyncNoteCounts(ctx, id); err != nil {
-			return nil, err
-		}
-		total = int(cps + atts)
 	}
+	total = max(total, len(ws.checked))
 
 	out := &syncstream.WitnessState{Required: w.Min(), Total: total, Checked: len(ws.checked), FailingCount: len(ws.failed),
 		Failing: []syncstream.WitnessFailure{}}
