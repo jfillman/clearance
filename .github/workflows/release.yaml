@@ -1,5 +1,5 @@
 name: release
-# A vX.Y.Z tag on main publishes that version (VERSION names it): the Python client's wheel (clients/python), and a
+# A vX.Y.Z tag on main (or a patch tag, Z > 0, on a protected release/X.Y: docs/releasing.md) publishes that version (VERSION names it): the Python client's wheel (clients/python), and a
 # GitHub Release whose notes are the version's CHANGELOG.md section, the Go image (ghcr.io/jfillman/clearance) and
 # the Helm chart (oci://ghcr.io/jfillman/charts/clearance), the Argo CD gate's three images (clearance-argocd-agent,
 # clearance-cmp, clearance-wait) and the agent chart (oci://ghcr.io/jfillman/charts/clearance-argocd-agent), and reruns the chart's install test on the published
@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.v.outputs.version }}
+      line: ${{ steps.v.outputs.line }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -27,17 +28,19 @@ jobs:
         with:
           go-version: "1.26.11"
       - id: v
-        name: the tag, VERSION and CHANGELOG.md agree, and the tag is on main
+        name: the tag, VERSION and CHANGELOG.md agree, and the tag is on main or on a protected release line
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version=$(go run ./tools/releasenotes -check-tag "$GITHUB_REF_NAME")
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"; exit 1
-          fi
+          # main, or release/X.Y for a vX.Y.Z tag with Z > 0 (tools/release-line.sh, docs/releasing.md)
+          line=$(tools/release-line.sh check-tag "$GITHUB_REF_NAME" "$GITHUB_SHA")
           go run ./tools/releasenotes "$version" CHANGELOG.md > /dev/null
           # the Python client's generated version is this release's
           go run ./tools/pyclient -check
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "line=$line" >> "$GITHUB_OUTPUT"
 
   # The Argo CD plugin's release gates (.github/workflows/cmp.yaml, W-34 F7): the smoke test of the built clearance-cmp
   # image, the upgrade test against the previous release, the fuzz targets, the soak and the repo-server HA checks, on
@@ -554,6 +557,7 @@ jobs:
       - name: write the image manifest, sign it, and verify it offline
         env:
           VERSION: ${{ needs.check.outputs.version }}
+          LINE: ${{ needs.check.outputs.line }}
           IMAGE: ${{ needs.image.outputs.ref }}
           IMAGE_DIGEST: ${{ needs.image.outputs.digest }}
           CHART_DIGEST: ${{ needs.chart.outputs.digest }}
@@ -593,6 +597,7 @@ jobs:
           OBSERVE_K8S_CHART_DIGEST: ${{ needs.observe-k8s-chart.outputs.digest }}
           OBSERVE_AWS_CHART_DIGEST: ${{ needs.observe-aws-chart.outputs.digest }}
           WITNESS_CHART_DIGEST: ${{ needs.witness-chart.outputs.digest }}
+          LINE: ${{ needs.check.outputs.line }}
         run: |
           go run ./tools/releasenotes "$VERSION" CHANGELOG.md > notes.md
           owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -627,5 +632,9 @@ jobs:
           cp internal/compat/compat.json dist/compat.json
           # The contract documents, the schemas and SHA256SUMS over everything in dist/ (PC-2).
           tools/release-assets.sh dist
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Clearance $GITHUB_REF_NAME" --notes-file notes.md
+          # A tag from a release line (release/X.Y) is created with --latest=false, so `latest` stays where it was.
+          # Captured first: a failing release-args (an empty or unknown LINE) stops the step here, which a process
+          # substitution would not.
+          args=$(tools/release-line.sh release-args "$GITHUB_REF_NAME" "$LINE")
+          mapfile -t release_args <<< "$args"
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" "${release_args[@]}"
