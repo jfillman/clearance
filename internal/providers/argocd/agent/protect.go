@@ -33,20 +33,15 @@ type report struct {
 	at     time.Time
 }
 
-// pairsOf is the sorted, de-duplicated set of pairs the Applications that ask for protection make, and its digest.
-// An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its plugin source still
-// carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs does not send it).
-func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
-	out, digest, _, _, _ := pairsOfCapped(classes, nil)
-	return out, digest
-}
-
 // maxReportPairs is the most pairs one report may hold: the core's cap (gate.MaxProtectedPairs; a test pins the two equal).
 const defaultMaxReportPairs = 5000
 
 var maxReportPairs = defaultMaxReportPairs
 
-// pairsOfCapped is pairsOf with the core's cap kept: every carried pair is always in the set (a render may register under
+// pairsOfCapped is the sorted, de-duplicated set of pairs the Applications that ask for protection make, and its digest,
+// with the core's cap kept. An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its
+// plugin source still carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs
+// does not send it). Every caller that compares against what was reported must pass the predicate reportPairs passes. Cap: every carried pair is always in the set (a render may register under
 // it), and the target pairs of the Applications that make one are added in the order of the Applications' names while there
 // is room. The ones left out wait for a later pass, when the Applications moved before them have been read back and their old
 // pairs have left; waiting says how many, carried how many distinct pairs the plugin sources carry, and movable how many
@@ -452,9 +447,10 @@ func optOutReason(classes []appClass, removed, cur []Pair, unexplained []appClas
 }
 
 // reportedMatches says whether the core holds the set the Applications make now: an unlabelling that follows an
-// opt-out waits for this, so a removal is on the core's record before the namespace is touched.
+// opt-out waits for this, so a removal is on the core's record before the namespace is touched. It selects the pairs with
+// the rule reportPairs uses (a.rewritable): at the cap a different rule picks other target pairs and never matches.
 func (a *Agent) reportedMatches(classes []appClass) bool {
-	_, digest := pairsOf(classes)
+	_, digest, _, _, _ := pairsOfCapped(classes, a.rewritable)
 	a.repMu.Lock()
 	defer a.repMu.Unlock()
 	return a.rep.digest == digest
