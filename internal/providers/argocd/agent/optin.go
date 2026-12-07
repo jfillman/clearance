@@ -109,6 +109,11 @@ type appClass struct {
 	// skipped for this pass (nothing rewritten, no pair removed, no claim dropped). blockedWhy: the labels disagree.
 	envErr     error
 	blockedWhy string
+	// carried: the pair the plugin source on the Application carries now (its app and env parameters, trimmed as the plugin
+	// reads them), which is what a render registers its change under until a rewrite lands. hasCarried: it is a pair the core
+	// could hold (both DNS labels). Read from the cluster on every pass, so nothing about it is lost with the agent's memory.
+	carried    Pair
+	hasCarried bool
 	// left: the Application the agent switched has left the agent's projects; it is put back like an opt-out.
 	left bool
 	// restoreBad: why the original sources in the plugin parameter cannot be put back (present and well formed is required
@@ -234,6 +239,7 @@ func (a *Agent) classifyAs(ctx context.Context, apps []Application, owner bool) 
 			c.left, c.optedIn = true, false
 		}
 		c.env, c.blockedWhy, c.envErr = a.optEnvironment(ctx, app, cache)
+		c.carried, c.hasCarried = a.carriedPair(app)
 		if _, params, ok := a.pluginSource(app); ok {
 			c.isPlugin = true
 			// The marker is two halves: the annotation, which anyone who can annotate can write, and the plugin source's
@@ -288,6 +294,26 @@ func (a *Agent) applyRule(ctx context.Context, rule *Rule, c *appClass, owner bo
 	} else if owner {
 		a.settleReservation(ctx, key, !c.switched)
 	}
+}
+
+// carriedPair is the pair the plugin source of the Application names (PARAM_APP and PARAM_ENV, trimmed as the plugin reads
+// them), when it names one the core could hold. It is the pair a render registers its change under, whatever the
+// Application's labels say now.
+func (a *Agent) carriedPair(app Application) (Pair, bool) {
+	params := a.soleClearancePluginParams(app)
+	if params == nil {
+		return Pair{}, false
+	}
+	p := Pair{strings.TrimSpace(params["app"]), strings.TrimSpace(params["env"])}
+	if !dnsLabel.MatchString(p.App) || !dnsLabel.MatchString(p.Env) {
+		return Pair{}, false
+	}
+	return p, true
+}
+
+// moving is whether the Application is to be rewritten to another pair than the plugin carries now.
+func (c appClass) moving() bool {
+	return c.hasCarried && c.blockedWhy == "" && c.envErr == nil && c.carried != (Pair{c.gateApp, c.env})
 }
 
 // restorable checks that the original source in the plugin parameter is present and well formed, in the shape the marker
@@ -698,7 +724,9 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		// A pair is added at the core before its Application is switched: not until the core has taken it. The exception is
 		// an Application an exemption released that the rule gates again (it lapsed, or its acceptance was revoked or
 		// dropped, which is when the core may be down): it is switched at once, and its pair is in every report from now on.
-		if !c.switched && c.blockedWhy == "" && !regate && !a.pairAccepted(c) {
+		// The same wait for a switched Application that is to move to another pair: its new pair is held by the core before the
+		// rewrite, so a change under it is protected from the first render (the old pair stays reported until the rewrite is seen).
+		if (!c.switched || c.moving()) && c.blockedWhy == "" && !regate && !a.pairAccepted(c) {
 			a.opt().status[c.key()] = "waiting for the core to take its pair"
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue

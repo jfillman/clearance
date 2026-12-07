@@ -34,13 +34,18 @@ type report struct {
 }
 
 // pairsOf is the sorted, de-duplicated set of pairs the Applications that ask for protection make, and its digest.
-// An Application whose environment is ambiguous (blocked) is not in it; one whose environment is unknown makes the
-// whole set unknown (reportPairs does not send it).
+// An Application whose environment is ambiguous (blocked) makes no pair of its own, but the pair its plugin source still
+// carries stays in the set; one whose environment is unknown makes the whole set unknown (reportPairs does not send it).
 func pairsOf(classes []appClass) ([]client.ProtectedPair, string) {
 	seen := map[client.ProtectedPair]bool{}
 	for _, c := range classes {
 		// A name the core would refuse (it is not a DNS label) cannot be a pair, and one such name would make the core
 		// refuse the whole report: that Application is blocked in switchApp and left out here.
+		// The pair the plugin on the Application carries stays while the Application asks for protection, blocked or not:
+		// a render registers under it until a rewrite has landed and been read back from the cluster (CF-1).
+		if c.protectedIntent() && c.hasCarried {
+			seen[client.ProtectedPair{App: c.carried.App, Env: c.carried.Env}] = true
+		}
 		if c.protectedIntent() && c.envErr == nil && c.blockedWhy == "" && dnsLabel.MatchString(c.gateApp) && dnsLabel.MatchString(c.env) {
 			seen[client.ProtectedPair{App: c.gateApp, Env: c.env}] = true
 		}
@@ -327,13 +332,19 @@ func optOutReason(classes []appClass, removed, cur []Pair, unexplained []appClas
 			continue
 		}
 		var who []string
+		moved := false
 		for _, c := range classes {
 			if c.gateApp == p.App && c.env == p.Env && !c.protectedIntent() {
 				who = append(who, c.key())
 			}
+			if c.protectedIntent() && c.gateApp == p.App {
+				moved = true
+			}
 		}
 		if len(who) > 0 {
 			parts = append(parts, fmt.Sprintf("%s no longer asks (%s/%s)", strings.Join(who, ", "), p.App, p.Env))
+		} else if moved {
+			parts = append(parts, fmt.Sprintf("application moved to another pair, the rewrite was read back (%s/%s)", p.App, p.Env))
 		} else {
 			parts = append(parts, fmt.Sprintf("application deleted (%s/%s)", p.App, p.Env))
 		}

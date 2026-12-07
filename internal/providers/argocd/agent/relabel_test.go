@@ -1,0 +1,252 @@
+package agent_test
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/memory"
+)
+
+// CF-1: a pair the plugin still carries never drops out of the agent's report. These tests put the pairs the agent's
+// report holds into a real gate (the core's own ProtectsApp decides) and register changes under them.
+
+// gateHolding is a gate whose protected list names nothing the tests use, so only the agent's reported pairs protect.
+type gateHolding struct {
+	svc *gate.Service
+	st  store.Store
+	ctx context.Context
+}
+
+func newGateHolding(t *testing.T) *gateHolding {
+	st := memory.New()
+	svc := gate.NewService(gate.Config{Verifiers: []string{"app-*-cicd/pipeline-runner"}, Protected: []string{"hangar-none/*"}}, st, func() time.Time { return t0 })
+	return &gateHolding{svc, st, context.Background()}
+}
+
+// take stores what the core holds now (the fake core's last report), as the route does.
+func (g *gateHolding) take(t *testing.T, w *optWorld) {
+	t.Helper()
+	pairs := []map[string]string{}
+	for _, p := range w.core.held {
+		pairs = append(pairs, map[string]string{"app": p.App, "env": p.Env})
+	}
+	doc, _ := json.Marshal(pairs)
+	err := g.st.Atomic(g.ctx, func(tx store.Tx) error {
+		return tx.PutProtection(g.ctx, store.ProtectionSet{Cluster: "hangar-prod", Digest: "d", Doc: doc})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// register registers a change for app/env the way the plugin's verifier does.
+func (g *gateHolding) register(t *testing.T, app, env, tree string) *gate.Change {
+	t.Helper()
+	body := map[string]any{"app": app, "env": env, "cluster": "hangar-prod", "repo": "example/gitops-" + app,
+		"pr": json.Number("7"), "head": strings.Repeat("a", 40), "base": strings.Repeat("b", 40), "proposer": "user:dana",
+		"proposerKind": "person", "owner": "group:default/team", "protected": true, "treeDigest": tree,
+		"paths": []any{"hangar-prod/" + env + "/release.yaml"}, "linesChanged": json.Number("4"),
+		"objects": []any{},
+		"checks":  map[string]any{"ci": "pass", "provenance": "not-agent", "render": "ok", "admission": "pass"}}
+	c, err := g.svc.Register(g.ctx, authn.Principal{ID: "app-" + app + "-cicd/pipeline-runner"}, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (g *gateHolding) mustProtect(t *testing.T, w *optWorld, app, env, when string) *gate.Change {
+	t.Helper()
+	g.take(t, w)
+	c := g.register(t, app, env, hex("c"))
+	if !c.Protected {
+		t.Errorf("%s: a change under %s/%s was not protected (tier %d, reasons %v)", when, app, env, c.Tier, c.Reasons)
+	}
+	for _, r := range c.Reasons {
+		if r.Rule == "unprotected" {
+			t.Errorf("%s: a change under %s/%s was cleared as unprotected: %v", when, app, env, c.Reasons)
+		}
+	}
+	return c
+}
+
+func heldPairs(w *optWorld) string {
+	var out []string
+	for _, p := range w.core.held {
+		out = append(out, p.App+"/"+p.Env)
+	}
+	return strings.Join(out, ",")
+}
+
+// switchedWeb is a prod namespace with one Application, switched to the plugin and reported as web/prod.
+func switchedWeb(t *testing.T) *optWorld {
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	w.addApp("web-prod", "app-a", protect())
+	w.mustReconcile()
+	if !w.isSwitched("web-prod") || heldPairs(w) != "web/prod" {
+		t.Fatalf("setup: switched %v, held %q", w.isSwitched("web-prod"), heldPairs(w))
+	}
+	return w
+}
+
+func setLabel(w *optWorld, name, key, v string) {
+	for i := range w.kube.apps {
+		if w.kube.apps[i].Name == name {
+			m := map[string]string{}
+			for a, b := range w.kube.apps[i].Labels {
+				m[a] = b
+			}
+			m[key] = v
+			w.kube.apps[i].Labels = m
+		}
+	}
+}
+
+// An Application whose own env label now disagrees with its namespace's is blocked and not rewritten: the plugin still
+// registers under the old pair, so the old pair stays in every report.
+func TestABlockedRelabelKeepsThePairThePluginStillCarries(t *testing.T) {
+	g := newGateHolding(t)
+	w := switchedWeb(t)
+	g.mustProtect(t, w, "web", "prod", "before the relabel")
+
+	setLabel(w, "web-prod", agent.LabelAppEnv, "dev") // disagrees with the namespace's prod
+	for i := 0; i < 3; i++ {                          // a removal is debounced a minute and a heartbeat is five: go past both
+		w.clock.add(6 * time.Minute)
+		_ = w.reconcile()
+		if _, p := w.plugin("web-prod"); p["env"] != "prod" {
+			t.Fatalf("a blocked Application was rewritten: %v", p)
+		}
+		if heldPairs(w) != "web/prod" {
+			t.Fatalf("pass %d: the core holds %q, the plugin still registers under web/prod", i, heldPairs(w))
+		}
+		g.mustProtect(t, w, "web", "prod", "after the relabel")
+	}
+}
+
+// The same, across an agent restart that has lost its state: the pair is read back from the plugin source on the
+// Application, not remembered.
+func TestTheCarriedPairSurvivesARestartThatLostTheAgentsState(t *testing.T) {
+	g := newGateHolding(t)
+	w := switchedWeb(t)
+	setLabel(w, "web-prod", agent.LabelAppEnv, "dev")
+	delete(w.kube.data, "clearance-system/clearance-argocd-agent-state")
+	w.a = w.restart()
+	before := len(w.core.reports)
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if len(w.core.reports) == before || strings.Join(lastReport(w), ",") != "web/prod" {
+		t.Fatalf("the restarted agent reports %v, want web/prod read back from the Application", lastReport(w))
+	}
+	if heldPairs(w) != "web/prod" {
+		t.Fatalf("after the restart the core holds %q", heldPairs(w))
+	}
+	g.mustProtect(t, w, "web", "prod", "after the restart")
+}
+
+// A relabel that completes: the namespace and the Application agree on the new environment. The new pair is held before
+// the rewrite; the old one leaves only after the rewrite has been read back.
+func TestACompletedRelabelDropsTheOldPairOnlyAfterTheRewriteIsObserved(t *testing.T) {
+	g := newGateHolding(t)
+	w := switchedWeb(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "staging"}
+	setLabel(w, "web-prod", agent.LabelAppEnv, "staging")
+
+	// The core does not take the report: the rewrite waits, and the old pair is the only one anyone can register under.
+	w.core.reportDown = true
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if _, p := w.plugin("web-prod"); p["env"] != "prod" {
+		t.Fatalf("rewritten before the core held the new pair: %v", p)
+	}
+	g.mustProtect(t, w, "web", "prod", "report down")
+	w.core.reportDown = false
+
+	// The report goes through: both pairs, then the rewrite lands in the same pass.
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if _, p := w.plugin("web-prod"); p["env"] != "staging" {
+		t.Fatalf("not rewritten: %v", p)
+	}
+	if heldPairs(w) != "web/prod,web/staging" {
+		t.Fatalf("until the rewrite is observed the core holds both pairs: %q", heldPairs(w))
+	}
+	g.mustProtect(t, w, "web", "prod", "rewrite written, not yet read back")
+	g.mustProtect(t, w, "web", "staging", "rewrite written, not yet read back")
+
+	// The next pass reads the rewrite back: the old pair leaves, the new one is held throughout.
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if heldPairs(w) != "web/staging" {
+		t.Fatalf("after the rewrite was observed the core holds %q", heldPairs(w))
+	}
+	g.mustProtect(t, w, "web", "staging", "after the old pair left")
+	if r := w.core.reports[len(w.core.reports)-1]; !strings.Contains(r.Reason, "moved") {
+		t.Errorf("the removal's reason: %q", r.Reason)
+	}
+}
+
+// A deleted Application makes no pair: once it is gone no render can register under it, so its pair leaves.
+func TestADeletedApplicationsPairLeavesTheReport(t *testing.T) {
+	w := switchedWeb(t)
+	w.kube.apps = nil
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+	if heldPairs(w) != "" {
+		t.Fatalf("a deleted Application's pair stays: %q", heldPairs(w))
+	}
+}
+
+// An outcome posted after the relabel is filed under the pair the change was registered under, and attaches to it.
+func TestAnOutcomeAfterARelabelAttachesToTheChangeItAnswers(t *testing.T) {
+	g := newGateHolding(t)
+	w := switchedWeb(t)
+	c := g.mustProtect(t, w, "web", "prod", "before the relabel")
+	setLabel(w, "web-prod", agent.LabelAppEnv, "dev")
+	w.clock.add(6 * time.Minute)
+	_ = w.reconcile()
+
+	tree := hex("c")
+	d, _ := stamped(t, "Deployment", "web", "app-a", "web-prod", c.ID, tree)
+	w.kube.objs["app-a"] = []agent.ObjectDetail{d}
+	app := w.app("web-prod")
+	app.UID, app.SyncState, app.Health, app.Revisions, app.Op = "uid-1", "Synced", "Healthy", []string{"abc123"}, succeeded("2026-11-07T12:00:00Z")
+	req, err := w.a.OutcomeRecord(bg, app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *req.Record.App != "web" || req.Record.Destination["environment"] != "prod" {
+		t.Fatalf("the outcome is filed under %v/%v, the change was registered under web/prod", *req.Record.App, req.Record.Destination["environment"])
+	}
+	raw, _ := json.Marshal(req.Record)
+	ev := store.Event{"ts": "2026-11-07T12:00:01Z", "tool": "deploy.outcome", "boundary": "deployment", "principal": "p",
+		"decision": nil, "tier": nil, "task_id": nil, "session": nil, "parent": nil, "agent": nil, "rule": nil, "args_sha256": nil}
+	var fields map[string]any
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range fields {
+		ev[k] = v
+	}
+	rec, err := g.svc.RecordOutcome(g.ctx, ev, evidence.Writer{Provider: evidence.Provider{Name: "argocd-agent", Version: "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec["unattached"] != nil {
+		t.Fatalf("the outcome did not attach: %v", rec["unattached"])
+	}
+	row, _ := g.st.Change(g.ctx, c.ID)
+	var got gate.Change
+	_ = json.Unmarshal(row.Record, &got)
+	if got.Outcome == nil {
+		t.Fatal("the change has no outcome")
+	}
+}

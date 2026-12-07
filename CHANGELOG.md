@@ -9,6 +9,20 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Security
+
+- **CF-1: a pair the plugin still uses never drops out of protection.** The Argo CD agent kept an Application whose own
+  environment label disagreed with its namespace's out of its protected-pair report, and does not rewrite such an Application
+  (it is blocked). The plugin kept registering that Application's changes under the old pair, the next full report left the
+  pair out, and the core cleared those changes at tier 0 (`unprotected`) unless the environment is on
+  `CLEARANCE_PROTECTED_ENVIRONMENTS`. The report now also holds the pair the plugin source on each Application that asks for
+  protection carries (`PARAM_APP` and `PARAM_ENV`, read from the cluster on every pass, so it holds across an agent restart
+  and a lost state). A pair leaves the report only once a rewrite has landed and been read back, or the Application is
+  deleted. A switched Application that moves to another pair is rewritten only after the core holds the new pair. Outcomes
+  and refusals of an Application on the plugin are attributed to the pair the plugin carries, so an outcome after a relabel
+  attaches to the change that was registered. No API, schema, chart value or flag changes. Upgrade by deploying the new
+  agent; reports then carry the carried pair of any blocked Application at the next pass.
+
 ### Added
 
 - **FS-3: the core listens before it verifies the chain, and says how far it is.** `clearance core` opens its listeners
