@@ -71,7 +71,9 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 			p := client.ProtectedPair{App: c.gateApp, Env: c.env}
 			switch {
 			case seen[p]:
-				if !carries(c.carried, p) {
+				// Only an Application the agent can rewrite moves off its old pair; one it leaves alone (set up on the
+				// plugin by hand, or aimed somewhere it may not switch) keeps carrying it, so it frees no room.
+				if !carries(c.carried, p) && rewritable(c) {
 					movable++
 				}
 			case len(seen) < maxReportPairs:
@@ -94,6 +96,11 @@ func pairsOfCapped(classes []appClass) (pairs []client.ProtectedPair, digest str
 	raw, _ := json.Marshal(out)
 	sum := sha256.Sum256(raw)
 	return out, hex.EncodeToString(sum[:]), waiting, carried, movable
+}
+
+// rewritable says whether switchApp could rewrite the Application, by the checks it makes without the agent's configuration.
+func rewritable(c appClass) bool {
+	return !c.foreign && inCluster(c.app) && c.app.DestNS != ""
 }
 
 // carries says whether p is one of the pairs an Application's plugin sources carry.

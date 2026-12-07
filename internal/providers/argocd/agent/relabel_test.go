@@ -542,3 +542,36 @@ func TestAMoveToAPairAlreadyCarriedIsNotAStall(t *testing.T) {
 		t.Fatalf("the moves did not complete: the core holds %q", heldPairs(w))
 	}
 }
+
+// An Application the agent cannot rewrite (here one set up on the plugin by hand) never frees the pair it carries, so a
+// move to that pair does not count as one that needs no room: with the set full, the managed Application that waits for
+// room is reported as a stall.
+func TestAForeignApplicationDoesNotHideAStall(t *testing.T) {
+	old := agent.SetMaxReportPairs(2)
+	defer agent.SetMaxReportPairs(old)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	w.addApp("b-prod", "app-a", protect())
+	w.mustReconcile()
+	if heldPairs(w) != "b/prod" {
+		t.Fatalf("setup: the core holds %q", heldPairs(w))
+	}
+	hand := strings.Replace(handPlugin, `"string":"web"`, `"string":"a"`, 1) // carries a/prod
+	w.addApp("f-prod", "app-a", protect(), hand)
+	setLabel(w, "f-prod", agent.LabelAppName, "b") // targets b/prod, which b-prod carries; the agent never rewrites it
+	setLabel(w, "b-prod", agent.LabelAppName, "c") // to c/prod, which waits for room that never comes
+	var stall string
+	for pass := 0; pass < 6 && stall == ""; pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		var st map[string]string
+		_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+		stall = st["core/protection-cap"]
+	}
+	if stall == "" {
+		t.Fatalf("the full set is not reported as a stall; the core holds %q", heldPairs(w))
+	}
+	if heldPairs(w) != "a/prod,b/prod" {
+		t.Fatalf("a carried pair was dropped to make room: the core holds %q", heldPairs(w))
+	}
+}
