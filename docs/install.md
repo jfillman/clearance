@@ -226,7 +226,7 @@ pack and definition variables above.
 | Value | Meaning |
 |---|---|
 | `networkPolicy.enabled` | true: default-deny for the release, then the allows below. |
-| `networkPolicy.core.metricsFrom`, `networkPolicy.api.metricsFrom` | `[]` | NetworkPolicyPeers allowed to scrape `/metrics` on the port of `core.metricsListen` / `api.metricsListen` (your Prometheus's pods or namespace). Empty: no rule is added, so a listener that is set stays unreachable under the default-deny policy. The numbers are unauthenticated; name only your scraper. |
+| `networkPolicy.core.metricsFrom`, `networkPolicy.api.metricsFrom` | `[]`: NetworkPolicyPeers allowed to scrape `/metrics` on the port of `core.metricsListen` / `api.metricsListen` (your Prometheus's pods or namespace). Empty: no rule is added, so a listener that is set stays unreachable under the default-deny policy. The numbers are unauthenticated; name only your scraper. |
 | `networkPolicy.core.from`, `networkPolicy.api.from` | NetworkPolicyPeers allowed to call each on 8080: providers, verifiers, your Gateway's namespace (for the webhook), a portal. |
 | `networkPolicy.dns.{namespace,podSelector}` | `kube-system`, `k8s-app: kube-dns`. |
 | `networkPolicy.kubeAPIServer.{cidrs,ports}` | The API server for TokenReview (or, with `auth.workload.mode: jwks`, its issuer discovery endpoints). Default `0.0.0.0/0` on 443 and 6443: narrow it to `kubectl get endpoints kubernetes`. |
