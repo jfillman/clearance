@@ -159,8 +159,8 @@ func (s *Server) checkWitnesses(note []byte, st store.SyncStream) *syncOutcome {
 //
 // It reads a bounded number of note rows however old the stream is: the newest notes of each kind that are not yet checked
 // (at most the budget, plus one to find where the checked ones resume), after two counts, which are index-only and grow with
-// the stream. The counts come first so a concurrent commit cannot raise Total past the checked set during the read; the new
-// note is counted by the next read. The one exception to the row bound is a note that arrived out of order inside a range recorded
+// the stream. The counts are read before the notes, to decide whether the fallback below runs, so a concurrent commit cannot
+// cause a rescan; they are read again after the notes for the answer's Total. The one exception to the row bound is a note that arrived out of order inside a range recorded
 // as checked (the counts then exceed the checked set with nothing unchecked outside the ranges): one rescan of the stream
 // finds it and rebuilds the ranges, so that cost is paid once per such arrival, never by a concurrent commit. Every field of
 // the answer is a function of the checked set and the counts alone: Total is the two counts, Checked the notes checked, FailingCount and Failing the
@@ -182,9 +182,8 @@ func (s *Server) witnessState(ctx context.Context, rd store.SyncReader, id strin
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
 
-	// The counts are read first, so a note committed while this read runs is not in Total and cannot make it exceed what the
-	// checked set can reach (a later read counts it). Rows are never deleted, so a checked note is always among those counted
-	// unless it arrived after the counts: Total is raised to Checked then, and only then.
+	// The counts are read first for the fallback decision, so a note committed while this read runs cannot make the counts
+	// exceed what the checked set can reach and force a rescan.
 	cps, atts, err := rd.SyncNoteCounts(ctx, id)
 	if err != nil {
 		return nil, err
@@ -204,7 +203,13 @@ func (s *Server) witnessState(ctx context.Context, rd store.SyncReader, id strin
 			return nil, err
 		}
 	}
-	total = max(total, len(ws.checked))
+	// The answer's Total is counted again after the reads: a note committed after the first count may have taken a budget
+	// slot an older unchecked note needed, and the first count alone would then report every note checked. The first count
+	// still decides the fallback above, so a concurrent commit never causes a rescan.
+	if cps, atts, err = rd.SyncNoteCounts(ctx, id); err != nil {
+		return nil, err
+	}
+	total = max(int(cps+atts), len(ws.checked))
 
 	out := &syncstream.WitnessState{Required: w.Min(), Total: total, Checked: len(ws.checked), FailingCount: len(ws.failed),
 		Failing: []syncstream.WitnessFailure{}}

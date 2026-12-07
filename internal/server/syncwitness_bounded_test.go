@@ -423,3 +423,31 @@ func TestWitnessStateRescanRecordsWhatItWalked(t *testing.T) {
 		}
 	}
 }
+
+// A note committed after the first count, on a backlog the size of the budget, takes the budget slot of the oldest note: the
+// answer must say partial (Total counted after the reads), not verified with the oldest note never checked.
+func TestWitnessStateConcurrentCommitAtTheBudgetIsPartial(t *testing.T) {
+	defer SetWitnessRecheckBudget(20)()
+	p := newNotePool(t, 1)
+	f := newFill(t, p, 5, 0, 0)
+	s := witnessServer(p.w)
+	for i := 1; i <= 20; i++ {
+		f.checkpoint(int64(i))
+	}
+	ctx := context.Background()
+	rd := &hookReader{SyncReader: f.st, hook: func() { f.checkpoint(21) }}
+	got, err := s.witnessState(ctx, rd, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Total != 21 || got.Checked != 20 || got.Status != syncstream.WitnessPartial {
+		t.Fatalf("answer %+v, want Total 21, Checked 20, partial", *got)
+	}
+	again, err := s.witnessState(ctx, f.st, f.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Total != 21 || again.Checked != 21 || again.Status != syncstream.WitnessVerified {
+		t.Fatalf("next read %+v", *again)
+	}
+}
