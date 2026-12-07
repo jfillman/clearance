@@ -273,8 +273,9 @@ render that lacks any of them, naming the key, as the core refuses to start. Cha
 
 ## Sizing: start time grows with the chain
 
-The core verifies the whole evidence chain from genesis before it listens, so the time from process start to ready grows
-with the number of records, and today it reads the chain more than once. Measured on one core:
+The core listens first and then verifies the whole evidence chain from genesis before it is ready, so the time from
+process start to ready grows with the number of records. Until then `/readyz` answers 503 with its progress
+(`{"state":"verifying","verified":N,"of":M}`). Measured on one core:
 
 | Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |
 |---|---|---|---|
@@ -284,8 +285,9 @@ with the number of records, and today it reads the chain more than once. Measure
 Each cell is the median of three to four runs on the same chain, with the range in brackets. Roughly: plan for 40,000
 records per second per core (the low end of the range) for a verify pass, so about 25 seconds of start per million
 records. `Open` was as fast as a single verify pass in these runs: the time is the chain read, not the other work `Open` does.
-Memory stays flat, because the chain is streamed in batches. Set the core's startup and readiness probe allowances
-(`startupProbe` failure threshold times period) above the start time you expect.
+Memory stays flat, because the chain is streamed in batches. No probe allowance needs raising for this: the startup
+probe (`/healthz`) passes once the process listens, and the readiness probe (`/readyz`) keeps traffic away until
+verification ends. Expect a new core pod to take that long before it serves, and a rolling update to wait that long for it.
 
 **Method.** `tools/startbench.sh N` builds an N-record chain in a local PostgreSQL through the normal append path
 (`internal/store/pg/chaingen`: 60% decisions, 15% outcomes and 25% observations, each a few hundred bytes to about 1 KB),
