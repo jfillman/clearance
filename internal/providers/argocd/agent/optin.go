@@ -811,6 +811,40 @@ func (a *Agent) wrote(ctx context.Context, key string, err error) {
 	}
 }
 
+// switchBlocked says why switchApp would leave the Application as it is ("" when it would rewrite it), by everything it checks
+// about the Application itself, and returns the original sources it would rewrite from. The scope check, which depends on
+// the AppProjects read this pass, is not here. pairsOfCapped uses it too, so it never counts as movable an Application that
+// switchApp blocks.
+func (a *Agent) switchBlocked(c appClass) ([]json.RawMessage, string) {
+	switch {
+	case c.foreign:
+		return nil, "it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is"
+	case c.blockedWhy != "":
+		return nil, c.blockedWhy
+	case !inCluster(c.app):
+		return nil, "its destination is not the cluster the agent runs on (spec.destination.server or name)"
+	case c.app.DestNS == "":
+		return nil, "it has no destination namespace"
+	case !a.configured(c.app.DestNS):
+		return nil, "its destination namespace " + c.app.DestNS + " is not one the agent is configured for (protectedNamespaces): it could never be labelled"
+	}
+	originals, err := a.originals(c.app)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if !c.switched {
+		for _, raw := range originals {
+			var s struct {
+				Plugin *struct{} `json:"plugin"`
+			}
+			if json.Unmarshal(raw, &s) == nil && s.Plugin != nil {
+				return nil, "a source already uses a plugin (the plugin renders helm, kustomize and directories only)"
+			}
+		}
+	}
+	return originals, ""
+}
+
 // switchApp makes an Application that asks to be protected a plugin Application, or leaves it as it is and says why.
 func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, scopes []string, scopeErr error) error {
 	key := c.key()
@@ -819,31 +853,9 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 		a.warnOnce(key, "the Application asks for protection and is not switched: "+why)
 		return nil
 	}
-	switch {
-	case c.foreign:
-		return block("it is on the plugin and the agent did not put it there (no switched annotation, or the plugin source's own switched parameter does not agree with it): left as it is")
-	case c.blockedWhy != "":
-		return block(c.blockedWhy)
-	case !inCluster(c.app):
-		return block("its destination is not the cluster the agent runs on (spec.destination.server or name)")
-	case c.app.DestNS == "":
-		return block("it has no destination namespace")
-	case !a.configured(c.app.DestNS):
-		return block("its destination namespace " + c.app.DestNS + " is not one the agent is configured for (protectedNamespaces): it could never be labelled")
-	}
-	originals, err := a.originals(c.app)
-	if err != nil {
-		return block(err.Error())
-	}
-	if !c.switched {
-		for _, raw := range originals {
-			var s struct {
-				Plugin *struct{} `json:"plugin"`
-			}
-			if json.Unmarshal(raw, &s) == nil && s.Plugin != nil {
-				return block("a source already uses a plugin (the plugin renders helm, kustomize and directories only)")
-			}
-		}
+	originals, why := a.switchBlocked(c)
+	if why != "" {
+		return block(why)
 	}
 	if scopeErr != nil {
 		return block(scopeErr.Error())

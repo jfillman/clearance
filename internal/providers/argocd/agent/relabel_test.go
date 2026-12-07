@@ -624,3 +624,37 @@ func TestAnApplicationAimedOutsideTheConfiguredNamespacesDoesNotHideAStall(t *te
 		t.Fatalf("a carried pair was dropped to make room: the core holds %q", heldPairs(w))
 	}
 }
+
+// The same for an Application with several sources, one of them already on the plugin: it is not foreign (the foreign
+// check reads a single plugin source), but switchApp refuses it because a source already uses a plugin, so it never frees
+// the pair its plugin source carries.
+func TestAMultiSourcePluginApplicationDoesNotHideAStall(t *testing.T) {
+	old := agent.SetMaxReportPairs(2)
+	defer agent.SetMaxReportPairs(old)
+	w := newOptWorld(t)
+	w.kube.ns["app-a"] = map[string]string{agent.LabelEnvironment: "prod"}
+	w.addApp("b-prod", "app-a", protect())
+	w.mustReconcile()
+	if heldPairs(w) != "b/prod" {
+		t.Fatalf("setup: the core holds %q", heldPairs(w))
+	}
+	hand := strings.Replace(handPlugin, `"string":"web"`, `"string":"a"`, 1) // carries a/prod
+	w.addApp("x-prod", "app-a", protect(), hand, origHelm)
+	setLabel(w, "x-prod", agent.LabelAppName, "b") // targets b/prod, which b-prod carries; switchApp refuses it
+	setLabel(w, "b-prod", agent.LabelAppName, "c") // to c/prod, which waits for room that never comes
+	var stall string
+	var st map[string]string
+	for pass := 0; pass < 6 && stall == ""; pass++ {
+		w.clock.add(6 * time.Minute)
+		w.mustReconcile()
+		st = nil
+		_ = json.Unmarshal([]byte(w.kube.data["clearance-system/clearance-argocd-agent-state"]["optin.json"]), &st)
+		stall = st["core/protection-cap"]
+	}
+	if stall == "" {
+		t.Fatalf("the full set is not reported as a stall; the core holds %q, status %v", heldPairs(w), st)
+	}
+	if heldPairs(w) != "a/prod,b/prod" {
+		t.Fatalf("a carried pair was dropped to make room: the core holds %q", heldPairs(w))
+	}
+}

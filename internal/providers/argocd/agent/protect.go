@@ -99,10 +99,11 @@ func pairsOfCapped(classes []appClass, canRewrite func(appClass) bool) (pairs []
 	return out, hex.EncodeToString(sum[:]), waiting, carried, movable
 }
 
-// rewritable says whether switchApp could rewrite the Application, by the checks it makes before it reads the sources: not
-// foreign, aimed at this cluster, at a destination namespace the agent is configured for.
+// rewritable says whether switchApp could rewrite the Application: it makes every check switchApp makes about the
+// Application itself (switchBlocked).
 func (a *Agent) rewritable(c appClass) bool {
-	return !c.foreign && c.blockedWhy == "" && inCluster(c.app) && a.configured(c.app.DestNS)
+	_, why := a.switchBlocked(c)
+	return why == ""
 }
 
 // carries says whether p is one of the pairs an Application's plugin sources carry.
