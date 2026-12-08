@@ -346,7 +346,7 @@ func (a *Agent) Run(ctx context.Context) error {
 
 // answerTracker wraps the core and notes, after every call, whether it got an answer it can act on. A 2xx or 4xx counts (the
 // core is up, a 408 or 429 included); a 5xx or a transport error does not (an unhealthy core cannot take a registration either). Cancellation of the agent's own context is not
-// the core's silence, so it leaves the note as it was.
+// the core's silence, so it leaves the note as it was; a deadline (the exemption recheck's) is, so it clears it.
 type answerTracker struct {
 	Core
 	a *Agent
@@ -355,7 +355,7 @@ type answerTracker struct {
 func (t *answerTracker) note(ctx context.Context, err error) {
 	var ae *client.APIError
 	answered := err == nil || (errors.As(err, &ae) && ae.Status < 500)
-	if !answered && ctx.Err() != nil {
+	if !answered && errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	t.a.repMu.Lock()

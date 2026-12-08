@@ -53,7 +53,8 @@ func (f *HTTPFeeds) get(ctx context.Context, base, path string) ([]byte, error) 
 		return nil, fmt.Errorf("GET %s: the answer is over %d bytes", path, maxBody)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %d %s", path, resp.StatusCode, truncate(string(b), 200))
+		// A typed status, so a caller can tell a core that answered (a 4xx, a 429 included) from one that did not (a 5xx).
+		return nil, &client.APIError{Op: "GET " + path, Status: resp.StatusCode, Message: truncate(string(b), 200)}
 	}
 	return b, nil
 }

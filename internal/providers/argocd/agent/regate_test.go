@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -121,6 +122,32 @@ func TestAReGatedApplicationIsSwitchedAtOnceWhenTheCoreTakesItsPair(t *testing.T
 	_ = w.reconcile()
 	if !w.isSwitched("web-prod") || !w.core.heldHas("web", "prod") {
 		t.Fatalf("gated again in the pass, the core holds the pair: %v", w.status())
+	}
+}
+
+// CF-4: a call that runs out of its deadline (the exemption recheck's) is a core that did not answer; only the agent's own
+// cancellation leaves the note as it was.
+func TestACoreCallThatRunsOutOfTimeCountsAsUnanswered(t *testing.T) {
+	w := releasedWorld(t)
+	if !agent.CoreAnswered(w.a) {
+		t.Fatal("setup: the core answered")
+	}
+	ctx, cancel := context.WithCancel(bg)
+	cancel()
+	agent.NoteCoreCall(w.a, ctx, ctx.Err())
+	if !agent.CoreAnswered(w.a) {
+		t.Fatal("the agent's own cancellation changed the note")
+	}
+	dctx, dcancel := context.WithTimeout(bg, time.Nanosecond)
+	defer dcancel()
+	<-dctx.Done()
+	agent.NoteCoreCall(w.a, dctx, dctx.Err())
+	if agent.CoreAnswered(w.a) {
+		t.Fatal("a deadline left the core marked reachable")
+	}
+	agent.NoteCoreCall(w.a, bg, &client.APIError{Op: "x", Status: 429})
+	if !agent.CoreAnswered(w.a) {
+		t.Fatal("a 429 is an answer")
 	}
 }
 
