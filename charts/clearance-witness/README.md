@@ -35,14 +35,17 @@ The default names do not change: a release called `clearance-witness` still name
 For a release this chart already installed, a new `fullnameOverride` renames every object, including the Service, and
 would move the witness onto a new, empty `<fullname>-state` claim. Do not delete or reinstall anything.
 
-1. Pause the callers that request cosignatures.
+1. Pause the callers that request cosignatures. Read the claim the old Deployment actually mounts, not one derived from
+   its name (after an adoption or an earlier rename it can differ from `<old fullname>-state`):
+   `kubectl get deployment <old fullname> -o jsonpath='{.spec.template.spec.volumes[?(@.name=="state")].persistentVolumeClaim.claimName}'`
+   (the chart names its state volume `state`). Call the result `<old claim>`.
 2. Stop the old witness, whatever the claim's access mode: `kubectl scale deployment <old fullname> --replicas=0`, then
    `kubectl wait --for=delete pod -l <its selector>`. An accepted in-flight request could otherwise be saved by the old
    witness after the new one has loaded its state, and a ReadWriteOncePod claim could not be mounted by the new pod
    anyway.
 3. Run one `helm upgrade` that keeps the release's other values and sets the two new ones: pass the release's existing
    values file (`-f your-values.yaml`) or `--reuse-values`, plus
-   `--set fullnameOverride=<new name> --set persistence.existingClaim=<old fullname>-state`. Without the other values
+   `--set fullnameOverride=<new name> --set persistence.existingClaim=<old claim>`. Without the other values
    (`existingSecret`, for one) the upgrade renders an empty signing-key secret name and fails. The chart keeps the old
    claim when it stops rendering it.
 4. Wait for the new pod to be ready and check that `GET /healthz` answers.
