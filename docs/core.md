@@ -202,7 +202,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](statement.md) |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
-| `CLEARANCE_VERIFY_INTERVAL` | How often the core re-verifies the whole evidence chain in the background, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state until it restarts (below). |
+| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state until it restarts (below). |
 | `CLEARANCE_AGENTS_DIR` | Bundled agent definitions (`*.yaml`). Default none. |
 | `AGENT_LOGINS` | GitHub logins agents open PRs as. Default none: an agent PR is known by its Clearance record or its trailers. |
 | `MODEL_ROUTES` | `alias=upstream,...`: the model aliases a definition release may name. When unset they are not checked. |
@@ -1334,9 +1334,11 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   `"clr0"`) on a dedicated connection and holds it for the store's life. Every write runs on that connection, and a
   second writer, Python or Go, fails to open, because two writers would fork the chain.
 - **What the core promises about the chain** (FS-4, FS-5). The core never extends a chain that does not match the last signed
-  checkpoint; it verifies every record since that checkpoint before it serves; and it re-verifies the whole chain within
-  `CLEARANCE_VERIFY_INTERVAL` (default 24 hours), and a record edited in place is found by that pass, after which the core stops
-  writing. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
+  checkpoint; it verifies every record since that checkpoint before it serves; and it keeps re-verifying the whole chain in the
+  background, waiting `CLEARANCE_VERIFY_INTERVAL` (default 24 hours) after each pass ends before it starts the next, and a record
+  edited in place is found by the next pass that reads it, after which the core stops writing. The interval is not a bound on
+  detection: an edit of a record a running pass has already read is found by the following pass, up to the interval plus two
+  passes' length later. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
   the start, not before it; a consistent rewrite of the chain, which verify-on-open without the ledger could not see, is caught at
   start whenever a checkpoint is signed.
   - **At start.** The chain is verified from the newest signed checkpoint (from genesis when there is none, as on the first start
@@ -1347,8 +1349,9 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the
     Python one byte for byte (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
   - **In the background (FS-5).** Once the core serves, a verifier loop (`internal/core/verify.go`) re-verifies the chain from
-    genesis, once after the start (at once after a start from a checkpoint, about a minute after a start from genesis) and then every `CLEARANCE_VERIFY_INTERVAL`. A pass verifies up to the count it read
-    when it began, on the read pool, without the writer lock: appends are not blocked while it runs and are not part of that pass
+    genesis, once after the start (at once after a start from a checkpoint, about a minute after a start from genesis) and then `CLEARANCE_VERIFY_INTERVAL` after each pass ends. A pass verifies up to the count
+    the core itself had committed when the pass began (not the table's last row, so rows removed from the tail, or every row, are
+    a bad record at the first missing seq, and a tail that reaches that count with another head is a bad record at its last seq), on the read pool, without the writer lock: appends are not blocked while it runs and are not part of that pass
     (the next one covers them). A clean pass writes a signed checkpoint of that count (with a key) and sets
     `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. A pass that cannot read the chain (a
     database error) is logged and tried again in ten minutes; it is not a finding.
@@ -1426,12 +1429,12 @@ tools/fuzz-all.sh 30s ./providers/argocd/cmp ./internal/argosrc   # only the Arg
 ```
 
 CI (`.github/workflows/go.yaml`) runs vet, gofmt, the race tests, the fuzz targets (the Argo CD plugin's run in
-`.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [gate.md](gate.md#the-plugins-release-gates-w-34-f7)) and govulncheck; it checks out
-Autopilot's agent-definition schema so `internal/profile` can prove its embedded copy is byte for byte the same
-(`CLEARANCE_AGENT_SCHEMA`; the test skips without it), and builds and dry-runs the `register` action. The contract is
+`.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [gate.md](gate.md#the-plugins-release-gates-w-34-f7)) and govulncheck, and builds and dry-runs the `register` action. The contract is
 regenerated with `go generate ./internal/server`. The release version is the `VERSION` file (`internal/release`):
 `tools/pyclient` writes it into the Python client, and the release workflow checks the tag against it
-(`go run ./tools/releasenotes -check-tag vX.Y.Z`).
+(`go run ./tools/releasenotes -check-tag vX.Y.Z`). The embedded agent-definition schema (`internal/profile`) is published
+with each release, and Autopilot's CI checks its own copy against that asset; locally, `CLEARANCE_AGENT_SCHEMA` pointing at
+Autopilot's copy runs the same comparison here (the test skips without it).
 
 ### The boundary (`internal/boundary`)
 

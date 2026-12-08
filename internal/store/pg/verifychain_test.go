@@ -3,6 +3,7 @@ package pg
 import (
 	"errors"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -36,6 +37,11 @@ func TestVerifyChainDoesNotBlockAppendsAndStopsAtItsSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
+	// Release the held pass on every exit, before s.Close runs (cleanups run last-in first-out): a t.Fatal below would
+	// otherwise leave the pass holding a pool connection and s.Close waiting for it.
+	var released sync.Once
+	releasePass := func() { released.Do(func() { close(release) }) }
+	t.Cleanup(releasePass)
 	appendN(t, s, 9)
 	armed.Store(true)
 	type res struct {
@@ -59,7 +65,7 @@ func TestVerifyChainDoesNotBlockAppendsAndStopsAtItsSnapshot(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("an append was blocked by the running pass")
 	}
-	close(release)
+	releasePass()
 	r := <-done
 	if r.err != nil || r.cp.Count != 9 {
 		t.Fatalf("the pass covers the 9 records it saw, not the 2 appended during it: %+v %v", r.cp, r.err)
@@ -117,5 +123,47 @@ func TestVerifyChainFindsAMissingRow(t *testing.T) {
 	var bad *evidence.BadRecord
 	if _, err := s.VerifyChain(bg); !errors.As(err, &bad) || bad.Seq != 3 {
 		t.Fatalf("a missing row: %v", err)
+	}
+}
+
+// Rows removed from the tail are a finding: the pass compares with the count the store committed, not with the table's
+// last row, so a chain cut back to seq 3 is a bad record at seq 4 and the store can be put in chain-suspect before the
+// next append would build on the removed head.
+func TestVerifyChainFindsTailRowsRemoved(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 6)
+	sqlOn(t, dsn, `DELETE FROM clearance_evidence WHERE seq >= 4`)
+	_, err := s.VerifyChain(bg)
+	var bad *evidence.BadRecord
+	if !errors.As(err, &bad) || bad.Seq != 4 || !strings.Contains(bad.Reason, "committed 6") {
+		t.Fatalf("a chain cut back from 6 to 4 records: %v", err)
+	}
+	s.EnterChainSuspect(bad)
+	if err := appendOne(s); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("a write after the tail was removed: %v", err)
+	}
+	if hs := hashes(t, dsn); len(hs) != 4 {
+		t.Fatalf("a refused write reached the chain: %d records", len(hs))
+	}
+}
+
+// An emptied table under a store that has committed records is a finding at seq 0, not a pass over nothing.
+func TestVerifyChainFindsEveryRowRemoved(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 3)
+	sqlOn(t, dsn, `DELETE FROM clearance_evidence`)
+	var bad *evidence.BadRecord
+	if _, err := s.VerifyChain(bg); !errors.As(err, &bad) || bad.Seq != 0 {
+		t.Fatalf("every row removed: %v", err)
+	}
+}
+
+// A store that has committed nothing has nothing to verify.
+func TestVerifyChainEmptyStore(t *testing.T) {
+	s := open(t, newDB(t))
+	if cp, err := s.VerifyChain(bg); err != nil || cp.Count != 0 {
+		t.Fatalf("an empty store: %+v %v", cp, err)
 	}
 }

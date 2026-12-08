@@ -114,7 +114,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.expireSeconds` | `CLEARANCE_EXPIRE_SECONDS` | How often expired changes are swept (60). |
 | `core.packetReadsPerHour` | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery served and recorded an hour (empty: `60`; 1 to 100000). Past it a read is 429 and writes no record ([assurance.md](assurance.md)). |
 | `core.maxClockSkew` | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (empty: `5m`; at most `24h`). The core refuses `0` (off) here: off is for `clearance core --memory` test cores. |
-| `core.verifyInterval` | `CLEARANCE_VERIFY_INTERVAL` | How often the core re-verifies the whole evidence chain in the background, a Go duration (empty: `24h`; at least `1h`). The core starts from a signed checkpoint and verifies only the records after it; this pass is what finds a record edited in place. After it the core refuses every write (503) and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts ([core.md](core.md)). |
+| `core.verifyInterval` | `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (empty: `24h`; at least `1h`); it starts when a pass ends. The core starts from a signed checkpoint and verifies only the records after it; this pass is what finds a record edited in place. After it the core refuses every write (503) and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts ([core.md](core.md)). |
 | `gate.agentLogins` | `AGENT_LOGINS` | GitHub logins agents open PRs as (default none). |
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
@@ -280,8 +280,8 @@ render that lacks any of them, naming the key, as the core refuses to start. Cha
 The core listens first and then verifies the evidence chain before it is ready: from the newest signed checkpoint, so only the
 records written since then, or from genesis when there is no usable checkpoint (the first start after an upgrade, or no signing
 key). The time from process start to ready grows with the number of records it has to verify. The core also re-verifies the whole
-chain in the background every `core.verifyInterval` (24h by default), on the read pool and without blocking writes: the cost is
-one sequential read of the chain per interval, at the rates below. Until then `/readyz` answers 503 with its progress
+chain in the background, waiting `core.verifyInterval` (24h by default) after each pass ends, on the read pool and without blocking
+writes: the cost is one sequential read of the chain per pass, at the rates below. Until then `/readyz` answers 503 with its progress
 (`{"state":"verifying","verified":N,"of":M}`). Measured on one core:
 
 | Records | `verifyStream` (one pass) | `Open` (full start of the store) | Peak RSS |

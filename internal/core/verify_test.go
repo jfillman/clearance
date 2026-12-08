@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,6 +36,24 @@ func newSigner(t *testing.T) *token.KeySigner {
 		t.Fatal(err)
 	}
 	return sg
+}
+
+// lockedBuffer is a bytes.Buffer safe for a logger writing from one goroutine while the test reads from another.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func verifyCore(t *testing.T, dsn string, sg *token.KeySigner, logs io.Writer) *Core {
@@ -127,7 +146,7 @@ func edit(t *testing.T, dsn, sql string) {
 func TestBackgroundVerifyFindsAnInPlaceEditAndTheCoreRefusesWrites(t *testing.T) {
 	dsn := earlyDSN(t)
 	seedChain(t, dsn, 12)
-	var logs bytes.Buffer
+	var logs lockedBuffer // the store's index build logs from its own goroutine while the test reads
 	sg := newSigner(t)
 	c := verifyCore(t, dsn, sg, &logs)
 	ctx := context.Background()

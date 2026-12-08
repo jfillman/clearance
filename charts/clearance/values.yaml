@@ -554,8 +554,8 @@ core:
   # CLEARANCE_MAX_CLOCK_SKEW: how far an evaluation's context.now may be from the core's clock, a Go duration ("": the
   # core's default, 5m; at most 24h). The core refuses 0 (off) here: off is for `clearance core --memory` test cores.
   maxClockSkew: ""
-  # CLEARANCE_VERIFY_INTERVAL: how often the core re-verifies the whole evidence chain in the background, a Go duration of at
-  # least 1h ("": 24h). The core starts from a signed verified checkpoint and verifies only the records after it, so this pass
+  # CLEARANCE_VERIFY_INTERVAL: the wait between two background passes that re-verify the whole evidence chain (it starts when
+  # a pass ends), a Go duration of at least 1h ("": 24h). The core starts from a signed verified checkpoint and verifies only the records after it, so this pass
   # is what finds a record edited in place: after it the core refuses every write (503) and /readyz names the bad record, until
   # it restarts. A pass also runs soon after every start.
   verifyInterval: ""
