@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/vocab"
 	"io"
 	"log/slog"
@@ -210,6 +211,11 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 			body.Age = fa.Age.Round(time.Second).String()
 		}
 		httpjson.Write(w, http.StatusUnauthorized, body)
+	case errors.Is(err, store.ErrChainSuspect):
+		if h.Log != nil {
+			h.Log.Error("gate: the chain is suspect, so nothing is recorded", "error", err.Error())
+		}
+		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing; a restart re-runs the check and does not clear this"})
 	default:
 		if h.Log != nil {
 			h.Log.Error("gate: operation failed", "error", err.Error())
