@@ -148,7 +148,7 @@ pass to read the whole chain once.
 Migration 6 (`chain-suspect`, release 0.65.0) is an expand migration: one new table, `clearance_chain_suspect`, a row per finding of
 the background verification (CF-7). The core writes a row when it enters chain-suspect, reads the uncleared rows at every start, and
 records a clear in the chain at the next start after `clearance chain clear-suspect`. A core of the release before runs on the new
-schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it starts writable over a finding until the newer core starts again. Do not roll back a core that is in
+schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its own start verification may still find the bad record and refuse the start, or its background pass may find it and block writes again. Do not roll back a core that is in
 chain-suspect.
 
 ## Restoring from a backup
@@ -265,7 +265,8 @@ before any restart.) The recovery:
    and, with `--anchor`, its head against the checkpoint you give it; it does not compare the chain with the witnessed ledger, so
    name only the checks you ran.
 4. **Restart the core.** A start that succeeds with no uncleared marker left records each clear in the chain (one `audit.event`, action `chain.suspect.cleared`, holding the
-   finding and the clear) and then runs the usual checks: the start's own verification and, at once after a start from a
+   finding and the clear). If that append fails, the start logs the error and goes on without it: the clear is not in the chain
+   yet, and the next start tries again, so check the start's log for "was not recorded in the chain". The start then runs the usual checks: the start's own verification and, at once after a start from a
    checkpoint, the first background pass. A clear is not a verdict on the chain, and what a record that is still bad does
    depends on where it lies:
    - a bad record in the range the start verifies (after the newest checkpoint that verifies, or anywhere on a start from

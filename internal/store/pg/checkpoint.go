@@ -212,15 +212,23 @@ func (s *Store) chooseStart(ctx context.Context) (evidence.Checkpoint, StartInfo
 
 // WriteCheckpoint signs cp (a prefix of the chain that was verified) and stores it. Nothing is read from the chain: the
 // caller vouches that cp came out of a verification. A checkpoint already stored for the count is left alone and
-// ErrCheckpointExists is returned.
+// ErrCheckpointExists is returned. In chain-suspect it returns an error that wraps store.ErrChainSuspect and signs nothing:
+// the signing runs under UnlessSuspect, whose guard is released before mu is taken (the two locks never nest).
 func (s *Store) WriteCheckpoint(ctx context.Context, cp evidence.Checkpoint, sg CheckpointSigner) error {
 	msg, err := CheckpointMessage(cp.Count, cp.Head, sg.Origin())
 	if err != nil {
 		return err
 	}
-	keyID, sig, err := sg.Sign(ctx, msg)
-	if err != nil {
-		return fmt.Errorf("pg: signing a verified checkpoint: %w", err)
+	var keyID string
+	var sig []byte
+	if err := s.UnlessSuspect(func() error {
+		var serr error
+		if keyID, sig, serr = sg.Sign(ctx, msg); serr != nil {
+			return fmt.Errorf("pg: signing a verified checkpoint: %w", serr)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

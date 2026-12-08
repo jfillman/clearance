@@ -2,10 +2,12 @@ package pg
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,8 +129,15 @@ func TestAFindingSurvivesARestart(t *testing.T) {
 	if err := appendOne(s2); !errors.Is(err, store.ErrChainSuspect) || !strings.Contains(err.Error(), "record 5") {
 		t.Fatalf("a write after the restart: %v", err)
 	}
-	if err := s2.WriteCheckpoint(bg, evidence.Checkpoint{Count: n, Head: s2.committedHead().Head}, newEd(t, "k", "o")); !errors.Is(err, store.ErrChainSuspect) {
+	sg := &countingSigner{CheckpointSigner: newEd(t, "k", "o")}
+	if err := s2.WriteCheckpoint(bg, evidence.Checkpoint{Count: n, Head: s2.committedHead().Head}, sg); !errors.Is(err, store.ErrChainSuspect) {
 		t.Fatalf("a checkpoint after the restart: %v", err)
+	}
+	if wrote, err := s2.WriteStartCheckpoint(bg, sg); wrote || !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("the start checkpoint after the restart: %v %v", wrote, err)
+	}
+	if sg.n.Load() != 0 { // refused before signing: the key signs nothing while the store is suspect
+		t.Fatalf("the key signed %d checkpoints in chain-suspect", sg.n.Load())
 	}
 	if h, _, err := s2.Head(bg); err != nil || h != n-1 { // reads still answer
 		t.Fatalf("head: %d %v", h, err)
@@ -378,4 +387,15 @@ func TestEnterChainSuspectWaitsForAnUnlessSuspectInFlight(t *testing.T) {
 	if err := s.UnlessSuspect(func() error { called = true; return nil }); !errors.Is(err, store.ErrChainSuspect) || called {
 		t.Fatalf("UnlessSuspect after the transition: %v, ran %v", err, called)
 	}
+}
+
+// countingSigner counts the signatures it makes.
+type countingSigner struct {
+	CheckpointSigner
+	n atomic.Int32
+}
+
+func (c *countingSigner) Sign(ctx context.Context, msg []byte) (string, []byte, error) {
+	c.n.Add(1)
+	return c.CheckpointSigner.Sign(ctx, msg)
 }
