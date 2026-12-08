@@ -128,6 +128,10 @@ const personWrite = " The call may carry X-Clearance-Via (cli, web, slack, api, 
 	"A delegate naming the person may forward their sign-in time in X-Clearance-Auth-Time (unix seconds), which " +
 	"CLEARANCE_FRESH_AUTH_DELEGATES=require demands."
 
+// suspectErr is the 503 of a gate or provenance write once a full verification of the chain found a bad record (FS-5): the
+// store refuses every write. A restart does not clear it: the restarted core re-runs the check.
+var suspectErr = Response{503, "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again", ErrorResponse{}}
+
 var gateErrs = []Response{
 	{400, "a malformed change or reason", ErrorResponse{}},
 	freshErr,
@@ -136,6 +140,7 @@ var gateErrs = []Response{
 	{409, "the change is not holding, or the person already approved it", gate.ErrorBody{}},
 	{413, "the body is over the route's cap", ErrorResponse{}},
 	{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}},
+	suspectErr,
 }
 
 var routeTable = []Route{
@@ -156,8 +161,8 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
-		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, or still starting", OneOf{Ready{}, Starting{}}}},
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again.",
+		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, still starting, or the chain is suspect", OneOf{Ready{}, Starting{}, Suspect{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
 	{
@@ -275,7 +280,7 @@ var routeTable = []Route{
 			errs(401)[0], {403, "the caller did not register this change", gate.ErrorBody{}},
 			{404, "no such change, or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
 			{409, "the change is not cleared, or its outcome is already recorded (DG-STATE)", gate.ErrorBody{}},
-			errs(413)[0], {501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
+			errs(413)[0], {501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}, suspectErr},
 	},
 	{
 		Method: "POST", Path: "/v1/clearances/{change_id}/clear", OperationID: "clearChange", Decides: true, Auth: AuthBearer,
@@ -305,7 +310,7 @@ var routeTable = []Route{
 			{400, "a malformed body, a TTL out of range, or an environment that is not protected", gate.ErrorBody{}},
 			freshErr, {403, "not an admin, or a delegate naming no admin", gate.ErrorBody{}},
 			{404, "a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
-			{409, "a window is already open on that environment", gate.ErrorBody{}}, errs(413)[0]},
+			{409, "a window is already open on that environment", gate.ErrorBody{}}, errs(413)[0], suspectErr},
 	},
 	{
 		Method: "POST", Path: "/v1/breakglass/{id}/close", OperationID: "closeBreakglass", Decides: true, Auth: AuthBearer,
@@ -314,7 +319,7 @@ var routeTable = []Route{
 			"the record store knows changed in the window)." + personWrite,
 		Responses: []Response{{200, "the closed window", gate.Breakglass{}}, freshErr,
 			{403, "not an admin", gate.ErrorBody{}}, {404, "no such window", gate.ErrorBody{}},
-			{409, "the window is already closed", gate.ErrorBody{}}},
+			{409, "the window is already closed", gate.ErrorBody{}}, suspectErr},
 	},
 	{
 		Method: "POST", Path: "/v1/observations/{seq}/resolution", OperationID: "setObservationResolution", Decides: true, Auth: AuthBearer,
@@ -333,7 +338,7 @@ var routeTable = []Route{
 			{400, "a state or cause outside the vocabulary, or a body that is not {state, cause?, note?}", gate.ErrorBody{}},
 			freshErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
 			{404, "no such observation (the seq is neither an observation nor a resolvable gate exception), or a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
-			errs(413)[0]},
+			errs(413)[0], suspectErr},
 	},
 	{
 		Method: "POST", Path: "/v1/observations/resolutions", OperationID: "setObservationResolutions", Decides: true, Auth: AuthBearer,
@@ -352,7 +357,7 @@ var routeTable = []Route{
 			{400, "no items, more than 200, a state or cause outside the vocabulary, or a body that is not {items, state, cause?, note?}", gate.ErrorBody{}},
 			freshErr, {403, "not an admin, or a delegate naming none", gate.ErrorBody{}},
 			{404, "a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}},
-			errs(413)[0]},
+			errs(413)[0], suspectErr},
 	},
 	{
 		Method: "GET", Path: "/v1/breakglass", OperationID: "listBreakglass", Auth: AuthBearer,
@@ -420,7 +425,7 @@ var routeTable = []Route{
 		Summary: "The agent-identity and agent-scope verdicts for a pull request, from the receipts Clearance " +
 			"recorded; the caller is a verifier. Recorded as provenance.verify.",
 		RequestNote: "provenance.Request: {repo, pr, head, paths, author?, trailers?, coauthors?: [{commit, trailer}], merged?, mergedBy?, mergedByBot?}",
-		Responses:   append([]Response{{200, "the verdicts", provenance.Verdict{}}}, errs(400, 401, 403, 413)...),
+		Responses:   append(append([]Response{{200, "the verdicts", provenance.Verdict{}}}, errs(400, 401, 403, 413)...), suspectErr),
 	},
 	{
 		Method: "POST", Path: "/v1/packets", OperationID: "publishPacket", Auth: AuthBearer, MaxBody: MaxPacketBody,

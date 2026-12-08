@@ -178,6 +178,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_DB_AUTH` | `password` (default: the DSN's password, exactly as before) or `iam` (a token minted for each connection, no stored password). [Database authentication](#database-authentication). |
 | `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `iam` only: the token provider (default `aws-rds`), its region (default: read from the database host name), and the pinned CA bundle (required). Setting one without `CLEARANCE_DB_AUTH=iam` is an error. The same variables apply to clearance-api, `clearance-slack` and the `chain verify` and `packet` commands. |
 | `CLEARANCE_LISTEN` | Listen address (default `:8080`). |
+| `CLEARANCE_METRICS_LISTEN` | `host:port` of a separate listener that serves `/metrics` (Prometheus text): Go runtime memory (`go_memstats_heap_alloc_bytes`, `_heap_inuse_bytes`, `_heap_idle_bytes`, `_heap_released_bytes`, `_sys_bytes`, `_next_gc_bytes`), `go_goroutines`, GC cycles and pause, and the verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with the service port, before the chain is verified, so a scrape during a long start shows the verification advance (the gauges are the records verified and the chain length). **Unset (the default): no listener.** **Unauthenticated numbers** (no memory contents, no request data), so the network is the control: bind to the pod IP or `:PORT` only together with a NetworkPolicy that names who may scrape. Never on the service port; only `/metrics` is served there. A value that is not `host:port`, or a port in use, stops the core at start. See [Install](install.md) for the chart values. |
 | `CLEARANCE_TLS_LISTEN`, `CLEARANCE_TLS_CERT_FILE`, `CLEARANCE_TLS_KEY_FILE` | An optional https listener beside the plain one (all three or none); the certificate is re-read when its files change. `CLEARANCE_LISTEN=off` drops plain http and needs it. [tls.md](tls.md). |
 | `CLEARANCE_PROVIDERS` | The registered providers (above). |
 | `CLEARANCE_BUNDLES` | Comma-separated [policy bundle](#policy-bundles) files. Default none: the core rules only. (`CLEARANCE_PACKS` is gone; setting it is an error.) |
@@ -201,6 +202,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](statement.md) |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
+| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state; a restart re-runs the check and does not clear it (below). |
 | `CLEARANCE_AGENTS_DIR` | Bundled agent definitions (`*.yaml`). Default none. |
 | `AGENT_LOGINS` | GitHub logins agents open PRs as. Default none: an agent PR is known by its Clearance record or its trailers. |
 | `MODEL_ROUTES` | `alias=upstream,...`: the model aliases a definition release may name. When unset they are not checked. |
@@ -1320,12 +1322,53 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
 - **One writer.** Opening a writable store takes the advisory lock the Python core takes (`LockKey`, pg.py's
   `"clr0"`) on a dedicated connection and holds it for the store's life. Every write runs on that connection, and a
   second writer, Python or Go, fails to open, because two writers would fork the chain.
-- **Verified on open.** The chain is verified from genesis, streamed in batches, so an edited, deleted or reordered
-  row stops the core from starting instead of being extended. The core listens before it verifies, but serves only
-  `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`, then `{"state":"starting"}` for the rest
-  of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
-  serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the Python one byte for byte
-  (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
+- **What the core promises about the chain** (FS-4, FS-5). The core never extends a chain that does not match the last signed
+  checkpoint; it verifies every record since that checkpoint before it serves; and it keeps re-verifying the whole chain in the
+  background, waiting `CLEARANCE_VERIFY_INTERVAL` (default 24 hours) after each pass ends before it starts the next, and a record
+  edited in place is found by the next pass that reads it, after which the core stops writing. The interval is not a bound on
+  detection: an edit of a record a running pass has already read is found by the following pass, up to the interval plus two
+  passes' length later. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
+  the start, not before it; a consistent rewrite of the chain, which verify-on-open without the ledger could not see, is caught at
+  start whenever a checkpoint is signed.
+  - **At start.** The chain is verified from the newest signed checkpoint (from genesis when there is none, as on the first start
+    after an upgrade, with no key, or when no checkpoint verifies), streamed in batches, so an edited, deleted or reordered row
+    after it stops the core from starting instead of being extended. The core listens before it verifies, but serves only
+    `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`, then `{"state":"starting"}` for the rest
+    of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
+    serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the
+    Python one byte for byte (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
+  - **In the background (FS-5).** Once the core serves, a verifier loop (`internal/core/verify.go`) re-verifies the chain from
+    genesis, once after the start (at once after a start from a checkpoint, about a minute after a start from genesis) and then `CLEARANCE_VERIFY_INTERVAL` after each pass ends. A pass verifies up to the count
+    the core itself had committed when the pass began (not the table's last row, so rows removed from the tail, or every row, are
+    a bad record at the first missing seq, and a tail that reaches that count with another head is a bad record at its last seq), on the read pool, without the writer lock: appends are not blocked while it runs and are not part of that pass
+    (the next one covers them). A clean pass writes a signed checkpoint of that count (with a key) and sets
+    `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. A pass that cannot read the chain (a
+    database error) is logged and tried again in ten minutes; it is not a finding.
+  - **Chain-suspect.** A pass that finds a bad record puts the store in the chain-suspect state: every write (`Atomic`) returns
+    `store.ErrChainSuspect` and the HTTP layers answer 503; no checkpoint is written; the core logs at error level and
+    `clearance_chain_suspect` is 1; and `/readyz` answers 503 with `{"state":"chain-suspect","seq":N,"reason":"..."}`, the first bad
+    record and why. Reads still answer on the pod itself, but the failing `/readyz` takes the pod out of its Service, so during
+    chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation.
+    **A restart does not clear chain-suspect; it only re-runs the check**, and where the bad record lies decides how. A bad
+    record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
+    verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never
+    runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
+    (`ErrCheckpointHeadMismatch`, [Upgrading](upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Only a bad record below
+    the selected checkpoint, which the start does not re-read, gets past the start: the core accepts writes until its first
+    background pass, which runs with no delay after a start from a checkpoint and finds the same record again.
+    **One case is not found again:** a tail rewritten consistently (every hash link valid) above the newest signed checkpoint, with
+    no witnessed ledger checkpoint covering it (the ledger detects a rewrite only within the size its witnesses countersigned). The start checks only that the records after the checkpoint link up, so it
+    accepts the rewritten tail as the committed head, and the first pass verifies clean and signs a new checkpoint over it. A
+    restart therefore re-runs the check: a bad record below the selected checkpoint, or a mismatch with the witnessed ledger,
+    is found again; a consistent rewrite above the newest checkpoint without the ledger is not. The
+    [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot match, together with an alert that fires before anyone restarts the core
+    (on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect` once the metrics listener is on),
+    is what covers that case. With no key (no checkpoint can be written) the loop still
+    runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
+    the signal, and the gauge and the log are for alerting.
+  - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records
+    the last clean pass covered, 0 before the first), `clearance_chain_verified_timestamp_seconds` (when it ended, 0 before the
+    first) and `clearance_chain_suspect` (0 or 1).
 - **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
   count to `clearance_verified_checkpoints` (`count`, `head`, `origin`, `key_id`, `sig`, `at`), signed by the ledger log key
   when the ledger is on and else by the signing key (`CLEARANCE_SIGNING_KEY_FILE`). With neither key it writes none and says so
@@ -1346,7 +1389,7 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     verified from genesis, and the log says why. The start is logged: `verified from checkpoint count=... at=...` or `verified from
     genesis why=...`.
   - **When one is written.** After a verification from genesis (the first start of a release that has this, or a start with no
-    usable checkpoint). A start from a checkpoint writes none. A checkpoint is only as strong as the keys: an attacker who holds the
+    usable checkpoint), and after every clean background pass (FS-5). A start from a checkpoint writes none. A checkpoint is only as strong as the keys: an attacker who holds the
     signing key or the log key can sign one for a rewritten chain, and one who can delete the checkpoint rows makes the next start
     verify from genesis, as before.
 - **Read-only mode** (`pg.OpenReader`) is for clearance-api and `clearance chain verify --dsn`: no lock, no
