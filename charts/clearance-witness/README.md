@@ -35,7 +35,10 @@ The default names do not change: a release called `clearance-witness` still name
 A witness installed some other way can move onto this chart without losing its state: the latest checkpoint it cosigned for
 each log. A witness that starts on empty state could be made to cosign a rolled-back log, so keep the claim.
 
-1. Stop the old witness and wait for its pods to exit (`kubectl scale deployment <name> --replicas=0`, then
+1. Pause the callers that request cosignatures (the log operators and the core, whatever sends checkpoints to the
+   witness's Service), and keep them paused until step 6 finishes. The new witness answers as soon as it is ready, and
+   it may validly cosign a newer checkpoint, so the comparison in step 6 is exact only while no request reaches it.
+   Then stop the old witness and wait for its pods to exit (`kubectl scale deployment <name> --replicas=0`, then
    `kubectl wait --for=delete pod -l <its selector>`). Do this before anything else: a running witness keeps writing
    its state file, so a copy taken while it runs can be stale, and a state file that is a copy of an older one lets a
    witness cosign a rolled-back log.
@@ -55,9 +58,10 @@ each log. A witness that starts on empty state could be made to cosign a rolled-
    `kubectl annotate <kind> <name> meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>`,
    or delete it. Adopting the Service keeps its address; deleting it drops traffic until the chart recreates it. Then install
    the chart (`helm install <release> <chart> -f your-values.yaml`).
-6. Compare the state file after the move with the one you recorded: read `/var/lib/clearance-witness/state.json` in the new
-   pod (`kubectl exec <pod> -- cat /var/lib/clearance-witness/state.json`, or from the claim if the image has no shell) and
-   check that every log's `size` and `root` are the same as before (they only grow as new checkpoints are cosigned), and
-   that `GET /healthz` answers.
+6. With the callers still paused, compare the state file after the move with the one you recorded: read
+   `/var/lib/clearance-witness/state.json` in the new pod (`kubectl exec <pod> -- cat /var/lib/clearance-witness/state.json`,
+   or from the claim if the image has no shell) and check that every log's `size` and `root` are exactly the same as before.
+   When the comparison passes, resume the callers and check that `GET /healthz` answers. From then on sizes may grow and
+   roots change as the witness cosigns valid newer checkpoints, so the comparison is only meaningful before requests resume.
 
 Values are checked by `values.schema.json`.
