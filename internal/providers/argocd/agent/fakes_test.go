@@ -560,3 +560,10 @@ func newSignerFor(t *testing.T) (*token.KeySigner, error) {
 	}
 	return token.NewKeySigner(k)
 }
+
+// heldHas is whether the core holds the pair.
+func (c *fakeCore) heldHas(app, env string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.held, client.ProtectedPair{App: app, Env: env})
+}

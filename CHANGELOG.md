@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- Argo CD agent: an Application an exemption released, and that the rule gates again, now waits for the core to take its
+  protected pair like every other switch while the core is reachable (the agent's last call to it got a 2xx or 4xx answer; a 3xx, a 5xx or no answer counts as unreachable). Before, it was switched at once, so if the report failed or was refused, or the
+  5,000-pair cap left its pair out, its changes could clear at tier 0 until the core held the pair. With a 5xx or no answer from the
+  core it is still switched at once: the plugin registers nothing then, and the switch stops the Application rendering
+  unprotected. The agent's reads of the core (`/v1/protection`, `/v1/breakglass`) keep the HTTP status, so a 429 on them counts as an answer, and an exemption recheck that runs out of its deadline counts as no answer.
+
 ### Added
 
 - **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
@@ -83,12 +91,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   read back, or the Application is gone. An opt-out is the exception: the owner asked for no protection, so the pair is
   reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
   core holds that pair (after a report that got no answer, only once a later report is acknowledged), including from a source
-  with no valid pair; at the cap, spare report slots go to Applications the agent can rewrite first; the one exception is the re-gate of an Application an
-  exemption had released, which switches at once. It is safe while the core is unreachable (the plugin registers nothing) and
-  where the core's own list protects the pair; if, while the core is reachable and the pair is not otherwise protected, the report fails or is
-  refused, or the re-gated Application's target pair was left out of the report by the 5,000-pair cap, a re-gated
-  Application's registration may clear at tier 0 until the core holds the pair (known gap; a follow-up makes the re-gate
-  wait for the core while it is reachable). Outcomes and refusals of an Application
+  with no valid pair; at the cap, spare report slots go to Applications the agent can rewrite first; the re-gate of an Application an exemption had released waits too while the core is
+  reachable, and switches at once only when the core gave no answer (the plugin then registers nothing). Outcomes and refusals of an Application
   with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
   change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
   every source's pair). A relabel of so many Applications that old and new pairs together pass the core's 5,000-pair report cap is done in batches across passes (carried pairs are never dropped to make room; the agent logs how many wait). If carried pairs alone fill the cap nothing can move: the fleet must carry fewer than 5,000 distinct pairs, and the agent logs and shows the stall in its status (`core/protection-cap`) while every carried pair stays protected. No API, schema, chart value or flag changes. Upgrade by deploying the new agent.
