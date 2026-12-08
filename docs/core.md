@@ -1356,12 +1356,13 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     the selected checkpoint, which the start does not re-read, gets past the start: the core accepts writes until its first
     background pass, which runs with no delay after a start from a checkpoint and finds the same record again.
     **One case is not found again:** a tail rewritten consistently (every hash link valid) above the newest signed checkpoint, with
-    no witnessed ledger checkpoint covering it. The start checks only that the records after the checkpoint link up, so it
+    no witnessed ledger checkpoint covering it (the ledger detects a rewrite only within the size its witnesses countersigned). The start checks only that the records after the checkpoint link up, so it
     accepts the rewritten tail as the committed head, and the first pass verifies clean and signs a new checkpoint over it. A
     restart therefore re-runs the check: a bad record below the selected checkpoint, or a mismatch with the witnessed ledger,
     is found again; a consistent rewrite above the newest checkpoint without the ledger is not. The
-    [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot match, together with an alert on
-    `clearance_chain_suspect` that fires before anyone restarts the core, is what covers that case. With no key (no checkpoint can be written) the loop still
+    [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot match, together with an alert that fires before anyone restarts the core
+    (on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect` once the metrics listener is on),
+    is what covers that case. With no key (no checkpoint can be written) the loop still
     runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
     the signal, and the gauge and the log are for alerting.
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records

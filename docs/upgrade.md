@@ -136,10 +136,12 @@ start refuses a chain shorter than a checkpoint it can read.
 The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
 (chart `core.verifyInterval`, default 24h) after each pass ends, the core re-verifies the whole chain. If it finds a bad record the core refuses every
 write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`; a restart re-runs the check and does not clear it, so alert on
-`clearance_chain_suspect` and on a core that stays unready. A restart finds a bad record below the selected checkpoint, or
-a mismatch with the witnessed ledger, again; it does **not** find a tail rewritten consistently above the newest checkpoint when
-the evidence ledger is off, because the first pass then signs over it. Turn the ledger on where tampering matters, and alert on
-`clearance_chain_suspect` before restarting a suspect core ([core.md](core.md)). After the upgrade, expect the first pass to read the whole chain once.
+a core whose `/readyz` answers 503 with `"state":"chain-suspect"` (and on `clearance_chain_suspect` once the metrics listener is
+on) and on a core that stays unready. A restart finds a bad record below the selected checkpoint, or a mismatch with the witnessed
+ledger, again; it does **not** find a tail rewritten consistently above the newest signed checkpoint and above the ledger's last
+witnessed checkpoint, because the first pass then signs over it. The ledger detects a rewrite only within the size its witnesses
+have countersigned; with the ledger off nothing outside the core does. Turn the ledger on where tampering matters, and make the
+chain-suspect alert fire before anyone restarts a suspect core ([core.md](core.md)). After the upgrade, expect the first pass to read the whole chain once.
 
 ## Restoring from a backup
 

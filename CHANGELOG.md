@@ -30,7 +30,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
   `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
   **chain-suspect**, which a restart does not clear (it re-runs the check: the core refuses to start, or its first pass finds
-  the record again): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  the record again; the exception is a tail rewritten consistently above the newest signed checkpoint and above any witnessed
+  ledger checkpoint, which the first pass after a restart accepts and signs, so the evidence ledger and an alert on the
+  chain-suspect `/readyz` answer cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
