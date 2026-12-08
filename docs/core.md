@@ -682,12 +682,18 @@ of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger
    rewritten does not.
 
 A start from a verified checkpoint therefore takes time in proportion to the records added since it, not to the chain: it
-reads no record below the checkpoint's count and does not recompute the witnessed root from every leaf. The refusal in step 1
-(`ErrChainBehind`) stays a constant-time check. What a short start leaves out is done by the background verification (FS-5):
-each pass also audits every volume entry against the chain from record 0 and compares the chain's root at the last witnessed
-checkpoint with that checkpoint's root. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain
-shorter than the last witnessed checkpoint puts the core in chain-suspect, the same state as a bad record (below), with
-the seq of the altered entry, or of the last record the checkpoint covered, in `/readyz`.
+reads the chain only from the checkpoint's count or from the volume's size, whichever is lower, so the records it has not
+audited and any the volume lacks (a volume restored from an older copy is caught up from its own size; it reads no record
+below the checkpoint's count only when the volume already holds that many). It does not recompute the witnessed root from
+every leaf, nor compare the extended volume's root with the chain's. The refusal in step 1 (`ErrChainBehind`) stays a
+constant-time check. What a short start leaves out is done by the background verification (FS-5): each pass also audits
+every volume entry against the chain from record 0, compares the volume's tree root, read from its own hash tiles at the size
+it audited, with the chain's root at that size (an inconsistent hash tile), and compares the chain's root at the last
+witnessed checkpoint with that checkpoint's root. Records added during the pass are not compared, so growth is never a
+finding. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain shorter than the volume or than the
+last witnessed checkpoint (`ErrChainBehind`) puts the core in chain-suspect, the same state as a bad record (below), with the
+seq of the altered entry, or of the last record of the tree the finding compared, in `/readyz`. Until that first pass has
+passed (`clearance_chain_verified_count` above 0), a core started from a checkpoint serves without these checks.
 
 The core does not start with an inconsistent ledger. A witness that is merely down does not stop a start (the checkpoint
 of the rebuilt tree is sent when it returns; the witness answers with its own size and the log sends the proof from there).

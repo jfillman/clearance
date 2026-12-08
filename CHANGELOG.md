@@ -48,9 +48,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   checkpoint, `ledger.Open` audits the volume's entries against the chain only from that checkpoint's count, writes the
   entries the volume lacks reading only those records, and no longer recomputes the witnessed root from every leaf; a chain
   shorter than the last witnessed checkpoint is still refused at once. What the short start leaves out moves to the
-  background verification: each pass also audits every volume entry against the chain from record 0 and compares the chain's
-  root with the last witnessed checkpoint's, and an altered entry or a root mismatch puts the core in chain-suspect (the
-  `/readyz` 503 above). A lost or empty volume is still rebuilt in full at start, which reads the whole chain and is slow. No
+  background verification: each pass also audits every volume entry against the chain from record 0, compares the volume's
+  root, from its hash tiles, with the chain's at the size it audited, and compares the chain's root with the last witnessed
+  checkpoint's; an altered entry, a root mismatch or a chain shorter than the volume puts the core in chain-suspect (the
+  `/readyz` 503 above), with the seq of the last record of the tree the finding compared. A restore validated on a start from a
+  checkpoint waits for that first pass (docs/upgrade.md). A lost or empty volume is still rebuilt in full at start, which reads the whole chain and is slow. No
   setting, route or chart value changes.
 
 ### Changed

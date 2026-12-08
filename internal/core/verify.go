@@ -8,7 +8,6 @@ import (
 
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
 )
 
@@ -120,23 +119,15 @@ func (c *Core) verifyLedger(ctx context.Context) error {
 	case errors.As(err, &ar):
 		return &evidence.BadRecord{Seq: ar.Seq, Reason: fmt.Sprintf("the evidence ledger's entry differs from the chain's hash (chain %s, ledger %s)", ar.Chain, ar.Ledger)}
 	case errors.Is(err, ledger.ErrRootMismatch), errors.Is(err, ledger.ErrChainBehind):
+		// The seq is the last record of the tree the finding compared (its own count, carried with it), not of a checkpoint
+		// read now, which may have advanced since.
 		seq := int64(0)
-		if held, herr := c.ledgerHeld(ctx); herr == nil && held > 0 {
-			seq = held - 1
+		if f := (*ledger.Finding)(nil); errors.As(err, &f) && f.Size > 0 {
+			seq = f.Size - 1
 		}
 		return &evidence.BadRecord{Seq: seq, Reason: err.Error()}
 	}
 	return err
-}
-
-// ledgerHeld is the size of the last witnessed checkpoint the store holds.
-func (c *Core) ledgerHeld(ctx context.Context) (int64, error) {
-	lst, ok := c.Store.(store.Ledger)
-	if !ok {
-		return 0, errors.New("no ledger store")
-	}
-	cp, err := lst.LedgerCheckpoint(ctx)
-	return cp.Size, err
 }
 
 // firstDelay is how long the loop waits before its first pass: none when the open started from a checkpoint, because that

@@ -208,9 +208,13 @@ the evidence that the chain changed. Treat it as a finding:
    a witnessed ledger checkpoint, which is a Merkle root over the record hashes.
 4. Restore the whole database (evidence and checkpoint tables together) from a backup you trust for reasons of its own (where it
    was kept, when it was taken) and that printed `ok`; the anchor checks only its prefix. Then start the core. With the evidence
-   ledger on, that start also checks the chain against the witness: it refuses to serve if the root of the chain's first *size*
-   records, *size* being the last witnessed checkpoint's, differs (`ErrRootMismatch`), or if the chain is shorter
-   (`ErrChainBehind`; [core.md](core.md#the-volume-and-rebuilding-it)). Records after the witnessed size, and after the newest
+   ledger on, the core checks the chain against the witness: it reports `ErrRootMismatch` if the root of the chain's first
+   *size* records, *size* being the last witnessed checkpoint's, differs, and `ErrChainBehind` if the chain is shorter
+   ([core.md](core.md#the-volume-and-rebuilding-it)). A chain shorter than the checkpoint is refused at the start. The root
+   is checked at the start, which then refuses to serve, only when the store started from genesis; when it started from a
+   verified checkpoint the start serves at once and the root is checked by the first background verification, which runs
+   at once: do not accept the restored service until that pass has passed (`clearance_chain_verified_count` above 0, or the
+   log line `store: background chain verification passed`) and `/readyz` does not answer `chain-suspect`. Records after the witnessed size, and after the newest
    checkpoint that fits, are checked by nothing but their own hashes. No offline command computes the ledger root yet.
 5. With no backup that holds the anchored chain, keep this database as the finding: the anchor shows that the chain differs, not
    where, and no tool today finds the first differing record without a copy of the original. To run on this chain anyway (a
