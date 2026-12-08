@@ -746,10 +746,13 @@ func (c *Core) wire(ctx context.Context) error {
 	providers := cfg.Providers
 	g.ProviderOf = func(principal string) (evidence.Provider, bool) { return server.ProviderFor(providers, principal) }
 	if cfg.Signer != nil {
-		if err := c.useKey(ctx, cfg.Signer); err != nil {
+		published, err := c.useKey(ctx, cfg.Signer)
+		if err != nil {
 			return err
 		}
-		g.Tokens = &gate.Tokens{Signer: cfg.Signer, Issuer: cfg.TokenIssuer, TTL: cfg.TokenTTL}
+		if published {
+			g.Tokens = &gate.Tokens{Signer: cfg.Signer, Issuer: cfg.TokenIssuer, TTL: cfg.TokenTTL}
+		}
 	} else if !cfg.Gate.Off {
 		c.log.WarnContext(ctx, "gate: no CLEARANCE_SIGNING_KEY_FILE, so no clearance tokens: a gate provider that "+
 			"admits on a token (the Argo CD grant sync) admits nothing")
@@ -916,28 +919,41 @@ func (c *Core) recordDirectory(ctx context.Context, s *dirfile.Snapshot, publish
 	})
 }
 
-// useKey publishes the signing key's public half (GET /v1/keys) and retires the one used before it.
-func (c *Core) useKey(ctx context.Context, s token.Signer) error {
+// useKey publishes the signing key's public half (GET /v1/keys) and retires the one used before it. It reports whether
+// the key is published: in chain-suspect (CF-7) nothing can be written, so the key counts as published only when it is
+// already the stored current key; otherwise the caller must not sign with it, or a status it signs could not be verified
+// offline (GET /v1/statement-keys lists stored keys only).
+func (c *Core) useKey(ctx context.Context, s token.Signer) (bool, error) {
 	j, err := token.PublicJWK(s.Public())
 	if err != nil {
-		return fmt.Errorf("core: the signing key: %w", err)
+		return false, fmt.Errorf("core: the signing key: %w", err)
 	}
 	raw, err := json.Marshal(j)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := c.Store.Atomic(ctx, func(tx store.Tx) error {
 		return tx.UseSigningKey(ctx, store.SigningKey{KeyID: j.Kid, JWK: raw}, c.clock().UTC())
 	}); errors.Is(err, store.ErrChainSuspect) {
 		// CF-7: the core starts in chain-suspect and writes nothing, so the key is not published; the start goes on, so
 		// /readyz can say why the core is not ready and the chain can still be read.
-		c.log.ErrorContext(ctx, "clearance tokens: the signing key is not published: the core is in chain-suspect", "kid", j.Kid)
-		return nil
+		rows, rerr := c.Store.SigningKeys(ctx, time.Time{}) // reads work in chain-suspect
+		if rerr != nil {
+			return false, fmt.Errorf("core: reading the signing keys: %w", rerr)
+		}
+		for _, k := range rows {
+			if k.KeyID == j.Kid && k.RetiredAt == nil && k.RevokedAt == nil {
+				c.log.ErrorContext(ctx, "clearance tokens: the core is in chain-suspect; signing with the key already published", "kid", j.Kid)
+				return true, nil
+			}
+		}
+		c.log.ErrorContext(ctx, "clearance tokens: the signing key is not published and the core is in chain-suspect: nothing is signed", "kid", j.Kid)
+		return false, nil
 	} else if err != nil {
-		return fmt.Errorf("core: publishing the signing key: %w", err)
+		return false, fmt.Errorf("core: publishing the signing key: %w", err)
 	}
 	c.log.InfoContext(ctx, "clearance tokens: signing", "kid", j.Kid)
-	return nil
+	return true, nil
 }
 
 // Close closes the evidence ledger, if any, and the store (once).

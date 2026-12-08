@@ -211,6 +211,9 @@ func TestBackgroundVerifyFindsAnInPlaceEditAndTheCoreRefusesWrites(t *testing.T)
 	if code, body := c2.readyz(t); code != 503 || !strings.Contains(body, `"seq":4`) {
 		t.Fatalf("readyz after restart: %d %s", code, body)
 	}
+	if _, _, err := c2.Gate.Credentials(); err != nil {
+		t.Fatalf("a suspect restart with the key already published must still sign: %v", err)
+	}
 	c2.Close()
 
 	// Cleared without undoing the edit: the signed checkpoint covers record 4, so the open does not re-read it, the core
@@ -319,4 +322,41 @@ func TestFirstPassIsImmediateAfterAStartFromACheckpoint(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// CF-7: a restart in chain-suspect with a configured key that was never published cannot publish it, so nothing is signed with
+// it (a status it signed could not be verified offline); a key already published keeps signing (the first test above).
+func TestSuspectRestartDoesNotSignWithAnUnpublishedKey(t *testing.T) {
+	dsn := earlyDSN(t)
+	seedChain(t, dsn, 12)
+	var logs lockedBuffer
+	c := verifyCore(t, dsn, newSigner(t), &logs)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	var orig string
+	if err := conn.QueryRow(ctx, `SELECT record::text FROM clearance_evidence WHERE seq = 4`).Scan(&orig); err != nil {
+		t.Fatal(err)
+	}
+	edit(t, dsn, `UPDATE clearance_evidence SET record = jsonb_set(record, '{i}', '99') WHERE seq = 4`)
+	if !c.verifyOnce(ctx) {
+		t.Fatal("a finding is a verdict")
+	}
+	c.Close()
+	// The edit is undone so a restart can open the chain with a different key (a checkpoint of the old key is skipped and the
+	// chain is read from genesis); the finding's marker still starts the core in chain-suspect.
+	if _, err := conn.Exec(ctx, `UPDATE clearance_evidence SET record = $1::jsonb WHERE seq = 4`, orig); err != nil {
+		t.Fatal(err)
+	}
+
+	c2 := verifyCore(t, dsn, newSigner(t), &logs)
+	if _, _, err := c2.Gate.Credentials(); err == nil {
+		t.Fatal("a suspect restart signs with a key that is not published")
+	}
+	if code, body := c2.readyz(t); code != 503 || !strings.Contains(body, `"seq":4`) {
+		t.Fatalf("readyz with an unpublished key: %d %s", code, body)
+	}
 }

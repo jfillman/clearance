@@ -71,7 +71,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   marker (it does not know the table), so a rollback starts writable too. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
   its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
   pass), with or without a key; the start's own writes (the signing key, the directory file's record, the start checkpoint) are
-  refused and logged without stopping it. So a tail rewritten consistently above the newest signed checkpoint, once found, is no
+  refused and logged without stopping it; a configured signing key that is not yet published is then not used to sign (it could not be
+  verified offline), while a key already published stays in use. So a tail rewritten consistently above the newest signed checkpoint, once found, is no
   longer accepted and signed over after a restart. The new command `clearance chain clear-suspect --dsn <DSN> --reason "<text>"
   [--by <name>]` (`--by` defaults to the OS user) clears every uncleared marker and prints them; it refuses an empty reason and
   does not need the core stopped. The next start appends one `audit.event` (action `chain.suspect.cleared`) per cleared marker,
