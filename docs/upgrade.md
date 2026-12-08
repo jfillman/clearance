@@ -220,8 +220,11 @@ the evidence that the chain changed. Treat it as a finding:
    where, and no tool today finds the first differing record without a copy of the original. To run on this chain anyway (a
    decision to record), run `chain verify --anchor <count>:<head>` for each stored checkpoint and delete the ones that do not
    print `ok`; the core then verifies from the newest remaining one, or from genesis. With the ledger on, if the chain differs
-   within the witnessed size, this does not restore service: the start still refuses with `ErrRootMismatch`, and no recovery
-   from a witnessed-root mismatch is documented yet.
+   within the witnessed size, this does not restore service, and no recovery from a witnessed-root mismatch is documented yet.
+   What happens depends on the start. From genesis (no checkpoint remains), the start refuses with `ErrRootMismatch`. From a
+   checkpoint (an older matching one remains, so the volume is rebuilt from the rewritten chain) the start succeeds and
+   serves; the first background pass then reports `ErrRootMismatch` and the core enters chain-suspect (`/readyz` answers
+   `chain-suspect`). Do not count a started core as proof that the chain matches the witness.
 
 ## Argo CD provider: the three vocabulary settings
 
