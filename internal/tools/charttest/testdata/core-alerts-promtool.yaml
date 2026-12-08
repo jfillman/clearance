@@ -6,9 +6,9 @@ tests:
   - name: suspect fires at once, and not while the gauge is 0
     interval: 1m
     input_series:
-      - series: 'clearance_chain_suspect{pod="a"}'
+      - series: 'clearance_chain_suspect{pod="a",namespace="clearance",app_kubernetes_io_instance="t"}'
         values: '0 0 1 1'
-      - series: 'clearance_chain_suspect{pod="b"}'
+      - series: 'clearance_chain_suspect{pod="b",namespace="clearance",app_kubernetes_io_instance="t"}'
         values: '0 0 0 0'
     alert_rule_test:
       - eval_time: 1m
@@ -17,7 +17,7 @@ tests:
       - eval_time: 2m
         alertname: ClearanceChainSuspect
         exp_alerts:
-          - exp_labels: {severity: critical, pod: a}
+          - exp_labels: {severity: critical, pod: a, namespace: clearance, app_kubernetes_io_instance: t}
             exp_annotations:
               summary: "The Clearance evidence chain is suspect: the core refuses writes"
               description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
@@ -25,7 +25,7 @@ tests:
     interval: 1m
     input_series:
       # Timestamp 0 (no clean pass yet): the first 2h are the first pass's room; the rule fires after.
-      - series: 'clearance_chain_verified_timestamp_seconds{pod="fresh"}'
+      - series: 'clearance_chain_verified_timestamp_seconds{pod="fresh",namespace="clearance",app_kubernetes_io_instance="t"}'
         values: '0x300'
     alert_rule_test:
       - eval_time: 1h
@@ -34,19 +34,19 @@ tests:
       - eval_time: 3h
         alertname: ClearanceChainVerificationStale
         exp_alerts:
-          - exp_labels: {severity: warning, pod: fresh}
+          - exp_labels: {severity: warning, pod: fresh, namespace: clearance, app_kubernetes_io_instance: t}
             exp_annotations:
               summary: "No clean background verification of the Clearance evidence chain within 50h"
-              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). A pass that cannot read the chain, or a core that keeps restarting before one ends, leaves an edit of an old record undetected. Check the core's logs."
+              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h within one process lifetime: the timer restarts with the core, so restarts more often than every 2h keep the alert from firing, and a core that restarts before a pass ends leaves an edit of an old record undetected. Check the core's logs and restarts."
   - name: stale fires 2h after the last clean pass is 50h old, and not for a core whose pass keeps ending
     interval: 1m
     input_series:
       # The last clean pass ended at second 1 and nothing since: its age passes 50h (180000 s) at hour 50, and the alert
       # fires after its 2h.
-      - series: 'clearance_chain_verified_timestamp_seconds{pod="old"}'
+      - series: 'clearance_chain_verified_timestamp_seconds{pod="old",namespace="clearance",app_kubernetes_io_instance="t"}'
         values: '1x3300'
       # A core whose pass ended each hour (the timestamp follows the clock): the age stays 0.
-      - series: 'clearance_chain_verified_timestamp_seconds{pod="healthy"}'
+      - series: 'clearance_chain_verified_timestamp_seconds{pod="healthy",namespace="clearance",app_kubernetes_io_instance="t"}'
         values: '0+60x3300'
     alert_rule_test:
       - eval_time: 49h
@@ -58,7 +58,25 @@ tests:
       - eval_time: 53h
         alertname: ClearanceChainVerificationStale
         exp_alerts:
-          - exp_labels: {severity: warning, pod: old}
+          - exp_labels: {severity: warning, pod: old, namespace: clearance, app_kubernetes_io_instance: t}
             exp_annotations:
               summary: "No clean background verification of the Clearance evidence chain within 50h"
-              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). A pass that cannot read the chain, or a core that keeps restarting before one ends, leaves an edit of an old record undetected. Check the core's logs."
+              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h within one process lifetime: the timer restarts with the core, so restarts more often than every 2h keep the alert from firing, and a core that restarts before a pass ends leaves an edit of an old record undetected. Check the core's logs and restarts."
+  - name: another release's series does not fire this release's alerts
+    interval: 1m
+    input_series:
+      - series: 'clearance_chain_suspect{pod="x",namespace="clearance",app_kubernetes_io_instance="other"}'
+        values: '1x5'
+      - series: 'clearance_chain_suspect{pod="y",namespace="elsewhere",app_kubernetes_io_instance="t"}'
+        values: '1x5'
+      - series: 'clearance_chain_verified_timestamp_seconds{pod="x",namespace="clearance",app_kubernetes_io_instance="other"}'
+        values: '0x300'
+      - series: 'clearance_chain_verified_timestamp_seconds{pod="y",namespace="elsewhere",app_kubernetes_io_instance="t"}'
+        values: '0x300'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ClearanceChainSuspect
+        exp_alerts: []
+      - eval_time: 4h
+        alertname: ClearanceChainVerificationStale
+        exp_alerts: []
