@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- observe-k8s keeps what a ValidatingAdmissionPolicy in Audit mode reported on a request that succeeded. The observation's
+  new optional `action.admission_audit` (text, 3,500 characters at most, only on an action that succeeded) holds the
+  `validation.policy.admission.k8s.io/*` audit annotations, and the pipeline has a new CEL fact `vap_audit` (true for a
+  succeeded write whose annotations carry a `validation_failure`). Such a write is never dropped by a noise rule or counted
+  out as not a change; it is recorded when it is in scope. A refused request, `vap_denial` and `refused_reason` are unchanged.
+
 ## [0.65.0] - 2026-12-08
 
 ### Fixed

@@ -482,3 +482,28 @@ func TestRelayedFeedIsNotSourceVerified(t *testing.T) {
 		}
 	}
 }
+
+// A request an Audit-mode ValidatingAdmissionPolicy would have refused succeeds, and its annotation is kept: the record is a
+// success carrying action.admission_audit, with no refused_reason.
+func TestAdmissionAuditOnAnAllowedRequestIsKept(t *testing.T) {
+	r := newRig(t)
+	const note = `[{"message":"no active clearance grant for shop","policy":"clearance-grant","binding":"b","expressionIndex":0,"validationActions":["Audit"]}]`
+	r.push(auditEv(human, "kubectl/v1.36.0", "update", "deployments", "shop", "web", 200, map[string]any{
+		"annotations": map[string]any{"validation.policy.admission.k8s.io/validation_failure": note, "authorization.k8s.io/decision": "allow"}}))
+	r.drain()
+	obs := r.core.kind("observation")
+	if len(obs) != 1 {
+		t.Fatalf("%d observations", len(obs))
+	}
+	ac := sub(obs[0], "action")
+	if ac["succeeded"] != true {
+		t.Fatalf("action %v", ac)
+	}
+	if _, has := ac["refused_reason"]; has {
+		t.Fatalf("a success has no refused_reason: %v", ac)
+	}
+	got, _ := ac["admission_audit"].(string)
+	if got != "validation.policy.admission.k8s.io/validation_failure: "+note {
+		t.Fatalf("admission_audit %q", got)
+	}
+}

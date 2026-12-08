@@ -378,7 +378,7 @@ func (p *Pipeline) inScope(e *Event) bool {
 // noise returns the name of the rule that drops e, or "". A refused attempt is never noise (nothing a controller does
 // legitimately is refused, and a refusal is what a coverage statement should show), and neither is monitoring (the named exemptions are checked before this stage and never reach it).
 func (p *Pipeline) noise(e *Event) string {
-	if !e.Succeeded {
+	if !e.Succeeded || e.AdmissionAudit { // a write an Audit-mode policy would have refused is always recorded
 		return ""
 	}
 	issuer := ""
