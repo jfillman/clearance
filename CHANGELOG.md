@@ -15,7 +15,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `persistence.existingClaim` (default empty; when set the Deployment mounts that claim and the chart renders no
   PersistentVolumeClaim), so an existing witness and its state can move onto the chart. `nameOverride` is now documented.
   With both empty the render is byte-identical to the previous release. The chart README has an "Adopting an existing
-  witness" section.
+  witness" section, which says to put the old witness's state at `state.json` in the claim root first (a missing file is empty
+  state) and to compare the persisted per-log sizes and roots afterwards. Every rendered name and the claim reference are now
+  quoted, so a name such as `true` or `123` stays a string.
 
 - **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
   serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the

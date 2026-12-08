@@ -58,11 +58,11 @@ func TestWitnessDefaultsAreUnchanged(t *testing.T) {
 		t.Errorf("the default witness render changed from testdata/witness-main.golden.yaml")
 	}
 	for _, name := range []string{"clearance-witness-clearance-witness", "clearance-witness-clearance-witness-state"} {
-		if !strings.Contains(got, "\n  name: "+name+"\n") {
+		if !strings.Contains(got, "\n  name: \""+name+"\"\n") {
 			t.Errorf("the default render has no object named %s: the release prefix was dropped", name)
 		}
 	}
-	if strings.Contains(got, "\n  name: clearance-witness\n") || strings.Contains(got, "\n  name: clearance-witness-state\n") {
+	if strings.Contains(got, "\n  name: \"clearance-witness\"\n") || strings.Contains(got, "\n  name: \"clearance-witness-state\"\n") {
 		t.Errorf("an object lost the release prefix")
 	}
 }
@@ -125,6 +125,44 @@ func TestWitnessExistingClaim(t *testing.T) {
 	}
 	if !found {
 		t.Error("no state volume")
+	}
+}
+
+// A fullnameOverride or an existingClaim that YAML would read as a bool or a number ("true", "123") stays a string in every
+// name and reference, and the chart's own claim is still <fullname>-state.
+func TestWitnessNamesStayStrings(t *testing.T) {
+	for _, name := range []string{"true", "123"} {
+		objs := witnessObjs(t, renderWitness(t, "rel", "--set-string", "fullnameOverride="+name))
+		for _, k := range []string{"ServiceAccount/" + name, "ConfigMap/" + name, "PersistentVolumeClaim/" + name + "-state", "Deployment/" + name, "Service/" + name} {
+			if _, ok := objs[k]; !ok {
+				t.Errorf("fullnameOverride=%s: no %s; have %v", name, k, mapKeys(objs))
+			}
+		}
+		d := objs["Deployment/"+name]
+		if got := get(d, "spec", "template", "spec", "serviceAccountName"); got != name {
+			t.Errorf("fullnameOverride=%s: serviceAccountName = %#v", name, got)
+		}
+		vols, _ := get(d, "spec", "template", "spec", "volumes").([]any)
+		for _, v := range vols {
+			if get(v, "name") == "config" && get(v, "configMap", "name") != name {
+				t.Errorf("fullnameOverride=%s: configMap = %#v", name, get(v, "configMap", "name"))
+			}
+		}
+		objs = witnessObjs(t, renderWitness(t, "rel", "--set-string", "persistence.existingClaim="+name))
+		d = objs["Deployment/rel-clearance-witness"]
+		vols, _ = get(d, "spec", "template", "spec", "volumes").([]any)
+		found := false
+		for _, v := range vols {
+			if get(v, "name") == "state" {
+				found = true
+				if got := get(v, "persistentVolumeClaim", "claimName"); got != name {
+					t.Errorf("existingClaim=%s: claimName = %#v", name, got)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("existingClaim=%s: no state volume", name)
+		}
 	}
 }
 
