@@ -38,7 +38,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   the last signed checkpoint before it serves and keeps re-verifying the whole chain in the background, so an edit of an old
   record is caught after the start, not before it; the interval is the wait between passes, not a bound on detection.
   `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one, and
-  checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (a chain head is not comparable with a
+  checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (it checks only the prefix the
+  checkpoint covers, so the backup must be trusted for other reasons; a chain head is not comparable with a
   witnessed ledger root, which the core's start checks itself). Ships
   with FS-4.
 
