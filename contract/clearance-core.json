@@ -4536,6 +4536,10 @@
             ]
           },
           "state": {
+            "enum": [
+              "verifying",
+              "starting"
+            ],
             "type": "string"
           },
           "verified": {
@@ -4789,6 +4793,28 @@
           "min_core",
           "no_rollback",
           "version"
+        ],
+        "type": "object"
+      },
+      "Suspect": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "chain-suspect"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "seq",
+          "state"
         ],
         "type": "object"
       },
@@ -5648,16 +5674,19 @@
                     },
                     {
                       "$ref": "#/components/schemas/Starting"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Suspect"
                     }
                   ]
                 }
               }
             },
-            "description": "not ready, or still starting"
+            "description": "not ready, still starting, or the chain is suspect"
           }
         },
         "security": [],
-        "summary": "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting.",
+        "summary": "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again.",
         "x-clearance-auth": "none",
         "x-clearance-max-body": 65536
       }
@@ -5971,6 +6000,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -6056,6 +6095,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -6162,6 +6211,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -6368,6 +6427,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -6499,6 +6568,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -6614,6 +6693,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -7614,6 +7703,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -7719,6 +7818,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [
@@ -8729,6 +8838,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again"
           }
         },
         "security": [

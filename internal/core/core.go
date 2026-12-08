@@ -8,6 +8,7 @@
 //	CLEARANCE_DB_AUTH             password (default: the DSN's password) or iam (a token per connection; docs/core.md, Database authentication)
 //	CLEARANCE_DB_IAM_PROVIDER, CLEARANCE_DB_IAM_REGION, CLEARANCE_DB_SSL_ROOT_CERT_FILE   iam only: the token provider, its region, the pinned CA
 //	CLEARANCE_LISTEN              listen address (default :8080)
+//	CLEARANCE_METRICS_LISTEN      host:port for /metrics (Go runtime numbers and the verify gauges); unset: none (metrics.go)
 //	CLEARANCE_PROVIDERS           the registered providers, JSON (server.Provider; required to serve decisions)
 //	CLEARANCE_BUNDLES, CLEARANCE_BUNDLE_SOURCES, CLEARANCE_BUNDLE_SOURCE_WAIT, CLEARANCE_ENV_*
 //	                              the policy bundles and environment naming (internal/bundles; default: the core
@@ -30,6 +31,7 @@
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
+//	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -209,11 +211,21 @@ type Config struct {
 	// trust inputs.
 	VerifyListen string
 	Statements   server.StatementOptions
+	// MetricsListen is the opt-in /metrics listener's address (CLEARANCE_METRICS_LISTEN, FS-7): the Go runtime's memory and
+	// goroutine numbers, the verify-progress gauges and the deprecation counter, as Prometheus text on its own port. ""
+	// (the default): no listener. It opens before the chain is verified, so the start can be watched. Unauthenticated.
+	MetricsListen string
 	// VerifyProgress, when set, is called as Build verifies the stored chain from genesis (verified records, chain length).
 	// It runs on Build's goroutine and must not block. Run uses it for /readyz and the verify gauge.
 	VerifyProgress func(verified, of int64)
 	// VerifyBatch is the records read per batch when verifying the chain (0: the store's default, 1000). Tests set it small.
 	VerifyBatch int
+	// VerifyInterval is how often the background verification re-checks the whole chain (CLEARANCE_VERIFY_INTERVAL, FS-5; a
+	// Go duration of at least 1h; 0: 24h). A pass also runs soon after the start.
+	VerifyInterval time.Duration
+	// Progress is the verify progress and the background-verification gauges. Run sets it, and the metrics listener reads it;
+	// nil: Build makes its own.
+	Progress *StartProgress
 	// TLS is the optional https listener (CLEARANCE_TLS_LISTEN, _CERT_FILE, _KEY_FILE): the same handler beside Listen, the
 	// certificate re-read when the files change. Listen "off" (CLEARANCE_LISTEN=off) drops the plain listener and needs it.
 	TLS tlsutil.Listener
@@ -416,6 +428,14 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
+	if cfg.MetricsListen = get("CLEARANCE_METRICS_LISTEN", ""); cfg.MetricsListen != "" {
+		if _, port, perr := net.SplitHostPort(cfg.MetricsListen); perr != nil || port == "" {
+			return cfg, fmt.Errorf("CLEARANCE_METRICS_LISTEN %q is not host:port", cfg.MetricsListen)
+		}
+	}
+	if cfg.VerifyInterval, err = ParseVerifyInterval(get("CLEARANCE_VERIFY_INTERVAL", "")); err != nil {
+		return cfg, err
+	}
 	cfg.TokenIssuer = get("CLEARANCE_TOKEN_ISSUER", gate.DefaultTokenIssuer)
 	if len(cfg.TokenIssuer) > 200 || strings.ContainsAny(cfg.TokenIssuer, " \t\r\n") {
 		return cfg, errors.New("CLEARANCE_TOKEN_ISSUER is at most 200 characters, without spaces")
@@ -549,6 +569,7 @@ type Core struct {
 	settleHook, expireHook func(context.Context) ([]string, error)
 	clock                  func() time.Time
 	log                    *slog.Logger
+	progress               *StartProgress
 	closeFn                func()
 	once                   sync.Once
 }
@@ -666,7 +687,10 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		}
 		st = p
 	}
-	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close}
+	if cfg.Progress == nil {
+		cfg.Progress = &StartProgress{}
+	}
+	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
 	if err := c.wire(ctx); err != nil {
 		c.Close()
 		return nil, err
@@ -955,6 +979,10 @@ func (c *Core) Loops(ctx context.Context) {
 		go func() { c.Directory.Run(ctx); close(dirDone) }()
 		defer func() { <-dirDone }()
 	}
+	// The background verification (FS-5): every record is re-checked from genesis, off the writer's lock.
+	verified := make(chan struct{})
+	go func() { c.runVerifier(ctx); close(verified) }()
+	defer func() { <-verified }()
 	// A degraded policy bundle loads once its source answers (bundles.Watch); the gate and records never wait on it.
 	watched := make(chan struct{})
 	go func() { bundles.Watch(ctx, c.Config.Policy, c.Engine, c.log); close(watched) }()
@@ -1103,6 +1131,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		}
 	}
 	prog := &StartProgress{}
+	cfg.Progress = prog
 	userProgress := cfg.VerifyProgress
 	cfg.VerifyProgress = func(v, of int64) {
 		prog.setVerifying(v, of)
@@ -1120,8 +1149,8 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 		}
 	}
-	serveErr := make(chan error, 3)
-	var hs, ts *http.Server
+	serveErr := make(chan error, 4)
+	var hs, ts, ms *http.Server
 	if ln != nil {
 		hs = newSrv(cfg.Listen)
 		go func() { serveErr <- hs.Serve(ln) }()
@@ -1138,12 +1167,26 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	shutdown := func() {
 		sctx, cancel := context.WithTimeout(context.Background(), ShutdownTimeout)
 		defer cancel()
+		if ms != nil {
+			_ = ms.Shutdown(sctx)
+		}
 		if hs != nil {
 			_ = hs.Shutdown(sctx)
 		}
 		if ts != nil {
 			_ = ts.Shutdown(sctx)
 		}
+	}
+	// The opt-in metrics listener opens with the others, so the verify gauges can be scraped while the chain is verified.
+	if cfg.MetricsListen != "" {
+		mln, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			shutdown()
+			return fmt.Errorf("core: metrics listen %s: %w", cfg.MetricsListen, err)
+		}
+		ms = MetricsServer(cfg.MetricsListen, prog)
+		go func() { serveErr <- ms.Serve(mln) }()
+		log.Info("clearance core metrics serving (unauthenticated)", "addr", mln.Addr().String())
 	}
 	log.Info("clearance core listening; verifying before it serves", "addr", first.Addr().String())
 	type built struct {
@@ -1238,6 +1281,9 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	if vs != nil {
 		_ = vs.Shutdown(sctx)
+	}
+	if ms != nil {
+		_ = ms.Shutdown(sctx)
 	}
 	stopLoops()
 	<-loopsDone

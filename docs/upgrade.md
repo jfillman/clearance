@@ -58,7 +58,9 @@ has no guard. The notes of a contract release must say **no-rollback** and name 
 Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, never a downgrade. Take the backup first
 (the PostgreSQL chain, the keys and the witness's state). Records written after the backup are lost from the database and
 kept in the witnessed ledger; recording that gap as an exception is `clearance restore verify` (N-11, not built yet). Until
-then, after a restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint by hand.
+then, after a restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
+ledger on, the core's next start compares the restored chain with the last witnessed checkpoint's root itself
+([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
 
 ## Compatibility as data
 
@@ -131,17 +133,32 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
+The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
+(chart `core.verifyInterval`, default 24h) after each pass ends, the core re-verifies the whole chain. If it finds a bad record the core refuses every
+write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`; a restart re-runs the check and does not clear it, so alert on
+a core whose `/readyz` answers 503 with `"state":"chain-suspect"` (and on `clearance_chain_suspect` once the metrics listener is
+on) and on a core that stays unready. A restart finds a bad record below the selected checkpoint, or a mismatch with the witnessed
+ledger, again; it does **not** find a tail rewritten consistently above the newest signed checkpoint and above the ledger's last
+witnessed checkpoint, because the first pass then signs over it. The ledger detects a rewrite only within the size its witnesses
+have countersigned; with the ledger off nothing outside the core does. Turn the ledger on where tampering matters, and make the
+chain-suspect alert fire before anyone restarts a suspect core ([core.md](core.md)). After the upgrade, expect the first pass to read the whole chain once.
+
 ## Restoring from a backup
 
-From release 0.65.0, restoring the database from a backup older than the last start makes the next start refuse with:
+From release 0.65.0, a restore of the whole database also restores `clearance_verified_checkpoints` as it was when the backup was
+taken, so the checkpoints match the chain and the next start does not refuse. The start refuses only when the chain and its
+checkpoints no longer match: `clearance_evidence` was restored or truncated without the checkpoint table (a table-level restore, or
+a copy of the evidence table into a database that keeps its own checkpoints), or the checkpoint table comes from a newer copy than
+the evidence. The refusal reads:
 
 ```
 pg: the chain is shorter than a signed verified checkpoint: it was truncated or restored from an older copy
 ```
 
-The refusal is expected. `clearance_verified_checkpoints` still holds checkpoints the core signed after the backup was taken, for
-records the restored chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
-checkpoints past the restored chain's length, then start the core again:
+The refusal is expected in those cases. `clearance_verified_checkpoints` holds checkpoints the core signed for records the
+chain no longer has, and the core cannot tell a restore from a truncation. This recovery is for that refusal only (a chain
+shorter than a checkpoint). If you restored a shorter chain on purpose, delete the checkpoints past the restored chain's length,
+then start the core again:
 
 ```sql
 DELETE FROM clearance_verified_checkpoints
@@ -149,7 +166,58 @@ WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
 ```
 
 The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
-restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint (see above).
+restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust). Its head is the last record's
+hash, not a ledger root: with the evidence ledger on, the core's start compares the restored chain with the last witnessed
+checkpoint's root itself, as described below.
+
+### A chain that disagrees with a checkpoint
+
+At start the core takes the newest verified checkpoint whose signature verifies with a key it holds and reads the stored `hash`
+column of the record that checkpoint ends at (seq `count - 1`). When that hash is not the checkpoint's head, the start refuses:
+
+```
+pg: the chain disagrees with a signed verified checkpoint: a record it covers was changed (checkpoint count=N: record N-1)
+```
+
+This is a mismatch at the checkpoint's boundary row only. It follows a copy of the evidence table from another chain (or from
+another point of a diverged one) whose length still reaches the checkpoint, or an edit of that row's hash. An edit of a record's
+payload that leaves its `hash` column alone, or of any record below the boundary, does not cause this refusal: the start does not
+re-read those records, and the background verification finds them instead (chain-suspect, [core.md](core.md#the-store-internalstore)).
+Deleting the checkpoints past the chain's length does not clear this refusal, and deleting the checkpoint is not a fix: it removes
+the evidence that the chain changed. Treat it as a finding:
+
+1. Stop writers and keep the database as it is for investigation (take a copy before changing anything).
+2. Read the anchor the refusal names. The core verified that checkpoint's signature before it refused, so its count and head are
+   what the core itself once verified:
+
+   ```sql
+   SELECT count, head FROM clearance_verified_checkpoints WHERE count = N;
+   ```
+
+3. Check this database and each backup you hold against it, read-only:
+
+   ```
+   clearance chain verify --dsn <read-only DSN> --anchor N:<head>
+   ```
+
+   It re-hashes the chain from genesis. `ok <count> head <hash>` means the chain verifies and its first `N` records are the ones
+   the checkpoint signed; it says nothing about the records after them, so a copy with a different, validly re-hashed suffix also
+   prints `ok`. `bad seq S: ...` names the first record that does not verify (an edited row). `history rewritten: anchored head
+   does not match` means the chain is valid but its first `N` records are not the signed ones; it does not say where they differ.
+   The head `chain verify` prints is the last record's hash, comparable only with another chain head; it never equals the root in
+   a witnessed ledger checkpoint, which is a Merkle root over the record hashes.
+4. Restore the whole database (evidence and checkpoint tables together) from a backup you trust for reasons of its own (where it
+   was kept, when it was taken) and that printed `ok`; the anchor checks only its prefix. Then start the core. With the evidence
+   ledger on, that start also checks the chain against the witness: it refuses to serve if the root of the chain's first *size*
+   records, *size* being the last witnessed checkpoint's, differs (`ErrRootMismatch`), or if the chain is shorter
+   (`ErrChainBehind`; [core.md](core.md#the-volume-and-rebuilding-it)). Records after the witnessed size, and after the newest
+   checkpoint that fits, are checked by nothing but their own hashes. No offline command computes the ledger root yet.
+5. With no backup that holds the anchored chain, keep this database as the finding: the anchor shows that the chain differs, not
+   where, and no tool today finds the first differing record without a copy of the original. To run on this chain anyway (a
+   decision to record), run `chain verify --anchor <count>:<head>` for each stored checkpoint and delete the ones that do not
+   print `ok`; the core then verifies from the newest remaining one, or from genesis. With the ledger on, if the chain differs
+   within the witnessed size, this does not restore service: the start still refuses with `ErrRootMismatch`, and no recovery
+   from a witnessed-root mismatch is documented yet.
 
 ## Argo CD provider: the three vocabulary settings
 

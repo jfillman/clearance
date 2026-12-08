@@ -53,7 +53,7 @@ spec:
             - {name: https, containerPort: {{ .Values.tls.port }}, protocol: TCP}
             {{- end }}
             {{- with .Values.api.metricsListen }}
-            - {name: metrics, containerPort: {{ regexFind "[0-9]+$" . | int }}, protocol: TCP}
+            - {name: metrics, containerPort: {{ include "clearance.metricsPort" (dict "v" . "name" "api.metricsListen") }}, protocol: TCP}
             {{- end }}
           env:{{ include "clearance.api.env" . }}
           {{- include "clearance.probes" (dict "startupSeconds" 60 "tlsOnly" (eq (include "clearance.plainOff" .) "true")) | nindent 10 }}
