@@ -32,15 +32,19 @@ The default names do not change: a release called `clearance-witness` still name
 
 ## Adopting an existing witness
 
-A witness installed some other way can move onto this chart without losing its state (the latest checkpoint it cosigned per
-log; a witness that starts empty can be rolled back).
+A witness installed some other way can move onto this chart without losing its state: the latest checkpoint it cosigned for
+each log. A witness that starts on empty state could be made to cosign a rolled-back log, so keep the claim.
 
 1. Set `fullnameOverride` to the name of the existing Deployment and `persistence.existingClaim` to the name of its state
    claim. Keep `existingSecret` and `key` pointing at the existing signing key, and list the same logs in `logs`.
 2. Delete the old Deployment (`kubectl delete deployment <name>`). A Deployment's selector cannot change, so Helm cannot
    take it over. Do not delete the claim.
-3. Install the chart (`helm install <release> <chart> -f your-values.yaml`). The chart's ServiceAccount, ConfigMap and Service
-   are created under `fullnameOverride`; delete the old ones first if they exist, or Helm refuses to overwrite them.
+3. Helm refuses to install over objects it does not own. For each existing ServiceAccount, ConfigMap and Service with the
+   `fullnameOverride` name, either let Helm adopt it (Helm 3.2 or later):
+   `kubectl label <kind> <name> app.kubernetes.io/managed-by=Helm` and
+   `kubectl annotate <kind> <name> meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>`,
+   or delete it. Adopting the Service keeps its address; deleting it drops traffic until the chart recreates it. Then install
+   the chart (`helm install <release> <chart> -f your-values.yaml`).
 4. Check that the witness logs the same latest checkpoint for each log as before the move, and that `GET /healthz` answers.
 
 Values are checked by `values.schema.json`.
