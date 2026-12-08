@@ -6,6 +6,12 @@
 podSecurity:
   ids: fixed
 
+# Names. Every object is named <release>-<name>, where name is the chart name unless nameOverride is set. fullnameOverride, when
+# set, is used as the name of every object instead (truncated to 63 characters); with it empty the names are unchanged. Set it
+# to the existing object names to adopt an existing witness (see the chart README).
+nameOverride: ""
+fullnameOverride: ""
+
 # One registry for every image the chart renders (OS-7); an image's own repository, when set, is used as written. See the
 # clearance chart's values.yaml and docs/verify-images.md.
 global:
@@ -39,6 +45,9 @@ persistence:
   size: 64Mi
   storageClass: ""
   accessMode: ReadWriteOnce
+  # An existing PersistentVolumeClaim to mount instead of the one the chart makes (<fullname>-state). When set, the chart
+  # renders no claim and size, storageClass and accessMode are not used. Empty: unchanged.
+  existingClaim: ""
 
 service:
   type: ClusterIP

@@ -4,7 +4,7 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: {{ include "witness.fullname" . }}
+  name: {{ include "witness.fullname" . | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
 automountServiceAccountToken: false
@@ -12,17 +12,18 @@ automountServiceAccountToken: false
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "witness.fullname" . }}
+  name: {{ include "witness.fullname" . | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
 data:
   logs: |
     {{- .Values.logs | nindent 4 }}
 ---
+{{- if not .Values.persistence.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "witness.fullname" . }}-state
+  name: {{ printf "%s-state" (include "witness.fullname" .) | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
   annotations:
@@ -37,10 +38,11 @@ spec:
     requests:
       storage: {{ .Values.persistence.size }}
 ---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "witness.fullname" . }}
+  name: {{ include "witness.fullname" . | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
 spec:
@@ -62,7 +64,7 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
     spec:
-      serviceAccountName: {{ include "witness.fullname" . }}
+      serviceAccountName: {{ include "witness.fullname" . | quote }}
       automountServiceAccountToken: false
       enableServiceLinks: false
       {{- with (include "witness.pullSecrets" . | fromYamlArray) }}
@@ -114,16 +116,16 @@ spec:
       volumes:
         - name: key
           secret:
-            secretName: {{ .Values.existingSecret }}
+            secretName: {{ .Values.existingSecret | quote }}
             defaultMode: 0400
             items:
               - {key: {{ .Values.key | quote }}, path: {{ .Values.key | quote }}}
         - name: config
           configMap:
-            name: {{ include "witness.fullname" . }}
+            name: {{ include "witness.fullname" . | quote }}
         - name: state
           persistentVolumeClaim:
-            claimName: {{ include "witness.fullname" . }}-state
+            claimName: {{ include "witness.claimName" . | quote }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}
@@ -137,7 +139,7 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "witness.fullname" . }}
+  name: {{ include "witness.fullname" . | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
 spec:
@@ -151,7 +153,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ include "witness.fullname" . }}
+  name: {{ include "witness.fullname" . | quote }}
   labels:
     {{- include "witness.labels" . | nindent 4 }}
 spec:
