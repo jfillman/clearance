@@ -1481,6 +1481,30 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   and nothing else) are shared by `store/pg` and `store/memory` and run by the conformance suite.
 - `store/memory` is the same interface in memory, for `clearance core --memory` and tests.
 
+### Coverage reads and the background indexes
+
+`GET /v1/coverage?scope=` pages the scope's records 1,000 at a time, one kind at a time, and reads the health look-back
+(`Store.HealthBefore`) and the audit gaps. Those reads are fast only through the partial indexes the core builds in the
+background after it starts, with `CREATE INDEX CONCURRENTLY` (`MapIndexes` in `internal/store/pg/indexes.go`):
+`clearance_evidence_obs_page` (observations, assessments, resolutions, verifications and audit gaps),
+`clearance_evidence_health_page` (health pages), and `clearance_evidence_health_src` and `clearance_evidence_health_ok`
+(the look-back). Until an index is valid the read keeps the older, slower plan: **coverage reads are slow until the
+indexes are valid**, which on a chain of millions of records can be many minutes after an upgrade. The core logs each
+build's start, finish and duration. To check them:
+
+```sql
+SELECT c.relname, i.indisvalid
+FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE c.relname IN ('clearance_evidence_obs_page', 'clearance_evidence_health_page',
+                    'clearance_evidence_health_src', 'clearance_evidence_health_ok');
+```
+
+Four rows, each `indisvalid = t`, means the plans below apply. A missing row is an index not yet started; `f` is a build
+in progress or interrupted (the next start drops and rebuilds an interrupted one). `TestCoverageStatementPlansOnABusyScope`
+(`internal/api`) holds the plans on a scope with 20,000 observations and 20,000 assessments in 24 hours and 57,000 older
+records: each page is a range scan of the index of its kind with no Sort, and the look-back and the audit-gap read read a
+small part of the scope's history. It logs the time of one full statement and asserts no duration.
+
 ## Building and testing
 
 ```shell
