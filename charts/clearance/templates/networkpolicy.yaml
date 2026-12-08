@@ -79,12 +79,14 @@ spec:
       ports:
         {{- include "clearance.tlsPorts" $ | trim | nindent 8 }}
     {{- end }}
-    {{- if and (eq $component "api") $.Values.api.metricsListen $np.api.metricsFrom }}
-    # Prometheus scrapes /metrics: the named peers, that port only (api.metricsListen, networkPolicy.api.metricsFrom).
+    {{- $mListen := index $.Values $component "metricsListen" }}
+    {{- $mFrom := index $np $component "metricsFrom" }}
+    {{- if and $mListen $mFrom }}
+    # Prometheus scrapes /metrics: the named peers, that port only ({{ $component }}.metricsListen, networkPolicy.{{ $component }}.metricsFrom).
     - from:
-        {{- toYaml $np.api.metricsFrom | nindent 8 }}
+        {{- toYaml $mFrom | nindent 8 }}
       ports:
-        - {protocol: TCP, port: {{ regexFind "[0-9]+$" $.Values.api.metricsListen | int }}}
+        - {protocol: TCP, port: {{ include "clearance.metricsPort" (dict "v" $mListen "name" (printf "%s.metricsListen" $component)) }}}
     {{- end }}
     {{- if $.Values.web.enabled }}
     # The web UI forwards the page's calls here (reads to the api, writes to the core).

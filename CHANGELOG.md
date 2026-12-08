@@ -11,6 +11,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
+  serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the
+  same series as the api's, now written by one shared `internal/runtimemetrics`), the deprecation counter, and the
+  verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with
+  the service port, before the chain is verified, so the gauges can be scraped while the core starts. Numbers only, and
+  unauthenticated: the network is the control. New chart values `core.metricsListen` (default `""`, off; declares the
+  `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
+  `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
+
 - **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
   checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
   ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
