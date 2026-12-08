@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -38,7 +39,7 @@ func witnessObjs(t *testing.T, text string) map[string]obj {
 	return out
 }
 
-// The defaults render byte-for-byte as the chart did before fullnameOverride and existingClaim existed (the golden file is
+// The defaults render document-for-document as the chart did before fullnameOverride and existingClaim existed (the golden file is
 // that render, release clearance-witness). The release name is the one that must keep its prefix: a release called
 // clearance-witness names its objects clearance-witness-clearance-witness, state claim included.
 func TestWitnessDefaultsAreUnchanged(t *testing.T) {
@@ -47,8 +48,14 @@ func TestWitnessDefaultsAreUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := renderWitness(t, "clearance-witness")
-	if got != string(want) {
-		t.Errorf("the default witness render changed; it must be byte-identical to testdata/witness-main.golden.yaml")
+	// Compared as decoded documents: the order of the documents is Helm's and differs between Helm releases (the byte
+	// comparison, run by hand, is equal). Both sides are non-empty, so two failed renders cannot pass.
+	w, g := witnessObjs(t, string(want)), witnessObjs(t, got)
+	if len(w) < 5 || len(g) < 5 {
+		t.Fatalf("a render is empty: golden %d documents, got %d", len(w), len(g))
+	}
+	if !reflect.DeepEqual(w, g) {
+		t.Errorf("the default witness render changed from testdata/witness-main.golden.yaml")
 	}
 	for _, name := range []string{"clearance-witness-clearance-witness", "clearance-witness-clearance-witness-state"} {
 		if !strings.Contains(got, "\n  name: "+name+"\n") {
