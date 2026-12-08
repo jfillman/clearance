@@ -149,21 +149,102 @@ func Open(ctx context.Context, cfg Config, chain Chain, st store.Ledger, clock f
 		return nil, err
 	}
 	if have {
-		roots, err := Roots(ctx, chain, held.Size)
-		if err != nil {
-			_ = s.closeLog()
-			return nil, err
-		}
-		if hex.EncodeToString(roots[0]) != held.Root {
-			_ = s.closeLog()
-			return nil, fmt.Errorf("%w: the chain's first %d records hash to %s, the checkpoint a witness signed says %s",
-				ErrRootMismatch, held.Size, hex.EncodeToString(roots[0]), held.Root)
+		// From a verified checkpoint the root over every leaf is the background pass's (VerifyAgainstChain); otherwise it is
+		// checked here, as before.
+		if s.cfg.Log.AuditFrom <= 0 {
+			if err := s.checkWitnessedRoot(ctx, held); err != nil {
+				_ = s.closeLog()
+				return nil, err
+			}
 		}
 		s.witnessed = held.Size
 	}
 	s.chainN, s.progress = seq+1, clock()
 	s.ledgerN, _ = s.lg.Size(ctx)
 	return s, nil
+}
+
+// checkWitnessedRoot is the test that the chain's first held.Size records still hash to the root a witness signed.
+func (s *Service) checkWitnessedRoot(ctx context.Context, held store.LedgerCheckpoint) error {
+	roots, err := Roots(ctx, s.chain, held.Size)
+	if err != nil {
+		return err
+	}
+	return witnessedRootErr(roots[0], held)
+}
+
+// witnessedRootErr is ErrRootMismatch, as a *Finding, unless root (the chain's for held.Size records) is held's.
+func witnessedRootErr(root []byte, held store.LedgerCheckpoint) error {
+	if hex.EncodeToString(root) != held.Root {
+		return &Finding{Size: held.Size, Err: fmt.Errorf("%w: the chain's first %d records hash to %s, the checkpoint a witness signed says %s",
+			ErrRootMismatch, held.Size, hex.EncodeToString(root), held.Root)}
+	}
+	return nil
+}
+
+// VerifyAgainstChain is the ledger's part of the background verification (FS-5, FS-6): it audits every entry the volume holds
+// against the chain from record 0 (*AlteredRow names the first that differs), compares the volume's tree root, read from its
+// hash tiles at the size it audited, with the chain's root at that size, and compares the chain's root at the last witnessed
+// checkpoint with that checkpoint's (ErrRootMismatch): the tests a start from a verified checkpoint leaves out. A chain shorter
+// than the volume or than the checkpoint is ErrChainBehind. Root and length findings are *Finding, with the count they
+// concern. Any other error is a failed read, not a finding. It reads the chain from record 0 twice and takes no lock.
+func (s *Service) VerifyAgainstChain(ctx context.Context) error {
+	size, vroot, err := s.lg.auditVolume(ctx, s.chain)
+	if err != nil {
+		var ar *AlteredRow
+		if !errors.As(err, &ar) && size > 0 {
+			// The volume's size was read before the head and the chain only grows: a head below it is a chain that lost records.
+			if seq, _, herr := s.chain.Head(ctx); herr == nil && seq+1 < size {
+				return &Finding{Size: size, Err: fmt.Errorf("%w: the volume holds %d records and the chain %d", ErrChainBehind, size, seq+1)}
+			}
+		}
+		return err
+	}
+	// One consistent point: the audit and the volume's root are bounded by the volume's size read before them, the witnessed
+	// root by the checkpoint read here, and the chain's head is read after both. The chain only grows and the ledger and the
+	// checkpoints trail it, so a volume or a checkpoint that advances during the pass is never ahead of the head read last:
+	// only a chain that is really shorter than a checkpoint is behind. Reading the head first would make normal growth look
+	// like a short chain the other way.
+	held, err := s.st.LedgerCheckpoint(ctx)
+	haveHeld := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	sizes := []int64{size}
+	if haveHeld {
+		seq, _, err := s.chain.Head(ctx)
+		if err != nil {
+			return err
+		}
+		if held.Size > seq+1 {
+			return &Finding{Size: held.Size, Err: fmt.Errorf("%w: a witness signed a checkpoint of %d records and the chain holds %d", ErrChainBehind, held.Size, seq+1)}
+		}
+		switch {
+		case held.Size < size:
+			sizes = []int64{held.Size, size}
+		case held.Size > size:
+			sizes = []int64{size, held.Size}
+		}
+	}
+	roots, err := Roots(ctx, s.chain, sizes...) // one pass for both sizes
+	if err != nil {
+		return err
+	}
+	at := func(n int64) []byte {
+		if sizes[0] == n {
+			return roots[0]
+		}
+		return roots[1]
+	}
+	if haveHeld {
+		if err := witnessedRootErr(at(held.Size), held); err != nil {
+			return err
+		}
+	}
+	if !bytes.Equal(vroot, at(size)) {
+		return &Finding{Size: size, Err: fmt.Errorf("%w: the volume's root for %d records, from its hash tiles, differs from the chain's", ErrRootMismatch, size)}
+	}
+	return nil
 }
 
 func (s *Service) closeLog() error {

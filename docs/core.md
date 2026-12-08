@@ -671,16 +671,36 @@ of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger
 
 1. refuses if the chain holds fewer records than the last checkpoint a witness signed (the chain was truncated or restored
    from an older copy: `ErrChainBehind`), or fewer than the volume holds;
-2. compares every entry the volume holds with the chain's record hash of the same seq and **names the first altered row**
-   (`*AlteredRow`: seq, the hash the chain holds, the hash the ledger committed to);
-3. writes the chain's record hashes the volume lacks to it, in seq order, until it matches the chain: an empty or lost
-   volume is rebuilt entirely, a stale one is caught up. The root the volume computes must equal the root computed from
-   the chain independently;
-4. computes the root of the chain's first *N* records, where *N* is the last witnessed checkpoint's size, and **refuses to
-   serve if it disagrees with that checkpoint's root** (`ErrRootMismatch`): a rebuilt volume reaches the same root, so the
-   checkpoint a witness already signed still matches; a chain that was rewritten does not.
+2. compares the entries the volume holds with the chain's record hash of the same seq and **names the first altered row**
+   (`*AlteredRow`: seq, the hash the chain holds, the hash the ledger committed to). When the store started from a signed
+   verified checkpoint (FS-4) this audits only the entries from that checkpoint's count; otherwise it audits from record 0;
+3. writes the chain's record hashes the volume lacks to it, in seq order, until it matches the chain (a stale volume is caught
+   up reading only the missing records; an empty or lost volume is rebuilt entirely, and **that start reads the whole chain
+   and is slow**, in proportion to the chain's length: it has to be, to serve). A rebuilt or from-scratch volume's root must
+   equal the root computed from the chain independently;
+4. when the store did not start from a checkpoint, computes the root of the chain's first *N* records, where *N* is the last
+   witnessed checkpoint's size, and **refuses to serve if it disagrees with that checkpoint's root** (`ErrRootMismatch`): a
+   rebuilt volume reaches the same root, so the checkpoint a witness already signed still matches; a chain that was
+   rewritten does not.
 
-The core does not start with an inconsistent ledger. A witness that is merely down does not stop a start (the checkpoint
+A start from a verified checkpoint therefore takes time in proportion to the records added since it, not to the chain: it
+reads the chain only from the checkpoint's count or from the volume's size, whichever is lower, so the records it has not
+audited and any the volume lacks (a volume restored from an older copy is caught up from its own size; it reads no record
+below the checkpoint's count only when the volume already holds that many). It does not recompute the witnessed root from
+every leaf, nor compare the extended volume's root with the chain's. The refusal in step 1 (`ErrChainBehind`) stays a
+constant-time check. What a short start leaves out is done by the background verification (FS-5): each pass also audits
+every volume entry against the chain from record 0, compares the volume's tree root, read from its own hash tiles at the size
+it audited, with the chain's root at that size (an inconsistent hash tile), and compares the chain's root at the last
+witnessed checkpoint with that checkpoint's root. Records added during the pass are not compared, so growth is never a
+finding. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain shorter than the volume or than the
+last witnessed checkpoint (`ErrChainBehind`) puts the core in chain-suspect, the same state as a bad record (below), with the
+seq of the altered entry, or of the last record of the tree the finding compared, in `/readyz`. Until that first pass has
+passed (`clearance_chain_verified_count` above 0), a core started from a checkpoint serves without these checks.
+
+A start from genesis does not start with a chain that disagrees with the last witnessed checkpoint (step 4). A start from a
+verified checkpoint does not make that comparison. It serves only if the retained volume passes its startup audit (a rewrite
+inside the audited range returns `AlteredRow` at start); for a rebuilt (empty or lost) volume, or a rewrite below the audited
+range, it serves, and the first background pass finds the mismatch and enters chain-suspect. A witness that is merely down does not stop a start (the checkpoint
 of the rebuilt tree is sent when it returns; the witness answers with its own size and the log sends the proof from there).
 The checkpoints in `clearance_ledger_checkpoints` are what lets a lost volume be checked: they live with the chain.
 
@@ -1330,7 +1350,10 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   detection: an edit of a record a running pass has already read is found by the following pass, up to the interval plus two
   passes' length later. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
   the start, not before it; a consistent rewrite of the chain, which verify-on-open without the ledger could not see, is caught at
-  start whenever a checkpoint is signed.
+  start when it reaches back to the newest signed checkpoint or below it (the record the checkpoint ends at then has another
+  hash). A consistent rewrite only above that checkpoint is caught by the evidence ledger, where its witnessed checkpoints cover
+  it: at a start from genesis, or by the first background pass after a start from a checkpoint, which enters chain-suspect.
+  Without that coverage it is not caught.
   - **At start.** The chain is verified from the newest signed checkpoint (from genesis when there is none, as on the first start
     after an upgrade, with no key, or when no checkpoint verifies), streamed in batches, so an edited, deleted or reordered row
     after it stops the core from starting instead of being extended. The core listens before it verifies, but serves only

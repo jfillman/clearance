@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/store/pg"
 )
 
@@ -69,6 +70,10 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 	}
 	start := time.Now()
 	cp, err := v.VerifyChain(ctx)
+	if err == nil && c.Ledger != nil {
+		// FS-6: the ledger's full entry audit and its witnessed-root comparison, which a start from a checkpoint leaves out.
+		err = c.verifyLedger(ctx)
+	}
 	var bad *evidence.BadRecord
 	switch {
 	case errors.As(err, &bad):
@@ -100,6 +105,29 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 		c.log.WarnContext(ctx, "store: the verified checkpoint was not written", "error", err)
 	}
 	return true
+}
+
+// verifyLedger is the ledger's part of a background pass. An altered volume entry, a chain that no longer hashes to the root a
+// witness signed and a chain shorter than the last witnessed checkpoint are findings, returned as a *evidence.BadRecord; any
+// other error is a failed read.
+func (c *Core) verifyLedger(ctx context.Context) error {
+	err := c.Ledger.VerifyAgainstChain(ctx)
+	var ar *ledger.AlteredRow
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ar):
+		return &evidence.BadRecord{Seq: ar.Seq, Reason: fmt.Sprintf("the evidence ledger's entry differs from the chain's hash (chain %s, ledger %s)", ar.Chain, ar.Ledger)}
+	case errors.Is(err, ledger.ErrRootMismatch), errors.Is(err, ledger.ErrChainBehind):
+		// The seq is the last record of the tree the finding compared (its own count, carried with it), not of a checkpoint
+		// read now, which may have advanced since.
+		seq := int64(0)
+		if f := (*ledger.Finding)(nil); errors.As(err, &f) && f.Size > 0 {
+			seq = f.Size - 1
+		}
+		return &evidence.BadRecord{Seq: seq, Reason: err.Error()}
+	}
+	return err
 }
 
 // firstDelay is how long the loop waits before its first pass: none when the open started from a checkpoint, because that
