@@ -11,6 +11,26 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
+  default and today's behaviour, or `3.6`) selects the matcher for a Directory source's `include` and `exclude`; the agent
+  chart's `argocd.globEngine` renders it only into the sidecar patch printed in the chart's notes (the OpenShift GitOps
+  preset); on any other install set the variable in the sidecar's `env` yourself. `3.6` uses a vendored copy of gobwas/glob v1.0.0 (`internal/argosrc/globv1`, MIT,
+  recorded in `NOTICE`), so on Argo CD 3.6 with `CLEARANCE_ARGOCD_GLOB=3.6` set the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
+  The value is trimmed; unset, empty or blank selects `3.5`; a value other than `3.5` or `3.6` stops the plugin at start. Off by default; no new module dependency.
+
+- **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
+  serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the
+  same series as the api's, now written by one shared `internal/runtimemetrics`), the deprecation counter, and the
+  verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with
+  the service port, before the chain is verified, so the gauges can be scraped while the core starts. Numbers only, and
+  unauthenticated: the network is the control. New chart values `core.metricsListen` (default `""`, off; declares the
+  `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
+  `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
+
 - **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
   checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
   ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
