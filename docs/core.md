@@ -1349,7 +1349,10 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   detection: an edit of a record a running pass has already read is found by the following pass, up to the interval plus two
   passes' length later. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
   the start, not before it; a consistent rewrite of the chain, which verify-on-open without the ledger could not see, is caught at
-  start whenever a checkpoint is signed.
+  start when it reaches back to the newest signed checkpoint or below it (the record the checkpoint ends at then has another
+  hash). A consistent rewrite only above that checkpoint is caught by the evidence ledger, where its witnessed checkpoints cover
+  it: at a start from genesis, or by the first background pass after a start from a checkpoint, which enters chain-suspect.
+  Without that coverage it is not caught.
   - **At start.** The chain is verified from the newest signed checkpoint (from genesis when there is none, as on the first start
     after an upgrade, with no key, or when no checkpoint verifies), streamed in batches, so an edited, deleted or reordered row
     after it stops the core from starting instead of being extended. The core listens before it verifies, but serves only
