@@ -330,8 +330,8 @@ the insert fails (it is logged at error level) the core refuses writes until it 
 A core rolled back to a release before this one ignores the marker too. Two settings make that worth something:
 
 - **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core.md#the-evidence-ledger-c-3)). Its witness
-  countersigns the chain's root, so a rewrite of the chain that keeps every hash link valid (a consistent rewrite) is refused at
-  start whenever it falls within the size the witnesses countersigned. Without the ledger nothing outside the database sees such a
+  countersigns the chain's root, so a rewrite of the chain that keeps every hash link valid (a consistent rewrite) is refused at a
+  start from genesis, and found by the first background pass after a start from a verified checkpoint, whenever it falls within the size the witnesses countersigned. Without the ledger nothing outside the database sees such a
   rewrite.
 - **Alert on chain-suspect**, so a person looks before anyone restarts or rolls back the core. The gauge is
   `clearance_chain_suspect` (1 in chain-suspect, else 0). For example, as a Prometheus rule:

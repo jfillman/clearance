@@ -53,7 +53,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   otherwise, with the marker of CF-7 below, it starts in chain-suspect again and runs no pass, until an operator clears it; a
   tail rewritten consistently above the newest signed checkpoint and above any witnessed ledger checkpoint is caught only by
   that marker; the evidence ledger checks the witnessed prefix, not a rewritten tail beyond its checkpoint, so it does not detect that
-  rewrite: the alert on the chain-suspect `/readyz` answer reports the marker, and only an alert on that answer covers that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  rewrite: an alert on the chain-suspect `/readyz` answer, or on `clearance_chain_suspect` when the opt-in metrics listener is on, reports the marker, and only those alerts cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
@@ -63,7 +63,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one, and
   checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (it checks only the prefix the
   checkpoint covers, so the backup must be trusted for other reasons; a chain head is not comparable with a
-  witnessed ledger root, which the core's start checks itself). Ships
+  witnessed ledger root, which the core compares itself: at a start from genesis, and in the first background pass after a start from a verified checkpoint). Ships
   with FS-4.
 - **A chain-suspect finding survives a restart until an operator clears it (CF-7).** When a background pass enters
   chain-suspect, the core also writes a marker to the new table `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`,
@@ -71,7 +71,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   holds only until the core stops: a restart then finds no marker and starts writable. A core of the release before ignores the
   marker (it does not know the table), so a rollback starts writable too. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
   its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
-  pass), with or without a key; the start's own writes (the signing key, the directory file's record, the start checkpoint) are
+  pass), with or without a key; no change attestation is signed or logged while the core is in chain-suspect (the attestor leaves the outcomes queued and a start after the clear catches up: a signature and a transparency-log entry cannot be taken back, and the attestation record could not be written); the start's own writes (the signing key, the directory file's record, the start checkpoint) are
   refused and logged without stopping it; a configured signing key that is not yet published is then not used to sign (it could not be
   verified offline), while a key already published and active (not retired or revoked) stays in use; with no signer the hosted statement page still verifies existing statements (it needs the issuer and the statement's stored key, not a signer). So a tail rewritten consistently above the newest signed checkpoint, once found, is no
   longer accepted and signed over after a restart. The new command `clearance chain clear-suspect --dsn <DSN> --reason "<text>"

@@ -1004,7 +1004,7 @@ func TestP3TheInsurerProfilePrintsItsFiveFigures(t *testing.T) {
 // CF-7: a suspect restart whose signing key is not published has no token signer (Gate.Tokens is nil), and an existing statement
 // still verifies on the hosted page: verification needs the issuer and the statement's stored key, not a signer.
 func TestTheHostedPageStillVerifiesWhenTheCoreHasNoSigner(t *testing.T) {
-	l := p3Lab(t, p3opts{independent: true})
+	l := p3Lab(t, p3opts{independent: true, issuer: "cf7-issuer"}) // not the default, so the page must use the configured issuer
 	st := l.issue(t, l.req())
 	l.f.core.Gate.Tokens = nil
 	pg := l.get(t, "/s/"+st.ID)

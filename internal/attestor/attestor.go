@@ -138,7 +138,15 @@ func (a *Attestor) Catchup(ctx context.Context) error {
 	return nil
 }
 
-// Run signs the queue until ctx ends.
+// suspect reports whether the store is in chain-suspect (FS-5, CF-7): the evidence the attestation would be built from
+// is then not trusted, and the deploy.attestation record could not be written, so nothing is signed or logged.
+func (a *Attestor) suspect() bool {
+	cs, ok := a.Store.(store.ChainSuspecter)
+	return ok && cs.ChainSuspect() != nil
+}
+
+// Run signs the queue until ctx ends. While the store is in chain-suspect nothing is signed: the queue waits, and a
+// start after the operator's clear catches up on the outcomes again.
 func (a *Attestor) Run(ctx context.Context) {
 	a.mu.Lock()
 	if a.pending == nil {
@@ -165,6 +173,10 @@ func (a *Attestor) Run(ctx context.Context) {
 
 // Drain processes every queued change that is due, once.
 func (a *Attestor) Drain(ctx context.Context) {
+	if a.suspect() {
+		a.log().ErrorContext(ctx, "attest: the core is in chain-suspect; no attestation is signed until an operator clears it and the core restarts")
+		return
+	}
 	a.mu.Lock()
 	var due []string
 	now := a.now()
@@ -228,6 +240,9 @@ func (a *Attestor) processAny(ctx context.Context, id string, seqs []int64) erro
 // and append deploy.attestation. nil when the change now has an attestation (it did, or this call made it); an error
 // wrapping ErrNoAttestation when it gets none.
 func (a *Attestor) Process(ctx context.Context, id string, seq int64) error {
+	if a.suspect() {
+		return store.ErrChainSuspect // before any signature or transparency-log entry: they cannot be taken back
+	}
 	if _, err := a.Store.Attestation(ctx, id); err == nil {
 		a.mu.Lock()
 		delete(a.signed, id)

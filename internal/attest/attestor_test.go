@@ -317,3 +317,37 @@ func TestAStoreFailureAfterLoggingDoesNotLogAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// suspectStore is a store whose chain-suspect state a test can set.
+type suspectStore struct {
+	store.Store
+	sus *store.Suspect
+}
+
+func (s *suspectStore) ChainSuspect() *store.Suspect { return s.sus }
+
+// CF-7: in chain-suspect nothing is signed or logged (a signature and a transparency-log entry cannot be taken back), the
+// outcome stays queued, and Process refuses; after the state clears the queued outcome is attested.
+func TestNothingIsSignedWhileTheChainIsSuspect(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New()
+	now := time.Date(2026, 11, 7, 1, 0, 0, 0, time.UTC)
+	svc := gate.NewService(gate.Config{}, mem, func() time.Time { return now })
+	k := newKeyless(t)
+	ss := &suspectStore{Store: mem, sus: &store.Suspect{Seq: 1, Reason: "x"}}
+	a := &attestor.Attestor{Backend: k.b, Store: ss, Gate: svc, Issuer: "clearance", Clock: func() time.Time { return now }}
+	seqs := seedOutcomes(t, mem, now, true)
+	a.Notify(manifestChange().ID, seqs[0])
+	a.Drain(ctx)
+	if err := a.Process(ctx, manifestChange().ID, seqs[0]); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("Process in chain-suspect: %v", err)
+	}
+	if k.rekor.Logged() != 0 {
+		t.Fatal("an entry was logged in chain-suspect")
+	}
+	ss.sus = nil
+	a.Drain(ctx)
+	if _, err := mem.Attestation(ctx, manifestChange().ID); err != nil || k.rekor.Logged() != 1 {
+		t.Fatalf("the queued outcome was not attested after the state cleared: %v, logged %d", err, k.rekor.Logged())
+	}
+}

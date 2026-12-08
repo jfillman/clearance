@@ -59,8 +59,8 @@ Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, 
 (the PostgreSQL chain, the keys and the witness's state). Records written after the backup are lost from the database and
 kept in the witnessed ledger; recording that gap as an exception is `clearance restore verify` (N-11, not built yet). Until
 then, after a restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
-ledger on, the core's next start compares the restored chain with the last witnessed checkpoint's root itself
-([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
+ledger on, the core compares the restored chain with the last witnessed checkpoint's root itself, at a start from genesis; a start from a
+verified checkpoint leaves that comparison to the first background pass ([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
 
 ## Compatibility as data
 
@@ -175,8 +175,8 @@ WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
 
 The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
 restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust). Its head is the last record's
-hash, not a ledger root: with the evidence ledger on, the core's start compares the restored chain with the last witnessed
-checkpoint's root itself, as described below.
+hash, not a ledger root: with the evidence ledger on, the core compares the restored chain with the last witnessed
+checkpoint's root itself (at a start from genesis; after a start from a verified checkpoint, the first background pass does), as described below.
 
 ### A chain that disagrees with a checkpoint
 
@@ -216,7 +216,8 @@ the evidence that the chain changed. Treat it as a finding:
    a witnessed ledger checkpoint, which is a Merkle root over the record hashes.
 4. Restore the whole database (evidence and checkpoint tables together) from a backup you trust for reasons of its own (where it
    was kept, when it was taken) and that printed `ok`; the anchor checks only its prefix. Then start the core. With the evidence
-   ledger on, that start also checks the chain against the witness: it refuses to serve if the root of the chain's first *size*
+   ledger on, a start from genesis also checks the chain against the witness (a start from a verified checkpoint leaves it to the
+   first background pass, which puts the core in chain-suspect): it refuses to serve if the root of the chain's first *size*
    records, *size* being the last witnessed checkpoint's, differs (`ErrRootMismatch`), or if the chain is shorter
    (`ErrChainBehind`; [core.md](core.md#the-volume-and-rebuilding-it)). Records after the witnessed size, and after the newest
    checkpoint that fits, are checked by nothing but their own hashes. No offline command computes the ledger root yet.
