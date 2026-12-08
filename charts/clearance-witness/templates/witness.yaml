@@ -116,7 +116,7 @@ spec:
       volumes:
         - name: key
           secret:
-            secretName: {{ .Values.existingSecret }}
+            secretName: {{ .Values.existingSecret | quote }}
             defaultMode: 0400
             items:
               - {key: {{ .Values.key | quote }}, path: {{ .Values.key | quote }}}

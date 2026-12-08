@@ -14,10 +14,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - `clearance-witness` chart: `fullnameOverride` (default empty; when set it names every object, truncated to 63 characters) and
   `persistence.existingClaim` (default empty; when set the Deployment mounts that claim and the chart renders no
   PersistentVolumeClaim), so an existing witness and its state can move onto the chart. `nameOverride` is now documented.
-  With both empty the render is byte-identical to the previous release. The chart README has an "Adopting an existing
-  witness" section, which says to put the old witness's state at `state.json` in the claim root first (a missing file is empty
-  state) and to compare the persisted per-log sizes and roots afterwards. Every rendered name and the claim reference are now
-  quoted, so a name such as `true` or `123` stays a string.
+  The chart's own claim is named `<fullname>-state`, appended after the fullname is truncated, so with a 63-character
+  override it is 69 characters (a claim name may be up to 253). With both values empty the render parses to the same
+  resources as the previous release (compared as decoded documents against a golden file; the YAML text differs only in
+  that names are now quoted). The chart README has an "Adopting an existing witness" section: stop the old witness and
+  wait for its pods to exit, then put its state at `state.json` in the claim root (a missing file is empty state), and
+  compare the persisted per-log sizes and roots afterwards. Every rendered name, the claim reference and the signing-key
+  `secretName` are now quoted, so a name such as `true` or `123` stays a string.
+- **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
+  default and today's behaviour, or `3.6`) selects the matcher for a Directory source's `include` and `exclude`; the agent
+  chart's `argocd.globEngine` renders it only into the sidecar patch printed in the chart's notes (the OpenShift GitOps
+  preset); on any other install set the variable in the sidecar's `env` yourself. `3.6` uses a vendored copy of gobwas/glob v1.0.0 (`internal/argosrc/globv1`, MIT,
+  recorded in `NOTICE`), so on Argo CD 3.6 with `CLEARANCE_ARGOCD_GLOB=3.6` set the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
+  The value is trimmed; unset, empty or blank selects `3.5`; a value other than `3.5` or `3.6` stops the plugin at start. Off by default; no new module dependency.
 
 - **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
   serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the

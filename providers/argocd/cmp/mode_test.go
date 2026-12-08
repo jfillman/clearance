@@ -99,3 +99,25 @@ func TestParseModeAndTheDoctor(t *testing.T) {
 		t.Fatalf("%s %s", lvl, msg)
 	}
 }
+
+func TestParseGlobEngine(t *testing.T) {
+	for v, want := range map[string]string{"": "3.5", "3.5": "3.5", "3.6": "3.6"} {
+		if got, err := ParseGlobEngine(v); err != nil || got != want {
+			t.Errorf("%q: %q %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"3.4", "3.7", "latest", "3.6.2"} {
+		_, err := ParseGlobEngine(v)
+		if err == nil || !strings.Contains(err.Error(), GlobEngineEnv) || !strings.Contains(err.Error(), `"3.5"`) || !strings.Contains(err.Error(), `"3.6"`) {
+			t.Errorf("%q: %v", v, err)
+		}
+		if _, err := ParseConfig(func(k string) string {
+			if k == GlobEngineEnv {
+				return v
+			}
+			return ""
+		}); err == nil || !strings.Contains(err.Error(), GlobEngineEnv) {
+			t.Errorf("ParseConfig accepted %q: %v", v, err)
+		}
+	}
+}

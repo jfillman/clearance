@@ -166,6 +166,30 @@ func TestWitnessNamesStayStrings(t *testing.T) {
 	}
 }
 
+// existingSecret that YAML would read as a bool or a number stays a string in secretName.
+func TestWitnessExistingSecretStaysString(t *testing.T) {
+	for _, name := range []string{"true", "123"} {
+		objs := witnessObjs(t, renderWitness(t, "rel", "--set-string", "existingSecret="+name))
+		d := objs["Deployment/rel-clearance-witness"]
+		if d == nil {
+			t.Fatalf("no Deployment; have %v", mapKeys(objs))
+		}
+		vols, _ := get(d, "spec", "template", "spec", "volumes").([]any)
+		found := false
+		for _, v := range vols {
+			if get(v, "name") == "key" {
+				found = true
+				if got := get(v, "secret", "secretName"); got != name {
+					t.Errorf("existingSecret=%s: secretName = %#v", name, got)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("existingSecret=%s: no key volume", name)
+		}
+	}
+}
+
 func mapKeys(m map[string]obj) []string {
 	var out []string
 	for k := range m {

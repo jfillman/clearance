@@ -35,22 +35,27 @@ The default names do not change: a release called `clearance-witness` still name
 A witness installed some other way can move onto this chart without losing its state: the latest checkpoint it cosigned for
 each log. A witness that starts on empty state could be made to cosign a rolled-back log, so keep the claim.
 
-1. Find the witness's state file. The chart runs the witness with `--state-file=/var/lib/clearance-witness/state.json`, and the
+1. Stop the old witness and wait for its pods to exit (`kubectl scale deployment <name> --replicas=0`, then
+   `kubectl wait --for=delete pod -l <its selector>`). Do this before anything else: a running witness keeps writing
+   its state file, so a copy taken while it runs can be stale, and a state file that is a copy of an older one lets a
+   witness cosign a rolled-back log.
+2. Find the witness's state file. The chart runs the witness with `--state-file=/var/lib/clearance-witness/state.json`, and the
    claim is mounted at `/var/lib/clearance-witness`, so the file must be `state.json` at the root of the claim you adopt.
    A missing file is read as empty state, and a witness on empty state can cosign an older checkpoint. If the old witness
-   kept its file elsewhere or under another name, move it to `state.json` at the claim root before installing, and keep a
-   copy. Record each log's `size` and `root` from it (the file is a JSON object keyed by log origin).
-2. Set `fullnameOverride` to the name of the existing Deployment and `persistence.existingClaim` to the name of its state
+   kept its file elsewhere or under another name, now that it is stopped keep a copy and move it to `state.json` at the
+   claim root before installing. Record each log's `size` and `root` from it (the file is a JSON object keyed by log origin).
+3. Set `fullnameOverride` to the name of the existing Deployment and `persistence.existingClaim` to the name of its state
    claim. Keep `existingSecret` and `key` pointing at the existing signing key, and list the same logs in `logs`.
-3. Delete the old Deployment (`kubectl delete deployment <name>`). A Deployment's selector cannot change, so Helm cannot
+4. Delete the old Deployment (`kubectl delete deployment <name>`). A Deployment's selector cannot change, so Helm cannot
    take it over. Do not delete the claim.
-4. Helm refuses to install over objects it does not own. For each existing ServiceAccount, ConfigMap and Service with the
-   `fullnameOverride` name, either let Helm adopt it (Helm 3.2 or later):
+5. Helm refuses to install over objects it does not own. For each existing ServiceAccount, ConfigMap and Service with the
+   `fullnameOverride` name, and a NetworkPolicy with that name if you set `networkPolicy.enabled`, either let Helm adopt it
+   (Helm 3.2 or later):
    `kubectl label <kind> <name> app.kubernetes.io/managed-by=Helm` and
    `kubectl annotate <kind> <name> meta.helm.sh/release-name=<release> meta.helm.sh/release-namespace=<namespace>`,
    or delete it. Adopting the Service keeps its address; deleting it drops traffic until the chart recreates it. Then install
    the chart (`helm install <release> <chart> -f your-values.yaml`).
-5. Compare the state file after the move with the one you recorded: read `/var/lib/clearance-witness/state.json` in the new
+6. Compare the state file after the move with the one you recorded: read `/var/lib/clearance-witness/state.json` in the new
    pod (`kubectl exec <pod> -- cat /var/lib/clearance-witness/state.json`, or from the claim if the image has no shell) and
    check that every log's `size` and `root` are the same as before (they only grow as new checkpoints are cosigned), and
    that `GET /healthz` answers.

@@ -22,6 +22,9 @@ type Options struct {
 	// Local are repositories already checked out (checkout.go): a source naming one at its revision is copied from
 	// it, not fetched. The plugin gives the Application's own repository, from the checkout Argo CD hands it.
 	Local []Checkout
+	// GlobEngine is the matcher a Directory source's include and exclude use: GlobEngine35 (the default, also empty) or
+	// GlobEngine36 (CF-5). Render refuses any other value.
+	GlobEngine string
 }
 
 // Request is everything Argo CD knows about the Application besides its sources.
@@ -106,6 +109,11 @@ func Render(ctx context.Context, o Options, req Request) (*Result, error) {
 	if o.Run == nil || o.Work == "" {
 		return nil, errors.New("argosrc: Options.Run and Options.Work are required")
 	}
+	engine, err := ParseGlobEngine(o.GlobEngine)
+	if err != nil {
+		return nil, err
+	}
+	o.GlobEngine = engine // the trimmed, canonical value: globMatch compares it exactly
 	if req.AppName == "" {
 		return nil, sourcesErr(errors.New("the Application's name is required"))
 	}
