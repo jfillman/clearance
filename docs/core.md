@@ -1327,6 +1327,29 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   of the start) until the chain is verified and the server is built; every other path answers 503. The same port then
   serves the full API without a gap. A stop (SIGTERM) during verification closes the listener and exits cleanly. The hash is the Python one byte for byte
   (`internal/canon`: `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False)`).
+- **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
+  count to `clearance_verified_checkpoints` (`count`, `head`, `origin`, `key_id`, `sig`, `at`), signed by the ledger log key
+  when the ledger is on and else by the signing key (`CLEARANCE_SIGNING_KEY_FILE`). With neither key it writes none and says so
+  in the log. The table is not part of the evidence chain, and `clearance chain verify` never reads it.
+  - **The signed bytes** are four lines, each ending in a line feed: `clearance verified checkpoint v1`, the origin (the
+    ledger origin, or the signing key's id; no control character), the count in decimal, and the head (the hash of record
+    `count-1`, 64 lowercase hex). The signature is Ed25519 over those bytes (the ledger log key) or ECDSA P-256, ASN.1 DER,
+    over their SHA-256 (the signing key). `key_id` names the key: the signing key's id, or the log key's 8-hex signed-note key
+    hash. `internal/store/pg/testdata/checkpoint-v1.json` pins the bytes and an Ed25519 signature of one example.
+  - **Starting from one.** At open the store takes the newest checkpoint whose signature verifies with a key the core holds
+    (the signing key; the log key files, or for a minted log key the key store's generations, never the database's own key
+    table), and verifies only the records after it. It first requires the chain to hold record `count-1` and its `hash` column to
+    equal the checkpoint's `head`: a chain shorter than a signed checkpoint (truncated, or restored from an older copy) is refused
+    with `pg: the chain is shorter than a signed verified checkpoint...` (`ErrCheckpointChainShort`), and a chain whose record
+    differs, which is what a rewrite from an earlier record with every hash recomputed leaves, with `pg: the chain disagrees with
+    a signed verified checkpoint...` (`ErrCheckpointHeadMismatch`). A checkpoint that does not verify (a key the core does not hold,
+    a bad signature, another origin) is skipped and named in the log, and the next older one is tried; with none left the chain is
+    verified from genesis, and the log says why. The start is logged: `verified from checkpoint count=... at=...` or `verified from
+    genesis why=...`.
+  - **When one is written.** After a verification from genesis (the first start of a release that has this, or a start with no
+    usable checkpoint). A start from a checkpoint writes none. A checkpoint is only as strong as the keys: an attacker who holds the
+    signing key or the log key can sign one for a rewritten chain, and one who can delete the checkpoint rows makes the next start
+    verify from genesis, as before.
 - **Read-only mode** (`pg.OpenReader`) is for clearance-api and `clearance chain verify --dsn`: no lock, no
   migration, every session read-only. Every statement runs under a statement timeout and a context deadline.
 - **The ledger's checkpoints** (C-3) are `clearance_ledger_checkpoints` (size, origin, root, the signed note, time), created

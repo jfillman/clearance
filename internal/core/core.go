@@ -670,7 +670,7 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	case cfg.DSN == "":
 		return nil, errors.New("core: CLEARANCE_DSN is required (or --memory for an in-memory store, tests only)")
 	default:
-		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth, Progress: cfg.VerifyProgress, VerifyBatch: cfg.VerifyBatch})
+		p, err := pg.Open(ctx, cfg.DSN, pg.Options{Logger: log, CoreVersion: cfg.Version, Auth: cfg.DBAuth, Progress: cfg.VerifyProgress, VerifyBatch: cfg.VerifyBatch, CheckpointKeys: cfg.checkpointKeys})
 		if err != nil {
 			return nil, fmt.Errorf("core: opening the store: %w", err)
 		}
@@ -681,6 +681,7 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		c.Close()
 		return nil, err
 	}
+	c.writeStartCheckpoint(ctx)
 	return c, nil
 }
 
