@@ -114,7 +114,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.expireSeconds` | `CLEARANCE_EXPIRE_SECONDS` | How often expired changes are swept (60). |
 | `core.packetReadsPerHour` | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery served and recorded an hour (empty: `60`; 1 to 100000). Past it a read is 429 and writes no record ([assurance.md](assurance.md)). |
 | `core.maxClockSkew` | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (empty: `5m`; at most `24h`). The core refuses `0` (off) here: off is for `clearance core --memory` test cores. |
-| `core.verifyInterval` | `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (empty: `24h`; at least `1h`); it starts when a pass ends. The core starts from a signed checkpoint and verifies only the records after it; this pass is what finds a record edited in place. A clean pass changes nothing; if a pass finds a bad record, the core refuses every write (503) and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`. A restart does not clear that: the core re-runs the check and refuses to start or finds the record again ([core.md](core.md)). |
+| `core.verifyInterval` | `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (empty: `24h`; at least `1h`); it starts when a pass ends. The core starts from a signed checkpoint and verifies only the records after it; this pass is what finds a record edited in place. A clean pass changes nothing; if a pass finds a bad record, the core refuses every write (503) and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`. A restart does not clear that: the core refuses to start on a bad record the start's own check reaches, and otherwise starts in chain-suspect again from the stored marker, without the background pass, until an operator clears it ([core.md](core.md)). |
 | `gate.agentLogins` | `AGENT_LOGINS` | GitHub logins agents open PRs as (default none). |
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
@@ -325,7 +325,9 @@ helm test clearance -n clearance --logs
 The core re-verifies the whole evidence chain in the background; a record that fails puts it in **chain-suspect**: it refuses
 every write, `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, and the finding is written to the table
 `clearance_chain_suspect`, so a restart starts in chain-suspect again until an operator runs `clearance chain clear-suspect`
-([Recovering from chain-suspect](upgrade.md#recovering-from-chain-suspect)). Two settings make that worth something:
+([Recovering from chain-suspect](upgrade.md#recovering-from-chain-suspect)). That holds only if the marker was written: when
+the insert fails (it is logged at error level) the core refuses writes until it stops, and a restart then starts writable.
+A core rolled back to a release before this one ignores the marker too. Two settings make that worth something:
 
 - **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core.md#the-evidence-ledger-c-3)). Its witness
   countersigns the chain's root, so a rewrite of the chain that keeps every hash link valid (a consistent rewrite) is refused at
@@ -348,7 +350,8 @@ every write, `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":".
             description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in upgrade.md."
   ```
 
-  The core does not serve that gauge on a listener of its own yet, so until it does, alert on what it does serve: `/readyz`
+  The core serves that gauge on its opt-in metrics listener (`CLEARANCE_METRICS_LISTEN`, chart `core.metricsListen`; scrape it
+  only from the peers `networkPolicy.core.metricsFrom` names). With the listener off, alert on what the core does serve: `/readyz`
   answering 503 with `"state":"chain-suspect"` (a blackbox probe that matches the body), or the core pod not ready for longer
   than its start takes, for example `kube_pod_status_ready{namespace="clearance", pod=~"clearance-core-.*", condition="false"} == 1`
   for 10 minutes, with kube-state-metrics.

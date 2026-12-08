@@ -42,10 +42,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   committed when the pass began: rows removed from the tail (or every row) are a bad record, not a shorter clean pass. A clean
   pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
   `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
-  **chain-suspect**, which a restart does not clear (it re-runs the check: the core refuses to start, or its first pass finds
-  the record again; the exception is a tail rewritten consistently above the newest signed checkpoint and above any witnessed
-  ledger checkpoint, which the first pass after a restart accepts and signs, so the evidence ledger and an alert on the
-  chain-suspect `/readyz` answer cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  **chain-suspect**, which a restart does not clear (the core refuses to start on a bad record the start's own check reaches;
+  otherwise, with the marker of CF-7 below, it starts in chain-suspect again and runs no pass, until an operator clears it; a
+  tail rewritten consistently above the newest signed checkpoint and above any witnessed ledger checkpoint is caught only by
+  that marker, so the evidence ledger and an alert on the chain-suspect `/readyz` answer also cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
@@ -60,17 +60,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - **A chain-suspect finding survives a restart until an operator clears it (CF-7).** When a background pass enters
   chain-suspect, the core also writes a marker to the new table `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`,
   `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`); a failed insert is logged at error level and the in-memory state
-  holds anyway. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
+  holds only until the core stops: a restart then finds no marker and starts writable. A core of the release before ignores the
+  marker (it does not know the table), so a rollback starts writable too. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
   its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
   pass), with or without a key; the start's own writes (the signing key, the directory file's record, the start checkpoint) are
   refused and logged without stopping it. So a tail rewritten consistently above the newest signed checkpoint, once found, is no
   longer accepted and signed over after a restart. The new command `clearance chain clear-suspect --dsn <DSN> --reason "<text>"
   [--by <name>]` (`--by` defaults to the OS user) clears every uncleared marker and prints them; it refuses an empty reason and
   does not need the core stopped. The next start appends one `audit.event` (action `chain.suspect.cleared`) per cleared marker,
-  holding the finding's `seq`, `reason` and `found_at` and the clear's `cleared_by`, `cleared_at` and `cleared_reason`, and sets
+  (only at a start that succeeds with no uncleared marker left), holding the finding's `seq`, `reason` and `found_at` and the clear's `cleared_by`, `cleared_at` and `cleared_reason`, and sets
   `recorded` in the same transaction; then the check runs as before, and a bad record still there enters chain-suspect again with
   a new marker. Migration 6 (`chain-suspect`) is an expand migration: the release before runs on its schema (it ignores the
-  marker). Someone who can write to the database can also delete the marker: it guards against a careless or automated restart,
+  marker). With a minted ledger key and no key row yet, a start on a chain-suspect store fails (the first key is minted through
+  `Atomic`, which it refuses). Someone who can write to the database can also delete the marker: it guards against a careless or automated restart,
   and the evidence ledger guards against a database-level attacker. `docs/install.md` adds "Detecting tampering" (turn the
   ledger on; an example alert on `clearance_chain_suspect == 1`), and `docs/upgrade.md` the recovery: investigate, restore if
   needed, clear with a reason, restart.
