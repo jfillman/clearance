@@ -354,7 +354,7 @@ type answerTracker struct {
 
 func (t *answerTracker) note(ctx context.Context, err error) {
 	var ae *client.APIError
-	answered := err == nil || (errors.As(err, &ae) && ae.Status < 500)
+	answered := err == nil || (errors.As(err, &ae) && (ae.Status >= 200 && ae.Status < 300 || ae.Status >= 400 && ae.Status < 500))
 	if !answered && errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}

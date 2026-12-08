@@ -151,4 +151,21 @@ func TestACoreCallThatRunsOutOfTimeCountsAsUnanswered(t *testing.T) {
 	}
 }
 
+// CF-4: only a 2xx or 4xx is an answer; a redirect (the feeds do not follow one) and a 5xx are not.
+func TestOnlyA2xxOr4xxCountsAsTheCoreAnswering(t *testing.T) {
+	w := releasedWorld(t)
+	for status, want := range map[int]bool{204: true, 302: false, 304: false, 400: true, 404: true, 429: true, 500: false, 503: false} {
+		agent.NoteCoreCall(w.a, bg, nil)
+		agent.NoteCoreCall(w.a, bg, &client.APIError{Op: "x", Status: status})
+		if got := agent.CoreAnswered(w.a); got != want {
+			t.Errorf("HTTP %d: answered = %v, want %v", status, got, want)
+		}
+		agent.NoteCoreCall(w.a, bg, &client.APIError{Op: "x", Status: 503})
+		agent.NoteCoreCall(w.a, bg, &client.APIError{Op: "x", Status: status})
+		if got := agent.CoreAnswered(w.a); got != want {
+			t.Errorf("HTTP %d after a 503: answered = %v, want %v", status, got, want)
+		}
+	}
+}
+
 var _ = errors.New

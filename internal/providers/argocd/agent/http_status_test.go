@@ -18,7 +18,7 @@ func (s staticToken) Token(context.Context) (string, error) { return string(s), 
 // CF-4: the read paths keep the HTTP status, so the agent can tell a core that answered (a 4xx, a 429 included) from
 // one that did not (a 5xx).
 func TestCoreReadPathsKeepTheHTTPStatus(t *testing.T) {
-	for _, status := range []int{400, 429, 500, 503} {
+	for _, status := range []int{204, 302, 400, 429, 500, 503} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", status) }))
 		c := &agent.HTTPCore{Feeds: agent.HTTPFeeds{Base: srv.URL, Token: staticToken("t")}}
 		_, _, perr := c.ProtectionSeq(context.Background(), "hangar-prod")
