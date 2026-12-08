@@ -21,7 +21,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
   docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
   The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
-  named port such as `:http` used to render `containerPort: 0`), and reads the port as decimal (`:02000` is 2000).
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
 
 ### Security
 

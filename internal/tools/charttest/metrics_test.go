@@ -108,7 +108,9 @@ func TestMetricsListenWithoutANumericPortIsRefused(t *testing.T) {
 				if err == nil {
 					t.Fatalf("rendered; want a refusal")
 				}
-				if !strings.Contains(out, comp+".metricsListen") {
+				// The values schema refuses a non-numeric port (its message names /core/metricsListen); the template
+				// refuses an out-of-range one (core.metricsListen).
+				if !strings.Contains(out, comp+".metricsListen") && !strings.Contains(out, "/"+comp+"/metricsListen") {
 					t.Fatalf("refused with %q; want it to name %s.metricsListen", out, comp)
 				}
 			})
