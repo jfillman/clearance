@@ -326,7 +326,7 @@ The core re-verifies the whole evidence chain in the background; a record that f
 every write, `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, and the finding is written to the table
 `clearance_chain_suspect`, so a restart starts in chain-suspect again until an operator runs `clearance chain clear-suspect`
 ([Recovering from chain-suspect](upgrade.md#recovering-from-chain-suspect)). That holds only if the marker was written: when
-the insert fails (it is logged at error level) the core refuses writes until it stops, and a restart then starts writable.
+the insert fails (it is logged at error level) the core refuses writes until it stops, and a restart can then start writable.
 A core rolled back to a release before this one ignores the marker too. Two settings make that worth something:
 
 - **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core.md#the-evidence-ledger-c-3)). Its witness

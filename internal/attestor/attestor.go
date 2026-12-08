@@ -171,7 +171,7 @@ func (a *Attestor) Run(ctx context.Context) {
 	}
 }
 
-// Drain processes every queued change that is due, once.
+// Drain processes every queued change that is due, once. In chain-suspect it stops and leaves the queue as it is.
 func (a *Attestor) Drain(ctx context.Context) {
 	if a.suspect() {
 		a.log().ErrorContext(ctx, "attest: the core is in chain-suspect; no attestation is signed until an operator clears it and the core restarts")
@@ -195,6 +195,12 @@ func (a *Attestor) Drain(ctx context.Context) {
 		seqs := slices.Clone(it.seqs)
 		a.mu.Unlock()
 		err := a.processAny(ctx, id, seqs)
+		if errors.Is(err, store.ErrChainSuspect) {
+			// The core entered chain-suspect after the check above: no attempt is counted and nothing is dropped; the
+			// rest of the queue stays as it is.
+			a.log().ErrorContext(ctx, "attest: the core entered chain-suspect; no attestation is signed until an operator clears it and the core restarts", "change", id)
+			return
+		}
 		a.mu.Lock()
 		switch {
 		case err == nil:

@@ -455,3 +455,32 @@ func TestTheSuspectTransitionIsSerialisedWithSigning(t *testing.T) {
 		}
 	})
 }
+
+// CF-7: the core enters chain-suspect after Drain's check and before Process signs. Process refuses with ErrChainSuspect;
+// Drain counts no attempt and drops nothing, however often it happens, and the outcome is attested once the state clears.
+func TestASuspectTransitionDuringDrainConsumesNoAttempt(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New()
+	now := time.Date(2026, 11, 7, 1, 0, 0, 0, time.UTC)
+	k := newKeyless(t)
+	gs := &guardStore{Store: mem}
+	gs.onChange = gs.enter
+	a := &attestor.Attestor{Backend: k.b, Store: gs, Gate: gate.NewService(gate.Config{}, mem, func() time.Time { return now }),
+		Issuer: "clearance", Clock: func() time.Time { return now }}
+	seqs := seedOutcomes(t, mem, now, true)
+	a.Notify(manifestChange().ID, seqs[0])
+	for i := range attestor.MaxAttempts {
+		now = now.Add(10 * time.Minute) // past any retry delay
+		gs.sus.Store(nil)
+		a.Drain(ctx)
+		if gs.ChainSuspect() == nil || k.rekor.Logged() != 0 {
+			t.Fatalf("drain %d: suspect %v, logged %d", i, gs.ChainSuspect(), k.rekor.Logged())
+		}
+	}
+	gs.onChange = nil
+	gs.sus.Store(nil)
+	a.Drain(ctx) // the same instant: a counted attempt would have set a retry delay
+	if _, err := mem.Attestation(ctx, manifestChange().ID); err != nil || k.rekor.Logged() != 1 {
+		t.Fatalf("the outcome was not kept queued with no attempt counted: %v, logged %d", err, k.rekor.Logged())
+	}
+}
