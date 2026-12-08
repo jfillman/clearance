@@ -18,9 +18,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   override it is 69 characters (a claim name may be up to 253). With both values empty and the tested values
   (`existingSecret: clearance-witness-key`) the render parses to the same resources as the previous release (compared as
   decoded documents against a golden file; the YAML text differs only in that names are now quoted). Other values can
-  render differently: an `existingSecret` such as `true` used to render a YAML boolean and now renders a string. The chart README has a section on renaming an installed release in place (one `helm upgrade` with the new
-  `fullnameOverride` and `persistence.existingClaim` set to the current claim; the Service is renamed too, so repoint the
-  callers) and an "Adopting an existing witness" section: pause the callers that request cosignatures, stop the old
+  render differently: an `existingSecret` such as `true` used to render a YAML boolean and now renders a string. The chart README has a section on renaming an installed release in place (pause the callers, scale the old
+  Deployment to 0 and wait for its pods to exit, then one `helm upgrade` that keeps the release's other values and sets the
+  new `fullnameOverride` and `persistence.existingClaim` to the current claim; the Service is renamed too, so repoint the
+  callers before resuming them) and an "Adopting an existing witness" section: pause the callers that request cosignatures, stop the old
   witness and wait for its pods to exit, put its state at `state.json` in the claim root (a missing file is empty state),
   check from a debug pod (the image has no shell), before the new witness starts, that the witness uid can create and
   remove a file in the claim root and replace `state.json` (a sticky root, `t` or `T`, is checked) and that the persisted

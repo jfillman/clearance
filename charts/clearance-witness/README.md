@@ -24,7 +24,7 @@ starts an image as a random uid with group 0 and a read-only root.
 | Value | Default | Meaning |
 |---|---|---|
 | `nameOverride` | `""` | Replaces the chart name in `<release>-<name>` (and the `app.kubernetes.io/name` label). |
-| `fullnameOverride` | `""` | When set, the name of every object the chart renders, truncated to 63 characters. Empty: `<release>-<name>`, as in every earlier release. Setting it on an installed release renames the chart's own claim to `<fullname>-state`, so the witness would start on empty state: set `persistence.existingClaim` to the current claim name in the same upgrade (see "Renaming an installed release in place" below). |
+| `fullnameOverride` | `""` | When set, the name of every object the chart renders, truncated to 63 characters. Empty: `<release>-<name>`, as in every earlier release. The chart's own claim is `<fullname>-state`, appended after that truncation, so a 63-character override gives a 69-character claim name (valid: claim names may be up to 253). Setting it on an installed release renames the chart's own claim, so the witness would start on empty state: set `persistence.existingClaim` to the current claim name in the same upgrade (see "Renaming an installed release in place" below). |
 | `persistence.existingClaim` | `""` | An existing PersistentVolumeClaim to mount as the state volume. When set, the chart renders no claim and `persistence.size`, `storageClass` and `accessMode` are not used. Empty: the chart's own claim, `<fullname>-state`. |
 
 The default names do not change: a release called `clearance-witness` still names its objects
@@ -33,12 +33,20 @@ The default names do not change: a release called `clearance-witness` still name
 ## Renaming an installed release in place
 
 For a release this chart already installed, a new `fullnameOverride` renames every object, including the Service, and
-would move the witness onto a new, empty `<fullname>-state` claim. Do not delete or reinstall anything. Pause the callers
-that request cosignatures, then run one `helm upgrade` that sets the new `fullnameOverride` and
-`persistence.existingClaim` to the current claim name (`<old fullname>-state`; the chart keeps that claim when it stops
-rendering it). Wait for the new pod to be ready and check that `GET /healthz` answers. The Service now has the new name, so
-point every caller at it before you resume them. If the claim is ReadWriteOncePod, the new pod stays pending until the old
-one is gone: scale the old Deployment to 0 first.
+would move the witness onto a new, empty `<fullname>-state` claim. Do not delete or reinstall anything.
+
+1. Pause the callers that request cosignatures.
+2. Stop the old witness, whatever the claim's access mode: `kubectl scale deployment <old fullname> --replicas=0`, then
+   `kubectl wait --for=delete pod -l <its selector>`. An accepted in-flight request could otherwise be saved by the old
+   witness after the new one has loaded its state, and a ReadWriteOncePod claim could not be mounted by the new pod
+   anyway.
+3. Run one `helm upgrade` that keeps the release's other values and sets the two new ones: pass the release's existing
+   values file (`-f your-values.yaml`) or `--reuse-values`, plus
+   `--set fullnameOverride=<new name> --set persistence.existingClaim=<old fullname>-state`. Without the other values
+   (`existingSecret`, for one) the upgrade renders an empty signing-key secret name and fails. The chart keeps the old
+   claim when it stops rendering it.
+4. Wait for the new pod to be ready and check that `GET /healthz` answers.
+5. The Service now has the new name: point every caller at it, then resume them.
 
 ## Adopting an existing witness
 
