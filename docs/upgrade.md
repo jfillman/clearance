@@ -148,7 +148,7 @@ pass to read the whole chain once.
 Migration 6 (`chain-suspect`, release 0.65.0) is an expand migration: one new table, `clearance_chain_suspect`, a row per finding of
 the background verification (CF-7). The core writes a row when it enters chain-suspect, reads the uncleared rows at every start, and
 records a clear in the chain at the next start after `clearance chain clear-suspect`. A core of the release before runs on the new
-schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its own start verification may still find the bad record and refuse the start, or its background pass may find it and block writes again. Do not roll back a core that is in
+schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its own start verification may still find the bad record and refuse the start; it has no background pass and no chain-suspect state, so nothing blocks writes for a bad record its start does not reach. Do not roll back a core that is in
 chain-suspect.
 
 ## Restoring from a backup

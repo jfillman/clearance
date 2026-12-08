@@ -1419,7 +1419,8 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     with an alert that fires on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect == 1`
     once the metrics listener is on ([Detecting tampering](install.md#detecting-tampering)). A rollback to the release before
     ignores the marker (it does not know the table), so it can start writable; its own start verification may still find the
-    bad record and refuse the start, or its background pass may find it and block writes again (with no marker).
+    bad record and refuse the start; it has no background pass and no chain-suspect state, so nothing blocks writes for a bad
+    record its start does not reach.
   - With no key (no checkpoint can be written) the loop still
     runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
     the signal, and the gauge and the log are for alerting.
