@@ -9,6 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-08
+
 ### Fixed
 
 - Argo CD agent: an Application an exemption released, and that the rule gates again, now waits for the core to take its
@@ -2951,7 +2953,25 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/jfillman/clearance/compare/v0.64.0...v0.65.0
+[0.64.0]: https://github.com/jfillman/clearance/compare/v0.63.0...v0.64.0
+[0.63.0]: https://github.com/jfillman/clearance/compare/v0.62.0...v0.63.0
+[0.62.0]: https://github.com/jfillman/clearance/compare/v0.61.0...v0.62.0
+[0.61.0]: https://github.com/jfillman/clearance/compare/v0.60.0...v0.61.0
+[0.60.0]: https://github.com/jfillman/clearance/compare/v0.59.0...v0.60.0
+[0.59.0]: https://github.com/jfillman/clearance/compare/v0.58.0...v0.59.0
+[0.58.0]: https://github.com/jfillman/clearance/compare/v0.57.3...v0.58.0
+[0.57.3]: https://github.com/jfillman/clearance/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/jfillman/clearance/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/jfillman/clearance/compare/v0.57.0...v0.57.1
+[0.57.0]: https://github.com/jfillman/clearance/compare/v0.56.0...v0.57.0
+[0.56.0]: https://github.com/jfillman/clearance/compare/v0.55.0...v0.56.0
+[0.55.0]: https://github.com/jfillman/clearance/compare/v0.54.0...v0.55.0
+[0.54.0]: https://github.com/jfillman/clearance/compare/v0.53.0...v0.54.0
+[0.53.0]: https://github.com/jfillman/clearance/compare/v0.52.2...v0.53.0
+[0.52.2]: https://github.com/jfillman/clearance/compare/v0.52.1...v0.52.2
+[0.52.1]: https://github.com/jfillman/clearance/compare/v0.52.0...v0.52.1
 [0.52.0]: https://github.com/jfillman/clearance/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/jfillman/clearance/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/jfillman/clearance/compare/v0.49.0...v0.50.0
