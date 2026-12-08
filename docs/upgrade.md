@@ -121,6 +121,36 @@ are built by the migration itself, before the core serves, not in the background
 to the chain while it runs, so on a long chain plan the first start of the new release for that wait (the pull request that added it
 reports the time measured on a one-million-record chain). A rollback keeps the indexes.
 
+Migration 5 (`verified-checkpoints`, release 0.65.0) is an expand migration: one new table, `clearance_verified_checkpoints`, that the
+core writes after it has verified the chain from genesis and reads at the next start, to verify only the records after the newest
+checkpoint it signed (FS-4; [core.md](core.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
+reads the table), so rolling back works, and `internal/store/pg` tests exactly that. The first start after the upgrade verifies from
+genesis, as every start did, and writes the first checkpoint; a core with no ledger log key and no signing key writes none and always
+verifies from genesis. A rollback keeps the table: the older core appends to the chain without touching it, and the newer core, when it
+returns, starts from the old checkpoint and verifies the records written since. Restoring a pre-upgrade backup drops the table with the
+rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
+start refuses a chain shorter than a checkpoint it can read.
+
+## Restoring from a backup
+
+From release 0.65.0, restoring the database from a backup older than the last start makes the next start refuse with:
+
+```
+pg: the chain is shorter than a signed verified checkpoint: it was truncated or restored from an older copy
+```
+
+The refusal is expected. `clearance_verified_checkpoints` still holds checkpoints the core signed after the backup was taken, for
+records the restored chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
+checkpoints past the restored chain's length, then start the core again:
+
+```sql
+DELETE FROM clearance_verified_checkpoints
+WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
+```
+
+The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
+restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint (see above).
+
 ## Argo CD provider: the three vocabulary settings
 
 Before this release the Argo CD agent and plugin read three names that were built in: the Application label that names the app,

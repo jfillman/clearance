@@ -197,8 +197,12 @@ type Options struct {
 	// batch, with the records verified so far and the chain's length when the read began. It runs on the verifying
 	// goroutine, so it must not block. Later verifications (Reader.Verify, a re-verify) never call it.
 	Progress func(verified, of int64)
-	MaxConns int32        // pool size (default pgxpool's)
-	Logger   *slog.Logger // default slog.Default()
+	// CheckpointKeys returns the keys the core holds, to verify the signed verified checkpoints Open may start from (FS-4).
+	// nil, or an error: Open verifies from genesis and says why.
+	CheckpointKeys func(ctx context.Context) ([]CheckpointVerifier, error)
+	rowRead        func()       // test hook: called for every chain row the verification reads
+	MaxConns       int32        // pool size (default pgxpool's)
+	Logger         *slog.Logger // default slog.Default()
 	// CoreVersion is the running core's release (X.Y.Z, with or without a v). The schema version guard (N-6b) refuses to
 	// open a database whose schema needs a newer core; "" or a version that is not X.Y.Z (a development build) is not guarded.
 	CoreVersion string
@@ -345,6 +349,9 @@ type Store struct {
 	committed evidence.Checkpoint
 
 	build indexBuild
+
+	start         StartInfo
+	fullyVerified evidence.Checkpoint // what Open verified from genesis (zero: it started from a checkpoint)
 }
 
 var _ store.Store = (*Store)(nil)
@@ -377,12 +384,25 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	}
 	vopt := s.opt
 	s.Reader.opt.Progress = nil // only this first verification reports progress
-	cp, err := verifyStream(ctx, s.conn, evidence.Start, vopt, nil)
+	from, start, err := s.chooseStart(ctx)
 	if err != nil {
 		s.Close()
 		return nil, err
 	}
-	s.committed = cp
+	if start.FromCheckpoint {
+		opt.Logger.Info("clearance store: verified from checkpoint", "count", start.Count, "at", start.At.Format(time.RFC3339))
+	} else {
+		opt.Logger.Info("clearance store: verified from genesis", "why", start.Why)
+	}
+	cp, err := verifyStream(ctx, s.conn, from, vopt, nil)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.committed, s.start = cp, start
+	if !start.FromCheckpoint {
+		s.fullyVerified = cp
+	}
 	opt.Logger.Info("clearance store open", "records", cp.Count, "head", cp.Head)
 	// Only the process that holds the writer advisory lock (s.lock, above) starts this build, and only after it has
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
@@ -493,6 +513,9 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 				}
 				if each != nil {
 					each(seq, hash)
+				}
+				if opt.rowRead != nil {
+					opt.rowRead()
 				}
 				n++
 			}

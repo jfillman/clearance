@@ -18,6 +18,18 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   recorded in `NOTICE`), so on Argo CD 3.6 with `CLEARANCE_ARGOCD_GLOB=3.6` set the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
   The value is trimmed; unset, empty or blank selects `3.5`; a value other than `3.5` or `3.6` stops the plugin at start. Off by default; no new module dependency.
 
+- **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
+  checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
+  ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
+  checkpoint whose signature verifies with a key the core holds. A chain shorter than a signed checkpoint, or whose record at the
+  checkpoint has another hash (a rewrite from an earlier record, however consistent), is refused at start with a named error;
+  a checkpoint that does not verify (or is malformed, including an infinite time) is skipped and logged, and the start falls back to
+  genesis. A checkpoint is never replaced: when a row already exists for the count (for example one signed by a rotated-out key),
+  the core logs that it was not replaced instead of success. The start logs where it began.
+  Migration 5 (`verified-checkpoints`) is an expand migration: the release before runs on its schema. The first start after the
+  upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
+  the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
+
 ### Changed
 
 - CI no longer checks out the Autopilot repository to compare the embedded agent-definition schema. The schema is published
