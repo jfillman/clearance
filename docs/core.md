@@ -1403,11 +1403,11 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
       first pass starts at once after a start from a checkpoint (about a minute after a start from genesis) and verifies at about
       30,000 to 60,000 records/s depending on CPU, so it ends in well under a minute; 2 h covers chains of 100M records and
       more at the low rate. There is no `> 0` guard on purpose: a core that never completes a first pass should fire, and a guard
-      would silence exactly that. A core whose pass keeps failing fires too. The `for: 2h` hold is by series continuity, not process lifetime: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts.
+      would silence exactly that. A core whose pass keeps failing fires too. The `for: 2h` hold is by series continuity, not process lifetime: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod does not reset it as long as every evaluation still finds the series with the same labels, so the hold can complete across such restarts.
       `verifiedStaleAfter` must be longer than `core.verifyInterval`. A finding does not move the timestamp, which stays at the
       last clean pass, so after a finding the stale alert fires once that pass is older than `verifiedStaleAfter` for 2 h; the
       critical alert fires at once (`for: 0m`). After a restart the timestamp is 0 again (the core keeps it in memory) and a core
-      that re-enters chain-suspect never sets it, so the stale alert then fires once the condition has held 2 h. Route the critical one first.
+      that re-enters chain-suspect never sets it, so the stale alert then fires once the condition has held 2 h (sooner if it was already pending and the series carried across the restart). Route the critical one first.
       Both alerts match only this release's series: the PodMonitor attaches the pod's `app.kubernetes.io/instance` label
       (`app_kubernetes_io_instance`) and the namespace, and the rules select on both.
 - **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
