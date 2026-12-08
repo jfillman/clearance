@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/observe"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
@@ -505,5 +506,25 @@ func TestAdmissionAuditOnAnAllowedRequestIsKept(t *testing.T) {
 	got, _ := ac["admission_audit"].(string)
 	if got != "validation.policy.admission.k8s.io/validation_failure: "+note {
 		t.Fatalf("admission_audit %q", got)
+	}
+}
+
+// The cap on admission_audit is in bytes and never ends inside a multi-byte character: the value stays valid UTF-8.
+func TestAdmissionAuditCutKeepsValidUTF8(t *testing.T) {
+	const key = "validation.policy.admission.k8s.io/validation_failure"
+	prefix := len(key) + len(": ")
+	// The first byte of a two-byte character sits at offset 3499, so a plain cut at 3500 would split it.
+	note := strings.Repeat("a", 3499-prefix) + strings.Repeat("é", 10)
+	r := newRig(t)
+	r.push(auditEv(human, "kubectl/v1.36.0", "update", "deployments", "shop", "web", 200, map[string]any{
+		"annotations": map[string]any{key: note}}))
+	r.drain()
+	obs := r.core.kind("observation")
+	if len(obs) != 1 {
+		t.Fatalf("%d observations", len(obs))
+	}
+	got, _ := sub(obs[0], "action")["admission_audit"].(string)
+	if !utf8.ValidString(got) || len(got) != 3499 {
+		t.Fatalf("valid=%v len=%d, want valid UTF-8 of 3499 bytes", utf8.ValidString(got), len(got))
 	}
 }

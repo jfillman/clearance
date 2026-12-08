@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
@@ -27,6 +28,9 @@ func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 func cut(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) { // never end inside a multi-byte character: the text stays valid UTF-8
+		n--
 	}
 	return s[:n]
 }

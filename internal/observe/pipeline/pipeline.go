@@ -338,7 +338,7 @@ func (p *Pipeline) monitoring(e *Event) bool {
 // carve-out from monitoring-protection: a succeeded write by an exactly named controller to its own webhook
 // configurations. A refused attempt is never exempt, and nothing else (audit-policy, other kinds) is reachable here.
 func (p *Pipeline) exempt(e *Event) string {
-	if e.Provider != Kubernetes || !e.Succeeded {
+	if e.Provider != Kubernetes || !e.Succeeded || e.AdmissionAudit { // an Audit-mode hit is always recorded, never exempted
 		return ""
 	}
 	for _, x := range p.rs.monitoring.KubernetesExempt {
