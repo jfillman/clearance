@@ -269,14 +269,18 @@ func suspectError(sp *store.Suspect) error {
 func (s *Store) ChainSuspect() *store.Suspect { return s.suspect.Load() }
 
 // EnterChainSuspect puts the store in the chain-suspect state (FS-5): every Atomic from now on returns an error that wraps
-// store.ErrChainSuspect, and nothing clears it but a restart. The first call wins, so the state names the first bad record
-// found. A write already in flight finishes; none starts after this returns.
+// store.ErrChainSuspect, and nothing clears it in a running store. The first call wins, so the state names the first bad
+// record found. A write already in flight finishes; none starts after this returns. The first call also writes a durable
+// marker (CF-7), so the next open starts in chain-suspect until an operator clears it; a marker that cannot be written is
+// logged at error level, and the in-memory state holds all the same.
 func (s *Store) EnterChainSuspect(bad *evidence.BadRecord) {
-	s.suspect.CompareAndSwap(nil, &store.Suspect{Seq: bad.Seq, Reason: bad.Reason})
-	func() { // returns once an Atomic that started before the swap has finished
-		s.mu.Lock()
-		defer s.mu.Unlock()
-	}()
+	sp := &store.Suspect{Seq: bad.Seq, Reason: bad.Reason}
+	won := s.suspect.CompareAndSwap(nil, sp)
+	s.mu.Lock() // taken once an Atomic that started before the swap has finished
+	defer s.mu.Unlock()
+	if won {
+		s.writeMarker(sp)
+	}
 }
 
 // VerifyChain verifies the chain from genesis up to the count this store has committed when the pass begins, on the read

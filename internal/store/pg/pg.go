@@ -355,13 +355,16 @@ type Store struct {
 	start         StartInfo
 	fullyVerified evidence.Checkpoint // what Open verified from genesis (zero: it started from a checkpoint)
 
-	suspect atomic.Pointer[store.Suspect] // set by EnterChainSuspect (FS-5); never cleared: a restart is the only way out
+	// suspect is set by EnterChainSuspect (FS-5), or by Open from a chain-suspect marker no operator has cleared (CF-7). It
+	// is never cleared in a running store.
+	suspect atomic.Pointer[store.Suspect]
 }
 
 var _ store.Store = (*Store)(nil)
 
 // Open opens the writer: takes the lock (store.ErrWriterLocked if another writer has it), migrates (the versioned list, after the version guard), verifies
-// the chain from genesis and reads its head.
+// the chain from genesis and reads its head. It then reads the chain-suspect markers (CF-7): an uncleared one opens the store in
+// chain-suspect; with none, each cleared marker not yet in the chain is recorded there.
 func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 	opt = opt.withDefaults()
 	cfg, hook, err := poolConfig(dsn, opt, false)
@@ -408,6 +411,12 @@ func Open(ctx context.Context, dsn string, opt Options) (*Store, error) {
 		s.fullyVerified = cp
 	}
 	opt.Logger.Info("clearance store open", "records", cp.Count, "head", cp.Head)
+	// CF-7: a chain-suspect marker that no operator has cleared puts the store back in chain-suspect; else each clear not yet
+	// in the chain is recorded there.
+	if err := s.openSuspect(ctx, list); err != nil {
+		s.Close()
+		return nil, err
+	}
 	// Only the process that holds the writer advisory lock (s.lock, above) starts this build, and only after it has
 	// started serving. A future warm standby builds the indexes only after it has taken the lock: two builders would find
 	// each other's in-progress (INVALID) index and fight over it.
@@ -555,13 +564,20 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 // starts nothing. The tx's own methods detach the same way, since fn
 // passes them the caller's context. The same goes for the reconnect and re-lock in ensureWriter.
 func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err error) {
+	return s.atomic(ctx, func(t *tx) error { return fn(t) })
+}
+
+// atomic is Atomic with the transaction itself, for the store's own writes that need a statement no store.Tx method makes
+// (recording a cleared chain-suspect marker, CF-7). Every rule of Atomic holds: one writer, the chain-suspect refusal, the
+// detached and bounded context.
+func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return errors.New("pg: store closed")
 	}
 	if sp := s.suspect.Load(); sp != nil {
-		return suspectError(sp) // FS-5: the chain failed a full verification; nothing is written (a restart re-runs the check)
+		return suspectError(sp) // FS-5: the chain failed a full verification; nothing is written (CF-7: a restart keeps it)
 	}
 	if err := ctx.Err(); err != nil {
 		return err // not started: nothing was written

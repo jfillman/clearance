@@ -44,6 +44,23 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   checkpoint covers, so the backup must be trusted for other reasons; a chain head is not comparable with a
   witnessed ledger root, which the core's start checks itself). Ships
   with FS-4.
+- **A chain-suspect finding survives a restart until an operator clears it (CF-7).** When a background pass enters
+  chain-suspect, the core also writes a marker to the new table `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`,
+  `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`); a failed insert is logged at error level and the in-memory state
+  holds anyway. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
+  its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
+  pass), with or without a key; the start's own writes (the signing key, the directory file's record, the start checkpoint) are
+  refused and logged without stopping it. So a tail rewritten consistently above the newest signed checkpoint, once found, is no
+  longer accepted and signed over after a restart. The new command `clearance chain clear-suspect --dsn <DSN> --reason "<text>"
+  [--by <name>]` (`--by` defaults to the OS user) clears every uncleared marker and prints them; it refuses an empty reason and
+  does not need the core stopped. The next start appends one `audit.event` (action `chain.suspect.cleared`) per cleared marker,
+  holding the finding's `seq`, `reason` and `found_at` and the clear's `cleared_by`, `cleared_at` and `cleared_reason`, and sets
+  `recorded` in the same transaction; then the check runs as before, and a bad record still there enters chain-suspect again with
+  a new marker. Migration 6 (`chain-suspect`) is an expand migration: the release before runs on its schema (it ignores the
+  marker). Someone who can write to the database can also delete the marker: it guards against a careless or automated restart,
+  and the evidence ledger guards against a database-level attacker. `docs/install.md` adds "Detecting tampering" (turn the
+  ledger on; an example alert on `clearance_chain_suspect == 1`), and `docs/upgrade.md` the recovery: investigate, restore if
+  needed, clear with a reason, restart.
 
 ### Changed
 

@@ -21,6 +21,7 @@ session. It is one Go module, `github.com/jfillman/clearance`, built as one stat
 | `clearance attest verify` | Verifies a change attestation bundle offline ([Change attestations](#change-attestations)): `--file` (the bundle, or `-` for stdin), `--subject <alg>:<hex>` (repeatable: digests the statement must name), and either `--key` (a static key's public half, PEM, or the core's JWKS) or `--trust-root`, `--identity`, `--issuer` and `--rekor-key` (keyless; `--trust-root` may be a Sigstore TrustedRoot JSON, which carries Rekor's keys, so no `--rekor-key`). Exit 0 verified, 1 not. | Built |
 | `clearance trust-root build` | Builds the Sigstore TrustedRoot JSON from public PEM chains and Rekor public keys, each with its validity window: `--fulcio <chain.pem>[,start=..,end=..,uri=..]` and `--rekor <key.pem>[,start=..,end=..,url=..]`, repeatable, `--out`. Checks each chain (one chain, ends self-signed) and orders it, so the same inputs give the same bytes. See [Trusted root](#trusted-root-c-2a). | Built |
 | `clearance chain verify` | Verifies an evidence chain from genesis, from a JSONL dump (`--file`, `-` for stdin) or a read-only Postgres connection (`--dsn`, default `$CLEARANCE_DSN`). `--anchor <count>:<head>` checks that a checkpoint taken elsewhere is still held, which catches truncation. | Built |
+| `clearance chain clear-suspect` | Clears the chain-suspect markers after an investigation (`--dsn`, default `$CLEARANCE_DSN`; `--reason`, required; `--by`, default the OS user). The core's next start records each clear in the chain as an `audit.event` and re-runs the check ([The store](#the-store-internalstore)). | Built |
 | `clearance packet` | The evidence packet job (C-5): a date range and scope to canonical JSON, CSV projections and a PDF, with the originals an offline verifier needs (the records as hashed, an inclusion proof for each under the witnessed checkpoint, the checkpoint with its countersignatures, the attestation bundles). `--dsn` (read-only) or `--file`, `--out`, `--from`/`--to`/`--days`, `--scope`, `--view packet\|freeze\|incident`. `clearance packet oscal` writes the control mappings as a (signed) OSCAL component definition. See [packet.md](packet.md). | Built (C-5) |
 | `clearance ledger keygen` | Makes a signing key for the evidence ledger's log (`--name <origin>`) or a witness (`--witness`): the secret key goes to `--out` (a new file, mode 0600; an existing file is never replaced) and only the public key is printed. See [The evidence ledger](#the-evidence-ledger-c-3). | Built (C-3) |
 | `clearance register` | A customer's CI registers what it deploys with the deployment gate (the diff of two rendered manifest directories), authenticated by the workflow's GitHub Actions OIDC token, a trusted CI issuer's token (GitLab CI: `id_tokens`, [Register from GitLab CI](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run)) or `--token-file`. The flags of the Python command it replaced (v0.29.0 and before), except that `--paths-from-git` with a base is refused, because the binary does not shell out. The `register/action.yml` GitHub Action builds this binary at its own ref. Without it, the paths are the files that differ between `--before` and `--after`. | Built |
@@ -1348,21 +1349,46 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     `clearance_chain_suspect` is 1; and `/readyz` answers 503 with `{"state":"chain-suspect","seq":N,"reason":"..."}`, the first bad
     record and why. Reads still answer on the pod itself, but the failing `/readyz` takes the pod out of its Service, so during
     chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation.
-    **A restart does not clear chain-suspect; it only re-runs the check**, and where the bad record lies decides how. A bad
+    **A restart does not clear chain-suspect.** Where the bad record lies decides what a restart sees. A bad
     record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
     verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never
     runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
-    (`ErrCheckpointHeadMismatch`, [Upgrading](upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Only a bad record below
-    the selected checkpoint, which the start does not re-read, gets past the start: the core accepts writes until its first
-    background pass, which runs with no delay after a start from a checkpoint and finds the same record again.
-    **One case is not found again:** a tail rewritten consistently (every hash link valid) above the newest signed checkpoint, with
-    no witnessed ledger checkpoint covering it (the ledger detects a rewrite only within the size its witnesses countersigned). The start checks only that the records after the checkpoint link up, so it
-    accepts the rewritten tail as the committed head, and the first pass verifies clean and signs a new checkpoint over it. A
-    restart therefore re-runs the check: a bad record below the selected checkpoint, or a mismatch with the witnessed ledger,
-    is found again; a consistent rewrite above the newest checkpoint without the ledger is not. The
-    [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot match, together with an alert that fires before anyone restarts the core
-    (on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect` once the metrics listener is on),
-    is what covers that case. With no key (no checkpoint can be written) the loop still
+    (`ErrCheckpointHeadMismatch`, [Upgrading](upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Every other finding gets
+    past the start's own check, and the marker below keeps the core in chain-suspect.
+  - **The chain-suspect marker (CF-7).** When a pass enters chain-suspect, the store also writes a row to
+    `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`, and `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`)
+    on the writer connection. If that insert fails it is logged at error level and the core stays in chain-suspect anyway: the
+    barrier never depends on the insert. At every start, after the migrations and the start's verification, `pg.Open` reads the
+    uncleared marker with the lowest `seq`; if there is one the core **starts in chain-suspect** with that `seq` and `reason`:
+    every write is refused (503), `/readyz` answers the same 503 body as before the restart, `clearance_chain_suspect` is 1,
+    reads still answer, and the background loop does not run. The rest of the start runs as usual (with or without a key); the
+    writes it would make (publishing the signing key, the directory file's record, the start checkpoint) are refused and logged
+    at error level, and do not stop the start. A marker table that cannot be read refuses the start. The table is not part of the
+    evidence chain, and `clearance chain verify` never reads it. This matters most for a tail rewritten consistently (every
+    hash link valid) above the newest signed checkpoint: after a restart the start accepts the rewritten tail as the committed
+    head and a pass would verify clean, so without the marker the core would accept writes and sign a checkpoint over the
+    rewrite.
+  - **Clearing it.** Only an operator clears a marker, after investigating:
+    `clearance chain clear-suspect --dsn <DSN> --reason "<text>" [--by <name>]` (`--dsn` defaults to `$CLEARANCE_DSN`, `--by` to
+    the OS user; the `CLEARANCE_DB_AUTH` settings apply as for `chain verify`). It sets `cleared_at`, `cleared_by` and
+    `cleared_reason` on every uncleared marker in one transaction and prints each one it cleared. It refuses an empty reason
+    (exit 2, nothing changed), a reason over 512 bytes and a name over 128 bytes or on more than one line, so the record below holds
+    them whole. It does not need the core stopped: a running core keeps its in-memory state until it restarts.
+  - **What a clear records.** At the next start, for each cleared marker whose `recorded` is false, the core appends one
+    `audit.event` record (the existing kind; `provider` the core, `ts`, `tool` and `provider` verified, the rest claimed) and
+    sets `recorded`, in one transaction. Its `audit` object is: `action` `chain.suspect.cleared`, `actor`
+    `{"type":"operator","id":<cleared_by>}`, `target` `{"type":"evidence-record","id":<seq>}`, `result` `ok`, `occurred_at` the
+    clear's time, and `detail` with `marker_id`, `seq`, `reason`, `found_at`, `cleared_by`, `cleared_at` and `cleared_reason`.
+    A clear that cannot be recorded is logged at error level and tried again at the next start. A clear is not a verdict on the
+    chain: the start and the first background pass run as above, and a bad record still there puts the core in chain-suspect
+    again, with a new marker.
+  - **The limit.** Someone who can write to the database can also delete or clear the marker. The marker guards against a
+    careless or automated restart; the [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot
+    match, guards against a database-level attacker (it detects a rewrite within the size its witnesses countersigned), together
+    with an alert that fires on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect == 1`
+    once the metrics listener is on ([Detecting tampering](install.md#detecting-tampering)). A rollback to the release before
+    does not read the marker either: it starts writable until the new release starts again.
+  - With no key (no checkpoint can be written) the loop still
     runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
     the signal, and the gauge and the log are for alerting.
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records

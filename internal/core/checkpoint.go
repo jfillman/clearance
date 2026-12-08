@@ -12,6 +12,7 @@ import (
 	"golang.org/x/mod/sumdb/note"
 
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/pg"
 )
 
@@ -92,6 +93,8 @@ func (c *Core) writeStartCheckpoint(ctx context.Context) {
 	}
 	wrote, err := w.WriteStartCheckpoint(ctx, sg)
 	switch {
+	case errors.Is(err, store.ErrChainSuspect):
+		c.log.ErrorContext(ctx, "store: no verified checkpoint is written: the core is in chain-suspect", "error", err)
 	case errors.Is(err, pg.ErrCheckpointExists):
 		c.log.WarnContext(ctx, "store: a verified checkpoint already exists at this count and was not replaced; if it is signed by a key this core no longer holds, the next start verifies from genesis again until the chain grows and a new checkpoint is written", "error", err)
 	case err != nil:

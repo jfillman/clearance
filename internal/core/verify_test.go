@@ -203,17 +203,31 @@ func TestBackgroundVerifyFindsAnInPlaceEditAndTheCoreRefusesWrites(t *testing.T)
 	}
 	c.Close()
 
-	// A restart: the signed checkpoint covers record 4, so the open does not re-read it, and the background pass finds it.
+	// A restart: the finding's marker (CF-7) puts the restarted core in chain-suspect before it serves a write.
 	c2 := verifyCore(t, dsn, sg, &logs)
-	if code := c2.post(t); code != 200 {
-		t.Fatalf("a restarted core serves until the pass runs: %d", code)
-	}
-	c2.verifyOnce(ctx)
 	if code := c2.post(t); code != 503 {
-		t.Fatalf("after the pass on the restarted core: %d", code)
+		t.Fatalf("a write on the restarted core: %d", code)
 	}
 	if code, body := c2.readyz(t); code != 503 || !strings.Contains(body, `"seq":4`) {
 		t.Fatalf("readyz after restart: %d %s", code, body)
+	}
+	c2.Close()
+
+	// Cleared without undoing the edit: the signed checkpoint covers record 4, so the open does not re-read it, the core
+	// serves until the pass, and the background pass finds it again.
+	if _, err := pg.ClearChainSuspect(ctx, dsn, pg.Options{}, "ops", "a test clear"); err != nil {
+		t.Fatal(err)
+	}
+	c3 := verifyCore(t, dsn, sg, &logs)
+	if code := c3.post(t); code != 200 {
+		t.Fatalf("a restarted core after a clear serves until the pass runs: %d", code)
+	}
+	c3.verifyOnce(ctx)
+	if code := c3.post(t); code != 503 {
+		t.Fatalf("after the pass on the restarted core: %d", code)
+	}
+	if code, body := c3.readyz(t); code != 503 || !strings.Contains(body, `"seq":4`) {
+		t.Fatalf("readyz after the pass: %d %s", code, body)
 	}
 }
 

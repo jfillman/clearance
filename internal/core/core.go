@@ -681,6 +681,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		cfg.Progress = &StartProgress{}
 	}
 	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
+	if cs, ok := st.(store.ChainSuspecter); ok && cs.ChainSuspect() != nil {
+		c.progress.setSuspect() // CF-7: an uncleared chain-suspect marker; the store refuses writes and the verifier does not run
+	}
 	if err := c.wire(ctx); err != nil {
 		c.Close()
 		return nil, err
@@ -756,7 +759,10 @@ func (c *Core) wire(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("core: CLEARANCE_DIRECTORY_FILE: %w", err)
 		}
-		if err := c.recordDirectory(ctx, snap, nil); err != nil {
+		if err := c.recordDirectory(ctx, snap, nil); errors.Is(err, store.ErrChainSuspect) {
+			// CF-7: in chain-suspect nothing is recorded, and nothing the directory decides can be either; the start goes on.
+			c.log.ErrorContext(ctx, "gate: the directory file's record is not written: the core is in chain-suspect", "sha256", snap.Hash)
+		} else if err != nil {
 			return err
 		}
 		ld.OnChange = c.recordDirectory
@@ -912,7 +918,12 @@ func (c *Core) useKey(ctx context.Context, s token.Signer) error {
 	}
 	if err := c.Store.Atomic(ctx, func(tx store.Tx) error {
 		return tx.UseSigningKey(ctx, store.SigningKey{KeyID: j.Kid, JWK: raw}, c.clock().UTC())
-	}); err != nil {
+	}); errors.Is(err, store.ErrChainSuspect) {
+		// CF-7: the core starts in chain-suspect and writes nothing, so the key is not published; the start goes on, so
+		// /readyz can say why the core is not ready and the chain can still be read.
+		c.log.ErrorContext(ctx, "clearance tokens: the signing key is not published: the core is in chain-suspect", "kid", j.Kid)
+		return nil
+	} else if err != nil {
 		return fmt.Errorf("core: publishing the signing key: %w", err)
 	}
 	c.log.InfoContext(ctx, "clearance tokens: signing", "kid", j.Kid)

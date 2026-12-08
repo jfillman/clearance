@@ -169,7 +169,7 @@ func (h *Handler) finish(w http.ResponseWriter, out Verdict, err error) {
 	case errors.As(err, &br):
 		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": br.Message})
 	case errors.Is(err, store.ErrChainSuspect):
-		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing; a restart re-runs the check and does not clear this"})
+		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing; a restart does not clear this"})
 	case err != nil:
 		if h.Log != nil {
 			h.Log.Error("provenance: failed", "error", err.Error())

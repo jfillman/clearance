@@ -318,6 +318,43 @@ helm test clearance -n clearance --logs
   needs no migration step. Check the release notes for any that does.
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release.
 
+## Detecting tampering
+
+The core re-verifies the whole evidence chain in the background; a record that fails puts it in **chain-suspect**: it refuses
+every write, `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, and the finding is written to the table
+`clearance_chain_suspect`, so a restart starts in chain-suspect again until an operator runs `clearance chain clear-suspect`
+([Recovering from chain-suspect](upgrade.md#recovering-from-chain-suspect)). Two settings make that worth something:
+
+- **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core.md#the-evidence-ledger-c-3)). Its witness
+  countersigns the chain's root, so a rewrite of the chain that keeps every hash link valid (a consistent rewrite) is refused at
+  start whenever it falls within the size the witnesses countersigned. Without the ledger nothing outside the database sees such a
+  rewrite.
+- **Alert on chain-suspect**, so a person looks before anyone restarts or rolls back the core. The gauge is
+  `clearance_chain_suspect` (1 in chain-suspect, else 0). For example, as a Prometheus rule:
+
+  ```yaml
+  groups:
+    - name: clearance-chain
+      rules:
+        - alert: ClearanceChainSuspect
+          expr: clearance_chain_suspect == 1
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The Clearance evidence chain failed a full verification: the core refuses every write"
+            description: "Do not restart or roll back the core. Read /readyz (port-forward) for the bad seq, then follow the chain-suspect recovery in upgrade.md."
+  ```
+
+  The core does not serve that gauge on a listener of its own yet, so until it does, alert on what it does serve: `/readyz`
+  answering 503 with `"state":"chain-suspect"` (a blackbox probe that matches the body), or the core pod not ready for longer
+  than its start takes, for example `kube_pod_status_ready{namespace="clearance", pod=~"clearance-core-.*", condition="false"} == 1`
+  for 10 minutes, with kube-state-metrics.
+
+**The limit.** Someone who can write to the database can also delete or clear the marker, as they can edit the chain. The marker
+guards against a careless or automated restart of a suspect core; the ledger and its witnesses guard against a database-level
+attacker.
+
 ## The one-writer rule
 
 The evidence chain is a hash chain: every record names the hash of the one before. Two writers would each extend

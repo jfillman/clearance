@@ -30,8 +30,9 @@ const Genesis = "000000000000000000000000000000000000000000000000000000000000000
 var ErrWriterLocked = errors.New("store: another Clearance writer holds the database")
 
 // ErrChainSuspect is what Atomic returns once a full verification of the chain found a bad record (FS-5): the store
-// writes nothing more until the process restarts. The HTTP layers answer 503.
-var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written; a restart re-runs the check and does not clear this")
+// writes nothing more. A restart keeps the state (CF-7: the Postgres store keeps a marker until an operator clears it).
+// The HTTP layers answer 503.
+var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written; a restart does not clear this, clearance chain clear-suspect does")
 
 // Suspect says which record failed a full verification of the chain, and why.
 type Suspect struct {

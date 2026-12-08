@@ -129,8 +129,8 @@ const personWrite = " The call may carry X-Clearance-Via (cli, web, slack, api, 
 	"CLEARANCE_FRESH_AUTH_DELEGATES=require demands."
 
 // suspectErr is the 503 of a gate or provenance write once a full verification of the chain found a bad record (FS-5): the
-// store refuses every write. A restart does not clear it: the restarted core re-runs the check.
-var suspectErr = Response{503, "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again", ErrorResponse{}}
+// store refuses every write. A restart does not clear it: the finding is kept until an operator clears it (CF-7).
+var suspectErr = Response{503, "the evidence chain failed a full verification (chain-suspect): the core records nothing; a restart does not clear it: only an operator clears it, with clearance chain clear-suspect", ErrorResponse{}}
 
 var gateErrs = []Response{
 	{400, "a malformed change or reason", ErrorResponse{}},
@@ -161,7 +161,7 @@ var routeTable = []Route{
 	},
 	{
 		Method: "GET", Path: "/readyz", OperationID: "readyz", Auth: AuthNone, MaxBody: DefaultMaxBody,
-		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core re-runs the check, and refuses to start or finds the record again.",
+		Summary:   "The store answers and the policy is loaded. While the core starts (the chain verifies from genesis) it answers 503 with state verifying, verified and of, or state starting. Once a full verification of the chain finds a bad record it answers 503 with state chain-suspect, the first bad seq and the reason; a restart does not clear it: the restarted core starts in chain-suspect until an operator runs clearance chain clear-suspect.",
 		Responses: []Response{{200, "ready", Ready{}}, {503, "not ready, still starting, or the chain is suspect", OneOf{Ready{}, Starting{}, Suspect{}}}},
 		serve:     func(s *Server) http.HandlerFunc { return s.readyz },
 	},
