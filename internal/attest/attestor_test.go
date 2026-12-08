@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -315,5 +317,170 @@ func TestAStoreFailureAfterLoggingDoesNotLogAgain(t *testing.T) {
 	}
 	if _, err := attest.Verify(got.Bundle, k.opts); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// suspectStore is a store whose chain-suspect state a test can set.
+type suspectStore struct {
+	store.Store
+	sus *store.Suspect
+}
+
+func (s *suspectStore) ChainSuspect() *store.Suspect { return s.sus }
+
+// CF-7: in chain-suspect nothing is signed or logged (a signature and a transparency-log entry cannot be taken back), the
+// outcome stays queued, and Process refuses; after the state clears the queued outcome is attested.
+func TestNothingIsSignedWhileTheChainIsSuspect(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New()
+	now := time.Date(2026, 11, 7, 1, 0, 0, 0, time.UTC)
+	svc := gate.NewService(gate.Config{}, mem, func() time.Time { return now })
+	k := newKeyless(t)
+	ss := &suspectStore{Store: mem, sus: &store.Suspect{Seq: 1, Reason: "x"}}
+	a := &attestor.Attestor{Backend: k.b, Store: ss, Gate: svc, Issuer: "clearance", Clock: func() time.Time { return now }}
+	seqs := seedOutcomes(t, mem, now, true)
+	a.Notify(manifestChange().ID, seqs[0])
+	a.Drain(ctx)
+	if err := a.Process(ctx, manifestChange().ID, seqs[0]); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("Process in chain-suspect: %v", err)
+	}
+	if k.rekor.Logged() != 0 {
+		t.Fatal("an entry was logged in chain-suspect")
+	}
+	ss.sus = nil
+	a.Drain(ctx)
+	if _, err := mem.Attestation(ctx, manifestChange().ID); err != nil || k.rekor.Logged() != 1 {
+		t.Fatalf("the queued outcome was not attested after the state cleared: %v, logged %d", err, k.rekor.Logged())
+	}
+}
+
+// guardStore is a store.SuspectGuard with the Postgres store's gate: UnlessSuspect holds it shared, enter swaps the state
+// and then takes it exclusively. onChange runs when Process reads the change, after its first chain-suspect check.
+type guardStore struct {
+	store.Store
+	guard    sync.RWMutex
+	sus      atomic.Pointer[store.Suspect]
+	onChange func()
+}
+
+func (s *guardStore) ChainSuspect() *store.Suspect { return s.sus.Load() }
+
+func (s *guardStore) UnlessSuspect(fn func() error) error {
+	s.guard.RLock()
+	defer s.guard.RUnlock()
+	if s.sus.Load() != nil {
+		return store.ErrChainSuspect
+	}
+	return fn()
+}
+
+func (s *guardStore) enter() {
+	s.sus.CompareAndSwap(nil, &store.Suspect{Seq: 1, Reason: "x"})
+	s.guard.Lock()
+	s.guard.Unlock() // a barrier: wait for an UnlessSuspect fn in flight
+}
+
+func (s *guardStore) Change(ctx context.Context, id string) (store.Change, error) {
+	if s.onChange != nil {
+		s.onChange()
+	}
+	return s.Store.Change(ctx, id)
+}
+
+// heldBackend signals when Sign starts and waits for release before it signs and logs.
+type heldBackend struct {
+	attest.Backend
+	started, release chan struct{}
+}
+
+func (b *heldBackend) Sign(ctx context.Context, payload []byte) (attest.Signed, error) {
+	close(b.started)
+	<-b.release
+	return b.Backend.Sign(ctx, payload)
+}
+
+// CF-7: the chain-suspect transition is serialised with signing. A transition after Process's first check but before it
+// signs refuses the signing (nothing is logged); a transition while a signing is in flight waits for it, so no signature
+// or log entry is made after the transition returns.
+func TestTheSuspectTransitionIsSerialisedWithSigning(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 7, 1, 0, 0, 0, time.UTC)
+	id := manifestChange().ID
+
+	t.Run("entered during processing, before the signing", func(t *testing.T) {
+		mem := memory.New()
+		k := newKeyless(t)
+		gs := &guardStore{Store: mem}
+		gs.onChange = gs.enter
+		a := &attestor.Attestor{Backend: k.b, Store: gs, Gate: gate.NewService(gate.Config{}, mem, func() time.Time { return now }),
+			Issuer: "clearance", Clock: func() time.Time { return now }}
+		seqs := seedOutcomes(t, mem, now, true)
+		if err := a.Process(ctx, id, seqs[0]); !errors.Is(err, store.ErrChainSuspect) {
+			t.Fatalf("Process after a transition during processing: %v", err)
+		}
+		if k.rekor.Logged() != 0 || k.fulcio.Issued != 0 {
+			t.Fatalf("signed after the transition: logged %d, certificates %d", k.rekor.Logged(), k.fulcio.Issued)
+		}
+	})
+
+	t.Run("entered while a signing is in flight", func(t *testing.T) {
+		mem := memory.New()
+		k := newKeyless(t)
+		gs := &guardStore{Store: mem}
+		hb := &heldBackend{Backend: k.b, started: make(chan struct{}), release: make(chan struct{})}
+		a := &attestor.Attestor{Backend: hb, Store: gs, Gate: gate.NewService(gate.Config{}, mem, func() time.Time { return now }),
+			Issuer: "clearance", Clock: func() time.Time { return now }}
+		seqs := seedOutcomes(t, mem, now, true)
+		processed := make(chan error, 1)
+		go func() { processed <- a.Process(ctx, id, seqs[0]) }()
+		<-hb.started
+		entered := make(chan struct{})
+		go func() { gs.enter(); close(entered) }()
+		select {
+		case <-entered:
+			t.Fatal("the transition returned while a signing was in flight")
+		case <-time.After(100 * time.Millisecond):
+		}
+		close(hb.release)
+		<-entered
+		logged := k.rekor.Logged() // the signing in flight completed before the transition returned
+		if logged != 1 {
+			t.Fatalf("the in-flight signing: logged %d", logged)
+		}
+		if err := <-processed; err != nil {
+			t.Fatalf("Process (the memory store does not refuse the write): %v", err)
+		}
+		if err := a.Process(ctx, "chg-other", seqs[0]); !errors.Is(err, store.ErrChainSuspect) || k.rekor.Logged() != logged {
+			t.Fatalf("after the transition: %v, logged %d", err, k.rekor.Logged())
+		}
+	})
+}
+
+// CF-7: the core enters chain-suspect after Drain's check and before Process signs. Process refuses with ErrChainSuspect;
+// Drain counts no attempt and drops nothing, however often it happens, and the outcome is attested once the state clears.
+func TestASuspectTransitionDuringDrainConsumesNoAttempt(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New()
+	now := time.Date(2026, 11, 7, 1, 0, 0, 0, time.UTC)
+	k := newKeyless(t)
+	gs := &guardStore{Store: mem}
+	gs.onChange = gs.enter
+	a := &attestor.Attestor{Backend: k.b, Store: gs, Gate: gate.NewService(gate.Config{}, mem, func() time.Time { return now }),
+		Issuer: "clearance", Clock: func() time.Time { return now }}
+	seqs := seedOutcomes(t, mem, now, true)
+	a.Notify(manifestChange().ID, seqs[0])
+	for i := range attestor.MaxAttempts {
+		now = now.Add(10 * time.Minute) // past any retry delay
+		gs.sus.Store(nil)
+		a.Drain(ctx)
+		if gs.ChainSuspect() == nil || k.rekor.Logged() != 0 {
+			t.Fatalf("drain %d: suspect %v, logged %d", i, gs.ChainSuspect(), k.rekor.Logged())
+		}
+	}
+	gs.onChange = nil
+	gs.sus.Store(nil)
+	a.Drain(ctx) // the same instant: a counted attempt would have set a retry delay
+	if _, err := mem.Attestation(ctx, manifestChange().ID); err != nil || k.rekor.Logged() != 1 {
+		t.Fatalf("the outcome was not kept queued with no attempt counted: %v, logged %d", err, k.rekor.Logged())
 	}
 }

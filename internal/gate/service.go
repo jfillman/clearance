@@ -109,6 +109,9 @@ type Service struct {
 	OnOutcome func(changeID string, seq int64)
 	// Tokens issues the clearance token on deploy.clear (C-1); nil: no tokens (a deployment without a signing key).
 	Tokens *Tokens
+	// TokenIssuer is the issuer the core's tokens and statements carry when Tokens is nil (a suspect restart whose signing key is
+	// not published signs nothing but still verifies what it signed); empty: DefaultTokenIssuer.
+	TokenIssuer string
 	// ProviderOf is the registered provider (CLEARANCE_PROVIDERS) that a principal is, if it is one. The outcome of a
 	// terraform-plan change is written by the core on the caller's behalf (POST /v1/clearances/{id}/outcome), and
 	// names that provider, so a Terraform CI's records say terraform-ci and not clearance. nil, or a principal that is

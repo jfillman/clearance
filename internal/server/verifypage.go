@@ -204,10 +204,7 @@ func (s *Server) result(ctx context.Context, e *stmtEntry, charge func() bool) (
 // this deployment's own trust inputs: the keys the core published, the log keys and witness policy it was configured with.
 // Check 7 is a placeholder here; the caller fills it from the current state.
 func (s *Server) runStatementChecks(ctx context.Context, e *stmtEntry) (*verify.Report, *statement.Document, error) {
-	_, issuer, err := s.opt.Gate.Credentials()
-	if err != nil {
-		return nil, nil, errors.New("no issuer")
-	}
+	issuer := s.opt.Gate.Issuer() // the issuer, not the signer: a core that signs nothing still verifies what it signed
 	envelope, err := s.statementEnvelope(ctx, e)
 	if err != nil {
 		return nil, nil, err
