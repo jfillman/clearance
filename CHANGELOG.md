@@ -18,13 +18,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   override it is 69 characters (a claim name may be up to 253). With both values empty and the tested values
   (`existingSecret: clearance-witness-key`) the render parses to the same resources as the previous release (compared as
   decoded documents against a golden file; the YAML text differs only in that names are now quoted). Other values can
-  render differently: an `existingSecret` such as `true` used to render a YAML boolean and now renders a string. The chart README has an "Adopting an existing witness" section: pause the callers that
-  request cosignatures, stop the old witness and wait for its pods to exit, put its state at `state.json` in the claim
-  root (a missing file is empty state), set `persistence.existingClaim` together with `fullnameOverride` (the override alone
-  moves state to a new empty claim, also on an in-place rename), check from a debug pod (the image has no shell) that the
-  witness uid can create and remove a file in the claim root and replace `state.json`, and compare the persisted per-log
-  sizes and roots exactly before the callers resume (afterwards sizes may grow and roots change as valid checkpoints are
-  cosigned). Every rendered name, the claim reference and the signing-key
+  render differently: an `existingSecret` such as `true` used to render a YAML boolean and now renders a string. The chart README has a section on renaming an installed release in place (one `helm upgrade` with the new
+  `fullnameOverride` and `persistence.existingClaim` set to the current claim; the Service is renamed too, so repoint the
+  callers) and an "Adopting an existing witness" section: pause the callers that request cosignatures, stop the old
+  witness and wait for its pods to exit, put its state at `state.json` in the claim root (a missing file is empty state),
+  check from a debug pod (the image has no shell), before the new witness starts, that the witness uid can create and
+  remove a file in the claim root and replace `state.json` (a sticky root, `t` or `T`, is checked) and that the persisted
+  per-log sizes and roots are exactly the recorded ones, then set `persistence.existingClaim` together with
+  `fullnameOverride` and install. Afterwards sizes may grow and roots change as valid checkpoints are
+  cosigned. Every rendered name, the claim reference and the signing-key
   `secretName` are now quoted, so a name such as `true` or `123` stays a string.
 - **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
   default and today's behaviour, or `3.6`) selects the matcher for a Directory source's `include` and `exclude`; the agent
