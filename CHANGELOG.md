@@ -33,6 +33,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   core verifies every record since the last signed checkpoint before it serves and the whole chain within the interval, so an
   edit of an old record is caught after the start, not before it. Ships with FS-4.
 
+### Changed
+
+- CI no longer checks out the Autopilot repository to compare the embedded agent-definition schema. The schema is published
+  with each release (`agent-definition.schema.json`), and Autopilot's CI compares its own copy with that asset. The local
+  check (`CLEARANCE_AGENT_SCHEMA`) is unchanged. Build, install and run need nothing outside this repository.
+
 ### Security
 
 - **CF-1: a pair the plugin still uses never drops out of protection.** The Argo CD agent kept an Application whose own

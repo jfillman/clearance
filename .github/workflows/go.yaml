@@ -16,13 +16,6 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      # Autopilot's agent-definition schema, which internal/profile embeds byte for byte (CLEARANCE_AGENT_SCHEMA).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: jfillman/autopilot
-          ref: main
-          path: .autopilot
-          sparse-checkout: src/autopilot/engine/schemas
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           # Pinned to the newest 1.26 patch (govulncheck fails on standard-library vulnerabilities fixed in later
@@ -47,7 +40,6 @@ jobs:
       - run: go test -race ./...
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
-          CLEARANCE_AGENT_SCHEMA: ${{ github.workspace }}/.autopilot/src/autopilot/engine/schemas/agent-definition.schema.json
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers
       # of the v0.2.3 matcher the core links (internal/argosrc/testdata/globparity.json). Fails on an unlisted difference.
       - run: cd internal/argosrc/globparity && go test -count=1 -v ./...
@@ -67,8 +59,6 @@ jobs:
             grep -E "^--- PASS: $t " "$RUNNER_TEMP/real-binary.log"
           done
           ! grep -E 'is not installed|is not on PATH' "$RUNNER_TEMP/real-binary.log"
-        env:
-          CLEARANCE_AGENT_SCHEMA: ${{ github.workspace }}/.autopilot/src/autopilot/engine/schemas/agent-definition.schema.json
       # Fuzz the parsers (section 12): every Fuzz* target in the module, 10s each (tools/fuzz-all.sh finds them), but
       # the plugin's path and parameter targets, which cmp.yaml's cmp-fuzz job runs for 30s each.
       - run: tools/fuzz-all.sh 10s
