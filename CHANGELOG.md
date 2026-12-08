@@ -18,6 +18,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   recorded in `NOTICE`), so on Argo CD 3.6 with `CLEARANCE_ARGOCD_GLOB=3.6` set the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
   The value is trimmed; unset, empty or blank selects `3.5`; a value other than `3.5` or `3.6` stops the plugin at start. Off by default; no new module dependency.
 
+### Changed
+
+- CI no longer checks out the Autopilot repository to compare the embedded agent-definition schema. The schema is published
+  with each release (`agent-definition.schema.json`), and Autopilot's CI compares its own copy with that asset. The local
+  check (`CLEARANCE_AGENT_SCHEMA`) is unchanged. Build, install and run need nothing outside this repository.
+
 ### Security
 
 - **CF-1: a pair the plugin still uses never drops out of protection.** The Argo CD agent kept an Application whose own
