@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/storetest"
@@ -165,5 +167,62 @@ func TestVerifyChainEmptyStore(t *testing.T) {
 	s := open(t, newDB(t))
 	if cp, err := s.VerifyChain(bg); err != nil || cp.Count != 0 {
 		t.Fatalf("an empty store: %+v %v", cp, err)
+	}
+}
+
+// A tail replaced in place is a finding too: the last row is swapped for a different record at the same seq, with the true
+// prev_hash and its own hash recomputed, so the chain is valid and reaches the committed count but ends at another head. The
+// pass names the last seq, and the store then refuses writes.
+func TestVerifyChainFindsAReplacedTail(t *testing.T) {
+	const n = 6
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, n)
+	hs := hashes(t, dsn)
+
+	// The replacement: the same first n-1 records, then a different record n-1 chained to the true record n-2.
+	other := newDB(t)
+	o := open(t, other)
+	appendN(t, o, n-1)
+	if err := o.Atomic(bg, func(tx store.Tx) error {
+		_, err := tx.Append(bg, store.Event{"tool": "t", "i": 1000, "f": 0.5}, storetest.Writer)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	o.Close()
+	oh := hashes(t, other)
+	if oh[n-2] != hs[n-2] || oh[n-1] == hs[n-1] {
+		t.Fatal("the replacement is not a different record n-1 on the same prefix")
+	}
+	src, err := pgx.Connect(bg, other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close(bg)
+	var hash, prev, rec string
+	if err := src.QueryRow(bg, `SELECT hash, prev_hash, record::text FROM clearance_evidence WHERE seq = $1`, n-1).Scan(&hash, &prev, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if prev != hs[n-2] {
+		t.Fatalf("the replacement's prev_hash %s is not record %d's hash %s", prev, n-2, hs[n-2])
+	}
+	sqlOn(t, dsn, `DELETE FROM clearance_evidence WHERE seq = $1`, n-1)
+	sqlOn(t, dsn, `INSERT INTO clearance_evidence (seq, hash, prev_hash, record) VALUES ($1, $2, $3, $4)`, n-1, hash, prev, rec)
+
+	cp, err := s.VerifyChain(bg)
+	var bad *evidence.BadRecord
+	if !errors.As(err, &bad) || bad.Seq != n-1 || !strings.Contains(bad.Reason, "replaced") {
+		t.Fatalf("a replaced tail: %+v %v", cp, err)
+	}
+	if cp.Count != n || cp.Head != hash {
+		t.Fatalf("the pass did not reach the replaced record: %+v", cp)
+	}
+	s.EnterChainSuspect(bad)
+	if sp := s.ChainSuspect(); sp == nil || sp.Seq != n-1 {
+		t.Fatalf("suspect: %+v", sp)
+	}
+	if err := appendOne(s); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("a write after the tail was replaced: %v", err)
 	}
 }

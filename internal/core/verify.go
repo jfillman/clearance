@@ -80,7 +80,7 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 	case errors.As(err, &bad):
 		v.EnterChainSuspect(bad)
 		c.progress.setSuspect()
-		c.log.ErrorContext(ctx, "store: the evidence chain failed a full verification: the core is in chain-suspect, every write is refused and /readyz answers 503 until it restarts",
+		c.log.ErrorContext(ctx, "store: the evidence chain failed a full verification: the core is in chain-suspect, every write is refused and /readyz answers 503; a restart re-runs the check and does not clear it",
 			"seq", bad.Seq, "reason", bad.Reason)
 		return true
 	case err != nil:
