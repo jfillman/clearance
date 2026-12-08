@@ -59,8 +59,8 @@ Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, 
 (the PostgreSQL chain, the keys and the witness's state). Records written after the backup are lost from the database and
 kept in the witnessed ledger; recording that gap as an exception is `clearance restore verify` (N-11, not built yet). Until
 then, after a restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
-ledger on, the core's next start compares the restored chain with the last witnessed checkpoint's root itself
-([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
+ledger on, the core compares the restored chain with the last witnessed checkpoint's root itself: at the next start when that
+start is from genesis, otherwise in the first background pass ([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
 
 ## Compatibility as data
 
@@ -167,8 +167,8 @@ WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
 
 The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
 restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust). Its head is the last record's
-hash, not a ledger root: with the evidence ledger on, the core's start compares the restored chain with the last witnessed
-checkpoint's root itself, as described below.
+hash, not a ledger root: with the evidence ledger on, the core compares the restored chain with the last witnessed
+checkpoint's root itself (at a start from genesis, otherwise in the first background pass), as described below.
 
 ### A chain that disagrees with a checkpoint
 
