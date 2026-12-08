@@ -1,5 +1,12 @@
 {{- define "witness.name" -}}{{ default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}{{- end -}}
-{{- define "witness.fullname" -}}{{ printf "%s-%s" .Release.Name (include "witness.name" .) | trunc 63 | trimSuffix "-" }}{{- end -}}
+{{- define "witness.fullname" -}}
+{{- if .Values.fullnameOverride -}}{{ .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- else -}}{{ printf "%s-%s" .Release.Name (include "witness.name" .) | trunc 63 | trimSuffix "-" }}{{- end -}}
+{{- end -}}
+{{- /* The claim the Deployment mounts: persistence.existingClaim when set (the chart then renders no claim), else the chart's own. */ -}}
+{{- define "witness.claimName" -}}
+{{- if .Values.persistence.existingClaim -}}{{ .Values.persistence.existingClaim }}{{- else -}}{{ include "witness.fullname" . }}-state{{- end -}}
+{{- end -}}
 {{- define "witness.labels" -}}
 app.kubernetes.io/name: {{ include "witness.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}

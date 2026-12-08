@@ -1,0 +1,154 @@
+---
+# Source: clearance-witness/templates/witness.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clearance-witness-clearance-witness
+  labels:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "clearance-witness-0.0.0-dev"
+automountServiceAccountToken: false
+---
+# Source: clearance-witness/templates/witness.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clearance-witness-clearance-witness
+  labels:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "clearance-witness-0.0.0-dev"
+data:
+  logs: |
+    clearance-ledger+0a1b2c3d+AY4Qn1kGp2g9fU0y1z5Rz2gk8rrQeE8Gz0g1b9z4cE5L
+---
+# Source: clearance-witness/templates/witness.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: clearance-witness-clearance-witness-state
+  labels:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "clearance-witness-0.0.0-dev"
+  annotations:
+    # The witness's memory of what it cosigned: do not lose it with a helm uninstall by accident.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
+# Source: clearance-witness/templates/witness.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: clearance-witness-clearance-witness
+  labels:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "clearance-witness-0.0.0-dev"
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+  ports:
+    - {name: http, port: 8080, targetPort: http, protocol: TCP}
+---
+# Source: clearance-witness/templates/witness.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clearance-witness-clearance-witness
+  labels:
+    app.kubernetes.io/name: clearance-witness
+    app.kubernetes.io/instance: clearance-witness
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    helm.sh/chart: "clearance-witness-0.0.0-dev"
+spec:
+  # One replica on a ReadWriteOnce claim; Recreate so an upgrade never runs two.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-witness
+      app.kubernetes.io/instance: clearance-witness
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance-witness
+        app.kubernetes.io/instance: clearance-witness
+    spec:
+      serviceAccountName: clearance-witness-clearance-witness
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: witness
+          image: ghcr.io/jfillman/clearance-witness:v0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --listen=:8080
+            - --key-file=/etc/clearance-witness/key/witness-key
+            - --logs-file=/etc/clearance-witness/config/logs
+            - --state-file=/var/lib/clearance-witness/state.json
+          ports:
+            - {name: http, containerPort: 8080, protocol: TCP}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 10m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: key, mountPath: /etc/clearance-witness/key, readOnly: true}
+            - {name: config, mountPath: /etc/clearance-witness/config, readOnly: true}
+            - {name: state, mountPath: /var/lib/clearance-witness}
+      volumes:
+        - name: key
+          secret:
+            secretName: clearance-witness-key
+            defaultMode: 0400
+            items:
+              - {key: "witness-key", path: "witness-key"}
+        - name: config
+          configMap:
+            name: clearance-witness-clearance-witness
+        - name: state
+          persistentVolumeClaim:
+            claimName: clearance-witness-clearance-witness-state

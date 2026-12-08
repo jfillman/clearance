@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- `clearance-witness` chart: `fullnameOverride` (default empty; when set it names every object, truncated to 63 characters) and
+  `persistence.existingClaim` (default empty; when set the Deployment mounts that claim and the chart renders no
+  PersistentVolumeClaim), so an existing witness and its state can move onto the chart. `nameOverride` is now documented.
+  With both empty the render is byte-identical to the previous release. The chart README has an "Adopting an existing
+  witness" section.
+
 ### Changed
 
 - CI no longer checks out the Autopilot repository to compare the embedded agent-definition schema. The schema is published

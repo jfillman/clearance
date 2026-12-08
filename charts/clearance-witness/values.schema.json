@@ -3,6 +3,25 @@
   "title": "clearance-witness chart values (the platform key; other values are documented in values.yaml)",
   "type": "object",
   "properties": {
+    "nameOverride": {
+      "type": "string",
+      "description": "Replaces the chart name in <release>-<name> and in the app.kubernetes.io/name label."
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "description": "When set, the name of every object (truncated to 63 characters). Empty: <release>-<name>, unchanged.",
+      "default": ""
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "existingClaim": {
+          "type": "string",
+          "description": "An existing PersistentVolumeClaim to mount as the witness state volume. When set, the chart renders no claim.",
+          "default": ""
+        }
+      }
+    },
     "global": {
       "type": "object",
       "description": "One registry for every image the chart renders (OS-7). imageRegistry replaces the registry part of each image; an image's own repository, when set, is used as written.",
