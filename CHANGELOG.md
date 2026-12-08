@@ -20,7 +20,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   decoded documents against a golden file; the YAML text differs only in that names are now quoted). Other values can
   render differently: an `existingSecret` such as `true` used to render a YAML boolean and now renders a string. The chart README has an "Adopting an existing witness" section: pause the callers that
   request cosignatures, stop the old witness and wait for its pods to exit, put its state at `state.json` in the claim
-  root (a missing file is empty state), and compare the persisted per-log sizes and roots exactly before the callers
+  root (a missing file is empty state), and check the witness can create and remove a file in the claim root, compare the persisted per-log sizes and roots exactly before the callers
   resume (afterwards sizes may grow and roots change as valid checkpoints are cosigned). Every rendered name, the claim reference and the signing-key
   `secretName` are now quoted, so a name such as `true` or `123` stays a string.
 - **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the

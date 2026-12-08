@@ -61,6 +61,14 @@ each log. A witness that starts on empty state could be made to cosign a rolled-
 6. With the callers still paused, compare the state file after the move with the one you recorded: read
    `/var/lib/clearance-witness/state.json` in the new pod (`kubectl exec <pod> -- cat /var/lib/clearance-witness/state.json`,
    or from the claim if the image has no shell) and check that every log's `size` and `root` are exactly the same as before.
+   Also check that the witness can write there. It saves state by creating a temporary file in `/var/lib/clearance-witness`
+   and renaming it over `state.json`, and it runs as uid and gid 65532 (or the platform-assigned ids with
+   `podSecurity.ids=platform`). A volume that skips the `fsGroup` ownership change (NFS, for example) can leave the adopted
+   claim root owned by another uid with mode 0755, and the witness would then fail on its first cosignature. From the new
+   pod: `kubectl exec <pod> -- sh -c 'touch /var/lib/clearance-witness/.w && rm /var/lib/clearance-witness/.w'`. If the image
+   has no shell, run a one-off debug pod that mounts the same claim with the same `runAsUser` and `runAsGroup` and run the
+   `touch` and `rm` there. If it fails, fix the ownership or mode of the claim root (`chown` to the witness uid and gid, or
+   `chmod g+w` with a matching group) and repeat the check before going on.
    When the comparison passes, resume the callers and check that `GET /healthz` answers. From then on sizes may grow and
    roots change as the witness cosigns valid newer checkpoints, so the comparison is only meaningful before requests resume.
 
