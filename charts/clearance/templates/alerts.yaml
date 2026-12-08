@@ -5,6 +5,7 @@
 {{- $stale := int (include "clearance.alertSeconds" (dict "v" .Values.core.alerts.verifiedStaleAfter "name" "core.alerts.verifiedStaleAfter")) -}}
 {{- /* Both rules read only this release's series: the PodMonitor adds the namespace and the instance label as target labels. */}}
 {{- $sel := printf "{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name -}}
+{{- range .Values.core.extraEnv }}{{ if eq (.name | toString) "CLEARANCE_VERIFY_INTERVAL" }}{{ fail "core.alerts.enabled: set the verification interval with core.verifyInterval, not CLEARANCE_VERIFY_INTERVAL in core.extraEnv: the alert threshold is checked against core.verifyInterval" }}{{ end }}{{ end -}}
 {{- $interval := int (include "clearance.durationSeconds" (dict "v" .Values.core.verifyInterval "def" "24h" "name" "core.verifyInterval (with core.alerts.enabled: whole h, m and s parts, such as 90m rather than 1.5h)" "min" 3600 "max" 360000000)) -}}
 {{- if le $stale $interval }}{{ fail (printf "core.alerts.verifiedStaleAfter %q must be longer than core.verifyInterval (%ds; 24h when unset): a healthy core's last clean pass is up to one interval old" .Values.core.alerts.verifiedStaleAfter $interval) }}{{ end -}}
 apiVersion: monitoring.coreos.com/v1

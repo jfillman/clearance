@@ -65,12 +65,13 @@ func TestCoreAlertsRefused(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no listener":        {[]string{"-f", valuesFile("full-values.yaml"), "--set", "core.alerts.enabled=true"}, "core.alerts.enabled needs core.metricsListen"},
-		"stale equals":       {alertArgs("--set", "core.verifyInterval=50h", "--set", "core.alerts.verifiedStaleAfter=50h"), "core.alerts.verifiedStaleAfter"},
-		"stale below":        {alertArgs("--set", "core.alerts.verifiedStaleAfter=20h"), "must be longer than core.verifyInterval"},
-		"stale unit in mins": {alertArgs("--set", "core.alerts.verifiedStaleAfter=1440m"), "must be longer than core.verifyInterval"},
-		"stale two units":    {alertArgs("--set", "core.alerts.verifiedStaleAfter=50h30m"), "not a duration of one unit"},
-		"stale zero":         {alertArgs("--set", "core.alerts.verifiedStaleAfter=0h"), "must be above zero"},
+		"no listener":          {[]string{"-f", valuesFile("full-values.yaml"), "--set", "core.alerts.enabled=true"}, "core.alerts.enabled needs core.metricsListen"},
+		"stale equals":         {alertArgs("--set", "core.verifyInterval=50h", "--set", "core.alerts.verifiedStaleAfter=50h"), "core.alerts.verifiedStaleAfter"},
+		"stale below":          {alertArgs("--set", "core.alerts.verifiedStaleAfter=20h"), "must be longer than core.verifyInterval"},
+		"stale unit in mins":   {alertArgs("--set", "core.alerts.verifiedStaleAfter=1440m"), "must be longer than core.verifyInterval"},
+		"stale two units":      {alertArgs("--set", "core.alerts.verifiedStaleAfter=50h30m"), "not a duration of one unit"},
+		"stale zero":           {alertArgs("--set", "core.alerts.verifiedStaleAfter=0h"), "must be above zero"},
+		"interval in extraEnv": {alertArgs("--set", "core.extraEnv[0].name=CLEARANCE_VERIFY_INTERVAL", "--set", "core.extraEnv[0].value=72h"), "not CLEARANCE_VERIFY_INTERVAL in core.extraEnv"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helm(t, tc.args...)
