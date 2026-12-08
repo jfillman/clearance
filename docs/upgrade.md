@@ -248,6 +248,10 @@ before any restart.) The recovery:
    ```
 
    It needs a writable DSN (the core's), refuses an empty reason and changes nothing then, and prints each marker it cleared.
+   On a restored backup that has no uncleared marker (one taken before the finding), the command clears nothing and records
+   nothing: it prints "no chain-suspect marker to clear" and exits 0, so keep the reason in your own records. On a backup taken
+   before migration 6 the `clearance_chain_suspect` table does not exist: the command fails (exit 1) and records nothing. Keep
+   your investigation notes outside the restored database.
    It does not stop the core, and a running core stays in chain-suspect until it restarts. `chain verify` checks the evidence chain
    and, with `--anchor`, its head against the checkpoint you give it; it does not compare the chain with the witnessed ledger, so
    name only the checks you ran.

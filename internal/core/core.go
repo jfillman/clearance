@@ -743,6 +743,7 @@ func (c *Core) wire(ctx context.Context) error {
 
 	g := gate.NewService(cfg.Gate, c.Store, c.clock)
 	g.Writer, g.Tools, g.Parse = writer, tools, parse
+	g.TokenIssuer = cfg.TokenIssuer
 	providers := cfg.Providers
 	g.ProviderOf = func(principal string) (evidence.Provider, bool) { return server.ProviderFor(providers, principal) }
 	if cfg.Signer != nil {

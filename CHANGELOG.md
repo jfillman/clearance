@@ -52,7 +52,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   **chain-suspect**, which a restart does not clear (the core refuses to start on a bad record the start's own check reaches;
   otherwise, with the marker of CF-7 below, it starts in chain-suspect again and runs no pass, until an operator clears it; a
   tail rewritten consistently above the newest signed checkpoint and above any witnessed ledger checkpoint is caught only by
-  that marker, so the evidence ledger and an alert on the chain-suspect `/readyz` answer also cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  that marker; the evidence ledger checks the witnessed prefix, not a rewritten tail beyond its checkpoint, so it does not detect that
+  rewrite: the alert on the chain-suspect `/readyz` answer reports the marker, and only an alert on that answer covers that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
@@ -72,7 +73,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
   pass), with or without a key; the start's own writes (the signing key, the directory file's record, the start checkpoint) are
   refused and logged without stopping it; a configured signing key that is not yet published is then not used to sign (it could not be
-  verified offline), while a key already published stays in use. So a tail rewritten consistently above the newest signed checkpoint, once found, is no
+  verified offline), while a key already published and active (not retired or revoked) stays in use; with no signer the hosted statement page still verifies existing statements (it needs the issuer and the statement's stored key, not a signer). So a tail rewritten consistently above the newest signed checkpoint, once found, is no
   longer accepted and signed over after a restart. The new command `clearance chain clear-suspect --dsn <DSN> --reason "<text>"
   [--by <name>]` (`--by` defaults to the OS user) clears every uncleared marker and prints them; it refuses an empty reason and
   does not need the core stopped. The next start appends one `audit.event` (action `chain.suspect.cleared`) per cleared marker,

@@ -44,6 +44,18 @@ func (s *Service) Credentials() (token.Signer, string, error) {
 	return s.Tokens.Signer, s.Tokens.issuer(), nil
 }
 
+// Issuer is the issuer this core signs under, with or without a signer: verifying a statement needs the issuer, not the key
+// that would sign a new one (a suspect restart with an unpublished key signs nothing and still verifies what it signed).
+func (s *Service) Issuer() string {
+	if s.Tokens != nil {
+		return s.Tokens.issuer()
+	}
+	if s.TokenIssuer != "" {
+		return s.TokenIssuer
+	}
+	return DefaultTokenIssuer
+}
+
 // LedgerAdmin is the person behind p when they are an admin: the standing rotating the evidence ledger's log key needs
 // (C-20), the same as publishing a packet. Otherwise an *Error (DG-LEDGER-ADMIN 403, DG-DELEGATE, DG-PERSON).
 func (s *Service) LedgerAdmin(ctx context.Context, p authn.Principal, onBehalfOf string) (Subscriber, error) {
