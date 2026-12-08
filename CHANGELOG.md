@@ -16,6 +16,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   or break-glass)`, and the core logs a warning. The change is registered and held exactly as before. The file
   directory answers from its groups and the Backstage directory from the group entity's `hasMember` relations; an
   error, a timeout or a directory without the lookup adds nothing.
+### Added
+
+- A plan test for the coverage statement (`TestCoverageStatementPlansOnABusyScope`): on a scope of 20,000 observations
+  and 20,000 assessments in 24 hours, with 50,000 older records and 7,000 older health records, every query `GET
+  /v1/coverage?scope=` sends reads the index of its kind with no sort, and the health look-back and the audit-gap read
+  do not walk the scope's history. The docs say how to check that the background indexes are valid
+  (`pg_index.indisvalid`) and that coverage reads are slow until they are.
 
 ## [0.65.0] - 2026-12-08
 
