@@ -20,7 +20,7 @@ tests:
           - exp_labels: {severity: critical, pod: a}
             exp_annotations:
               summary: "The Clearance evidence chain is suspect: the core refuses writes"
-              description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write until it restarts, and a restart does not clear the condition: it re-runs the check and reaches the same record. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
+              description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
   - name: stale does not fire for a fresh core on its first pass, and fires when a pass never ends
     interval: 1m
     input_series:
