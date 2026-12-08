@@ -16,6 +16,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `validation.policy.admission.k8s.io/*` audit annotations, and the pipeline has a new CEL fact `vap_audit` (true for a
   succeeded write whose annotations carry a `validation_failure`). Such a write is never dropped by a noise rule or counted
   out as not a change; it is recorded when it is in scope. A refused request, `vap_denial` and `refused_reason` are unchanged.
+  **Upgrade the core before observe-k8s:** an older core refuses an observation that carries `action.admission_audit`
+  ([upgrade order](docs/upgrade.md#compatibility-as-data)).
 
 - A plan test for the coverage statement (`TestCoverageStatementPlansOnABusyScope`): on a scope of 20,000 observations
   and 20,000 assessments in 24 hours, with 50,000 older records and 7,000 older health records, every query `GET
