@@ -320,6 +320,18 @@ func (g *schemaGen) fields(t reflect.Type, props map[string]any, required *[]str
 			continue
 		}
 		props[name] = g.schema(f.Type)
+		if e := f.Tag.Get("enum"); e != "" {
+			// enum:"a,b" on a string field: the only values it takes (a oneOf can then tell its members apart by them).
+			if f.Type.Kind() != reflect.String {
+				g.fail(fmt.Errorf("contract: %s.%s has an enum tag but is not a string", t, f.Name))
+				continue
+			}
+			vals := []any{}
+			for _, v := range strings.Split(e, ",") {
+				vals = append(vals, v)
+			}
+			props[name] = map[string]any{"type": "string", "enum": vals}
+		}
 		omit := strings.Contains(opts, "omitempty")
 		if g.strict[t] {
 			if f.Tag.Get("contract") == "required" {

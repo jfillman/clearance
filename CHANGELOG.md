@@ -23,15 +23,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
   the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
 - **Background full verification, and the chain-suspect state (FS-5).** The core re-verifies the whole evidence chain after it
-  serves: once after the start (at once after a start from a checkpoint, about a minute after a start from genesis), then every `CLEARANCE_VERIFY_INTERVAL` (new; a Go duration, default 24h, at
-  least 1h; chart `core.verifyInterval`). A pass reads the chain on the read pool, without the writer lock and up to the count it
-  saw when it began; a clean pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count`
-  and `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
-  **chain-suspect** until it restarts: every write answers 503, `/readyz` answers 503 with the new body
-  `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Ready` and `Starting` are
-  unchanged), the core logs at error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the
-  core verifies every record since the last signed checkpoint before it serves and the whole chain within the interval, so an
-  edit of an old record is caught after the start, not before it. Ships with FS-4.
+  serves: once after the start (at once after a start from a checkpoint, about a minute after a start from genesis), then again
+  `CLEARANCE_VERIFY_INTERVAL` after each pass ends (new; the wait between passes, a Go duration, default 24h, at least 1h; chart
+  `core.verifyInterval`). A pass reads the chain on the read pool, without the writer lock, up to the count the core itself had
+  committed when the pass began: rows removed from the tail (or every row) are a bad record, not a shorter clean pass. A clean
+  pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
+  `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
+  **chain-suspect** until it restarts: every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
+  `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
+  as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
+  error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the core verifies every record since
+  the last signed checkpoint before it serves and keeps re-verifying the whole chain in the background, so an edit of an old
+  record is caught after the start, not before it; the interval is the wait between passes, not a bound on detection.
+  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one. Ships
+  with FS-4.
 
 ### Changed
 
