@@ -135,13 +135,21 @@ start refuses a chain shorter than a checkpoint it can read.
 
 The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
 (chart `core.verifyInterval`, default 24h) after each pass ends, the core re-verifies the whole chain. If it finds a bad record the core refuses every
-write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`; a restart re-runs the check and does not clear it, so alert on
-a core whose `/readyz` answers 503 with `"state":"chain-suspect"` (and on `clearance_chain_suspect` once the metrics listener is
-on) and on a core that stays unready. A restart finds a bad record below the selected checkpoint, or a mismatch with the witnessed
-ledger, again; it does **not** find a tail rewritten consistently above the newest signed checkpoint and above the ledger's last
-witnessed checkpoint, because the first pass then signs over it. The ledger detects a rewrite only within the size its witnesses
-have countersigned; with the ledger off nothing outside the core does. Turn the ledger on where tampering matters, and make the
-chain-suspect alert fire before anyone restarts a suspect core ([core.md](core.md)). After the upgrade, expect the first pass to read the whole chain once.
+write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`. A restart does not clear it: the
+finding is kept as a marker (migration 6, below) and the restarted core starts in chain-suspect until an operator clears it
+([Recovering from chain-suspect](#recovering-from-chain-suspect)); if the marker's insert failed (logged at error level), the
+barrier lasts only until the core stops and a restart can start writable. Alert on a core whose `/readyz` answers 503 with
+`"state":"chain-suspect"` (and on `clearance_chain_suspect == 1` when the metrics listener is on) and on a core that stays unready
+([Detecting tampering](install.md#detecting-tampering)). The ledger detects a rewrite only within the size its witnesses have
+countersigned; with the ledger off nothing outside the core does, and someone who can write to the database can also delete the
+marker. Turn the ledger on where tampering matters ([core.md](core.md#the-store-internalstore)). After the upgrade, expect the first
+pass to read the whole chain once.
+
+Migration 6 (`chain-suspect`, release 0.65.0) is an expand migration: one new table, `clearance_chain_suspect`, a row per finding of
+the background verification (CF-7). The core writes a row when it enters chain-suspect, reads the uncleared rows at every start, and
+records a clear in the chain at the next start after `clearance chain clear-suspect`. A core of the release before runs on the new
+schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its own start verification may still find the bad record and refuse the start, or its background pass may find it and block writes again. Do not roll back a core that is in
+chain-suspect.
 
 ## Restoring from a backup
 
@@ -227,6 +235,47 @@ the evidence that the chain changed. Treat it as a finding:
    from the rewritten chain, and a rewrite below the audited range is not read at start; in those cases the start serves, and
    the first background pass then reports `ErrRootMismatch` and the core enters chain-suspect (`/readyz` answers
    `chain-suspect`). Do not count a started core as proof that the chain matches the witness.
+
+## Recovering from chain-suspect
+
+A core in chain-suspect (`/readyz` 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, `clearance_chain_suspect` 1, every
+write 503) stays so across restarts: the finding is a row in `clearance_chain_suspect`, and only an operator clears it. (If the
+core's log says the marker was not written, the barrier lasts only until that core stops and a restart can start writable: investigate
+before any restart.) The recovery:
+
+1. **Investigate.** Keep the database as it is (take a copy first). Read the evidence on the pod itself (the 503 takes it out of
+   its Service; use `kubectl port-forward`), and check the chain read-only: `clearance chain verify --dsn <read-only DSN>`, with
+   `--anchor <count>:<head>` from a checkpoint you trust ([A chain that disagrees with a checkpoint](#a-chain-that-disagrees-with-a-checkpoint)
+   shows how to read one). With the ledger on, its witnessed checkpoints are the reference a database-level rewrite cannot match.
+2. **Restore if needed.** If the chain was changed, restore the whole database from a backup you trust
+   ([Restoring from a backup](#restoring-from-a-backup)). A backup taken before the finding has no marker; a backup taken after it
+   still has the uncleared row.
+3. **Clear with a reason.** Say what was investigated and what was done:
+
+   ```
+   clearance chain clear-suspect --dsn <DSN> --reason "seq 41 rewritten by a migration script; restored from the 02:00 backup, chain verify ok (evidence chain and --anchor head)" [--by <name>]
+   ```
+
+   It needs a writable DSN (the core's), refuses an empty reason and changes nothing then, and prints each marker it cleared.
+   On a restored backup that has no uncleared marker (one taken before the finding), the command clears nothing and records
+   nothing: it prints "no chain-suspect marker to clear" and exits 0, so keep the reason in your own records. On a backup taken
+   before migration 6 the `clearance_chain_suspect` table does not exist: the command fails (exit 1) and records nothing. Keep
+   your investigation notes outside the restored database.
+   It does not stop the core, and a running core stays in chain-suspect until it restarts. `chain verify` checks the evidence chain
+   and, with `--anchor`, its head against the checkpoint you give it; it does not compare the chain with the witnessed ledger, so
+   name only the checks you ran.
+4. **Restart the core.** A start that succeeds with no uncleared marker left records each clear in the chain (one `audit.event`, action `chain.suspect.cleared`, holding the
+   finding and the clear). If that append fails, the start logs the error and goes on without it: the clear is not in the chain
+   yet, and the next start tries again, so check the start's log for "was not recorded in the chain" and for "the cleared chain-suspect markers could not be read" (the markers could not be read at all; the next start tries again). The start then runs the usual checks: the start's own verification and, at once after a start from a
+   checkpoint, the first background pass. A clear is not a verdict on the chain, and what a record that is still bad does
+   depends on where it lies:
+   - a bad record in the range the start verifies (after the newest checkpoint that verifies, or anywhere on a start from
+     genesis) **refuses the start** with that record's error; no marker is written, so look at the failed start's log, not at `/readyz`;
+   - a bad record only the background pass finds puts the core in chain-suspect again, with a new marker;
+   - a tail rewritten consistently (every hash link valid) above the newest signed checkpoint and outside the witnessed
+     ledger's coverage passes both checks and is not found again: after the clear the core accepts writes and can sign a
+     checkpoint over it. Clear only when you have established that the tail is genuine (restored from a trusted backup, or
+     checked against evidence outside the database).
 
 ## Argo CD provider: the three vocabulary settings
 

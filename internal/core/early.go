@@ -93,7 +93,7 @@ func (p *StartProgress) Handler() http.Handler {
 //	clearance_core_verify_total_records  gauge  records the chain held when the verification began
 //	clearance_chain_verified_count                gauge  records the last clean background pass verified (0 before the first)
 //	clearance_chain_verified_timestamp_seconds    gauge  when that pass ended, Unix seconds (0 before the first)
-//	clearance_chain_suspect                       gauge  1 once a background pass found a bad record, until restart; else 0
+//	clearance_chain_suspect                       gauge  1 once a background pass found a bad record or the core started from an uncleared chain-suspect marker; else 0
 func (p *StartProgress) WriteMetrics(w io.Writer) error {
 	_, v, of := p.Snapshot()
 	_, err := fmt.Fprintf(w, "# HELP clearance_core_verify_records Records of the evidence chain verified so far at start.\n"+
@@ -111,7 +111,7 @@ func (p *StartProgress) WriteMetrics(w io.Writer) error {
 		"# TYPE clearance_chain_verified_count gauge\nclearance_chain_verified_count %d\n"+
 		"# HELP clearance_chain_verified_timestamp_seconds When the last clean background verification ended, in Unix seconds.\n"+
 		"# TYPE clearance_chain_verified_timestamp_seconds gauge\nclearance_chain_verified_timestamp_seconds %d\n"+
-		"# HELP clearance_chain_suspect 1 when a background verification found a bad record: the core refuses writes; a restart re-runs the check and does not clear it.\n"+
+		"# HELP clearance_chain_suspect 1 when a background verification found a bad record: the core refuses writes; a restart does not clear it, clearance chain clear-suspect does.\n"+
 		"# TYPE clearance_chain_suspect gauge\nclearance_chain_suspect %d\n", p.bgCount.Load(), p.bgAt.Load(), sus)
 	return err
 }

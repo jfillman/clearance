@@ -522,7 +522,7 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), ReadyTimeout)
 	defer cancel()
-	// A full verification of the chain found a bad record (FS-5): the core refuses every write (a restart re-runs the check), so it is
+	// A full verification of the chain found a bad record (FS-5): the core refuses every write (a restart does not clear it), so it is
 	// not ready, and says which record and why.
 	if cs, ok := s.opt.Store.(store.ChainSuspecter); ok {
 		if sp := cs.ChainSuspect(); sp != nil {
@@ -639,7 +639,7 @@ type Starting struct {
 }
 
 // Suspect is the 503 GET /readyz answers once a full verification of the evidence chain found a bad record (FS-5): state is
-// "chain-suspect", seq the first bad record and reason what is wrong with it. The core refuses every write; a restart re-runs the check and does not clear it.
+// "chain-suspect", seq the first bad record and reason what is wrong with it. The core refuses every write; a restart does not clear it (CF-7: the finding is kept in the database until an operator runs clearance chain clear-suspect).
 type Suspect struct {
 	State  string `json:"state" enum:"chain-suspect"`
 	Seq    int64  `json:"seq"`

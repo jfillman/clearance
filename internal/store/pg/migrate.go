@@ -71,6 +71,7 @@ var migrations = []Migration{
 	{Version: 3, Name: "sync-streams", Kind: KindExpand, Release: "0.63.0", MinCore: "0.0.0", DDL: syncStreamsDDL},
 	{Version: 4, Name: "outcome-lookups", Kind: KindExpand, Release: "0.64.0", MinCore: "0.0.0", DDL: lookupIndexesDDL},
 	{Version: 5, Name: "verified-checkpoints", Kind: KindExpand, Release: "0.65.0", MinCore: "0.0.0", DDL: verifiedCheckpointsDDL},
+	{Version: 6, Name: chainSuspectMigration, Kind: KindExpand, Release: "0.65.0", MinCore: "0.0.0", DDL: chainSuspectDDL},
 }
 
 // Migrations is a copy of the migration list.

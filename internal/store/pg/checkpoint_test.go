@@ -365,8 +365,10 @@ func TestTheCheckpointTableIsNotPartOfTheChain(t *testing.T) {
 	}
 }
 
-// Migration 5 is an expand migration: the release before runs on the schema it leaves.
-func TestThePreviousReleaseRunsOnTheSchemaOfMigrationFive(t *testing.T) {
+// Migrations 5 and 6 are expand migrations: the release before runs on the schema they leave, with a checkpoint and a
+// chain-suspect marker in it (CF-7). That release does not read the marker, so it starts writable: a rollback forgets the
+// finding until the new release starts again.
+func TestThePreviousReleaseRunsOnTheSchemaOfMigrationsFiveAndSix(t *testing.T) {
 	dsn := newDB(t)
 	cand, err := openAt(t, dsn, "0.65.0", migrations...)
 	if err != nil {
@@ -377,6 +379,7 @@ func TestThePreviousReleaseRunsOnTheSchemaOfMigrationFive(t *testing.T) {
 	if err := cand.WriteCheckpoint(bg, evidence.Checkpoint{Count: 4, Head: cand.committedHead().Head}, k); err != nil {
 		t.Fatal(err)
 	}
+	cand.EnterChainSuspect(&evidence.BadRecord{Seq: 1, Reason: "a test finding"})
 	cand.Close()
 	back, err := openAt(t, dsn, "0.64.0", migrations[:4]...)
 	if err != nil {
@@ -394,6 +397,9 @@ func TestThePreviousReleaseRunsOnTheSchemaOfMigrationFive(t *testing.T) {
 	}
 	if from := s.StartedFrom(); !from.FromCheckpoint || from.Count != 4 || len(from.Skipped) != 0 || *rows != 2 {
 		t.Fatalf("the start did not resume from the count-4 checkpoint over the 2 new records: rows %d, %+v", *rows, from)
+	}
+	if sp := s.ChainSuspect(); sp == nil || sp.Seq != 1 {
+		t.Fatalf("the new release did not start in chain-suspect from the marker the rollback left: %+v", sp)
 	}
 }
 

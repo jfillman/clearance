@@ -30,8 +30,9 @@ const Genesis = "000000000000000000000000000000000000000000000000000000000000000
 var ErrWriterLocked = errors.New("store: another Clearance writer holds the database")
 
 // ErrChainSuspect is what Atomic returns once a full verification of the chain found a bad record (FS-5): the store
-// writes nothing more until the process restarts. The HTTP layers answer 503.
-var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written; a restart re-runs the check and does not clear this")
+// writes nothing more. A restart keeps the state (CF-7: the Postgres store keeps a marker until an operator clears it).
+// The HTTP layers answer 503.
+var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written; a restart does not clear this, clearance chain clear-suspect does")
 
 // Suspect says which record failed a full verification of the chain, and why.
 type Suspect struct {
@@ -43,6 +44,16 @@ type Suspect struct {
 type ChainSuspecter interface {
 	// ChainSuspect is the record that failed a full verification, or nil while none has.
 	ChainSuspect() *Suspect
+}
+
+// SuspectGuard is a ChainSuspecter that serialises a step that cannot be taken back (signing an attestation and logging
+// it to a transparency log) with its entry into chain-suspect (CF-7).
+type SuspectGuard interface {
+	ChainSuspecter
+	// UnlessSuspect runs fn unless the store is in chain-suspect, and then returns an error that wraps ErrChainSuspect
+	// without running it. Entering chain-suspect waits for an fn already running, so none runs after the entry returns.
+	// fn must not write to the store.
+	UnlessSuspect(fn func() error) error
 }
 
 // ErrNotFound is returned by single-row reads.

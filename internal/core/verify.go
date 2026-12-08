@@ -79,7 +79,7 @@ func (c *Core) verifyOnce(ctx context.Context) bool {
 	case errors.As(err, &bad):
 		v.EnterChainSuspect(bad)
 		c.progress.setSuspect()
-		c.log.ErrorContext(ctx, "store: the evidence chain failed a full verification: the core is in chain-suspect, every write is refused and /readyz answers 503; a restart re-runs the check and does not clear it",
+		c.log.ErrorContext(ctx, "store: the evidence chain failed a full verification: the core is in chain-suspect, every write is refused and /readyz answers 503; a restart does not clear it: only clearance chain clear-suspect does, after an investigation",
 			"seq", bad.Seq, "reason", bad.Reason)
 		return true
 	case err != nil:
@@ -141,7 +141,8 @@ func (c *Core) firstDelay() time.Duration {
 }
 
 // runVerifier is the verifier loop: a first pass soon after the start, then one every VerifyInterval, until ctx ends or the
-// store is chain-suspect (it does not clear, so another pass would only repeat the finding).
+// store is chain-suspect (it does not clear, so another pass would only repeat the finding). A core that started in
+// chain-suspect (an uncleared marker, CF-7) runs no pass.
 func (c *Core) runVerifier(ctx context.Context) {
 	if _, ok := c.Store.(chainVerifier); !ok {
 		return
@@ -149,6 +150,9 @@ func (c *Core) runVerifier(ctx context.Context) {
 	every := c.Config.VerifyInterval
 	if every <= 0 {
 		every = DefaultVerifyInterval
+	}
+	if c.progress.suspect.Load() {
+		return // CF-7: the core started in chain-suspect from an uncleared marker; a pass would only repeat the finding
 	}
 	wait := c.firstDelay()
 	for {
