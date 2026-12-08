@@ -4536,6 +4536,10 @@
             ]
           },
           "state": {
+            "enum": [
+              "verifying",
+              "starting"
+            ],
             "type": "string"
           },
           "verified": {
@@ -4801,6 +4805,9 @@
             "type": "integer"
           },
           "state": {
+            "enum": [
+              "chain-suspect"
+            ],
             "type": "string"
           }
         },
@@ -5993,6 +6000,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -6078,6 +6095,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -6184,6 +6211,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -6390,6 +6427,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -6521,6 +6568,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -6636,6 +6693,16 @@
               }
             },
             "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -7636,6 +7703,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -7741,6 +7818,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [
@@ -8751,6 +8838,16 @@
               }
             },
             "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the evidence chain failed a full verification (chain-suspect): the core records nothing until it restarts"
           }
         },
         "security": [

@@ -279,18 +279,18 @@ func (s *Store) EnterChainSuspect(bad *evidence.BadRecord) {
 	}()
 }
 
-// VerifyChain verifies the chain from genesis up to the count it holds when the pass begins, on the read pool: it never
-// takes the writer lock, appends during the pass are neither blocked nor part of it, and a record edited in place anywhere
-// below the snapshot is found. It returns the checkpoint of that prefix, or a *evidence.BadRecord (a chain that is
-// shorter than the snapshot is a bad record at the first missing seq). Any other error is a failed read, not a finding.
+// VerifyChain verifies the chain from genesis up to the count this store has committed when the pass begins, on the read
+// pool: it never takes the writer lock, appends during the pass are neither blocked nor part of it, and a record edited in
+// place anywhere below the snapshot is found. The snapshot is the store's own committed head, not the database's last row,
+// so a chain cut short under the store is a finding: a table that now ends (or is empty) below the committed count is a
+// bad record at the first missing seq, and a chain that reaches the count with another head is a bad record at its last
+// seq. The committed count is never below the checkpoint the store started from or any checkpoint it wrote. It returns
+// the checkpoint of that prefix, or a *evidence.BadRecord. Any other error is a failed read, not a finding.
 func (s *Store) VerifyChain(ctx context.Context) (evidence.Checkpoint, error) {
-	seq, _, err := s.Reader.Head(ctx)
-	if err != nil {
-		return evidence.Start, fmt.Errorf("pg: read the chain's head: %w", err)
-	}
-	n := seq + 1
+	want := s.committedHead()
+	n := want.Count
 	if n <= 0 {
-		return evidence.Start, nil
+		return evidence.Start, nil // nothing committed: there is nothing to compare
 	}
 	opt := s.Reader.opt
 	opt.Progress = nil
@@ -300,7 +300,10 @@ func (s *Store) VerifyChain(ctx context.Context) (evidence.Checkpoint, error) {
 		return cp, err
 	}
 	if cp.Count < n {
-		return cp, &evidence.BadRecord{Seq: cp.Count, Reason: fmt.Sprintf("the chain held %d records when the pass began and now ends at %d (a record was removed)", n, cp.Count)}
+		return cp, &evidence.BadRecord{Seq: cp.Count, Reason: fmt.Sprintf("the store has committed %d records and the chain now ends at %d (a record was removed)", n, cp.Count)}
+	}
+	if cp.Head != want.Head {
+		return cp, &evidence.BadRecord{Seq: n - 1, Reason: fmt.Sprintf("record %d's hash is not the head the store committed (the chain's tail was replaced)", n-1)}
 	}
 	return cp, nil
 }

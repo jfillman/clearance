@@ -65,8 +65,9 @@ func write(t *testing.T, dir, name string, d map[string]any) {
 }
 
 // The agent-definition schema is Autopilot's (it owns agent definitions); the gate embeds a byte-identical copy so it
-// can tier a definition change. CLEARANCE_AGENT_SCHEMA names Autopilot's copy (CI checks out jfillman/autopilot and
-// sets it to src/autopilot/engine/schemas/agent-definition.schema.json); without it the check is skipped.
+// can tier a definition change. Each release publishes the embedded copy as a release asset, and Autopilot's CI compares
+// its own schema with that asset, so Clearance's CI needs no Autopilot checkout. For a local check, set
+// CLEARANCE_AGENT_SCHEMA to Autopilot's agent-definition.schema.json; without it the check is skipped.
 func TestSchemaIsByteIdenticalToAutopilots(t *testing.T) {
 	path := os.Getenv("CLEARANCE_AGENT_SCHEMA")
 	if path == "" {

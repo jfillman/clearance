@@ -633,7 +633,7 @@ type Health struct {
 // fields). state is "verifying" while the stored chain is re-hashed from genesis, with verified of the chain's of records
 // done, and "starting" for the rest of the start.
 type Starting struct {
-	State    string `json:"state"`
+	State    string `json:"state" enum:"verifying,starting"`
 	Verified *int64 `json:"verified,omitempty"`
 	Of       *int64 `json:"of,omitempty"`
 }
@@ -641,7 +641,7 @@ type Starting struct {
 // Suspect is the 503 GET /readyz answers once a full verification of the evidence chain found a bad record (FS-5): state is
 // "chain-suspect", seq the first bad record and reason what is wrong with it. The core refuses every write until it restarts.
 type Suspect struct {
-	State  string `json:"state"`
+	State  string `json:"state" enum:"chain-suspect"`
 	Seq    int64  `json:"seq"`
 	Reason string `json:"reason"`
 }

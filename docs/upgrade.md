@@ -131,8 +131,8 @@ returns, starts from the old checkpoint and verifies the records written since. 
 rest; a restore of the database from before a checkpoint that a later start wrote cannot be told from a copy without it, which is why a
 start refuses a chain shorter than a checkpoint it can read.
 
-The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then every `CLEARANCE_VERIFY_INTERVAL`
-(chart `core.verifyInterval`, default 24h), the core re-verifies the whole chain. If it finds a bad record the core refuses every
+The same release adds the background verification (FS-5): at once after a start from a checkpoint and about a minute after a start from genesis, and then `CLEARANCE_VERIFY_INTERVAL`
+(chart `core.verifyInterval`, default 24h) after each pass ends, the core re-verifies the whole chain. If it finds a bad record the core refuses every
 write with 503 and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}` until it restarts, so alert on
 `clearance_chain_suspect` and on a core that stays unready. After the upgrade, expect the first pass to read the whole chain once.
 
@@ -149,8 +149,9 @@ pg: the chain is shorter than a signed verified checkpoint: it was truncated or 
 ```
 
 The refusal is expected in those cases. `clearance_verified_checkpoints` holds checkpoints the core signed for records the
-chain no longer has, and the core cannot tell a restore from a truncation. If you restored on purpose, delete the
-checkpoints past the restored chain's length, then start the core again:
+chain no longer has, and the core cannot tell a restore from a truncation. This recovery is for that refusal only (a chain
+shorter than a checkpoint). If you restored a shorter chain on purpose, delete the checkpoints past the restored chain's length,
+then start the core again:
 
 ```sql
 DELETE FROM clearance_verified_checkpoints
@@ -159,6 +160,27 @@ WHERE count > (SELECT coalesce(max(seq) + 1, 0) FROM clearance_evidence);
 
 The next start uses the newest remaining checkpoint, or verifies from genesis if none is left, and then writes a new one. As after any
 restore, run `clearance chain verify` and compare the head with the last witnessed checkpoint (see above).
+
+### A chain that disagrees with a checkpoint
+
+A different refusal means a record a signed checkpoint covers is not the record the core verified when it signed it:
+
+```
+pg: the chain disagrees with a signed verified checkpoint: a record it covers was changed
+```
+
+It follows an edit of a record in place, or a copy of the evidence table from another chain (or another point of a diverged one)
+whose length still reaches the checkpoint. Deleting the checkpoints past the chain's length does not clear it, and deleting the
+checkpoint is not a fix: it removes the evidence that the chain changed. Treat it as a finding:
+
+1. Stop writers and keep the database as it is for investigation (take a copy before changing anything).
+2. Find the first record that differs: `clearance chain verify` against this database, and against the backups you hold, and compare
+   each head with the last witnessed checkpoint (see above). The error names the checkpoint's count and the record it ends at.
+3. Choose a backup whose chain verifies and whose head matches a witnessed checkpoint, and restore the whole database from it
+   (evidence and checkpoint tables together).
+4. If the restored database still refuses (its checkpoint table came from elsewhere), and only after the restored chain verifies and
+   its head matches a witnessed checkpoint, delete the checkpoints that do not fit it: those whose count is above the first record
+   that differs. Then start the core; it verifies from the newest remaining checkpoint, or from genesis, and writes a new one.
 
 ## Argo CD provider: the three vocabulary settings
 
