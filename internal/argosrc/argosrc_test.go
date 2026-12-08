@@ -515,6 +515,34 @@ func TestDirectory(t *testing.T) {
 	}
 }
 
+// CF-5: a/**/c.yaml selects a/c.yaml on the 3.5 engine and not on 3.6; an unclosed brace selects nothing on 3.6.
+func TestDirectoryGlobEngine(t *testing.T) {
+	cm := func(n string) string { return "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: " + n + "\n" }
+	repo := gitRepo(t, map[string]string{"d/a/c.yaml": cm("ac"), "d/a/b/c.yaml": cm("abc"), "d/x.yaml": cm("x")})
+	for _, c := range []struct{ engine, include, want string }{
+		{"", "a/**/c.yaml", "ac,abc"}, {GlobEngine35, "a/**/c.yaml", "ac,abc"}, {GlobEngine36, "a/**/c.yaml", "abc"},
+		{GlobEngine35, "{x.yaml", "x"}, {GlobEngine36, "{x.yaml", ""}, {" 3.6 ", "a/**/c.yaml", "abc"},
+	} {
+		need(t, "helm")
+		o := opts(t, &recorder{})
+		o.GlobEngine = c.engine
+		res, err := Render(context.Background(), o, Request{AppName: "d", Namespace: "ns",
+			Sources: []Source{{RepoURL: repo, Path: "d", Directory: &Directory{Recurse: true, Include: c.include}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range []string{"ac", "abc", "x"} {
+			if strings.Contains(string(res.Manifests), "name: "+n+"\n") {
+				got = append(got, n)
+			}
+		}
+		if g := strings.Join(got, ","); g != c.want {
+			t.Errorf("engine %q include %q: rendered %q, want %q", c.engine, c.include, g, c.want)
+		}
+	}
+}
+
 func TestDirectoryBrokenManifests(t *testing.T) {
 	cm := "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n"
 	bad := gitRepo(t, map[string]string{"x/a.yaml": cm, "x/broken.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: [\n"})

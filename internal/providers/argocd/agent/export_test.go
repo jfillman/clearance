@@ -1,6 +1,9 @@
 package agent
 
-import "encoding/json"
+import (
+	"context"
+	"encoding/json"
+)
 
 // LiveWaitSpec is the live wait Job's spec, for the scan test in package agent_test.
 var LiveWaitSpec = json.RawMessage(liveWaitSpec)
@@ -31,3 +34,12 @@ func SetMaxReportPairs(n int) int { old := maxReportPairs; maxReportPairs = n; r
 
 // DefaultMaxReportPairs is the cap the agent assumes the core holds.
 const DefaultMaxReportPairs = defaultMaxReportPairs
+
+// NoteCoreCall feeds the agent's answer tracker one call's outcome, and CoreAnswered reads the note, for a test.
+func NoteCoreCall(a *Agent, ctx context.Context, err error) { (&answerTracker{a: a}).note(ctx, err) }
+
+func CoreAnswered(a *Agent) bool {
+	a.repMu.Lock()
+	defer a.repMu.Unlock()
+	return a.coreAnswered
+}

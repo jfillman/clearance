@@ -392,7 +392,7 @@ func RenderSources(ctx context.Context, run argosrc.Runner, cfg Config, srcDir s
 	}
 	defer os.RemoveAll(tmp)
 	local := ownCheckouts(cfg, req.Sources, srcDir)
-	res, err := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp, Local: local}, req)
+	res, err := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp, Local: local, GlobEngine: cfg.GlobEngine}, req)
 	if err != nil {
 		return nil, err
 	}

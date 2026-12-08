@@ -13,6 +13,8 @@ import (
 
 	"github.com/gobwas/glob"
 	"go.yaml.in/yaml/v3"
+
+	globv1 "github.com/jfillman/clearance/internal/argosrc/globv1"
 )
 
 const skipRenderingMarker = "+argocd:skip-file-rendering"
@@ -72,10 +74,10 @@ func (st *state) directory(pos int, s Source, root, appPath string) ([]byte, err
 		if !real.Mode().IsRegular() {
 			return nil
 		}
-		if d.Exclude != "" && globMatch(d.Exclude, rel) {
+		if d.Exclude != "" && globMatch(st.o.GlobEngine, d.Exclude, rel) {
 			return nil
 		}
-		if d.Include != "" && !globMatch(d.Include, rel) {
+		if d.Include != "" && !globMatch(st.o.GlobEngine, d.Include, rel) {
 			return nil
 		}
 		b, err := os.ReadFile(realPath)
@@ -104,8 +106,35 @@ func (st *state) directory(pos int, s Source, root, appPath string) ([]byte, err
 	return out.Bytes(), nil
 }
 
+// The glob engines (CF-5): Argo CD 3.2 to 3.5 link gobwas/glob v0.2.3 and 3.6 links v1.0.0, which disagree on some
+// include and exclude patterns (internal/argosrc/globparity lists them). The plugin cannot read Argo CD's version, so
+// the install names the engine (CLEARANCE_ARGOCD_GLOB).
+const (
+	GlobEngine35 = "3.5" // gobwas/glob v0.2.3, Argo CD 3.2 to 3.5 (the default)
+	GlobEngine36 = "3.6" // gobwas/glob v1.0.0, Argo CD 3.6, vendored in internal/argosrc/globv1
+)
+
+// ParseGlobEngine reads the setting's value: empty is the default (3.5), anything but the two exact values is an error.
+func ParseGlobEngine(v string) (string, error) {
+	switch strings.TrimSpace(v) {
+	case "", GlobEngine35:
+		return GlobEngine35, nil
+	case GlobEngine36:
+		return GlobEngine36, nil
+	}
+	return "", fmt.Errorf("the glob engine is %q or %q, got %q", GlobEngine35, GlobEngine36, v)
+}
+
 // globMatch is glob.Match in argo-cd's util/glob: no separators, and a pattern that does not compile matches nothing.
-func globMatch(pattern, text string) bool {
+// engine is GlobEngine36 for Argo CD 3.6's matcher; anything else is 3.5's.
+func globMatch(engine, pattern, text string) bool {
+	if engine == GlobEngine36 {
+		g, err := globv1.Compile(pattern)
+		if err != nil {
+			return false
+		}
+		return g.Match(text)
+	}
 	g, err := glob.Compile(pattern)
 	if err != nil {
 		return false

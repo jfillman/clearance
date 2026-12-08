@@ -725,17 +725,17 @@ func (a *Agent) ReconcileOptIn(ctx context.Context) error {
 		if c.switched && regate && a.pairAccepted(c) {
 			_ = a.setExemptReleased(ctx, c.key(), false) // gated again, and the core has its pair (a failed save is tried again)
 		}
-		// A pair is added at the core before its Application is switched: not until the core has taken it. The exception is
-		// an Application an exemption released that the rule gates again (it lapsed, or its acceptance was revoked or
-		// dropped, which is when the core may be down): it is switched at once, and its pair is in every report from now on. That
-		// path is safe when the core is unreachable (the plugin registers nothing: providers/argocd/cmp/cmp.go:179, errors.go:80), when the
-		// platform's own list protects the pair, and when the report sent earlier in this pass was taken. If the report fails or is
-		// refused while the core is reachable and the pair is not otherwise protected, a change registered under the re-gated
-		// Application's pair may clear at tier 0 until the core holds it (a known gap, tracked apart from CF-1).
+		// A pair is added at the core before its Application is switched: not until the core has taken it. That holds for an
+		// Application an exemption released that the rule gates again as well (CF-4), while the core is reachable: the agent's
+		// last call to it got a 2xx or 4xx answer (a 5xx or no answer counts as unreachable). Then the plugin registers under whatever
+		// the core holds, so a switch ahead of the pair would clear its changes at tier 0. With no answer the plugin registers
+		// nothing (it serves a cached clearance or holds: providers/argocd/cmp/cmp.go:179, errors.go:80), and the switch is what
+		// stops the exempted Application from rendering unprotected: then it is made at once, and its pair is in every report.
 		// The same wait for a switched Application that is to move to another pair (or has none the core could hold): its target
 		// pair is held by the core before the rewrite, so a change under it is protected from the first render (the old pair
-		// stays reported until the rewrite is seen). Only the re-gate skips the wait: see below.
-		if (!c.switched || c.moving()) && c.blockedWhy == "" && !regate && !a.pairAccepted(c) {
+		// stays reported until the rewrite is seen).
+		regateNow := regate && !a.coreReachable()
+		if (!c.switched || c.moving()) && c.blockedWhy == "" && !regateNow && !a.pairAccepted(c) {
 			a.opt().status[c.key()] = "waiting for the core to take its pair"
 			a.warnOnce(c.key(), "the Application is not switched yet: the core has not taken its protected pair")
 			continue

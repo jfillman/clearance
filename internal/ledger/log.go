@@ -319,7 +319,9 @@ func (l *Log) level(ctx context.Context, st *posix.Storage, chain Chain) error {
 		return fmt.Errorf("ledger: integrating the chain into the volume: %w", err)
 	}
 	if l.cfg.AuditFrom > 0 && have > 0 {
-		return nil // the root over every leaf is the background pass's: reading the whole chain here is what FS-6 removes
+		// The root over every leaf is the background pass's (Service.VerifyAgainstChain compares the volume's root, from its
+		// tiles, with the chain's): reading the whole chain here is what FS-6 removes.
+		return nil
 	}
 	want, err := Roots(ctx, chain, n)
 	if err != nil {
@@ -371,6 +373,46 @@ func (l *Log) Audit(ctx context.Context, chain Chain) error {
 	}
 	return auditEntries(ctx, l.lr.ReadEntryBundle, chain, 0, int64(size), int64(size))
 }
+
+// auditVolume is Audit that also returns the volume's size it audited and the volume's tree root at that size, computed from
+// the volume's own hash tiles. The root is read before the audit, so the tiles of that size are read while they are current.
+func (l *Log) auditVolume(ctx context.Context, chain Chain) (int64, []byte, error) {
+	size, err := l.lr.IntegratedSize(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	root, err := l.rootAt(ctx, size)
+	if err != nil {
+		return 0, nil, fmt.Errorf("ledger: reading the volume's root for %d records: %w", size, err)
+	}
+	return int64(size), root, auditEntries(ctx, l.lr.ReadEntryBundle, chain, 0, int64(size), int64(size))
+}
+
+// rootAt is the tree root of the volume's first size entries, from the volume's hash tiles (not from its entries).
+func (l *Log) rootAt(ctx context.Context, size uint64) ([]byte, error) {
+	if size == 0 {
+		return rfc6962.DefaultHasher.EmptyRoot(), nil
+	}
+	nodes, err := client.FetchRangeNodes(ctx, size, l.lr.ReadTile)
+	if err != nil {
+		return nil, err
+	}
+	rng, err := (&compact.RangeFactory{Hash: rfc6962.DefaultHasher.HashChildren}).NewRange(0, size, nodes)
+	if err != nil {
+		return nil, err
+	}
+	return rng.GetRootHash(nil)
+}
+
+// Finding is a root or length finding of Service.VerifyAgainstChain with the count of records the compared tree covers: the
+// last record it concerns is Size-1. It wraps ErrRootMismatch or ErrChainBehind.
+type Finding struct {
+	Size int64
+	Err  error
+}
+
+func (f *Finding) Error() string { return f.Err.Error() }
+func (f *Finding) Unwrap() error { return f.Err }
 
 // Checkpoint is a parsed, verified checkpoint.
 type Checkpoint struct {

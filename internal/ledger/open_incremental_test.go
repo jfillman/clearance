@@ -3,9 +3,13 @@ package ledger_test
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/transparency-dev/tessera/api/layout"
 
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/store"
@@ -225,5 +229,109 @@ func TestBackgroundAuditIgnoresGrowthDuringThePass(t *testing.T) {
 	}
 	if err := s.VerifyAgainstChain(bg); err != nil {
 		t.Fatalf("the next pass: %v", err)
+	}
+}
+
+// A persisted hash tile that is inconsistent with the volume's entries: a start from a checkpoint extends the volume over it
+// without the root over every leaf, and the background pass compares the volume's root, from its tiles, with the chain's and
+// answers ErrRootMismatch for the size it audited. The same volume with its tile intact passes.
+func TestBackgroundAuditFindsAnInconsistentHashTile(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	dir := logDir(t)
+	appendN(t, st, "a", 10)
+	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+
+	cfg := lab.config(dir, logKey(k))
+	cfg.Log.AuditFrom = 10
+	clean, err := ledger.Open(bg, cfg, st, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clean.VerifyAgainstChain(bg); err != nil { // the probe is not vacuous: the intact tile passes
+		t.Fatalf("an intact volume fails the background audit: %v", err)
+	}
+	closeSvc(t, clean)
+
+	tile := filepath.Join(dir, layout.TilePath(0, 0, 10))
+	raw, err := os.ReadFile(tile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw[0] ^= 0xff // leaf 0's hash in the level-0 tile; the entry bundle is untouched
+	if err := os.WriteFile(tile, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appendN(t, st, "b", 3)
+
+	s2, err := ledger.Open(bg, cfg, st, st, nil, quiet())
+	if err != nil {
+		t.Fatalf("the start from a checkpoint must not compute the root over every leaf: %v", err)
+	}
+	defer closeSvc(t, s2)
+	if n, _ := s2.Log().Size(bg); n != 13 {
+		t.Fatalf("the start did not extend the volume: %d", n)
+	}
+	err = s2.VerifyAgainstChain(bg)
+	var f *ledger.Finding
+	if !errors.Is(err, ledger.ErrRootMismatch) || !errors.As(err, &f) || f.Size != 13 {
+		t.Fatalf("want ErrRootMismatch for the 13 records audited, got %v", err)
+	}
+}
+
+// cutChain is a chain that loses every record from n on once n is set (a truncation or an older restore after the start).
+type cutChain struct {
+	ledger.Chain
+	mu sync.Mutex
+	n  int64 // -1: the whole chain
+}
+
+func (c *cutChain) cut() int64 { c.mu.Lock(); defer c.mu.Unlock(); return c.n }
+
+func (c *cutChain) Head(ctx context.Context) (int64, string, error) {
+	if n := c.cut(); n >= 0 {
+		return n - 1, "", nil
+	}
+	return c.Chain.Head(ctx)
+}
+
+func (c *cutChain) Records(ctx context.Context, from int64, limit int) ([]store.Record, error) {
+	n := c.cut()
+	if n >= 0 && from >= n {
+		return nil, nil
+	}
+	if n >= 0 && from+int64(limit) > n {
+		limit = int(n - from)
+	}
+	return c.Chain.Records(ctx, from, limit)
+}
+
+// A chain that loses records under the volume after the start is ErrChainBehind in the background pass, not a failed read.
+func TestBackgroundAuditClassifiesAShorterChain(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	appendN(t, st, "a", 10)
+	cc := &cutChain{Chain: st, n: -1}
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), cc, st, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s)
+	run(t, s, "10 witnessed", witnessedAll(s, st))
+
+	cc.mu.Lock()
+	cc.n = 4
+	cc.mu.Unlock()
+	err = s.VerifyAgainstChain(bg)
+	var f *ledger.Finding
+	if !errors.Is(err, ledger.ErrChainBehind) || !errors.As(err, &f) || f.Size != 10 {
+		t.Fatalf("want ErrChainBehind for the volume's 10 records, got %v", err)
 	}
 }

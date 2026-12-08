@@ -111,7 +111,7 @@ func (p *StartProgress) WriteMetrics(w io.Writer) error {
 		"# TYPE clearance_chain_verified_count gauge\nclearance_chain_verified_count %d\n"+
 		"# HELP clearance_chain_verified_timestamp_seconds When the last clean background verification ended, in Unix seconds.\n"+
 		"# TYPE clearance_chain_verified_timestamp_seconds gauge\nclearance_chain_verified_timestamp_seconds %d\n"+
-		"# HELP clearance_chain_suspect 1 when a background verification found a bad record: the core refuses writes until it restarts.\n"+
+		"# HELP clearance_chain_suspect 1 when a background verification found a bad record: the core refuses writes; a restart re-runs the check and does not clear it.\n"+
 		"# TYPE clearance_chain_suspect gauge\nclearance_chain_suspect %d\n", p.bgCount.Load(), p.bgAt.Load(), sus)
 	return err
 }

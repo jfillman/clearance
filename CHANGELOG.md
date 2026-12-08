@@ -9,7 +9,44 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- Argo CD agent: an Application an exemption released, and that the rule gates again, now waits for the core to take its
+  protected pair like every other switch while the core is reachable (the agent's last call to it got a 2xx or 4xx answer; a 3xx, a 5xx or no answer counts as unreachable). Before, it was switched at once, so if the report failed or was refused, or the
+  5,000-pair cap left its pair out, its changes could clear at tier 0 until the core held the pair. With a 5xx or no answer from the
+  core it is still switched at once: the plugin registers nothing then, and the switch stops the Application rendering
+  unprotected. The agent's reads of the core (`/v1/protection`, `/v1/breakglass`) keep the HTTP status, so a 429 on them counts as an answer, and an exemption recheck that runs out of its deadline counts as no answer.
+
 ### Added
+
+- **An opt-in alert rule for the chain's health (FS-8).** New chart values `core.alerts.enabled` (default `false`: nothing is
+  rendered), `core.alerts.labels` (`{}`, on both objects, for the operator's selectors) and `core.alerts.verifiedStaleAfter`
+  (default `50h`, one unit). Enabled, the chart renders a `PodMonitor` for the core pods and a `PrometheusRule` with
+  `ClearanceChainSuspect` (critical, `clearance_chain_suspect == 1`, `for: 0m`) and `ClearanceChainVerificationStale` (warning: no
+  clean background pass within `verifiedStaleAfter`, `for: 2h` so a core on its first pass does not fire). Needs the Prometheus
+  Operator's CRDs. The chart refuses to render when it is enabled and `core.metricsListen` is empty, and when
+  `verifiedStaleAfter` is not longer than `core.verifyInterval`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md; the rules have a `promtool test rules` case in the render tests.
+
+- **Choose the glob engine for the Argo CD version (CF-5, Beta).** The plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5`, the
+  default and today's behaviour, or `3.6`) selects the matcher for a Directory source's `include` and `exclude`; the agent
+  chart's `argocd.globEngine` renders it only into the sidecar patch printed in the chart's notes (the OpenShift GitOps
+  preset); on any other install set the variable in the sidecar's `env` yourself. `3.6` uses a vendored copy of gobwas/glob v1.0.0 (`internal/argosrc/globv1`, MIT,
+  recorded in `NOTICE`), so on Argo CD 3.6 with `CLEARANCE_ARGOCD_GLOB=3.6` set the gate and Argo CD agree on `a/**/c.yaml`, an unclosed `{` and a trailing `\`.
+  The value is trimmed; unset, empty or blank selects `3.5`; a value other than `3.5` or `3.6` stops the plugin at start. Off by default; no new module dependency.
+
+- **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
+  serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the
+  same series as the api's, now written by one shared `internal/runtimemetrics`), the deprecation counter, and the
+  verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with
+  the service port, before the chain is verified, so the gauges can be scraped while the core starts. Numbers only, and
+  unauthenticated: the network is the control. New chart values `core.metricsListen` (default `""`, off; declares the
+  `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
+  `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
 
 - **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
   checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
@@ -29,43 +66,31 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   committed when the pass began: rows removed from the tail (or every row) are a bad record, not a shorter clean pass. A clean
   pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
   `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
-  **chain-suspect** until it restarts: every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  **chain-suspect**, which a restart does not clear (it re-runs the check: the core refuses to start, or its first pass finds
+  the record again; the exception is a tail rewritten consistently above the newest signed checkpoint and above any witnessed
+  ledger checkpoint, which the first pass after a restart accepts and signs, so the evidence ledger and an alert on the
+  chain-suspect `/readyz` answer cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
   error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the core verifies every record since
   the last signed checkpoint before it serves and keeps re-verifying the whole chain in the background, so an edit of an old
   record is caught after the start, not before it; the interval is the wait between passes, not a bound on detection.
-  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one. Ships
+  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one, and
+  checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (it checks only the prefix the
+  checkpoint covers, so the backup must be trusted for other reasons; a chain head is not comparable with a
+  witnessed ledger root, which the core's start checks itself). Ships
   with FS-4.
 - **The evidence ledger opens in time proportional to the new records (FS-6).** When the store started from a signed verified
   checkpoint, `ledger.Open` audits the volume's entries against the chain only from that checkpoint's count, writes the
   entries the volume lacks reading only those records, and no longer recomputes the witnessed root from every leaf; a chain
-  shorter than the last witnessed checkpoint is still refused at once. What the short start leaves out moves to the
-  background verification: each pass also audits every volume entry against the chain from record 0 and compares the chain's
-  root with the last witnessed checkpoint's, and an altered entry or a root mismatch puts the core in chain-suspect (the
-  `/readyz` 503 above). A lost or empty volume is still rebuilt in full at start, which reads the whole chain and is slow. No
+  shorter than the last witnessed checkpoint is still refused at once. The start compares the chain with the witnessed root only on a start from genesis; after a checkpoint start, a rebuilt (empty or lost) volume, or a rewrite of the chain below the range the start audits, serves until the first background pass finds the mismatch, while a rewrite inside the audited range is refused at start as `AlteredRow`. What the short start leaves out moves to the
+  background verification: each pass also audits every volume entry against the chain from record 0, compares the volume's
+  root, from its hash tiles, with the chain's at the size it audited, and compares the chain's root with the last witnessed
+  checkpoint's; an altered entry, a root mismatch or a chain shorter than the volume puts the core in chain-suspect (the
+  `/readyz` 503 above), with the seq of the altered entry for an altered entry, and the seq of the last record of the tree the finding compared for a root or length finding. A restore validated on a start from a
+  checkpoint waits for that first pass (docs/upgrade.md). A lost or empty volume is still rebuilt in full at start, which reads the whole chain and is slow. No
   setting, route or chart value changes.
-- **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
-  serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the
-  same series as the api's, now written by one shared `internal/runtimemetrics`), the deprecation counter, and the
-  verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with
-  the service port, before the chain is verified, so the gauges can be scraped while the core starts. Numbers only, and
-  unauthenticated: the network is the control. New chart values `core.metricsListen` (default `""`, off; declares the
-  `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
-  `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
-  docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
-  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
-  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
-  the port as decimal (`:02000` is 2000).
-- **An opt-in alert rule for the chain's health (FS-8).** New chart values `core.alerts.enabled` (default `false`: nothing is
-  rendered), `core.alerts.labels` (`{}`, on both objects, for the operator's selectors) and `core.alerts.verifiedStaleAfter`
-  (default `50h`, one unit). Enabled, the chart renders a `PodMonitor` for the core pods and a `PrometheusRule` with
-  `ClearanceChainSuspect` (critical, `clearance_chain_suspect == 1`, `for: 0m`) and `ClearanceChainVerificationStale` (warning: no
-  clean background pass within `verifiedStaleAfter`, `for: 2h` so a core on its first pass does not fire). Needs the Prometheus
-  Operator's CRDs. The chart refuses to render when it is enabled and `core.metricsListen` is empty, and when
-  `verifiedStaleAfter` is not longer than `core.verifyInterval`. The default render is unchanged. Listed as Beta in
-  docs/consumers.md; the rules have a `promtool test rules` case in the render tests.
 
 ### Changed
 
@@ -85,12 +110,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   read back, or the Application is gone. An opt-out is the exception: the owner asked for no protection, so the pair is
   reported removed before the Application is put back, as before. An Application is rewritten to a target pair only after the
   core holds that pair (after a report that got no answer, only once a later report is acknowledged), including from a source
-  with no valid pair; at the cap, spare report slots go to Applications the agent can rewrite first; the one exception is the re-gate of an Application an
-  exemption had released, which switches at once. It is safe while the core is unreachable (the plugin registers nothing) and
-  where the core's own list protects the pair; if, while the core is reachable and the pair is not otherwise protected, the report fails or is
-  refused, or the re-gated Application's target pair was left out of the report by the 5,000-pair cap, a re-gated
-  Application's registration may clear at tier 0 until the core holds the pair (known gap; a follow-up makes the re-gate
-  wait for the core while it is reachable). Outcomes and refusals of an Application
+  with no valid pair; at the cap, spare report slots go to Applications the agent can rewrite first; the re-gate of an Application an exemption had released waits too while the core is
+  reachable, and switches at once only when the core gave no answer (the plugin then registers nothing). Outcomes and refusals of an Application
   with exactly one plugin source are attributed to the pair that source carries, so an outcome after a relabel attaches to the
   change that was registered; with two or more plugin sources they keep the agent's own resolution (the report still holds
   every source's pair). A relabel of so many Applications that old and new pairs together pass the core's 5,000-pair report cap is done in batches across passes (carried pairs are never dropped to make room; the agent logs how many wait). If carried pairs alone fill the cap nothing can move: the fleet must carry fewer than 5,000 distinct pairs, and the agent logs and shows the stall in its status (`core/protection-cap`) while every carried pair stays protected. No API, schema, chart value or flag changes. Upgrade by deploying the new agent.

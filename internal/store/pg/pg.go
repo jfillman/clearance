@@ -561,7 +561,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 		return errors.New("pg: store closed")
 	}
 	if sp := s.suspect.Load(); sp != nil {
-		return suspectError(sp) // FS-5: the chain failed a full verification; nothing is written until a restart
+		return suspectError(sp) // FS-5: the chain failed a full verification; nothing is written (a restart re-runs the check)
 	}
 	if err := ctx.Err(); err != nil {
 		return err // not started: nothing was written

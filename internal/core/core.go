@@ -428,13 +428,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.VerifyListen, cfg.Statements, err = statementConfig(getenv, cfg.Ledger); err != nil {
 		return cfg, err
 	}
-	if cfg.VerifyInterval, err = ParseVerifyInterval(get("CLEARANCE_VERIFY_INTERVAL", "")); err != nil {
-		return cfg, err
-	}
 	if cfg.MetricsListen = get("CLEARANCE_METRICS_LISTEN", ""); cfg.MetricsListen != "" {
 		if _, port, perr := net.SplitHostPort(cfg.MetricsListen); perr != nil || port == "" {
 			return cfg, fmt.Errorf("CLEARANCE_METRICS_LISTEN %q is not host:port", cfg.MetricsListen)
 		}
+	}
+	if cfg.VerifyInterval, err = ParseVerifyInterval(get("CLEARANCE_VERIFY_INTERVAL", "")); err != nil {
+		return cfg, err
 	}
 	cfg.TokenIssuer = get("CLEARANCE_TOKEN_ISSUER", gate.DefaultTokenIssuer)
 	if len(cfg.TokenIssuer) > 200 || strings.ContainsAny(cfg.TokenIssuer, " \t\r\n") {

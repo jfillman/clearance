@@ -202,7 +202,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](statement.md) |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
-| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state until it restarts (below). |
+| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state; a restart re-runs the check and does not clear it (below). |
 | `CLEARANCE_AGENTS_DIR` | Bundled agent definitions (`*.yaml`). Default none. |
 | `AGENT_LOGINS` | GitHub logins agents open PRs as. Default none: an agent PR is known by its Clearance record or its trailers. |
 | `MODEL_ROUTES` | `alias=upstream,...`: the model aliases a definition release may name. When unset they are not checked. |
@@ -683,14 +683,23 @@ of truth and the volume is a rebuildable copy of its hashes.** On start (`ledger
    rewritten does not.
 
 A start from a verified checkpoint therefore takes time in proportion to the records added since it, not to the chain: it
-reads no record below the checkpoint's count and does not recompute the witnessed root from every leaf. The refusal in step 1
-(`ErrChainBehind`) stays a constant-time check. What a short start leaves out is done by the background verification (FS-5):
-each pass also audits every volume entry against the chain from record 0 and compares the chain's root at the last witnessed
-checkpoint with that checkpoint's root. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain
-shorter than the last witnessed checkpoint puts the core in chain-suspect, the same state as a bad record (below), with
-the seq of the altered entry, or of the last record the checkpoint covered, in `/readyz`.
+reads the chain only from the checkpoint's count or from the volume's size, whichever is lower, so the records it has not
+audited and any the volume lacks (a volume restored from an older copy is caught up from its own size; it reads no record
+below the checkpoint's count only when the volume already holds that many). It does not recompute the witnessed root from
+every leaf, nor compare the extended volume's root with the chain's. The refusal in step 1 (`ErrChainBehind`) stays a
+constant-time check. What a short start leaves out is done by the background verification (FS-5): each pass also audits
+every volume entry against the chain from record 0, compares the volume's tree root, read from its own hash tiles at the size
+it audited, with the chain's root at that size (an inconsistent hash tile), and compares the chain's root at the last
+witnessed checkpoint with that checkpoint's root. Records added during the pass are not compared, so growth is never a
+finding. An altered entry (`AlteredRow`), a root mismatch (`ErrRootMismatch`) or a chain shorter than the volume or than the
+last witnessed checkpoint (`ErrChainBehind`) puts the core in chain-suspect, the same state as a bad record (below), with the
+seq of the altered entry, or of the last record of the tree the finding compared, in `/readyz`. Until that first pass has
+passed (`clearance_chain_verified_count` above 0), a core started from a checkpoint serves without these checks.
 
-The core does not start with an inconsistent ledger. A witness that is merely down does not stop a start (the checkpoint
+A start from genesis does not start with a chain that disagrees with the last witnessed checkpoint (step 4). A start from a
+verified checkpoint does not make that comparison. It serves only if the retained volume passes its startup audit (a rewrite
+inside the audited range returns `AlteredRow` at start); for a rebuilt (empty or lost) volume, or a rewrite below the audited
+range, it serves, and the first background pass finds the mismatch and enters chain-suspect. A witness that is merely down does not stop a start (the checkpoint
 of the rebuilt tree is sent when it returns; the witness answers with its own size and the log sends the proof from there).
 The checkpoints in `clearance_ledger_checkpoints` are what lets a lost volume be checked: they live with the chain.
 
@@ -1340,7 +1349,10 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   detection: an edit of a record a running pass has already read is found by the following pass, up to the interval plus two
   passes' length later. Compared with a core that verified the whole chain on every start: an in-place edit of an old record is caught after
   the start, not before it; a consistent rewrite of the chain, which verify-on-open without the ledger could not see, is caught at
-  start whenever a checkpoint is signed.
+  start when it reaches back to the newest signed checkpoint or below it (the record the checkpoint ends at then has another
+  hash). A consistent rewrite only above that checkpoint is caught by the evidence ledger, where its witnessed checkpoints cover
+  it: at a start from genesis, or by the first background pass after a start from a checkpoint, which enters chain-suspect.
+  Without that coverage it is not caught.
   - **At start.** The chain is verified from the newest signed checkpoint (from genesis when there is none, as on the first start
     after an upgrade, with no key, or when no checkpoint verifies), streamed in batches, so an edited, deleted or reordered row
     after it stops the core from starting instead of being extended. The core listens before it verifies, but serves only
@@ -1360,10 +1372,21 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     `clearance_chain_suspect` is 1; and `/readyz` answers 503 with `{"state":"chain-suspect","seq":N,"reason":"..."}`, the first bad
     record and why. Reads still answer on the pod itself, but the failing `/readyz` takes the pod out of its Service, so during
     chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation.
-    **A restart does not clear chain-suspect; it only re-runs the check.** The restarted core starts from the last good
-    checkpoint, which covers the edited record, so it does not see the edit at open and accepts writes until its first
-    background pass; that pass runs with no delay after a start from a checkpoint (about a minute after a start from genesis)
-    and finds the same record again. With no key (no checkpoint can be written) the loop still
+    **A restart does not clear chain-suspect; it only re-runs the check**, and where the bad record lies decides how. A bad
+    record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
+    verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never
+    runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
+    (`ErrCheckpointHeadMismatch`, [Upgrading](upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Only a bad record below
+    the selected checkpoint, which the start does not re-read, gets past the start: the core accepts writes until its first
+    background pass, which runs with no delay after a start from a checkpoint and finds the same record again.
+    **One case is not found again:** a tail rewritten consistently (every hash link valid) above the newest signed checkpoint, with
+    no witnessed ledger checkpoint covering it (the ledger detects a rewrite only within the size its witnesses countersigned). The start checks only that the records after the checkpoint link up, so it
+    accepts the rewritten tail as the committed head, and the first pass verifies clean and signs a new checkpoint over it. A
+    restart therefore re-runs the check: a bad record below the selected checkpoint, or a mismatch with the witnessed ledger,
+    is found again; a consistent rewrite above the newest checkpoint without the ledger is not. The
+    [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot match, together with an alert that fires before anyone restarts the core
+    (on `/readyz` answering 503 with `"state":"chain-suspect"`, or on `clearance_chain_suspect` once the metrics listener is on),
+    is what covers that case. With no key (no checkpoint can be written) the loop still
     runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
     the signal, and the gauge and the log are for alerting.
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records

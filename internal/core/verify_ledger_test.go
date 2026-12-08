@@ -117,7 +117,7 @@ func TestBackgroundVerifyAuditsTheLedgerAndEntersChainSuspect(t *testing.T) {
 		if code := c.post(t); code != 503 {
 			t.Fatalf("a write after the root finding: %d", code)
 		}
-		if code, body := c.readyz(t); code != 503 || !strings.Contains(body, "witness signed") {
+		if code, body := c.readyz(t); code != 503 || !strings.Contains(body, "witness signed") || !strings.Contains(body, `"seq":7`) {
 			t.Fatalf("readyz: %d %s", code, body)
 		}
 	})

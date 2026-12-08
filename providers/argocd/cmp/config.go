@@ -73,6 +73,7 @@ type Config struct {
 	RegisterWait    time.Duration // how long one call to the core may take
 	Netns           string        // CLEARANCE_CMP_NETNS: try (default), require or off (netns.go)
 	FSSandbox       string        // CLEARANCE_CMP_FS_SANDBOX: try (default), require or off (fssandbox.go)
+	GlobEngine      string        // CLEARANCE_ARGOCD_GLOB: 3.5 (default) or 3.6, the matcher of a Directory source's include and exclude (globengine.go)
 	Mode            string        // CLEARANCE_CMP_MODE: enforce (default) or record-only (mode.go)
 	Limits          Limits        // the render limits (limits.go); the zero value is DefaultLimits
 	// Product is the product-domain migration (N-7; CLEARANCE_PRODUCT_DOMAIN, CLEARANCE_DOMAIN_STEP): which prefixes the
@@ -151,6 +152,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 		return c, err
 	}
 	if c.LKG, err = ParseLKG(get(LKGEnv)); err != nil {
+		return c, err
+	}
+	if c.GlobEngine, err = ParseGlobEngine(get(GlobEngineEnv)); err != nil {
 		return c, err
 	}
 	if c.Mode, err = ParseMode(get(ModeEnv)); err != nil {
