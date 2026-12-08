@@ -266,7 +266,7 @@ before any restart.) The recovery:
    name only the checks you ran.
 4. **Restart the core.** A start that succeeds with no uncleared marker left records each clear in the chain (one `audit.event`, action `chain.suspect.cleared`, holding the
    finding and the clear). If that append fails, the start logs the error and goes on without it: the clear is not in the chain
-   yet, and the next start tries again, so check the start's log for "was not recorded in the chain". The start then runs the usual checks: the start's own verification and, at once after a start from a
+   yet, and the next start tries again, so check the start's log for "was not recorded in the chain" and for "the cleared chain-suspect markers could not be read" (the markers could not be read at all; the next start tries again). The start then runs the usual checks: the start's own verification and, at once after a start from a
    checkpoint, the first background pass. A clear is not a verdict on the chain, and what a record that is still bad does
    depends on where it lies:
    - a bad record in the range the start verifies (after the newest checkpoint that verifies, or anywhere on a start from
