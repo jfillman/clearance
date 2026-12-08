@@ -40,7 +40,10 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | Argo CD plugin (CMP) sidecar | `CLEARANCE_URL=https://...`, `CLEARANCE_CA_FILE` |
 | wait Job (PreSync) | the plugin injects it; `CLEARANCE_WAIT_CA_CONFIGMAP` on the plugin names the ConfigMap it mounts at `/etc/clearance-ca/ca.crt` |
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
-| observe-aws, Go `client` package | `CLEARANCE_CA_FILE`, `client.Options.CAFile` |
+| observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
+| observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots |
+| Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the
 `ca.crt` key of the `<release>-<core|api>-tls` Secret in the release namespace: copy the certificate (not the key) to a ConfigMap,

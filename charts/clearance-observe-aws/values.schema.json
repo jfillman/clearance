@@ -29,6 +29,15 @@
       },
       "additionalProperties": false
     },
+    "tls": {
+      "type": "object",
+      "description": "TLS to the core (docs/tls.md). caConfigMap: a ConfigMap in this namespace holding the private CA certificate under caKey, mounted and read as CLEARANCE_CA_FILE. Empty: the system roots.",
+      "properties": {
+        "caConfigMap": {"type": "string"},
+        "caKey": {"type": "string", "minLength": 1, "default": "ca.crt"}
+      },
+      "additionalProperties": false
+    },
     "podSecurity": {
       "type": "object",
       "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",

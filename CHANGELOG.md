@@ -9,6 +9,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- A private CA for an https core in observe-k8s and clearance-slack, and in the observe-aws chart. observe-k8s takes `--ca-file`
+  (`CLEARANCE_CA_FILE`) for its records client and its feeds; clearance-slack reads `CLEARANCE_CA_FILE` for the client that calls the
+  core and the api only (Slack's own endpoints and the IdP keep the system roots). The charts gain `tls.caConfigMap` and `tls.caKey`
+  (observe-k8s, observe-aws) and `slack.tls.caConfigMap` and `slack.tls.caKey` (clearance), rendered as the env var, a read-only mount
+  and a ConfigMap volume. All default to empty, which renders nothing: default renders are unchanged.
+
 ## [0.65.0] - 2026-12-08
 
 ### Fixed

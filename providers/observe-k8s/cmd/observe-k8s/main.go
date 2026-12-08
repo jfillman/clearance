@@ -177,6 +177,21 @@ func toRaw(b [][]byte) []json.RawMessage {
 	return out
 }
 
+// newCore is the collector's connection to the core: the Go client for records and the feeds' HTTP client, both
+// verifying an https core against caFile's extra roots (empty: the system roots).
+func newCore(coreURL, caFile string, tok client.TokenSource) (*agent.HTTPCore, error) {
+	cc, err := client.New(client.Options{BaseURL: coreURL, Token: tok, Provider: collector.ProviderName, ProviderVersion: version, Timeout: 10 * time.Second,
+		UserAgent: collector.ProviderName + "/" + version, CAFile: caFile})
+	if err != nil {
+		return nil, err
+	}
+	hc, err := client.NewHTTPClient(caFile, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	return &agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: coreURL, Token: tok, HTTP: hc}}, nil
+}
+
 // ---- run --------------------------------------------------------------------------------------------------------
 
 func run(args []string) error {
@@ -216,6 +231,7 @@ func run(args []string) error {
 		settle    = fs.Duration("grant-settle", 3*time.Minute, "how long a write that names a grant the collector does not know yet waits, and the grants are re-read, before it is decided (negative: decide at once)")
 		argoIdx   = fs.Duration("argo-index-timeout", 5*time.Minute, "how long a platform Argo CD controller's write waits for the Application index to sync before it is decided as it stands (negative: never wait)")
 		complete  = fs.Bool("completeness-claimed", true, "each observation claims its feed delivered everything (the core checks the claim against health)")
+		caFile    = fs.String("ca-file", env("CLEARANCE_CA_FILE", ""), "a PEM file of extra root certificates for an https core (a private in-cluster CA); empty: the system roots")
 		showVer   = fs.Bool("version", false, "print the version")
 	)
 	if err := fs.Parse(args); err != nil {
@@ -260,12 +276,10 @@ func run(args []string) error {
 		return err
 	}
 	tok := client.FileToken(*tokenFile)
-	cc, err := client.New(client.Options{BaseURL: *coreURL, Token: tok, Provider: collector.ProviderName, ProviderVersion: version, Timeout: 10 * time.Second,
-		UserAgent: collector.ProviderName + "/" + version})
+	core, err := newCore(*coreURL, *caFile, tok)
 	if err != nil {
 		return err
 	}
-	core := &agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: *coreURL, Token: tok}}
 	lookups := &collector.Lookups{Cluster: *cluster, BG: core}
 	if *grantsOn {
 		lookups.Grants = argoKube // a nil Grants is an explicit "no gate here"; a typed nil would not be

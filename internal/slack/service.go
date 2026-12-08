@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	clearclient "github.com/jfillman/clearance/client"
 )
 
 // FileSecret reads a mounted secret file on each call; on a read error it returns "" (the call then fails as
@@ -39,6 +41,17 @@ func Build(cfg Config, st Store, log *slog.Logger) (*Service, error) {
 		UserAgent: "clearance-slack", ForwardAuthTime: cfg.ForwardAuthTime}
 	// The stream is long-lived: its own client with no overall timeout (the server ends it after ten minutes).
 	streamHTTP := &http.Client{CheckRedirect: client.HTTP.CheckRedirect}
+	if cfg.CAFile != "" {
+		// Only these two clients, which call the core and the api, trust the extra CA. Slack's API, Sign in with Slack and the
+		// IdP are reached by other clients that keep the system roots.
+		var err error
+		if client.HTTP, err = clearanceHTTP(cfg.CAFile, 20*time.Second); err != nil {
+			return nil, err
+		}
+		if streamHTTP, err = clearanceHTTP(cfg.CAFile, 0); err != nil {
+			return nil, err
+		}
+	}
 	notifier := &Notifier{Cfg: &cfg, Routes: routes, Store: st, Slack: api, Clear: client, Log: log}
 	streamClient := *client
 	streamClient.HTTP = streamHTTP
@@ -54,6 +67,11 @@ func Build(cfg Config, st Store, log *slog.Logger) (*Service, error) {
 		_ = api.Ephemeral(ctx, ch, l.User, "Linked to "+l.Person+". Clearance will message you about changes waiting on you, and you can clear (up to tier "+itoa(cfg.ClearMaxTier)+") and deny from the buttons.")
 	}
 	return svc, nil
+}
+
+// clearanceHTTP is the HTTP client for the core and the api: the system roots plus caFile, no redirects.
+func clearanceHTTP(caFile string, timeout time.Duration) (*http.Client, error) {
+	return clearclient.NewHTTPClient(caFile, timeout)
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
