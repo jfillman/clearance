@@ -137,6 +137,7 @@ type ParityOpts struct {
 	Scopes        map[string]bool // kind -> cluster-scoped, from the cluster's discovery (optional)
 	Instance      string
 	KustomizeOpts string // argocd-cm kustomize.buildOptions
+	GlobEngine    string // CLEARANCE_ARGOCD_GLOB, the matcher of a Directory source's include and exclude
 	Only          string // only Applications whose name contains this
 	Parallel      int
 	Timeout       time.Duration
@@ -168,7 +169,7 @@ func CompareApp(ctx context.Context, o ParityOpts, app Application) AppResult {
 	req := argosrc.Request{AppName: app.Metadata.Name, Namespace: ns, Project: orDefault(app.Spec.Project, "default"), KubeVersion: cluster.Version(),
 		APIVersions: cluster.Info.APIVersions, Sources: srcs, KustomizeBuildOptions: kustomizeOpts}
 	started := time.Now()
-	pr, perr := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp}, req)
+	pr, perr := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp, GlobEngine: o.GlobEngine}, req)
 	res.RenderMillis = time.Since(started).Milliseconds()
 	if perr != nil {
 		if argosrc.IsUnsupported(perr) {
@@ -220,7 +221,7 @@ func CompareApp(ctx context.Context, o ParityOpts, app Application) AppResult {
 		res.Status, res.Detail = StatusDiffers, diff
 		// A difference that is the render disagreeing with itself is the chart's (time or randomness in its output),
 		// not the renderer's: render again and say so.
-		if pr2, err := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp}, req); err == nil {
+		if pr2, err := argosrc.Render(ctx, argosrc.Options{Run: run, Work: tmp, GlobEngine: o.GlobEngine}, req); err == nil {
 			if pm2, herr := hideSecretData(pr2.Manifests); herr == nil {
 				if pt2, err := Canonicalize(pm2, ns, nil); err == nil && pt2.Root != pt.Root {
 					res.Detail = "non-deterministic render (two renders by the plugin differ from each other: " + compareTrees(pt, pt2) + "); against Argo CD: " + diff
@@ -589,8 +590,13 @@ func parityMain(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
+	globEngine, err := ParseGlobEngine(os.Getenv(GlobEngineEnv))
+	if err != nil {
+		fmt.Fprintln(stderr, "parity:", err)
+		return 2
+	}
 	tools := toolVersions(context.Background(), parityRun)
-	rep := RunParity(context.Background(), ParityOpts{Run: parityRun, Argo: argo, Cluster: cluster, Scopes: scopes, Instance: *instance, KustomizeOpts: *kopts,
+	rep := RunParity(context.Background(), ParityOpts{Run: parityRun, Argo: argo, Cluster: cluster, Scopes: scopes, Instance: *instance, KustomizeOpts: *kopts, GlobEngine: globEngine,
 		Only: *only, Parallel: *par, Timeout: *timeout, SavePlugin: *savePlugin, Progress: stderr}, list)
 	rep.Tools = tools
 	switch *format {
