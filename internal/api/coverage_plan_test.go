@@ -1,0 +1,281 @@
+package api
+
+// The coverage statement's reads on a busy scope (GET /v1/coverage?scope=): the plan of every query statement() sends, and
+// the time of the whole statement. One scope holds about 20 000 observations and 20 000 assessments in the last 24 hours,
+// and behind them 50 000 older records and 7 000 older health records. The plans are asserted (they hold on any machine);
+// the time is logged, never asserted.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/store/pg"
+)
+
+// planStore records every read statement() makes of the store, with the arguments it made it with.
+type planStore struct {
+	*PG
+	pages  []planPage
+	before []string
+}
+
+type planPage struct {
+	f     EvidenceFilter
+	limit int
+	after *int64
+}
+
+func (p *planStore) Evidence(ctx context.Context, f EvidenceFilter, v *Viewer, limit int, after *int64) ([]Record, error) {
+	p.pages = append(p.pages, planPage{f, limit, after})
+	return p.PG.Evidence(ctx, f, v, limit, after)
+}
+
+func (p *planStore) HealthBefore(ctx context.Context, v *Viewer, scope, before string) ([]Record, error) {
+	p.before = append(p.before, before)
+	return p.PG.HealthBefore(ctx, v, scope, before)
+}
+
+// seedBusyScope writes the busy scope (and a second, quiet one) straight into Postgres, each record past the TOAST threshold
+// as the real ones are, so a plan that reads a record it need not pays the fetch.
+func seedBusyScope(t *testing.T, dsn, scope string, now time.Time) {
+	t.Helper()
+	conn, err := pgx.Connect(bg, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(bg)
+	end := now.Format("2006-01-02 15:04:05")
+	// rows(kind, ts, src, healthy): every record of the scope, then the order by ts gives the seq.
+	sql := fmt.Sprintf(`CREATE TEMP TABLE rows AS
+	  SELECT 'observation' AS kind, ts, NULL::text AS src, true AS ok FROM
+	    (SELECT timestamp '%[1]s' - interval '24 hours' + (i + 0.5) * interval '24 hours' / 20000 AS ts FROM generate_series(0, 19999) i) a
+	  UNION ALL SELECT 'assessment', timestamp '%[1]s' - interval '24 hours' + (i + 0.25) * interval '24 hours' / 20000, NULL, true FROM generate_series(0, 19999) i
+	  UNION ALL SELECT 'resolution', timestamp '%[1]s' - interval '24 hours' + (i + 0.1) * interval '24 hours' / 400, NULL, true FROM generate_series(0, 399) i
+	  UNION ALL SELECT 'observation.verification', timestamp '%[1]s' - interval '24 hours' + (i + 0.2) * interval '24 hours' / 400, NULL, true FROM generate_series(0, 399) i
+	  UNION ALL SELECT 'observation.audit-gap', timestamp '%[1]s' - interval '24 hours' + (i + 0.3) * interval '24 hours' / 40, NULL, true FROM generate_series(0, 39) i
+	  UNION ALL SELECT 'observation.health', timestamp '%[1]s' - interval '24 hours' + (i + 0.4) * interval '24 hours' / 1440, CASE WHEN i %% 2 = 0 THEN 'k8s' ELSE 'trail' END, i %% 7 <> 0 FROM generate_series(0, 1439) i
+	  UNION ALL SELECT CASE WHEN i %% 2 = 0 THEN 'observation' ELSE 'assessment' END, timestamp '%[1]s' - interval '24 hours' - (i + 0.5) * interval '6 days' / 50000, NULL, true FROM generate_series(0, 49999) i
+	  UNION ALL SELECT 'observation.audit-gap', timestamp '%[1]s' - interval '25 hours' - (i + 0.3) * interval '6 days' / 300, NULL, true FROM generate_series(0, 299) i
+	  UNION ALL SELECT 'observation.health', timestamp '%[1]s' - interval '24 hours' - (i + 0.4) * interval '6 days' / 7000, CASE WHEN i %% 2 = 0 THEN 'k8s' ELSE 'trail' END, i %% 5 <> 0 FROM generate_series(0, 6999) i`, end)
+	if _, err := conn.Exec(bg, sql); err != nil {
+		t.Fatal(err)
+	}
+	pad := `(SELECT string_agg(md5(random()::text || r.seq::text || k::text), '') FROM generate_series(1, 90) k)`
+	ins := `INSERT INTO clearance_evidence (seq, hash, prev_hash, record, written_at)
+	  SELECT r.seq, md5(r.seq::text) || md5(r.seq::text), md5((r.seq-1)::text) || md5((r.seq-1)::text),
+	    CASE WHEN r.kind = 'observation.health' THEN
+	      jsonb_build_object('tool', r.kind, 'scope', $1::text, 'source', jsonb_build_object('name', r.src), 'provider', jsonb_build_object('name', 'collector'),
+	        'health', jsonb_build_object('state', CASE WHEN r.ok THEN 'healthy' ELSE 'degraded' END, 'interval_seconds', 60, 'checks', '[]'::jsonb))
+	    ELSE jsonb_build_object('tool', r.kind, 'scope', $1::text, 'source', jsonb_build_object('name', 'k8s', 'event_id', 'e' || r.seq), 'provider', jsonb_build_object('name', 'collector'))
+	    END || jsonb_build_object('seq', r.seq, 'boundary', 'deployment', 'detail', ` + pad + `, 'ts', to_char(r.ts, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
+	    r.ts
+	  FROM (SELECT row_number() OVER (ORDER BY ts, kind) - 1 AS seq, * FROM rows) r`
+	if _, err := conn.Exec(bg, ins, scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(bg, "ANALYZE clearance_evidence"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type planNode struct {
+	Type      string     `json:"Node Type"`
+	Index     string     `json:"Index Name"`
+	Relation  string     `json:"Relation Name"`
+	Plans     []planNode `json:"Plans"`
+	Rows      float64    `json:"Actual Rows"`
+	Loops     float64    `json:"Actual Loops"`
+	Removed   float64    `json:"Rows Removed by Filter"`
+	Heap      float64    `json:"Heap Fetches"`
+	IdxRemove float64    `json:"Rows Removed by Index Recheck"`
+}
+
+func (n planNode) walk(fn func(planNode)) {
+	fn(n)
+	for _, c := range n.Plans {
+		c.walk(fn)
+	}
+}
+
+// explain is EXPLAIN (FORMAT JSON) of sql with its arguments bound, as the reader sends them (the extended protocol, a plan
+// for these values). With analyze it runs the statement and the nodes carry their row counts.
+func explain(t *testing.T, conn *pgx.Conn, sql string, args []any, analyze bool) planNode {
+	t.Helper()
+	opt := "FORMAT JSON"
+	if analyze {
+		opt = "ANALYZE, " + opt
+	}
+	var out []byte
+	if err := conn.QueryRow(bg, "EXPLAIN ("+opt+") "+sql, args...).Scan(&out); err != nil {
+		t.Fatalf("EXPLAIN: %v\n%s", err, sql)
+	}
+	var top []struct{ Plan planNode }
+	if err := json.Unmarshal(out, &top); err != nil || len(top) != 1 {
+		t.Fatalf("EXPLAIN output: %v: %s", err, out)
+	}
+	return top[0].Plan
+}
+
+func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
+	dsn := newDB(t)
+	st, err := pg.Open(bg, dsn, pg.Options{Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.BuildIndexes(bg); err != nil { // the core builds them in the background after it starts
+		t.Fatal(err)
+	}
+	st.Close()
+	const scope = "scope-busy"
+	seedBusyScope(t, dsn, scope, mapNow)
+	rd := &planStore{PG: openReader(t, dsn)}
+	h := newHarness(t, backend{"plan", func(*testing.T, world) (Store, string) { return rd, dsn }}, world{},
+		func(o *Options) { o.Clock = func() time.Time { return mapNow } })
+	from, to := mapNow.Add(-24*time.Hour), mapNow
+	v := &Viewer{Role: RoleAuditor, Person: "user:auditor"}
+
+	// the time of the whole statement (best of three; the plans below are of the last)
+	var best time.Duration = time.Hour
+	for i := 0; i < 3; i++ {
+		rd.pages, rd.before = nil, nil
+		start := time.Now()
+		stt, err := h.srv.statement(bg, v, scope, from, to, mapNow)
+		d := time.Since(start)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d < best {
+			best = d
+		}
+		_ = stt
+	}
+	t.Logf("statement() on one scope of 20000 observations and 20000 assessments in 24h, 50000 older records and 7000 older health records: %s (best of 3; %d store pages, %d health look-backs)", best, len(rd.pages), len(rd.before))
+	if len(rd.pages) < 6 || len(rd.before) != 1 {
+		t.Fatalf("statement() made %d pages and %d look-backs; the test is not reading what it thinks", len(rd.pages), len(rd.before))
+	}
+
+	conn, err := pgx.Connect(bg, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(bg)
+
+	want := map[string]string{} // tool -> index
+	for _, k := range []string{evidence.KindObservation, evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification, evidence.KindAuditGap} {
+		want[k] = "clearance_evidence_obs_page"
+	}
+	want[evidence.KindHealth] = "clearance_evidence_health_page"
+
+	seen := map[string]int{}
+	for _, pg := range rd.pages {
+		if len(pg.f.Tools) != 1 {
+			t.Fatalf("a page of tools %v", pg.f.Tools)
+		}
+		tool := pg.f.Tools[0]
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		p := explain(t, conn, sql, args, false)
+		seen[tool]++
+		checkPage(t, p, tool, want[tool], pg.after)
+	}
+	for tool := range want {
+		if seen[tool] == 0 {
+			t.Errorf("statement() read no page of %s", tool)
+		}
+	}
+
+	// the audit-gap read (the last page of its kind, the first of 40+: ANALYZE to count the rows the plan read)
+	for _, pg := range rd.pages {
+		if pg.f.Tools[0] != evidence.KindAuditGap {
+			continue
+		}
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		p := explain(t, conn, sql, args, true)
+		read := int(rowsRead(p))
+		t.Logf("audit-gap read: %d rows read of the scope's 340 gaps and 94000 records", read)
+		if read > 400 {
+			t.Errorf("the audit-gap read read %d rows: it walks more than the scope's audit gaps", read)
+		}
+		if noScan(p) != "" {
+			t.Errorf("the audit-gap read: %s", noScan(p))
+		}
+	}
+
+	// the health look-back: 7000 older health records, the window's from as its bound
+	sql, args := healthBeforeSQL(v, scope, evidence.ISO(from))
+	p := explain(t, conn, sql, args, true)
+	if msg := noScan(p); msg != "" {
+		t.Errorf("HealthBefore: %s", msg)
+	}
+	used := map[string]bool{}
+	p.walk(func(n planNode) {
+		if n.Index != "" {
+			used[n.Index] = true
+		}
+	})
+	if !used[HealthSrcIndex] {
+		t.Errorf("HealthBefore does not read %s: %v", HealthSrcIndex, used)
+	}
+	t.Logf("HealthBefore: %d rows read of the scope's 8440 health records (7000 before the window)", int(rowsRead(p)))
+	if rowsRead(p) > 3000 {
+		t.Errorf("HealthBefore read %d rows: it walks the scope's health history", int(rowsRead(p)))
+	}
+}
+
+// checkPage asserts a statement page's plan: a scan of the index of its kind, no Sort anywhere, no Seq Scan.
+func checkPage(t *testing.T, p planNode, tool, index string, after *int64) {
+	t.Helper()
+	var scans []string
+	sorted := false
+	p.walk(func(n planNode) {
+		if strings.Contains(n.Type, "Sort") {
+			sorted = true
+		}
+		if n.Relation == "clearance_evidence" {
+			scans = append(scans, n.Type+" "+n.Index)
+		}
+	})
+	if sorted {
+		t.Errorf("a %s page (after %s) has a Sort node", tool, afterStr(after))
+	}
+	if len(scans) != 1 || !strings.HasSuffix(scans[0], " "+index) || !strings.Contains(scans[0], "Index") {
+		t.Errorf("a %s page (after %s) scans %v, want one index scan of %s", tool, afterStr(after), scans, index)
+	}
+}
+
+// noScan says what in the plan reads the table without an index.
+func noScan(p planNode) string {
+	msg := ""
+	p.walk(func(n planNode) {
+		if n.Relation == "clearance_evidence" && (n.Type == "Seq Scan" || n.Index == "") {
+			msg = "scans clearance_evidence with " + n.Type
+		}
+		if n.Relation == "clearance_evidence" && n.Type == "Bitmap Heap Scan" {
+			msg = "bitmap scan of clearance_evidence"
+		}
+	})
+	return msg
+}
+
+// rowsRead is every row the scans of clearance_evidence in an analyzed plan produced or filtered out.
+func rowsRead(p planNode) (n float64) {
+	p.walk(func(s planNode) {
+		if s.Relation == "clearance_evidence" {
+			n += (s.Rows + s.Removed) * max(s.Loops, 1)
+		}
+	})
+	return n
+}
+
+func afterStr(a *int64) string {
+	if a == nil {
+		return "none"
+	}
+	return fmt.Sprint(*a)
+}
