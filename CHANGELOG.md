@@ -76,8 +76,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   [--by <name>]` (`--by` defaults to the OS user) clears every uncleared marker and prints them; it refuses an empty reason and
   does not need the core stopped. The next start appends one `audit.event` (action `chain.suspect.cleared`) per cleared marker,
   (only at a start that succeeds with no uncleared marker left), holding the finding's `seq`, `reason` and `found_at` and the clear's `cleared_by`, `cleared_at` and `cleared_reason`, and sets
-  `recorded` in the same transaction; then the check runs as before, and a bad record still there enters chain-suspect again with
-  a new marker. Migration 6 (`chain-suspect`) is an expand migration: the release before runs on its schema (it ignores the
+  `recorded` in the same transaction; then the check runs as before, with three outcomes: a bad record in the range the start verifies refuses the start (no marker is written); a bad
+  record only the background pass finds enters chain-suspect again with a new marker; and a tail rewritten consistently above the newest signed
+  checkpoint and outside the witnessed ledger's coverage passes both, is not found again, and can be signed over after the clear. Migration 6 (`chain-suspect`) is an expand migration: the release before runs on its schema (it ignores the
   marker). With a minted ledger key and no key row yet, a start on a chain-suspect store fails (the first key is minted through
   `Atomic`, which it refuses). Someone who can write to the database can also delete the marker: it guards against a careless or automated restart,
   and the evidence ledger guards against a database-level attacker. `docs/install.md` adds "Detecting tampering" (turn the

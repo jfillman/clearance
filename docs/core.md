@@ -1384,8 +1384,11 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     `{"type":"operator","id":<cleared_by>}`, `target` `{"type":"evidence-record","id":<seq>}`, `result` `ok`, `occurred_at` the
     clear's time, and `detail` with `marker_id`, `seq`, `reason`, `found_at`, `cleared_by`, `cleared_at` and `cleared_reason`.
     A clear that cannot be recorded is logged at error level and tried again at the next start. A clear is not a verdict on the
-    chain: the start and the first background pass run as above, and a bad record still there puts the core in chain-suspect
-    again, with a new marker.
+    chain: the start and the first background pass run as above, with three outcomes. A bad record in the range the start
+    verifies refuses the start, and no marker is written. A bad record only the background pass finds puts the core in
+    chain-suspect again, with a new marker. A tail rewritten consistently above the newest signed checkpoint and outside the
+    witnessed ledger's coverage passes both and is not found again: after the clear the core accepts writes and can sign a
+    checkpoint over it.
   - **The limit.** Someone who can write to the database can also delete or clear the marker. The marker guards against a
     careless or automated restart; the [evidence ledger](#the-evidence-ledger-c-3), whose witnessed checkpoints a rewrite cannot
     match, guards against a database-level attacker (it detects a rewrite within the size its witnesses countersigned), together

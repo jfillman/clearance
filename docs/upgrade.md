@@ -253,8 +253,15 @@ before any restart.) The recovery:
    name only the checks you ran.
 4. **Restart the core.** A start that succeeds with no uncleared marker left records each clear in the chain (one `audit.event`, action `chain.suspect.cleared`, holding the
    finding and the clear) and then runs the usual checks: the start's own verification and, at once after a start from a
-   checkpoint, the first background pass. If the bad record is still there the core enters chain-suspect again, with a new marker:
-   a clear is not a verdict on the chain.
+   checkpoint, the first background pass. A clear is not a verdict on the chain, and what a record that is still bad does
+   depends on where it lies:
+   - a bad record in the range the start verifies (after the newest checkpoint that verifies, or anywhere on a start from
+     genesis) **refuses the start** with that record's error; no marker is written, so look at the failed start's log, not at `/readyz`;
+   - a bad record only the background pass finds puts the core in chain-suspect again, with a new marker;
+   - a tail rewritten consistently (every hash link valid) above the newest signed checkpoint and outside the witnessed
+     ledger's coverage passes both checks and is not found again: after the clear the core accepts writes and can sign a
+     checkpoint over it. Clear only when you have established that the tail is genuine (restored from a trusted backup, or
+     checked against evidence outside the database).
 
 ## Argo CD provider: the three vocabulary settings
 
