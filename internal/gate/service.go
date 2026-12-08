@@ -351,6 +351,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 	if req.Enforcement == EnforcementRecordOnly {
 		return s.registerRecordOnly(ctx, p, req, body)
 	}
+	emptyOwner := s.emptyOwnerGroup(ctx, req) // before the write: a slow directory must not hold the lock or the transaction
 	var out *Change
 	err = s.op(ctx, func(tx store.Tx, w *writer) (rerr error) {
 		if err := w.recordModeChange(tx, p.ID, EnforcementEnforce); err != nil {
@@ -429,7 +430,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		} else if cerr != nil {
 			return cerr
 		}
-		s.warnEmptyOwnerGroup(ctx, req, &c)
+		warnEmptyOwnerGroup(ctx, req, &c, emptyOwner)
 		now := PyTime{w.now}
 		to := map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
 		var ch *Change
@@ -494,24 +495,45 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 	return out.View(), nil
 }
 
-// warnEmptyOwnerGroup adds a warning to a held change's why when the directory says the owner group has no members, so
-// the owner seat cannot be filled. It changes nothing else: the change is registered and held as before. A directory
-// without MemberCounter, an error and a group with members add nothing.
-func (s *Service) warnEmptyOwnerGroup(ctx context.Context, req ChangeRequest, c *Classification) {
-	if c.Decision != "hold" || c.Requirement == nil || c.Requirement.Owner <= 0 || c.Requirement.OwnerGroup == "" {
-		return
-	}
+// memberLookupTimeout bounds the directory's membership answer: the warning is advice, and it is asked for before the
+// registration's write, which holds the service lock and the store's transaction deadline.
+const memberLookupTimeout = 2 * time.Second
+
+// emptyOwnerGroup asks the directory, before the write, whether the owner group of a change that classifies as a hold
+// with an owner seat has no members. It returns that group's ref, or "" for every other answer (no MemberCounter, an
+// error or timeout, a group with members, a change that is not held for an owner). It classifies the request on its own
+// and writes nothing; Register applies the answer to the classification it makes inside the write.
+func (s *Service) emptyOwnerGroup(ctx context.Context, req ChangeRequest) string {
 	mc, ok := s.Directory.(MemberCounter)
-	if !ok {
-		return
+	if !ok || !req.Protected {
+		return ""
+	}
+	var problems []review.Problem
+	if req.Definition != nil {
+		problems = s.definitionProblems(req)
+	}
+	c, err := Classify(req, s.Policy, s.Tools, problems)
+	if err != nil || c.Decision != "hold" || c.Requirement == nil || c.Requirement.Owner <= 0 || c.Requirement.OwnerGroup == "" {
+		return ""
 	}
 	group := c.Requirement.OwnerGroup
-	has, err := mc.GroupHasMembers(ctx, group)
+	lctx, cancel := context.WithTimeout(ctx, memberLookupTimeout)
+	defer cancel()
+	has, err := mc.GroupHasMembers(lctx, group)
 	if err != nil || has {
+		return ""
+	}
+	return group
+}
+
+// warnEmptyOwnerGroup adds the warning to a held change's why when its owner group is the one found empty. It changes
+// nothing else: the change is registered and held as before.
+func warnEmptyOwnerGroup(ctx context.Context, req ChangeRequest, c *Classification, empty string) {
+	if empty == "" || c.Decision != "hold" || c.Requirement == nil || c.Requirement.Owner <= 0 || c.Requirement.OwnerGroup != empty {
 		return
 	}
-	c.Why += fmt.Sprintf("; owner group %s has no members; the owner seat cannot be filled (fix the owner in the catalog, or break-glass)", group)
-	slog.WarnContext(ctx, "gate: the owner group of a held change has no members", "change", req.ID(), "group", group)
+	c.Why += fmt.Sprintf("; owner group %s has no members; the owner seat cannot be filled (fix the owner in the catalog, or break-glass)", empty)
+	slog.WarnContext(ctx, "gate: the owner group of a held change has no members", "change", req.ID(), "group", empty)
 }
 
 // clearedByTree is G-ARGO-4's lookup: a registration without a pull request (pr 0: Argo CD syncs the merge commit

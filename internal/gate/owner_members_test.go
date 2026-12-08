@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	dirfile "github.com/jfillman/clearance/internal/directory/file"
 )
@@ -87,5 +88,39 @@ func TestUnknownMembershipAddsNoWarningAndRegistrationSucceeds(t *testing.T) {
 				t.Fatal(why)
 			}
 		})
+	}
+}
+
+// a directory whose membership answer hangs until its context ends
+type hungCounter struct {
+	groups
+	deadline *time.Duration
+}
+
+func (h hungCounter) GroupHasMembers(ctx context.Context, _ string) (bool, error) {
+	if d, ok := ctx.Deadline(); ok {
+		*h.deadline = time.Until(d)
+	}
+	<-ctx.Done()
+	return false, ctx.Err()
+}
+
+func TestAHungMemberLookupIsBoundedAndTheChangeIsStillHeld(t *testing.T) {
+	f := newGate(t)
+	var left time.Duration
+	f.svc.Directory = hungCounter{deadline: &left}
+	start := time.Now()
+	out := f.register(t, "ci", change(map[string]any{"objects": secret}))
+	if out.State != "holding" || out.Tier != 3 {
+		t.Fatalf("%+v", out)
+	}
+	if left <= 0 || left > 3*time.Second {
+		t.Fatalf("the lookup had %v, want a short deadline", left)
+	}
+	if took := time.Since(start); took > 8*time.Second {
+		t.Fatalf("registration took %v", took)
+	}
+	if why := requestResult(t, f); strings.Contains(why, "no members") {
+		t.Fatal(why)
 	}
 }
