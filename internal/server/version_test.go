@@ -47,10 +47,10 @@ func TestVersionAnswersThePostgresSchema(t *testing.T) {
 	f := versioned(t, pgDSN(t))
 	a := f.do("GET", "/v1/version", "anyone", nil).want(t, 200, "")
 	s := a.body["schema"].(map[string]any)
-	if s["version"] != float64(4) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
+	if s["version"] != float64(5) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
 		t.Fatalf("schema: %v", s)
 	}
-	if ms := s["migrations"].([]any); len(ms) != 4 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" || ms[2].(map[string]any)["name"] != "sync-streams" || ms[3].(map[string]any)["name"] != "outcome-lookups" {
+	if ms := s["migrations"].([]any); len(ms) != 5 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" || ms[2].(map[string]any)["name"] != "sync-streams" || ms[3].(map[string]any)["name"] != "outcome-lookups" || ms[4].(map[string]any)["name"] != "verified-checkpoints" {
 		t.Fatalf("migrations: %v", ms)
 	}
 }
@@ -94,7 +94,7 @@ func TestACoreOlderThanTheSchemaRefusesToBuild(t *testing.T) {
 	defer conn.Close(context.Background())
 	// What a later release's contract migration leaves behind.
 	if _, err := conn.Exec(context.Background(), `INSERT INTO clearance_schema (version, name, kind, release, min_core, checksum, core)
-VALUES (5, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
+VALUES (6, 'drop-x', 'contract', '0.61.0', '0.61.0', 'x', '0.61.0')`); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config(t, dsn)

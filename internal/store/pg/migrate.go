@@ -70,6 +70,7 @@ var migrations = []Migration{
 	{Version: 2, Name: "ledger-keys", Kind: KindExpand, Release: "0.60.0", MinCore: "0.0.0", DDL: ledgerKeysDDL},
 	{Version: 3, Name: "sync-streams", Kind: KindExpand, Release: "0.63.0", MinCore: "0.0.0", DDL: syncStreamsDDL},
 	{Version: 4, Name: "outcome-lookups", Kind: KindExpand, Release: "0.64.0", MinCore: "0.0.0", DDL: lookupIndexesDDL},
+	{Version: 5, Name: "verified-checkpoints", Kind: KindExpand, Release: "0.65.0", MinCore: "0.0.0", DDL: verifiedCheckpointsDDL},
 }
 
 // Migrations is a copy of the migration list.
