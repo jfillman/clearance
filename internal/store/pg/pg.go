@@ -358,6 +358,9 @@ type Store struct {
 	// suspect is set by EnterChainSuspect (FS-5), or by Open from a chain-suspect marker no operator has cleared (CF-7). It
 	// is never cleared in a running store.
 	suspect atomic.Pointer[store.Suspect]
+	// guard is UnlessSuspect's gate: an fn holds it shared, EnterChainSuspect takes it exclusively once after the swap, so
+	// it returns only when every fn that saw the store clean has finished. It is never held with mu.
+	guard sync.RWMutex
 }
 
 var _ store.Store = (*Store)(nil)

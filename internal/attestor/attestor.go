@@ -275,7 +275,18 @@ func (a *Attestor) Process(ctx context.Context, id string, seq int64) error {
 	held, ok := a.signed[id]
 	a.mu.Unlock()
 	if !ok || held.seq != seq {
-		signed, err := a.Backend.Sign(ctx, payload)
+		var signed attest.Signed
+		sign := func() (err error) {
+			signed, err = a.Backend.Sign(ctx, payload)
+			return err
+		}
+		// CF-7: the signing and its log entry run under the store's guard, so a verifier that enters chain-suspect waits
+		// for one in flight and none starts after it has.
+		if g, ok := a.Store.(store.SuspectGuard); ok {
+			err = g.UnlessSuspect(sign)
+		} else {
+			err = sign()
+		}
 		if err != nil {
 			return err
 		}

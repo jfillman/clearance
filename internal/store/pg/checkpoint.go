@@ -270,18 +270,36 @@ func (s *Store) ChainSuspect() *store.Suspect { return s.suspect.Load() }
 
 // EnterChainSuspect puts the store in the chain-suspect state (FS-5): every Atomic from now on returns an error that wraps
 // store.ErrChainSuspect, and nothing clears it in a running store. The first call wins, so the state names the first bad
-// record found. A write already in flight finishes; none starts after this returns. The first call also writes a durable
-// marker (CF-7), so the next open starts in chain-suspect until an operator clears it; a marker that cannot be written is
-// logged at error level, and the in-memory state holds all the same.
+// record found. A write already in flight finishes, and so does an UnlessSuspect fn (a signing); neither starts after this
+// returns. The first call also writes a durable marker (CF-7), so the next open starts in chain-suspect until an operator
+// clears it; a marker that cannot be written is logged at error level, and the in-memory state holds all the same.
 func (s *Store) EnterChainSuspect(bad *evidence.BadRecord) {
 	sp := &store.Suspect{Seq: bad.Seq, Reason: bad.Reason}
 	won := s.suspect.CompareAndSwap(nil, sp)
 	s.mu.Lock() // taken once an Atomic that started before the swap has finished
-	defer s.mu.Unlock()
 	if won {
 		s.writeMarker(sp)
 	}
+	s.mu.Unlock()
+	// Taken once an UnlessSuspect fn that saw the store clean has finished (a signing in flight may take a while); every
+	// later one sees the swap and refuses. Taken after mu is released, so the marker is written without waiting on a signing.
+	s.guard.Lock()
+	s.guard.Unlock() // a barrier: the lock is held only to wait for the readers
 }
+
+// UnlessSuspect runs fn unless the store is in chain-suspect (store.SuspectGuard): then it returns an error that wraps
+// store.ErrChainSuspect and does not run fn. EnterChainSuspect waits for an fn already running, so none runs after it
+// returns. fn must not write to the store.
+func (s *Store) UnlessSuspect(fn func() error) error {
+	s.guard.RLock()
+	defer s.guard.RUnlock()
+	if sp := s.suspect.Load(); sp != nil {
+		return suspectError(sp)
+	}
+	return fn()
+}
+
+var _ store.SuspectGuard = (*Store)(nil)
 
 // VerifyChain verifies the chain from genesis up to the count this store has committed when the pass begins, on the read
 // pool: it never takes the writer lock, appends during the pass are neither blocked nor part of it, and a record edited in

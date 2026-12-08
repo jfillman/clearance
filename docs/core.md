@@ -1362,7 +1362,7 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     only until it stops: with no row, a restart finds no marker and starts writable. At every start, after the migrations and the start's verification, `pg.Open` reads the
     uncleared marker with the lowest `seq`; if there is one the core **starts in chain-suspect** with that `seq` and `reason`:
     every write is refused (503), `/readyz` answers the same 503 body as before the restart, `clearance_chain_suspect` is 1,
-    reads still answer, the background loop does not run, and no change attestation is signed or logged (the outcomes wait; a start after the clear catches up). The rest of the start runs as usual (with or without a key); the
+    reads still answer, the background loop does not run, and no change attestation is signed or logged (the outcomes wait in an in-memory queue; the start after the clear catches up, but its catch-up scans only the chain's last 2,000 records, so an outcome older than that is not queued again and gets no attestation). A background pass that enters chain-suspect while a signing is in flight waits for that one signing and its log entry to finish before it returns; no signing starts after it. The rest of the start runs as usual (with or without a key); the
     writes it would make (publishing the signing key, the directory file's record, the start checkpoint) are refused and logged
     at error level, and do not stop the start. One write does stop it: with the ledger key source `minted` (`CLEARANCE_LEDGER_KEY_SOURCE`) and no key
     row yet, the first key is minted through `Atomic`, a suspect store refuses that, and the start fails with `core: the ledger

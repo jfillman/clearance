@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -340,5 +341,41 @@ VALUES (1, $1, now(), now(), $2, 'r')`, strings.Repeat("é", 400), strings.Repea
 	}
 	if by := d["cleared_by"].(string); len(by) != MaxClearedBy {
 		t.Fatalf("cleared_by %d bytes", len(by))
+	}
+}
+
+// CF-7: UnlessSuspect and EnterChainSuspect are serialised. The transition waits for an fn already running (a signing in
+// flight) while writes are already refused, and every fn after it is refused without running.
+func TestEnterChainSuspectWaitsForAnUnlessSuspectInFlight(t *testing.T) {
+	dsn := newDB(t)
+	s := open(t, dsn)
+	appendN(t, s, 2)
+	started, release := make(chan struct{}), make(chan struct{})
+	ran := make(chan error, 1)
+	go func() {
+		ran <- s.UnlessSuspect(func() error { close(started); <-release; return nil })
+	}()
+	<-started
+	entered := make(chan struct{})
+	go func() { s.EnterChainSuspect(&evidence.BadRecord{Seq: 1, Reason: "a test finding"}); close(entered) }()
+	select {
+	case <-entered:
+		t.Fatal("EnterChainSuspect returned while an UnlessSuspect fn was running")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if s.ChainSuspect() == nil {
+		t.Fatal("the state is not set while the transition waits")
+	}
+	if err := appendOne(s); !errors.Is(err, store.ErrChainSuspect) {
+		t.Fatalf("a write while the transition waits: %v", err)
+	}
+	close(release)
+	<-entered
+	if err := <-ran; err != nil {
+		t.Fatalf("the fn in flight: %v", err)
+	}
+	called := false
+	if err := s.UnlessSuspect(func() error { called = true; return nil }); !errors.Is(err, store.ErrChainSuspect) || called {
+		t.Fatalf("UnlessSuspect after the transition: %v, ran %v", err, called)
 	}
 }

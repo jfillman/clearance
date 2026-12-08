@@ -46,6 +46,16 @@ type ChainSuspecter interface {
 	ChainSuspect() *Suspect
 }
 
+// SuspectGuard is a ChainSuspecter that serialises a step that cannot be taken back (signing an attestation and logging
+// it to a transparency log) with its entry into chain-suspect (CF-7).
+type SuspectGuard interface {
+	ChainSuspecter
+	// UnlessSuspect runs fn unless the store is in chain-suspect, and then returns an error that wraps ErrChainSuspect
+	// without running it. Entering chain-suspect waits for an fn already running, so none runs after the entry returns.
+	// fn must not write to the store.
+	UnlessSuspect(fn func() error) error
+}
+
 // ErrNotFound is returned by single-row reads.
 var ErrNotFound = errors.New("store: not found")
 
