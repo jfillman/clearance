@@ -58,5 +58,5 @@ spec:
           labels: {severity: warning}
           annotations:
             summary: "No clean background verification of the Clearance evidence chain within {{ .Values.core.alerts.verifiedStaleAfter }}"
-            description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter ({{ .Values.core.alerts.verifiedStaleAfter }}; the interval is core.verifyInterval). The condition must hold for 2h within one process lifetime: the timer restarts with the core, so restarts more often than every 2h keep the alert from firing, and a core that restarts before a pass ends leaves an edit of an old record undetected. Check the core's logs and restarts."
+            description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter ({{ .Values.core.alerts.verifiedStaleAfter }}; the interval is core.verifyInterval). The condition must hold for 2h without a break in the series: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts. Check the core's logs and restarts."
 {{- end }}

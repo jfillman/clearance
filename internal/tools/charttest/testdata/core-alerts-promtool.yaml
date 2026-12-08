@@ -37,7 +37,7 @@ tests:
           - exp_labels: {severity: warning, pod: fresh, namespace: clearance, app_kubernetes_io_instance: t}
             exp_annotations:
               summary: "No clean background verification of the Clearance evidence chain within 50h"
-              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h within one process lifetime: the timer restarts with the core, so restarts more often than every 2h keep the alert from firing, and a core that restarts before a pass ends leaves an edit of an old record undetected. Check the core's logs and restarts."
+              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h without a break in the series: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts. Check the core's logs and restarts."
   - name: stale fires 2h after the last clean pass is 50h old, and not for a core whose pass keeps ending
     interval: 1m
     input_series:
@@ -61,7 +61,7 @@ tests:
           - exp_labels: {severity: warning, pod: old, namespace: clearance, app_kubernetes_io_instance: t}
             exp_annotations:
               summary: "No clean background verification of the Clearance evidence chain within 50h"
-              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h within one process lifetime: the timer restarts with the core, so restarts more often than every 2h keep the alert from firing, and a core that restarts before a pass ends leaves an edit of an old record undetected. Check the core's logs and restarts."
+              description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter (50h; the interval is core.verifyInterval). The condition must hold for 2h without a break in the series: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts. Check the core's logs and restarts."
   - name: another release's series does not fire this release's alerts
     interval: 1m
     input_series:
