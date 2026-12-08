@@ -97,3 +97,29 @@ func coreMetricsEnv(t *testing.T) map[string]bool {
 	}
 	return out
 }
+
+// A metricsListen whose port is not a number (a named port such as ":http" passes the binary's address check) or is out of
+// range fails the render: it could be declared neither as a containerPort nor as the NetworkPolicy port.
+func TestMetricsListenWithoutANumericPortIsRefused(t *testing.T) {
+	for _, comp := range []string{"core", "api"} {
+		for _, v := range []string{":http", "0.0.0.0:", ":0", ":70000", "9102"} {
+			t.Run(comp+" "+v, func(t *testing.T) {
+				out, err := helm(t, "-f", valuesFile("full-values.yaml"), "--set-string", comp+".metricsListen="+v)
+				if err == nil {
+					t.Fatalf("rendered; want a refusal")
+				}
+				// The values schema refuses a non-numeric port (its message names /core/metricsListen); the template
+				// refuses an out-of-range one (core.metricsListen).
+				if !strings.Contains(out, comp+".metricsListen") && !strings.Contains(out, "/"+comp+"/metricsListen") {
+					t.Fatalf("refused with %q; want it to name %s.metricsListen", out, comp)
+				}
+			})
+		}
+	}
+	objs := render(t, "-f", valuesFile("full-values.yaml"), "--set", "core.metricsListen=127.0.0.1:02000")
+	for _, p := range get(container(t, find(objs, "Deployment", "t-clearance-core")), "ports").([]any) {
+		if get(p, "name") == "metrics" && get(p, "containerPort") != 2000 {
+			t.Errorf("containerPort %v, want 2000 (decimal)", get(p, "containerPort"))
+		}
+	}
+}

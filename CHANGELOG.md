@@ -55,6 +55,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
   `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
   docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
 - **An opt-in alert rule for the chain's health (FS-8).** New chart values `core.alerts.enabled` (default `false`: nothing is
   rendered), `core.alerts.labels` (`{}`, on both objects, for the operator's selectors) and `core.alerts.verifiedStaleAfter`
   (default `50h`, one unit). Enabled, the chart renders a `PodMonitor` for the core pods and a `PrometheusRule` with

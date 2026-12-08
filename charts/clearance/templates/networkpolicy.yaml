@@ -86,7 +86,7 @@ spec:
     - from:
         {{- toYaml $mFrom | nindent 8 }}
       ports:
-        - {protocol: TCP, port: {{ regexFind "[0-9]+$" $mListen | atoi }}}
+        - {protocol: TCP, port: {{ include "clearance.metricsPort" (dict "v" $mListen "name" (printf "%s.metricsListen" $component)) }}}
     {{- end }}
     {{- if $.Values.web.enabled }}
     # The web UI forwards the page's calls here (reads to the api, writes to the core).

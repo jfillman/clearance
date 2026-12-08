@@ -78,7 +78,7 @@ spec:
             - {name: verify, containerPort: {{ .Values.verifyPage.port }}, protocol: TCP}
             {{- end }}
             {{- with .Values.core.metricsListen }}
-            - {name: metrics, containerPort: {{ regexFind "[0-9]+$" . | atoi }}, protocol: TCP}
+            - {name: metrics, containerPort: {{ include "clearance.metricsPort" (dict "v" . "name" "core.metricsListen") }}, protocol: TCP}
             {{- end }}
           env:{{ include "clearance.core.env" . }}
           {{- include "clearance.probes" (dict "startupSeconds" (int .Values.core.startupSeconds) "tlsOnly" (eq (include "clearance.plainOff" .) "true")) | nindent 10 }}
