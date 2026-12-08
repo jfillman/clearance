@@ -107,7 +107,7 @@ func TestACoreStartsInChainSuspectFromAnUnclearedMarker(t *testing.T) {
 	if cps := checkpoints(t, dsn); len(cps) != len(cpsBefore) {
 		t.Fatalf("a checkpoint was written over the suspect chain: %v -> %v", cpsBefore, cps)
 	}
-	for _, want := range []string{"chain-suspect marker is not cleared", "signing key is not published", "directory file's record is not written"} {
+	for _, want := range []string{"chain-suspect marker is not cleared", "signing with the key already published", "directory file's record is not written"} {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("no log %q:\n%s", want, logs.String())
 		}
