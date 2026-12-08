@@ -9,6 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-08
+
 ### Fixed
 
 - Argo CD agent: an Application an exemption released, and that the rule gates again, now waits for the core to take its
@@ -114,7 +116,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   chain-suspect, the core also writes a marker to the new table `clearance_chain_suspect` (`id`, `seq`, `reason`, `found_at`,
   `cleared_at`, `cleared_by`, `cleared_reason`, `recorded`); a failed insert is logged at error level and the in-memory state
   holds only until the core stops: a restart then finds no marker and can start writable. A core of the release before ignores the
-  marker (it does not know the table), so a rollback can start writable; its own verification may still find the bad record and refuse the start, or its background pass may find it and block writes again. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
+  marker (it does not know the table), so a rollback can start writable; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Every start reads the uncleared marker with the lowest `seq` and, if there is one, starts in chain-suspect with
   its `seq` and `reason` (writes 503, the same `/readyz` 503 body, `clearance_chain_suspect` 1, reads answer, no background
   pass), with or without a key; no new change attestation is signed or logged once the core is in chain-suspect (only one already in flight finishes; the attestor leaves the outcomes queued, counting no retry, and a start after the clear catches up: a signature and a transparency-log entry cannot be taken back, and the attestation record could not be written; the queue is in memory and the catch-up scans only the chain's last 2,000 records, so an older outcome is not queued again; entering chain-suspect is serialised with signing: no new signing starts once the state is set, while a signing already in flight finishes, and may add its transparency-log entry after the state is visible; the pass that found the bad record waits for it before going on); the start's own writes (the signing key, the directory file's record, the start checkpoint, refused before it is signed) are
   refused and logged without stopping it; a configured signing key that is not yet published is then not used to sign (it could not be
@@ -2951,7 +2953,25 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/jfillman/clearance/compare/v0.64.0...v0.65.0
+[0.64.0]: https://github.com/jfillman/clearance/compare/v0.63.0...v0.64.0
+[0.63.0]: https://github.com/jfillman/clearance/compare/v0.62.0...v0.63.0
+[0.62.0]: https://github.com/jfillman/clearance/compare/v0.61.0...v0.62.0
+[0.61.0]: https://github.com/jfillman/clearance/compare/v0.60.0...v0.61.0
+[0.60.0]: https://github.com/jfillman/clearance/compare/v0.59.0...v0.60.0
+[0.59.0]: https://github.com/jfillman/clearance/compare/v0.58.0...v0.59.0
+[0.58.0]: https://github.com/jfillman/clearance/compare/v0.57.3...v0.58.0
+[0.57.3]: https://github.com/jfillman/clearance/compare/v0.57.2...v0.57.3
+[0.57.2]: https://github.com/jfillman/clearance/compare/v0.57.1...v0.57.2
+[0.57.1]: https://github.com/jfillman/clearance/compare/v0.57.0...v0.57.1
+[0.57.0]: https://github.com/jfillman/clearance/compare/v0.56.0...v0.57.0
+[0.56.0]: https://github.com/jfillman/clearance/compare/v0.55.0...v0.56.0
+[0.55.0]: https://github.com/jfillman/clearance/compare/v0.54.0...v0.55.0
+[0.54.0]: https://github.com/jfillman/clearance/compare/v0.53.0...v0.54.0
+[0.53.0]: https://github.com/jfillman/clearance/compare/v0.52.2...v0.53.0
+[0.52.2]: https://github.com/jfillman/clearance/compare/v0.52.1...v0.52.2
+[0.52.1]: https://github.com/jfillman/clearance/compare/v0.52.0...v0.52.1
 [0.52.0]: https://github.com/jfillman/clearance/compare/v0.51.0...v0.52.0
 [0.51.0]: https://github.com/jfillman/clearance/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/jfillman/clearance/compare/v0.49.0...v0.50.0
