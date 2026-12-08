@@ -29,14 +29,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   committed when the pass began: rows removed from the tail (or every row) are a bad record, not a shorter clean pass. A clean
   pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
   `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
-  **chain-suspect** until it restarts: every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  **chain-suspect**, which a restart does not clear (it re-runs the check: the core refuses to start, or its first pass finds
+  the record again): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
   on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
   `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
   as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
   error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the core verifies every record since
   the last signed checkpoint before it serves and keeps re-verifying the whole chain in the background, so an edit of an old
   record is caught after the start, not before it; the interval is the wait between passes, not a bound on detection.
-  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one. Ships
+  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one, and
+  checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (a chain head is not comparable with a
+  witnessed ledger root, which the core's start checks itself). Ships
   with FS-4.
 
 ### Changed

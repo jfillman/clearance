@@ -215,7 +215,7 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 		if h.Log != nil {
 			h.Log.Error("gate: the chain is suspect, so nothing is recorded", "error", err.Error())
 		}
-		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing until it restarts"})
+		httpjson.Write(w, http.StatusServiceUnavailable, map[string]any{"error": "the evidence chain failed a verification: the core records nothing; a restart re-runs the check and does not clear this"})
 	default:
 		if h.Log != nil {
 			h.Log.Error("gate: operation failed", "error", err.Error())

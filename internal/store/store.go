@@ -31,7 +31,7 @@ var ErrWriterLocked = errors.New("store: another Clearance writer holds the data
 
 // ErrChainSuspect is what Atomic returns once a full verification of the chain found a bad record (FS-5): the store
 // writes nothing more until the process restarts. The HTTP layers answer 503.
-var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written until the core restarts")
+var ErrChainSuspect = errors.New("store: the evidence chain failed a full verification, so nothing is written; a restart re-runs the check and does not clear this")
 
 // Suspect says which record failed a full verification of the chain, and why.
 type Suspect struct {

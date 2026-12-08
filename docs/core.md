@@ -201,7 +201,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](statement.md) |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
-| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state until it restarts (below). |
+| `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (default `24h`, at least `1h`; a smaller value is refused at start). The wait starts when a pass ends, so the time from one pass's start to the next is the interval plus the pass's own length. A pass also runs at once after a start from a checkpoint and about a minute after a start from genesis. A bad record puts the core in the chain-suspect state; a restart re-runs the check and does not clear it (below). |
 | `CLEARANCE_AGENTS_DIR` | Bundled agent definitions (`*.yaml`). Default none. |
 | `AGENT_LOGINS` | GitHub logins agents open PRs as. Default none: an agent PR is known by its Clearance record or its trailers. |
 | `MODEL_ROUTES` | `alias=upstream,...`: the model aliases a definition release may name. When unset they are not checked. |
@@ -1348,10 +1348,13 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     `clearance_chain_suspect` is 1; and `/readyz` answers 503 with `{"state":"chain-suspect","seq":N,"reason":"..."}`, the first bad
     record and why. Reads still answer on the pod itself, but the failing `/readyz` takes the pod out of its Service, so during
     chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation.
-    **A restart does not clear chain-suspect; it only re-runs the check.** The restarted core starts from the last good
-    checkpoint, which covers the edited record, so it does not see the edit at open and accepts writes until its first
-    background pass; that pass runs with no delay after a start from a checkpoint (about a minute after a start from genesis)
-    and finds the same record again. With no key (no checkpoint can be written) the loop still
+    **A restart does not clear chain-suspect; it only re-runs the check**, and where the bad record lies decides how. A bad
+    record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
+    verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never
+    runs: look at the failed start's log, not at `/readyz`. So does a changed hash in the record a checkpoint ends at
+    (`ErrCheckpointHeadMismatch`, [Upgrading](upgrade.md#a-chain-that-disagrees-with-a-checkpoint)). Only a bad record below
+    the selected checkpoint, which the start does not re-read, gets past the start: the core accepts writes until its first
+    background pass, which runs with no delay after a start from a checkpoint and finds the same record again. With no key (no checkpoint can be written) the loop still
     runs and still enters chain-suspect. The `/readyz` 503 takes the core out of its Service: the Kubernetes readiness probe is
     the signal, and the gauge and the log are for alerting.
   - **Gauges** (`StartProgress.WriteMetrics`, on the metrics listener when it is on): `clearance_chain_verified_count` (records
