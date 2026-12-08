@@ -883,7 +883,8 @@ consistency proof) or repeats it; 409 with its size (`text/x.tlog.size`) when th
 or plain 409 for another tree of a size it already cosigned; 400 for a checkpoint older than the sender claims to hold;
 403 when no log signature under a trusted key verifies; 404 for an unknown log; 422 for a bad proof. Its signing key is
 a signed-note secret key in a mounted file (`--key-file`); `--logs-file` lists the logs' vkeys, `--state-file` the
-state. The chart is `charts/clearance-witness`. For the lab: one witness on hangar-prod, with its own key, run from the
+state. The chart is `charts/clearance-witness`; `fullnameOverride` and `persistence.existingClaim` let it adopt an existing
+witness and its state file (see "Adopting an existing witness" in the chart README). For the lab: one witness on hangar-prod, with its own key, run from the
 apron prod profile; the policy on hangar-dev lists it as `witness <name> <its cosignature vkey> https://<host>`.
 
 ### The local anchored checkpoint
