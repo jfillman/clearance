@@ -3,7 +3,7 @@
 //
 //	exit 0  cleared: the sync goes on
 //	exit 1  denied, expired, superseded or otherwise not clearable (or the core refused the call): the sync fails
-//	exit 2  timed out still holding: the sync fails; a new sync waits again
+//	exit 2  timed out still holding, or the core is in chain-suspect and can record no decision: the sync fails; a new sync waits again
 //	exit 3  a usage error
 //
 // Its last line is also the container's termination message, so Argo CD's UI and history read
@@ -14,14 +14,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
 // Exit codes.
@@ -47,6 +51,40 @@ type Options struct {
 	Now      func() time.Time
 	Sleep    func(context.Context, time.Duration)
 	Out      io.Writer
+	// Readyz reads the core's GET /readyz and returns the HTTP status and the body. Nil: the wait never looks (it is
+	// how the wait behaved before it could tell chain-suspect). An error changes nothing.
+	Readyz func(context.Context) (int, []byte, error)
+	// Err is where the chain-suspect line goes (stderr); nil: nowhere.
+	Err io.Writer
+}
+
+// suspectCheckEvery is the least time between two reads of /readyz.
+const suspectCheckEvery = 30 * time.Second
+
+// chainSuspect reports whether the core answered 503 with state chain-suspect (the body the core writes), and its seq and reason.
+func chainSuspect(ctx context.Context, o Options) (seq int64, reason string, ok bool) {
+	status, body, err := o.Readyz(ctx)
+	if err != nil || status != http.StatusServiceUnavailable {
+		return 0, "", false
+	}
+	var s struct {
+		State  string `json:"state"`
+		Seq    int64  `json:"seq"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal(body, &s) != nil || s.State != "chain-suspect" {
+		return 0, "", false
+	}
+	reason = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s.Reason)
+	if len(reason) > 300 {
+		reason = reason[:300]
+	}
+	return s.Seq, reason, true
 }
 
 func sleep(ctx context.Context, d time.Duration) {
@@ -73,7 +111,30 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 		}
 	}
 	state := ""
+	var lastCheck time.Time
+	// suspect reads /readyz at most once every 30 s; true: the core is in chain-suspect, and the line is written.
+	suspect := func() (string, bool) {
+		if o.Readyz == nil {
+			return "", false
+		}
+		if now := o.Now(); !lastCheck.IsZero() && now.Sub(lastCheck) < suspectCheckEvery {
+			return "", false
+		}
+		lastCheck = o.Now()
+		seq, reason, ok := chainSuspect(ctx, o)
+		if !ok {
+			return "", false
+		}
+		line := fmt.Sprintf("clearance-wait: the core is in chain-suspect (first bad record seq %d: %s); no decision can be recorded until an operator clears it. See docs/upgrade.md, chain-suspect recovery.", seq, reason)
+		if o.Err != nil {
+			fmt.Fprintln(o.Err, line)
+		}
+		return fmt.Sprintf("clearance awaiting approval: change %s is still %q and the core is in chain-suspect (first bad record seq %d); nothing was applied", o.ChangeID, state, seq), true
+	}
 	for {
+		if msg, ok := suspect(); ok {
+			return ExitTimeout, msg
+		}
 		remaining := deadline.Sub(o.Now())
 		if remaining <= 0 {
 			return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is still %q after %s; nothing was applied", o.ChangeID, state, o.Timeout)
@@ -153,7 +214,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "clearance-wait:", err)
 		os.Exit(ExitUsage)
 	}
-	code, msg := Wait(context.Background(), c, Options{ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout})
+	code, msg := Wait(context.Background(), c, Options{ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
+		Readyz: readyzReader(*url, *caFile), Err: os.Stderr})
 	fmt.Println(msg)
 	if code != ExitCleared {
 		_ = os.WriteFile(*termLog, []byte(msg), 0o644)
@@ -175,4 +237,33 @@ func orDefault(v, d string) string {
 		return d
 	}
 	return v
+}
+
+// readyzReader reads GET {url}/readyz with the same roots as the client: no proxy, no redirect, a short deadline, a small body.
+// It sends no token (the probe takes none).
+func readyzReader(base, caFile string) func(context.Context) (int, []byte, error) {
+	tc, err := tlsutil.ClientConfig(caFile)
+	if err != nil {
+		return nil
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	tr.TLSClientConfig = tc
+	hc := &http.Client{Transport: tr, Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	u := strings.TrimRight(base, "/") + "/readyz"
+	return func(ctx context.Context) (int, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("User-Agent", "clearance-argocd-wait")
+		resp, err := hc.Do(req)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return resp.StatusCode, b, err
+	}
 }

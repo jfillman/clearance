@@ -2198,8 +2198,14 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 | --- | --- |
 | 0 | `cleared` |
 | 1 | `denied`, `expired`, `superseded` or any other state that will not clear; or the core refused the call (403, 404: not retried) |
-| 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes) |
+| 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect, in which case the wait stops at once (below) |
 | 3 | a usage error |
+
+While it waits, at most once every 30 s, it also reads the same core's `GET /readyz`. If the core answers 503 with
+`"state":"chain-suspect"`, it records no decision and none can follow until an operator clears it, so the wait stops at once
+with exit 2 instead of running out its timeout, and prints one line to stderr: `clearance-wait: the core is in chain-suspect (first bad
+record seq N: <reason>); no decision can be recorded until an operator clears it. See docs/upgrade.md, chain-suspect recovery.`
+An error from `/readyz`, any other status or any other body changes nothing.
 
 An unreachable core (5xx, timeout) is retried until the deadline, never read as a decision. The last line is also the
 container's termination message (`clearance awaiting approval: ...`, `clearance denied: ...`), which is what Argo CD

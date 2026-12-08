@@ -241,7 +241,9 @@ the evidence that the chain changed. Treat it as a finding:
 A core in chain-suspect (`/readyz` 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, `clearance_chain_suspect` 1, every
 write 503) stays so across restarts: the finding is a row in `clearance_chain_suspect`, and only an operator clears it. (If the
 core's log says the marker was not written, the barrier lasts only until that core stops and a restart can start writable: investigate
-before any restart.) The recovery:
+before any restart.) A PreSync `clearance-wait` that meets it stops at once with exit 2 and prints
+`clearance-wait: the core is in chain-suspect (first bad record seq N: <reason>); ...` to stderr: no decision can be recorded
+until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate.md#the-presync-wait)). The recovery:
 
 1. **Investigate.** Keep the database as it is (take a copy first). Read the evidence on the pod itself (the 503 takes it out of
    its Service; use `kubectl port-forward`), and check the chain read-only: `clearance chain verify --dsn <read-only DSN>`, with

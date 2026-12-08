@@ -9,6 +9,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- Argo CD PreSync wait (`clearance-wait`): while it waits it reads the core's `/readyz` at most once every 30 s. If the core
+  answers 503 `chain-suspect` (it can record no decision), the wait stops at once with exit 2, the code it would have reached at
+  its timeout, and prints the first bad record's seq and reason to stderr, instead of running out its whole timeout with the
+  ordinary timeout message. An error or any other answer from `/readyz` changes nothing. No new flag, setting or exit code.
+
 ## [0.65.0] - 2026-12-08
 
 ### Fixed
