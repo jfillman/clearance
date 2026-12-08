@@ -48,7 +48,7 @@ spec:
           labels: {severity: critical}
           annotations:
             summary: "The Clearance evidence chain is suspect: the core refuses writes"
-            description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
+            description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write until an operator runs clearance chain clear-suspect and the core restarts. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
         - alert: ClearanceChainVerificationStale
           # The timestamp is 0 until the core's first clean pass: time() - 0 is above the threshold then, which the "== 0" clause
           # states outright. There is no "> 0" guard on purpose: a core that never completes a pass should fire too. The "for"
