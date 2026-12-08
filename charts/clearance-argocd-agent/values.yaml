@@ -64,6 +64,10 @@ argocd:
   # with admission.enabled (the render fails, naming this value). Empty without it: the default account in `namespace`
   # for the webhook. OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller.
   applicationControllerServiceAccount: ""
+  # The glob matcher the plugin uses for a Directory source's include and exclude (CF-5): "3.5" (default) is the one in
+  # Argo CD 3.2 to 3.5, "3.6" the one in Argo CD 3.6. Set "3.6" when the plugin runs under Argo CD 3.6. Rendered into the
+  # plugin sidecar's CLEARANCE_ARGOCD_GLOB (NOTES); any other value is refused. docs/install-argocd-plugin.md says why.
+  globEngine: "3.5"
 
 # How the agent is granted access to namespaces. `namespaces` (default): only the ones in protectedNamespaces, one Role and
 # RoleBinding each. `cluster`: every namespace, through one ClusterRole and ClusterRoleBinding (workload list verbs, and with

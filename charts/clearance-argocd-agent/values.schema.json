@@ -79,6 +79,20 @@
       },
       "additionalProperties": false
     },
+    "argocd": {
+      "type": "object",
+      "properties": {
+        "globEngine": {
+          "type": "string",
+          "description": "The glob matcher for a Directory source's include and exclude: 3.5 (Argo CD 3.2 to 3.5, default) or 3.6 (Argo CD 3.6). Rendered into the plugin sidecar's CLEARANCE_ARGOCD_GLOB.",
+          "enum": [
+            "3.5",
+            "3.6"
+          ],
+          "default": "3.5"
+        }
+      }
+    },
     "podSecurity": {
       "type": "object",
       "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them; the PreSync wait Job's form follows (set the plugin's CLEARANCE_POD_IDS to match).",
