@@ -804,6 +804,13 @@ func (c *Core) wire(ctx context.Context) error {
 				return fmt.Errorf("core: the ledger key rotation: %w", err)
 			}
 		}
+		if sf, ok := c.Store.(interface{ StartedFrom() pg.StartInfo }); ok {
+			// FS-6: a store that started from a verified checkpoint has verified the chain up to its count; the ledger audits
+			// only the entries after it at start, and the background pass audits the rest.
+			if from := sf.StartedFrom(); from.FromCheckpoint {
+				lc.Log.AuditFrom = from.Count
+			}
+		}
 		led, err := ledger.Open(ctx, lc, c.Store, lst, c.clock, c.log)
 		if err != nil {
 			return fmt.Errorf("core: the evidence ledger: %w", err)
