@@ -6,5 +6,9 @@ This product includes software developed by James Fillman (https://github.com/jf
 Licensed under the Apache License, Version 2.0. See the LICENSE file in this
 repository for the full license text.
 
+This product includes a copy of the matcher of gobwas/glob v1.0.0 (https://github.com/gobwas/glob),
+Copyright (c) 2016 Sergey Kamardin, licensed under the MIT License, in internal/argosrc/globv1 (its LICENSE
+file is kept there). It is used for Directory source include and exclude patterns under Argo CD 3.6.
+
 "Clearance" and the Clearance logo (brand/) are trademarks of James Fillman. The
 Apache License does not grant permission to use them (Section 6); see brand/README.md.
