@@ -222,8 +222,10 @@ the evidence that the chain changed. Treat it as a finding:
    print `ok`; the core then verifies from the newest remaining one, or from genesis. With the ledger on, if the chain differs
    within the witnessed size, this does not restore service, and no recovery from a witnessed-root mismatch is documented yet.
    What happens depends on the start. From genesis (no checkpoint remains), the start refuses with `ErrRootMismatch`. From a
-   checkpoint (an older matching one remains, so the volume is rebuilt from the rewritten chain) the start succeeds and
-   serves; the first background pass then reports `ErrRootMismatch` and the core enters chain-suspect (`/readyz` answers
+   checkpoint (an older matching one remains) the start serves only if the retained volume passes its startup audit: a rewrite
+   inside the audited range (from that checkpoint's count) is refused at start as `AlteredRow`. An empty or lost volume is rebuilt
+   from the rewritten chain, and a rewrite below the audited range is not read at start; in those cases the start serves, and
+   the first background pass then reports `ErrRootMismatch` and the core enters chain-suspect (`/readyz` answers
    `chain-suspect`). Do not count a started core as proof that the chain matches the witness.
 
 ## Argo CD provider: the three vocabulary settings

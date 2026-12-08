@@ -697,8 +697,9 @@ seq of the altered entry, or of the last record of the tree the finding compared
 passed (`clearance_chain_verified_count` above 0), a core started from a checkpoint serves without these checks.
 
 A start from genesis does not start with a chain that disagrees with the last witnessed checkpoint (step 4). A start from a
-verified checkpoint does not make that comparison: with a rewritten chain it serves, and the first background pass finds the
-mismatch and enters chain-suspect. A witness that is merely down does not stop a start (the checkpoint
+verified checkpoint does not make that comparison. It serves only if the retained volume passes its startup audit (a rewrite
+inside the audited range returns `AlteredRow` at start); for a rebuilt (empty or lost) volume, or a rewrite below the audited
+range, it serves, and the first background pass finds the mismatch and enters chain-suspect. A witness that is merely down does not stop a start (the checkpoint
 of the rebuilt tree is sent when it returns; the witness answers with its own size and the log sends the proof from there).
 The checkpoints in `clearance_ledger_checkpoints` are what lets a lost volume be checked: they live with the chain.
 
