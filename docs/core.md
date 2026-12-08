@@ -1407,7 +1407,7 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
       `verifiedStaleAfter` must be longer than `core.verifyInterval`. A finding does not move the timestamp, which stays at the
       last clean pass, so after a finding the stale alert fires once that pass is older than `verifiedStaleAfter` for 2 h; the
       critical alert fires at once (`for: 0m`). After a restart the timestamp is 0 again (the core keeps it in memory) and a core
-      that re-enters chain-suspect never sets it, so the stale alert then fires 2 h after the restart. Route the critical one first.
+      that re-enters chain-suspect never sets it, so the stale alert then fires once the condition has held 2 h. Route the critical one first.
       Both alerts match only this release's series: the PodMonitor attaches the pod's `app.kubernetes.io/instance` label
       (`app_kubernetes_io_instance`) and the namespace, and the rules select on both.
 - **Signed verified checkpoints (FS-4).** After the chain is verified from genesis, the core writes a checkpoint of the verified
