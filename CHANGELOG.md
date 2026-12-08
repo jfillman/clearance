@@ -17,6 +17,19 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   With both empty the render is byte-identical to the previous release. The chart README has an "Adopting an existing
   witness" section.
 
+- **An opt-in metrics listener for the core (FS-7).** `CLEARANCE_METRICS_LISTEN` (`host:port`; unset: off, no listener)
+  serves `/metrics` in the Prometheus text format on its own port: the Go runtime's memory, goroutines and GC numbers (the
+  same series as the api's, now written by one shared `internal/runtimemetrics`), the deprecation counter, and the
+  verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with
+  the service port, before the chain is verified, so the gauges can be scraped while the core starts. Numbers only, and
+  unauthenticated: the network is the control. New chart values `core.metricsListen` (default `""`, off; declares the
+  `metrics` port) and `networkPolicy.core.metricsFrom` (peers allowed to scrape it, none by default), mirroring
+  `api.metricsListen` and `networkPolicy.api.metricsFrom`. The default render is unchanged. Listed as Beta in
+  docs/consumers.md. The 0.64.0 note that "the core has no /metrics listener yet" no longer holds.
+  The chart now refuses a `core.metricsListen` or `api.metricsListen` whose port is not a number from 1 to 65535 (a
+  named port such as `:http` used to render `containerPort: 0`; `values.schema.json` now describes both values), and reads
+  the port as decimal (`:02000` is 2000).
+
 - **Signed verified checkpoints, and starting from one (FS-4).** After the chain verifies from genesis, the core writes a
   checkpoint of the verified count (`count`, `head`, origin) to the new table `clearance_verified_checkpoints`, signed by the
   ledger log key (else the `CLEARANCE_SIGNING_KEY_FILE` key), and the next start verifies only the records after the newest
@@ -28,6 +41,28 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   Migration 5 (`verified-checkpoints`) is an expand migration: the release before runs on its schema. The first start after the
   upgrade verifies from genesis and writes the first checkpoint. This ships in one release with the background verification of
   the chain's start (FS-5). The signed encoding is in `docs/core.md`, with a test vector.
+- **Background full verification, and the chain-suspect state (FS-5).** The core re-verifies the whole evidence chain after it
+  serves: once after the start (at once after a start from a checkpoint, about a minute after a start from genesis), then again
+  `CLEARANCE_VERIFY_INTERVAL` after each pass ends (new; the wait between passes, a Go duration, default 24h, at least 1h; chart
+  `core.verifyInterval`). A pass reads the chain on the read pool, without the writer lock, up to the count the core itself had
+  committed when the pass began: rows removed from the tail (or every row) are a bad record, not a shorter clean pass. A clean
+  pass writes a signed checkpoint (with a key) and sets the gauges `clearance_chain_verified_count` and
+  `clearance_chain_verified_timestamp_seconds`. A bad record, for instance one edited in place, puts the core in
+  **chain-suspect**, which a restart does not clear (it re-runs the check: the core refuses to start, or its first pass finds
+  the record again; the exception is a tail rewritten consistently above the newest signed checkpoint and above any witnessed
+  ledger checkpoint, which the first pass after a restart accepts and signs, so the evidence ledger and an alert on the
+  chain-suspect `/readyz` answer cover that case): every write answers 503 (now declared, as `ErrorResponse`, on the gate's write routes and
+  on `POST /v1/provenance` in `contract/clearance-core.json`), `/readyz` answers 503 with the new body
+  `{"state":"chain-suspect","seq":N,"reason":"..."}` (a new `oneOf` member of the 503 answer; `Starting`'s `state` is now declared
+  as `verifying` or `starting`, the values it always took, so a chain-suspect body matches only the new member), the core logs at
+  error level and `clearance_chain_suspect` is 1. The promise in `docs/core.md` is rewritten: the core verifies every record since
+  the last signed checkpoint before it serves and keeps re-verifying the whole chain in the background, so an edit of an old
+  record is caught after the start, not before it; the interval is the wait between passes, not a bound on detection.
+  `docs/upgrade.md` separates the recovery for a chain shorter than a checkpoint from a chain that disagrees with one, and
+  checks a restored chain with `clearance chain verify --anchor` against a signed checkpoint (it checks only the prefix the
+  checkpoint covers, so the backup must be trusted for other reasons; a chain head is not comparable with a
+  witnessed ledger root, which the core's start checks itself). Ships
+  with FS-4.
 
 ### Changed
 

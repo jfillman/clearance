@@ -177,6 +177,16 @@ app.kubernetes.io/component: {{ .component }}
 {{- join "," $out -}}
 {{- end -}}
 
+{{/* The port of a metricsListen value, as a decimal number: the value ends in ":<port>" with a numeric port from 1 to 65535. A named
+port (":http") passes the binary's address check but cannot be declared as a containerPort or a NetworkPolicy port, so it is
+refused here. Called with a dict of v (the value) and name (its path, for messages). */}}
+{{- define "clearance.metricsPort" -}}
+{{- if not (regexMatch ":[0-9]{1,5}$" .v) }}{{ fail (printf "%s %q must end in a numeric port such as :9102 (a named port cannot be declared on the container or the NetworkPolicy)" .name .v) }}{{ end -}}
+{{- $p := regexFind "[0-9]+$" .v | atoi -}}
+{{- if or (lt $p 1) (gt $p 65535) }}{{ fail (printf "%s %q: the port must be from 1 to 65535" .name .v) }}{{ end -}}
+{{- $p -}}
+{{- end -}}
+
 {{/* A duration setting in seconds: h, m and s parts in that order ("1h", "45m", "1h30m"), between min and max seconds. Called with
 a dict of v (the value), def (what null or "" mean), name (the value's path, for messages), min and max. Only null and ""
 mean the default: any other non-string (a numeric 0 included, which Sprig's default would replace) is refused. Each part has at

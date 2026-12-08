@@ -562,6 +562,26 @@
           }
         }
       }
+    },
+    "core": {
+      "type": "object",
+      "properties": {
+        "metricsListen": {
+          "type": "string",
+          "pattern": "^$|:[0-9]{1,5}$",
+          "description": "host:port for /metrics, with a numeric port (1 to 65535, checked at render); \"\" is off."
+        }
+      }
+    },
+    "api": {
+      "type": "object",
+      "properties": {
+        "metricsListen": {
+          "type": "string",
+          "pattern": "^$|:[0-9]{1,5}$",
+          "description": "host:port for /metrics, with a numeric port (1 to 65535, checked at render); \"\" is off."
+        }
+      }
     }
   }
 }

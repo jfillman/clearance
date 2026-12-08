@@ -23,6 +23,7 @@ import (
 	"log/slog"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -201,6 +202,7 @@ type Options struct {
 	// nil, or an error: Open verifies from genesis and says why.
 	CheckpointKeys func(ctx context.Context) ([]CheckpointVerifier, error)
 	rowRead        func()       // test hook: called for every chain row the verification reads
+	verifyTo       int64        // when > 0, verifyStream stops once this many records are verified (a snapshot's count)
 	MaxConns       int32        // pool size (default pgxpool's)
 	Logger         *slog.Logger // default slog.Default()
 	// CoreVersion is the running core's release (X.Y.Z, with or without a v). The schema version guard (N-6b) refuses to
@@ -352,6 +354,8 @@ type Store struct {
 
 	start         StartInfo
 	fullyVerified evidence.Checkpoint // what Open verified from genesis (zero: it started from a checkpoint)
+
+	suspect atomic.Pointer[store.Suspect] // set by EnterChainSuspect (FS-5); never cleared: a restart is the only way out
 }
 
 var _ store.Store = (*Store)(nil)
@@ -476,11 +480,19 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 		opt.Progress(int64(v.Checkpoint().Count), total)
 	}
 	for {
+		limit := batch
+		if opt.verifyTo > 0 {
+			left := opt.verifyTo - v.Checkpoint().Count
+			if left <= 0 {
+				return v.Checkpoint(), nil
+			}
+			limit = int(min(int64(batch), left))
+		}
 		n, err := func() (int, error) {
 			cctx, cancel := deadline(ctx, opt)
 			defer cancel()
 			at := v.Checkpoint().Count
-			rows, err := q.Query(cctx, "SELECT seq, hash, prev_hash, record::text FROM clearance_evidence WHERE seq >= $1 ORDER BY seq LIMIT $2", at, batch)
+			rows, err := q.Query(cctx, "SELECT seq, hash, prev_hash, record::text FROM clearance_evidence WHERE seq >= $1 ORDER BY seq LIMIT $2", at, limit)
 			if err != nil {
 				return 0, fmt.Errorf("pg: read chain: %w", err)
 			}
@@ -527,7 +539,7 @@ func verifyStream(ctx context.Context, q querier, from evidence.Checkpoint, opt 
 		if opt.Progress != nil {
 			opt.Progress(int64(v.Checkpoint().Count), max(total, int64(v.Checkpoint().Count)))
 		}
-		if n < batch {
+		if n < limit {
 			return v.Checkpoint(), nil
 		}
 	}
@@ -547,6 +559,9 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	defer s.mu.Unlock()
 	if s.closed {
 		return errors.New("pg: store closed")
+	}
+	if sp := s.suspect.Load(); sp != nil {
+		return suspectError(sp) // FS-5: the chain failed a full verification; nothing is written (a restart re-runs the check)
 	}
 	if err := ctx.Err(); err != nil {
 		return err // not started: nothing was written

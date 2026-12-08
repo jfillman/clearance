@@ -77,6 +77,9 @@ spec:
             {{- if .Values.verifyPage.enabled }}
             - {name: verify, containerPort: {{ .Values.verifyPage.port }}, protocol: TCP}
             {{- end }}
+            {{- with .Values.core.metricsListen }}
+            - {name: metrics, containerPort: {{ include "clearance.metricsPort" (dict "v" . "name" "core.metricsListen") }}, protocol: TCP}
+            {{- end }}
           env:{{ include "clearance.core.env" . }}
           {{- include "clearance.probes" (dict "startupSeconds" (int .Values.core.startupSeconds) "tlsOnly" (eq (include "clearance.plainOff" .) "true")) | nindent 10 }}
           resources:
@@ -307,6 +310,10 @@ spec:
             - name: CLEARANCE_MODE
               value: {{ .Values.mode | quote }}
             {{- end }}
+            {{- with .Values.core.verifyInterval }}
+            - name: CLEARANCE_VERIFY_INTERVAL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.core.maxClockSkew }}
             - name: CLEARANCE_MAX_CLOCK_SKEW
               value: {{ . | quote }}
@@ -499,6 +506,10 @@ spec:
             {{- if .Values.hcpRunTask.enabled }}
             - name: CLEARANCE_HCP_RUN_TASK_CONFIG_FILE
               value: /etc/clearance/hcp-run-task-config/config.json
+            {{- end }}
+            {{- with .Values.core.metricsListen }}
+            - name: CLEARANCE_METRICS_LISTEN
+              value: {{ . | quote }}
             {{- end }}
             {{- if .Values.verifyPage.enabled }}
             - name: CLEARANCE_VERIFY_LISTEN
