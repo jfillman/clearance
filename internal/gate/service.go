@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jfillman/clearance/internal/vocab"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strings"
@@ -82,6 +83,13 @@ type Owners interface {
 // Directory is a person's groups (inbox.Directory).
 type Directory interface {
 	Groups(ctx context.Context, person string) []string
+}
+
+// MemberCounter is an optional part of a Directory: whether a group has any member. The gate asks it when a change is
+// held for an owner seat, to warn that the seat cannot be filled. An error is "unknown" (no warning); a Directory
+// without it is never asked.
+type MemberCounter interface {
+	GroupHasMembers(ctx context.Context, group string) (bool, error)
 }
 
 // NotVerifier is provenance.NotVerifier raised by the gate (403, {"error": ...}).
@@ -421,6 +429,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		} else if cerr != nil {
 			return cerr
 		}
+		s.warnEmptyOwnerGroup(ctx, req, &c)
 		now := PyTime{w.now}
 		to := map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
 		var ch *Change
@@ -483,6 +492,26 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, err
 	}
 	return out.View(), nil
+}
+
+// warnEmptyOwnerGroup adds a warning to a held change's why when the directory says the owner group has no members, so
+// the owner seat cannot be filled. It changes nothing else: the change is registered and held as before. A directory
+// without MemberCounter, an error and a group with members add nothing.
+func (s *Service) warnEmptyOwnerGroup(ctx context.Context, req ChangeRequest, c *Classification) {
+	if c.Decision != "hold" || c.Requirement == nil || c.Requirement.Owner <= 0 || c.Requirement.OwnerGroup == "" {
+		return
+	}
+	mc, ok := s.Directory.(MemberCounter)
+	if !ok {
+		return
+	}
+	group := c.Requirement.OwnerGroup
+	has, err := mc.GroupHasMembers(ctx, group)
+	if err != nil || has {
+		return
+	}
+	c.Why += fmt.Sprintf("; owner group %s has no members; the owner seat cannot be filled (fix the owner in the catalog, or break-glass)", group)
+	slog.WarnContext(ctx, "gate: the owner group of a held change has no members", "change", req.ID(), "group", group)
 }
 
 // clearedByTree is G-ARGO-4's lookup: a registration without a pull request (pr 0: Argo CD syncs the merge commit
