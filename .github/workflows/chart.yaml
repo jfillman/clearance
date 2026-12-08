@@ -51,8 +51,10 @@ jobs:
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-platform.yaml
       - run: helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml -f charts/clearance-observe-k8s/ci/overlay-openshift-forwarder.yaml
       - run: helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml -f charts/clearance-witness/ci/overlay-platform.yaml
+      - name: promtool (the core alert rules' unit tests in the render tests)
+        run: go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
       - name: render tests
-        run: go test -v ./internal/tools/charttest/
+        run: PATH="$PATH:$(go env GOPATH)/bin" go test -v ./internal/tools/charttest/
       - name: kubeconform (Kubernetes schemas, and the CRDs catalog for CNPG, ESO, Gateway API, cert-manager and the Prometheus Operator)
         run: |
           set -euo pipefail

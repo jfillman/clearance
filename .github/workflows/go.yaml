@@ -31,6 +31,10 @@ jobs:
           set -euo pipefail
           helm version --template '{{.Version}}{{"\n"}}' | grep -x "$(sed -n 's/^ARG HELM_VERSION=//p' providers/argocd/cmp/Dockerfile)"
           kustomize version | grep -x "$(sed -n 's/^ARG KUSTOMIZE_VERSION=//p' providers/argocd/cmp/Dockerfile)"
+      # promtool, for the core alert rules' unit tests (internal/tools/charttest): not a module dependency, installed as a tool.
+      - run: |
+          go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: go vet ./...
       - run: go build -o /dev/null ./providers/argocd/agent/cmd/argocd-agent
       - run: go build -o /dev/null ./providers/argocd/grantexpiry/cmd/grant-expiry

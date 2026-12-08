@@ -571,6 +571,16 @@ core:
   # may scrape. Set, the container declares that port; with networkPolicy.enabled and no metricsFrom the default-deny
   # blocks it, so nothing can reach it.
   metricsListen: ""
+  # Opt-in alerts on the chain's health (FS-8): a PodMonitor for the core pods and a PrometheusRule with ClearanceChainSuspect
+  # (critical: writes are refused) and ClearanceChainVerificationStale (warning). Needs the Prometheus Operator's CRDs and
+  # core.metricsListen (the chart refuses to render otherwise).
+  alerts:
+    enabled: false
+    # Labels on the PodMonitor and the PrometheusRule (the operator's podMonitorSelector / ruleSelector).
+    labels: {}
+    # ClearanceChainVerificationStale: no clean background pass for this long. One unit (50h, 3000m), longer than
+    # core.verifyInterval (24h when unset); the chart refuses otherwise.
+    verifiedStaleAfter: 50h
   resources:
     # Sized for the start from genesis (the first start, or no checkpoint) and the background verification every
     # core.verifyInterval, each a sequential pass that re-hashes the chain: half a core verifies a

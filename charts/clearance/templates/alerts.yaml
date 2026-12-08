@@ -1,0 +1,63 @@
+{{- if .Values.core.alerts.enabled }}
+{{- /* FS-8: opt-in alerts on the chain's health. They read the core's own gauges (FS-5), which the core serves on
+       core.metricsListen (FS-7), so a consumer turns the alerts on instead of copying the metric names. */}}
+{{- if not .Values.core.metricsListen }}{{ fail "core.alerts.enabled needs core.metricsListen (e.g. \":9090\"): without it the core serves no /metrics and there is nothing to scrape" }}{{ end -}}
+{{- $stale := int (include "clearance.alertSeconds" (dict "v" .Values.core.alerts.verifiedStaleAfter "name" "core.alerts.verifiedStaleAfter")) -}}
+{{- /* Both rules read only this release's series: the PodMonitor adds the namespace and the instance label as target labels. */}}
+{{- $sel := printf "{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name -}}
+{{- range .Values.core.extraEnv }}{{ if eq (.name | toString) "CLEARANCE_VERIFY_INTERVAL" }}{{ fail "core.alerts.enabled: set the verification interval with core.verifyInterval, not CLEARANCE_VERIFY_INTERVAL in core.extraEnv: the alert threshold is checked against core.verifyInterval" }}{{ end }}{{ end -}}
+{{- $interval := int (include "clearance.durationSeconds" (dict "v" .Values.core.verifyInterval "def" "24h" "name" "core.verifyInterval (with core.alerts.enabled: whole h, m and s parts, such as 90m rather than 1.5h)" "min" 3600 "max" 360000000)) -}}
+{{- if le $stale $interval }}{{ fail (printf "core.alerts.verifiedStaleAfter %q must be longer than core.verifyInterval (%ds; 24h when unset): a healthy core's last clean pass is up to one interval old" .Values.core.alerts.verifiedStaleAfter $interval) }}{{ end -}}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "clearance.coreName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+    {{- with .Values.core.alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 6 }}
+  # The pod's instance label becomes the target label app_kubernetes_io_instance, which the rules below match with the namespace.
+  podTargetLabels: [app.kubernetes.io/instance]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "clearance.coreName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: core
+    {{- with .Values.core.alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: clearance-chain
+      rules:
+        - alert: ClearanceChainSuspect
+          expr: clearance_chain_suspect{{ $sel }} == 1
+          for: 0m
+          labels: {severity: critical}
+          annotations:
+            summary: "The Clearance evidence chain is suspect: the core refuses writes"
+            description: "A background verification found a bad record in the evidence chain. The core answers 503 to every write until an operator runs clearance chain clear-suspect and the core restarts. The core's /readyz answers 503 with {\"state\":\"chain-suspect\",\"seq\":N,\"reason\":\"...\"}: seq is the first bad record. Read it from the pod directly (kubectl port-forward), and investigate before anything else (docs/core.md, chain-suspect)."
+        - alert: ClearanceChainVerificationStale
+          # The timestamp is 0 until the core's first clean pass: time() - 0 is above the threshold then, which the "== 0" clause
+          # states outright. There is no "> 0" guard on purpose: a core that never completes a pass should fire too. The "for"
+          # below is the room the first pass gets after a start.
+          expr: clearance_chain_verified_timestamp_seconds{{ $sel }} == 0 or (time() - clearance_chain_verified_timestamp_seconds{{ $sel }}) > {{ $stale }}
+          for: 2h
+          labels: {severity: warning}
+          annotations:
+            summary: "No clean background verification of the Clearance evidence chain within {{ .Values.core.alerts.verifiedStaleAfter }}"
+            description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter ({{ .Values.core.alerts.verifiedStaleAfter }}; the interval is core.verifyInterval). The condition must hold for 2h without a break in the series: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts. Check the core's logs and restarts."
+{{- end }}

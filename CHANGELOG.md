@@ -19,6 +19,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **An opt-in alert rule for the chain's health (FS-8).** New chart values `core.alerts.enabled` (default `false`: nothing is
+  rendered), `core.alerts.labels` (`{}`, on both objects, for the operator's selectors) and `core.alerts.verifiedStaleAfter`
+  (default `50h`, one unit). Enabled, the chart renders a `PodMonitor` for the core pods and a `PrometheusRule` with
+  `ClearanceChainSuspect` (critical, `clearance_chain_suspect == 1`, `for: 0m`) and `ClearanceChainVerificationStale` (warning: no
+  clean background pass within `verifiedStaleAfter`, `for: 2h`, held by series continuity: any evaluation that finds no matching series resets it, and it carries across a container restart in the same pod only while the series stays present at every evaluation; a first pass gets up to 2 h of room, less when a pending timer carried across a same-pod restart, and the alert fires if it has not completed by then). Both rules select the release's own series by namespace and the pod's instance label (`podTargetLabels`). Needs the Prometheus
+  Operator's CRDs. The chart refuses to render when it is enabled and `core.metricsListen` is empty, and when
+  `verifiedStaleAfter` is not longer than `core.verifyInterval`, and when `core.extraEnv` sets `CLEARANCE_VERIFY_INTERVAL` (set `core.verifyInterval` instead). The default render is unchanged. Listed as Beta in
+  docs/consumers.md; the rules have a `promtool test rules` case in the render tests.
+
 - `clearance-witness` chart: `fullnameOverride` (default empty; when set it names every object, truncated to 63 characters) and
   `persistence.existingClaim` (default empty; when set the Deployment mounts that claim and the chart renders no
   PersistentVolumeClaim), so an existing witness and its state can move onto the chart. `nameOverride` is now documented.
