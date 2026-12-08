@@ -1350,12 +1350,12 @@ tools/fuzz-all.sh 30s ./providers/argocd/cmp ./internal/argosrc   # only the Arg
 ```
 
 CI (`.github/workflows/go.yaml`) runs vet, gofmt, the race tests, the fuzz targets (the Argo CD plugin's run in
-`.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [gate.md](gate.md#the-plugins-release-gates-w-34-f7)) and govulncheck; it checks out
-Autopilot's agent-definition schema so `internal/profile` can prove its embedded copy is byte for byte the same
-(`CLEARANCE_AGENT_SCHEMA`; the test skips without it), and builds and dry-runs the `register` action. The contract is
+`.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [gate.md](gate.md#the-plugins-release-gates-w-34-f7)) and govulncheck, and builds and dry-runs the `register` action. The contract is
 regenerated with `go generate ./internal/server`. The release version is the `VERSION` file (`internal/release`):
 `tools/pyclient` writes it into the Python client, and the release workflow checks the tag against it
-(`go run ./tools/releasenotes -check-tag vX.Y.Z`).
+(`go run ./tools/releasenotes -check-tag vX.Y.Z`). The embedded agent-definition schema (`internal/profile`) is published
+with each release, and Autopilot's CI checks its own copy against that asset; locally, `CLEARANCE_AGENT_SCHEMA` pointing at
+Autopilot's copy runs the same comparison here (the test skips without it).
 
 ### The boundary (`internal/boundary`)
 

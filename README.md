@@ -89,7 +89,8 @@ cd clients/python && pip install -e '.[test]' && CLEARANCE_BIN=... pytest -q   #
 ```
 
 No cluster is needed. `internal/profile`'s schema check compares with Autopilot's copy when `CLEARANCE_AGENT_SCHEMA`
-names it (CI checks Autopilot out) and skips without it.
+names it and skips without it. CI does not set it: Autopilot's own CI compares its schema with the copy each Clearance
+release publishes as an asset.
 
 ## Releases
 
