@@ -93,6 +93,15 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
   require a recent sign-in for tier 2 and tier 3 clears and for break-glass ([core.md](core.md#fresh-sign-in-and-the-surface-g3-g4)). The proposer of a change (the PR's
   author, or the person whose session an agent acted in) **cannot clear it**; the UI hides Clear from them rather than
   letting the gate refuse it.
+- **An owner group with no members.** When a change is held for an owner seat and the directory says the owner group
+  has no members, the reason recorded with the change (`deploy.request`) ends with `owner group <ref> has no members; the
+  owner seat cannot be filled (fix the owner in the catalog, or break-glass)`, and the core logs a warning with the change id
+  and the group. It is a warning only: the change is registered and held exactly as before. The usual cause is an owner
+  that names a group nobody is in (a bare `spec.owner` becomes `group:default/<name>`). Fix the owner (the app's
+  catalog entry, or the directory file), or put people in the group; otherwise the change can only be broken-glass or left to
+  lapse. The answer comes from the directory: the file directory reads its groups, the Backstage directory reads the group
+  entity's `hasMember` relations (cached for 60 seconds). If the directory cannot say (a catalog error or timeout, a
+  directory with no such lookup), nothing is added.
 - A grant **expires**: a change holding for people expires after its TTL (proposed: 7 days, with the PR; Tower
   re-asks on a new push). Expired is a state the queue shows, not a decision.
 - Hand-flown release mode becomes a case of the gate: its "one owner, not the merger, approves" is tier 2's rule. Phase

@@ -2,6 +2,7 @@ package file
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,6 +33,20 @@ func groupsIn(s *Snapshot, person string) []string {
 		return nil
 	}
 	return append([]string(nil), s.byPerson[strings.ToLower(login)]...)
+}
+
+// GroupHasMembers is gate.MemberCounter: whether the group ref (group:default/<name>) has a member in the snapshot in
+// force. A group the file does not define has none. Before the first load it is an error (unknown).
+func (d *Directory) GroupHasMembers(_ context.Context, group string) (bool, error) {
+	s := d.Snapshot()
+	if s == nil {
+		return false, errors.New("directory: no file loaded")
+	}
+	name, ok := strings.CutPrefix(group, "group:default/")
+	if !ok {
+		return false, nil
+	}
+	return len(s.Groups[name]) > 0, nil
 }
 
 // OwnerOf is the app's owner group ref, "" for an app the file does not list.

@@ -9,6 +9,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- A change held for an owner seat whose owner group has no members now says so: the reason on its `deploy.request`
+  record ends with `owner group <ref> has no members; the owner seat cannot be filled (fix the owner in the catalog,
+  or break-glass)`, and the core logs a warning. The change is registered and held exactly as before. The file
+  directory answers from its groups and the Backstage directory from the group entity's `hasMember` relations; an
+  error, a timeout or a directory without the lookup adds nothing.
 ### Added
 
 - A private CA for an https core in observe-k8s and clearance-slack, and in the observe-aws chart. observe-k8s takes `--ca-file`
