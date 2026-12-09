@@ -57,7 +57,8 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. When no client is on plain http, set `tls.plainHttp: false`. Not supported yet while the web UI, clearance-slack, clearance-grc or
-   an HTTPRoute is enabled (they call over plain http and have no CA setting): the chart refuses it.
+   an HTTPRoute is enabled (the chart wires each of them to the core over plain http; clearance-slack has a CA setting, but the
+   chart's Slack deployment still uses http URLs): the chart refuses it.
 
 Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `tls.enabled: false`.
 
