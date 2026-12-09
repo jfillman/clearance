@@ -42,7 +42,7 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
 | observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
 | observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
-| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. The chart's Slack deployment still reaches the core and the api over plain HTTP (`CLEARANCE_URL`, `CLEARANCE_API_URL` in the chart's `slack.yaml`), so the CA file matters for a standalone clearance-slack pointed at explicit https URLs |
 | Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the

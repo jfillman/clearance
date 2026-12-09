@@ -73,8 +73,8 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
             - name: POD_SERVICE_ACCOUNT
               valueFrom: {fieldRef: {fieldPath: spec.serviceAccountName}}
-            {{- if .Values.tls.caConfigMap }}
-            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ .Values.tls.caKey }}}
+            {{- if (.Values.tls | default dict).caConfigMap }}
+            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ (.Values.tls | default dict).caKey | default "ca.crt" }}}
             {{- end }}
           ports:
             - {name: audit, containerPort: {{ .Values.webhook.port }}}
@@ -94,7 +94,7 @@ spec:
             - {name: tls, mountPath: /etc/observe-k8s/tls, readOnly: true}
             - {name: rules, mountPath: /etc/observe-k8s/rules, readOnly: true}
             - {name: queue, mountPath: /var/lib/observe-k8s}
-            {{- if .Values.tls.caConfigMap }}
+            {{- if (.Values.tls | default dict).caConfigMap }}
             - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
             {{- end }}
       volumes:
@@ -110,11 +110,11 @@ spec:
           configMap: {name: {{ include "observe.fullname" . }}-rules}
         - name: queue
           persistentVolumeClaim: {claimName: {{ .Values.persistence.existingClaim | default (include "observe.fullname" .) }}}
-        {{- if .Values.tls.caConfigMap }}
+        {{- if (.Values.tls | default dict).caConfigMap }}
         - name: clearance-ca
           configMap:
-            name: {{ .Values.tls.caConfigMap }}
-            items: [{key: {{ .Values.tls.caKey }}, path: {{ .Values.tls.caKey }}}]
+            name: {{ (.Values.tls | default dict).caConfigMap | quote }}
+            items: [{key: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}, path: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}}]
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}

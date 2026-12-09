@@ -49,8 +49,8 @@ spec:
             {{- if .Values.aws.trailRoleARN }}
             - {name: OBSERVE_TRAIL_ROLE_ARN, value: {{ .Values.aws.trailRoleARN | quote }}}
             {{- end }}
-            {{- if .Values.tls.caConfigMap }}
-            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ .Values.tls.caKey }}}
+            {{- if (.Values.tls | default dict).caConfigMap }}
+            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ (.Values.tls | default dict).caKey | default "ca.crt" }}}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
@@ -62,7 +62,7 @@ spec:
             - {name: config, mountPath: /etc/observe-aws, readOnly: true}
             - {name: rules, mountPath: /etc/observe-aws/rules, readOnly: true}
             - {name: tmp, mountPath: /tmp}
-            {{- if .Values.tls.caConfigMap }}
+            {{- if (.Values.tls | default dict).caConfigMap }}
             - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
             {{- end }}
       volumes:
@@ -81,11 +81,11 @@ spec:
           configMap:
             name: {{ include "observe.fullname" . }}-rules
         - {name: tmp, emptyDir: {}}
-        {{- if .Values.tls.caConfigMap }}
+        {{- if (.Values.tls | default dict).caConfigMap }}
         - name: clearance-ca
           configMap:
-            name: {{ .Values.tls.caConfigMap }}
-            items: [{key: {{ .Values.tls.caKey }}, path: {{ .Values.tls.caKey }}}]
+            name: {{ (.Values.tls | default dict).caConfigMap | quote }}
+            items: [{key: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}, path: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}}]
         {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}

@@ -65,12 +65,12 @@ func TestDefaultRendersAreUnchangedByTheCAFileValues(t *testing.T) {
 
 func TestTheCAFileRendersAsEnvMountAndVolume(t *testing.T) {
 	for _, c := range caCharts() {
-		for _, key := range []string{"", "root.pem"} {
+		for _, key := range []string{"", "root.pem", "1234"} {
 			t.Run(c.name+"/"+key, func(t *testing.T) {
 				args := []string{"--set", c.prefix + ".caConfigMap=private-ca"}
 				file := "ca.crt"
 				if key != "" {
-					args, file = append(args, "--set", c.prefix+".caKey="+key), key
+					args, file = append(args, "--set-string", c.prefix+".caKey="+key), key
 				}
 				text, err := c.helm(t, args...)
 				if err != nil {
@@ -104,5 +104,41 @@ func TestTheCAFileRendersAsEnvMountAndVolume(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// helm upgrade --reuse-values from a release made before these values existed leaves the map out altogether (a null value
+// deletes the chart's default), and an empty key with a ConfigMap set is the default key. Neither may fail the render.
+func TestAMissingOrEmptyCAMapStillRenders(t *testing.T) {
+	for _, c := range caCharts() {
+		t.Run(c.name, func(t *testing.T) {
+			golden, err := os.ReadFile(c.golden)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text, err := c.helm(t, "--set", c.prefix+"=null")
+			if err != nil {
+				t.Fatalf("the map missing: %v\n%s", err, text)
+			}
+			want, have := decodeDocs(t, string(golden)), decodeDocs(t, text)
+			if want[c.deployment] == nil || !reflect.DeepEqual(want[c.deployment], have[c.deployment]) {
+				t.Error("with the map missing the Deployment differs from main's")
+			}
+			text, err = c.helm(t, "--set", c.prefix+".caConfigMap=private-ca", "--set-string", c.prefix+".caKey=")
+			if err != nil {
+				// The observe charts' schemas refuse an empty key at install.
+				return
+			}
+			d := decodeDocs(t, text)[c.deployment]
+			ctr, _ := get(d, "spec", "template", "spec", "containers", 0).(obj)
+			if env(ctr)["CLEARANCE_CA_FILE"] != "/etc/clearance-ca/ca.crt" {
+				t.Errorf("an empty key: CLEARANCE_CA_FILE = %q", env(ctr)["CLEARANCE_CA_FILE"])
+			}
+			for _, v := range get(d, "spec", "template", "spec", "volumes").([]any) {
+				if vv := v.(obj); vv["name"] == "clearance-ca" && (get(vv, "configMap", "items", 0, "key") != "ca.crt" || get(vv, "configMap", "items", 0, "path") != "ca.crt") {
+					t.Errorf("an empty key: volume = %v", vv)
+				}
+			}
+		})
 	}
 }
