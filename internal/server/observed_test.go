@@ -304,11 +304,15 @@ func TestObservedRecordsAreRefusedWhenTheyAreNotWellFormed(t *testing.T) {
 	f := observedFixture(t)
 	f.post("observation", observation("w-0", "RunInstances", true)).want(t, 200, "")
 	bad := map[string]func(map[string]any){
-		"no event id":                func(r map[string]any) { delete(r["source"].(map[string]any), "event_id") },
-		"coverage set":               func(r map[string]any) { r["coverage"] = "authorized-and-verified" },
-		"no actor subject":           func(r map[string]any) { delete(r["actor"].(map[string]any), "subject") },
-		"succeeded missing":          func(r map[string]any) { delete(r["action"].(map[string]any), "succeeded") },
-		"reason on a success":        func(r map[string]any) { r["action"].(map[string]any)["refused_reason"] = "x" },
+		"no event id":         func(r map[string]any) { delete(r["source"].(map[string]any), "event_id") },
+		"coverage set":        func(r map[string]any) { r["coverage"] = "authorized-and-verified" },
+		"no actor subject":    func(r map[string]any) { delete(r["actor"].(map[string]any), "subject") },
+		"succeeded missing":   func(r map[string]any) { delete(r["action"].(map[string]any), "succeeded") },
+		"reason on a success": func(r map[string]any) { r["action"].(map[string]any)["refused_reason"] = "x" },
+		"audit text on a refusal": func(r map[string]any) {
+			r["action"].(map[string]any)["succeeded"] = false
+			r["action"].(map[string]any)["admission_audit"] = "x"
+		},
 		"no observed time":           func(r map[string]any) { delete(r["times"].(map[string]any), "observed") },
 		"integrity incomplete":       func(r map[string]any) { delete(r["integrity"].(map[string]any), "completenessClaimed") },
 		"scope with a space":         func(r map[string]any) { r["scope"] = "aws account" },
@@ -370,4 +374,17 @@ func TestOnlyAProviderRegisteredForTheObservationKindsMayWriteThem(t *testing.T)
 	f.do("POST", "/v1/records", gw, map[string]any{"provider": "autopilot-gateway", "kind": "run.launch", "record": map[string]any{
 		"session": "s-1", "principal": "p", "agent": "a", "result": "ok", "scope": scope}}).want(t, 400, "observation kinds")
 	_ = time.Now
+}
+
+// An observation of a request that succeeded may carry action.admission_audit; the published schema validates the chain
+// that holds it, and the core refuses the field on an action that did not succeed.
+func TestAdmissionAuditRecordValidatesAgainstTheSchema(t *testing.T) {
+	f := observedFixture(t)
+	rec := observation("aa-0", "update.deployments", true)
+	rec["action"].(map[string]any)["admission_audit"] = "validation.policy.admission.k8s.io/validation_failure: [{\"message\":\"x\"}]"
+	f.post("observation", rec).want(t, 200, "")
+	validate(t, f.records())
+	refused := observation("aa-1", "update.deployments", false)
+	refused["action"].(map[string]any)["admission_audit"] = "x"
+	f.post("observation", refused).want(t, 400, "admission_audit")
 }
