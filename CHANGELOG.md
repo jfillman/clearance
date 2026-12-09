@@ -26,6 +26,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   error, a timeout or a directory without the lookup adds nothing.
 ### Added
 
+- A private CA for an https core in observe-k8s and clearance-slack, and in the observe-aws chart. observe-k8s takes `--ca-file`
+  (`CLEARANCE_CA_FILE`) for its records client and its feeds; clearance-slack reads `CLEARANCE_CA_FILE` for the client that calls the
+  core and the api only (Slack's own endpoints and the IdP keep the system roots). The charts gain `tls.caConfigMap` and `tls.caKey`
+  (observe-k8s, observe-aws) and `slack.tls.caConfigMap` and `slack.tls.caKey` (clearance), rendered as the env var, a read-only mount
+  and a ConfigMap volume. Only the ConfigMap name defaults to empty; the key defaults to `ca.crt`. An empty ConfigMap name omits the env var, the mount and the volume, so default renders are unchanged. The chart's Slack deployment still reaches the core and the api over plain HTTP (`CLEARANCE_URL`, `CLEARANCE_API_URL`); the CA file is for a standalone clearance-slack given explicit https URLs.
+
 - observe-k8s keeps what a ValidatingAdmissionPolicy in Audit mode reported on a request that succeeded. The observation's
   new optional `action.admission_audit` (text, 3,500 characters at most, only on an action that succeeded) holds the
   `validation.policy.admission.k8s.io/*` audit annotations, and the pipeline has a new CEL fact `vap_audit` (true for a

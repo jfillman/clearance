@@ -94,6 +94,12 @@ ruleset:
 # rendered one.
 rules_bundle: ""
 
+# TLS to the core and the api (coreURL and apiURL as https; docs/tls.md). A private CA (cert-manager's own, or a cluster CA) is a ConfigMap in this namespace with the CA
+# certificate under key caKey; name it here and it is mounted and read as CLEARANCE_CA_FILE. Empty: the system roots only.
+tls:
+  caConfigMap: ""
+  caKey: ca.crt
+
 networkPolicy:
   enabled: false
   clearanceCIDRs: []

@@ -49,6 +49,9 @@ spec:
             {{- if .Values.aws.trailRoleARN }}
             - {name: OBSERVE_TRAIL_ROLE_ARN, value: {{ .Values.aws.trailRoleARN | quote }}}
             {{- end }}
+            {{- if (.Values.tls | default dict).caConfigMap }}
+            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ (.Values.tls | default dict).caKey | default "ca.crt" }}}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -59,6 +62,9 @@ spec:
             - {name: config, mountPath: /etc/observe-aws, readOnly: true}
             - {name: rules, mountPath: /etc/observe-aws/rules, readOnly: true}
             - {name: tmp, mountPath: /tmp}
+            {{- if (.Values.tls | default dict).caConfigMap }}
+            - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+            {{- end }}
       volumes:
         # The whole credential: two short-lived tokens, one bound to the audience Clearance checks and one to the audience
         # AWS STS checks, rotated by the kubelet and read fresh for each use. Nothing is stored.
@@ -75,6 +81,12 @@ spec:
           configMap:
             name: {{ include "observe.fullname" . }}-rules
         - {name: tmp, emptyDir: {}}
+        {{- if (.Values.tls | default dict).caConfigMap }}
+        - name: clearance-ca
+          configMap:
+            name: {{ (.Values.tls | default dict).caConfigMap | quote }}
+            items: [{key: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}, path: {{ (.Values.tls | default dict).caKey | default "ca.crt" | quote }}}]
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}
       {{- end }}

@@ -51,6 +51,9 @@ type Config struct {
 	DBAuth dbauth.Config
 
 	APIURL, CoreURL string
+	// CAFile (CLEARANCE_CA_FILE) is a PEM file of extra root certificates for an https core or api (a private in-cluster CA). It is
+	// used only by the client that calls them; Slack's own endpoints and the IdP keep the system roots. Empty: the system roots.
+	CAFile string
 	// SATokenFile is the projected service-account token (audience CLEARANCE_AUDIENCE), read on every call.
 	SATokenFile string
 	// OnBehalfOfHeader names the person a delegate acts for (the deployment's CLEARANCE_ON_BEHALF_OF_HEADER).
@@ -169,6 +172,7 @@ func ConfigFromEnv(env func(string) string) (Config, error) {
 		IdPUserClaim: get("CLEARANCE_OIDC_USER_CLAIM", "email"), IdPJWKSURL: get("CLEARANCE_OIDC_JWKS_URL", ""),
 		IdPAllowed: splitList(get("CLEARANCE_OIDC_ALLOWED_USERS", "")),
 		DSN:        secret("CLEARANCE_SLACK_DSN"),
+		CAFile:     get("CLEARANCE_CA_FILE", ""),
 		APIURL:     strings.TrimRight(get("CLEARANCE_API_URL", ""), "/"), CoreURL: strings.TrimRight(get("CLEARANCE_URL", ""), "/"),
 		SATokenFile:      get("CLEARANCE_SLACK_SA_TOKEN_FILE", "/var/run/secrets/tokens/clearance"),
 		OnBehalfOfHeader: get("CLEARANCE_ON_BEHALF_OF_HEADER", "X-Clearance-On-Behalf-Of"),

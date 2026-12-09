@@ -35,6 +35,11 @@ cluster: ""
 coreURL: ""
 # The projected token's audience: the core's CLEARANCE_FOREIGN_AUDIENCE (default clearance).
 tokenAudience: clearance
+# TLS to the core (coreURL as https; docs/tls.md). A private CA (cert-manager's own, or a cluster CA) is a ConfigMap in this namespace with the CA
+# certificate under key caKey; name it here and it is mounted and read as CLEARANCE_CA_FILE. Empty: the system roots only.
+tls:
+  caConfigMap: ""
+  caKey: ca.crt
 # The ClearanceGrant CRD's group/version (G-ARGO-2).
 grantAPI: clearance.hangar.io/v1
 grants:

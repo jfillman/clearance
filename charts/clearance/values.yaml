@@ -779,6 +779,13 @@ slack:
   # The highest tier cleared from Slack (0-2). Tier 3 and break-glass are always a step-up elsewhere.
   clearMaxTier: 2
   forwardAuthTime: true
+  # A private CA for a clearance-slack that is given https URLs for the core and the api. This chart's own Slack deployment still uses
+  # plain http URLs for both, so this matters for a standalone clearance-slack. A ConfigMap in this namespace holding the CA certificate under caKey,
+  # mounted and read as CLEARANCE_CA_FILE. Only the calls to the core and the api trust it; Slack and the IdP keep the system
+  # roots. Empty: the system roots only.
+  tls:
+    caConfigMap: ""
+    caKey: ca.crt
   # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m).
   relinkAfter: ""
   alertInterval: ""

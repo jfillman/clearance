@@ -40,7 +40,10 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | Argo CD plugin (CMP) sidecar | `CLEARANCE_URL=https://...`, `CLEARANCE_CA_FILE` |
 | wait Job (PreSync) | the plugin injects it; `CLEARANCE_WAIT_CA_CONFIGMAP` on the plugin names the ConfigMap it mounts at `/etc/clearance-ca/ca.crt` |
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
-| observe-aws, Go `client` package | `CLEARANCE_CA_FILE`, `client.Options.CAFile` |
+| observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
+| observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. The chart's Slack deployment still reaches the core and the api over plain HTTP (`CLEARANCE_URL`, `CLEARANCE_API_URL` in the chart's `slack.yaml`), so the CA file matters for a standalone clearance-slack pointed at explicit https URLs |
+| Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the
 `ca.crt` key of the `<release>-<core|api>-tls` Secret in the release namespace: copy the certificate (not the key) to a ConfigMap,
@@ -54,7 +57,8 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. When no client is on plain http, set `tls.plainHttp: false`. Not supported yet while the web UI, clearance-slack, clearance-grc or
-   an HTTPRoute is enabled (they call over plain http and have no CA setting): the chart refuses it.
+   an HTTPRoute is enabled (the chart wires each of them to the core over plain http; clearance-slack has a CA setting, but the
+   chart's Slack deployment still uses http URLs): the chart refuses it.
 
 Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `tls.enabled: false`.
 
