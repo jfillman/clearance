@@ -21,7 +21,7 @@ while IFS= read -r -d '' f; do
   kind=
   case "$magic" in
     7f454c46) kind=ELF ;;
-    feedface | feedfacf | cefaedfe | cffaedfe | cafebabe | bebafeca) kind=Mach-O ;;
+    feedface | feedfacf | cefaedfe | cffaedfe | cafebabe | bebafeca | cafebabf | bfbafeca) kind=Mach-O ;;
     4d5a*) kind=PE ;;
   esac
   if [ -n "$kind" ]; then
