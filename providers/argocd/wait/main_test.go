@@ -221,6 +221,14 @@ func (s *readyzStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	n := s.reads
 	s.mu.Unlock()
 	code, body := s.status(n)
+	if code == 0 {
+		// a connection-level failure: close the connection without any response.
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+		return
+	}
 	w.WriteHeader(code)
 	_, _ = w.Write([]byte(body))
 }
@@ -287,11 +295,12 @@ func TestChainSuspectIsFoundOnALaterPollToo(t *testing.T) {
 
 func TestReadyzFailureOrAnyOtherAnswerChangesNothing(t *testing.T) {
 	for name, st := range map[string]func(int) (int, string){
-		"200":              func(int) (int, string) { return 200, `{"ok":true}` },
-		"500":              func(int) (int, string) { return 500, suspectBody },
-		"503 verifying":    func(int) (int, string) { return 503, `{"state":"verifying","verified":1,"of":2}` },
-		"503 not json":     func(int) (int, string) { return 503, `chain-suspect` },
-		"200 suspect body": func(int) (int, string) { return 200, suspectBody },
+		"200":                                  func(int) (int, string) { return 200, `{"ok":true}` },
+		"500":                                  func(int) (int, string) { return 500, suspectBody },
+		"503 verifying":                        func(int) (int, string) { return 503, `{"state":"verifying","verified":1,"of":2}` },
+		"503 not json":                         func(int) (int, string) { return 503, `chain-suspect` },
+		"200 suspect body":                     func(int) (int, string) { return 200, suspectBody },
+		"connection closed without a response": func(int) (int, string) { return 0, "" },
 	} {
 		s := &readyzStub{f: newFake("holding"), status: st}
 		now := time.Now()
@@ -303,12 +312,21 @@ func TestReadyzFailureOrAnyOtherAnswerChangesNothing(t *testing.T) {
 		if code != ExitTimeout || !strings.HasPrefix(msg, "clearance awaiting approval:") || strings.Contains(msg, "chain-suspect") || stderr != "" {
 			t.Errorf("%s: %d %q %q", name, code, msg, stderr)
 		}
+		s.mu.Lock()
+		if s.reads == 0 {
+			t.Errorf("%s: /readyz was never read", name)
+		}
+		s.mu.Unlock()
 	}
-	// the stub's readyz connection fails: the wait carries on and clears.
-	f := newFake("cleared")
-	s := &readyzStub{f: f, status: func(int) (int, string) { return 200, "" }}
-	if code, msg, _ := runWithReadyz(t, s, Options{Timeout: time.Minute}); code != ExitCleared {
-		t.Fatal(code, msg)
+	// the stub closes the /readyz connection without a response: the wait carries on and clears.
+	s := &readyzStub{f: newFake("cleared"), status: func(int) (int, string) { return 0, "" }}
+	if code, msg, stderr := runWithReadyz(t, s, Options{Timeout: time.Minute}); code != ExitCleared || stderr != "" {
+		t.Fatal(code, msg, stderr)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reads == 0 {
+		t.Fatal("/readyz was never read, so the connection failure was not exercised")
 	}
 }
 

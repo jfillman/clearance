@@ -129,7 +129,11 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 		if o.Err != nil {
 			fmt.Fprintln(o.Err, line)
 		}
-		return fmt.Sprintf("clearance awaiting approval: change %s is still %q and the core is in chain-suspect (first bad record seq %d); nothing was applied", o.ChangeID, state, seq), true
+		now := fmt.Sprintf("is still %q", state)
+		if state == "" {
+			now = "is still waiting for its first answer"
+		}
+		return fmt.Sprintf("clearance awaiting approval: change %s %s and the core is in chain-suspect (first bad record seq %d); nothing was applied", o.ChangeID, now, seq), true
 	}
 	for {
 		if msg, ok := suspect(); ok {
