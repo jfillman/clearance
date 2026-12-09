@@ -11,6 +11,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- Argo CD PreSync wait (`clearance-wait`): while it waits it reads the core's `/readyz` at most once every 30 s. If the core
+  answers 503 `chain-suspect` (it can record no decision), the wait stops at once with exit 2, the code it would have reached at
+  its timeout, and prints the first bad record's seq and reason to stderr, instead of running out its whole timeout with the
+  ordinary timeout message. An error or any other answer from `/readyz` changes nothing. Through the chart's core Service a
+  chain-suspect core is out of the endpoints (its `/readyz` answers 503), so the wait times out (exit 2) without the
+  chain-suspect reason; the message shows when the wait reaches the core pod directly (for example via port-forward). No new
+  flag, setting or exit code.
+
 - A change held for an owner seat whose owner group has no members now says so: the reason on its `deploy.request`
   record ends with `owner group <ref> has no members; the owner seat cannot be filled (fix the owner in the catalog,
   or break-glass)`, and the core logs a warning. The change is registered and held exactly as before. The file

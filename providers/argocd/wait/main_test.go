@@ -202,3 +202,144 @@ func TestATokenOrResponseFailureIsNotCalledARefusal(t *testing.T) {
 		t.Fatal(code, msg)
 	}
 }
+
+// readyzStub serves the core's /readyz (status and body per call) in front of a fake core.
+type readyzStub struct {
+	f      *fakeCore
+	mu     sync.Mutex
+	reads  int
+	status func(n int) (int, string)
+}
+
+func (s *readyzStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/readyz" {
+		s.f.ServeHTTP(w, r)
+		return
+	}
+	s.mu.Lock()
+	s.reads++
+	n := s.reads
+	s.mu.Unlock()
+	code, body := s.status(n)
+	if code == 0 {
+		// a connection-level failure: close the connection without any response.
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = conn.Close()
+		}
+		return
+	}
+	w.WriteHeader(code)
+	_, _ = w.Write([]byte(body))
+}
+
+const suspectBody = `{"state":"chain-suspect","seq":42,"reason":"record 42 hash mismatch"}`
+
+// stepClock is a clock that moves step on every look.
+func stepClock(step time.Duration) func() time.Time {
+	t := time.Now()
+	var mu sync.Mutex
+	return func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		t = t.Add(step)
+		return t
+	}
+}
+
+func runWithReadyz(t *testing.T, s *readyzStub, o Options) (int, string, string) {
+	t.Helper()
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	c, err := client.New(client.Options{BaseURL: srv.URL, Token: client.StaticToken("test-token"), Timeout: 5 * time.Second, Retries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errOut bytes.Buffer
+	o.ChangeID, o.Err, o.Readyz = "ch-1", &errOut, readyzReader(srv.URL, "")
+	if o.Poll == 0 {
+		o.Poll = time.Second
+	}
+	if o.Backoff == 0 {
+		o.Backoff = time.Millisecond
+	}
+	code, msg := Wait(context.Background(), c, o)
+	return code, msg, errOut.String()
+}
+
+func TestChainSuspectStopsTheWaitAtOnceWithExitTimeout(t *testing.T) {
+	s := &readyzStub{f: newFake("holding"), status: func(int) (int, string) { return http.StatusServiceUnavailable, suspectBody }}
+	start := time.Now()
+	code, msg, stderr := runWithReadyz(t, s, Options{Timeout: time.Hour})
+	if code != ExitTimeout || time.Since(start) > 10*time.Second {
+		t.Fatal(code, msg, time.Since(start))
+	}
+	want := "clearance-wait: the core is in chain-suspect (first bad record seq 42: record 42 hash mismatch); no decision can be recorded until an operator clears it. See docs/upgrade.md, chain-suspect recovery.\n"
+	if stderr != want {
+		t.Fatalf("stderr %q", stderr)
+	}
+}
+
+func TestChainSuspectIsFoundOnALaterPollToo(t *testing.T) {
+	s := &readyzStub{f: newFake("holding"), status: func(n int) (int, string) {
+		if n < 3 {
+			return http.StatusOK, `{"ok":true}`
+		}
+		return http.StatusServiceUnavailable, suspectBody
+	}}
+	code, msg, stderr := runWithReadyz(t, s, Options{Timeout: time.Hour, Now: stepClock(10 * time.Second)})
+	if code != ExitTimeout || !strings.Contains(stderr, "seq 42") || s.reads != 3 {
+		t.Fatal(code, msg, stderr, s.reads)
+	}
+}
+
+func TestReadyzFailureOrAnyOtherAnswerChangesNothing(t *testing.T) {
+	for name, st := range map[string]func(int) (int, string){
+		"200":                                  func(int) (int, string) { return 200, `{"ok":true}` },
+		"500":                                  func(int) (int, string) { return 500, suspectBody },
+		"503 verifying":                        func(int) (int, string) { return 503, `{"state":"verifying","verified":1,"of":2}` },
+		"503 not json":                         func(int) (int, string) { return 503, `chain-suspect` },
+		"200 suspect body":                     func(int) (int, string) { return 200, suspectBody },
+		"connection closed without a response": func(int) (int, string) { return 0, "" },
+	} {
+		s := &readyzStub{f: newFake("holding"), status: st}
+		now := time.Now()
+		calls := 0
+		code, msg, stderr := runWithReadyz(t, s, Options{Timeout: 2 * time.Second, Now: func() time.Time {
+			calls++
+			return now.Add(time.Duration(calls) * 700 * time.Millisecond)
+		}})
+		if code != ExitTimeout || !strings.HasPrefix(msg, "clearance awaiting approval:") || strings.Contains(msg, "chain-suspect") || stderr != "" {
+			t.Errorf("%s: %d %q %q", name, code, msg, stderr)
+		}
+		s.mu.Lock()
+		if s.reads == 0 {
+			t.Errorf("%s: /readyz was never read", name)
+		}
+		s.mu.Unlock()
+	}
+	// the stub closes the /readyz connection without a response: the wait carries on and clears.
+	s := &readyzStub{f: newFake("cleared"), status: func(int) (int, string) { return 0, "" }}
+	if code, msg, stderr := runWithReadyz(t, s, Options{Timeout: time.Minute}); code != ExitCleared || stderr != "" {
+		t.Fatal(code, msg, stderr)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reads == 0 {
+		t.Fatal("/readyz was never read, so the connection failure was not exercised")
+	}
+}
+
+func TestReadyzIsReadAtMostOncePer30sOfPolling(t *testing.T) {
+	s := &readyzStub{f: newFake("holding"), status: func(int) (int, string) { return 200, `{"ok":true}` }}
+	// the clock moves 5 s a look; the wait runs 20 min of clock time.
+	code, _, _ := runWithReadyz(t, s, Options{Timeout: 20 * time.Minute, Now: stepClock(5 * time.Second)})
+	if code != ExitTimeout {
+		t.Fatal(code)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reads < 2 || s.reads > 20*2+1 {
+		t.Fatalf("/readyz was read %d times in 20 minutes (at most 41)", s.reads)
+	}
+}
