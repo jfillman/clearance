@@ -9,6 +9,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- Removed a stray build binary (`providers/argocd/cmp/cmp`) from the tree; CI now refuses tracked binaries and files over 5 MB
+  outside `testdata/`, and `.gitignore` lists the binaries `go build` leaves in each main package directory.
+
 ## [0.66.0] - 2026-12-09
 
 ### Changed
