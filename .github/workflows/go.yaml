@@ -36,6 +36,8 @@ jobs:
           go install github.com/prometheus/prometheus/cmd/promtool@v0.316.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - run: go vet ./...
+      # No tracked binary or file over 5 MB outside testdata/ (a stray `go build` output once got committed).
+      - run: tools/trackedbins/check.sh
       - run: go build -o /dev/null ./providers/argocd/agent/cmd/argocd-agent
       - run: go build -o /dev/null ./providers/argocd/grantexpiry/cmd/grant-expiry
       - run: go build -o /dev/null ./providers/observe-aws/cmd/observe-aws
