@@ -338,7 +338,7 @@ func (p *Pipeline) monitoring(e *Event) bool {
 // carve-out from monitoring-protection: a succeeded write by an exactly named controller to its own webhook
 // configurations. A refused attempt is never exempt, and nothing else (audit-policy, other kinds) is reachable here.
 func (p *Pipeline) exempt(e *Event) string {
-	if e.Provider != Kubernetes || !e.Succeeded {
+	if e.Provider != Kubernetes || !e.Succeeded || e.AdmissionAudit { // an Audit-mode hit is always recorded, never exempted
 		return ""
 	}
 	for _, x := range p.rs.monitoring.KubernetesExempt {
@@ -378,7 +378,7 @@ func (p *Pipeline) inScope(e *Event) bool {
 // noise returns the name of the rule that drops e, or "". A refused attempt is never noise (nothing a controller does
 // legitimately is refused, and a refusal is what a coverage statement should show), and neither is monitoring (the named exemptions are checked before this stage and never reach it).
 func (p *Pipeline) noise(e *Event) string {
-	if !e.Succeeded {
+	if !e.Succeeded || e.AdmissionAudit { // a write an Audit-mode policy would have refused is always recorded
 		return ""
 	}
 	issuer := ""

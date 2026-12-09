@@ -128,6 +128,13 @@ service account with no grant (out-of-band, high, cross-referenced to Argo's own
 federated identity with one, impersonation, a `kubectl` client, an unknown service account, a human (out-of-band, with
 the diff).
 
+*Admission audit (Kubernetes).* A request that succeeded and that a ValidatingAdmissionPolicy in Audit mode would have
+refused carries a `validation.policy.admission.k8s.io/validation_failure` audit annotation. The fact **`vap_audit`** is true
+for such a succeeded write (`vap_denial` stays tied to a refusal and means what it did). A write with `vap_audit` is never
+dropped by a noise rule, a monitoring exemption or counted out as not a change: it is recorded when it is in scope, and its observation carries the
+policy's `validation.policy.admission.k8s.io/*` annotations in the optional `action.admission_audit` (3,500 bytes at
+most, never cut inside a character). A refused request is unchanged: the annotations stay in `action.refused_reason`.
+
 *AWS*: `userIdentity.type` Root (always out-of-band, critical); `errorCode` (attempted-refused); then the correlation
 hierarchy, each a signal in this order: signed execution attestation, verified pipeline identity and run (the
 `sourceIdentity`), apply role and session, the cleared plan's resource-change set against the resource and action (a
