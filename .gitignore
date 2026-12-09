@@ -3,3 +3,23 @@ __pycache__/
 *.egg-info/
 dist/
 internal/web/static/assets/
+# Binaries a plain `go build` leaves in a package directory (tools/trackedbins/check.sh refuses tracked ones).
+/cmd/clearance/clearance
+/cmd/clearance-grc/clearance-grc
+/cmd/clearance-slack/clearance-slack
+/cmd/clearance-vanta-mock/clearance-vanta-mock
+/cmd/clearance-verify/clearance-verify
+/cmd/clearance-witness/clearance-witness
+/providers/argocd/agent/cmd/argocd-agent/argocd-agent
+/providers/argocd/cmp/cmp
+/providers/argocd/grantexpiry/cmd/grant-expiry/grant-expiry
+/providers/argocd/wait/wait
+/providers/observe-aws/cmd/observe-aws/observe-aws
+/providers/observe-k8s/cmd/observe-k8s/observe-k8s
+/tools/cmpsmoke/cmpsmoke
+/tools/contract/contract
+/tools/imagemanifest/imagemanifest
+/tools/installtest/installtest
+/tools/pyclient/pyclient
+/tools/releasenotes/releasenotes
+/tools/webui/webui
