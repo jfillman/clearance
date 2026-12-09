@@ -382,3 +382,40 @@ func TestConcurrentLookups(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestGroupHasMembersReadsHasMemberAndKeepsErrorsUnknown(t *testing.T) {
+	f := &fake{answers: map[string]any{
+		"group/default/full":  map[string]any{"relations": []any{map[string]any{"type": "hasMember", "targetRef": "user:default/dana"}, map[string]any{"type": "parentOf"}}},
+		"group/default/empty": map[string]any{"relations": []any{map[string]any{"type": "childOf", "targetRef": "group:default/org"}}},
+	}}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	d := NewDirectory(NewCatalog(srv.URL, tokenFile(t, "x"), 0, quiet), 0, nil)
+	ctx := context.Background()
+	for ref, want := range map[string]bool{"group:default/full": true, "group:default/empty": false, "group:default/missing": false} {
+		got, err := d.GroupHasMembers(ctx, ref)
+		if err != nil || got != want {
+			t.Fatalf("%s: %v %v, want %v", ref, got, err, want)
+		}
+	}
+	d.GroupHasMembers(ctx, "group:default/full")
+	if n := len(f.calls()); n != 3 {
+		t.Fatalf("%d catalog calls, want 3 (the second answer for full is cached)", n)
+	}
+	for _, ref := range []string{"user:default/dana", "group:default/Bad Name!"} {
+		if _, err := d.GroupHasMembers(ctx, ref); err == nil {
+			t.Fatalf("%s: want an error", ref)
+		}
+	}
+	// a catalog that answers 500, and one that cannot be reached, are unknown, not "no members"
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }))
+	defer bad.Close()
+	if _, err := NewDirectory(NewCatalog(bad.URL, tokenFile(t, "x"), 0, quiet), 0, nil).GroupHasMembers(ctx, "group:default/full"); err == nil {
+		t.Fatal("500: want an error")
+	}
+	gone := httptest.NewServer(f)
+	gone.Close()
+	if _, err := NewDirectory(NewCatalog(gone.URL, tokenFile(t, "x"), time.Second, quiet), 0, nil).GroupHasMembers(ctx, "group:default/full"); err == nil {
+		t.Fatal("unreachable: want an error")
+	}
+}

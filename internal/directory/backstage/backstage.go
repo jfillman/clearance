@@ -195,6 +195,7 @@ func (c *cache[V]) put(k string, v V) {
 type Directory struct {
 	catalog *Catalog
 	cache   *cache[[]string]
+	members *cache[bool] // group ref -> has a member
 }
 
 // NewDirectory caches each person's groups for ttl (<= 0: DirectoryTTL); clock nil is time.Now.
@@ -202,7 +203,7 @@ func NewDirectory(c *Catalog, ttl time.Duration, clock func() time.Time) *Direct
 	if ttl <= 0 {
 		ttl = DirectoryTTL
 	}
-	return &Directory{catalog: c, cache: newCache[[]string](ttl, clock)}
+	return &Directory{catalog: c, cache: newCache[[]string](ttl, clock), members: newCache[bool](ttl, clock)}
 }
 
 // Groups is the person's memberOf group refs (`group:...`), sorted. Not a person, a name that is not an entity
@@ -242,6 +243,52 @@ func (d *Directory) fetch(ctx context.Context, n string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// GroupHasMembers is gate.MemberCounter: whether the group's entity lists a hasMember relation. A group the catalog
+// does not know has no members. A failure to ask (the token file, the connection, the deadline, a status other than 200
+// or 404, an answer that is not an object) is an error, which the gate reads as "unknown". Answers are cached for the
+// same time as a person's groups; an error is not cached.
+func (d *Directory) GroupHasMembers(ctx context.Context, group string) (bool, error) {
+	rest, ok := strings.CutPrefix(group, "group:")
+	if !ok {
+		return false, fmt.Errorf("not a group ref: %q", group)
+	}
+	ns, n, ok := strings.Cut(rest, "/")
+	if !ok {
+		ns, n = "default", rest
+	}
+	if !valid(ns) || !valid(n) {
+		return false, fmt.Errorf("not a group ref: %q", group)
+	}
+	if v, ok := d.members.get(group); ok {
+		return v, nil
+	}
+	status, body, err := d.catalog.get(ctx, "/api/catalog/entities/by-name/group/"+url.PathEscape(ns)+"/"+url.PathEscape(n))
+	if err != nil {
+		return false, err
+	}
+	has := false
+	switch status {
+	case http.StatusNotFound:
+	case http.StatusOK:
+		var doc map[string]any
+		dec := json.NewDecoder(bytes.NewReader(body))
+		if err := dec.Decode(&doc); err != nil || doc == nil || dec.More() {
+			return false, errors.New("catalog answer is not a JSON object")
+		}
+		rels, _ := doc["relations"].([]any)
+		for _, r := range rels {
+			if rel, _ := r.(map[string]any); rel != nil && rel["type"] == "hasMember" {
+				has = true
+				break
+			}
+		}
+	default:
+		return false, fmt.Errorf("catalog answered %d", status)
+	}
+	d.members.put(group, has)
+	return has, nil
 }
 
 // Owners is gate.Owners on the catalog (reads.py BackstageAppOwners): an app's owner group is its Component's
