@@ -73,6 +73,11 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 		}
 		pod["hostAliases"] = []any{map[string]any{"ip": ip, "hostnames": hs}}
 	}
+	if cfg.StatusURL != "" {
+		// Where the wait reads /readyz (the core's readiness-only Service); every other request still goes to CLEARANCE_URL.
+		ctr := pod["containers"].([]any)[0].(map[string]any)
+		ctr["env"] = append(ctr["env"].([]any), map[string]any{"name": "CLEARANCE_STATUS_URL", "value": cfg.StatusURL})
+	}
 	labels := map[string]any{"clearance.hangar.io/injected": "wait", "app.kubernetes.io/managed-by": "clearance-cmp"}
 	return map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",

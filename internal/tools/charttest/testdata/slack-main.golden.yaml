@@ -381,6 +381,32 @@ spec:
   ports:
     - {name: http, port: 8080, targetPort: http, protocol: TCP}
 ---
+# Source: clearance/templates/core.yaml
+# Readiness reads only. This Service keeps the core's endpoints while the core is not ready (publishNotReadyAddresses),
+# so a client can still read GET /readyz from a core that answers 503 (chain-suspect): the core's own Service drops it.
+# Ordinary clients keep using the core Service; nothing should send requests that change anything through this one.
+apiVersion: v1
+kind: Service
+metadata:
+  name: t-clearance-core-status
+  labels:
+    helm.sh/chart: clearance-0.0.0-dev
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/component: core
+spec:
+  type: ClusterIP
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: clearance
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/component: core
+  ports:
+    - {name: http, port: 8080, targetPort: http, protocol: TCP}
+---
 # Source: clearance/templates/slack.yaml
 apiVersion: v1
 kind: Service

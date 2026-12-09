@@ -67,6 +67,7 @@ type Config struct {
 	WaitImage       string
 	WaitHost        string // "ip=host1,host2": a hostAlias for the wait Job's pod
 	CAFile          string // CLEARANCE_CA_FILE: extra root certificates (PEM) for an https CLEARANCE_URL
+	StatusURL       string // CLEARANCE_STATUS_URL: the base URL the wait Job reads the core's /readyz from (the core's readiness-only Service); "" the wait reads it through CLEARANCE_URL
 	WaitCAConfigMap string // CLEARANCE_WAIT_CA_CONFIGMAP: a ConfigMap (key ca.crt) in each destination namespace the wait Job mounts as its CA; "" none
 	WaitTimeout     time.Duration
 	PodIDs          string        // CLEARANCE_POD_IDS: fixed (default) pins the wait Job to uid and gid 65532; platform omits them for the platform to assign
@@ -113,8 +114,9 @@ func ParseConfig(get func(string) string) (Config, error) {
 		AllowedRepos: ParseRepoList(get("CLEARANCE_CHART_REPOS")),
 		WaitImage:    get("CLEARANCE_WAIT_IMAGE"), WaitHost: get("CLEARANCE_WAIT_HOST_ALIAS"),
 		CAFile: get("CLEARANCE_CA_FILE"), WaitCAConfigMap: get("CLEARANCE_WAIT_CA_CONFIGMAP"),
-		PodIDs:   orDefault(strings.TrimSpace(get(PodIDsEnv)), PodIDsFixed),
-		LinkBase: strings.TrimRight(strings.TrimSpace(get("CLEARANCE_CMP_LINK_BASE")), "/"),
+		StatusURL: get("CLEARANCE_STATUS_URL"),
+		PodIDs:    orDefault(strings.TrimSpace(get(PodIDsEnv)), PodIDsFixed),
+		LinkBase:  strings.TrimRight(strings.TrimSpace(get("CLEARANCE_CMP_LINK_BASE")), "/"),
 	}
 	for _, f := range strings.Split(p("valueFiles"), ",") {
 		if f = strings.TrimSpace(f); f != "" {
@@ -281,6 +283,11 @@ func (c Config) validate() error {
 	if c.CoreURL != "" {
 		if u, err := url.Parse(c.CoreURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			errs = append(errs, fmt.Errorf("CLEARANCE_URL %q is not an http(s) URL", c.CoreURL))
+		}
+	}
+	if c.StatusURL != "" {
+		if u, err := url.Parse(c.StatusURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			errs = append(errs, fmt.Errorf("CLEARANCE_STATUS_URL %q is not an http(s) URL", c.StatusURL))
 		}
 	}
 	return errors.Join(errs...)

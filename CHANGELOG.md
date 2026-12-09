@@ -9,6 +9,20 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- Chart `clearance`: a second Service, `<core name>-status`, with the core's selector and ports and `publishNotReadyAddresses: true`,
+  always rendered (no new value). It keeps the core's endpoints while the core is not ready, for readiness reads only; ordinary
+  clients keep using the core Service.
+- Argo CD PreSync wait (`clearance-wait`): a flag `--status-url` (environment `CLEARANCE_STATUS_URL`). When set, the wait reads
+  `/readyz` from that base URL (the core's `-status` Service) and every other request still goes to `--url`, so a chain-suspect
+  core, which its own Service drops, still stops the wait at once with the chain-suspect reason. Validated as `--url` is; unset,
+  nothing changes. The plugin's new optional setting `CLEARANCE_STATUS_URL` passes it to the wait Job.
+- Chart `clearance-argocd-agent`: `waitJob.statusURL` (empty by default). When set, the admission policy's exemption, the agent's
+  exception scan and the grant-expiry webhook (`--wait-status-url`) admit the wait Job's `CLEARANCE_STATUS_URL` with exactly
+  that value, and refuse any other. Empty, the rendered chart is as in 0.66.0. `docs/upgrade.md` says how to set it for
+  chain-suspect recovery.
+
 ## [0.66.0] - 2026-12-09
 
 ### Changed

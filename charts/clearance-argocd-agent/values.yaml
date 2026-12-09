@@ -107,6 +107,12 @@ waitJob:
   # reported as out-of-band. Set it to the admission policy exemption's previous image. Empty: only image is accepted.
   previousImage: ""
   url: ""
+  # The base URL clearance-wait reads the core's /readyz from (CLEARANCE_STATUS_URL), the core's `<core name>-status` Service:
+  # it keeps its endpoints while the core is not ready, so the wait can read a chain-suspect core's reason. In the core's
+  # cluster: http://<core name>-status.<namespace>.svc:<port>. Set the plugin's CLEARANCE_STATUS_URL to the same value. The
+  # admission policy pins it too: a wait Job with any other status URL is refused. Empty: no pin, the wait reads /readyz
+  # through its CLEARANCE_URL, as before.
+  statusURL: ""
   hostAlias: ""
   # The ConfigMap (key ca.crt) the wait Job mounts as its CA for an https core with a private CA; it must exist in every
   # destination namespace (trust-manager's Bundle target, say). Empty: no mount, the wait Job trusts the system roots. The

@@ -17,7 +17,11 @@ type WaitPin struct {
 	// still running it during a rollover is not reported as out-of-band; "" accepts the one image only.
 	PreviousImage string
 	URL           string // the core URL the waiter polls
-	HostAlias     string // "ip=host[,host]", empty when the waiter has no host alias
+	// StatusURL is the base URL the waiter reads /readyz from (CLEARANCE_STATUS_URL, the core's readiness-only Service). When
+	// set, the Job may carry that one variable after the other two, with exactly this value; "" is a Job with the two
+	// variables only, as before.
+	StatusURL string
+	HostAlias string // "ip=host[,host]", empty when the waiter has no host alias
 	// CAConfigMap is the ConfigMap (key ca.crt) the waiter mounts at /etc/clearance-ca as its CA for an https core; "" is
 	// no such mount. The admission policy's exemption must carry the same optional volume and mount (apron renders it).
 	CAConfigMap string
@@ -103,7 +107,7 @@ func waitContainer(ctr map[string]any, pin WaitPin) bool {
 		len(args) != 4 || args[0] != "--change" || args[2] != "--timeout" ||
 		!waitChangeID.MatchString(args[1]) || !waitTimeout.MatchString(args[3]) ||
 		!waitEnv(env, 0, "CLEARANCE_URL", pin.URL) || !waitEnv(env, 1, "CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance") ||
-		len(env) != 2 ||
+		!waitStatusEnv(env, pin.StatusURL) ||
 		!only(sc, "allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities") ||
 		sc["allowPrivilegeEscalation"] != false || sc["readOnlyRootFilesystem"] != true ||
 		!only(caps, "drop") || len(drop) != 1 || drop[0] != "ALL" {
@@ -139,6 +143,15 @@ func waitEnv(env []any, i int, name, value string) bool {
 	}
 	e, _ := env[i].(map[string]any)
 	return only(e, "name", "value") && e["name"] == name && e["value"] == value
+}
+
+// waitStatusEnv is the variable list's length and its optional third entry: exactly two variables, or with a pinned status
+// URL also CLEARANCE_STATUS_URL=<that URL>.
+func waitStatusEnv(env []any, statusURL string) bool {
+	if len(env) == 2 {
+		return true
+	}
+	return statusURL != "" && len(env) == 3 && waitEnv(env, 2, "CLEARANCE_STATUS_URL", statusURL)
 }
 
 func waitHostAlias(pod map[string]any, pin string) bool {

@@ -343,3 +343,56 @@ func TestReadyzIsReadAtMostOncePer30sOfPolling(t *testing.T) {
 		t.Fatalf("/readyz was read %d times in 20 minutes (at most 41)", s.reads)
 	}
 }
+
+// CF-13: a suspect core answers /readyz 503, so its own Service drops it and --url refuses connections. With --status-url
+// (the core's readiness-only Service) the /readyz read still gets through and the wait stops at once with the chain-suspect message.
+func TestStatusURLReadsReadyzWhenTheCoreURLRefusesConnections(t *testing.T) {
+	dead := httptest.NewServer(http.NotFoundHandler())
+	deadURL := dead.URL
+	dead.Close() // nothing listens there any more
+	s := &readyzStub{f: newFake("holding"), status: func(int) (int, string) { return http.StatusServiceUnavailable, suspectBody }}
+	status := httptest.NewServer(s)
+	t.Cleanup(status.Close)
+
+	c, err := client.New(client.Options{BaseURL: deadURL, Token: client.StaticToken("test-token"), Timeout: time.Second, Retries: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := readyzBase(deadURL, status.URL)
+	if err != nil || base != status.URL {
+		t.Fatal(base, err)
+	}
+	var errOut bytes.Buffer
+	start := time.Now()
+	code, msg := Wait(context.Background(), c, Options{ChangeID: "ch-1", Timeout: time.Hour, Poll: time.Second, Backoff: time.Millisecond,
+		Err: &errOut, Readyz: readyzReader(base, "")})
+	if code != ExitTimeout || time.Since(start) > 10*time.Second || !strings.Contains(msg, "the core is in chain-suspect (first bad record seq 42)") {
+		t.Fatal(code, msg, time.Since(start))
+	}
+	want := "clearance-wait: the core is in chain-suspect (first bad record seq 42: record 42 hash mismatch); no decision can be recorded until an operator clears it. See docs/upgrade.md, chain-suspect recovery.\n"
+	if errOut.String() != want {
+		t.Fatalf("stderr %q", errOut.String())
+	}
+	if s.reads == 0 {
+		t.Fatal("the status URL was never read")
+	}
+}
+
+// Without --status-url the /readyz read goes to --url, exactly as in 0.66.0 (the CF-12 tests above run on that path).
+func TestWithoutStatusURLReadyzGoesToTheCoreURL(t *testing.T) {
+	if base, err := readyzBase("http://core.example.test:8080", ""); err != nil || base != "http://core.example.test:8080" {
+		t.Fatal(base, err)
+	}
+}
+
+// --status-url is validated as --url is: an http(s) URL with a host and no credentials, query or fragment.
+func TestStatusURLIsValidated(t *testing.T) {
+	for _, bad := range []string{"core.example.test", "ftp://core.example.test", "http://", "http://u:p@core.example.test", "http://core.example.test?x=1", "http://core.example.test#f", "://x"} {
+		if _, err := readyzBase("http://core.example.test", bad); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+	if _, err := readyzBase("http://core.example.test", "https://core-status.ns.svc:8443"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -18,6 +18,27 @@ var intendedDefaultChanges = []string{
 	"--set", "core.resources.limits.memory=512Mi",
 }
 
+// withoutStatusService is a render of this chart minus the one document added since the frozen last release: the core's
+// readiness-only Service (CF-13, always rendered, no value). It is removed from the render, not from the comparison: exactly
+// one document goes, it must be that Service, and every other byte still has to match.
+func withoutStatusService(t *testing.T, render string) string {
+	t.Helper()
+	docs := strings.Split(render, "---\n")
+	var keep []string
+	dropped := 0
+	for _, d := range docs {
+		if strings.Contains(d, "\nkind: Service\n") && strings.Contains(d, "\n  name: t-clearance-core-status\n") {
+			dropped++
+			continue
+		}
+		keep = append(keep, d)
+	}
+	if dropped != 1 {
+		t.Fatalf("the render has %d core status Services, want exactly 1", dropped)
+	}
+	return strings.Join(keep, "---\n")
+}
+
 func helmDir(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	if dir == lastRelease {
@@ -61,6 +82,7 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
+			got = withoutStatusService(t, got)
 			if got != old {
 				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d)", name, len(got), len(old))
 			}

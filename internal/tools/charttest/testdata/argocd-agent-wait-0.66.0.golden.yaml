@@ -1,0 +1,891 @@
+---
+# Source: clearance-argocd-agent/templates/deployment.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-argocd-agent
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 203.0.113.10/32}
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+# Egress for the webhook: DNS and the kube-apiserver (its list and watch). Ingress is the API server's call on 8443 and the
+# kubelet's probes; neither is restricted here (the API server's source address is not portable).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-grant-expiry
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-grant-expiry
+      app.kubernetes.io/instance: t
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+automountServiceAccountToken: true
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+automountServiceAccountToken: true
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+rules:
+  # The grants the admission policy reads (the active ones, every namespace): read only.
+  - apiGroups: ["clearance.hangar.io"]
+    resources: [clearancegrants]
+    verbs: [get, list, watch]
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+# Cluster-wide: which namespaces are protected, and the grants (the agent's own CRD).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [list]
+  - apiGroups: ["clearance.hangar.io"]
+    resources: [clearancegrants]
+    verbs: [get, list, create, patch, delete]
+  - apiGroups: ["clearance.hangar.io"]
+    resources: [clearancegrants/status]
+    verbs: [get, patch, update]
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: clearance-grant-expiry}
+subjects:
+  - {kind: ServiceAccount, name: clearance-grant-expiry, namespace: clearance-system}
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: clearance-argocd-agent}
+subjects:
+  - {kind: ServiceAccount, name: clearance-argocd-agent, namespace: clearance-system}
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+# The agent's own state (the feed epoch and seq, the outcomes and exceptions it reported).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: clearance-argocd-agent-state
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, create, patch]
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+# Argo CD's Applications: read and watch only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: clearance-argocd-agent-applications
+  namespace: argocd-apps
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [applications]
+    verbs: [get, list, watch]
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+# Read the workloads of a protected namespace (the exception scan, the outcome's stamps). No Secret, no write.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: clearance-argocd-agent-scan
+  namespace: app-web-prod
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+rules:
+  - apiGroups: [""]
+    resources: [services, configmaps, serviceaccounts]
+    verbs: [list]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [list]
+  - apiGroups: [batch]
+    resources: [cronjobs, jobs]
+    verbs: [list]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [list]
+  - apiGroups: [argoproj.io]
+    resources: [rollouts]
+    verbs: [list]
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: clearance-argocd-agent-state
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: clearance-argocd-agent-state}
+subjects:
+  - {kind: ServiceAccount, name: clearance-argocd-agent, namespace: clearance-system}
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: clearance-argocd-agent-applications
+  namespace: argocd-apps
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: clearance-argocd-agent-applications}
+subjects:
+  - {kind: ServiceAccount, name: clearance-argocd-agent, namespace: clearance-system}
+---
+# Source: clearance-argocd-agent/templates/rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: clearance-argocd-agent-scan
+  namespace: app-web-prod
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: clearance-argocd-agent-scan}
+subjects:
+  - {kind: ServiceAccount, name: clearance-argocd-agent, namespace: clearance-system}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  selector:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+  ports:
+    - {name: https, port: 443, targetPort: https, protocol: TCP}
+---
+# Source: clearance-argocd-agent/templates/deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  # One agent: two would each post the same outcome and exception.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-argocd-agent
+      app.kubernetes.io/instance: t
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance-argocd-agent
+        app.kubernetes.io/instance: t
+    spec:
+      serviceAccountName: clearance-argocd-agent
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent
+          image: ghcr.io/jfillman/clearance-argocd-agent:v0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          args:
+            - --cluster=cluster-a
+            - --environment=prod
+            - --api-url=https://clearance-api.example.test
+            - --core-url=https://clearance.example.test
+            - --issuer=clearance
+            - --argocd-namespace=argocd-apps
+            - --projects=tenants
+            - --grant-api=clearance.hangar.io/v1
+            - --grant-interval=30s
+            - --scan-interval=1m
+            - --wait-image=registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000
+            - --wait-previous-image=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111
+            - --wait-url=http://clearance-core.invalid:8080
+            - --wait-host-alias=10.9.9.9=core.invalid
+            - --wait-ca-configmap=ca-bundle.invalid
+          env:
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 128Mi
+            requests:
+              cpu: 20m
+              memory: 32Mi
+          volumeMounts:
+            - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+      volumes:
+        # The agent's whole credential: a short-lived token bound to the audience the core checks, rotated by the
+        # kubelet and read fresh for each request. Nothing is stored.
+        - name: clearance-token
+          projected:
+            sources:
+              - serviceAccountToken: {path: clearance, audience: clearance, expirationSeconds: 3600}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "1"}
+spec:
+  replicas: 2
+  # Never fewer Ready pods than replicas during a rollout: under failurePolicy Fail the webhook is a dependency of every
+  # protected Argo CD write.
+  strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-grant-expiry
+      app.kubernetes.io/instance: t
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clearance-grant-expiry
+        app.kubernetes.io/instance: t
+      annotations:
+        clearance.hangar.io/grant-expiry-mode: audit
+    spec:
+      serviceAccountName: clearance-grant-expiry
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grant-expiry
+          image: ghcr.io/jfillman/clearance-argocd-agent:v0.0.0-dev
+          imagePullPolicy: IfNotPresent
+          command: [/grant-expiry]
+          args:
+            - --mode=audit
+            - --argocd-user=system:serviceaccount:argocd-apps:argocd-application-controller
+            - --skew=0s
+            - --grant-api=clearance.hangar.io/v1
+            - --max-cache-age=10m
+            - --wait-image=registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000
+            - --wait-previous-image=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111
+            - --wait-url=http://clearance-core.invalid:8080
+            - --wait-previous-url=http://clearance-core-previous.invalid:8080
+            - --wait-host-alias=10.9.9.9=core.invalid
+            - --wait-ca-configmap=ca-bundle.invalid
+          ports:
+            - {name: https, containerPort: 8443, protocol: TCP}
+            - {name: probe, containerPort: 8080, protocol: TCP}
+          # Ready only when the grant cache is synced AND the pod runs in the mode this render asks for: a pod still in
+          # audit is not Ready in an enforce rollout, so the configuration's later wave waits for pods that enforce.
+          readinessProbe:
+            httpGet: {path: "/readyz?mode=audit", port: probe}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: probe}
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            limits:
+              memory: 96Mi
+            requests:
+              cpu: 10m
+              memory: 24Mi
+          volumeMounts:
+            - {name: tls, mountPath: /etc/clearance/tls, readOnly: true}
+      volumes:
+        - name: tls
+          secret:
+            secretName: clearance-grant-expiry-tls
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance-grant-expiry
+              app.kubernetes.io/instance: t
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: clearance-grant-expiry
+              app.kubernetes.io/instance: t
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clearance-grant-expiry-ca
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  isCA: true
+  commonName: clearance-grant-expiry-ca
+  secretName: clearance-grant-expiry-ca
+  duration: 87600h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  issuerRef: {name: clearance-grant-expiry-selfsigned, kind: Issuer, group: cert-manager.io}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+# The serving certificate. Its Secret's ca.crt is what cert-manager's CA injector writes into the configuration's caBundle.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clearance-grant-expiry-tls
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  secretName: clearance-grant-expiry-tls
+  duration: 2160h
+  renewBefore: 720h
+  usages: [digital signature, key encipherment, server auth]
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames:
+    - clearance-grant-expiry
+    - clearance-grant-expiry.clearance-system
+    - clearance-grant-expiry.clearance-system.svc
+    - clearance-grant-expiry.clearance-system.svc.cluster.local
+  issuerRef:
+    name: clearance-grant-expiry-ca
+    kind: Issuer
+    group: cert-manager.io
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: clearance-grant-expiry-selfsigned
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  selfSigned: {}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: clearance-grant-expiry-ca
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations: {argocd.argoproj.io/sync-wave: "0"}
+spec:
+  ca:
+    secretName: clearance-grant-expiry-ca
+---
+# Source: clearance-argocd-agent/templates/admission.yaml
+# G-ARGO-2 (Built): the hard gate on a protected namespace, native ValidatingAdmissionPolicy (no webhook, in-process).
+# The chart renders it behind admission.enabled (default false). In Warn mode (gate.enforce false, the default) the first
+# binding has validationActions [Warn, Audit] and parameterNotFoundAction Allow. gate.enforce: true changes TWO fields on
+# the first binding, both together:
+#   validationActions: [Warn, Audit]     -> [Deny, Audit]
+#   parameterNotFoundAction: Allow       -> Deny
+# With no active grant a Deny binding refuses everything the controller writes there; a missing param is a binding
+# error, which Warn cannot soften, hence Allow while in Warn.
+#
+# Two policies:
+#   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
+#                               namespace labelled <legacy group>/protected=true only if the object carries
+#                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
+#                               lists the object (<group>/<kind>/<name>) at exactly that hash, in its own objects or in one entry of its `carried`
+#                               trees (the other live cleared trees; see docs/gate.md).
+#   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status.
+#
+# The policy has no clock for an UPDATE (I-44): expiry reaches it only through the agent's status.valid. The grant-expiry
+# webhook (charts/clearance-argocd-agent grantExpiry, providers/argocd/grantexpiry) is the clock beside it, and an
+# optional CREATE-only clock is the createclock variable below (admission.createClock; off as shipped).
+#
+# Every matchConditions expression is has()-guarded: a CEL error in a match condition is a cluster-wide refusal under
+# failurePolicy Fail (a 2026-10-29 outage). The two usernames come from argocd.applicationControllerServiceAccount and
+# the agent's own service account.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clearance-protected-writes
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  failurePolicy: Fail
+  paramKind: {apiVersion: clearance.hangar.io/v1, kind: ClearanceGrant}
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {clearance.hangar.io/protected: "true"}
+    resourceRules:
+      # Namespaced main resources only: scope keeps cluster-scoped objects (a Namespace carrying the protected label
+      # itself is matched by namespaceSelector) out, where a namespaced param could not be resolved.
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+        scope: Namespaced
+    # A Deny binding with no active grant refuses EVERY matched write in the namespace, whoever makes it: the API
+    # server resolves the param before it evaluates matchConditions (found by test_admission.py). So what the agent
+    # needs to bootstrap and what the control plane writes on its own, none of which Argo applies, is excluded.
+    excludeResourceRules:
+      - {apiGroups: ["clearance.hangar.io"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}
+      - {apiGroups: [""], apiVersions: ["*"], operations: ["*"], resources: [events, endpoints]}
+      - {apiGroups: ["events.k8s.io"], apiVersions: ["*"], operations: ["*"], resources: [events]}
+      - {apiGroups: ["discovery.k8s.io"], apiVersions: ["*"], operations: ["*"], resources: [endpointslices]}
+      - {apiGroups: ["coordination.k8s.io"], apiVersions: ["*"], operations: ["*"], resources: [leases]}
+  matchConditions:
+    - name: argocd-application-controller-main-resource
+      expression: >-
+        has(request.userInfo) && has(request.userInfo.username) &&
+        request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
+        (!has(request.subResource) || request.subResource == '')
+  variables:
+    - name: ann
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: rendered
+      expression: "'clearance.hangar.io/rendered' in variables.ann ? variables.ann['clearance.hangar.io/rendered'] : ''"
+    # G-ARGO-4's injected PreSync wait Job: no stamp, no grant entry. Exempt ONLY a batch/v1 Job that is EXACTLY what
+    # the CMP injects (providers/argocd/cmp/job.go), as an ALLOWLIST of fields: every Job, pod and container field the
+    # CMP does not set is refused (probes, lifecycle, dnsConfig, host namespaces, serviceAccountName, init containers,
+    # ...), except the values the API server defaults before admission (dnsPolicy ClusterFirst, schedulerName
+    # default-scheduler, completions/parallelism 1, suspend false, the generated selector, ...), each held to its default. The label <legacy group>/injected=wait and the PreSync hook; one container on the
+    # pinned wait image (a digest reference; empty = no exemption); args [--change <id> --timeout <duration>]; env
+    # exactly CLEARANCE_URL=<the pinned core URL> and CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance;
+    # automountServiceAccountToken false and no serviceAccountName (the CMP sets automount false and no service account;
+    # it never sets one); hostAliases exactly the pinned one (none when the pin is empty); the one mount and the one projected
+    # service-account token (audience 'clearance'), BOTH required: a Job with neither is not the CMP's and is not exempt. The waiter mounts a clearance token, so anything that could
+    # redirect it is refused. Only the change id and the timeout vary.
+    # The CMP's optional CA for an https core (I-43, docs/tls.md; cmp/job.go WaitCAVolume, CLEARANCE_WAIT_CA_CONFIGMAP) is
+    # admitted too, and nothing else: a SECOND volume named clearance-ca that is exactly a ConfigMap volume of the pinned
+    # ConfigMap (waitJob.caConfigMap: the name the plugin is given, e.g. a trust-manager Bundle's target) with the one item ca.crt -> ca.crt (defaultMode, when present, the API
+    # server's 420), and a SECOND mount of it named clearance-ca at /etc/clearance-ca, readOnly (the wait binary's default
+    # CLEARANCE_CA_FILE). Both or neither, after the token's; a Job without them (the CMP before its CA is configured) is
+    # still exempt. Any other volume, Secret, hostPath, projected or emptyDir source, path, subPath or writable mount is refused.
+    # With waitJob.caConfigMap empty the chart renders the policy without the second volume.
+    # CLEARANCE_URL is the pinned core URL or, for ONE release after the URL changes, the previous one
+    # (waitJob.previousURL), so a wait Job or cached manifest
+    # made before the change keeps working where the binding denies. Exactly those two URLs; with no previous URL the test is
+    # the single == of the pinned one.
+    - name: waitjob
+      expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
+    - name: waitpod
+      expression: >-
+        has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
+        has(object.metadata.labels) && 'clearance.hangar.io/injected' in object.metadata.labels &&
+        object.metadata.labels['clearance.hangar.io/injected'] == 'wait' &&
+        'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
+        has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
+        has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
+        ? dyn(object.spec.template.spec) : dyn({})
+    - name: waitctr
+      expression: "has(variables.waitpod.containers) ? dyn(variables.waitpod.containers[0]) : dyn({})"
+    - name: exempt
+      expression: >-
+        'registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000' != '' &&
+        has(variables.waitpod.containers) &&
+        variables.waitjob.all(k, k in ['backoffLimit', 'activeDeadlineSeconds', 'template', 'completions', 'parallelism',
+                                       'completionMode', 'suspend', 'podReplacementPolicy', 'selector', 'manualSelector']) &&
+        (!has(variables.waitjob.completions) || variables.waitjob.completions == 1) &&
+        (!has(variables.waitjob.parallelism) || variables.waitjob.parallelism == 1) &&
+        (!has(variables.waitjob.suspend) || variables.waitjob.suspend == false) &&
+        (!has(variables.waitjob.manualSelector) || variables.waitjob.manualSelector == false) &&
+        (!has(variables.waitjob.completionMode) || variables.waitjob.completionMode == 'NonIndexed') &&
+        variables.waitpod.all(k, k in ['restartPolicy', 'automountServiceAccountToken', 'securityContext', 'containers',
+                                       'volumes', 'hostAliases', 'dnsPolicy', 'schedulerName', 'terminationGracePeriodSeconds']) &&
+        (!has(variables.waitpod.dnsPolicy) || variables.waitpod.dnsPolicy == 'ClusterFirst') &&
+        (!has(variables.waitpod.schedulerName) || variables.waitpod.schedulerName == 'default-scheduler') &&
+        has(variables.waitpod.restartPolicy) && variables.waitpod.restartPolicy == 'Never' &&
+        has(variables.waitpod.automountServiceAccountToken) && variables.waitpod.automountServiceAccountToken == false &&
+        has(variables.waitpod.securityContext) &&
+        variables.waitpod.securityContext.all(k, k in ['runAsNonRoot', 'runAsUser', 'runAsGroup', 'seccompProfile']) &&
+        has(variables.waitpod.securityContext.runAsNonRoot) && variables.waitpod.securityContext.runAsNonRoot == true &&
+        has(variables.waitpod.securityContext.runAsUser) && variables.waitpod.securityContext.runAsUser == 65532 &&
+        has(variables.waitpod.securityContext.runAsGroup) && variables.waitpod.securityContext.runAsGroup == 65532 &&
+        has(variables.waitpod.securityContext.seccompProfile) &&
+        variables.waitpod.securityContext.seccompProfile.all(k, k in ['type']) &&
+        has(variables.waitpod.securityContext.seccompProfile.type) &&
+        variables.waitpod.securityContext.seccompProfile.type == 'RuntimeDefault' &&
+        variables.waitctr.all(k, k in ['name', 'image', 'imagePullPolicy', 'args', 'env', 'securityContext', 'resources',
+                                       'terminationMessagePolicy', 'terminationMessagePath', 'volumeMounts']) &&
+        (!has(variables.waitctr.terminationMessagePath) || variables.waitctr.terminationMessagePath == '/dev/termination-log') &&
+        has(variables.waitctr.image) &&
+        variables.waitctr.image == 'registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000' &&
+        has(variables.waitctr.args) && variables.waitctr.args.size() == 4 &&
+        variables.waitctr.args[0] == '--change' && variables.waitctr.args[2] == '--timeout' &&
+        variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$') && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
+        has(variables.waitctr.env) && variables.waitctr.env.size() == 2 &&
+        variables.waitctr.env.all(e, e.all(k, k in ['name', 'value'])) &&
+        variables.waitctr.env[0].name == 'CLEARANCE_URL' && has(variables.waitctr.env[0].value) &&
+        variables.waitctr.env[0].value in ['http://clearance-core.invalid:8080', 'http://clearance-core-previous.invalid:8080'] &&
+        variables.waitctr.env[1].name == 'CLEARANCE_TOKEN_FILE' && has(variables.waitctr.env[1].value) &&
+        variables.waitctr.env[1].value == '/var/run/secrets/tokens/clearance' &&
+        has(variables.waitctr.securityContext) &&
+        variables.waitctr.securityContext.all(k, k in ['allowPrivilegeEscalation', 'readOnlyRootFilesystem', 'capabilities']) &&
+        has(variables.waitctr.securityContext.allowPrivilegeEscalation) &&
+        variables.waitctr.securityContext.allowPrivilegeEscalation == false &&
+        has(variables.waitctr.securityContext.readOnlyRootFilesystem) &&
+        variables.waitctr.securityContext.readOnlyRootFilesystem == true &&
+        has(variables.waitctr.securityContext.capabilities) &&
+        variables.waitctr.securityContext.capabilities.all(k, k in ['drop']) &&
+        has(variables.waitctr.securityContext.capabilities.drop) &&
+        variables.waitctr.securityContext.capabilities.drop == ['ALL'] &&
+        (!has(variables.waitctr.imagePullPolicy) || variables.waitctr.imagePullPolicy == 'IfNotPresent') &&
+        (has(variables.waitctr.volumeMounts) &&
+         (variables.waitctr.volumeMounts.size() in [1, 2] &&
+          variables.waitctr.volumeMounts[0].all(k, k in ['name', 'mountPath', 'readOnly']) &&
+          variables.waitctr.volumeMounts[0].name == 'clearance-token' &&
+          variables.waitctr.volumeMounts[0].mountPath == '/var/run/secrets/tokens' &&
+          has(variables.waitctr.volumeMounts[0].readOnly) && variables.waitctr.volumeMounts[0].readOnly &&
+          (variables.waitctr.volumeMounts.size() == 1 ||
+           (variables.waitctr.volumeMounts[1].all(k, k in ['name', 'mountPath', 'readOnly']) &&
+            has(variables.waitctr.volumeMounts[1].name) && variables.waitctr.volumeMounts[1].name == 'clearance-ca' &&
+            has(variables.waitctr.volumeMounts[1].mountPath) && variables.waitctr.volumeMounts[1].mountPath == '/etc/clearance-ca' &&
+            has(variables.waitctr.volumeMounts[1].readOnly) && variables.waitctr.volumeMounts[1].readOnly == true)))) &&
+        ('10.9.9.9=core.invalid' == '' ? !has(variables.waitpod.hostAliases) :
+         (has(variables.waitpod.hostAliases) && variables.waitpod.hostAliases.size() == 1 &&
+          variables.waitpod.hostAliases[0].all(k, k in ['ip', 'hostnames']) &&
+          has(variables.waitpod.hostAliases[0].ip) && has(variables.waitpod.hostAliases[0].hostnames) &&
+          variables.waitpod.hostAliases[0].ip + '=' + variables.waitpod.hostAliases[0].hostnames.join(',') == '10.9.9.9=core.invalid')) &&
+        (has(variables.waitpod.volumes) &&
+         (has(variables.waitctr.volumeMounts) && variables.waitpod.volumes.size() == variables.waitctr.volumeMounts.size() &&
+          variables.waitpod.volumes.size() in [1, 2] && variables.waitpod.volumes[0].all(k, k in ['name', 'projected']) &&
+          variables.waitpod.volumes[0].name == 'clearance-token' && has(variables.waitpod.volumes[0].projected) &&
+          variables.waitpod.volumes[0].projected.all(k, k in ['sources', 'defaultMode']) &&
+          (!has(variables.waitpod.volumes[0].projected.defaultMode) || variables.waitpod.volumes[0].projected.defaultMode == 420) &&
+          has(variables.waitpod.volumes[0].projected.sources) &&
+          variables.waitpod.volumes[0].projected.sources.size() == 1 &&
+          variables.waitpod.volumes[0].projected.sources[0].all(k, k in ['serviceAccountToken']) &&
+          has(variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken) &&
+          variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken.all(k, k in ['audience', 'expirationSeconds', 'path']) &&
+          has(variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken.audience) &&
+          variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken.audience == 'clearance' &&
+          (!has(variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken.path) ||
+           variables.waitpod.volumes[0].projected.sources[0].serviceAccountToken.path == 'clearance') &&
+          (variables.waitpod.volumes.size() == 1 ||
+           (variables.waitpod.volumes[1].all(k, k in ['name', 'configMap']) &&
+            has(variables.waitpod.volumes[1].name) && variables.waitpod.volumes[1].name == 'clearance-ca' &&
+            has(variables.waitpod.volumes[1].configMap) && variables.waitpod.volumes[1].configMap.all(k, k in ['name', 'items', 'defaultMode']) &&
+            has(variables.waitpod.volumes[1].configMap.name) && variables.waitpod.volumes[1].configMap.name == 'ca-bundle.invalid' &&
+            (!has(variables.waitpod.volumes[1].configMap.defaultMode) || variables.waitpod.volumes[1].configMap.defaultMode == 420) &&
+            has(variables.waitpod.volumes[1].configMap.items) && variables.waitpod.volumes[1].configMap.items.size() == 1 &&
+            variables.waitpod.volumes[1].configMap.items[0].all(k, k in ['key', 'path']) &&
+            has(variables.waitpod.volumes[1].configMap.items[0].key) && variables.waitpod.volumes[1].configMap.items[0].key == 'ca.crt' &&
+            has(variables.waitpod.volumes[1].configMap.items[0].path) && variables.waitpod.volumes[1].configMap.items[0].path == 'ca.crt'))))
+    - name: key
+      expression: >-
+        (has(object.apiVersion) && object.apiVersion.contains('/') ? object.apiVersion.split('/')[0] : '') + '/' +
+        (has(object.kind) ? object.kind : '') + '/' + (has(object.metadata.name) ? object.metadata.name : '')
+    # Option 2' of I-44, a CREATE-only clock, OFF as shipped: admission.createClock: true renders true here to turn it on.
+    # The API server stamps metadata.creationTimestamp with its own clock before admission runs (always overwriting what the client sent), so on a CREATE it is "now", and the fourth validation refuses a
+    # CREATE after the active grant's spec.expiresAt. On an UPDATE it is the original creation time and says nothing, so
+    # an UPDATE is never checked here: the grant-expiry webhook is the clock for every operation (docs/gate.md). Stricter
+    # than the webhook on purpose: it reads only the grant's own expiresAt, so it also refuses a CREATE a live carried
+    # entry would admit once the grant itself has expired. Verify it live (a dry-run create under a grant with a past
+    # expiresAt) before turning it on.
+    - name: createclock
+      expression: "false"
+  validations:
+    - expression: "variables.exempt || variables.rendered != ''"
+      messageExpression: "'no clearance.hangar.io/rendered annotation on ' + variables.key + ': it did not come from the Clearance plugin'"
+    - expression: "variables.exempt || (has(params.status) && has(params.status.valid) && params.status.valid)"
+      messageExpression: "'grant ' + params.metadata.name + ' is not valid (expired or unverified)'"
+    # The active grant's own objects, or an entry of its carried trees (the other live cleared trees of the namespace:
+    # the one still running, or cleared and not merged yet). Both bind the object to a hash.
+    - expression: >-
+        variables.exempt ||
+        (has(params.spec.objects) && variables.key in params.spec.objects &&
+         has(params.spec.objects[variables.key].rendered) &&
+         params.spec.objects[variables.key].rendered == variables.rendered) ||
+        (has(params.spec.carried) &&
+         params.spec.carried.exists(c, has(c.objects) && variables.key in c.objects &&
+                                    has(c.objects[variables.key].rendered) &&
+                                    c.objects[variables.key].rendered == variables.rendered))
+      messageExpression: "'grant ' + params.metadata.name + ' does not list ' + variables.key + ' at ' + variables.rendered"
+    - expression: >-
+        !variables.createclock || variables.exempt || request.operation != 'CREATE' ||
+        (has(object.metadata.creationTimestamp) && has(params.spec.expiresAt) &&
+         timestamp(object.metadata.creationTimestamp) < timestamp(params.spec.expiresAt))
+      messageExpression: "'grant ' + params.metadata.name + ' expired before this create (the CREATE-only clock)'"
+  auditAnnotations:
+    - key: grant
+      valueExpression: "string(params.metadata.name)"
+---
+# Source: clearance-argocd-agent/templates/admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clearance-grant-writer
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["clearance.hangar.io"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: [clearancegrants, clearancegrants/status]
+  # No DELETE: the namespace controller deletes grants with their namespace and must not be refused.
+  matchConditions:
+    - name: has-user
+      expression: "has(request.userInfo) && has(request.userInfo.username)"
+  validations:
+    - expression: "request.userInfo.username == 'system:serviceaccount:clearance-system:clearance-argocd-agent'"
+      messageExpression: "'only the Clearance grant-sync agent writes ClearanceGrants, not ' + request.userInfo.username"
+---
+# Source: clearance-argocd-agent/templates/admission.yaml
+# One binding. paramRef by selector with no namespace: the grant is read from the admitted object's own namespace, and
+# the agent labels exactly one grant per protected namespace active (every selected grant must pass).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clearance-protected-writes
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  policyName: clearance-protected-writes
+  validationActions: [Warn, Audit]
+  paramRef:
+    selector:
+      matchLabels: {clearance.hangar.io/active: "true"}
+    parameterNotFoundAction: Allow
+---
+# Source: clearance-argocd-agent/templates/admission.yaml
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clearance-grant-writer
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  policyName: clearance-grant-writer
+  validationActions: [Warn, Audit]   # [Deny, Audit] with the first binding
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+# The narrowest scope the API allows: Argo CD's controller writing a main resource of a namespace labelled protected, on
+# CREATE or UPDATE. A ValidatingWebhookConfiguration has no excludeResourceRules, so the admission policy's exclusions
+# (what the agent needs to bootstrap and what the control plane writes) are matchConditions here. Every expression is
+# has()-guarded: a CEL error in a match condition refuses the request under failurePolicy Fail.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    cert-manager.io/inject-ca-from: clearance-system/clearance-grant-expiry-tls
+webhooks:
+  # The name prefixes the response's audit annotation: clearance.hangar.io/expired-grant.
+  - name: clearance.hangar.io
+    admissionReviewVersions: [v1]
+    sideEffects: None
+    # audit: Ignore (an unreachable webhook changes nothing). enforce: Fail (an unreachable webhook refuses; only after
+    # every pod enforces, by the waves above).
+    failurePolicy: Ignore
+    matchPolicy: Equivalent
+    timeoutSeconds: 3
+    namespaceSelector:
+      matchLabels: {clearance.hangar.io/protected: "true"}
+    rules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: [CREATE, UPDATE]
+        resources: ["*"]
+        scope: Namespaced
+    clientConfig:
+      service: {namespace: clearance-system, name: clearance-grant-expiry, path: /validate, port: 443}
+    matchConditions:
+      - name: argocd-application-controller-main-resource
+        expression: >-
+          has(request.userInfo) && has(request.userInfo.username) &&
+          request.userInfo.username == 'system:serviceaccount:argocd-apps:argocd-application-controller' &&
+          (!has(request.subResource) || request.subResource == '')
+      - name: not-clearancegrants
+        expression: >-
+          !(has(request.resource) && has(request.resource.group) && request.resource.group == 'clearance.hangar.io' &&
+            has(request.resource.resource) && request.resource.resource == 'clearancegrants')
+      - name: not-core-events-or-endpoints
+        expression: >-
+          !(has(request.resource) && (!has(request.resource.group) || request.resource.group == '') &&
+            has(request.resource.resource) && request.resource.resource in ['events', 'endpoints'])
+      - name: not-events-k8s-io-events
+        expression: >-
+          !(has(request.resource) && has(request.resource.group) && request.resource.group == 'events.k8s.io' &&
+            has(request.resource.resource) && request.resource.resource == 'events')
+      - name: not-endpointslices
+        expression: >-
+          !(has(request.resource) && has(request.resource.group) && request.resource.group == 'discovery.k8s.io' &&
+            has(request.resource.resource) && request.resource.resource == 'endpointslices')
+      - name: not-leases
+        expression: >-
+          !(has(request.resource) && has(request.resource.group) && request.resource.group == 'coordination.k8s.io' &&
+            has(request.resource.resource) && request.resource.resource == 'leases')
