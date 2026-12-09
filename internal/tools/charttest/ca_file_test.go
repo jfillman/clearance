@@ -3,6 +3,7 @@ package charttest
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -126,7 +127,10 @@ func TestAMissingOrEmptyCAMapStillRenders(t *testing.T) {
 			}
 			text, err = c.helm(t, "--set", c.prefix+".caConfigMap=private-ca", "--set-string", c.prefix+".caKey=")
 			if err != nil {
-				// The observe charts' schemas refuse an empty key at install.
+				// The observe charts' schemas refuse an empty key at install; any other error, and any Slack error, fails.
+				if c.name == "slack" || !strings.Contains(text+err.Error(), "/tls/caKey") || !strings.Contains(text+err.Error(), "minLength") {
+					t.Fatalf("an empty key: %v\n%s", err, text)
+				}
 				return
 			}
 			d := decodeDocs(t, text)[c.deployment]
