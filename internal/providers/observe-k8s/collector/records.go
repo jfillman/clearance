@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
@@ -19,11 +20,17 @@ const ProviderName = "observe-k8s"
 // maxState is the most a state_change side may be (observe.MaxObject is 64 KiB; the rest is headroom).
 const maxState = 56 << 10
 
+// vapPrefix is the audit-annotation prefix a ValidatingAdmissionPolicy writes its result under.
+const vapPrefix = "validation.policy.admission.k8s.io/"
+
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 
 func cut(s string, n int) string {
 	if len(s) <= n {
 		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) { // never end inside a multi-byte character: the text stays valid UTF-8
+		n--
 	}
 	return s[:n]
 }
@@ -86,7 +93,7 @@ func observation(source, level string, complete, verified bool, method string, a
 		reason := fmt.Sprintf("HTTP %d", e.Code)
 		var keys []string
 		for k := range e.AuditAnnotations {
-			if strings.HasPrefix(k, "validation.policy.admission.k8s.io/") || strings.HasPrefix(k, "authorization.k8s.io/") {
+			if strings.HasPrefix(k, vapPrefix) || strings.HasPrefix(k, "authorization.k8s.io/") {
 				keys = append(keys, k)
 			}
 		}
@@ -95,6 +102,21 @@ func observation(source, level string, complete, verified bool, method string, a
 			reason += "; " + k + ": " + e.AuditAnnotations[k]
 		}
 		action["refused_reason"] = cut(reason, 3500)
+	} else {
+		// A policy in Audit mode lets the request through and says what it would have refused: keep that.
+		var keys []string
+		for k := range e.AuditAnnotations {
+			if strings.HasPrefix(k, vapPrefix) {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		for i, k := range keys {
+			keys[i] = k + ": " + e.AuditAnnotations[k]
+		}
+		if len(keys) > 0 {
+			action["admission_audit"] = cut(strings.Join(keys, "; "), 3500)
+		}
 	}
 	if e.Monitoring {
 		action["protects_monitoring"] = true

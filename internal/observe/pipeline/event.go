@@ -55,14 +55,17 @@ type Event struct {
 	// it, or a webhook that had to answer could not), as the audit annotations or the response status say. Whatever
 	// code the denial carries (a policy's default is 422).
 	AdmissionDenied bool
-	ErrorCode       string // AWS errorCode
-	Kind            string // Kubernetes kind; AWS: the service (the event source without ".amazonaws.com")
-	Group           string // Kubernetes API group of the resource (objectRef.apiGroup; empty for the core group)
-	Namespace       string
-	Name            string
-	Subresource     string
-	ResourceID      string // AWS: the resource the request names
-	Region          string
+	// AdmissionAudit: a request that succeeded and that a ValidatingAdmissionPolicy in Audit mode would have refused (its
+	// audit annotations carry a validation_failure). Never set on a refusal, and never a reason to drop the write.
+	AdmissionAudit bool
+	ErrorCode      string // AWS errorCode
+	Kind           string // Kubernetes kind; AWS: the service (the event source without ".amazonaws.com")
+	Group          string // Kubernetes API group of the resource (objectRef.apiGroup; empty for the core group)
+	Namespace      string
+	Name           string
+	Subresource    string
+	ResourceID     string // AWS: the resource the request names
+	Region         string
 
 	// The actor, as the source verified it (Subject, Type, Issuer, SourceIdentity) and as the actor reported it
 	// (SessionName, UserAgent, the claims in the user agent).
@@ -236,6 +239,8 @@ func (rs *RuleSet) normalizeKube(a map[string]any, r RawEvent) (*Event, error) {
 	}
 	e.Succeeded = e.Code == 0 || (e.Code >= 200 && e.Code < 300)
 	e.AdmissionDenied = !e.Succeeded && admissionDenied(e.AuditAnnotations, message)
+	_, e.AdmissionAudit = e.AuditAnnotations[VAPFailureAnnotation]
+	e.AdmissionAudit = e.AdmissionAudit && e.Succeeded
 	resource := str(ref["resource"])
 	resp, req := obj(a["responseObject"]), obj(a["requestObject"])
 	after := resp
@@ -315,6 +320,10 @@ func hasControllerOwner(meta map[string]any) bool {
 // admissionDenied says a refusal came from admission: a ValidatingAdmissionPolicy's audit annotation, or the answer the API
 // server gives for a webhook that denied the request, a policy that denied it, a Pod Security violation, or a webhook that
 // failed closed. These are security refusals whatever HTTP code they carry (a policy denies with 422 unless it says otherwise).
+// VAPFailureAnnotation is the audit annotation a ValidatingAdmissionPolicy sets when a validation failed; on a request
+// that succeeded it means the policy was in Audit mode.
+const VAPFailureAnnotation = "validation.policy.admission.k8s.io/validation_failure"
+
 func admissionDenied(annotations map[string]string, message string) bool {
 	for k := range annotations {
 		if strings.HasPrefix(k, "validation.policy.admission.k8s.io/") {

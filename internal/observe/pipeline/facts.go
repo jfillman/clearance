@@ -116,6 +116,7 @@ func (p *Pipeline) kubeFacts(e *Event) facts {
 	}
 	f["mutating_webhook"] = webhook
 	f["vap_denial"] = vap && !e.Succeeded
+	f["vap_audit"] = e.AdmissionAudit
 	f["refused"] = !e.Succeeded
 	f["argo_controller"] = argo
 	fed := p.federated(e.Subject)

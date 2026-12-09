@@ -71,6 +71,12 @@ release, its `schema_version`, `min_core`, `no_rollback`, and per provider progr
 ([provider protocol](provider-protocol.md#version-skew-n-6c)). **Upgrade a provider that the new core would refuse before the
 core**, to a version both accept. Doctor (N-3) will report the skew across the fleet.
 
+**Upgrade the core before observe-k8s for 0.66.0.** The core checks an observation's action fields against an allow
+list, and only a 0.66.0 core knows `action.admission_audit`. An older core refuses an observation from a 0.66.0
+observe-k8s that carries it (a succeeded request that a ValidatingAdmissionPolicy in Audit or Warn mode flagged). The
+compatibility table does not catch this, because earlier rows set no upper bound for observe-k8s, so the order is yours to
+keep: core first, then observe-k8s.
+
 ## `clearance upgrade check`
 
 ```

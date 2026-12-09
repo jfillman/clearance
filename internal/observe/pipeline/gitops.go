@@ -281,7 +281,7 @@ func (p *Pipeline) federated(subject string) bool {
 // subresource of a service account's or a controller's making is dropped here: scale and every other subresource are
 // untouched.
 func (p *Pipeline) notAChange(e *Event) bool {
-	if e.Provider != Kubernetes || !e.Succeeded || e.Monitoring || e.Subresource == "" {
+	if e.Provider != Kubernetes || !e.Succeeded || e.Monitoring || e.AdmissionAudit || e.Subresource == "" {
 		return false
 	}
 	switch {
@@ -348,7 +348,7 @@ func (p *Pipeline) notARefusal(e *Event) bool {
 // Never an operation on monitoring, a refusal, a person or another service account, and not when attribution can
 // already tie the write to a grant (a granted object's derived children stay cleared and counted as verified).
 func (p *Pipeline) controllerChild(e *Event) bool {
-	if e.Provider != Kubernetes || !e.Succeeded || e.Monitoring {
+	if e.Provider != Kubernetes || !e.Succeeded || e.Monitoring || e.AdmissionAudit {
 		return false
 	}
 	rule, ok := p.rs.children[e.Subject]

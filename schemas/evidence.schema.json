@@ -1036,12 +1036,15 @@
         "refused_reason": {
           "type": "string"
         },
+        "admission_audit": {
+          "type": "string"
+        },
         "protects_monitoring": {
           "type": "boolean"
         }
       },
       "x-clearance-group": "source",
-      "description": "Revision 4 (O-1): on an observation, what was done: the verb, the API called, whether it succeeded and, if refused, why. protects_monitoring marks an operation on the controls that watch the environment (configuration can mark them too, CLEARANCE_MONITORING_PROTECTION_OPS)."
+      "description": "Revision 4 (O-1): on an observation, what was done: the verb, the API called, whether it succeeded and, if refused, why. admission_audit, on a request that succeeded, holds what a ValidatingAdmissionPolicy in Audit mode reported it would have refused. protects_monitoring marks an operation on the controls that watch the environment (configuration can mark them too, CLEARANCE_MONITORING_PROTECTION_OPS)."
     },
     "state_change": {
       "type": "object",

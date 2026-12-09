@@ -295,7 +295,7 @@ func checkObservation(ev map[string]any, v vocab.Vocabulary) (Result, error) {
 	if err != nil {
 		return res, err
 	}
-	if err := only("action", ac, "verb", "api", "succeeded", "refused_reason", "protects_monitoring"); err != nil {
+	if err := only("action", ac, "verb", "api", "succeeded", "refused_reason", "admission_audit", "protects_monitoring"); err != nil {
 		return res, err
 	}
 	for _, k := range []string{"verb", "api"} {
@@ -311,6 +311,14 @@ func checkObservation(ev map[string]any, v vocab.Vocabulary) (Result, error) {
 			return res, bad("action.refused_reason is for an action that did not succeed")
 		}
 		if _, err := text("action.refused_reason", rr, MaxText); err != nil {
+			return res, err
+		}
+	}
+	if aa, present := ac["admission_audit"]; present {
+		if !res.Succeeded {
+			return res, bad("action.admission_audit is for an action that succeeded")
+		}
+		if _, err := text("action.admission_audit", aa, MaxText); err != nil {
 			return res, err
 		}
 	}

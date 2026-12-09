@@ -732,3 +732,72 @@ func TestMonitoringExemptionsAreValidatedAtLoad(t *testing.T) {
 		}
 	}
 }
+
+// A succeeded write that a ValidatingAdmissionPolicy in Audit mode would have refused is recorded even when a noise rule
+// names it (the same write without the annotation is filtered), and its facts say vap_audit and not vap_denial.
+func TestAdmissionAuditWriteIsRecordedDespiteNoiseRule(t *testing.T) {
+	p := New(mustRules(t), nil, vocab.Default())
+	raw := func(id, annotations string) RawEvent {
+		return RawEvent{Provider: Kubernetes, Scope: "prod-eu-1", Raw: json.RawMessage(`{"auditID":"` + id + `","stage":"ResponseComplete","verb":"update",
+		 "stageTimestamp":"2026-11-05T12:00:00Z","responseStatus":{"code":200},` + annotations + `
+		 "user":{"username":"system:serviceaccount:kube-system:horizontal-pod-autoscaler"},
+		 "objectRef":{"resource":"deployments","subresource":"scale","namespace":"shop","name":"web"},
+		 "responseObject":{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"name":"web","namespace":"shop"},"spec":{"replicas":3}}}`)}
+	}
+	if _, d, rule, err := p.Process(raw("n1", "")); err != nil || d != Filtered || rule != "hpa-scale" {
+		t.Fatalf("without the annotation the noise rule drops it: %v %v %q", d, err, rule)
+	}
+	ann := `"annotations":{"validation.policy.admission.k8s.io/validation_failure":"[{\"message\":\"too many replicas\",\"policy\":\"p\",\"binding\":\"b\",\"expressionIndex\":0,\"validationActions\":[\"Audit\"]}]"},`
+	r := raw("n2", ann)
+	a, d, rule, err := p.Process(r)
+	if err != nil || d != Assessed || rule != "" || a == nil || !a.Event().Succeeded {
+		t.Fatalf("an Audit-mode hit is recorded: %v %v %q %+v", d, err, rule, a)
+	}
+	ev, err := p.rs.Normalize(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := p.facts(ev).m
+	if f["vap_audit"] != true || f["vap_denial"] != false {
+		t.Fatalf("facts vap_audit=%v vap_denial=%v", f["vap_audit"], f["vap_denial"])
+	}
+}
+
+// notAChange never counts out an Audit-mode hit: a controller's status write is dropped, unless it carries the annotation.
+func TestAdmissionAuditIsNotAChangeExempt(t *testing.T) {
+	p := New(mustRules(t), nil, vocab.Default())
+	raw := func(id, annotations string) RawEvent {
+		return RawEvent{Provider: Kubernetes, Scope: "prod-eu-1", Raw: json.RawMessage(`{"auditID":"` + id + `","stage":"ResponseComplete","verb":"update",
+		 "stageTimestamp":"2026-11-05T12:00:00Z","responseStatus":{"code":200},` + annotations + `
+		 "user":{"username":"system:serviceaccount:kube-system:deployment-controller"},
+		 "objectRef":{"resource":"deployments","subresource":"status","namespace":"shop","name":"web"},
+		 "responseObject":{"kind":"Deployment","apiVersion":"apps/v1","metadata":{"name":"web","namespace":"shop"},"status":{"replicas":3}}}`)}
+	}
+	if _, d, _, err := p.Process(raw("s1", "")); err != nil || d != OutOfScope {
+		t.Fatalf("a controller's status write is not a change: %v %v", d, err)
+	}
+	ann := `"annotations":{"validation.policy.admission.k8s.io/validation_failure":"[]"},`
+	if _, d, _, err := p.Process(raw("s2", ann)); err != nil || d != Assessed {
+		t.Fatalf("an Audit-mode hit is recorded: %v %v", d, err)
+	}
+}
+
+// A monitoring exemption never swallows an Audit-mode hit: the same write is routine noise without the annotation and is
+// assessed (as monitoring-protection) with it.
+func TestAdmissionAuditIsNotMonitoringExempt(t *testing.T) {
+	p := New(mustRules(t), nil, vocab.Default())
+	raw := func(id, annotations string) RawEvent {
+		return RawEvent{Provider: Kubernetes, Scope: "prod-eu-1", Raw: json.RawMessage(`{"auditID":"` + id + `","stage":"ResponseComplete","verb":"update",
+		 "stageTimestamp":"2026-11-05T12:00:00Z","responseStatus":{"code":200},` + annotations + `
+		 "user":{"username":"system:serviceaccount:kyverno:kyverno-admission-controller"},
+		 "objectRef":{"resource":"validatingwebhookconfigurations","name":"kyverno-resource-validating-webhook-cfg"},
+		 "responseObject":{"kind":"ValidatingWebhookConfiguration","apiVersion":"v1","metadata":{"name":"kyverno-resource-validating-webhook-cfg"}}}`)}
+	}
+	if _, d, rule, err := p.Process(raw("m1", "")); err != nil || d != Filtered || !strings.HasPrefix(rule, "monitoring-exempt:") {
+		t.Fatalf("without the annotation the exemption applies: %v %v %q", d, err, rule)
+	}
+	ann := `"annotations":{"validation.policy.admission.k8s.io/validation_failure":"[]"},`
+	if a, d, rule, err := p.Process(raw("m2", ann)); err != nil || d != Assessed || a == nil {
+		t.Fatalf("an Audit-mode hit is recorded: %v %v %q", d, err, rule)
+	}
+}
