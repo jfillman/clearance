@@ -442,13 +442,13 @@ The chart's defaults are the product's, not any one platform's (the boundary tes
 | was a default | now |
 |---|---|
 | rule set name `observe-hangar`, version `2026.11.7` | `observe-default`, `2026.12.1`; set `rules.name` and `rules.version` to keep the old ones |
-| `rules.argoControllerSubject` and the `argocd` namespace | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, **required** (the render fails naming it); `rules.argoControllerSubject` is refused with a pointer to it |
+| `rules.argoControllerSubject` (`system:serviceaccount:argocd:argocd-application-controller`) and `argocd.namespace` (`argocd`) | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, default `argocd/argocd-application-controller`; `argocd.namespace` is empty (the controller's namespace). `rules.argoControllerSubject` is deprecated for one minor release: still read, wins, and the install notes warn |
 | the Crossplane service account, and `RolloutWatch` as a composite kind | `rules.crossplaneSubject: ""` and `rules.crossplaneCompositeKinds: []`: no Crossplane rule until set |
-| the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules | not rendered; add them under `rules.extraNoise` |
+| the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules | not rendered; add them under `rules.extraNoise` (a rule's text with `# after: <rule>` keeps its place, so the render is unchanged) |
 | `grantAPI` and `rules.annotations` fixed to the legacy names | `grantAPI` keeps the legacy group; with `productDomain` set the collector reads the domain's group. `rules.annotations.*` default to empty and follow `productDomain` (empty: the same legacy names as before); a name set explicitly is used as written |
 
 A deployment that relied on the old defaults sets them in its values; `internal/tools/charttest/testdata/observe-k8s-previous-defaults-values.yaml`
-is that set, and a chart test renders the old rule set from it.
+is that set, and a chart test renders the old chart's output from it byte for byte.
 
 ## What the deployment has to give it
 
@@ -457,8 +457,8 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
 - `grants.enabled` (default true): **false on a cluster with no gate**, or `lookups-fresh` fails on the missing
   `ClearanceGrant` CRD.
 - `cluster` (must equal the Argo CD agent's cluster name), `coreURL` (+ `hostAliases` where the core is reached through
-  another cluster's ingress), `protectedNamespaces`, and `argocd.applicationControllerServiceAccount` (required,
-  `<namespace>/<name>`: Argo CD's application controller; the Argo CD agent chart's admission policy reads the same value).
+  another cluster's ingress), `protectedNamespaces`, and `argocd.applicationControllerServiceAccount`
+  (`<namespace>/<name>`, default upstream Argo CD's: its application controller; the Argo CD agent chart's admission policy reads the same value).
   `argocd.namespace` is only for Applications that live outside the controller's namespace.
 - **Provider registration in the core** (`CLEARANCE_PROVIDERS`): `observe-k8s` with `kinds` `observation`, `assessment`,
   `resolution`, `observation.health`; the collector's service account (`<ns>/clearance-observe-k8s`) in

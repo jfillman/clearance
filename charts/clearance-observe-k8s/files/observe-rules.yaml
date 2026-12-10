@@ -90,6 +90,7 @@ noise:
     # Applicationset is what a Metadata-level audit event yields (the kind is derived from the resource, with no object to
     # read it from); ApplicationSet is the real kind, for an event that carries the object.
     shape: {kinds: [Applicationset, ApplicationSet], verbs: [update], subresources: [status], namespaces: [{{ include "observe.argoNS" . }}]}
+{{- include "observe.noiseAfter" (dict "ctx" . "name" "applicationset-status") }}
 {{- if .Values.rules.crossplaneSubject }}
   - name: crossplane-owned-crds
     provider: kubernetes
@@ -103,12 +104,14 @@ noise:
 
   # The writers below are routine controllers whose writes land in governed namespaces. A rule is one exact identity and the
   # exact shape it writes; a refused attempt is never noise, whatever the rule says.
+{{- include "observe.noiseAfter" (dict "ctx" . "name" "crossplane-owned-crds") }}
   - name: clearance-argocd-agent-grants
     provider: kubernetes
     why: the Clearance Argo CD agent keeping the ClearanceGrant objects of the namespaces it serves (create, update, status, delete of an expired grant). Only a succeeded write; its refused creates (AlreadyExists) stay visible as attempted-refused.
     identity: {subject: {{ .Values.rules.grantAgentSubject | quote }}}
     # Clearancegrant is what a Metadata-level audit event yields (the kind is derived from the resource name); ClearanceGrant is the real kind.
     shape: {kinds: [ClearanceGrant, Clearancegrant], verbs: [create, update, patch, delete], namespaces: [{{ range $i, $n := $gov }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]}
+{{- include "observe.noiseAfter" (dict "ctx" . "name" "clearance-argocd-agent-grants") }}
 {{- if and .Values.rules.crossplaneSubject .Values.rules.crossplaneCompositeKinds }}
   - name: crossplane-composite-resources
     provider: kubernetes
@@ -155,11 +158,11 @@ noise:
       verbs: [create, update, patch, delete]
       namespaces: [{{ range $i, $n := $gov }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]
       when: 'event.name == "clearance-awaiting-approval" || event.name.startsWith("clearance-awaiting-approval-")'
-{{- with .Values.rules.extraNoise }}
+{{- if include "observe.noiseUnplaced" . }}
 
   # The deployment's own noise rules (values rules.extraNoise): each is an exact identity and the exact shape it writes, and
   # the loader holds each to the same validator as the rules above.
-{{ toYaml . | indent 2 }}
+{{ include "observe.noiseUnplaced" . }}
 {{- end }}
 
 monitoring:

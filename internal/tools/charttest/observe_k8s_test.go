@@ -40,6 +40,23 @@ func helmObserve(t *testing.T, args ...string) (string, error) {
 	return out.String(), nil
 }
 
+// helmObserveBare renders the chart with only the values given.
+func helmObserveBare(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	verb := "template"
+	var out, errb bytes.Buffer
+	cmd := exec.Command(bin, append([]string{verb, "t", observeChartDir, "--namespace", "clearance-system"}, args...)...)
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return errb.String(), err
+	}
+	return out.String(), nil
+}
+
 func renderObserve(t *testing.T, args ...string) []obj {
 	t.Helper()
 	text, err := helmObserve(t, args...)
@@ -229,9 +246,10 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"watching secrets":     {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
 		"unknown format":       {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
 		"forwarder no window":  {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
-		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount is required"},
+		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount must be <namespace>/<name>"},
 		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "/argocd/applicationControllerServiceAccount"},
-		"replaced value":       {[]string{"--set", "rules.argoControllerSubject=system:serviceaccount:a:b"}, "replaced by argocd.applicationControllerServiceAccount"},
+		"bad deprecated alias": {[]string{"--set", "rules.argoControllerSubject=nonsense"}, "deprecated"},
+		"unknown noise place":  {[]string{"--set-json", `rules.extraNoise=[{"after":"nowhere","name":"x"}]`}, "is not a place"},
 		"bad product domain":   {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
 		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
 	} {
@@ -643,5 +661,99 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	doc, _ = rulesDoc("--set", "productDomain=clearance.example.org", "--set", "rules.annotations.grant=x.example.net/grant")
 	if !strings.Contains(doc, "grant: x.example.net/grant") || !strings.Contains(doc, "rendered: clearance.example.org/rendered") {
 		t.Errorf("an explicit annotation name:\n%s", doc)
+	}
+}
+
+// OS-10: the old chart's defaults, set as values, give the old chart's render byte for byte (the rule order and the Deployment's
+// rules checksum included): a deployment that sets them sees no change.
+func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
+	golden, err := os.ReadFile("testdata/observe-k8s-before-os10.golden.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := helmObserve(t, "-f", previousDefaults)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	if len(golden) < 4000 || got != string(golden) {
+		t.Errorf("the render with the previous defaults differs from the old chart's (golden %d bytes, got %d)", len(golden), len(got))
+	}
+	if !strings.Contains(got, "checksum/rules:") {
+		t.Error("no rules checksum in the render")
+	}
+	// the order of the noise rules is pinned: the two placed rules sit where the old chart had them
+	doc, _ := get(find(renderObserve(t, "-f", previousDefaults), "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string)
+	var rs struct {
+		Noise []struct{ Name string } `yaml:"noise"`
+	}
+	if err := yaml.Unmarshal([]byte(doc), &rs); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, n := range rs.Noise {
+		names = append(names, n.Name)
+	}
+	want := "argo-application-bookkeeping cert-manager-secret-rotation hpa-scale controller-manager-own-tokens deployment-controller-status " +
+		"replicaset-controller-status applicationset-status prometheus-operator-kubelet-service crossplane-owned-crds calico-cni-pod-status " +
+		"clearance-argocd-agent-grants crossplane-composite-resources crossplane-composed-resources disruption-controller-status " +
+		"external-secrets-status external-secrets-owned-secrets job-controller-wait-job"
+	if strings.Join(names, " ") != want {
+		t.Errorf("noise order:\n got %s\nwant %s", strings.Join(names, " "), want)
+	}
+}
+
+// OS-10: an upgrade that sets no Argo CD identity renders with upstream Argo CD's; the deprecated rules.argoControllerSubject
+// still works (and wins), and a deployment's own values are used as written.
+func TestObserveK8sChartArgoIdentityDefaultAndDeprecatedAlias(t *testing.T) {
+	bare := func(args ...string) []obj {
+		// no ci values: only what an upgrade that sets nothing would have
+		text, err := helmObserveBare(t, append([]string{"--set", "cluster=c1", "--set", "coreURL=http://core", "--set", "protectedNamespaces={a}"}, args...)...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, text)
+		}
+		dec := yaml.NewDecoder(strings.NewReader(text))
+		var out []obj
+		for {
+			var o obj
+			if err := dec.Decode(&o); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if o != nil {
+				out = append(out, o)
+			}
+		}
+		return out
+	}
+	rules := func(objs []obj) string {
+		doc, _ := get(find(objs, "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string)
+		if _, err := pipeline.Load([]byte(doc)); err != nil {
+			t.Fatalf("%v\n%s", err, doc)
+		}
+		return doc
+	}
+	d := rules(bare())
+	if !strings.Contains(d, `argo_controller: ["system:serviceaccount:argocd:argocd-application-controller"]`) || !strings.Contains(d, "namespaces: [argocd]") {
+		t.Errorf("nothing set:\n%s", d)
+	}
+	for _, want := range []string{"grant: clearance.hangar.io/grant", "rendered: clearance.hangar.io/rendered",
+		"strip: [clearance.hangar.io/tree, clearance.hangar.io/release, argocd.argoproj.io/tracking-id]"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("nothing set: %q missing", want)
+		}
+	}
+	n := rules(bare("--set", "argocd.applicationControllerServiceAccount=openshift-gitops/gitops-controller"))
+	if !strings.Contains(n, `argo_controller: ["system:serviceaccount:openshift-gitops:gitops-controller"]`) {
+		t.Errorf("the new value:\n%s", n)
+	}
+	a := rules(bare("--set", "rules.argoControllerSubject=system:serviceaccount:old-ns:old-ctl"))
+	if !strings.Contains(a, `argo_controller: ["system:serviceaccount:old-ns:old-ctl"]`) || !strings.Contains(a, "namespaces: [old-ns]") {
+		t.Errorf("the deprecated alias:\n%s", a)
+	}
+	// the warning is in the install notes, which helm template does not print: check the notes template itself
+	nb, err := os.ReadFile(observeChartDir + "/templates/NOTES.txt")
+	if err != nil || !strings.Contains(string(nb), "if .Values.rules.argoControllerSubject") || !strings.Contains(string(nb), "WARNING: rules.argoControllerSubject is deprecated") {
+		t.Errorf("the install notes do not warn about rules.argoControllerSubject: %v", err)
 	}
 }

@@ -64,14 +64,42 @@ app.kubernetes.io/instance: {{ .Release.Name }}
        admission policy reads the same value): the identity the API server names, and the namespace its Applications live in. */ -}}
 {{- define "observe.argoSA" -}}
 {{- $sa := .Values.argocd.applicationControllerServiceAccount | default "" -}}
-{{- if not $sa }}{{ fail "argocd.applicationControllerServiceAccount is required (<namespace>/<name>): the identity of Argo CD's application controller, whose writes grants clear. The chart will not guess it (upstream Argo CD: argocd/argocd-application-controller; OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller)" }}{{ end -}}
+{{- if not $sa }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name> (default argocd/argocd-application-controller, upstream Argo CD; OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller)" }}{{ end -}}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sa) }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" }}{{ end -}}
 {{- $sa -}}
 {{- end -}}
+{{- /* rules.argoControllerSubject is a deprecated alias for one minor release: when set it wins (NOTES.txt says so). */ -}}
 {{- define "observe.argoSubject" -}}
-{{- $p := splitList "/" (include "observe.argoSA" .) -}}
-system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}
+{{- if .Values.rules.argoControllerSubject -}}{{ .Values.rules.argoControllerSubject }}
+{{- else -}}{{ $p := splitList "/" (include "observe.argoSA" .) }}system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}{{- end -}}
 {{- end -}}
 {{- define "observe.argoNS" -}}
-{{- .Values.argocd.namespace | default (index (splitList "/" (include "observe.argoSA" .)) 0) -}}
+{{- if .Values.argocd.namespace -}}{{ .Values.argocd.namespace }}
+{{- else if .Values.rules.argoControllerSubject -}}{{ index (splitList ":" .Values.rules.argoControllerSubject) 2 }}
+{{- else -}}{{ index (splitList "/" (include "observe.argoSA" .)) 0 }}{{- end -}}
+{{- end -}}
+
+{{- /* rules.extraNoise (the deployment's own noise rules). An item is a map (rendered as YAML) or a string (a rule's text, written
+       as it is to appear under noise:, starting "  - name:"). An item is placed after a rule of this chart when it names it:
+       a map with `after: <rule>`, a string whose first line is `# after: <rule>`. The places are applicationset-status,
+       crossplane-owned-crds and clearance-argocd-agent-grants; an item with none is written at the end, in list order. */ -}}
+{{- define "observe.noiseAfterNames" -}}applicationset-status crossplane-owned-crds clearance-argocd-agent-grants{{- end -}}
+{{- define "observe.noiseAfter" -}}
+{{- $name := .name -}}
+{{- range .ctx.Values.rules.extraNoise -}}
+{{- if kindIs "string" . -}}
+{{- if hasPrefix (printf "# after: %s\n" $name) . -}}
+{{ "\n" }}{{ trimSuffix "\n" (trimPrefix (printf "# after: %s\n" $name) .) }}
+{{- end -}}
+{{- else if eq (.after | default "") $name -}}
+{{ "\n" }}{{ toYaml (list (omit . "after")) | indent 2 }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "observe.noiseUnplaced" -}}
+{{- range .Values.rules.extraNoise -}}
+{{- if kindIs "string" . -}}
+{{- if not (hasPrefix "# after: " .) -}}{{ "\n" }}{{ trimSuffix "\n" . }}{{- end -}}
+{{- else if not .after -}}{{ "\n" }}{{ toYaml (list .) | indent 2 }}{{- end -}}
+{{- end -}}
 {{- end -}}

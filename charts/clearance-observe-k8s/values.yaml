@@ -58,11 +58,10 @@ grants:
 # kinds below in these namespaces (never Secrets) and the audit policy records their desired-state writes with bodies.
 protectedNamespaces: []
 argocd:
-  # Argo CD's application controller as the API server names it, <namespace>/<name>. REQUIRED: the chart will not guess it
-  # (upstream Argo CD: argocd/argocd-application-controller; OpenShift GitOps:
-  # openshift-gitops/openshift-gitops-argocd-application-controller). The collector reads its writes as the gated Argo CD
-  # instance's; the Argo CD agent chart's admission policy reads the same value.
-  applicationControllerServiceAccount: ""
+  # Argo CD's application controller as the API server names it, <namespace>/<name>. The default is upstream Argo CD's;
+  # OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller. The collector reads its writes as the
+  # gated Argo CD instance's; the Argo CD agent chart's admission policy reads the same value.
+  applicationControllerServiceAccount: argocd/argocd-application-controller
   # The namespace of the Applications. Empty: the controller's namespace.
   namespace: ""
 
@@ -157,6 +156,9 @@ rules:
   name: observe-default
   version: "2026.12.1"
   override: ""
+  # DEPRECATED, removed in the next minor release: the subject as system:serviceaccount:<namespace>:<name>. When set it wins over
+  # argocd.applicationControllerServiceAccount and NOTES.txt warns. Use that value instead.
+  argoControllerSubject: ""
   # Federated agent identities (a subject with one of these prefixes, and a task_id in the user's extra).
   federatedPrefixes: ["oidc:", "federated:"]
   # The gate's own stamp names (they are stripped before a live object is hashed against a grant). Empty: <domain>/grant,
@@ -208,6 +210,9 @@ rules:
   # Further noise rules of the deployment, each {name, provider: kubernetes, why, identity: {subject}, shape: {kinds, verbs,
   # namespaces, subresources, when}}: one exact identity and the exact shape it writes, held to the loader's validator
   # (anything wider fails the load). For a routine writer only this cluster has.
+  # An entry is a map, or a string holding the rule's text as it is to appear under noise: (starting "  - name:"). Entries go at
+  # the end in list order. To sit after one of this chart's rules, a map says `after: <rule>` and a string starts with the line
+  # `# after: <rule>`; the rules are applicationset-status, crossplane-owned-crds and clearance-argocd-agent-grants.
   extraNoise: []
   # Routine writers with exact noise rules (observe-rules.yaml). Subjects as the API server sees them.
   grantAgentSubject: system:serviceaccount:clearance-system:clearance-argocd-agent
