@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,5 +100,30 @@ func TestTrustRootBuildRefusesBadInput(t *testing.T) {
 		if code, _, _ := runCLI(append([]string{"trust-root", "build"}, args...)...); code == 0 {
 			t.Errorf("%s: exit 0", name)
 		}
+	}
+}
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+func TestTrustRootBuildStdoutWriteFailure(t *testing.T) {
+	f, r := attesttest.NewFulcio(t), attesttest.NewRekor(t)
+	dir := t.TempDir()
+	chain, key := filepath.Join(dir, "chain.pem"), filepath.Join(dir, "rekor.pem")
+	if err := os.WriteFile(chain, f.RootPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(key, r.KeyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--fulcio", chain, "--rekor", key, "--fulcio-uri", "http://fulcio", "--rekor-url", "http://rekor", "--out", "-"}
+	var errb bytes.Buffer
+	if code := trustRootBuild(context.Background(), args, failWriter{}, &errb); code != 1 || !strings.Contains(errb.String(), "trust-root build: broken pipe") {
+		t.Fatalf("failed stdout write: code %d err %q", code, errb.String())
+	}
+	var out bytes.Buffer
+	if code := trustRootBuild(context.Background(), args, &out, &errb); code != 0 || out.Len() == 0 {
+		t.Fatalf("good stdout write: code %d len %d err %q", code, out.Len(), errb.String())
 	}
 }
