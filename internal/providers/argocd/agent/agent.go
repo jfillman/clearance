@@ -69,8 +69,9 @@ type Config struct {
 	OptIn OptIn
 	// GrantCRD is the ClearanceGrant CRD's name (<plural>.<group>), for the opt-in's schema check and its report.
 	GrantCRD string
-	// RepostOnStart posts each Application's last operation again on start. The core de-duplicates only records that
-	// carry source.event_id (O-1), which the agent does not send yet (docs/gate.md), so it is off; the state ConfigMap already stops a restart posting what was posted.
+	// RepostOnStart posts each Application's last operation again on start. Each outcome carries a stable
+	// source.event_id (EventID), so a core that has the operation already answers duplicate and records nothing more;
+	// the default stays off, because the state ConfigMap already stops a restart posting what was posted.
 	RepostOnStart bool
 	// StatusHeartbeat, when above zero, refreshes status.checkedAt of every valid, unexpired grant once it is this old
 	// (one status patch per grant per heartbeat), so the age of checkedAt says whether the expiry pass still runs

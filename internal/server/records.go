@@ -507,6 +507,11 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		case err == nil:
 			ref := refOf(prior)
 			ref.Duplicate = true
+			if body.Kind == "deploy.outcome" && s.opt.OnOutcome != nil {
+				// The first answer may have been lost after the row committed (a 503 with no OnOutcome): tell the
+				// signer again, with the first record. The attestor skips a change it already attested.
+				s.opt.OnOutcome(prior)
+			}
 			writeJSON(w, http.StatusOK, ref)
 			return
 		case !errors.Is(err, store.ErrNotFound):

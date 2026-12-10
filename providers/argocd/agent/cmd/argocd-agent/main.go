@@ -73,7 +73,7 @@ func run() error {
 		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain the new group is the domain, at this version)")
 		grantEvry     = fs.Duration("grant-interval", 30*time.Second, "grant sync interval")
 		scanEvry      = fs.Duration("scan-interval", time.Minute, "exception scan interval")
-		repost        = fs.Bool("repost-on-start", false, "post each Application's last operation again on start (the core de-duplicates only on source.event_id, which the agent does not send yet)")
+		repost        = fs.Bool("repost-on-start", false, "post each Application's last operation again on start (each outcome carries a stable source.event_id, so the core records an operation it already has only once)")
 		waitImage     = fs.String("wait-image", env("CLEARANCE_WAIT_IMAGE", ""), "the pinned image of the gate's PreSync wait Job, as the admission policy's exemption has it (empty: the Job is reported as out-of-band)")
 		waitPrevImage = fs.String("wait-previous-image", env("CLEARANCE_WAIT_PREVIOUS_IMAGE", ""), "the wait Job's previous pinned image, also accepted for one release after the image changes (empty: only --wait-image)")
 		waitURL       = fs.String("wait-url", env("CLEARANCE_WAIT_URL", ""), "the core URL the wait Job polls (default --core-url)")
