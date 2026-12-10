@@ -9,6 +9,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (prints the usage, exit 2)
+  instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
+  write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. Only these two error paths change.
+
 ## [0.68.1] - 2026-12-10
 
 ### Fixed
