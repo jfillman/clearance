@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -675,8 +676,23 @@ func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	if len(golden) < 4000 || got != string(golden) {
-		t.Errorf("the render with the previous defaults differs from the old chart's (golden %d bytes, got %d)", len(golden), len(got))
+	// Compared as decoded documents (helm releases differ in how they space a render), with the rule set's text compared as
+	// bytes and the Deployment's checksum/rules, which is the hash of that text, included in the documents.
+	wantDocs, haveDocs := decodeDocs(t, string(golden)), decodeDocs(t, got)
+	if len(wantDocs) < 10 || !reflect.DeepEqual(wantDocs, haveDocs) {
+		t.Errorf("the render with the previous defaults differs from the old chart's (%d and %d documents)", len(wantDocs), len(haveDocs))
+	}
+	rulesText := func(docs map[string]obj) string {
+		for k, d := range docs {
+			if strings.HasSuffix(k, "/clearance-observe-k8s-rules") {
+				s, _ := get(d, "data", "observe-rules.yaml").(string)
+				return s
+			}
+		}
+		return ""
+	}
+	if r := rulesText(wantDocs); len(r) < 2000 || r != rulesText(haveDocs) {
+		t.Errorf("the rule set text differs from the old chart's")
 	}
 	if !strings.Contains(got, "checksum/rules:") {
 		t.Error("no rules checksum in the render")

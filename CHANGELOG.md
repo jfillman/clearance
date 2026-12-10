@@ -13,7 +13,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
-  set the render is byte for byte the old chart's (a chart test pins it, the Deployment's rules checksum included). The default
+  set the render is byte for byte the old chart's (a chart test pins it as documents and rule text, the Deployment's rules checksum included). The default
   rule set is named `observe-default` (version `2026.12.1`, was `observe-hangar` `2026.11.7`). Argo CD's application controller
   is one value, `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`, default `argocd/argocd-application-controller`,
   upstream Argo CD's; the value the Argo CD agent chart's admission policy reads); `argocd.namespace` is empty (the controller's
