@@ -21,5 +21,6 @@ verifyPage:
 networkPolicy:
   dns:
     namespace: openshift-dns
-    podSelector: {dns.operator.openshift.io/daemonset-dns: default}
+    # Helm merges maps key by key: null removes the default k8s-app key, so only the OpenShift label is selected.
+    podSelector: {k8s-app: null, dns.operator.openshift.io/daemonset-dns: default}
     ports: [53, 5353]
