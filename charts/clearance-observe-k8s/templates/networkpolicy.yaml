@@ -19,7 +19,7 @@ spec:
         - {port: 8080, protocol: TCP}
   egress:
     - to: [{namespaceSelector: {}}]
-      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
     - to:
         {{- range .Values.networkPolicy.apiServerCIDRs }}
         - ipBlock: {cidr: {{ . }}}
