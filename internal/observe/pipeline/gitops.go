@@ -184,7 +184,7 @@ func (p *Pipeline) platformGitops(e *Event, controller bool) (app ArgoApp, ok bo
 func (p *Pipeline) hookCleanup(e *Event, controller bool) (ArgoApp, bool) {
 	gc := e.Subject == subjGC
 	// The garbage collector finishes a foreground delete of the hook Job by patching its finalizers off through the
-	// metadata-only client (a PartialObjectMetadata body), seen live on hangar-prod 2026-11-12 right after the TTL
+	// metadata-only client (a PartialObjectMetadata body), seen live on a protected cluster 2026-11-12 right after the TTL
 	// controller's delete. That patch is part of the same cleanup; any other patch is not.
 	gcFinalize := gc && e.Verb == "patch" && e.PartialMetadata && strings.EqualFold(e.Kind, "Job")
 	if !e.Succeeded || !controller || e.Provider != Kubernetes || (e.Verb != "delete" && !gcFinalize) || !e.ObjectSeen ||

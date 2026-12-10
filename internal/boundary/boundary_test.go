@@ -225,6 +225,82 @@ func TestTheHangarNamesCheckSeesWhatItShould(t *testing.T) {
 	}
 }
 
+// ---- no Hangar name in a chart's defaults or the embedded default rules (OS-10) ----------------------------------------
+
+// A deployment's values are the deployment's. What a chart ships as its default (values.yaml, comments included: a comment
+// that names a cluster is a name in the chart) and the rule set the pipeline embeds as its default are the product's, so
+// neither names Hangar. Two names are allowed: the product's own legacy API group (N-7, product.go) and OpenShift GitOps'
+// own service accounts, whose names contain "gitops-".
+var chartDefaultAllowed = regexp.MustCompile(`(?i)clearance\.hangar\.io|openshift-gitops`)
+
+// defaultFiles is every chart's values.yaml and the embedded default rule set, by path relative to the module root.
+func defaultFiles(t *testing.T) []string {
+	t.Helper()
+	vals, err := filepath.Glob(filepath.Join(root, "charts", "*", "values.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, v := range vals {
+		rel, _ := filepath.Rel(root, v)
+		out = append(out, filepath.ToSlash(rel))
+	}
+	return append(out, "internal/observe/pipeline/default.yaml")
+}
+
+// hangarDefaultLines is the lines of src that name Hangar once the allowed names are taken out.
+func hangarDefaultLines(src []byte) []string {
+	var out []string
+	for i, l := range lines(src) {
+		if hangarNames.MatchString(chartDefaultAllowed.ReplaceAllString(l, "")) {
+			out = append(out, fmt.Sprintf("%d: %.80s", i+1, strings.TrimSpace(l)))
+		}
+	}
+	return out
+}
+
+func TestChartDefaultsAndEmbeddedRulesNameNoHangar(t *testing.T) {
+	var found []string
+	for _, rel := range defaultFiles(t) {
+		for _, l := range hangarDefaultLines(read(t, rel)) {
+			found = append(found, rel+":"+l)
+		}
+	}
+	if len(found) > 0 {
+		t.Errorf("a chart default or the embedded default rules name Hangar (a deployment sets its own in its values):\n%s", strings.Join(found, "\n"))
+	}
+}
+
+// The negative proof: adding hangar to a default fails the check, in a chart's values and in the embedded rules, in a value
+// and in a comment; and the check reads every chart and the rule set.
+func TestTheDefaultsCheckSeesWhatItShould(t *testing.T) {
+	files := defaultFiles(t)
+	if len(files) < 6 {
+		t.Fatalf("only %d default files: %v", len(files), files)
+	}
+	for _, rel := range files {
+		src := read(t, rel)
+		if len(src) == 0 {
+			t.Errorf("%s is empty", rel)
+		}
+		if got := hangarDefaultLines(src); len(got) != 0 {
+			t.Errorf("%s names Hangar before the change: %q", rel, got)
+		}
+		for _, add := range []string{"\n# the hangar cluster\n", "\nx: hangar\n", "\nsubject: system:serviceaccount:hangar-system:x\n"} {
+			if got := hangarDefaultLines(append(append([]byte{}, src...), add...)); len(got) != 1 {
+				t.Errorf("%s with %q added: hits %q, want exactly 1", rel, add, got)
+			}
+		}
+	}
+	// the allowed names stay allowed, and only they
+	if got := hangarDefaultLines([]byte("g: clearance.hangar.io/v1\nsa: openshift-gitops/openshift-gitops-argocd-application-controller\n")); len(got) != 0 {
+		t.Errorf("allowed names flagged: %q", got)
+	}
+	if got := hangarDefaultLines([]byte("g: hangar.io/v1\nh: gitops-eks-dev\n")); len(got) != 2 {
+		t.Errorf("hits %q", got)
+	}
+}
+
 // ---- no session store, MCP server or tool dispatch (R-3) ----------------------------------------------------------
 
 // An MCP SDK or a model provider's SDK in the core's dependencies means it serves agents or proxies models: the

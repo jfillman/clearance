@@ -7,7 +7,7 @@ version: {{ .Values.rules.version | quote }}
 cost_limit: 10000
 
 identities:
-  argo_controller: [{{ .Values.rules.argoControllerSubject | quote }}]
+  argo_controller: [{{ include "observe.argoSubject" . | quote }}]
   # Application controllers of Argo CD instances that sync the cluster repository itself (platform GitOps, G-ARGO-10a).
   platform_gitops: [{{ range $i, $s := .Values.rules.platformGitops.subjects }}{{ if $i }}, {{ end }}{{ $s | quote }}{{ end }}]
   federated_prefix: [{{ range $i, $p := .Values.rules.federatedPrefixes }}{{ if $i }}, {{ end }}{{ $p | quote }}{{ end }}]
@@ -16,9 +16,9 @@ identities:
   sso_admin_roles: []
 
 annotations:
-  grant: {{ .Values.rules.annotations.grant }}
-  rendered: {{ .Values.rules.annotations.rendered }}
-  strip: [{{ join ", " .Values.rules.annotations.strip }}]
+  grant: {{ .Values.rules.annotations.grant | default (printf "%s/grant" (include "observe.domain" .)) }}
+  rendered: {{ .Values.rules.annotations.rendered | default (printf "%s/rendered" (include "observe.domain" .)) }}
+  strip: [{{ join ", " (.Values.rules.annotations.strip | default (list (printf "%s/tree" (include "observe.domain" .)) (printf "%s/release" (include "observe.domain" .)) .Values.rules.annotations.trackingID)) }}]
   tracking_id: {{ .Values.rules.annotations.trackingID }}
   # What a controller keeps on an object it manages is not a rendered field: hashing ignores it (an entry ending in "/" is a prefix).
   controller_owned: [{{ range $i, $a := .Values.rules.annotations.controllerOwned }}{{ if $i }}, {{ end }}{{ $a | quote }}{{ end }}]
@@ -28,7 +28,7 @@ scope:
   governed:
     - provider: kubernetes
       scopes: [{{ .Values.cluster | quote }}]
-      namespaces: [{{ range $i, $n := (concat .Values.protectedNamespaces (list .Values.argocd.namespace) .Values.rules.extraGovernedNamespaces | uniq) }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]
+      namespaces: [{{ range $i, $n := (concat .Values.protectedNamespaces (list (include "observe.argoNS" .)) .Values.rules.extraGovernedNamespaces | uniq) }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]
     - provider: kubernetes
       scopes: [{{ .Values.cluster | quote }}]
       kinds: [{{ join ", " .Values.rules.governedKinds }}]
@@ -39,13 +39,13 @@ scope:
 {{ toYaml . | indent 4 }}
 {{- end }}
 
-{{- $gov := concat .Values.protectedNamespaces (list .Values.argocd.namespace) .Values.rules.extraGovernedNamespaces | uniq }}
+{{- $gov := concat .Values.protectedNamespaces (list (include "observe.argoNS" .)) .Values.rules.extraGovernedNamespaces | uniq }}
 noise:
   - name: argo-application-bookkeeping
     provider: kubernetes
     why: Argo CD's controller updating the Application objects it manages (sync status, health, operation state) in its own namespace. It writes no workload; the objects it applies are attributed, not filtered.
-    identity: {subject: {{ .Values.rules.argoControllerSubject | quote }}}
-    shape: {kinds: [Application], verbs: [update, patch], namespaces: [{{ .Values.argocd.namespace }}]}
+    identity: {subject: {{ include "observe.argoSubject" . | quote }}}
+    shape: {kinds: [Application], verbs: [update, patch], namespaces: [{{ include "observe.argoNS" . }}]}
   - name: cert-manager-secret-rotation
     provider: kubernetes
     why: cert-manager rotating the Secrets of Certificates it owns (the owner reference names a Certificate).
@@ -86,42 +86,30 @@ noise:
   - name: applicationset-status
     provider: kubernetes
     why: the ApplicationSet controller writing the status subresource of ApplicationSets in its own namespace.
-    identity: {subject: "system:serviceaccount:{{ .Values.argocd.namespace }}:argocd-applicationset-controller"}
+    identity: {subject: "system:serviceaccount:{{ include "observe.argoNS" . }}:argocd-applicationset-controller"}
     # Applicationset is what a Metadata-level audit event yields (the kind is derived from the resource, with no object to
     # read it from); ApplicationSet is the real kind, for an event that carries the object.
-    shape: {kinds: [Applicationset, ApplicationSet], verbs: [update], subresources: [status], namespaces: [{{ .Values.argocd.namespace }}]}
-  - name: prometheus-operator-kubelet-service
-    provider: kubernetes
-    why: the Prometheus operator keeping the one kubelet Service it owns in kube-system up to date.
-    identity: {subject: "system:serviceaccount:observability:kube-prometheus-stack-operator"}
-    shape:
-      kinds: [Service]
-      verbs: [update]
-      namespaces: [kube-system]
-      when: 'event.name == "kube-prometheus-stack-kubelet"'
+    shape: {kinds: [Applicationset, ApplicationSet], verbs: [update], subresources: [status], namespaces: [{{ include "observe.argoNS" . }}]}
+{{- if .Values.rules.crossplaneSubject }}
   - name: crossplane-owned-crds
     provider: kubernetes
     why: Crossplane establishing the CRDs its provider revisions and composite resource definitions own.
-    identity: {subject: "system:serviceaccount:crossplane-system:crossplane"}
+    identity: {subject: {{ .Values.rules.crossplaneSubject | quote }}}
     shape:
       kinds: [CustomResourceDefinition]
       verbs: [update, patch]
       when: 'event.owners.exists(o, o.kind == "ProviderRevision" || o.kind == "CompositeResourceDefinition")'
+{{- end }}
 
   # The writers below are routine controllers whose writes land in governed namespaces. A rule is one exact identity and the
   # exact shape it writes; a refused attempt is never noise, whatever the rule says.
-  - name: calico-cni-pod-status
-    provider: kubernetes
-    why: Calico's CNI plugin patching the pod status subresource with the pod's IP annotations (cni.projectcalico.org/podIP, podIPs) as the pod starts. The audit policy records it at Metadata, so the annotation shape itself is not visible to a rule; the identity, the verb and the status subresource are.
-    identity: {subject: "system:serviceaccount:kube-system:calico-cni-plugin"}
-    shape: {kinds: [Pod], verbs: [patch], subresources: [status], namespaces: [{{ range $i, $n := $gov }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]}
   - name: clearance-argocd-agent-grants
     provider: kubernetes
     why: the Clearance Argo CD agent keeping the ClearanceGrant objects of the namespaces it serves (create, update, status, delete of an expired grant). Only a succeeded write; its refused creates (AlreadyExists) stay visible as attempted-refused.
     identity: {subject: {{ .Values.rules.grantAgentSubject | quote }}}
     # Clearancegrant is what a Metadata-level audit event yields (the kind is derived from the resource name); ClearanceGrant is the real kind.
     shape: {kinds: [ClearanceGrant, Clearancegrant], verbs: [create, update, patch, delete], namespaces: [{{ range $i, $n := $gov }}{{ if $i }}, {{ end }}{{ $n | quote }}{{ end }}]}
-{{- if .Values.rules.crossplaneCompositeKinds }}
+{{- if and .Values.rules.crossplaneSubject .Values.rules.crossplaneCompositeKinds }}
   - name: crossplane-composite-resources
     provider: kubernetes
     why: Crossplane maintaining the composite resources it composes ({{ join ", " .Values.rules.crossplaneCompositeKinds }}), meaning its finalizer, composition references, resource references and status. It is the composite's own controller; the object is recognised by the crossplane.io/composite label it puts on it.

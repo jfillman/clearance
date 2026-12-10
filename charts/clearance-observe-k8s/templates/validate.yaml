@@ -8,3 +8,6 @@
 {{- end }}
 {{- if not (has .Values.webhook.format (list "eventlist" "forwarder")) }}{{ fail "webhook.format is eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output)" }}{{ end }}
 {{- if and (eq .Values.webhook.format "forwarder") (lt (int .Values.webhook.dedupWindow) 1) }}{{ fail "webhook.dedupWindow must be at least 1 with webhook.format forwarder" }}{{ end }}
+{{- if .Values.rules.argoControllerSubject }}{{ fail "rules.argoControllerSubject was replaced by argocd.applicationControllerServiceAccount (<namespace>/<name>, one value for the collector and the Argo CD agent chart's admission policy)" }}{{ end }}
+{{- $_ := include "observe.argoSA" . }}
+{{- $_ := include "observe.domain" . }}

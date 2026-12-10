@@ -21,6 +21,9 @@ import (
 
 const observeChartDir = "../../../charts/clearance-observe-k8s"
 
+// previousDefaults is the chart's defaults before OS-10, as values (docs/observe-k8s.md, "Defaults that left the chart").
+const previousDefaults = "testdata/observe-k8s-previous-defaults-values.yaml"
+
 func helmObserve(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	bin, err := exec.LookPath("helm")
@@ -174,13 +177,18 @@ func TestObserveK8sChartGivesNoReadOfSecrets(t *testing.T) {
 // pipeline's attribution orders, and governs the cluster, namespaces and kinds the values name.
 func TestObserveK8sChartRulesLoadInThePipeline(t *testing.T) {
 	objs := renderObserve(t)
+	if doc, _ := get(find(objs, "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string); !strings.Contains(doc, "name: observe-default") ||
+		strings.Contains(doc, "crossplane") || strings.Contains(doc, "calico") || strings.Contains(doc, "prometheus") || strings.Contains(doc, "RolloutWatch") {
+		t.Errorf("the default rule set is not product-neutral:\n%s", doc)
+	}
+	objs = renderObserve(t, "-f", previousDefaults)
 	cm := find(objs, "ConfigMap", "clearance-observe-k8s-rules")
 	doc, _ := get(cm, "data", "observe-rules.yaml").(string)
 	rs, err := pipeline.Load([]byte(doc))
 	if err != nil {
 		t.Fatalf("the rendered rule set does not load: %v\n%s", err, doc)
 	}
-	if rs.Ref.Name != "observe-hangar" || rs.Ref.Version != "2026.11.7" {
+	if rs.Ref.Name != "observe-hangar" || rs.Ref.Version != "2026.11.7" { // what previousDefaults sets
 		t.Errorf("%+v", rs.Ref)
 	}
 	if !strings.Contains(doc, "hangar-prod") || !strings.Contains(doc, "app-gate-api-prod") || !strings.Contains(doc, "argocd-apps") {
@@ -221,6 +229,10 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"watching secrets":     {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
 		"unknown format":       {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
 		"forwarder no window":  {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
+		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount is required"},
+		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "must be <namespace>/<name>"},
+		"replaced value":       {[]string{"--set", "rules.argoControllerSubject=system:serviceaccount:a:b"}, "replaced by argocd.applicationControllerServiceAccount"},
+		"bad product domain":   {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
 		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -236,7 +248,7 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 // succeeded write of exactly its shape, and nothing a step to the side of it: another verb, subresource, kind or owner,
 // another identity, a refused attempt.
 func TestObserveK8sChartNoiseRulesAreExact(t *testing.T) {
-	objs := renderObserve(t)
+	objs := renderObserve(t, "-f", previousDefaults)
 	doc, _ := get(find(objs, "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string)
 	rs, err := pipeline.Load([]byte(doc))
 	if err != nil {
@@ -565,5 +577,60 @@ func TestObserveK8sChartForwarderFormat(t *testing.T) {
 	ps := get(find(objs, "Deployment", "clearance-observe-k8s"), "spec", "template", "spec", "securityContext")
 	if get(ps, "runAsUser") != nil {
 		t.Errorf("platform ids: runAsUser %v", get(ps, "runAsUser"))
+	}
+}
+
+// OS-10: the Argo CD application controller is one value (the Argo CD agent chart's admission policy reads the same one); the
+// grant API and the annotation names follow productDomain, and a value that names them wins.
+func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
+	const gitops = "openshift-gitops/openshift-gitops-argocd-application-controller"
+	rulesDoc := func(args ...string) (string, []obj) {
+		objs := renderObserve(t, args...)
+		doc, _ := get(find(objs, "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string)
+		if _, err := pipeline.Load([]byte(doc)); err != nil {
+			t.Fatalf("%v\n%s", err, doc)
+		}
+		return doc, objs
+	}
+	doc, objs := rulesDoc("--set", "argocd.applicationControllerServiceAccount="+gitops)
+	if !strings.Contains(doc, `argo_controller: ["system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller"]`) ||
+		!strings.Contains(doc, "namespaces: [openshift-gitops]") || strings.Contains(doc, "system:serviceaccount:argocd:") {
+		t.Errorf("the identity is not the one value:\n%s", doc)
+	}
+	if args := strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "); !strings.Contains(args, "--watch-namespaces=app-gate-api-prod,openshift-gitops ") {
+		t.Errorf("the Applications' namespace is not the controller's: %s", args)
+	}
+	// legacy names with no domain
+	doc, objs = rulesDoc()
+	for _, want := range []string{"grant: clearance.hangar.io/grant", "rendered: clearance.hangar.io/rendered",
+		`strip: [clearance.hangar.io/tree, clearance.hangar.io/release, argocd.argoproj.io/tracking-id]`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("legacy names: %q missing:\n%s", want, doc)
+		}
+	}
+	// a product domain moves the group and the names
+	doc, objs = rulesDoc("--set", "productDomain=clearance.example.org")
+	for _, want := range []string{"grant: clearance.example.org/grant", "rendered: clearance.example.org/rendered",
+		`strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id]`} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("product domain: %q missing:\n%s", want, doc)
+		}
+	}
+	if args := strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "); !strings.Contains(args, "--grant-api=clearance.example.org/v1") {
+		t.Errorf("grant api: %s", args)
+	}
+	found := false
+	for _, r := range rulesOf(find(objs, "ClusterRole", "clearance-observe-k8s")) {
+		if slices.Contains(toStrings(get(r, "apiGroups")), "clearance.example.org") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the collector's role does not read the domain's ClearanceGrant group")
+	}
+	// a name set explicitly is used as written
+	doc, _ = rulesDoc("--set", "productDomain=clearance.example.org", "--set", "rules.annotations.grant=x.example.net/grant")
+	if !strings.Contains(doc, "grant: x.example.net/grant") || !strings.Contains(doc, "rendered: clearance.example.org/rendered") {
+		t.Errorf("an explicit annotation name:\n%s", doc)
 	}
 }

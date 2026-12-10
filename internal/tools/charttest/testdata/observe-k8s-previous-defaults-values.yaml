@@ -1,0 +1,23 @@
+# The observe-k8s chart's defaults before OS-10, as values: what a deployment that relied on them sets to keep the same rule set.
+# Layered over ci/minimal-values.yaml (the rendered rule set is the same noise rules, in a different order). Test data: the
+# boundary test does not read it.
+rules:
+  name: observe-hangar
+  version: "2026.11.7"
+  crossplaneSubject: system:serviceaccount:crossplane-system:crossplane
+  crossplaneCompositeKinds: [RolloutWatch]
+  extraNoise:
+    - name: prometheus-operator-kubelet-service
+      provider: kubernetes
+      why: the Prometheus operator keeping the one kubelet Service it owns in kube-system up to date.
+      identity: {subject: "system:serviceaccount:observability:kube-prometheus-stack-operator"}
+      shape:
+        kinds: [Service]
+        verbs: [update]
+        namespaces: [kube-system]
+        when: 'event.name == "kube-prometheus-stack-kubelet"'
+    - name: calico-cni-pod-status
+      provider: kubernetes
+      why: Calico's CNI plugin patching the pod status subresource with the pod's IP annotations (cni.projectcalico.org/podIP, podIPs) as the pod starts. The audit policy records it at Metadata, so the annotation shape itself is not visible to a rule; the identity, the verb and the status subresource are.
+      identity: {subject: "system:serviceaccount:kube-system:calico-cni-plugin"}
+      shape: {kinds: [Pod], verbs: [patch], subresources: [status], namespaces: ["app-gate-api-prod", "argocd-apps", "kube-system"]}

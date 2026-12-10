@@ -9,6 +9,21 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Changed
+
+- **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
+  that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"). The
+  default rule set is named `observe-default` (version `2026.12.1`, was `observe-hangar` `2026.11.7`). Argo CD's application
+  controller is one required value, `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`, the value the Argo CD
+  agent chart's admission policy reads); it replaces `rules.argoControllerSubject` (now refused, naming the new value) and the
+  hard-coded `argocd` namespace, and `argocd.namespace` is empty (the controller's namespace) unless Applications live
+  elsewhere. `rules.crossplaneSubject` and `rules.crossplaneCompositeKinds` default to empty (no Crossplane rule), and the
+  `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules are no longer rendered; add them under
+  `rules.extraNoise`. `grantAPI` and `rules.annotations.*` follow the new `productDomain` value (empty: the same legacy names
+  as before; a value set explicitly wins). Chart comments that named clusters are generic. The boundary test now reads every
+  chart's `values.yaml` and the embedded default rules and fails on a Hangar name; the only names it allows are the product's
+  legacy API group and OpenShift GitOps' own service accounts.
+
 ## [0.68.0] - 2026-12-10
 
 ### Added

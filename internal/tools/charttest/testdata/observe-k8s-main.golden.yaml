@@ -76,8 +76,8 @@ data:
     # attribution orders and the classification are the pipeline's defaults (internal/observe/pipeline/default.yaml, the
     # documentation in docs/observe-pipeline.md); what a deployment sets is its scopes, identities, annotation names and noise.
     schema: clearance.observe-rules/v1
-    name: observe-hangar
-    version: "2026.11.7"
+    name: observe-default
+    version: "2026.12.1"
     cost_limit: 10000
     
     identities:
@@ -180,55 +180,15 @@ data:
         # Applicationset is what a Metadata-level audit event yields (the kind is derived from the resource, with no object to
         # read it from); ApplicationSet is the real kind, for an event that carries the object.
         shape: {kinds: [Applicationset, ApplicationSet], verbs: [update], subresources: [status], namespaces: [argocd-apps]}
-      - name: prometheus-operator-kubelet-service
-        provider: kubernetes
-        why: the Prometheus operator keeping the one kubelet Service it owns in kube-system up to date.
-        identity: {subject: "system:serviceaccount:observability:kube-prometheus-stack-operator"}
-        shape:
-          kinds: [Service]
-          verbs: [update]
-          namespaces: [kube-system]
-          when: 'event.name == "kube-prometheus-stack-kubelet"'
-      - name: crossplane-owned-crds
-        provider: kubernetes
-        why: Crossplane establishing the CRDs its provider revisions and composite resource definitions own.
-        identity: {subject: "system:serviceaccount:crossplane-system:crossplane"}
-        shape:
-          kinds: [CustomResourceDefinition]
-          verbs: [update, patch]
-          when: 'event.owners.exists(o, o.kind == "ProviderRevision" || o.kind == "CompositeResourceDefinition")'
     
       # The writers below are routine controllers whose writes land in governed namespaces. A rule is one exact identity and the
       # exact shape it writes; a refused attempt is never noise, whatever the rule says.
-      - name: calico-cni-pod-status
-        provider: kubernetes
-        why: Calico's CNI plugin patching the pod status subresource with the pod's IP annotations (cni.projectcalico.org/podIP, podIPs) as the pod starts. The audit policy records it at Metadata, so the annotation shape itself is not visible to a rule; the identity, the verb and the status subresource are.
-        identity: {subject: "system:serviceaccount:kube-system:calico-cni-plugin"}
-        shape: {kinds: [Pod], verbs: [patch], subresources: [status], namespaces: ["app-gate-api-prod", "argocd-apps", "kube-system"]}
       - name: clearance-argocd-agent-grants
         provider: kubernetes
         why: the Clearance Argo CD agent keeping the ClearanceGrant objects of the namespaces it serves (create, update, status, delete of an expired grant). Only a succeeded write; its refused creates (AlreadyExists) stay visible as attempted-refused.
         identity: {subject: "system:serviceaccount:clearance-system:clearance-argocd-agent"}
         # Clearancegrant is what a Metadata-level audit event yields (the kind is derived from the resource name); ClearanceGrant is the real kind.
         shape: {kinds: [ClearanceGrant, Clearancegrant], verbs: [create, update, patch, delete], namespaces: ["app-gate-api-prod", "argocd-apps", "kube-system"]}
-      - name: crossplane-composite-resources
-        provider: kubernetes
-        why: Crossplane maintaining the composite resources it composes (RolloutWatch), meaning its finalizer, composition references, resource references and status. It is the composite's own controller; the object is recognised by the crossplane.io/composite label it puts on it.
-        identity: {subject: "system:serviceaccount:crossplane-system:crossplane"}
-        shape:
-          kinds: [RolloutWatch, Rolloutwatch]
-          verbs: [update, patch]
-          namespaces: ["app-gate-api-prod", "argocd-apps", "kube-system"]
-          when: '"crossplane.io/composite" in event.labels'
-      - name: crossplane-composed-resources
-        provider: kubernetes
-        why: Crossplane reconciling the resources it composes for those composites (ServiceAccount); the owner reference names the composite.
-        identity: {subject: "system:serviceaccount:crossplane-system:crossplane"}
-        shape:
-          kinds: [ServiceAccount]
-          verbs: [create, update, patch]
-          namespaces: ["app-gate-api-prod", "argocd-apps", "kube-system"]
-          when: 'event.owners.exists(o, o.kind == "RolloutWatch")'
       - name: disruption-controller-status
         provider: kubernetes
         why: the disruption controller writing the status subresource of PodDisruptionBudgets; it changes no workload.
@@ -768,7 +728,7 @@ spec:
         app.kubernetes.io/name: clearance-observe-k8s
         app.kubernetes.io/instance: t
       annotations:
-        checksum/rules: 6996619874e5835997f13d6b05ae5084fdc8298c276753f5bbcc7c9fc7350cff
+        checksum/rules: 34df9ccfeec7fb6c96fc476213f384d52a9a7a89d34c48f623b18dd0bd5b0c0a
     spec:
       serviceAccountName: clearance-observe-k8s
       hostAliases: 

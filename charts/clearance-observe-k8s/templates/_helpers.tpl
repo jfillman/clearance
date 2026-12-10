@@ -16,7 +16,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{/* the namespaces the namespaced watches cover: the protected ones, the Argo CD namespace, where the platform GitOps instances keep their Applications, and watch.extraNamespaces */}}
 {{- define "observe.watchNamespaces" -}}
-{{- $ns := concat .Values.protectedNamespaces (list .Values.argocd.namespace) .Values.rules.platformGitops.namespaces .Values.watch.extraNamespaces | uniq -}}
+{{- $ns := concat .Values.protectedNamespaces (list (include "observe.argoNS" .)) .Values.rules.platformGitops.namespaces .Values.watch.extraNamespaces | uniq -}}
 {{- join "," $ns -}}
 {{- end -}}
 
@@ -45,4 +45,33 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "observe.pullSecrets" -}}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
+{{- end -}}
+
+{{- /* N-7: the product domain. productDomain when set, else the legacy group grantAPI names. */ -}}
+{{- define "observe.domain" -}}
+{{- $d := toString (.Values.productDomain | default "") -}}
+{{- if $d -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
+{{- $d -}}
+{{- else -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
+{{- end -}}
+{{- /* The ClearanceGrant group/version the collector reads: the domain's group with productDomain set, else grantAPI as written. */ -}}
+{{- define "observe.grantAPI" -}}
+{{- if .Values.productDomain -}}{{ include "observe.domain" . }}/{{ (split "/" .Values.grantAPI)._1 }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
+{{- end -}}
+
+{{- /* Argo CD's application controller (argocd.applicationControllerServiceAccount, <namespace>/<name>; the Argo CD agent chart's
+       admission policy reads the same value): the identity the API server names, and the namespace its Applications live in. */ -}}
+{{- define "observe.argoSA" -}}
+{{- $sa := .Values.argocd.applicationControllerServiceAccount | default "" -}}
+{{- if not $sa }}{{ fail "argocd.applicationControllerServiceAccount is required (<namespace>/<name>): the identity of Argo CD's application controller, whose writes grants clear. The chart will not guess it (upstream Argo CD: argocd/argocd-application-controller; OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller)" }}{{ end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sa) }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" }}{{ end -}}
+{{- $sa -}}
+{{- end -}}
+{{- define "observe.argoSubject" -}}
+{{- $p := splitList "/" (include "observe.argoSA" .) -}}
+system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}
+{{- end -}}
+{{- define "observe.argoNS" -}}
+{{- .Values.argocd.namespace | default (index (splitList "/" (include "observe.argoSA" .)) 0) -}}
 {{- end -}}

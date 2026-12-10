@@ -6,10 +6,8 @@ coreURL: http://clearance-core.clearance.svc:8080
 protectedNamespaces: [redhat-ods-applications, nvidia-gpu-operator]
 podSecurity: {ids: platform}
 argocd:
-  namespace: openshift-gitops
-rules:
-  # The writer whose changes grants clear: OpenShift GitOps' application controller (as the API server names it).
-  argoControllerSubject: system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller
+  # The writer whose changes grants clear: OpenShift GitOps' application controller, <namespace>/<name>.
+  applicationControllerServiceAccount: openshift-gitops/openshift-gitops-argocd-application-controller
 webhook:
   format: forwarder
   allowedClients: [clearance-log-forwarder]   # the common name of the forwarder's client certificate

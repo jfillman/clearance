@@ -1,5 +1,5 @@
 # Clearance's Kubernetes audit collector (providers/observe-k8s). Install it on the cluster whose API server audit
-# policy and webhook it serves (hangar-prod; hangar-dev as the lab), in its own namespace. docs/observe-k8s.md is the
+# policy and webhook it serves, in its own namespace. docs/observe-k8s.md is the
 # design; docs/observe-k8s-runbook.md is what the operator does to the API server.
 # fixed (the default): uid and gid 65532 as before. platform: runAsUser, runAsGroup and fsGroup are omitted so the platform
 # assigns them (OpenShift's restricted-v2 SCC). runAsNonRoot, the read-only root filesystem, dropped capabilities, no privilege
@@ -40,20 +40,30 @@ tokenAudience: clearance
 tls:
   caConfigMap: ""
   caKey: ca.crt
-# The ClearanceGrant CRD's group/version (G-ARGO-2).
+# The product domain (N-7, docs/product-domain.md). Empty: the legacy names, and nothing below changes. Set: the
+# ClearanceGrant group and the gate's annotation names (rules.annotations) are <productDomain>/..., unless a value below
+# names them. Set the same value on the other charts.
+productDomain: ""
+# The ClearanceGrant CRD's group/version (G-ARGO-2). The group is the legacy one; with productDomain set it is the domain.
 grantAPI: clearance.hangar.io/v1
 grants:
   # The cluster has the gate (the Argo CD agent and the ClearanceGrant CRD), so the collector lists the grants. Set false on a
-  # cluster with no gate (hangar-dev runs none): no ClearanceGrant is listed, the collector's role does not ask for the
+  # cluster with no gate: no ClearanceGrant is listed, the collector's role does not ask for the
   # resource, and the lookups-fresh check reports "no gate on this cluster". It is explicit on purpose: on a gated cluster a
   # 404 on the grant list (the CRD deleted, the role missing) is a failure the check must show, not "no grants".
   enabled: true
 
-# The namespaces the gate protects (labelled clearance.hangar.io/protected=true). The collector lists and watches the
+# The namespaces the gate protects (labelled <product domain>/protected=true; clearance.hangar.io/protected=true by default). The collector lists and watches the
 # kinds below in these namespaces (never Secrets) and the audit policy records their desired-state writes with bodies.
 protectedNamespaces: []
 argocd:
-  namespace: argocd
+  # Argo CD's application controller as the API server names it, <namespace>/<name>. REQUIRED: the chart will not guess it
+  # (upstream Argo CD: argocd/argocd-application-controller; OpenShift GitOps:
+  # openshift-gitops/openshift-gitops-argocd-application-controller). The collector reads its writes as the gated Argo CD
+  # instance's; the Argo CD agent chart's admission policy reads the same value.
+  applicationControllerServiceAccount: ""
+  # The namespace of the Applications. Empty: the controller's namespace.
+  namespace: ""
 
 # The webhook the API server posts audit batches to.
 webhook:
@@ -143,18 +153,18 @@ watch:
 # The observation rule set (clearance.observe-rules/v1, docs/observe-pipeline.md), generated from these values. A
 # complete document in `override` replaces it. Its name and version are in every assessment.
 rules:
-  name: observe-hangar
-  version: "2026.11.7"
+  name: observe-default
+  version: "2026.12.1"
   override: ""
-  # Argo CD's application controller, as the API server sees it.
-  argoControllerSubject: system:serviceaccount:argocd:argocd-application-controller
   # Federated agent identities (a subject with one of these prefixes, and a task_id in the user's extra).
   federatedPrefixes: ["oidc:", "federated:"]
-  # The gate's own stamp names (they are stripped before a live object is hashed against a grant).
+  # The gate's own stamp names (they are stripped before a live object is hashed against a grant). Empty: <domain>/grant,
+  # <domain>/rendered and strip of <domain>/tree, <domain>/release and trackingID, where <domain> is productDomain or, with
+  # none, the group of grantAPI. A value here is used as written.
   annotations:
-    grant: clearance.hangar.io/grant
-    rendered: clearance.hangar.io/rendered
-    strip: [clearance.hangar.io/tree, clearance.hangar.io/release, argocd.argoproj.io/tracking-id]
+    grant: ""
+    rendered: ""
+    strip: []
     # Argo CD's resource-tracking annotation (platform-gitops reads it; the "annotation" and "annotation+label" methods write it).
     trackingID: argocd.argoproj.io/tracking-id
     # What a controller keeps on an object it manages is not a rendered field, so hashing ignores it: a controller's
@@ -201,10 +211,12 @@ rules:
   # Routine writers with exact noise rules (observe-rules.yaml). Subjects as the API server sees them.
   grantAgentSubject: system:serviceaccount:clearance-system:clearance-argocd-agent
   externalSecretsSubject: system:serviceaccount:external-secrets:external-secrets
-  crossplaneSubject: system:serviceaccount:crossplane-system:crossplane
+  # Crossplane's service account, as the API server sees it. Empty (the default): no Crossplane rule. Set: the rule for the
+  # CRDs its provider revisions and composite resource definitions own.
+  crossplaneSubject: ""
   # The composite resource kinds Crossplane composes in governed namespaces, and the kinds it composes from them
-  # (matched by the owner reference). Empty compositeKinds: no Crossplane rule.
-  crossplaneCompositeKinds: [RolloutWatch]
+  # (matched by the owner reference). Empty compositeKinds (the default): no composite or composed rule.
+  crossplaneCompositeKinds: []
   crossplaneComposedKinds: [ServiceAccount]
   # Node names whose kubelets may mint pod tokens without an exception. A node not listed stays visible as out-of-band.
   kubeletNodes: []
@@ -222,10 +234,10 @@ grantSettle: 3m
 # came. "-1s": never wait.
 argoIndexTimeout: 5m
 
-# hangar-prod reaches the lab core over plain HTTP through a host alias to the other cluster's ingress.
+# A cluster that reaches the core over plain HTTP through a host alias to another cluster's ingress.
 hostAliases: []
 #  - ip: 192.168.1.72
-#    hostnames: [clearance.hangar-dev.local]
+#    hostnames: [clearance.example.com]
 
 # Ingress from the control plane (where the API server runs) and egress for DNS, the kube-apiserver and the core. Off by
 # default; turn it on with the CIDRs.
