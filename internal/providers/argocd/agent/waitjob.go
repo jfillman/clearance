@@ -17,6 +17,9 @@ type WaitPin struct {
 	// still running it during a rollover is not reported as out-of-band; "" accepts the one image only.
 	PreviousImage string
 	URL           string // the core URL the waiter polls
+	// PreviousURL is the core URL the pin had before its last change, accepted too for one release so a held wait Job
+	// still carrying it during a URL rollover is not reported as out-of-band; "" accepts the one URL only.
+	PreviousURL string
 	// StatusURL is the base URL the waiter reads /readyz from (CLEARANCE_STATUS_URL, the core's readiness-only Service). When
 	// set, the Job may carry that one variable after the other two, with exactly this value; "" is a Job with the two
 	// variables only, as before.
@@ -106,7 +109,7 @@ func waitContainer(ctr map[string]any, pin WaitPin) bool {
 		!(ctr["image"] == pin.Image || (pin.PreviousImage != "" && ctr["image"] == pin.PreviousImage)) ||
 		len(args) != 4 || args[0] != "--change" || args[2] != "--timeout" ||
 		!waitChangeID.MatchString(args[1]) || !waitTimeout.MatchString(args[3]) ||
-		!waitEnv(env, 0, "CLEARANCE_URL", pin.URL) || !waitEnv(env, 1, "CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance") ||
+		!(waitEnv(env, 0, "CLEARANCE_URL", pin.URL) || (pin.PreviousURL != "" && waitEnv(env, 0, "CLEARANCE_URL", pin.PreviousURL))) || !waitEnv(env, 1, "CLEARANCE_TOKEN_FILE", "/var/run/secrets/tokens/clearance") ||
 		!waitStatusEnv(env, pin.StatusURL) ||
 		!only(sc, "allowPrivilegeEscalation", "readOnlyRootFilesystem", "capabilities") ||
 		sc["allowPrivilegeEscalation"] != false || sc["readOnlyRootFilesystem"] != true ||
