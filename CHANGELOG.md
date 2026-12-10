@@ -15,6 +15,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `clearance-observe-aws` allow DNS egress on 5353 as well as 53 (UDP and TCP, to the same peers), so their pods resolve names
   on OpenShift, whose DNS pods listen on 5353 behind the Service's 53. No new value; nothing else in any render changes.
 
+### Documentation
+
+- The `clearance-cmp` error codes table in `docs/install-argocd-plugin.md` is now generated from the plugin's code list
+  (`go generate ./providers/argocd/cmp`, texts in `errors_docs_test.go`), and a test fails if a code is missing from it or
+  it is stale. The rows are now ordered by class, then by code. No product code change.
+
 ## [0.68.0] - 2026-12-10
 
 ### Added
