@@ -4,23 +4,28 @@ About ten minutes, on a laptop, with nothing but containers: a throwaway [kind](
 Argo CD, the Clearance core and the [`clearance-cmp` plugin](install-argocd-plugin.md). You protect one Argo CD
 Application, watch the plugin hold its sync, clear the change as a person, and watch the sync go through.
 
-One script does all of it, and one command removes it:
+One script does all of it, and one command removes it. Run it from a checkout of this repository (it reads files next to
+it: `docs/examples/` and `tools/chart-install-test/`; the script alone is not enough):
 
 ```shell
+git clone https://github.com/jfillman/clearance.git && cd clearance
 hack/quickstart-kind.sh            # create the cluster and run every step; run it again and it picks up where it is
 hack/quickstart-kind.sh cleanup    # delete the cluster and the scratch directory
 ```
 
 The script is [`hack/quickstart-kind.sh`](https://github.com/jfillman/clearance/blob/main/hack/quickstart-kind.sh).
 Read it first if you like: every step below is a few lines of it, and every `kubectl` and `helm` call in it names the
-kind cluster's context (`kind-clearance-quickstart`), so it never reads or changes another context of yours.
+kind cluster's context (`kind-clearance-quickstart`), so it never reads or changes another context of yours. The keys and
+values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STATE_HOME` if set; mode 700), which
+`cleanup` removes.
 
 ## What you need
 
 - `kind`, `kubectl`, `helm` (3.14 or later), `openssl`, `curl` and `python3` on your `PATH`.
 - A container runtime kind can use: Docker, or Podman (`export KIND_EXPERIMENTAL_PROVIDER=podman`). About 4 CPUs and
   8 GiB of memory for the runtime, and 5 GiB of disk for the images.
-- Internet access to `ghcr.io`, `quay.io`, `registry-1.docker.io`, `github.com` and `argoproj.github.io`.
+- Internet access to `ghcr.io`, `quay.io`, `registry-1.docker.io`, `github.com`, `api.github.com` (to find the latest release; set `CLEARANCE_VERSION` to skip it) and
+  `argoproj.github.io`.
 
 It installs the **latest published release** of Clearance (the chart `oci://ghcr.io/jfillman/charts/clearance` and the
 images `ghcr.io/jfillman/clearance-cmp` and `clearance-wait`). Pin another with `CLEARANCE_VERSION=v0.68.0`. The Argo
