@@ -56,10 +56,13 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 2. Distribute the CA ConfigMap to the clients' namespaces.
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
-4. When no client is on plain http, set `tls.plainHttp: false`. Not supported yet while the web UI, clearance-grc or an
-   HTTPRoute is enabled (the chart wires each of them to the core over plain http): the chart refuses it. clearance-slack is
-   supported: set `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the
-   `ca.crt` of the `<release>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart gives it https URLs.
+4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while the web UI,
+   clearance-grc or an HTTPRoute is enabled (the chart wires each of them to the core over plain http): the chart refuses it.
+   clearance-slack is supported but stays on plain http while `tls.plainHttp` is true; in that same final update, set
+   `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
+   `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves slack to https URLs (and its NetworkPolicy
+   egress to `tls.port`). `<fullname>` is the chart's full name: for release `demo` it is `demo-clearance`, so the Secret is
+   `demo-clearance-core-tls`; a `fullnameOverride` changes it. Find it with `kubectl get secret -n <ns> | grep core-tls`.
 
 Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `tls.enabled: false`.
 

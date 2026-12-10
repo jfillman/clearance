@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
@@ -211,5 +212,38 @@ func TestTheAPIsCoreURLIsTheSameInBothModes(t *testing.T) {
 				t.Errorf("CLEARANCE_CORE_URL = %q, want %q", v, tc.want)
 			}
 		})
+	}
+}
+
+// The slack NetworkPolicy lets the pod reach the core and the api on the port its URLs use.
+func TestSlackEgressAllowsThePortItsURLsUse(t *testing.T) {
+	ports := func(args ...string) []any {
+		out, err := helm(t, append([]string{"-f", valuesFile("slack-values.yaml"), "--set", "tls.enabled=true", "--set", "httpRoutes.slack.enabled=false"}, args...)...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		np := decodeDocs(t, out)["NetworkPolicy/<nil>/t-clearance-slack"]
+		if np == nil {
+			t.Fatal("no slack NetworkPolicy")
+		}
+		for _, r := range get(np, "spec", "egress").([]any) {
+			for _, p := range func() []any { l, _ := get(r, "to").([]any); return l }() {
+				if get(p, "podSelector", "matchLabels", "app.kubernetes.io/component") == "core" {
+					var got []any
+					for _, pp := range get(r, "ports").([]any) {
+						got = append(got, get(pp, "port"))
+					}
+					return got
+				}
+			}
+		}
+		t.Fatal("no egress rule to the core")
+		return nil
+	}
+	if got := ports("--set", "tls.plainHttp=false", "--set", "slack.tls.caConfigMap=private-ca"); len(got) != 1 || fmt.Sprint(got[0]) != "8443" {
+		t.Errorf("plain http off: ports = %v, want [8443]", got)
+	}
+	if got := ports(); len(got) != 1 || fmt.Sprint(got[0]) != "8080" {
+		t.Errorf("plain http on: ports = %v, want [8080]", got)
 	}
 }
