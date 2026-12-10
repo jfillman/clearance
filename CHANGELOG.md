@@ -35,14 +35,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
   still read (and wins over that value) for one minor release; the install notes warn when it is set.
 
-### Fixed
+## [0.68.1] - 2026-12-10
 
-- The OpenShift example values and the CI overlay now drop the default `k8s-app: kube-dns` label from the DNS egress
-  selector (`k8s-app: null`), so the rule selects the OpenShift DNS pods. No chart default or template change.
+### Fixed
 
 - The NetworkPolicies of `clearance-argocd-agent` (the agent and the grant-expiry webhook), `clearance-observe-k8s` and
   `clearance-observe-aws` allow DNS egress on 5353 as well as 53 (UDP and TCP, to the same peers), so their pods resolve names
   on OpenShift, whose DNS pods listen on 5353 behind the Service's 53. No new value; nothing else in any render changes.
+
+- The OpenShift example values and the CI overlay now drop the default `k8s-app: kube-dns` label from the DNS egress
+  selector (`k8s-app: null`), so the rule selects the OpenShift DNS pods. No chart default or template change.
 
 ### Documentation
 
@@ -3075,7 +3077,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.0...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.1...HEAD
+[0.68.1]: https://github.com/jfillman/clearance/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/jfillman/clearance/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/jfillman/clearance/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/jfillman/clearance/compare/v0.65.0...v0.66.0
