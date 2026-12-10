@@ -9,6 +9,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
+  (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
+  sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
+  agent switched and a parent owns, the agent rewrites the plugin source from it through the usual parent check and write
+  bound, and the new sources are gated as any change. A value that is not an array of one or more objects, is over 64 KiB,
+  uses a plugin or has no git source is refused (status `blocked: ...`, the sources stay). Additive: nothing changes until a
+  parent sets the annotation. `docs/gate.md` has ApplicationSet and app-of-apps examples; the manual procedure stays for
+  parents that do not set it.
+
 ### Fixed
 
 - `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)

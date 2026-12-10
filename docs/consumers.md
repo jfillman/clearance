@@ -82,6 +82,9 @@ Three words. They say what a release will not change under you.
 - The CLI commands and flags documented in [cli.md](cli.md).
 - The two actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
+- The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
+  legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
+  at most 64 KiB ([gate.md](gate.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
   lists every importable package and a test fails on any other.
 

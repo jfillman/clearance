@@ -860,6 +860,16 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 	if scopeErr != nil {
 		return block(scopeErr.Error())
 	}
+	originals, followed, note, refused := a.followParent(c, originals)
+	if refused != "" { // it stays on the plugin with the sources it has: nothing is written
+		a.opt().status[key] = "blocked: " + refused
+		a.warnOnce(key, refused)
+		return nil
+	}
+	switchedStatus := StatusSwitched
+	if note != "" {
+		switchedStatus += " (" + note + ")"
+	}
 	shape := "source"
 	if c.switched {
 		shape = c.marker
@@ -875,7 +885,7 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 		live = c.app.Sources[0]
 	}
 	if c.switched && c.marker == shape && sameJSON(live, want) && (shape == "source" || len(c.app.Sources) == 1) {
-		a.opt().status[key] = StatusSwitched
+		a.opt().status[key] = switchedStatus
 		a.unwarn(key)
 		return nil // nothing to write
 	}
@@ -899,8 +909,12 @@ func (a *Agent) switchApp(ctx context.Context, apps []Application, c appClass, s
 		a.opt().status[key] = "blocked: the write failed"
 		return err
 	}
-	a.opt().status[key] = StatusSwitched
+	a.opt().status[key] = switchedStatus
 	a.unwarn(key)
+	if followed {
+		a.log.Info("Application source followed from its parent", "application", key)
+		return nil
+	}
 	a.log.Info("Application switched to the plugin", "application", key, "shape", shape)
 	return nil
 }
