@@ -257,7 +257,7 @@ across clusters the wait needs a route to that Service, which the operator provi
 value. A wait Job with the third variable is refused by the policy until the pin exists (in Deny mode, `gate.enforce: true`; in Warn
 mode it is admitted with a warning); Jobs without it stay exempt while the pin is active. With `tls.plainHttp` false the status
 Service has no HTTP port: use `https://<core name>-status.<namespace>.svc:<https port>`. The chart's certificate (cert-manager) names
-that Service; a custom certificate (`tls.secretName`) must include `<core name>-status.<namespace>.svc` (and the other forms you use),
+that Service; a certificate you supply (`tls.existingSecrets.core`, with `tls.certManager.enabled` false) must include `<core name>-status.<namespace>.svc` (and the other forms you use),
 or the wait's hostname check fails and it reads no reason. Verify the HTTPS status URL before turning HTTP off, from a pod with the CA:
 `curl --cacert <ca.crt> https://<core name>-status.<namespace>.svc:<https port>/readyz` answers 200 or 503, not a TLS error. A wait that reaches the core pod directly (for example via port-forward) also stops at once. In every case no decision can be recorded
 until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate.md#the-presync-wait)). The recovery:
