@@ -9,7 +9,7 @@
 {{- if not (has .Values.webhook.format (list "eventlist" "forwarder")) }}{{ fail "webhook.format is eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output)" }}{{ end }}
 {{- if and (eq .Values.webhook.format "forwarder") (lt (int .Values.webhook.dedupWindow) 1) }}{{ fail "webhook.dedupWindow must be at least 1 with webhook.format forwarder" }}{{ end }}
 {{- if .Values.rules.argoControllerSubject }}{{ if not (regexMatch "^system:serviceaccount:[^:]+:[^:]+$" .Values.rules.argoControllerSubject) }}{{ fail "rules.argoControllerSubject (deprecated: use argocd.applicationControllerServiceAccount) must be system:serviceaccount:<namespace>:<name>" }}{{ end }}{{ end }}
-{{- $_ := include "observe.argoSA" . }}
+{{- if not .Values.rules.argoControllerSubject }}{{ $_ := include "observe.argoSA" . }}{{ end }}
 {{- $_ := include "observe.domain" . }}
 {{- $names := splitList " " (include "observe.noiseAfterNames" .) }}
 {{- range .Values.rules.extraNoise }}

@@ -24,8 +24,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (`rules.annotations.*` default to empty); with it empty they follow the group of `grantAPI`, which is `clearance.hangar.io` by
   default, so `clearance.hangar.io/grant`, `/rendered` and the strip list as before. An install whose `grantAPI` names another group
   now gets that group's names: set `rules.annotations.grant`, `rendered` and `strip` explicitly to keep the stamps it uses. An annotation name
-  set explicitly is used as written. The collector reads the Applications' namespace from the
-  rule set (no hard-coded `argocd`); which namespaces it watches is still set by `--watch-namespaces`, that is by `argocd.namespace`
+  set explicitly is used as written. The collector's Application watches are not set by the rule set:
+  which namespaces it watches is still set by `--watch-namespaces`, that is by `argocd.namespace`
   (the controller's namespace by default), `rules.platformGitops.namespaces` and `watch.extraNamespaces`, so with `rules.override` set them too, and its `--grant-api` default is the legacy group, as the chart's. Chart comments that
   named clusters are generic. The boundary test now reads every chart's `values.yaml` and the embedded default rules and fails
   on a Hangar name; the only names it allows are the product's legacy API group and OpenShift GitOps' own service accounts.
@@ -33,7 +33,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ### Deprecated
 
 - `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
-  still read (and wins over that value) for one minor release; the install notes warn when it is set.
+  still read (and wins over that value) for one minor release; the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
+  `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
 ## [0.68.1] - 2026-12-10
 

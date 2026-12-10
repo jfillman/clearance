@@ -239,21 +239,23 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no cluster":           {[]string{"--set", "cluster="}, "cluster is required"},
-		"no core":              {[]string{"--set", "coreURL="}, "coreURL is required"},
-		"no allowed client":    {[]string{"--set", "webhook.allowedClients=null"}, "allowedClients is required"},
-		"no tls secret":        {[]string{"--set", "webhook.tlsSecret="}, "tlsSecret is required"},
-		"no namespaces":        {[]string{"--set", "protectedNamespaces=null"}, "protectedNamespaces is required"},
-		"watching secrets":     {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
-		"unknown format":       {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
-		"forwarder no window":  {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
-		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount must be <namespace>/<name>"},
-		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "/argocd/applicationControllerServiceAccount"},
-		"bad deprecated alias": {[]string{"--set", "rules.argoControllerSubject=nonsense"}, "deprecated"},
-		"loose noise marker":   {[]string{"--set-json", `rules.extraNoise=["# after: applicationset-status  \n  - name: x"]`}, "exactly"},
-		"unknown noise place":  {[]string{"--set-json", `rules.extraNoise=[{"after":"nowhere","name":"x"}]`}, "is not a place"},
-		"bad product domain":   {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
-		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
+		"no cluster":              {[]string{"--set", "cluster="}, "cluster is required"},
+		"no core":                 {[]string{"--set", "coreURL="}, "coreURL is required"},
+		"no allowed client":       {[]string{"--set", "webhook.allowedClients=null"}, "allowedClients is required"},
+		"no tls secret":           {[]string{"--set", "webhook.tlsSecret="}, "tlsSecret is required"},
+		"no namespaces":           {[]string{"--set", "protectedNamespaces=null"}, "protectedNamespaces is required"},
+		"watching secrets":        {[]string{"--set", "watch.resources[0].resource=secrets"}, "must not name Secrets"},
+		"unknown format":          {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
+		"forwarder no window":     {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
+		"no argo identity":        {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount must be <namespace>/<name>"},
+		"bad argo identity":       {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "/argocd/applicationControllerServiceAccount"},
+		"bad deprecated alias":    {[]string{"--set", "rules.argoControllerSubject=nonsense"}, "deprecated"},
+		"loose noise marker":      {[]string{"--set-json", `rules.extraNoise=["# after: applicationset-status  \n  - name: x"]`}, "exactly"},
+		"unknown noise place":     {[]string{"--set-json", `rules.extraNoise=[{"after":"nowhere","name":"x"}]`}, "is not a place"},
+		"bad product domain":      {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
+		"versionless grantAPI":    {[]string{"--set", "productDomain=a.example.com", "--set", "grantAPI=x.y"}, "grantAPI must be <group>/<version>"},
+		"namespace reads as null": {[]string{"--set", "argocd.applicationControllerServiceAccount=null/controller"}, "reads as a YAML value"},
+		"watching Secret kind":    {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, err := helmObserve(t, c.args...)

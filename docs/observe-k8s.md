@@ -448,7 +448,7 @@ The chart's defaults are the product's, not any one platform's (the boundary tes
 | `grantAPI` and `rules.annotations` fixed to the legacy names | `grantAPI` keeps the legacy group; with `productDomain` set the collector reads the domain's group. `rules.annotations.*` default to empty and follow `productDomain` (empty: the group of `grantAPI`, so the same legacy names as before while `grantAPI` is the default; a different `grantAPI` group gives that group's names, so set the three explicitly to keep other stamps); a name set explicitly is used as written |
 
 A deployment that relied on the old defaults sets them in its values; `internal/tools/charttest/testdata/observe-k8s-previous-defaults-values.yaml`
-is that set, and a chart test renders the old chart's output from it byte for byte.
+is that set (the CI example: replace its `calico-cni-pod-status` namespace list with your own `protectedNamespaces`, Applications namespace and `rules.extraGovernedNamespaces`), and a chart test renders the old chart's output from it byte for byte. An upgrader whose `rules.argoControllerSubject` names a controller outside `argocd`, with Applications in `argocd`, sets `argocd.namespace: argocd`.
 
 ## What the deployment has to give it
 

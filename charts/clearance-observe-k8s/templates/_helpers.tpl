@@ -57,7 +57,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- /* The ClearanceGrant group/version the collector reads: grantAPI as written, or with productDomain set the domain's group at grantAPI's version (as the Argo CD agent chart reads the domain from migration step 2). */ -}}
 {{- define "observe.grantAPI" -}}
-{{- if .Values.productDomain -}}{{ include "observe.domain" . }}/{{ (split "/" .Values.grantAPI)._1 }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
+{{- if .Values.productDomain -}}{{- $v := (split "/" .Values.grantAPI)._1 -}}{{- if not $v }}{{ fail "grantAPI must be <group>/<version>, for example example.com/v1, when productDomain is set" }}{{ end -}}{{ include "observe.domain" . }}/{{ $v }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
 {{- end -}}
 
 {{- /* Argo CD's application controller (argocd.applicationControllerServiceAccount, <namespace>/<name>; the Argo CD agent chart's
@@ -73,10 +73,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- if .Values.rules.argoControllerSubject -}}{{ .Values.rules.argoControllerSubject }}
 {{- else -}}{{ $p := splitList "/" (include "observe.argoSA" .) }}system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}{{- end -}}
 {{- end -}}
+{{- /* The namespace is written unquoted into the rule file (as the old chart did, byte for byte), so a name YAML reads as another type is refused. */ -}}
 {{- define "observe.argoNS" -}}
-{{- if .Values.argocd.namespace -}}{{ .Values.argocd.namespace }}
-{{- else if .Values.rules.argoControllerSubject -}}{{ index (splitList ":" .Values.rules.argoControllerSubject) 2 }}
-{{- else -}}{{ index (splitList "/" (include "observe.argoSA" .)) 0 }}{{- end -}}
+{{- $ns := "" -}}
+{{- if .Values.argocd.namespace -}}{{ $ns = .Values.argocd.namespace }}
+{{- else if .Values.rules.argoControllerSubject -}}{{ $ns = index (splitList ":" .Values.rules.argoControllerSubject) 2 }}
+{{- else -}}{{ $ns = index (splitList "/" (include "observe.argoSA" .)) 0 }}{{- end -}}
+{{- if has (lower (toString $ns)) (list "null" "true" "false" "yes" "no" "on" "off" "~") }}{{ fail (printf "the Argo CD namespace %q reads as a YAML value, not a name; set argocd.namespace to the real namespace" $ns) }}{{ end -}}
+{{- $ns -}}
 {{- end -}}
 
 {{- /* rules.extraNoise (the deployment's own noise rules). An item is a map (rendered as YAML) or a string (a rule's text, written
@@ -101,7 +105,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- range .Values.rules.extraNoise -}}
 {{- if kindIs "string" . -}}
 {{- if not (hasPrefix "# after: " .) -}}{{ $parts = append $parts (trimSuffix "\n" .) }}{{- end -}}
-{{- else if not .after -}}{{ $parts = append $parts (toYaml (list .) | indent 2) }}{{- end -}}
+{{- else if not .after -}}{{ $parts = append $parts (toYaml (list (omit . "after")) | indent 2) }}{{- end -}}
 {{- end -}}
 {{- join "\n" $parts -}}
 {{- end -}}
