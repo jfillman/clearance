@@ -155,7 +155,7 @@ clearance chain verify --stream <id> [--dsn <dsn>]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--file <path>` | none | A JSONL dump, one record per line (for example `psql "$CLEARANCE_DSN" -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; one line may be up to 16 MiB. |
+| `--file <path>` | none | A JSONL dump, one record per line (for example `psql "$CLEARANCE_DSN" -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; a line must be shorter than 16 MiB (a line of exactly 16 MiB fails with `token too long`). |
 | `--dsn <dsn>` | `$CLEARANCE_DSN` when `--file` is not given | A Postgres DSN, opened read-only. |
 | `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash (only its length of 64 characters is checked, not that it is hex). The chain must still hold it, which catches truncation and a rewrite before that point. |
 | `--stream <id>` | none | Verifies a mirrored stream (see [Sync](sync.md)) read from the database named by `--dsn`, instead of the core's own chain. It takes only `--stream` and `--dsn`; the other flags are refused. |
@@ -196,8 +196,8 @@ clearance chain clear-suspect --dsn <dsn> --reason "<text>" [--by <name>]
 | Flag | Default | Meaning |
 |---|---|---|
 | `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the core's database. Required, by flag or environment. |
-| `--reason <text>` | none | Why the finding is cleared: what was investigated and what was done. **Required**; blank text is refused. At most 512 bytes of UTF-8 text. |
-| `--by <name>` | the OS user running the command | Who clears it: 1 to 128 bytes of UTF-8 text on one line. |
+| `--reason <text>` | none | Why the finding is cleared: what was investigated and what was done. **Required**; blank text is refused. At most 512 bytes of UTF-8 text; tab and newline are allowed, but any other control character (such as ESC or NUL) or invalid UTF-8 is refused. |
+| `--by <name>` | the OS user running the command | Who clears it: 1 to 128 bytes of UTF-8 text on one line: no tab or newline, no other control character, no invalid UTF-8. |
 
 **Environment.** `CLEARANCE_DSN` (the `--dsn` default) and the `CLEARANCE_DB_AUTH` settings, as for `chain verify`.
 The OS user comes from the account running the command, or `$USER` when that cannot be read.
@@ -206,14 +206,16 @@ It sets the clear on every marker not yet cleared, in one transaction, and print
 (`cleared marker <id>: seq <n> found <time>: <reason>`), then `cleared <n> marker(s) by <name> at <time>; restart the
 core: ...`. With no uncleared marker it prints `no chain-suspect marker to clear` and exits 0. It does not need the core
 stopped: a running core keeps its state until it restarts, and that start records each clear in the chain and re-runs
-the check. A clear is recorded only if the audit append succeeds: on a failure the core logs the error and carries on, and
-the next start tries again, so check the core log after the restart and restart again if it reports the clear was not recorded. The chain alerts are described in [Consumers](consumers.md).
+the check. A clear is recorded only if the audit append succeeds: on a failure the core logs the error and carries on,
+leaving the clear unrecorded. Check the core log after the restart. A restart retries a pending clear only when no
+marker is uncleared: if a background verification has recorded a new marker meanwhile, the core starts in chain-suspect
+and skips the retry, so investigate and clear that marker, then restart. The chain alerts are described in [Consumers](consumers.md).
 
 | Exit | Meaning |
 |---|---|
 | 0 | the markers were cleared, or there were none |
 | 1 | an error: the database settings, the connection or the update |
-| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes, or a `--by` that is blank, over 128 bytes or on more than one line) |
+| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a control character other than tab and newline, or a `--by` that is blank, over 128 bytes, on more than one line or with a control character) |
 
 ## `clearance trust-root build`
 
@@ -235,7 +237,7 @@ clearance trust-root build --fulcio <chain.pem>[,uri=..][,start=..][,end=..]... 
 | `--rekor-url <url>` | empty | The Rekor URL for every `--rekor` with no `url=`. |
 | `--out <file>` | `-` | Where to write the JSON; `-` is stdout. A file is written with `os.WriteFile` mode 0644, which applies only when the file is created and is subject to the umask; an existing file keeps its mode. The command then prints `trust-root build: wrote <file> (<n> Fulcio chain(s), <m> Rekor key(s))` on stderr. |
 
-`start` and `end` are RFC 3339 times; an omitted `start` defaults to the root certificate's NotBefore for a Fulcio chain and to the Unix epoch for a Rekor key, and an omitted `end` leaves the window open at the end. An `end` before the start (given or default) is refused. An option other than the ones
+`start` and `end` are RFC 3339 times; an omitted `start` defaults to the root certificate's NotBefore for a Fulcio chain and to the Unix epoch for a Rekor key, and an omitted `end` leaves the window open at the end. An `end` before the start (given or default) is refused, except that a zero time (`0001-01-01T00:00:00Z`) is treated as not given, so a Rekor `end=0001-01-01T00:00:00Z` is accepted and emitted with no end. An option other than the ones
 listed, or one without a value, is refused. The command checks each chain (one chain, ending self-signed) before it
 writes.
 
