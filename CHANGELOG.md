@@ -16,6 +16,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
   not covered: Go ends the process with SIGPIPE before the error can be returned. Only these two error paths change.
 
+### Security
+
+- Every image now builds with Go 1.26.12 (the `GO_IMAGE` build stage of all ten Dockerfiles, still pinned by digest), up from
+  1.26.5. This fixes GO-2026-7037, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http` and every earlier standard-library
+  fix from 1.26.6 on. A new test, `internal/tools/goversion`, fails when a Dockerfile's `GO_IMAGE` Go version differs from the
+  `go-version` / `GO_VERSION` the workflows use, or when those workflow values disagree with each other.
+
 ## [0.68.1] - 2026-12-10
 
 ### Fixed
