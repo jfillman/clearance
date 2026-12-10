@@ -232,7 +232,11 @@ spec:
               {{- include "clearance.selector" (dict "ctx" . "component" "api") | nindent 14 }}
         {{- end }}
       ports:
+        {{- if include "clearance.plainOff" . }}
+        - {protocol: TCP, port: {{ .Values.tls.port }}}
+        {{- else }}
         - {protocol: TCP, port: 8080}
+        {{- end }}
     {{- if $np.slack.internet }}
     # Slack: the Web API and the Socket Mode websocket, on the internet
     - to:

@@ -779,10 +779,13 @@ slack:
   # The highest tier cleared from Slack (0-2). Tier 3 and break-glass are always a step-up elsewhere.
   clearMaxTier: 2
   forwardAuthTime: true
-  # A private CA for a clearance-slack that is given https URLs for the core and the api. This chart's own Slack deployment still uses
-  # plain http URLs for both, so this matters for a standalone clearance-slack. A ConfigMap in this namespace holding the CA certificate under caKey,
-  # mounted and read as CLEARANCE_CA_FILE. Only the calls to the core and the api trust it; Slack and the IdP keep the system
-  # roots. Empty: the system roots only.
+  # A private CA for clearance-slack's calls to the core and the api. With tls.plainHttp false this chart's Slack deployment calls
+  # both over https and needs it: set caConfigMap to a ConfigMap in this namespace holding the CA certificate that signed the core's
+  # and the api's certificates, under caKey. With cert-manager, copy the ca.crt of the <fullname>-core-tls Secret into the ConfigMap
+  # (a certificate, never the key; <fullname> is the release name plus "-clearance" unless it already contains "clearance" or you set
+  # fullnameOverride: `kubectl get secret -n <ns> | grep core-tls` shows it); with tls.existingSecrets, use the ca.crt of those Secrets (docs/tls.md). It is mounted
+  # and read as CLEARANCE_CA_FILE. Only the calls to the core and the api trust it; Slack and the IdP keep the system roots.
+  # Empty: the system roots only.
   tls:
     caConfigMap: ""
     caKey: ca.crt
@@ -974,7 +977,8 @@ tls:
   enabled: false
   port: 8443
   # true: serve plain http on 8080 too (rollout). false: no plain listener, the Service and the probes use https only.
-  # Refused while web, slack, grc or an HTTPRoute is on (they call over plain http).
+  # Refused while web, grc or an HTTPRoute is on (they call over plain http). slack is allowed once slack.tls.caConfigMap is set (it then
+  # calls over https); without it slack is refused too.
   plainHttp: true
   certManager:
     # Create the Certificates. false: use tls.existingSecrets (kubernetes.io/tls Secrets you manage another way).

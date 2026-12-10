@@ -171,8 +171,8 @@ spec:
             {{- /* The DSN in the Secret must hold no password: the service refuses one at start. */}}
             {{- include "clearance.dbAuthEnv" . | nindent 12 }}
             {{- end }}
-            - {name: CLEARANCE_API_URL, value: {{ printf "http://%s.%s.svc:%v" (include "clearance.apiName" .) .Release.Namespace .Values.service.port | quote }}}
-            - {name: CLEARANCE_URL, value: {{ printf "http://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.service.port | quote }}}
+            - {name: CLEARANCE_API_URL, value: {{ include "clearance.internalURL" (dict "ctx" . "component" "api") | quote }}}
+            - {name: CLEARANCE_URL, value: {{ include "clearance.internalURL" (dict "ctx" . "component" "core") | quote }}}
             - {name: CLEARANCE_SLACK_SA_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
             {{- if ($s.tls | default dict).caConfigMap }}
             - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ ($s.tls | default dict).caKey | default "ca.crt" }}}

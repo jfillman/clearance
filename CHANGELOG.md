@@ -9,6 +9,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Added
+
+- The `clearance` chart's Slack deployment reaches the core and the api over https when plain http is off. With
+  `tls.plainHttp: false` and `slack.tls.caConfigMap` set, `CLEARANCE_URL` and `CLEARANCE_API_URL` are
+  `https://...:<tls.port>` and the chart renders; without the CA ConfigMap it refuses, naming the value. The web UI and
+  clearance-grc keep their refusal. A `clearance.internalURL` helper builds the URL (the api's core URL is unchanged); no new value.
+
 ## [0.67.0] - 2026-12-10
 
 ### Added

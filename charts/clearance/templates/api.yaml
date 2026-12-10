@@ -158,7 +158,7 @@ spec:
                   key: {{ include "clearance.readerSecretKey" . }}
             {{- end }}
             - name: CLEARANCE_CORE_URL
-              value: {{ if include "clearance.plainOff" . }}{{ printf "https://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.tls.port | quote }}{{ else }}{{ printf "http://%s.%s.svc:%v" (include "clearance.coreName" .) .Release.Namespace .Values.service.port | quote }}{{ end }}
+              value: {{ include "clearance.internalURL" (dict "ctx" . "component" "core") | quote }}
             {{- with .Values.api.gatewayURL }}
             - name: CLEARANCE_GATEWAY_URL
               value: {{ . | quote }}
