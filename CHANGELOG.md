@@ -14,6 +14,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - `docs/cli.md` documents `clearance chain verify`, `clearance chain clear-suspect` and `clearance trust-root build`: usage,
   every flag with its default, the environment each reads, and the exit codes. `docs/consumers.md` links the chain alerts to them.
 
+- The `clearance-cmp` error codes table in `docs/install-argocd-plugin.md` is now generated from the plugin's code list
+  (`go generate ./providers/argocd/cmp`, texts in `errors_docs_test.go`), and a test fails if a code is missing from it or
+  it is stale. The rows are now ordered by class, then by code. No product code change.
+
 ## [0.68.0] - 2026-12-10
 
 ### Added
