@@ -44,7 +44,7 @@ if [ "${1:-up}" = cleanup ]; then
     rm -rf "$work"
   elif [ -e "$work" ]; then die "$work is not a directory of yours: not removing it"; fi
   # kind made its cluster the current kubectl context and unsets it again on delete: put yours back, if it is still there
-  if [ -n "$previous" ] && [ -z "$(kubectl config current-context 2> /dev/null)" ] && kubectl config get-contexts -o name | grep -qx "$previous"; then
+  if [ -n "$previous" ] && [ -z "$(kubectl config current-context 2> /dev/null)" ] && kubectl config get-contexts -o name | grep -qxF -- "$previous"; then
     kubectl config use-context "$previous" > /dev/null && echo "kubectl's current context is back to $previous"
   fi
   echo "cleaned up: the cluster $cluster and its scratch directory are gone"
@@ -98,11 +98,13 @@ issuer_stale() {
 }
 if issuer_stale; then
   touch "$work/restart-pending"
-  openssl genrsa -out "$work/signing.key" 2048 2> /dev/null
+  # remove the old set first and write signing.key last, so an interrupted run leaves a file missing and the next run regenerates all
+  rm -f "$work/signing.key" "$work/tls.crt" "$work/tls.key" "$work/tls.csr" "$work/ca.crt" "$work/ca.key" "$work/ca.srl" "$work/san.ext"
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/ca.key" -out "$work/ca.crt" -days 7 -subj "/CN=quickstart-ca" 2> /dev/null
   openssl req -newkey rsa:2048 -nodes -keyout "$work/tls.key" -out "$work/tls.csr" -subj "/CN=$idp_host" 2> /dev/null
   printf 'subjectAltName=DNS:%s\n' "$idp_host" > "$work/san.ext"
   openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -out "$work/tls.crt" -days 7 -extfile "$work/san.ext" 2> /dev/null
+  openssl genrsa -out "$work/signing.key.tmp" 2048 2> /dev/null && mv "$work/signing.key.tmp" "$work/signing.key"
 fi
 mod_hex="$(openssl rsa -in "$work/signing.key" -noout -modulus 2> /dev/null | sed 's/^Modulus=//')"
 n="$(printf '%s' "$mod_hex" | python3 -c 'import sys,binascii; sys.stdout.buffer.write(binascii.unhexlify(sys.stdin.read().strip()))' | b64url)"
