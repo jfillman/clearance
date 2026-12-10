@@ -175,3 +175,39 @@ func TestOpenShiftDNSNever5353ElsewhereAndDefaultIs53(t *testing.T) {
 		t.Fatal("the default render has no DNS rule to kube-system")
 	}
 }
+
+// Helm merges maps key by key, so an OpenShift podSelector that only adds the OpenShift label would also keep the default
+// k8s-app: kube-dns. The overlay and the docs example null that key; the rendered selector is exactly the OpenShift one.
+func TestOpenShiftDNSSelectorHasNoDefaultLabel(t *testing.T) {
+	want := map[string]any{"dns.operator.openshift.io/daemonset-dns": "default"}
+	for name, files := range map[string][]string{
+		"ci overlay":   {valuesFile("overlay-openshift.yaml")},
+		"docs example": {"../../../docs/examples/openshift/clearance-values.yaml"},
+	} {
+		args := []string{"-f", valuesFile("verify-values.yaml")}
+		for _, f := range files {
+			args = append(args, "-f", f)
+		}
+		n := 0
+		for _, o := range render(t, append(args, withWeb...)...) {
+			if o["kind"] != "NetworkPolicy" {
+				continue
+			}
+			rules, _ := get(o, "spec", "egress").([]any)
+			for _, r := range rules {
+				to, _ := r.(map[string]any)["to"].([]any)
+				if len(to) != 1 || peerNamespace(to[0]) != "openshift-dns" {
+					continue
+				}
+				n++
+				got, _ := get(to[0], "podSelector", "matchLabels").(map[string]any)
+				if len(got) != len(want) || got["dns.operator.openshift.io/daemonset-dns"] != "default" {
+					t.Errorf("%s: %v DNS podSelector is %v, want exactly %v", name, get(o, "metadata", "name"), got, want)
+				}
+			}
+		}
+		if n == 0 {
+			t.Errorf("%s: no DNS rule to openshift-dns rendered", name)
+		}
+	}
+}

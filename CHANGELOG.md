@@ -9,6 +9,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- The OpenShift example values and the CI overlay now drop the default `k8s-app: kube-dns` label from the DNS egress
+  selector (`k8s-app: null`), so the rule selects the OpenShift DNS pods. No chart default or template change.
+
 ## [0.68.0] - 2026-12-10
 
 ### Added
