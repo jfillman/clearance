@@ -243,3 +243,46 @@ func TestIsWaitJobPlatformIDs(t *testing.T) {
 		}
 	}
 }
+
+// CF-13: the optional third variable, CLEARANCE_STATUS_URL, is exempt only with exactly the pinned value.
+func TestIsWaitJobWithTheOptionalStatusURL(t *testing.T) {
+	const status = "http://clearance-status.hangar-dev.local:8080"
+	pin := testPin
+	pin.StatusURL = status
+	withStatus := func(v string) func(map[string]any, *ObjectDetail) {
+		return func(spec map[string]any, _ *ObjectDetail) {
+			c := ctrOf(spec)
+			c["env"] = append(items(c, "env"), map[string]any{"name": "CLEARANCE_STATUS_URL", "value": v})
+		}
+	}
+	if !isWaitJob(waitObject(t, withStatus(status)), pin) {
+		t.Fatal("the Job with the pinned status URL must be recognised")
+	}
+	if !isWaitJob(waitObject(t, nil), pin) {
+		t.Fatal("a Job without a status URL (made before it was set) is still the gate's own")
+	}
+	if isWaitJob(waitObject(t, withStatus(status)), testPin) {
+		t.Fatal("a status URL where none is pinned must not be exempt")
+	}
+	if isWaitJob(waitObject(t, withStatus("http://elsewhere.example.test:8080")), pin) {
+		t.Fatal("another status URL must not be exempt")
+	}
+	if isWaitJob(waitObject(t, withStatus("")), pin) {
+		t.Fatal("an empty status URL must not be exempt")
+	}
+	fourth := func(spec map[string]any, d *ObjectDetail) {
+		withStatus(status)(spec, d)
+		c := ctrOf(spec)
+		c["env"] = append(items(c, "env"), map[string]any{"name": "X", "value": "y"})
+	}
+	if isWaitJob(waitObject(t, fourth), pin) {
+		t.Fatal("a fourth variable must not be exempt")
+	}
+	other := func(spec map[string]any, _ *ObjectDetail) {
+		c := ctrOf(spec)
+		c["env"] = append(items(c, "env"), map[string]any{"name": "CLEARANCE_STATUS", "value": status})
+	}
+	if isWaitJob(waitObject(t, other), pin) {
+		t.Fatal("a third variable of another name must not be exempt")
+	}
+}

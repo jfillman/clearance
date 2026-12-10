@@ -60,6 +60,13 @@ spec:
     - {{ $svc }}.{{ $.Release.Namespace }}
     - {{ $svc }}.{{ $.Release.Namespace }}.svc
     - {{ $svc }}.{{ $.Release.Namespace }}.svc.cluster.local
+    {{- if eq $component "core" }}
+    {{- /* CF-13: the readiness-only <core>-status Service answers on the same HTTPS port with this certificate. */}}
+    - {{ $svc }}-status
+    - {{ $svc }}-status.{{ $.Release.Namespace }}
+    - {{ $svc }}-status.{{ $.Release.Namespace }}.svc
+    - {{ $svc }}-status.{{ $.Release.Namespace }}.svc.cluster.local
+    {{- end }}
     {{- range (index $.Values.tls.dnsNames $component) }}
     - {{ . | quote }}
     {{- end }}

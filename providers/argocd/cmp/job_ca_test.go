@@ -108,3 +108,46 @@ func TestParseConfigPodIDs(t *testing.T) {
 		t.Fatalf("a bad %s was not refused: %v", PodIDsEnv, err)
 	}
 }
+
+// CF-13: the wait Job carries CLEARANCE_STATUS_URL only when the sidecar is given one, after the two variables it always has.
+func TestWaitJobCarriesTheStatusURLOnlyWhenConfigured(t *testing.T) {
+	envOf := func(cfg Config) []any {
+		job, err := WaitJob(cfg, "ch-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job["spec"].(map[string]any)["template"].(map[string]any)["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["env"].([]any)
+	}
+	cfg := Config{WaitImage: "registry.test/wait@sha256:abc", CoreURL: "https://core.test:8443", Destination: "prod", WaitTimeout: time.Hour}
+	if e := envOf(cfg); len(e) != 2 {
+		t.Fatalf("no status URL configured: the two variables as before, got %v", e)
+	}
+	cfg.StatusURL = "http://core-status.clearance.svc:8080"
+	e := envOf(cfg)
+	if len(e) != 3 || e[0].(map[string]any)["name"] != "CLEARANCE_URL" || e[1].(map[string]any)["name"] != "CLEARANCE_TOKEN_FILE" ||
+		e[2].(map[string]any)["name"] != "CLEARANCE_STATUS_URL" || e[2].(map[string]any)["value"] != cfg.StatusURL {
+		t.Fatalf("%v", e)
+	}
+}
+
+func TestParseConfigStatusURL(t *testing.T) {
+	get := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	valid := func(u string) map[string]string {
+		return map[string]string{"ARGOCD_APP_NAME": "gate-api-prod", "ARGOCD_APP_NAMESPACE": "app-gate-api-prod", "ARGOCD_APP_REVISION": strings.Repeat("a", 40),
+			"ARGOCD_APP_SOURCE_REPO_URL": "git@github.com:Jfillman/gitops-gate-api.git", "PARAM_APP": "gate-api", "PARAM_ENV": "prod", "PARAM_CLUSTER": "cluster-a",
+			"PARAM_CHARTREPO": "https://github.com/jfillman/airframe.git", "PARAM_CHARTREVISION": "v0.3.168", "PARAM_CHARTPATH": "charts/airframe-application",
+			"CLEARANCE_CHART_REPOS": "https://github.com/jfillman/airframe.git", "CLEARANCE_URL": "http://clearance.test", "CLEARANCE_STATUS_URL": u}
+	}
+	c, err := ParseConfig(get(valid("http://clearance-status.clearance.svc:8080")))
+	if err != nil || c.StatusURL != "http://clearance-status.clearance.svc:8080" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if c, err := ParseConfig(get(valid(""))); err != nil || c.StatusURL != "" {
+		t.Fatalf("unset must stay valid: %+v %v", c, err)
+	}
+	for _, bad := range []string{"clearance-status", "ftp://x.test", "http://", "http://s.test:8080?x=1", "http://s.test:8080?", "http://s.test:8080#f", "http://s.test:8080#", "http://u:p@s.test:8080"} {
+		if _, err := ParseConfig(get(valid(bad))); err == nil || !strings.Contains(err.Error(), "CLEARANCE_STATUS_URL") {
+			t.Fatalf("%q: want the status URL error, got %v", bad, err)
+		}
+	}
+}

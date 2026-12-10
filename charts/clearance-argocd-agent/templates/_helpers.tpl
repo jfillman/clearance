@@ -47,7 +47,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" .Values.argocd.applicationControllerServiceAccount) -}}
 {{- fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" -}}
 {{- end -}}
-{{- range $k, $v := dict "waitJob.image" .Values.waitJob.image "waitJob.url" .Values.waitJob.url "waitJob.previousURL" .Values.waitJob.previousURL "waitJob.caConfigMap" .Values.waitJob.caConfigMap "waitJob.hostAlias" .Values.waitJob.hostAlias "coreURL" .Values.coreURL -}}
+{{- range $k, $v := dict "waitJob.image" .Values.waitJob.image "waitJob.url" .Values.waitJob.url "waitJob.statusURL" .Values.waitJob.statusURL "waitJob.previousURL" .Values.waitJob.previousURL "waitJob.caConfigMap" .Values.waitJob.caConfigMap "waitJob.hostAlias" .Values.waitJob.hostAlias "coreURL" .Values.coreURL -}}
 {{- if not (regexMatch "^[A-Za-z0-9._:/@=,+-]*$" (toString $v)) -}}{{ fail (printf "%s has a character the admission policy will not embed in an expression (allowed: letters, digits and . _ : / @ = , + -)" $k) }}{{- end -}}
 {{- end -}}
 {{- if and .Values.waitJob.image (not (or .Values.waitJob.url .Values.coreURL)) -}}{{ fail "admission.enabled with waitJob.image needs waitJob.url or coreURL: the policy pins the wait Job's CLEARANCE_URL" }}{{- end -}}

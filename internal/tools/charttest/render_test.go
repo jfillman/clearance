@@ -173,7 +173,7 @@ func TestMinimal(t *testing.T) {
 		"NetworkPolicy/t-clearance-api", "NetworkPolicy/t-clearance-core", "NetworkPolicy/t-clearance-default-deny",
 		"NetworkPolicy/t-clearance-test",
 		"Pod/t-clearance-chain-verify", "PodDisruptionBudget/t-clearance-api",
-		"Service/t-clearance-api", "Service/t-clearance-core",
+		"Service/t-clearance-api", "Service/t-clearance-core", "Service/t-clearance-core-status",
 		"ServiceAccount/t-clearance-api", "ServiceAccount/t-clearance-core",
 	}
 	if got := kinds(objs); !slices.Equal(got, want) {

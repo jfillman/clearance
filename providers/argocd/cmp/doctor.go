@@ -220,6 +220,8 @@ func settingFix(msg string) string {
 		return "CLEARANCE_URL is the core's http(s) URL, with no credentials, query or fragment"
 	case strings.Contains(msg, "CLEARANCE_CHART_REPOS"):
 		return "CLEARANCE_CHART_REPOS lists repository URLs (git, https, ssh, or oci://registry/path), separated by commas or spaces"
+	case strings.Contains(msg, "CLEARANCE_STATUS_URL"):
+		return "CLEARANCE_STATUS_URL is the http(s) base URL of the core's -status Service, or remove it"
 	case strings.Contains(msg, "CLEARANCE_WAIT_HOST_ALIAS"):
 		return "write it ip=host[,host], or remove it"
 	case strings.Contains(msg, "CLEARANCE_CMP_LINK_BASE"):

@@ -18,6 +18,43 @@ var intendedDefaultChanges = []string{
 	"--set", "core.resources.limits.memory=512Mi",
 }
 
+// withoutStatusService is a render of this chart minus what CF-13 added since the frozen last release: the core's
+// readiness-only Service (always rendered, no value) and, when the chart issues the core certificate, its four -status
+// dnsNames. They are removed from the render, not from the comparison: exactly one document goes, it must be that Service,
+// the names go only from the core Certificate (none or exactly four), and every other byte still has to match.
+func withoutStatusService(t *testing.T, render string) string {
+	t.Helper()
+	docs := strings.Split(render, "---\n")
+	var keep []string
+	dropped := 0
+	for _, d := range docs {
+		if strings.Contains(d, "\nkind: Service\n") && strings.Contains(d, "\n  name: t-clearance-core-status\n") {
+			dropped++
+			continue
+		}
+		if strings.Contains(d, "\nkind: Certificate\n") && strings.Contains(d, "\n  name: t-clearance-core-tls\n") {
+			var lines []string
+			names := 0
+			for _, l := range strings.Split(d, "\n") {
+				if strings.HasPrefix(l, "    - t-clearance-core-status") {
+					names++
+					continue
+				}
+				lines = append(lines, l)
+			}
+			if names != 0 && names != 4 {
+				t.Fatalf("the core Certificate has %d status dnsNames, want 4 (or none without TLS)", names)
+			}
+			d = strings.Join(lines, "\n")
+		}
+		keep = append(keep, d)
+	}
+	if dropped != 1 {
+		t.Fatalf("the render has %d core status Services, want exactly 1", dropped)
+	}
+	return strings.Join(keep, "---\n")
+}
+
 func helmDir(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	if dir == lastRelease {
@@ -61,6 +98,7 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
+			got = withoutStatusService(t, got)
 			if got != old {
 				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d)", name, len(got), len(old))
 			}

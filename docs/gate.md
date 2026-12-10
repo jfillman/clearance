@@ -1617,6 +1617,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `grantExpiry.tls.*` | cert-manager, own CA | As the core's `tls.certManager.*`; or `existingSecret` and `caBundle` |
 | `waitJob.previousImage` | empty | The previous wait image, also accepted by the exception scan and the webhook for one release after `waitJob.image` changes; a held wait Job still on it is not reported as out-of-band. Any other image still is. Empty: only `waitJob.image` |
 | `waitJob.previousURL` | empty | The previous core URL the policy's exemption admits for one release |
+| `waitJob.statusURL` | empty | The base URL `clearance-wait` reads `/readyz` from: the core's `<core name>-status` Service, `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster. When set, the wait Job may carry `CLEARANCE_STATUS_URL` with exactly this value, in the policy's exemption, the agent's exception scan and the webhook (`--wait-status-url`); a Job with any other status URL is refused. Set the plugin's `CLEARANCE_STATUS_URL` to the same value. Empty: no pin; the policy and the Job are as before |
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
 | `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
@@ -2207,7 +2208,7 @@ the change (`GET /v1/clearances/{id}`), then long-polls the generic wait route (
 | --- | --- |
 | 0 | `cleared` |
 | 1 | `denied`, `expired`, `superseded` or any other state that will not clear; or the core refused the call (403, 404: not retried) |
-| 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait reaches it directly, in which case it stops at once (below); through the chart's core Service a chain-suspect core is out of the endpoints, so the wait times out without that reason |
+| 2 | still `holding` after `--timeout` (default 24 h; the Job's `activeDeadlineSeconds` is that plus 5 minutes); or the core is in chain-suspect and the wait can read its `/readyz` (through `--status-url`, or directly), in which case it stops at once (below); with neither, a chain-suspect core is out of the core Service's endpoints and the wait times out without that reason |
 | 3 | a usage error |
 
 While it waits, at most once every 30 s, it also reads the same core's `GET /readyz`. If the core answers 503 with
@@ -2216,9 +2217,15 @@ with exit 2 instead of running out its timeout, and prints one line to stderr: `
 record seq N: <reason>); no decision can be recorded until an operator clears it. See docs/upgrade.md, chain-suspect recovery.`
 An error from `/readyz`, any other status or any other body changes nothing.
 
-Through the chart's core Service a chain-suspect core is out of the endpoints (its `/readyz` answers 503), so the wait cannot
-read `/readyz` there. It times out (exit 2) without the chain-suspect reason. The chain-suspect message shows when the wait
-reaches the core pod directly (for example via port-forward).
+Through the chart's core Service a chain-suspect core is out of the endpoints (its `/readyz` answers 503), so a wait that
+reads `/readyz` only through `--url` cannot read it there and times out (exit 2) without the chain-suspect reason. For that, the
+`clearance` chart renders a second Service, `<core name>-status` (the core's selector and ports, `publishNotReadyAddresses: true`;
+always rendered, no value), meant for readiness reads only; ordinary clients keep using the core Service. The wait's flag
+`--status-url` (environment `CLEARANCE_STATUS_URL`) is the base URL of that Service: when set, the `/readyz` read goes there
+and every other request still goes to `--url`, with the same CA and token handling and the same validation as `--url` (an
+http(s) URL with a host and no credentials, query or fragment). Unset, the wait behaves as before. The plugin passes its own
+`CLEARANCE_STATUS_URL` setting on to the wait Job as that variable, when set ([install-argocd-plugin.md](install-argocd-plugin.md)),
+and the agent chart's `waitJob.statusURL` pins the same value in the admission policy, the exception scan and the webhook.
 
 An unreachable core (5xx, timeout) is retried until the deadline, never read as a decision. The last line is also the
 container's termination message (`clearance awaiting approval: ...`, `clearance denied: ...`), which is what Argo CD

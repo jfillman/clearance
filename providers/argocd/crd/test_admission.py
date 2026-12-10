@@ -194,13 +194,13 @@ def load_policies(deny, create_clock=False):
     return docs
 
 
-def platform_policies(deny):
+def platform_policies(deny, *sets):
     """The two policies and bindings as the chart renders them with podSecurity.ids=platform (the file in this directory is the
     fixed render), in Deny or Warn."""
     root = HERE.parent.parent.parent
     out = subprocess.run(["helm", "template", "t", str(root / "charts/clearance-argocd-agent"), "-n", "clearance-system",
                           "-f", str(root / "internal/tools/charttest/testdata/admission-example-values.yaml"),
-                          "--show-only", "templates/admission.yaml", "--set", "podSecurity.ids=platform"],
+                          "--show-only", "templates/admission.yaml", *(sets or ("--set", "podSecurity.ids=platform"))],
                          capture_output=True, text=True, check=True).stdout
     docs = [d for d in yaml.safe_load_all(out) if d]
     for d in docs:
@@ -210,6 +210,80 @@ def platform_policies(deny):
                 d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
     assert len(docs) == 4, len(docs)
     return docs
+
+
+STATUS_URL = "http://clearance-core-status.invalid:8080"
+
+
+def with_status(url):
+    """mutate(spec): the CMP's third wait Job variable, CLEARANCE_STATUS_URL (cmp/job.go, CLEARANCE_STATUS_URL)."""
+    return lambda spec: spec["containers"][0]["env"].append({"name": "CLEARANCE_STATUS_URL", "value": url})
+
+
+def run_status(deny):
+    """CF-13: with waitJob.statusURL set, the wait Job may carry CLEARANCE_STATUS_URL with exactly that value and is still admitted
+    without it; a Job with any other status URL, the variable in another position or a fourth variable is refused."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def sh(args, doc=None, who=None):
+            return k.kubectl(args, doc, who)
+
+        def check(name, want, got, expect_text=None):
+            ok, out = got
+            warn = False
+            if not deny and want is False:  # Warn: a refusal is an admit that carries a warning
+                want, warn = True, True
+            warned = "Warning: Validation failed" in out
+            good = ok == want and (not expect_text or expect_text in out) and (warned == warn if want else True)
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}/status] {name}" + ("" if good else f"\n     ok={ok} warned={warned} out={out[:400]}"))
+
+        def need(args, doc=None, who=None):
+            ok, out = sh(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT, OTHER):
+            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": platform_policies(deny, "--set", "waitJob.statusURL=" + STATUS_URL)})
+        for _ in range(60):  # the policy controller needs a moment
+            ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
+            if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                break
+            if ok:
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+            time.sleep(1)
+        time.sleep(2)
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+
+        print(f"-- the injected PreSync wait Job with waitJob.statusURL set ({mode})")
+        check("admit: the Job with the pinned CLEARANCE_STATUS_URL", True,
+              sh(["create", "-f", "-"], wait_job("wait-status", mutate=with_status(STATUS_URL)), ARGO))
+        check("admit: the Job without a status URL (a manifest from before it was set)", True,
+              sh(["create", "-f", "-"], wait_job("wait-nostatus"), ARGO))
+        for i, (what, kw) in enumerate([
+                ("another status URL", dict(mutate=with_status("http://elsewhere.invalid:8080"))),
+                ("an empty status URL", dict(mutate=with_status(""))),
+                ("the pinned URL with a path", dict(mutate=with_status(STATUS_URL + "/x"))),
+                ("a status variable of another name", dict(mutate=lambda s: s["containers"][0]["env"].append(
+                    {"name": "CLEARANCE_STATUS", "value": STATUS_URL}))),
+                ("a fourth variable", dict(mutate=lambda s: (with_status(STATUS_URL)(s), s["containers"][0]["env"].append(
+                    {"name": "X", "value": "y"})))),
+                ("the status URL before the token file", dict(env=[{"name": "CLEARANCE_URL", "value": CORE_URL},
+                                                                   {"name": "CLEARANCE_STATUS_URL", "value": STATUS_URL},
+                                                                   {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}])),
+        ]):
+            check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-sbad{i}", **kw), ARGO),
+                  # the policy's own refusal, in both modes: a CEL error or any other denial carries a different message
+                  "no clearance.hangar.io/rendered annotation")
+    return results
 
 
 def run_platform(deny):
@@ -672,7 +746,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 

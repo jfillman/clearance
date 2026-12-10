@@ -247,9 +247,19 @@ the evidence that the chain changed. Treat it as a finding:
 A core in chain-suspect (`/readyz` 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`, `clearance_chain_suspect` 1, every
 write 503) stays so across restarts: the finding is a row in `clearance_chain_suspect`, and only an operator clears it. (If the
 core's log says the marker was not written, the barrier lasts only until that core stops and a restart can start writable: investigate
-before any restart.) A PreSync `clearance-wait` that reaches the core pod directly (for example via port-forward) stops at once with exit 2 and prints
+before any restart.) A PreSync `clearance-wait` that can read the core's `/readyz` stops at once with exit 2 and prints
 `clearance-wait: the core is in chain-suspect (first bad record seq N: <reason>); ...` to stderr. Through the chart's core Service
-a chain-suspect core is out of the endpoints (its `/readyz` answers 503), so the wait times out (exit 2) without that reason. In both cases no decision can be recorded
+a chain-suspect core is out of the endpoints (its `/readyz` answers 503), so the wait times out (exit 2) without that reason, unless
+it reads `/readyz` through the core's `<core name>-status` Service (the `clearance` chart renders it, with
+`publishNotReadyAddresses: true`): set `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster;
+across clusters the wait needs a route to that Service, which the operator provides. Set it in this order: first the agent chart's
+`waitJob.statusURL` (it updates the admission policy's pin), and let that roll out; then the plugin's `CLEARANCE_STATUS_URL`, the same
+value. A wait Job with the third variable is refused by the policy until the pin exists (in Deny mode, `gate.enforce: true`; in Warn
+mode it is admitted with a warning); Jobs without it stay exempt while the pin is active. With `tls.plainHttp` false the status
+Service has no HTTP port: use `https://<core name>-status.<namespace>.svc:<https port>`. The chart's certificate (cert-manager) names
+that Service; a certificate you supply (`tls.existingSecrets.core`, with `tls.certManager.enabled` false) must include `<core name>-status.<namespace>.svc` (and the other forms you use),
+or the wait's hostname check fails and it reads no reason. Verify the HTTPS status URL before turning HTTP off, from a pod with the CA:
+`curl --cacert <ca.crt> https://<core name>-status.<namespace>.svc:<https port>/readyz` answers 200 or 503, not a TLS error. A wait that reaches the core pod directly (for example via port-forward) also stops at once. In every case no decision can be recorded
 until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate.md#the-presync-wait)). The recovery:
 
 1. **Investigate.** Keep the database as it is (take a copy first). Read the evidence on the pod itself (the 503 takes it out of

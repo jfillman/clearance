@@ -80,6 +80,7 @@ func run() error {
 		caFile        = fs.String("ca-file", env("CLEARANCE_CA_FILE", ""), "a PEM file of extra root certificates for an https core or api (a private in-cluster CA); empty: the system roots")
 		waitCA        = fs.String("wait-ca-configmap", env("CLEARANCE_WAIT_CA_CONFIGMAP", ""), "the ConfigMap (key ca.crt) the wait Job mounts as its CA, as the admission policy's exemption has it (empty: none)")
 		waitIDs       = fs.String("wait-pod-ids", env("CLEARANCE_WAIT_POD_IDS", "fixed"), "the wait Job's user and group IDs, as the admission policy's exemption has them (the charts' podSecurity.ids): fixed (uid and gid 65532) or platform (none set)")
+		waitStatusURL = fs.String("wait-status-url", env("CLEARANCE_WAIT_STATUS_URL", ""), "the status URL the wait Job reads /readyz from, as the exemption pins it (empty: none)")
 		waitAlias     = fs.String("wait-host-alias", env("CLEARANCE_WAIT_HOST_ALIAS", ""), "the wait Job's host alias, ip=host[,host] (empty: none)")
 		optIn         = fs.Bool("optin", envBool("CLEARANCE_OPTIN"), "the annotation opt-in (G-ARGO-10c): switch Applications carrying clearance.hangar.io/protect: \"true\" to the plugin, merge their grants per namespace, label the namespaces and report the protected pairs. Off: the agent does what it did before")
 		optPlugin     = fs.String("optin-plugin-name", env("CLEARANCE_OPTIN_PLUGIN_NAME", "clearance"), "the plugin name a switched Application gets (the CMP's)")
@@ -175,7 +176,7 @@ func run() error {
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
 			ReportEvery: *optReport, MaxGrantBytes: *optBytes,
 			Rule: agent.GateRule{File: *ruleFile, ExemptMax: *exemptMax, ReleaseMax: *relMax, Recheck: *recheck, RecheckTimeout: *recheckTO}},
-		Wait: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"}},
+		Wait: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"}},
 		writer, &agent.HTTPFeeds{Base: *apiURL, Token: tok, HTTP: hc},
 		&agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: *coreURL, Token: tok, HTTP: hc}}, nil,
 		log)

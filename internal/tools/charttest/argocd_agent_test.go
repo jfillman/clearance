@@ -365,3 +365,89 @@ func TestTheAgentChartPreviousWaitImageIsOptIn(t *testing.T) {
 		}
 	}
 }
+
+// CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden
+// file is that render, made from the 0.66.0 chart: admission on with every optional pin, the grant-expiry webhook on).
+// The comparison is of the decoded documents (Helm's order differs between releases); both sides are non-empty.
+func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
+	golden, err := os.ReadFile("testdata/argocd-agent-wait-0.66.0.golden.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-f", admissionValues, "--set", "grantExpiry.enabled=true",
+		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
+		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
+	got := mustHelmAgent(t, args...)
+	want, have := decodeDocs(t, string(golden)), decodeDocs(t, got)
+	for _, k := range []string{"ValidatingAdmissionPolicy/<nil>/clearance-protected-writes", "Deployment/<nil>/clearance-argocd-agent"} {
+		if want[k] == nil || have[k] == nil {
+			t.Fatalf("%s is missing from a render (golden %d documents, got %d)", k, len(want), len(have))
+		}
+	}
+	if len(want) < 8 || !strings.Contains(string(golden), "--wait-url=") || !strings.Contains(string(golden), "CLEARANCE_URL") {
+		t.Fatal("the golden does not carry the wait Job's pins")
+	}
+	for k, w := range want {
+		if h, ok := have[k]; !ok {
+			t.Errorf("%s is in the 0.66.0 render and not in this one", k)
+		} else if !reflect.DeepEqual(w, h) {
+			t.Errorf("%s differs from the 0.66.0 render", k)
+		}
+	}
+	for k := range have {
+		if _, ok := want[k]; !ok {
+			t.Errorf("%s is in this render and not in 0.66.0's", k)
+		}
+	}
+	if strings.Contains(got, "STATUS_URL") || strings.Contains(got, "wait-status-url") {
+		t.Error("waitJob.statusURL is empty but the render mentions it")
+	}
+	// Explicitly empty is the same as unset.
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(decodeDocs(t, off), have) {
+		t.Error("waitJob.statusURL= differs from unset")
+	}
+}
+
+// CF-13: with waitJob.statusURL set, the agent and the grant-expiry webhook are given the pin and the admission policy pins the
+// Job's CLEARANCE_STATUS_URL to it. That a Job with any other value is refused is proven against a real API server by the
+// policy's envtest suite (providers/argocd/crd/test_admission.py, run_status).
+func TestWaitJobStatusURLIsPinnedByTheAgentTheWebhookAndThePolicy(t *testing.T) {
+	const url = "http://clearance-core-status.example.test:8080"
+	docs := decodeDocs(t, mustHelmAgent(t, "-f", admissionValues, "--set", "grantExpiry.enabled=true", "--set", "waitJob.statusURL="+url))
+	for _, k := range []string{"Deployment/<nil>/clearance-argocd-agent", "Deployment/<nil>/clearance-grant-expiry"} {
+		d := docs[k]
+		if d == nil {
+			t.Fatalf("%s is not rendered", k)
+		}
+		if a := argsOf(container(t, d)); !slices.Contains(a, "--wait-status-url="+url) {
+			t.Errorf("%s args lack --wait-status-url: %v", k, a)
+		}
+	}
+	p := docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"]
+	var exempt string
+	vars, _ := get(p, "spec", "variables").([]any)
+	for _, v := range vars {
+		if get(v, "name") == "exempt" {
+			exempt, _ = get(v, "expression").(string)
+		}
+	}
+	for _, want := range []string{"variables.waitctr.env.size() in [2, 3]", "variables.waitctr.env[2].name == 'CLEARANCE_STATUS_URL'",
+		"variables.waitctr.env[2].value == '" + url + "'"} {
+		if !strings.Contains(exempt, want) {
+			t.Errorf("the exempt expression lacks %q", want)
+		}
+	}
+	// A character the policy will not embed in an expression is refused at render time, as for the other pins.
+	if _, err := helmAgent(t, "-f", admissionValues, "--set", "waitJob.statusURL=http://x'y"); err == nil {
+		t.Error("a quote in waitJob.statusURL rendered")
+	}
+}
+
+func mustHelmAgent(t *testing.T, args ...string) string {
+	t.Helper()
+	out, err := helmAgent(t, args...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	return out
+}

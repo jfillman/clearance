@@ -12,6 +12,7 @@
 {{- $prev := .Values.waitJob.previousURL -}}
 {{- $ca := .Values.waitJob.caConfigMap -}}
 {{- $alias := .Values.waitJob.hostAlias -}}
+{{- $status := .Values.waitJob.statusURL -}}
 {{- $deny := .Values.gate.enforce -}}
 {{- /* podSecurity.ids (agent.fixedIDs): the Job is identified by its injected label, the PreSync hook and the pinned image and URL, never by
        a user ID. fixed (the default) holds the pod's runAsUser and runAsGroup to 65532. platform (OpenShift's restricted-v2 SCC assigns
@@ -105,6 +106,9 @@ spec:
     # (waitJob.previousURL), so a wait Job or cached manifest
     # made before the change keeps working where the binding denies. Exactly those two URLs; with no previous URL the test is
     # the single == of the pinned one.
+{{- /* With waitJob.statusURL set, the Job may also carry a third variable, CLEARANCE_STATUS_URL, exactly that value (the base URL
+       of the core's readiness-only Service, which clearance-wait reads /readyz from); any other value is refused. Empty: the policy
+       is rendered as it always was, with exactly two variables. */}}
     - name: waitjob
       expression: "has(object.spec) ? dyn(object.spec) : dyn({})"
     - name: waitpod
@@ -157,12 +161,21 @@ spec:
         has(variables.waitctr.args) && variables.waitctr.args.size() == 4 &&
         variables.waitctr.args[0] == '--change' && variables.waitctr.args[2] == '--timeout' &&
         variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$') && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&
+{{- if $status }}
+        has(variables.waitctr.env) && variables.waitctr.env.size() in [2, 3] &&
+{{- else }}
         has(variables.waitctr.env) && variables.waitctr.env.size() == 2 &&
+{{- end }}
         variables.waitctr.env.all(e, e.all(k, k in ['name', 'value'])) &&
         variables.waitctr.env[0].name == 'CLEARANCE_URL' && has(variables.waitctr.env[0].value) &&
         variables.waitctr.env[0].value {{ if $prev }}in ['{{ $url }}', '{{ $prev }}']{{ else }}== '{{ $url }}'{{ end }} &&
         variables.waitctr.env[1].name == 'CLEARANCE_TOKEN_FILE' && has(variables.waitctr.env[1].value) &&
         variables.waitctr.env[1].value == '/var/run/secrets/tokens/clearance' &&
+{{- if $status }}
+        (variables.waitctr.env.size() == 2 ||
+         (variables.waitctr.env[2].name == 'CLEARANCE_STATUS_URL' && has(variables.waitctr.env[2].value) &&
+          variables.waitctr.env[2].value == '{{ $status }}')) &&
+{{- end }}
         has(variables.waitctr.securityContext) &&
         variables.waitctr.securityContext.all(k, k in ['allowPrivilegeEscalation', 'readOnlyRootFilesystem', 'capabilities']) &&
         has(variables.waitctr.securityContext.allowPrivilegeEscalation) &&

@@ -1373,7 +1373,9 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     `store.ErrChainSuspect` and the HTTP layers answer 503; no checkpoint is written; the core logs at error level and
     `clearance_chain_suspect` is 1; and `/readyz` answers 503 with `{"state":"chain-suspect","seq":N,"reason":"..."}`, the first bad
     record and why. Reads still answer on the pod itself, but the failing `/readyz` takes the pod out of its Service, so during
-    chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation.
+    chain-suspect reach the pod directly (for example `kubectl port-forward`) to read the evidence for the investigation. The chart's
+    second Service, `<core name>-status` (`publishNotReadyAddresses: true`), keeps the pod's endpoints, for readiness reads only
+    (the PreSync wait's `--status-url`, [gate.md](gate.md#the-presync-wait)).
     **A restart does not clear chain-suspect.** Where the bad record lies decides what a restart sees. A bad
     record after the newest checkpoint that verifies (or anywhere, when the start is from genesis) is in the part `pg.Open`
     verifies before the core serves, so the restart **refuses to start** with that record's error and the background loop never

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/statusurl"
 	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
@@ -202,6 +203,7 @@ func main() {
 	timeout := fs.Duration("timeout", 24*time.Hour, "give up after this long (exit 2)")
 	poll := fs.Duration("poll", 30*time.Second, "one long poll, 1s to 60s")
 	url := fs.String("url", os.Getenv("CLEARANCE_URL"), "the core (CLEARANCE_URL)")
+	statusURL := fs.String("status-url", os.Getenv("CLEARANCE_STATUS_URL"), "where to read /readyz from, when the core's own Service drops a not-ready core: the core's -status Service (CLEARANCE_STATUS_URL); empty: --url")
 	tokenFile := fs.String("token-file", orDefault(os.Getenv("CLEARANCE_TOKEN_FILE"), "/var/run/secrets/tokens/clearance"), "the projected service-account token, audience clearance")
 	caFile := fs.String("ca-file", orDefault(os.Getenv("CLEARANCE_CA_FILE"), defaultCA()), "extra root certificates (PEM) for an https core: a private in-cluster CA (CLEARANCE_CA_FILE; default /etc/clearance-ca/ca.crt when that file is mounted)")
 	termLog := fs.String("termination-log", "/dev/termination-log", "where the last line is written for Kubernetes")
@@ -212,6 +214,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "clearance-wait: --change and --url are required; --timeout is positive; --poll is 1s to 60s")
 		os.Exit(ExitUsage)
 	}
+	readyBase, err := readyzBase(*url, *statusURL)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "clearance-wait:", err)
+		os.Exit(ExitUsage)
+	}
 	c, err := client.New(client.Options{BaseURL: *url, Token: client.FileToken(*tokenFile), Timeout: 10 * time.Second, Retries: 1,
 		UserAgent: "clearance-argocd-wait", CAFile: *caFile})
 	if err != nil {
@@ -219,12 +226,32 @@ func main() {
 		os.Exit(ExitUsage)
 	}
 	code, msg := Wait(context.Background(), c, Options{ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
-		Readyz: readyzReader(*url, *caFile), Err: os.Stderr})
+		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr})
 	fmt.Println(msg)
 	if code != ExitCleared {
 		_ = os.WriteFile(*termLog, []byte(msg), 0o644)
 	}
 	os.Exit(code)
+}
+
+// readyzBase is where /readyz is read: --status-url when set (validated), otherwise --url, as before. Every other request
+// goes to --url.
+func readyzBase(url, statusURL string) (string, error) {
+	if statusURL == "" {
+		return url, nil
+	}
+	if err := checkStatusURL(statusURL); err != nil {
+		return "", err
+	}
+	return statusURL, nil
+}
+
+// checkStatusURL validates --status-url as the plugin validates CLEARANCE_STATUS_URL: the one shared check (internal/statusurl).
+func checkStatusURL(s string) error {
+	if err := statusurl.Check(s); err != nil {
+		return fmt.Errorf("--status-url %w", err)
+	}
+	return nil
 }
 
 // defaultCA is where the CMP's wait Job mounts the CA (cmp/job.go) when a CA ConfigMap is configured; "" when nothing is there.

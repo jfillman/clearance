@@ -74,6 +74,7 @@ func run() error {
 		waitPrevImage = fs.String("wait-previous-image", env("CLEARANCE_WAIT_PREVIOUS_IMAGE", ""), "the previous pinned wait image the exemption admits for one release (empty: none)")
 		waitPrev      = fs.String("wait-previous-url", env("CLEARANCE_WAIT_PREVIOUS_URL", ""), "the previous core URL the exemption admits for one release (empty: none)")
 		waitIDs       = fs.String("wait-pod-ids", env("CLEARANCE_WAIT_POD_IDS", "fixed"), "the wait Job's user and group IDs, as the admission policy's exemption has them (the charts' podSecurity.ids): fixed (uid and gid 65532) or platform (none set)")
+		waitStatusURL = fs.String("wait-status-url", env("CLEARANCE_WAIT_STATUS_URL", ""), "the status URL the wait Job reads /readyz from, as the exemption pins it (empty: none)")
 		waitAlias     = fs.String("wait-host-alias", env("CLEARANCE_WAIT_HOST_ALIAS", ""), "the wait Job's host alias, ip=host[,host] (empty: none)")
 		waitCA        = fs.String("wait-ca-configmap", env("CLEARANCE_WAIT_CA_CONFIGMAP", ""), "the ConfigMap the wait Job mounts as its CA (empty: none)")
 		kubeAPI       = fs.String("kube-api", "", "out of a cluster only (tests): the API server's URL; empty: the pod's own cluster")
@@ -144,7 +145,7 @@ func run() error {
 	metrics := grantexpiry.NewMetrics(cache.All, m)
 	metrics.SetSynced(cache.Synced)
 	h, err := grantexpiry.NewHandler(grantexpiry.Config{Mode: m, ArgoCDUser: *argoUser, Skew: *skew,
-		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"},
+		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"},
 			PreviousURL: *waitPrev}, Product: pm}, cache, metrics, log)
 	if err != nil {
 		return err
