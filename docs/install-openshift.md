@@ -153,7 +153,7 @@ The OpenShift settings now carry this rule, so no `extraEgress` workaround is ne
 (selected by `kubernetes.io/metadata.name`), UDP and TCP on 53 and 5353, and opens 5353 to no other namespace. The render is
 tested; the claim about the platform's behavior is still a **Read** claim from its documentation.
 
-The other four charts' NetworkPolicies (the agent's and the grant-expiry webhook's in `clearance-argocd-agent`, `clearance-observe-k8s`
+The four NetworkPolicies in the three other charts (the agent's and the grant-expiry webhook's in `clearance-argocd-agent`, `clearance-observe-k8s`
 and `clearance-observe-aws`) have no DNS value: each allows UDP and TCP on both 53 and 5353 to the pods of every namespace, so they
 resolve names on OpenShift with the policies on, and there is no need to turn a NetworkPolicy off for DNS. **The live check is still owed**:
 there is no OpenShift cluster to run it on (see Owed live check 3).
