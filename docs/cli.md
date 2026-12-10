@@ -246,7 +246,7 @@ writes.
 | Exit | Meaning |
 |---|---|
 | 0 | the document was written |
-| 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the output could not be written (the file, or stdout with `--out -`); the message is on stderr as `trust-root build: ...` |
+| 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the output could not be written (the file, or stdout with `--out -`); the message is on stderr as `trust-root build: ...`. A write to a pipe whose reader has closed ends the process with SIGPIPE instead (Go's behaviour for a broken pipe on stdout), so no exit code of 1 is returned there |
 | 2 | usage error: bad flags, a stray argument, or no `--fulcio` or no `--rekor` |
 
 ## Exit codes
