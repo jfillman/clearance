@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -74,6 +77,23 @@ func OperationKey(app Application) string {
 		return ""
 	}
 	return app.UID + "@" + app.Op.StartedAt
+}
+
+// eventIDForm is what the core accepts as a stable event id: printable ASCII without spaces, 1 to 256 bytes.
+var eventIDForm = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
+
+// SourceName is the source.name of the agent's records. With source.event_id it is the key the core de-duplicates on.
+const SourceName = "argocd-agent"
+
+// EventID is the stable id of one operation's outcome: the operation key when that is a plain token, otherwise its
+// SHA-256 hex. The same operation gives the same id on every replica and after every restart, so a repeated post
+// (a new leader that reloaded state the old one had not saved) is a duplicate at the core, not a second record.
+func EventID(opKey string) string {
+	if eventIDForm.MatchString(opKey) {
+		return opKey
+	}
+	sum := sha256.Sum256([]byte(opKey))
+	return hex.EncodeToString(sum[:])
 }
 
 // HandleApplication is handleApp for a caller that drives the agent step by step (the conformance test).
@@ -222,7 +242,8 @@ func (a *Agent) OutcomeRecord(ctx context.Context, app Application) (*client.Rec
 	if rel != "" {
 		release = map[string]any{"id": rel} // the record's own release {id}; the core also reads change.release.id (older agents)
 	}
-	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name}
+	src := map[string]any{"provider": a.Provider(), "operation": OperationKey(app), "application": app.Namespace + "/" + app.Name,
+		"name": SourceName, "event_id": EventID(OperationKey(app))}
 	req := &client.RecordRequest{Kind: "deploy.outcome", Record: client.ProviderEvent{
 		App:    client.String(a.attributedApp(app)), // the app a change is registered under, not the Application's <app>-<env> name
 		Target: client.String(fmt.Sprintf("%s/%s@%s", app.DestNS, app.Name, rev)),
@@ -271,6 +292,11 @@ func (a *Agent) postOutcome(ctx context.Context, app Application, appKey, opKey 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.st.Outcomes[appKey] = opKey
-	a.log.Info("outcome posted", "app", appKey, "operation", opKey, "phase", app.Op.Phase, "seq", ref.Seq)
+	if ref.Duplicate {
+		// The core already holds this operation's outcome (another replica, or this one before a restart, posted it): done.
+		a.log.Debug("outcome already recorded", "app", appKey, "operation", opKey, "seq", ref.Seq)
+	} else {
+		a.log.Info("outcome posted", "app", appKey, "operation", opKey, "phase", app.Op.Phase, "seq", ref.Seq)
+	}
 	return a.saveLocked(ctx)
 }

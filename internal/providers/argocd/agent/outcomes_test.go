@@ -2,6 +2,8 @@ package agent_test
 
 import (
 	"context"
+	"crypto/sha256"
+	hexenc "encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -107,6 +109,68 @@ func TestOutcomes(t *testing.T) {
 	w.core.down = false
 	if err := w.a.HandleApplication(bg, next); err != nil || len(w.core.of("deploy.outcome")) != 3 {
 		t.Errorf("retry: %v %d", err, len(w.core.of("deploy.outcome")))
+	}
+}
+
+// The outcome's key at the core is (provider, kind, source.name, source.event_id): one operation, one id, on every
+// replica and every restart.
+func TestAnOutcomeHasAStableEventID(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	app := webApp(succeeded("2026-11-07T12:00:00Z"))
+	id := func(a *agent.Agent, app agent.Application) any {
+		t.Helper()
+		req, err := a.OutcomeRecord(bg, app)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.Record.Source["name"] != "argocd-agent" {
+			t.Errorf("source.name %v", req.Record.Source["name"])
+		}
+		return req.Record.Source["event_id"]
+	}
+	first := id(w.a, app)
+	if first != "uid-app@2026-11-07T12:00:00Z" {
+		t.Errorf("a plain operation key is the id: %v", first)
+	}
+	if again, replica := id(w.a, app), id(w.agent(), app); again != first || replica != first {
+		t.Errorf("the same operation changed id: %v %v %v", first, again, replica)
+	}
+	if next := id(w.a, webApp(succeeded("2026-11-07T12:30:00Z"))); next == first {
+		t.Errorf("a new operation kept the id %v", next)
+	}
+	// A key the core would refuse (a space, a non-ASCII byte, over 256 bytes) becomes its SHA-256 hex.
+	for _, uid := range []string{"uid with space", "uid-\u00e9", strings.Repeat("u", 300)} {
+		odd := webApp(succeeded("2026-11-07T12:00:00Z"))
+		odd.UID = uid
+		got, _ := id(w.a, odd).(string)
+		sum := sha256.Sum256([]byte(agent.OperationKey(odd)))
+		if got != hexenc.EncodeToString(sum[:]) || id(w.a, odd) != got {
+			t.Errorf("uid %q: id %q", uid, got)
+		}
+	}
+}
+
+// A core that already holds the outcome answers duplicate: that is done. The agent saves its state (a restarted agent
+// does not ask again) and does not retry.
+func TestADuplicateAnswerIsSuccess(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	w.core.duplicate = true
+	app := webApp(succeeded("2026-11-07T12:00:00Z"))
+	if err := w.a.HandleApplication(bg, app); err != nil {
+		t.Fatalf("a duplicate answer is not an error: %v", err)
+	}
+	if w.core.posts != 1 {
+		t.Fatalf("%d posts", w.core.posts)
+	}
+	for _, a := range []*agent.Agent{w.a, w.agent()} { // the same agent, and one that reloads the saved state
+		if err := a.HandleApplication(bg, app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.core.posts != 1 {
+		t.Errorf("the agent asked again after a duplicate answer: %d posts", w.core.posts)
 	}
 }
 

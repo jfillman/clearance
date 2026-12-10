@@ -1433,14 +1433,15 @@ re-rendered to match before the Deny flip, and the agent image must be at this v
 inside a window like any other, names the window in `exception.detail`, and the core tags the record with it
 (`breakglass`, verified). Break-glass does not silence the scan: a change in the glass is still an exception.
 
-**The outcome's key and the core.** The design says the core answers a repeated outcome idempotently. Since O-1 it does,
-for a provider that names its own event (`source.event_id`, [evidence.md](evidence.md)); the agent does not send one yet,
-so it still keeps what it posted in its state ConfigMap
+**The outcome's key and the core.** The core answers a repeated outcome idempotently for a provider that names its own
+event (`source.event_id`, [evidence.md](evidence.md)), and the agent does: each `deploy.outcome` carries
+`source.name: argocd-agent` and `source.event_id`, the operation key (`<app UID>@<operation startedAt>`) when that is
+printable ASCII of 1 to 256 bytes, otherwise its SHA-256 hex. The same operation has the same id on every replica and
+after every restart, so an outcome posted twice (a new leader that reloaded state the old one had not saved, or
+`--repost-on-start`) is one record: the second answer is `duplicate: true` with the first record's reference, and the agent
+treats it as done. The agent also keeps what it posted in its state ConfigMap
 (`clearance-argocd-agent-state`: the feed epoch and seq, the last operation posted per Application, the exceptions
-reported), writes it only after the core answered, and a restart does not repost (`--repost-on-start` does, for a core
-that de-duplicates by `source.operation`; the core now de-duplicates on `source.event_id`, which the agent does not send
-yet). A crash between the core's answer
-and the state write posts that one outcome twice; both carry the same `source.operation`.
+reported), writes it only after the core answered, and a restart does not repost unless `--repost-on-start` is set.
 
 **What the CMP and the CRD must agree with** (G-ARGO-2, G-ARGO-4; the agent holds them to nothing it cannot check):
 the CRD G-ARGO-2 defines (`--grant-api`, default `clearance.hangar.io/v1`, `providers/argocd/crd`): `spec` as `subject`,

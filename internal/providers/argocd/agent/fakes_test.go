@@ -287,6 +287,9 @@ type fakeCore struct {
 	exempt func(state, env string) error
 	// loseReport commits the next protection report and then answers with an error, as a lost answer (W-42).
 	loseReport bool
+	// duplicate answers every record as one the core already holds (duplicate: true, the first record's reference).
+	duplicate bool
+	posts     int // the records the agent posted, new or repeated
 }
 
 func (c *fakeCore) ProtectionSeq(context.Context, string) (int64, []client.ProtectedPair, error) {
@@ -401,6 +404,10 @@ func (c *fakeCore) Record(_ context.Context, req *client.RecordRequest) (*client
 				return nil, err
 			}
 		}
+	}
+	c.posts++
+	if c.duplicate {
+		return &client.RecordRef{Seq: 42, Hash: strings.Repeat("1", 64), Duplicate: true}, nil
 	}
 	c.records = append(c.records, *req)
 	return &client.RecordRef{Seq: int64(len(c.records) - 1), Hash: strings.Repeat("0", 64)}, nil
