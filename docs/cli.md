@@ -217,7 +217,7 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 |---|---|
 | 0 | the markers were cleared, or there were none |
 | 1 | an error: the database settings, the connection or the update |
-| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a C0 control character other than tab and newline, DEL, invalid UTF-8 or U+FFFD, or a `--by` that is blank, over 128 bytes, on more than one line, or with a C0 control character, DEL, invalid UTF-8 or U+FFFD) |
+| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a C0 control character other than tab and newline, DEL, invalid UTF-8 or U+FFFD, or a `--by` that is whitespace only, over 128 bytes, on more than one line, or with a C0 control character, DEL, invalid UTF-8 or U+FFFD; an empty `--by` means the OS user, so it is refused only if that name is) |
 
 ## `clearance trust-root build`
 
