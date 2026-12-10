@@ -9,6 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-10
+
 ### Added
 
 - Chart `clearance`: a second Service, `<core name>-status`, with the core's selector and ports and `publishNotReadyAddresses: true`,
@@ -21,8 +23,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   nothing changes. The plugin's new optional setting `CLEARANCE_STATUS_URL` passes it to the wait Job.
 - Chart `clearance-argocd-agent`: `waitJob.statusURL` (empty by default). When set, the admission policy's exemption, the agent's
   exception scan and the grant-expiry webhook (`--wait-status-url`) admit the wait Job's `CLEARANCE_STATUS_URL` with exactly
-  that value, and refuse any other. Empty, the rendered chart is as in 0.66.0. `docs/upgrade.md` says how to set it for
-  chain-suspect recovery.
+  that value, and refuse any other. Empty, the rendered chart is as in 0.66.0. Order matters: set `waitJob.statusURL` first
+  and let it roll out, then the plugin's `CLEARANCE_STATUS_URL`; in Deny mode the policy refuses the wait Job's third variable
+  until its pin exists. `docs/upgrade.md` says how to set both for chain-suspect recovery.
 
 ### Fixed
 
@@ -3013,7 +3016,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/jfillman/clearance/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/jfillman/clearance/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/jfillman/clearance/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/jfillman/clearance/compare/v0.63.0...v0.64.0
