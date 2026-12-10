@@ -806,13 +806,20 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- end }}
 {{- end -}}
 {{/* What tls refuses. Dropping plain http is only for an install whose every caller is a verifying https client. */}}
+{{/* The in-cluster URL of the core or the api for a chart component (component: core | api): https on tls.port when plain http is off, else http on service.port. */}}
+{{- define "clearance.internalURL" -}}
+{{- $name := include (printf "clearance.%sName" .component) .ctx -}}
+{{- if include "clearance.plainOff" .ctx }}{{ printf "https://%s.%s.svc:%v" $name .ctx.Release.Namespace .ctx.Values.tls.port }}{{ else }}{{ printf "http://%s.%s.svc:%v" $name .ctx.Release.Namespace .ctx.Values.service.port }}{{ end -}}
+{{- end -}}
+
 {{- define "clearance.tlsGuards" -}}
 {{- if .Values.tls.enabled }}
 {{- if and (not .Values.tls.certManager.enabled) (not (and .Values.tls.existingSecrets.core (or .Values.tls.existingSecrets.api (not .Values.api.enabled)))) }}{{ fail "tls.enabled needs tls.certManager.enabled (cert-manager makes the certificates) or tls.existingSecrets.core and .api (kubernetes.io/tls Secrets you manage)" }}{{ end }}
 {{- if eq (int .Values.tls.port) 8080 }}{{ fail "tls.port must differ from the plain port 8080" }}{{ end }}
 {{- if and (not (include "clearance.plainOff" .)) (eq (int .Values.tls.port) (int .Values.service.port)) }}{{ fail "tls.port must differ from service.port while plain http is on (two Service ports cannot share a number)" }}{{ end }}
 {{- if not .Values.tls.plainHttp }}
-{{- range $c := list "web" "slack" "grc" }}{{ if index $.Values $c "enabled" }}{{ fail (printf "tls.plainHttp false is not supported with %s.enabled: that component calls the core and the api over plain http and has no CA setting yet" $c) }}{{ end }}{{ end }}
+{{- range $c := list "web" "grc" }}{{ if index $.Values $c "enabled" }}{{ fail (printf "tls.plainHttp false is not supported with %s.enabled: that component calls the core and the api over plain http and has no CA setting yet" $c) }}{{ end }}{{ end }}
+{{- if and .Values.slack.enabled (not (.Values.slack.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with slack.enabled needs slack.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); clearance-slack calls both over https" }}{{ end }}
 {{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}

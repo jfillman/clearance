@@ -42,7 +42,7 @@ for a private CA. The server is always verified; there is no skip setting. A mis
 | agent (`charts/clearance-argocd-agent`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `waitJob.caConfigMap` |
 | observe-k8s (`charts/clearance-observe-k8s`) | `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`); the binary reads `CLEARANCE_CA_FILE` or `--ca-file` |
 | observe-aws (`charts/clearance-observe-aws`) | `apiURL`, `coreURL` as https, `tls.caConfigMap`, `tls.caKey` (default `ca.crt`) |
-| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. The chart's Slack deployment still reaches the core and the api over plain HTTP (`CLEARANCE_URL`, `CLEARANCE_API_URL` in the chart's `slack.yaml`), so the CA file matters for a standalone clearance-slack pointed at explicit https URLs |
+| clearance-slack (`charts/clearance`) | `slack.tls.caConfigMap`, `slack.tls.caKey` (default `ca.crt`); `CLEARANCE_CA_FILE` is used only for the calls to the core and the api, and Slack's own endpoints and the IdP keep the system roots. With `tls.plainHttp: false` the chart's Slack deployment calls the core and the api as `https://...:<tls.port>` and the chart refuses to render unless `slack.tls.caConfigMap` is set |
 | Go `client` package | `client.Options.CAFile` |
 
 The CA must reach each client's namespace as a ConfigMap (a public certificate, never the key). With the chart's own CA that is the
@@ -56,9 +56,13 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 2. Distribute the CA ConfigMap to the clients' namespaces.
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
-4. When no client is on plain http, set `tls.plainHttp: false`. Not supported yet while the web UI, clearance-slack, clearance-grc or
-   an HTTPRoute is enabled (the chart wires each of them to the core over plain http; clearance-slack has a CA setting, but the
-   chart's Slack deployment still uses http URLs): the chart refuses it.
+4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while the web UI,
+   clearance-grc or an HTTPRoute is enabled (the chart wires each of them to the core over plain http): the chart refuses it.
+   clearance-slack is supported but stays on plain http while `tls.plainHttp` is true; in that same final update, set
+   `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
+   `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves slack to https URLs (and its NetworkPolicy
+   egress to `tls.port`). `<fullname>` is the chart's full name: for release `demo` it is `demo-clearance`, so the Secret is
+   `demo-clearance-core-tls`; a `fullnameOverride` changes it. Find it with `kubectl get secret -n <ns> | grep core-tls`.
 
 Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `tls.enabled: false`.
 
@@ -72,4 +76,4 @@ Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `
 - Moving the wait Job's URL (`http://...:8080` to `https://...:8443`) changes the URL the policy pins. For one release the policy may
   also admit the previous URL (`clearance-core-previous.invalid` in the file; Apron's `clearance.gate.previousURL`), so a wait Job or
   cached manifest made before the change is not refused where the binding denies. The agent's exception scan pins one URL only.
-- The web UI, clearance-slack and clearance-grc still call the core and the API over plain http.
+- The web UI and clearance-grc still call the core and the API over plain http.
