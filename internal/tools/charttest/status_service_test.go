@@ -2,6 +2,7 @@ package charttest
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,33 @@ func TestTheCoreHasAStatusServiceThatKeepsNotReadyEndpoints(t *testing.T) {
 		}
 		if get(status, "spec", "type") != "ClusterIP" {
 			t.Errorf("%v: type %v", vals, get(status, "spec", "type"))
+		}
+	}
+}
+
+// CF-13: the chart-issued core certificate also names the -status Service, so an https status URL verifies. The api's does not.
+func TestCoreCertificateNamesTheStatusService(t *testing.T) {
+	objs := render(t, "-f", valuesFile("tls-values.yaml"))
+	cert := find(objs, "Certificate", "t-clearance-core-tls")
+	if cert == nil {
+		t.Fatal("no core Certificate")
+	}
+	names, _ := get(cert, "spec", "dnsNames").([]any)
+	have := map[string]bool{}
+	for _, n := range names {
+		have[n.(string)] = true
+	}
+	for _, want := range []string{"t-clearance-core", "t-clearance-core.clearance", "t-clearance-core.clearance.svc", "t-clearance-core.clearance.svc.cluster.local",
+		"t-clearance-core-status", "t-clearance-core-status.clearance", "t-clearance-core-status.clearance.svc", "t-clearance-core-status.clearance.svc.cluster.local"} {
+		if !have[want] {
+			t.Errorf("core certificate lacks %s: %v", want, names)
+		}
+	}
+	if api := find(objs, "Certificate", "t-clearance-api-tls"); api != nil {
+		for _, n := range get(api, "spec", "dnsNames").([]any) {
+			if strings.Contains(n.(string), "-status") {
+				t.Errorf("the api certificate names %v", n)
+			}
 		}
 	}
 }

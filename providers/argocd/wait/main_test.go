@@ -387,7 +387,7 @@ func TestWithoutStatusURLReadyzGoesToTheCoreURL(t *testing.T) {
 
 // --status-url is validated as --url is: an http(s) URL with a host and no credentials, query or fragment.
 func TestStatusURLIsValidated(t *testing.T) {
-	for _, bad := range []string{"core.example.test", "ftp://core.example.test", "http://", "http://u:p@core.example.test", "http://core.example.test?x=1", "http://core.example.test#f", "://x"} {
+	for _, bad := range []string{"core.example.test", "ftp://core.example.test", "http://", "http://u:p@core.example.test", "http://core.example.test?x=1", "http://core.example.test#f", "http://core.example.test?", "http://core.example.test#", "://x"} {
 		if _, err := readyzBase("http://core.example.test", bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}

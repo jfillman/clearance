@@ -251,9 +251,15 @@ before any restart.) A PreSync `clearance-wait` that can read the core's `/ready
 `clearance-wait: the core is in chain-suspect (first bad record seq N: <reason>); ...` to stderr. Through the chart's core Service
 a chain-suspect core is out of the endpoints (its `/readyz` answers 503), so the wait times out (exit 2) without that reason, unless
 it reads `/readyz` through the core's `<core name>-status` Service (the `clearance` chart renders it, with
-`publishNotReadyAddresses: true`): set the agent chart's `waitJob.statusURL`, and the plugin's `CLEARANCE_STATUS_URL`, to
-`http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster; across clusters the wait needs a route to
-that Service, which the operator provides. A wait that reaches the core pod directly (for example via port-forward) also stops at once. In every case no decision can be recorded
+`publishNotReadyAddresses: true`): set `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster;
+across clusters the wait needs a route to that Service, which the operator provides. Set it in this order: first the agent chart's
+`waitJob.statusURL` (it updates the admission policy's pin), and let that roll out; then the plugin's `CLEARANCE_STATUS_URL`, the same
+value. A wait Job with the third variable is refused by the policy until the pin exists (in Deny mode, `gate.enforce: true`; in Warn
+mode it is admitted with a warning); Jobs without it stay exempt while the pin is active. With `tls.plainHttp` false the status
+Service has no HTTP port: use `https://<core name>-status.<namespace>.svc:<https port>`. The chart's certificate (cert-manager) names
+that Service; a custom certificate (`tls.secretName`) must include `<core name>-status.<namespace>.svc` (and the other forms you use),
+or the wait's hostname check fails and it reads no reason. Verify the HTTPS status URL before turning HTTP off, from a pod with the CA:
+`curl --cacert <ca.crt> https://<core name>-status.<namespace>.svc:<https port>/readyz` answers 200 or 503, not a TLS error. A wait that reaches the core pod directly (for example via port-forward) also stops at once. In every case no decision can be recorded
 until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate.md#the-presync-wait)). The recovery:
 
 1. **Investigate.** Keep the database as it is (take a copy first). Read the evidence on the pod itself (the 503 takes it out of

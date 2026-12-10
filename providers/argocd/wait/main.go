@@ -20,12 +20,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	neturl "net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/statusurl"
 	"github.com/jfillman/clearance/internal/tlsutil"
 )
 
@@ -246,14 +246,10 @@ func readyzBase(url, statusURL string) (string, error) {
 	return statusURL, nil
 }
 
-// checkStatusURL validates --status-url as the client validates --url: an http(s) URL with a host and no credentials, query or fragment.
+// checkStatusURL validates --status-url as the plugin validates CLEARANCE_STATUS_URL: the one shared check (internal/statusurl).
 func checkStatusURL(s string) error {
-	u, err := neturl.Parse(s)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("--status-url %q is not an http(s) URL", s)
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return errors.New("--status-url carries no credentials, query or fragment")
+	if err := statusurl.Check(s); err != nil {
+		return fmt.Errorf("--status-url %w", err)
 	}
 	return nil
 }

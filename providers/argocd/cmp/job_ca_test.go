@@ -145,7 +145,7 @@ func TestParseConfigStatusURL(t *testing.T) {
 	if c, err := ParseConfig(get(valid(""))); err != nil || c.StatusURL != "" {
 		t.Fatalf("unset must stay valid: %+v %v", c, err)
 	}
-	for _, bad := range []string{"clearance-status", "ftp://x.test", "http://"} {
+	for _, bad := range []string{"clearance-status", "ftp://x.test", "http://", "http://s.test:8080?x=1", "http://s.test:8080?", "http://s.test:8080#f", "http://s.test:8080#", "http://u:p@s.test:8080"} {
 		if _, err := ParseConfig(get(valid(bad))); err == nil || !strings.Contains(err.Error(), "CLEARANCE_STATUS_URL") {
 			t.Fatalf("%q: want the status URL error, got %v", bad, err)
 		}

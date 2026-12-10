@@ -281,7 +281,8 @@ def run_status(deny):
                                                                    {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}])),
         ]):
             check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-sbad{i}", **kw), ARGO),
-                  "clearance-protected-writes" if deny else None)
+                  # the policy's own refusal, in both modes: a CEL error or any other denial carries a different message
+                  "no clearance.hangar.io/rendered annotation")
     return results
 
 

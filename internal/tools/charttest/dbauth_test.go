@@ -18,9 +18,10 @@ var intendedDefaultChanges = []string{
 	"--set", "core.resources.limits.memory=512Mi",
 }
 
-// withoutStatusService is a render of this chart minus the one document added since the frozen last release: the core's
-// readiness-only Service (CF-13, always rendered, no value). It is removed from the render, not from the comparison: exactly
-// one document goes, it must be that Service, and every other byte still has to match.
+// withoutStatusService is a render of this chart minus what CF-13 added since the frozen last release: the core's
+// readiness-only Service (always rendered, no value) and, when the chart issues the core certificate, its four -status
+// dnsNames. They are removed from the render, not from the comparison: exactly one document goes, it must be that Service,
+// the names go only from the core Certificate (none or exactly four), and every other byte still has to match.
 func withoutStatusService(t *testing.T, render string) string {
 	t.Helper()
 	docs := strings.Split(render, "---\n")
@@ -30,6 +31,21 @@ func withoutStatusService(t *testing.T, render string) string {
 		if strings.Contains(d, "\nkind: Service\n") && strings.Contains(d, "\n  name: t-clearance-core-status\n") {
 			dropped++
 			continue
+		}
+		if strings.Contains(d, "\nkind: Certificate\n") && strings.Contains(d, "\n  name: t-clearance-core-tls\n") {
+			var lines []string
+			names := 0
+			for _, l := range strings.Split(d, "\n") {
+				if strings.HasPrefix(l, "    - t-clearance-core-status") {
+					names++
+					continue
+				}
+				lines = append(lines, l)
+			}
+			if names != 0 && names != 4 {
+				t.Fatalf("the core Certificate has %d status dnsNames, want 4 (or none without TLS)", names)
+			}
+			d = strings.Join(lines, "\n")
 		}
 		keep = append(keep, d)
 	}

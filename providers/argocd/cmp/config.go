@@ -13,6 +13,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/product"
+	"github.com/jfillman/clearance/internal/statusurl"
 )
 
 // Config is everything one `generate` run knows: what Argo CD says (ARGOCD_APP_*), the Application's plugin
@@ -286,8 +287,8 @@ func (c Config) validate() error {
 		}
 	}
 	if c.StatusURL != "" {
-		if u, err := url.Parse(c.StatusURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			errs = append(errs, fmt.Errorf("CLEARANCE_STATUS_URL %q is not an http(s) URL", c.StatusURL))
+		if err := statusurl.Check(c.StatusURL); err != nil {
+			errs = append(errs, fmt.Errorf("CLEARANCE_STATUS_URL %w", err))
 		}
 	}
 	return errors.Join(errs...)
