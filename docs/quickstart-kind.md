@@ -15,7 +15,8 @@ hack/quickstart-kind.sh cleanup    # delete the cluster and the scratch director
 
 The script is [`hack/quickstart-kind.sh`](https://github.com/jfillman/clearance/blob/main/hack/quickstart-kind.sh).
 Read it first if you like: every step below is a few lines of it, and every `kubectl` and `helm` call in it names the
-kind cluster's context (`kind-clearance-quickstart`), so it never reads or changes another context of yours. The keys and
+kind cluster's context (`kind-clearance-quickstart`), so it never reads or changes another context of yours. (kind itself makes its new cluster kubectl's *current* context; the
+script notes the one you had and `cleanup` puts it back.) The keys and
 values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STATE_HOME` if set; mode 700), which
 `cleanup` removes.
 

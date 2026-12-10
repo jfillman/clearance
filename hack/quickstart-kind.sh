@@ -38,7 +38,15 @@ die() { echo "quickstart: $*" >&2; exit 1; }
 
 if [ "${1:-up}" = cleanup ]; then
   kind delete cluster --name "$cluster"
-  if [ -d "$work" ] && [ ! -L "$work" ] && [ -O "$work" ]; then rm -rf "$work"; elif [ -e "$work" ]; then die "$work is not a directory of yours: not removing it"; fi
+  previous=""
+  if [ -d "$work" ] && [ ! -L "$work" ] && [ -O "$work" ]; then
+    [ ! -s "$work/previous-context" ] || previous="$(cat "$work/previous-context")"
+    rm -rf "$work"
+  elif [ -e "$work" ]; then die "$work is not a directory of yours: not removing it"; fi
+  # kind made its cluster the current kubectl context and unsets it again on delete: put yours back, if it is still there
+  if [ -n "$previous" ] && [ -z "$(kubectl config current-context 2> /dev/null)" ] && kubectl config get-contexts -o name | grep -qx "$previous"; then
+    kubectl config use-context "$previous" > /dev/null && echo "kubectl's current context is back to $previous"
+  fi
   echo "cleaned up: the cluster $cluster and its scratch directory are gone"
   exit 0
 fi
@@ -50,6 +58,7 @@ for t in kind kubectl helm openssl curl python3; do command -v "$t" > /dev/null 
 mkdir -p "$(dirname "$work")"
 [ -d "$work" ] || mkdir -m 700 "$work"
 [ -O "$work" ] || die "$work is not owned by you"
+chmod 700 "$work"
 version="${CLEARANCE_VERSION:-}"
 if [ -z "$version" ]; then
   version="$(curl -fsSL https://api.github.com/repos/jfillman/clearance/releases/latest | python3 -c 'import json,sys; print(json.load(sys.stdin)["tag_name"])')" ||
@@ -60,7 +69,15 @@ echo "Clearance $version, argo-cd chart $argocd_chart, scratch directory $work"
 
 step "the kind cluster $cluster"
 # (kind get nodes, not kind get clusters: the latter fails on Podman 6, whose --format templates differ)
-if [ -n "$(kind get nodes --name "$cluster" 2> /dev/null)" ]; then echo "it exists: reusing it"; else kind create cluster --name "$cluster" --wait 120s; fi
+if [ -n "$(kind get nodes --name "$cluster" 2> /dev/null)" ]; then
+  echo "it exists: reusing it"
+else
+  # kind makes the new cluster kubectl's current context; every call here names its context, and "cleanup" restores yours
+  kubectl config current-context > "$work/previous-context" 2> /dev/null || : > "$work/previous-context"
+  prev="$(cat "$work/previous-context")"
+  kind create cluster --name "$cluster" --wait 120s
+  echo "kubectl's current context is now $ctx (it was ${prev:-unset}); the script itself never relies on that"
+fi
 k wait --for=condition=Ready node --all --timeout=120s > /dev/null
 
 # ---- the person's sign-in ---------------------------------------------------------------------------------------------
@@ -74,10 +91,13 @@ idp_host=idp.quickstart.test
 issuer="https://$idp_host"
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 # Everything is made together, and again when any file is missing or a certificate has under a day left (they last a week).
-renewed=0
-if [ ! -s "$work/signing.key" ] || [ ! -s "$work/tls.crt" ] || [ ! -s "$work/tls.key" ] || [ ! -s "$work/ca.crt" ] ||
-  ! openssl x509 -in "$work/tls.crt" -noout -checkend 86400 > /dev/null 2>&1 || ! openssl x509 -in "$work/ca.crt" -noout -checkend 86400 > /dev/null 2>&1; then
-  renewed=1
+# restart-pending stays until the oidc pod and the core have both restarted on the new files, across failed runs.
+issuer_stale() {
+  [ ! -s "$work/signing.key" ] || [ ! -s "$work/tls.crt" ] || [ ! -s "$work/tls.key" ] || [ ! -s "$work/ca.crt" ] ||
+    ! openssl x509 -in "$work/tls.crt" -noout -checkend 86400 > /dev/null 2>&1 || ! openssl x509 -in "$work/ca.crt" -noout -checkend 86400 > /dev/null 2>&1
+}
+if issuer_stale; then
+  touch "$work/restart-pending"
   openssl genrsa -out "$work/signing.key" 2048 2> /dev/null
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$work/ca.key" -out "$work/ca.crt" -days 7 -subj "/CN=quickstart-ca" 2> /dev/null
   openssl req -newkey rsa:2048 -nodes -keyout "$work/tls.key" -out "$work/tls.csr" -subj "/CN=$idp_host" 2> /dev/null
@@ -137,7 +157,7 @@ spec:
   selector: {app: oidc}
   ports: [{port: 443, targetPort: 8443}]
 Y
-[ "$renewed" = 0 ] || k -n "$ns_oidc" rollout restart deploy/oidc > /dev/null   # new certificate and key set
+[ ! -e "$work/restart-pending" ] || k -n "$ns_oidc" rollout restart deploy/oidc > /dev/null   # new certificate and key set
 k -n "$ns_oidc" rollout status deploy/oidc --timeout=180s > /dev/null
 idp_ip="$(k -n "$ns_oidc" get svc oidc -o jsonpath='{.spec.clusterIP}')"
 
@@ -210,9 +230,10 @@ networkPolicy:
       ports: [{protocol: TCP, port: 8443}]
 Y
 h upgrade --install clearance oci://ghcr.io/jfillman/charts/clearance --version "${version#v}" -n "$ns_core" -f "$work/core-values.yaml" --wait --timeout 5m > /dev/null
-if [ "$renewed" = 1 ]; then   # the core reads the issuer's CA and keys at start
+if [ -e "$work/restart-pending" ]; then   # the core reads the issuer's CA and keys at start
   k -n "$ns_core" rollout restart deploy/clearance-core > /dev/null
   k -n "$ns_core" rollout status deploy/clearance-core --timeout=180s > /dev/null
+  rm -f "$work/restart-pending"
 fi
 k -n "$ns_core" get pods
 echo "core: $(k -n "$ns_core" logs deploy/clearance-core --tail=3 2>&1 | tail -1)"
@@ -295,10 +316,11 @@ else
   step "a person clears it ($person, signed in at the stand-in issuer)"
   # A free local port, and the token goes out only once kubectl itself says it is forwarding that port.
   port="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
-  k -n "$ns_core" port-forward --address 127.0.0.1 svc/clearance-core "$port":8080 > "$work/port-forward.log" 2>&1 &
+  kubectl --context "$ctx" -n "$ns_core" port-forward --address 127.0.0.1 svc/clearance-core "$port":8080 > "$work/port-forward.log" 2>&1 &
   pf=$!
   trap 'kill $pf 2> /dev/null || true' EXIT
-  wait_for 30 "the port-forward" sh -c "kill -0 $pf && grep -q 'Forwarding from 127.0.0.1:$port' '$work/port-forward.log'"
+  # shellcheck disable=SC2016  # the expansions belong to the inner sh, which gets them as arguments
+  wait_for 30 "the port-forward" sh -c 'kill -0 "$1" && grep -q "Forwarding from 127.0.0.1:$2" "$3"' sh "$pf" "$port" "$work/port-forward.log"
   wait_for 30 "the core through the port-forward" curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$port/healthz"
   cleared="$(curl -sS --max-time 30 -w '\n%{http_code}' -H "Authorization: Bearer $(person_token)" -H 'Content-Type: application/json' -d '{"reason":"quickstart: reviewed"}' \
     "http://127.0.0.1:$port/v1/clearances/$change/clear")"
