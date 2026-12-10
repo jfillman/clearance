@@ -70,3 +70,21 @@ func TestChainVerifyUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestChainVerifyAnchorNotHexIsUsage(t *testing.T) {
+	t.Setenv("CLEARANCE_DSN", "")
+	code, out, errs := run("--file", extended, "--anchor", "0:"+strings.Repeat("z", 64))
+	if code != 2 || out != "" || !strings.Contains(errs, "--anchor is <count>:<64-hex head>") {
+		t.Fatalf("non-hex head: code %d out %q err %q", code, out, errs)
+	}
+	// A valid head still verifies (also in upper case); a wrong valid one still exits 1.
+	head := "b78fc5cfa8cdf2ad248df9c47c28ee9bcb6ab24c47e32b5c941debaeec967f16"
+	for _, h := range []string{head, strings.ToUpper(head)} {
+		if code, out, _ := run("--file", extended, "--anchor", "8:"+h); code != 0 || !strings.HasPrefix(out, "ok 8 ") {
+			t.Errorf("anchor %s: code %d out %q", h, code, out)
+		}
+	}
+	if code, out, _ := run("--file", extended, "--anchor", "8:"+strings.Repeat("0", 64)); code != 1 || !strings.HasPrefix(out, "history rewritten") {
+		t.Errorf("wrong anchor: code %d out %q", code, out)
+	}
+}

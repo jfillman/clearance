@@ -9,6 +9,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Fixed
+
+- `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)
+  instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
+  write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
+  not covered: Go ends the process with SIGPIPE before the error can be returned. Only these two error paths change.
+
 ### Documentation
 
 - A ten-minute quickstart on kind (`docs/quickstart-kind.md`, `hack/quickstart-kind.sh`): a throwaway cluster with Argo CD,
@@ -27,6 +34,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   selector (`k8s-app: null`), so the rule selects the OpenShift DNS pods. No chart default or template change.
 
 ### Documentation
+
+- `docs/cli.md` documents `clearance chain verify`, `clearance chain clear-suspect` and `clearance trust-root build`: usage,
+  every flag with its default, the environment each reads, and the exit codes. `docs/consumers.md` links the chain alerts to them.
 
 - The `clearance-cmp` error codes table in `docs/install-argocd-plugin.md` is now generated from the plugin's code list
   (`go generate ./providers/argocd/cmp`, texts in `errors_docs_test.go`), and a test fails if a code is missing from it or
