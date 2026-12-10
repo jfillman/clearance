@@ -75,5 +75,6 @@ Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `
   first: a Job with the CA volume is refused by a policy without it. The agent's validator knows the same shape (`WaitPin.CAConfigMap`).
 - Moving the wait Job's URL (`http://...:8080` to `https://...:8443`) changes the URL the policy pins. For one release the policy may
   also admit the previous URL (`clearance-core-previous.invalid` in the file; Apron's `clearance.gate.previousURL`), so a wait Job or
-  cached manifest made before the change is not refused where the binding denies. The agent's exception scan pins one URL only.
+  cached manifest made before the change is not refused where the binding denies. The agent's exception scan accepts the previous URL too when `waitJob.previousURL` is set
+  (`--wait-previous-url`), so a held wait Job still on it is not reported as out-of-band; with it empty the scan pins one URL only.
 - The web UI and clearance-grc still call the core and the API over plain http.
