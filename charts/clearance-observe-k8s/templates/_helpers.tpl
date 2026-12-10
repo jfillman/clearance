@@ -97,9 +97,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 {{- define "observe.noiseUnplaced" -}}
+{{- $parts := list -}}
 {{- range .Values.rules.extraNoise -}}
 {{- if kindIs "string" . -}}
-{{- if not (hasPrefix "# after: " .) -}}{{ "\n" }}{{ trimSuffix "\n" . }}{{- end -}}
-{{- else if not .after -}}{{ "\n" }}{{ toYaml (list .) | indent 2 }}{{- end -}}
+{{- if not (hasPrefix "# after: " .) -}}{{ $parts = append $parts (trimSuffix "\n" .) }}{{- end -}}
+{{- else if not .after -}}{{ $parts = append $parts (toYaml (list .) | indent 2) }}{{- end -}}
 {{- end -}}
+{{- join "\n" $parts -}}
 {{- end -}}

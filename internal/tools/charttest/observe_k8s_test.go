@@ -666,37 +666,51 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	}
 }
 
-// OS-10: the old chart's defaults, set as values, give the old chart's render byte for byte (the rule order and the Deployment's
-// rules checksum included): a deployment that sets them sees no change.
+// OS-10: the old chart's defaults, set as values, give the old chart's render (the rule order and the Deployment's rules
+// checksum included): a deployment that sets them sees no change. The second case has a map-form extraNoise entry after the
+// text-form ones: the rule file gains no blank or whitespace-only line, and its text is the old chart's byte for byte.
 func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
-	golden, err := os.ReadFile("testdata/observe-k8s-before-os10.golden.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := helmObserve(t, "-f", previousDefaults)
-	if err != nil {
-		t.Fatalf("%v\n%s", err, got)
-	}
-	// Compared as decoded documents (helm releases differ in how they space a render), with the rule set's text compared as
-	// bytes and the Deployment's checksum/rules, which is the hash of that text, included in the documents.
-	wantDocs, haveDocs := decodeDocs(t, string(golden)), decodeDocs(t, got)
-	if len(wantDocs) < 10 || !reflect.DeepEqual(wantDocs, haveDocs) {
-		t.Errorf("the render with the previous defaults differs from the old chart's (%d and %d documents)", len(wantDocs), len(haveDocs))
-	}
-	rulesText := func(docs map[string]obj) string {
-		for k, d := range docs {
-			if strings.HasSuffix(k, "/clearance-observe-k8s-rules") {
-				s, _ := get(d, "data", "observe-rules.yaml").(string)
-				return s
+	for _, c := range []struct{ name, values, golden string }{
+		{"text entries", previousDefaults, "testdata/observe-k8s-before-os10.golden.yaml"},
+		{"a map entry after text entries", "testdata/observe-k8s-previous-defaults-and-map-values.yaml", "testdata/observe-k8s-before-os10-map.golden.yaml"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			golden, err := os.ReadFile(c.golden)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-		return ""
-	}
-	if r := rulesText(wantDocs); len(r) < 2000 || r != rulesText(haveDocs) {
-		t.Errorf("the rule set text differs from the old chart's")
-	}
-	if !strings.Contains(got, "checksum/rules:") {
-		t.Error("no rules checksum in the render")
+			got, err := helmObserve(t, "-f", c.values)
+			if err != nil {
+				t.Fatalf("%v\n%s", err, got)
+			}
+			// Compared as decoded documents (helm releases differ in how they space a render), with the rule set's text compared as
+			// bytes and the Deployment's checksum/rules, which is the hash of that text, included in the documents.
+			wantDocs, haveDocs := decodeDocs(t, string(golden)), decodeDocs(t, got)
+			if len(wantDocs) < 10 || !reflect.DeepEqual(wantDocs, haveDocs) {
+				t.Errorf("the render differs from the old chart's (%d and %d documents)", len(wantDocs), len(haveDocs))
+			}
+			rulesText := func(docs map[string]obj) string {
+				for k, d := range docs {
+					if strings.HasSuffix(k, "/clearance-observe-k8s-rules") {
+						s, _ := get(d, "data", "observe-rules.yaml").(string)
+						return s
+					}
+				}
+				return ""
+			}
+			r := rulesText(haveDocs)
+			if w := rulesText(wantDocs); len(w) < 2000 || r != w {
+				t.Errorf("the rule set text differs from the old chart's")
+			}
+			for i, l := range strings.Split(r, "\n") {
+				if l != "" && strings.TrimSpace(l) == "" {
+					t.Errorf("rule file line %d is whitespace only: %q", i+1, l)
+				}
+			}
+			if !strings.Contains(got, "checksum/rules:") {
+				t.Error("no rules checksum in the render")
+			}
+		})
 	}
 	// the order of the noise rules is pinned: the two placed rules sit where the old chart had them
 	doc, _ := get(find(renderObserve(t, "-f", previousDefaults), "ConfigMap", "clearance-observe-k8s-rules"), "data", "observe-rules.yaml").(string)
