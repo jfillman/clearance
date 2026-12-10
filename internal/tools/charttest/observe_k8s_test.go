@@ -250,6 +250,7 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount must be <namespace>/<name>"},
 		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "/argocd/applicationControllerServiceAccount"},
 		"bad deprecated alias": {[]string{"--set", "rules.argoControllerSubject=nonsense"}, "deprecated"},
+		"loose noise marker":   {[]string{"--set-json", `rules.extraNoise=["# after: applicationset-status  \n  - name: x"]`}, "exactly"},
 		"unknown noise place":  {[]string{"--set-json", `rules.extraNoise=[{"after":"nowhere","name":"x"}]`}, "is not a place"},
 		"bad product domain":   {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
 		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},

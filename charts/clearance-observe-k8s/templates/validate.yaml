@@ -13,6 +13,6 @@
 {{- $_ := include "observe.domain" . }}
 {{- $names := splitList " " (include "observe.noiseAfterNames" .) }}
 {{- range .Values.rules.extraNoise }}
-{{- $a := "" }}{{ if kindIs "string" . }}{{ if hasPrefix "# after: " . }}{{ $a = trim (trimPrefix "# after: " (first (splitList "\n" .))) }}{{ end }}{{ else }}{{ $a = .after | default "" }}{{ end }}
+{{- $a := "" }}{{ if kindIs "string" . }}{{ if hasPrefix "# after:" . }}{{ $first := first (splitList "\n" .) }}{{ if not (regexMatch "^# after: [a-z0-9-]+$" $first) }}{{ fail (printf "rules.extraNoise: the first line of a placed rule is exactly \"# after: <rule>\" (no other spaces), got %q" $first) }}{{ end }}{{ $a = trimPrefix "# after: " $first }}{{ end }}{{ else }}{{ $a = .after | default "" }}{{ end }}
 {{- if and $a (not (has $a $names)) }}{{ fail (printf "rules.extraNoise: after %q is not a place; the places are %s" $a (join ", " $names)) }}{{ end }}
 {{- end }}
