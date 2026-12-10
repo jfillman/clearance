@@ -20,7 +20,7 @@ jobs:
         with:
           # Pinned to the newest 1.26 patch (govulncheck fails on standard-library vulnerabilities fixed in later
           # patches; "1.26.x" lags while setup-go's version list catches up). Bump when a new patch ships.
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       # helm and kustomize at the versions (and checksums) the clearance-cmp image pins in its Dockerfile, first on PATH:
       # the tests that run the real binaries (TestKustomize, TestRealKustomize..., TestRealHelm..., the chart tests)
       # then run against what Argo CD's plugin sidecar ships, and do not skip for want of a tool.
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python }}
@@ -141,7 +141,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
@@ -215,7 +215,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/clearance-web-ui
