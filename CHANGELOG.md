@@ -11,6 +11,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- CI and the release workflow build with Go 1.26.12 instead of 1.26.11, which fixes four standard-library `net/http`
+  vulnerabilities govulncheck reports (GO-2026-7037, GO-2026-7049, GO-2026-7051, GO-2026-7052). The release binaries and
+  the Python client are built by that workflow. The container images build from their own pinned `golang` image, unchanged here.
+
 - `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)
   instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
   write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
