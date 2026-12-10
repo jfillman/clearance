@@ -1,9 +1,11 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/jfillman/clearance/internal/product"
 )
@@ -60,7 +62,11 @@ func ParseParentSource(v string) ([]json.RawMessage, error) {
 		if json.Unmarshal(raw, &s) != nil || s == nil {
 			return nil, fmt.Errorf("item %d is not a JSON object", i)
 		}
-		if p, ok := s["plugin"]; ok && string(p) != "null" {
+		// The typed decode the renderer and the first switch use (its field match ignores case: "Plugin" is the plugin).
+		var typed struct {
+			Plugin *struct{} `json:"plugin"`
+		}
+		if json.Unmarshal(raw, &typed) != nil || typed.Plugin != nil {
 			return nil, fmt.Errorf("item %d uses a plugin (the plugin renders helm, kustomize and directories only)", i)
 		}
 	}
@@ -110,8 +116,23 @@ func (a *Agent) followParent(c appClass, originals []json.RawMessage) (srcs []js
 		return originals, false, "", ""
 	}
 	next, err := json.Marshal(want)
-	if err != nil || sameJSON(cur, next) {
+	if err != nil || sameJSONNumbers(cur, next) {
 		return originals, false, "", ""
 	}
 	return want, true, "", ""
+}
+
+// sameJSONNumbers is sameJSON with numbers compared as written, not as float64: two integers past 2^53 that differ are
+// different sources. Key order and whitespace still do not count. A number spelled another way (1e2 for 100) counts
+// as a change: the follow then writes it once, and the parameter holds that spelling from then on.
+func sameJSONNumbers(a, b json.RawMessage) bool {
+	decode := func(raw json.RawMessage) (any, bool) {
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.UseNumber()
+		var v any
+		return v, d.Decode(&v) == nil
+	}
+	x, ok1 := decode(a)
+	y, ok2 := decode(b)
+	return ok1 && ok2 && reflect.DeepEqual(x, y)
 }

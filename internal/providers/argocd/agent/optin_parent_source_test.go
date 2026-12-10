@@ -115,6 +115,7 @@ func TestParentSourceRefused(t *testing.T) {
 		"an OCI chart only":      {nil, `[{"repoURL":"oci://registry.example.test/charts","chart":"web","targetRevision":"2.0.0"}]`, "no git source"},
 		"a source with a plugin": {nil, `[{"repoURL":"https://git.example.test/org/gitops.git","path":".","plugin":{"name":"other"}}]`, "uses a plugin"},
 		"two sources for one":    {nil, arr(newHelm, newVals), "switched from one source"},
+		"a Plugin field":         {nil, `[{"repoURL":"https://git.example.test/org/gitops.git","path":".","Plugin":{"name":"other"}}]`, "uses a plugin"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -220,5 +221,23 @@ func TestParentSourceUnderTheProductDomain(t *testing.T) {
 		w.mustReconcile()
 		_, p := w.plugin("web-prod")
 		sameRaw(t, p["sources"], arr(newHelm))
+	}
+}
+
+// Numbers are compared as written: an integer past 2^53 that changes is a change (float64 would call them equal).
+func TestParentSourceComparesLargeNumbersExactly(t *testing.T) {
+	src := func(id string) string {
+		return `{"repoURL":"https://git.example.test/org/gitops.git","path":"charts/web","targetRevision":"main","helm":{"valuesObject":{"id":` + id + `}}}`
+	}
+	w := switchedChild(t, src("9007199254740992"))
+	w.setAnn("web-prod", agent.AnnParentSource, str(arr(src("9007199254740993"))))
+	before := w.writes()["app"]
+	w.mustReconcile()
+	if w.writes()["app"] != before+1 {
+		t.Fatalf("the changed number was not followed: %v", w.kube.log)
+	}
+	_, p := w.plugin("web-prod")
+	if !strings.Contains(p["sources"], "9007199254740993") {
+		t.Errorf("the sources parameter: %s", p["sources"])
 	}
 }
