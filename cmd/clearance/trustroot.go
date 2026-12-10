@@ -127,7 +127,9 @@ func trustRootBuild(_ context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	doc = append(doc, '\n')
 	if *out == "-" {
-		_, _ = stdout.Write(doc)
+		if _, err := stdout.Write(doc); err != nil {
+			return fail("%v", err)
+		}
 		return 0
 	}
 	if err := os.WriteFile(*out, doc, 0o644); err != nil { // public material
