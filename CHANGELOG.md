@@ -9,6 +9,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/cli.md` documents `clearance chain verify`, `clearance chain clear-suspect` and `clearance trust-root build`: usage,
+  every flag with its default, the environment each reads, and the exit codes. `docs/consumers.md` links the chain alerts to them.
+
 ## [0.68.0] - 2026-12-10
 
 ### Added

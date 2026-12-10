@@ -142,6 +142,108 @@ release-note lines about migrations and upgrade steps. Exit 1 when something blo
 the data, a core older than the schema's `min_core`). It does not run `clearance doctor`, which does not exist yet (N-3);
 it says so. See [Upgrading](upgrade.md).
 
+## `clearance chain verify`
+
+Verifies the evidence chain from genesis and prints the record count and the head hash. It only reads. It is not one of
+the person commands above: it needs no sign-in and takes no `--api`, `-o` or `--token-stdin`; it reads a JSONL dump or a
+database directly.
+
+```
+clearance chain verify (--file <jsonl> | --dsn <dsn>) [--anchor <count>:<head>]
+clearance chain verify --stream <id> [--dsn <dsn>]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--file <path>` | none | A JSONL dump, one record per line (for example `psql -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; one line may be up to 16 MiB. |
+| `--dsn <dsn>` | `$CLEARANCE_DSN` when `--file` is not given | A Postgres DSN, opened read-only. |
+| `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash. The chain must still hold it, which catches truncation and a rewrite before that point. |
+| `--stream <id>` | none | Verifies a mirrored stream (see [Sync](sync.md)) read from the database named by `--dsn`, instead of the core's own chain. It takes only `--stream` and `--dsn`; the other flags are refused. |
+
+Give exactly one of `--file` and `--dsn` (or set `CLEARANCE_DSN`); both, neither or a stray argument print the usage and
+exit 2.
+
+**Environment.** `CLEARANCE_DSN` (the `--dsn` default). With a database, `CLEARANCE_DB_AUTH` and its settings
+(`CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE`) apply as they do for the
+core, so an `iam` database is reached with the command's own ambient credentials and no password
+([The core](core.md)).
+
+**Output.** On success, `ok <count> head <hash>` on stdout. A bad record prints `bad seq <n>: <reason>` on stdout. With
+`--anchor`, a chain that does not hold the checkpoint prints the reason followed by `(ok <count> head <hash>)`. Other
+errors (a file or database that cannot be read, a bad line) go to stderr as `chain verify: ...`. With `--stream`, a
+chain that fails prints `bad: <problem>` lines, and success prints `ok <count> head <hash>` (plus `(from anchor <n>)` when
+the stream starts at an anchor), so a copy and its source compare as one string.
+
+| Exit | Meaning |
+|---|---|
+| 0 | the chain verifies (and holds the `--anchor`, when given) |
+| 1 | a bad record, an anchor the chain does not hold, or an error reading the input or the database |
+| 2 | usage error: bad flags, both or neither of `--file` and `--dsn`, or an `--anchor` that is not `<count>:<64-hex head>` |
+
+`--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
+[`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
+
+## `clearance chain clear-suspect`
+
+Clears the chain-suspect markers after an investigation. When the core finds a bad record it records a marker and stays
+in the chain-suspect state; a restart does not clear it. This command is how an operator clears it, with a reason that
+is kept ([The store](core.md#the-store-internalstore)).
+
+```
+clearance chain clear-suspect --dsn <dsn> --reason "<text>" [--by <name>]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the core's database. Required, by flag or environment. |
+| `--reason <text>` | none | Why the finding is cleared: what was investigated and what was done. **Required**; blank text is refused. At most 512 bytes of UTF-8 text. |
+| `--by <name>` | the OS user running the command | Who clears it: 1 to 128 bytes of UTF-8 text on one line. |
+
+**Environment.** `CLEARANCE_DSN` (the `--dsn` default) and the `CLEARANCE_DB_AUTH` settings, as for `chain verify`.
+The OS user comes from the account running the command, or `$USER` when that cannot be read.
+
+It sets the clear on every marker not yet cleared, in one transaction, and prints one line per marker
+(`cleared marker <id>: seq <n> found <time>: <reason>`), then `cleared <n> marker(s) by <name> at <time>; restart the
+core: ...`. With no uncleared marker it prints `no chain-suspect marker to clear` and exits 0. It does not need the core
+stopped: a running core keeps its state until it restarts, and that start records each clear in the chain and re-runs
+the check. The chain alerts are described in [Consumers](consumers.md).
+
+| Exit | Meaning |
+|---|---|
+| 0 | the markers were cleared, or there were none |
+| 1 | an error: the database settings, the connection or the update |
+| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes, or a `--by` that is blank, over 128 bytes or on more than one line) |
+
+## `clearance trust-root build`
+
+Builds a Sigstore TrustedRoot JSON document from public Fulcio chains and Rekor public keys, each with its validity
+window. `attest verify --trust-root`, cosign and Glidepath's verify tasks read it. Everything in the input is public
+material; nothing is read from the environment and nothing is sent anywhere. The same inputs give the same bytes
+([Trusted root](core.md#trusted-root-c-2a)).
+
+```
+clearance trust-root build --fulcio <chain.pem>[,uri=..][,start=..][,end=..]... \
+  --rekor <key.pem>[,url=..][,start=..][,end=..]... [--fulcio-uri <url>] [--rekor-url <url>] [--out <file>]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--fulcio <pem>[,uri=<url>][,start=<RFC3339>][,end=<RFC3339>]` | none | A Fulcio chain: the PEM holds the intermediate(s) then the root, or the root alone. Repeatable; at least one is required. |
+| `--rekor <pem>[,url=<url>][,start=<RFC3339>][,end=<RFC3339>]` | none | A Rekor public key. Repeatable; at least one is required. |
+| `--fulcio-uri <url>` | empty | The Fulcio URL for every `--fulcio` with no `uri=`. |
+| `--rekor-url <url>` | empty | The Rekor URL for every `--rekor` with no `url=`. |
+| `--out <file>` | `-` | Where to write the JSON; `-` is stdout. A file is written with mode 0644 and the command prints `trust-root build: wrote <file> (<n> Fulcio chain(s), <m> Rekor key(s))` on stderr. |
+
+`start` and `end` are RFC 3339 times; a window with neither is open on both sides, and an `end` before its `start` is refused. An option other than the ones
+listed, or one without a value, is refused. The command checks each chain (one chain, ending self-signed) before it
+writes.
+
+| Exit | Meaning |
+|---|---|
+| 0 | the document was written |
+| 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the file could not be written; the message is on stderr as `trust-root build: ...` |
+| 2 | usage error: bad flags, a stray argument, or no `--fulcio` or no `--rekor` |
+
 ## Exit codes
 
 | Code | Meaning |
