@@ -196,8 +196,8 @@ clearance chain clear-suspect --dsn <dsn> --reason "<text>" [--by <name>]
 | Flag | Default | Meaning |
 |---|---|---|
 | `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the core's database. Required, by flag or environment. |
-| `--reason <text>` | none | Why the finding is cleared: what was investigated and what was done. **Required**; blank text is refused. At most 512 bytes of UTF-8 text; tab and newline are allowed, but any other control character (such as ESC or NUL) or invalid UTF-8 is refused. |
-| `--by <name>` | the OS user running the command | Who clears it: 1 to 128 bytes of UTF-8 text on one line: no tab or newline, no other control character, no invalid UTF-8. |
+| `--reason <text>` | none | Why the finding is cleared: what was investigated and what was done. **Required**; blank text is refused. At most 512 bytes of UTF-8 text; tab and newline are allowed, but any other C0 control character (such as ESC or NUL), DEL (U+007F), invalid UTF-8 and the character U+FFFD itself are refused. Other Unicode, including C1 controls such as U+0085, is accepted. |
+| `--by <name>` | the OS user running the command | Who clears it: 1 to 128 bytes of UTF-8 text on one line: no tab or newline, no other C0 control character or DEL, no invalid UTF-8 and no U+FFFD; C1 controls are accepted. |
 
 **Environment.** `CLEARANCE_DSN` (the `--dsn` default) and the `CLEARANCE_DB_AUTH` settings, as for `chain verify`.
 The OS user comes from the account running the command, or `$USER` when that cannot be read.
@@ -205,8 +205,10 @@ The OS user comes from the account running the command, or `$USER` when that can
 It sets the clear on every marker not yet cleared, in one transaction, and prints one line per marker
 (`cleared marker <id>: seq <n> found <time>: <reason>`), then `cleared <n> marker(s) by <name> at <time>; restart the
 core: ...`. With no uncleared marker it prints `no chain-suspect marker to clear` and exits 0. It does not need the core
-stopped: a running core keeps its state until it restarts, and that start records each clear in the chain and re-runs
-the check. A clear is recorded only if the audit append succeeds: on a failure the core logs the error and carries on,
+stopped: a running core keeps its state until it restarts, and that start records each clear in the chain. The start also verifies the chain, but only from the newest trusted
+checkpoint (from genesis when there is none), so a bad record before that checkpoint is not read again at the start and
+the clear can be recorded without rereading it; the background verifier then re-verifies the whole chain from genesis
+once the core serves ([The core](core.md)), and a restart is not a full recheck. A clear is recorded only if the audit append succeeds: on a failure the core logs the error and carries on,
 leaving the clear unrecorded. Check the core log after the restart. A restart retries a pending clear only when no
 marker is uncleared: if a background verification has recorded a new marker meanwhile, the core starts in chain-suspect
 and skips the retry, so investigate and clear that marker, then restart. The chain alerts are described in [Consumers](consumers.md).
@@ -215,7 +217,7 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 |---|---|
 | 0 | the markers were cleared, or there were none |
 | 1 | an error: the database settings, the connection or the update |
-| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a control character other than tab and newline, or a `--by` that is blank, over 128 bytes, on more than one line or with a control character) |
+| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a C0 control character other than tab and newline, DEL, invalid UTF-8 or U+FFFD, or a `--by` that is blank, over 128 bytes, on more than one line, or with a C0 control character, DEL, invalid UTF-8 or U+FFFD) |
 
 ## `clearance trust-root build`
 
