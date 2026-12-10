@@ -15,7 +15,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   operation key, or its SHA-256 hex when that is not printable ASCII of 1 to 256 bytes), so the core de-duplicates it.
   With `--leader-elect`, an outcome the old leader posted but had not saved is no longer recorded twice by the new
   leader. A `duplicate: true` answer is treated as success: the agent saves its state and does not retry. The
-  `--repost-on-start` default (off) is unchanged. No core, API, schema, chart value or flag change.
+  `--repost-on-start` default (off) is unchanged. A repeated `deploy.outcome` re-notifies the signer, so an outcome
+  whose first answer was lost is still attested. No API, schema, chart value or flag change.
 
 ### Added
 

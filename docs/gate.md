@@ -1439,7 +1439,8 @@ event (`source.event_id`, [evidence.md](evidence.md)), and the agent does: each 
 printable ASCII of 1 to 256 bytes, otherwise its SHA-256 hex. The same operation has the same id on every replica and
 after every restart, so an outcome posted twice (a new leader that reloaded state the old one had not saved, or
 `--repost-on-start`) is one record: the second answer is `duplicate: true` with the first record's reference, and the agent
-treats it as done. The agent also keeps what it posted in its state ConfigMap
+treats it as done. A repeated `deploy.outcome` also tells the attestation signer again with the first record, so an
+outcome whose first answer was lost is still attested (the signer skips a change it already attested). The agent also keeps what it posted in its state ConfigMap
 (`clearance-argocd-agent-state`: the feed epoch and seq, the last operation posted per Application, the exceptions
 reported), writes it only after the core answered, and a restart does not repost unless `--repost-on-start` is set.
 
