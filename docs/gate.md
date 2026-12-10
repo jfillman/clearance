@@ -3276,8 +3276,9 @@ generatedApp.Annotations`; the controller reconciles again whenever one of its A
   an opt-out has nothing to put back): the checks on the parent below do not look for this entry. (Read from the code of both Argo CD and
 the agent; **Unverified** on a live cluster until the opt-in is first run.)
 
-`ignoreApplicationDifferences` also stays in force after the opt-out: the restored source is the snapshot the agent took when it
-switched the Application, and a later change to the template's source is not applied to the live Application until the Application
+`ignoreApplicationDifferences` also stays in force after the opt-out: the restored source is what the plugin's `sources` parameter
+held (the snapshot the agent took when it switched the Application, or the last parent-source value it followed; see "A switched
+Application follows its parent" below), and a later change to the template's source is not applied to the live Application until the Application
 is deleted and generated again (or the entry is removed). Deleting the Application also deletes its managed workloads, because the generated
 Application carries the resources finalizer unless the ApplicationSet sets `syncPolicy.preserveResourcesOnDeletion: true`: prefer removing the
 entry. Scope the entry with `name:` to the Applications that opt in.
