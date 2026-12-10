@@ -155,9 +155,9 @@ clearance chain verify --stream <id> [--dsn <dsn>]
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--file <path>` | none | A JSONL dump, one record per line (for example `psql -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; one line may be up to 16 MiB. |
+| `--file <path>` | none | A JSONL dump, one record per line (for example `psql "$CLEARANCE_DSN" -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; one line may be up to 16 MiB. |
 | `--dsn <dsn>` | `$CLEARANCE_DSN` when `--file` is not given | A Postgres DSN, opened read-only. |
-| `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash. The chain must still hold it, which catches truncation and a rewrite before that point. |
+| `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash (only its length of 64 characters is checked, not that it is hex). The chain must still hold it, which catches truncation and a rewrite before that point. |
 | `--stream <id>` | none | Verifies a mirrored stream (see [Sync](sync.md)) read from the database named by `--dsn`, instead of the core's own chain. It takes only `--stream` and `--dsn`; the other flags are refused. |
 
 Give exactly one of `--file` and `--dsn` (or set `CLEARANCE_DSN`); both, neither or a stray argument print the usage and
@@ -168,17 +168,17 @@ exit 2.
 core, so an `iam` database is reached with the command's own ambient credentials and no password
 ([The core](core.md)).
 
-**Output.** On success, `ok <count> head <hash>` on stdout. A bad record prints `bad seq <n>: <reason>` on stdout. With
+**Output.** On success, `ok <count> head <hash>` on stdout. A bad record, including a line that is not a JSON object, prints `bad seq <n>: <reason>` on stdout (not stderr), with exit 1. With
 `--anchor`, a chain that does not hold the checkpoint prints the reason followed by `(ok <count> head <hash>)`. Other
-errors (a file or database that cannot be read, a bad line) go to stderr as `chain verify: ...`. With `--stream`, a
+errors (a file or database that cannot be read) go to stderr as `chain verify: ...`. With `--stream`, a
 chain that fails prints `bad: <problem>` lines, and success prints `ok <count> head <hash>` (plus `(from anchor <n>)` when
-the stream starts at an anchor), so a copy and its source compare as one string.
+the stream starts at an anchor), so a copy and its source compare as one string only when the stream starts at genesis. For an anchored stream, compare the count and the head.
 
 | Exit | Meaning |
 |---|---|
 | 0 | the chain verifies (and holds the `--anchor`, when given) |
 | 1 | a bad record, an anchor the chain does not hold, or an error reading the input or the database |
-| 2 | usage error: bad flags, both or neither of `--file` and `--dsn`, or an `--anchor` that is not `<count>:<64-hex head>` |
+| 2 | usage error: bad flags, both or neither of `--file` and `--dsn`, or an `--anchor` that is not `<count>:<head>` with a non-negative count and a 64-character head (a 64-character head that is not hex passes this check, never matches, and exits 1) |
 
 `--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
 [`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
@@ -206,7 +206,8 @@ It sets the clear on every marker not yet cleared, in one transaction, and print
 (`cleared marker <id>: seq <n> found <time>: <reason>`), then `cleared <n> marker(s) by <name> at <time>; restart the
 core: ...`. With no uncleared marker it prints `no chain-suspect marker to clear` and exits 0. It does not need the core
 stopped: a running core keeps its state until it restarts, and that start records each clear in the chain and re-runs
-the check. The chain alerts are described in [Consumers](consumers.md).
+the check. A clear is recorded only if the audit append succeeds: on a failure the core logs the error and carries on, and
+the next start tries again, so check the core log after the restart and restart again if it reports the clear was not recorded. The chain alerts are described in [Consumers](consumers.md).
 
 | Exit | Meaning |
 |---|---|
@@ -232,15 +233,15 @@ clearance trust-root build --fulcio <chain.pem>[,uri=..][,start=..][,end=..]... 
 | `--rekor <pem>[,url=<url>][,start=<RFC3339>][,end=<RFC3339>]` | none | A Rekor public key. Repeatable; at least one is required. |
 | `--fulcio-uri <url>` | empty | The Fulcio URL for every `--fulcio` with no `uri=`. |
 | `--rekor-url <url>` | empty | The Rekor URL for every `--rekor` with no `url=`. |
-| `--out <file>` | `-` | Where to write the JSON; `-` is stdout. A file is written with mode 0644 and the command prints `trust-root build: wrote <file> (<n> Fulcio chain(s), <m> Rekor key(s))` on stderr. |
+| `--out <file>` | `-` | Where to write the JSON; `-` is stdout. A file is written with `os.WriteFile` mode 0644, which applies only when the file is created and is subject to the umask; an existing file keeps its mode. The command then prints `trust-root build: wrote <file> (<n> Fulcio chain(s), <m> Rekor key(s))` on stderr. |
 
-`start` and `end` are RFC 3339 times; a window with neither is open on both sides, and an `end` before its `start` is refused. An option other than the ones
+`start` and `end` are RFC 3339 times; an omitted `start` defaults to the root certificate's NotBefore for a Fulcio chain and to the Unix epoch for a Rekor key, and an omitted `end` leaves the window open at the end. An `end` before the start (given or default) is refused. An option other than the ones
 listed, or one without a value, is refused. The command checks each chain (one chain, ending self-signed) before it
 writes.
 
 | Exit | Meaning |
 |---|---|
-| 0 | the document was written |
+| 0 | the document was written (with `--out -`, a failed write to stdout is not detected and still exits 0, so check the output) |
 | 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the file could not be written; the message is on stderr as `trust-root build: ...` |
 | 2 | usage error: bad flags, a stray argument, or no `--fulcio` or no `--rekor` |
 
