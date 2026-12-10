@@ -106,7 +106,7 @@ spec:
   policyTypes: [Egress]
   egress:
     - to: [{namespaceSelector: {}}]
-      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
     # AWS APIs (SQS, S3, STS, CloudTrail, Config, EventBridge) are public HTTPS endpoints.
     - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}}]
       ports: [{port: 443, protocol: TCP}]

@@ -151,7 +151,11 @@ The OpenShift settings now carry this rule, so no `extraEgress` workaround is ne
 `charts/clearance/ci/overlay-openshift.yaml` set `networkPolicy.dns.namespace: openshift-dns`, the pod label above and
 `networkPolicy.dns.ports: [53, 5353]`. That renders one egress rule per policy, to the pods of the `openshift-dns` namespace
 (selected by `kubernetes.io/metadata.name`), UDP and TCP on 53 and 5353, and opens 5353 to no other namespace. The render is
-tested; the claim about the platform's behavior is still a **Read** claim from its documentation. **The live check is still owed**:
+tested; the claim about the platform's behavior is still a **Read** claim from its documentation.
+
+The four NetworkPolicies in the three other charts (the agent's and the grant-expiry webhook's in `clearance-argocd-agent`, `clearance-observe-k8s`
+and `clearance-observe-aws`) have no DNS value: each allows UDP and TCP on both 53 and 5353 to the pods of every namespace, so they
+resolve names on OpenShift with the policies on, and there is no need to turn a NetworkPolicy off for DNS. **The live check is still owed**:
 there is no OpenShift cluster to run it on (see Owed live check 3).
 
 ## 4. The agent and the admission policy
@@ -452,7 +456,6 @@ order that keeps the cluster safe, and was not run:
 
 - The wait Job's live run under `restricted-v2` is not checked yet, above.
 - No admission backstop for cluster-scoped kinds, above.
-- The chart's DNS egress rule allows port 53 only, above.
 - The collector's default noise rules are not yet neutral (OS-10).
 - `oidc.audience` and the CLI's sign-in against a non-Dex issuer, above.
 
