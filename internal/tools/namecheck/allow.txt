@@ -9,9 +9,8 @@ charts/clearance-argocd-agent/templates/deployment.yaml 1
 charts/clearance-argocd-agent/templates/grant-expiry.yaml 4
 charts/clearance-argocd-agent/templates/rbac.yaml 1
 charts/clearance-argocd-agent/values.yaml 5
-charts/clearance-observe-k8s/values.yaml 5
+charts/clearance-observe-k8s/values.yaml 2
 charts/clearance/Chart.yaml 1
-charts/clearance/values.yaml 1
 contract/clearance-api.json 1
 contract/clearance-core.json 1
 internal/authn/authenticate.go 1
