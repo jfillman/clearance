@@ -16,6 +16,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer
   records a false `deploy.exception`. Off by default; no new value, and the default render is unchanged.
 
+- `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)
+  instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
+  write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
+  not covered: Go ends the process with SIGPIPE before the error can be returned. Only these two error paths change.
+
 ## [0.68.1] - 2026-12-10
 
 ### Fixed

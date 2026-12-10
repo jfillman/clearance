@@ -53,11 +53,11 @@ func chainVerify(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	if *anchor != "" {
 		c, h, ok := strings.Cut(*anchor, ":")
 		n, err := strconv.ParseInt(c, 10, 64)
-		if !ok || err != nil || n < 0 || len(h) != 64 {
+		if !ok || err != nil || n < 0 || !isHex64(h) {
 			fmt.Fprintln(stderr, "chain verify: --anchor is <count>:<64-hex head>")
 			return 2
 		}
-		want = &evidence.Checkpoint{Count: n, Head: h}
+		want = &evidence.Checkpoint{Count: n, Head: strings.ToLower(h)}
 	}
 	// Remember the hash at the anchor's position as the chain streams past it.
 	var atAnchor string
@@ -91,6 +91,20 @@ func chainVerify(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	fmt.Fprintf(stdout, "ok %d head %s\n", cp.Count, cp.Head)
 	return 0
+}
+
+// isHex64 reports whether s is exactly 64 hexadecimal characters, either case.
+func isHex64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 // verifyFile streams a JSONL dump. Lines split on "\n" only: canonical JSON and jsonb text both write U+2028 raw.

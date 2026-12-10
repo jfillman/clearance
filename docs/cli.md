@@ -157,7 +157,7 @@ clearance chain verify --stream <id> [--dsn <dsn>]
 |---|---|---|
 | `--file <path>` | none | A JSONL dump, one record per line (for example `psql "$CLEARANCE_DSN" -Atc "select record::text from clearance_evidence order by seq"`). `-` reads stdin. Blank lines are skipped; a line must be shorter than 16 MiB (a line of exactly 16 MiB fails with `token too long`). |
 | `--dsn <dsn>` | `$CLEARANCE_DSN` when `--file` is not given | A Postgres DSN, opened read-only. |
-| `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash (only its length of 64 characters is checked, not that it is hex). The chain must still hold it, which catches truncation and a rewrite before that point. |
+| `--anchor <count>:<head>` | none | A checkpoint kept elsewhere: `<count>` is a number of records (0 or more) and `<head>` is the 64-hex head hash (upper or lower case; anything else is a usage error). The chain must still hold it, which catches truncation and a rewrite before that point. |
 | `--stream <id>` | none | Verifies a mirrored stream (see [Sync](sync.md)) read from the database named by `--dsn`, instead of the core's own chain. It takes only `--stream` and `--dsn`; the other flags are refused. |
 
 Give exactly one of `--file` and `--dsn` (or set `CLEARANCE_DSN`); both, neither or a stray argument print the usage and
@@ -178,7 +178,7 @@ the stream starts at an anchor), so a copy and its source compare as one string 
 |---|---|
 | 0 | the chain verifies (and holds the `--anchor`, when given) |
 | 1 | a bad record, an anchor the chain does not hold, or an error reading the input or the database |
-| 2 | usage error: bad flags, both or neither of `--file` and `--dsn`, or an `--anchor` that is not `<count>:<head>` with a non-negative count and a 64-character head (a 64-character head that is not hex passes this check, never matches, and exits 1) |
+| 2 | usage error: bad flags, both or neither of `--file` and `--dsn`, or an `--anchor` that is not `<count>:<head>` with a non-negative count and a head of 64 hex characters |
 
 `--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
 [`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
@@ -245,8 +245,8 @@ writes.
 
 | Exit | Meaning |
 |---|---|
-| 0 | the document was written (with `--out -`, a failed write to stdout is not detected and still exits 0, so check the output) |
-| 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the file could not be written; the message is on stderr as `trust-root build: ...` |
+| 0 | the document was written |
+| 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the output could not be written (the file, or stdout with `--out -`); the message is on stderr as `trust-root build: ...`. A write to a pipe whose reader has closed ends the process with SIGPIPE instead (Go's behaviour for a broken pipe on stdout), so no exit code of 1 is returned there |
 | 2 | usage error: bad flags, a stray argument, or no `--fulcio` or no `--rekor` |
 
 ## Exit codes
