@@ -3350,6 +3350,12 @@ What the agent does with it, on each pass, for an Application that asks to be pr
   source to carry the plugin (every source a chart from an HTTP or OCI repository), or with more than one source for an
   Application switched from `spec.source` (its restore puts back exactly one).
 
+**Who can set it.** Anyone who can annotate the Application can change what it renders through this annotation, as anyone who
+can edit its spec can change its source ("Who can set the annotation" above applies). It does not open the gate: the new
+sources render through the plugin, the plugin registers what they render, and admission refuses it until a clearance of that
+change is in the grant. Under an ApplicationSet a hand edit is put back by the controller on its next reconcile; under an
+app-of-apps it is drift that a sync of the parent reverts.
+
 The opt-out is unchanged: it puts back what the `sources` parameter holds, which after a follow is the parent's current
 sources. A parent that sets the annotation needs nothing else from the procedure above.
 
