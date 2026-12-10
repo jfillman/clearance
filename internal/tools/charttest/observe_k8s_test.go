@@ -230,7 +230,7 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"unknown format":       {[]string{"--set", "webhook.format=syslog"}, "/webhook/format"},
 		"forwarder no window":  {[]string{"--set", "webhook.format=forwarder", "--set", "webhook.dedupWindow=0"}, "dedupWindow"},
 		"no argo identity":     {[]string{"--set", "argocd.applicationControllerServiceAccount="}, "applicationControllerServiceAccount is required"},
-		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "must be <namespace>/<name>"},
+		"bad argo identity":    {[]string{"--set", "argocd.applicationControllerServiceAccount=nonamespace"}, "/argocd/applicationControllerServiceAccount"},
 		"replaced value":       {[]string{"--set", "rules.argoControllerSubject=system:serviceaccount:a:b"}, "replaced by argocd.applicationControllerServiceAccount"},
 		"bad product domain":   {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
 		"watching Secret kind": {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
@@ -627,6 +627,17 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	}
 	if !found {
 		t.Error("the collector's role does not read the domain's ClearanceGrant group")
+	}
+	// an empty trackingID still strips the tracking annotation; grantAPI names the group read until a domain is set
+	doc, objs = rulesDoc("--set", "grantAPI=legacy.example.net/v1", "--set", "rules.annotations.trackingID=", "--set", "productDomain=clearance.example.org")
+	if args := strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "); !strings.Contains(args, "--grant-api=clearance.example.org/v1") {
+		t.Errorf("grantAPI with a domain: %s", args)
+	}
+	if _, objs = rulesDoc("--set", "grantAPI=legacy.example.net/v1"); !strings.Contains(strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "), "--grant-api=legacy.example.net/v1") {
+		t.Error("grantAPI as written with no domain")
+	}
+	if !strings.Contains(doc, "strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id]") {
+		t.Errorf("strip with an empty trackingID:\n%s", doc)
 	}
 	// a name set explicitly is used as written
 	doc, _ = rulesDoc("--set", "productDomain=clearance.example.org", "--set", "rules.annotations.grant=x.example.net/grant")

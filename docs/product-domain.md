@@ -164,9 +164,9 @@ These keys keep the legacy prefix at every step, and are follow-ups:
 - the wait Job's `clearance.hangar.io/injected` label;
 - the grant-expiry webhook's name (the audit annotation's prefix) and the chart's pod annotation
   `clearance.hangar.io/gate-rule-checksum`;
-- observe-k8s: `productDomain` sets its grant API and annotation names to `D/v1` and `D/...` (a value set explicitly wins). At
-  step 1 leave it empty, or set `grantAPI` and `rules.annotations` to the legacy names; set the domain at step 2, before step 3
-  removes the legacy grants;
+- observe-k8s: `productDomain` moves its grant API (at `grantAPI`'s version) and its annotation names to `D` and `D/...`; an annotation
+  name set in `rules.annotations` is used as written. Like the agent chart, leave `productDomain` empty at step 1 and set it at
+  step 2, before step 3 removes the legacy grants;
 - the published schemas' `$id` (`https://clearance.hangarplatform.dev/schemas/...`): SDK-1's schema base.
 
 ## The cutover (when the owner picks the domain)

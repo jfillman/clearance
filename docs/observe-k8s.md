@@ -445,7 +445,7 @@ The chart's defaults are the product's, not any one platform's (the boundary tes
 | `rules.argoControllerSubject` and the `argocd` namespace | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, **required** (the render fails naming it); `rules.argoControllerSubject` is refused with a pointer to it |
 | the Crossplane service account, and `RolloutWatch` as a composite kind | `rules.crossplaneSubject: ""` and `rules.crossplaneCompositeKinds: []`: no Crossplane rule until set |
 | the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules | not rendered; add them under `rules.extraNoise` |
-| `grantAPI` and `rules.annotations` fixed to the legacy names | follow `productDomain` (empty: the same legacy names as before); a value set explicitly is used as written |
+| `grantAPI` and `rules.annotations` fixed to the legacy names | `grantAPI` keeps the legacy group; with `productDomain` set the collector reads the domain's group. `rules.annotations.*` default to empty and follow `productDomain` (empty: the same legacy names as before); a name set explicitly is used as written |
 
 A deployment that relied on the old defaults sets them in its values; `internal/tools/charttest/testdata/observe-k8s-previous-defaults-values.yaml`
 is that set, and a chart test renders the old rule set from it.

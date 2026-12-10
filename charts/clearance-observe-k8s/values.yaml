@@ -41,10 +41,11 @@ tls:
   caConfigMap: ""
   caKey: ca.crt
 # The product domain (N-7, docs/product-domain.md). Empty: the legacy names, and nothing below changes. Set: the
-# ClearanceGrant group and the gate's annotation names (rules.annotations) are <productDomain>/..., unless a value below
-# names them. Set the same value on the other charts.
+# ClearanceGrant group (grantAPI) and the gate's annotation names (rules.annotations) are <productDomain>/..., except an
+# annotation name set below, which is used as written. Set the same value on the other charts.
 productDomain: ""
-# The ClearanceGrant CRD's group/version (G-ARGO-2). The group is the legacy one; with productDomain set it is the domain.
+# The ClearanceGrant CRD's group/version (G-ARGO-2): the legacy group, as on the Argo CD agent chart. With productDomain set the
+# collector reads <productDomain> at this version instead (leave productDomain empty until migration step 2).
 grantAPI: clearance.hangar.io/v1
 grants:
   # The cluster has the gate (the Argo CD agent and the ClearanceGrant CRD), so the collector lists the grants. Set false on a

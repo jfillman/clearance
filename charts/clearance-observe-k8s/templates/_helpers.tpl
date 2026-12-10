@@ -55,7 +55,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $d -}}
 {{- else -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
 {{- end -}}
-{{- /* The ClearanceGrant group/version the collector reads: the domain's group with productDomain set, else grantAPI as written. */ -}}
+{{- /* The ClearanceGrant group/version the collector reads: grantAPI as written, or with productDomain set the domain's group at grantAPI's version (as the Argo CD agent chart reads the domain from migration step 2). */ -}}
 {{- define "observe.grantAPI" -}}
 {{- if .Values.productDomain -}}{{ include "observe.domain" . }}/{{ (split "/" .Values.grantAPI)._1 }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
 {{- end -}}

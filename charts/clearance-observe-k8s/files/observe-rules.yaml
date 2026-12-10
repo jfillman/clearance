@@ -18,7 +18,7 @@ identities:
 annotations:
   grant: {{ .Values.rules.annotations.grant | default (printf "%s/grant" (include "observe.domain" .)) }}
   rendered: {{ .Values.rules.annotations.rendered | default (printf "%s/rendered" (include "observe.domain" .)) }}
-  strip: [{{ join ", " (.Values.rules.annotations.strip | default (list (printf "%s/tree" (include "observe.domain" .)) (printf "%s/release" (include "observe.domain" .)) .Values.rules.annotations.trackingID)) }}]
+  strip: [{{ join ", " (.Values.rules.annotations.strip | default (without (list (printf "%s/tree" (include "observe.domain" .)) (printf "%s/release" (include "observe.domain" .)) (.Values.rules.annotations.trackingID | default "argocd.argoproj.io/tracking-id")) "")) }}]
   tracking_id: {{ .Values.rules.annotations.trackingID }}
   # What a controller keeps on an object it manages is not a rendered field: hashing ignores it (an entry ending in "/" is a prefix).
   controller_owned: [{{ range $i, $a := .Values.rules.annotations.controllerOwned }}{{ if $i }}, {{ end }}{{ $a | quote }}{{ end }}]

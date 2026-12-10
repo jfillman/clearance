@@ -19,8 +19,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   hard-coded `argocd` namespace, and `argocd.namespace` is empty (the controller's namespace) unless Applications live
   elsewhere. `rules.crossplaneSubject` and `rules.crossplaneCompositeKinds` default to empty (no Crossplane rule), and the
   `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules are no longer rendered; add them under
-  `rules.extraNoise`. `grantAPI` and `rules.annotations.*` follow the new `productDomain` value (empty: the same legacy names
-  as before; a value set explicitly wins). Chart comments that named clusters are generic. The boundary test now reads every
+  `rules.extraNoise`. The new `productDomain` value moves the grant API group (`grantAPI` keeps the legacy group) and the annotation names (`rules.annotations.*` default to empty); with it empty the names are the same as before, and an annotation name set explicitly is used as written. Chart comments that named clusters are generic. The boundary test now reads every
   chart's `values.yaml` and the embedded default rules and fails on a Hangar name; the only names it allows are the product's
   legacy API group and OpenShift GitOps' own service accounts.
 
