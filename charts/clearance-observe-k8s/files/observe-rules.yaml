@@ -18,7 +18,7 @@ identities:
 annotations:
   grant: {{ .Values.rules.annotations.grant | default (printf "%s/grant" (include "observe.domain" .)) }}
   rendered: {{ .Values.rules.annotations.rendered | default (printf "%s/rendered" (include "observe.domain" .)) }}
-  strip: [{{ join ", " (.Values.rules.annotations.strip | default (without (list (printf "%s/tree" (include "observe.domain" .)) (printf "%s/release" (include "observe.domain" .)) (.Values.rules.annotations.trackingID | default "argocd.argoproj.io/tracking-id")) "")) }}]
+  strip: [{{ $d := include "observe.domain" . }}{{ $legacy := (split "/" .Values.grantAPI)._0 }}{{ $keys := list (printf "%s/tree" $d) (printf "%s/release" $d) (.Values.rules.annotations.trackingID | default "argocd.argoproj.io/tracking-id") }}{{ if ne $d $legacy }}{{ $keys = concat $keys (list (printf "%s/grant" $legacy) (printf "%s/rendered" $legacy) (printf "%s/tree" $legacy) (printf "%s/release" $legacy)) }}{{ end }}{{ join ", " (.Values.rules.annotations.strip | default (without $keys "")) }}]
   tracking_id: {{ .Values.rules.annotations.trackingID }}
   # What a controller keeps on an object it manages is not a rendered field: hashing ignores it (an entry ending in "/" is a prefix).
   controller_owned: [{{ range $i, $a := .Values.rules.annotations.controllerOwned }}{{ if $i }}, {{ end }}{{ $a | quote }}{{ end }}]

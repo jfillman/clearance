@@ -611,7 +611,7 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	// a product domain moves the group and the names
 	doc, objs = rulesDoc("--set", "productDomain=clearance.example.org")
 	for _, want := range []string{"grant: clearance.example.org/grant", "rendered: clearance.example.org/rendered",
-		`strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id]`} {
+		`strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id, clearance.hangar.io/grant, clearance.hangar.io/rendered, clearance.hangar.io/tree, clearance.hangar.io/release]`} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("product domain: %q missing:\n%s", want, doc)
 		}
@@ -636,7 +636,7 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	if _, objs = rulesDoc("--set", "grantAPI=legacy.example.net/v1"); !strings.Contains(strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "), "--grant-api=legacy.example.net/v1") {
 		t.Error("grantAPI as written with no domain")
 	}
-	if !strings.Contains(doc, "strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id]") {
+	if !strings.Contains(doc, "strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id, legacy.example.net/grant") {
 		t.Errorf("strip with an empty trackingID:\n%s", doc)
 	}
 	// a name set explicitly is used as written
