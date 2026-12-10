@@ -146,3 +146,70 @@ func TestAMissingOrEmptyCAMapStillRenders(t *testing.T) {
 		})
 	}
 }
+
+// CF-15: with plain http off, the chart's Slack deployment reaches the core and the api over https and trusts the CA; without
+// the CA ConfigMap the chart refuses; the web UI and grc keep their refusal; the api's core URL is the same in both modes.
+func TestSlackReachesTheCoreOverHTTPSWhenPlainHTTPIsOff(t *testing.T) {
+	slackArgs := []string{"-f", valuesFile("slack-values.yaml"), "--set", "tls.enabled=true", "--set", "tls.plainHttp=false", "--set", "httpRoutes.slack.enabled=false"}
+	out, err := helm(t, append(append([]string{}, slackArgs...), "--set", "slack.tls.caConfigMap=private-ca")...)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	objs := decodeDocs(t, out)
+	d := objs["Deployment/<nil>/t-clearance-slack"]
+	if d == nil {
+		t.Fatal("no slack Deployment")
+	}
+	e := env(container(t, d))
+	if e["CLEARANCE_URL"] != "https://t-clearance-core.clearance.svc:8443" || e["CLEARANCE_API_URL"] != "https://t-clearance-api.clearance.svc:8443" {
+		t.Errorf("urls = %q, %q", e["CLEARANCE_URL"], e["CLEARANCE_API_URL"])
+	}
+	if e["CLEARANCE_CA_FILE"] != "/etc/clearance-ca/ca.crt" {
+		t.Errorf("CLEARANCE_CA_FILE = %q", e["CLEARANCE_CA_FILE"])
+	}
+
+	if out, err := helm(t, slackArgs...); err == nil || !strings.Contains(out, "slack.tls.caConfigMap") {
+		t.Errorf("want a refusal naming slack.tls.caConfigMap without the CA; got err=%v %q", err, out)
+	}
+	for _, c := range []string{"grc", "web"} {
+		args := append(append([]string{}, slackArgs...), "--set", "slack.tls.caConfigMap=private-ca", "--set", c+".enabled=true")
+		if c == "grc" {
+			args = append(args, "-f", valuesFile("grc-values.yaml"))
+		}
+		if c == "web" {
+			args = append(args, "--set", "web.publicURL=https://c", "--set", "web.issuer=https://i", "--set", "web.clientSecret.existingSecret=s")
+		}
+		if out, err := helm(t, args...); err == nil || !strings.Contains(out, "tls.plainHttp false is not supported with "+c) {
+			t.Errorf("%s: want the existing refusal; got err=%v %q", c, err, out)
+		}
+	}
+}
+
+func TestSlackKeepsPlainURLsWhilePlainHTTPIsOn(t *testing.T) {
+	out, err := helm(t, "-f", valuesFile("slack-values.yaml"), "--set", "tls.enabled=true")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	e := env(container(t, decodeDocs(t, out)["Deployment/<nil>/t-clearance-slack"]))
+	if e["CLEARANCE_URL"] != "http://t-clearance-core.clearance.svc:8080" || e["CLEARANCE_API_URL"] != "http://t-clearance-api.clearance.svc:8080" {
+		t.Errorf("urls = %q, %q", e["CLEARANCE_URL"], e["CLEARANCE_API_URL"])
+	}
+}
+
+func TestTheAPIsCoreURLIsTheSameInBothModes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"plain on":  {[]string{"--set", "tls.enabled=true"}, "http://t-clearance-core.clearance.svc:8080"},
+		"plain off": {[]string{"--set", "tls.enabled=true", "--set", "tls.plainHttp=false", "--set", "web.enabled=false", "--set", "grc.enabled=false", "--set", "slack.enabled=false", "--set", "httpRoutes.core.enabled=false", "--set", "httpRoutes.api.enabled=false", "--set", "httpRoutes.web.enabled=false", "--set", "httpRoutes.slack.enabled=false"}, "https://t-clearance-core.clearance.svc:8443"},
+		"tls off":   {nil, "http://t-clearance-core.clearance.svc:8080"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs := render(t, append([]string{"-f", valuesFile("full-values.yaml")}, tc.args...)...)
+			if v := env(container(t, find(objs, "Deployment", "t-clearance-api")))["CLEARANCE_CORE_URL"]; v != tc.want {
+				t.Errorf("CLEARANCE_CORE_URL = %q, want %q", v, tc.want)
+			}
+		})
+	}
+}
