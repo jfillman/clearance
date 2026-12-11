@@ -20,7 +20,7 @@ import (
 // the paths, the proposer's or an approver's name, the checks or the reasons. docs/grc-push.md prints this table and
 // a test holds the outbound payload to it.
 var EvidenceFields = map[string]string{
-	"origin":         "who made the change: person, agent or automation (the proposer's kind, never a name)",
+	"origin":         "who made the change: person, agent, system or unknown (the proposer's kind, never a name)",
 	"tier":           "the clearance tier, 0 to 3",
 	"state":          "the change's current state: cleared, or superseded or exception when it was cleared and has since been replaced or flagged",
 	"app":            "the application's name",

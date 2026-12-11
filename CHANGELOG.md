@@ -11,6 +11,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- **Proposer kind `system` (CF-21; additive, a new value in the public contract).** A change a Clearance component
+  registers on its own, with no person or agent behind it that Clearance can name, now records `proposerKind: system`
+  (`proposer_kind` on the change, in the token's and the attestation's `provenance`, and as the GRC push's `origin`). The
+  classifier treats it exactly as `person`: same tier, reasons and decision. The request parser and the change-request
+  schema accept it; any other unknown kind is still refused. The Go and Python clients already carry the kind as a plain
+  string, so older clients accept it too; code that switches on the kind should treat `system` as `person`
+  (`docs/gate.md`, "Proposer kinds"; `docs/consumers.md`). `clearance register` and `clearance terraform` accept it in
+  `--proposer-kind`, as they accept every kind the core does.
 - A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
   (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
@@ -51,6 +59,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The Argo CD plugin no longer records a person as the proposer of every change it registers: it sees a pushed commit,
+  not who pushed it, and now registers with proposer kind `system` (was `person`; the proposer stays `system:argocd-cmp`).
+  No decision changes; only the recorded kind does.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those

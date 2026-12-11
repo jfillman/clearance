@@ -359,7 +359,7 @@ func registration(cfg Config, tree *Tree) (*client.ChangeRequest, error) {
 		paths = []string{"."}
 	}
 	return &client.ChangeRequest{App: cfg.App, Env: cfg.Env, Cluster: cfg.Cluster, Repo: repo, PR: 0, Head: cfg.Revision,
-		Proposer: "system:argocd-cmp", ProposerKind: "person", Protected: true, TreeDigest: tree.Root, Paths: paths,
+		Proposer: "system:argocd-cmp", ProposerKind: "system", Protected: true, TreeDigest: tree.Root, Paths: paths,
 		LinesChanged: 0, Objects: objs,
 		// A pushed commit has no CI run and no provenance check of its own: only the render is known. A tree that
 		// no earlier change cleared therefore cannot clear by policy at tier 1 (checks:ci,provenance...), it holds.

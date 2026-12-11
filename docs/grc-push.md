@@ -70,7 +70,7 @@ change is read into an item.
 
 | Property | Type | What |
 | --- | --- | --- |
-| `origin` | string | who made the change: `person`, `agent`, `automation` (the proposer's kind, never a name) |
+| `origin` | string | who made the change: `person`, `agent`, `system` or `unknown` (the proposer's kind, never a name) |
 | `tier` | int | the clearance tier, 0 to 3 |
 | `state` | string | the change's current state: `cleared`, or `superseded` or `exception` once it was cleared and has since been replaced or flagged |
 | `app`, `env` | string | the application's and environment's names |

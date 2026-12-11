@@ -56,10 +56,11 @@ var (
 	imageField  = regexp.MustCompile(`^/spec/(template/spec/|jobTemplate/spec/template/spec/)?(init)?[cC]ontainers/\d+/image\z`)
 )
 
-// States, proposer kinds and object ops.
+// States, proposer kinds and object ops. Proposer kind system is a change a Clearance component registers on its own,
+// with no person or agent behind it that Clearance can name (the Argo CD plugin); the classifier treats it as person.
 var (
 	States        = []string{StateHolding, StateCleared, StateDenied, StateExpired, StateSuperseded, StateDegraded, StateException}
-	ProposerKinds = []string{"person", "agent", "unknown"}
+	ProposerKinds = []string{"person", "agent", "system", "unknown"}
 	// ProvenanceReasons are why a proposer is unknown, as a verifier says it (request provenanceReason).
 	ProvenanceReasons = []string{ProvenanceUnvouchedCommits, ProvenanceUnrecordedAgent}
 	ops               = []string{"added", "changed", "removed", "unchanged"} // unchanged: in the rendered tree, not in the diff

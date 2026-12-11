@@ -212,7 +212,7 @@ func ParseRequest(v any) (ChangeRequest, error) {
 		return r, err
 	}
 	if !slices.Contains(ProposerKinds, r.ProposerKind) {
-		return r, bad("proposerKind is person, agent or unknown")
+		return r, bad("proposerKind is person, agent, system or unknown")
 	}
 	if perr := parseProvenanceReason(d, &r); perr != nil {
 		return r, perr
