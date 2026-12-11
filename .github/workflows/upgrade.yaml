@@ -31,9 +31,10 @@ env:
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
 jobs:
-  # The starting releases: the latest earlier tag (the existing path, which may be a patch of this minor) and the latest
-  # patch of the previous minor (1.0 criterion 9: an install two minors back must reach this release too). One leg when
-  # they are the same tag.
+  # The starting releases (tools/upgrade-test/plan.sh, from the stable tags that do not contain HEAD): the latest earlier
+  # tag (the existing path, which may be a patch of this minor) and the latest patch of the minor before that tag's minor
+  # (1.0 criterion 9: an install one minor further back must reach this release too). The legs come from the tags alone,
+  # not from VERSION, so the release run (VERSION already bumped) tests the same two. One leg when there is no earlier minor.
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -47,20 +48,9 @@ jobs:
       - id: tags
         run: |
           set -euo pipefail
-          tags="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --no-contains HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)"
-          latest="$(echo "$tags" | tail -1)"
-          test -n "$latest"
-          cur="$(tr -d '[:space:]' < VERSION)"
-          curminor="${cur%.*}"
-          # the newest tag whose major.minor is strictly below the candidate's, then its latest patch
-          prevminor="$(echo "$tags" | awk -v cur="${curminor}" '
-            function key(v, a) { split(substr(v, 2), a, "."); return a[1] * 1000000 + a[2] }
-            BEGIN { split(cur, c, "."); ck = c[1] * 1000000 + c[2] }
-            key($0) < ck { last = $0 } END { print last }')"
-          echo "candidate $cur, latest earlier tag $latest, latest patch of the previous minor ${prevminor:-none}"
-          legs="[\"$latest\"]"
-          if [ -n "$prevminor" ] && [ "$prevminor" != "$latest" ]; then legs="[\"$latest\",\"$prevminor\"]"; fi
-          echo "matrix={\"from\":$legs}" >> "$GITHUB_OUTPUT"
+          matrix="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --no-contains HEAD | tools/upgrade-test/plan.sh)"
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   upgrade:
     name: upgrade (from ${{ matrix.from }})
     needs: plan
