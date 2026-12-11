@@ -265,7 +265,10 @@ func TestVerifyDefaultsToWallClock(t *testing.T) {
 	c := claims()
 	c.IssuedAt = time.Now().Unix()
 	c.Expires = c.IssuedAt + 60
-	live, _ := token.Issue(bg, s, c)
+	live, err := token.Issue(bg, s, c)
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
 	if _, err := token.VerifyJWT(bg, live.JWT, ks, token.Options{Issuer: "clearance"}); err != nil {
 		t.Errorf("live token: %v", err)
 	}
@@ -574,7 +577,10 @@ func TestNewKeySignerRefusals(t *testing.T) {
 	if _, err := token.NewKeySigner(nil); err == nil {
 		t.Error("nil key accepted")
 	}
-	k384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	k384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate P-384 key: %v", err)
+	}
 	if _, err := token.NewKeySigner(k384); err == nil {
 		t.Error("P-384 key accepted")
 	}
@@ -603,10 +609,16 @@ func pemOf(typ string, der []byte) []byte {
 }
 
 func TestParseKeyPEMForms(t *testing.T) {
-	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate P-256 key: %v", err)
+	}
 	sec1, _ := x509.MarshalECPrivateKey(k)
 	pkcs8, _ := x509.MarshalPKCS8PrivateKey(k)
-	k384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	k384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatalf("generate P-384 key: %v", err)
+	}
 	pkcs8384, _ := x509.MarshalPKCS8PrivateKey(k384)
 	sec1384, _ := x509.MarshalECPrivateKey(k384)
 	_, edPriv, _ := ed25519.GenerateKey(rand.Reader)
