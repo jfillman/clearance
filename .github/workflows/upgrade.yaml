@@ -45,6 +45,8 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+      - name: test the plan script
+        run: tools/upgrade-test/plan_test.sh
       - id: tags
         run: |
           set -euo pipefail
