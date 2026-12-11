@@ -54,7 +54,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - The Argo CD plugin's kustomize edits (security hardening) end their flags with `--` before the first value for `set image`,
   `set replicas`, `add label`, `add annotation` and `add component` (as `nameprefix`, `namesuffix` and `namespace` already did), so
   a value from an Application's `spec.source.kustomize` that starts with `-` is never read as a flag. A kustomize component path
-  that is absolute, or climbs out of the repository checkout, is now refused as a source error naming `kustomize.components[i]`
+  that is absolute, or climbs out of the repository checkout (symlinks are resolved), is now refused as a source error naming `kustomize.components[i]`
   (also with `ignoreMissingComponents`), as Argo CD's repo server refuses it; `../../components/x` that stays inside the checkout
   still renders. No flag, value, chart or API change.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less

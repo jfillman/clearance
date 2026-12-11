@@ -75,10 +75,19 @@ func write(t *testing.T, root, rel, content string) {
 // gitRepo makes a local repository with the files committed on branch main and returns its path.
 func gitRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
+	return gitRepoWith(t, files, nil)
+}
+
+// gitRepoWith is gitRepo, with a hook that runs on the work tree before the commit (for symlinks).
+func gitRepoWith(t *testing.T, files map[string]string, setup func(dir string)) string {
+	t.Helper()
 	need(t, "git")
 	dir := t.TempDir()
 	for k, v := range files {
 		write(t, dir, k, v)
+	}
+	if setup != nil {
+		setup(dir)
 	}
 	r := &recorder{}
 	for _, a := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "x"}} {
@@ -854,5 +863,86 @@ func TestKustomizeComponentBounds(t *testing.T) {
 	}
 	if !edited(r) {
 		t.Errorf("no kustomize edit ran: %v", r.calls)
+	}
+}
+
+// TestKustomizeComponentSymlinks: the checkout-wide symlink scan (CheckSymlinksIn) refuses a committed link that leaves the
+// checkout, so the component check is the second line: it also catches a link that appears after that scan (here, made by
+// the first `kustomize edit`). A component that exists is resolved through symlinks (the last element and any intermediate
+// directory); one landing outside the checkout is refused with or without ignoreMissingComponents, before `add component`.
+// A link to another place inside the checkout is accepted.
+func TestKustomizeComponentSymlinks(t *testing.T) {
+	need(t, "git")
+	outside := t.TempDir()
+	write(t, outside, "c/kustomization.yaml", "kind: Component\n")
+	repo := gitRepoWith(t, map[string]string{"apps/app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"},
+		func(dir string) {
+			if err := os.Symlink("../../components/x", filepath.Join(dir, "apps/app/in")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		})
+	run := func(comps []string, ignore bool) (*recorder, error) {
+		r := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+			if name == "kustomize" {
+				if len(args) > 1 && args[0] == "edit" && args[1] == "set" { // `set namespace`: the links appear after the scan
+					app := dir // edits run in the source directory
+					_ = os.Symlink(filepath.Join(outside, "c"), filepath.Join(app, "out"))
+					_ = os.Symlink(outside, filepath.Join(app, "link"))
+				}
+				return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+			}
+			return nil, false, nil
+		}}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "apps/app",
+			Kustomize: &Kustomize{Namespace: "other", Components: comps, IgnoreMissingComponents: ignore}}}})
+		return r, err
+	}
+	addedComponent := func(r *recorder) bool {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && len(c) > 3 && c[1] == "edit" && c[2] == "add" && c[3] == "component" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, ignore := range []bool{false, true} {
+		for _, c := range []string{"out", "link/c"} {
+			r, err := run([]string{c}, ignore)
+			if err == nil || !IsSources(err) || !strings.Contains(err.Error(), "kustomize.components[0]") {
+				t.Errorf("%q (ignoreMissing=%v): want a source error naming kustomize.components[0], got %v", c, ignore, err)
+			}
+			if addedComponent(r) {
+				t.Errorf("%q (ignoreMissing=%v): refused, but add component ran: %v", c, ignore, r.calls)
+			}
+		}
+		r, err := run([]string{"in"}, ignore)
+		if err != nil {
+			t.Fatalf("a symlink to a directory inside the checkout (ignoreMissing=%v): %v", ignore, err)
+		}
+		if !addedComponent(r) {
+			t.Errorf("ignoreMissing=%v: no add component ran for an in-checkout link: %v", ignore, r.calls)
+		}
+	}
+	// A path that does not exist keeps the lexical check: ignoreMissingComponents skips it.
+	if _, err := run([]string{"missing"}, true); err != nil {
+		t.Errorf("a missing component with ignoreMissingComponents: %v", err)
+	}
+}
+
+// TestComponentInsideRoot is the symlink rule on its own: resolved against the resolved root, a missing path passes, and
+// a resolution error other than not-exist is a refusal.
+func TestComponentInsideRoot(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, root, "a/c/kustomization.yaml", "kind: Component\n")
+	write(t, outside, "c/kustomization.yaml", "kind: Component\n")
+	for l, target := range map[string]string{"in": filepath.Join(root, "a/c"), "out": filepath.Join(outside, "c"), "dir": outside, "loop": "loop"} {
+		if err := os.Symlink(target, filepath.Join(root, l)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	for p, ok := range map[string]bool{"a/c": true, "in": true, "missing": true, "out": false, "dir/c": false, "dir": false, "loop": false} {
+		if err := componentInsideRoot(root, filepath.Join(root, p)); (err == nil) != ok {
+			t.Errorf("%q: ok=%v, got %v", p, ok, err)
+		}
 	}
 }

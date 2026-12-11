@@ -3,7 +3,9 @@ package argosrc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -134,6 +136,12 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				return nil, srcErrorf("kustomize.components[%d]: %q is outside the repository", pos, i, c)
 			}
+			// A component that exists is also resolved through symlinks (the final element and any intermediate
+			// directory): a link to a place outside the checkout is refused. A path that does not exist keeps the
+			// lexical check alone, so ignoreMissingComponents may still skip it.
+			if err := componentInsideRoot(root, filepath.Join(appPath, c)); err != nil {
+				return nil, srcErrorf("kustomize.components[%d]: %q %v", pos, i, c, err)
+			}
 		}
 		found := k.Components
 		if k.IgnoreMissingComponents {
@@ -260,4 +268,26 @@ func sortedSpecNames() []string {
 	}
 	sort.Strings(ns)
 	return ns
+}
+
+// componentInsideRoot is the symlink half of the component bounds check: when full exists, it is resolved (the last
+// element and every intermediate directory) and must land inside the resolved root. A path that does not exist passes
+// (the lexical check already ran, and ignoreMissingComponents may skip it); any other resolution error is a refusal.
+func componentInsideRoot(root, full string) error {
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("cannot be resolved: %v", err)
+		}
+		return nil
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("cannot be checked: the repository root cannot be resolved: %v", err)
+	}
+	rel, err := filepath.Rel(realRoot, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("is outside the repository (resolved through a symlink)")
+	}
+	return nil
 }
