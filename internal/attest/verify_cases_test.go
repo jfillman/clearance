@@ -688,6 +688,27 @@ func TestCheckInclusionProofReportsAnAbsentProof(t *testing.T) {
 	}
 }
 
+// Pins today's behaviour with more than one Rekor entry: the first entry without an inclusion proof ends the check
+// and the proof is reported absent, even when another entry carries one. Bundles carry one tlog entry today; a change
+// to check every entry would change this test on purpose.
+func TestCheckInclusionProofStopsAtTheFirstEntryWithoutAProof(t *testing.T) {
+	withProof := proofBundle(t, 5, nil).VerificationMaterial.TlogEntries[0]
+	noProof := withProof
+	noProof.InclusionProof = nil
+
+	b := proofBundle(t, 5, nil)
+	b.VerificationMaterial.TlogEntries = append(b.VerificationMaterial.TlogEntries[:0], noProof, withProof)
+	if present, err := attest.CheckInclusionProof(marshal(t, b)); err != nil || present {
+		t.Errorf("first entry without a proof, second with one: got present=%v err=%v, want absent", present, err)
+	}
+
+	b = proofBundle(t, 5, nil)
+	b.VerificationMaterial.TlogEntries = append(b.VerificationMaterial.TlogEntries[:0], withProof, noProof)
+	if present, err := attest.CheckInclusionProof(marshal(t, b)); err != nil || present {
+		t.Errorf("first entry with a proof, second without: got present=%v err=%v, want absent", present, err)
+	}
+}
+
 func bigOne() *big.Int { return big.NewInt(1) }
 
 func elliptic256() elliptic.Curve { return elliptic.P256() }
