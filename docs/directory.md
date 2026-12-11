@@ -72,10 +72,10 @@ Clearance stores no owner for an app. The owner group is set on each change when
 What happens when the same change is registered again (same repository, pull request and head):
 
 - A change that is still holding takes the new owner (`TestReRegisteringAHoldingChangeTakesTheNewOwner`, `internal/gate/gate_test.go`).
-- A decided change (cleared, denied, an exception) is returned as it stands. A different owner is ignored and no error is raised.
-- A new head on the pull request is a new change. It gets the owner current at that time.
+- A decided change (cleared, denied, an exception) keeps its owner and its decision. A different owner is ignored and no error is raised. A new proposer or source name in the registration is still added to the change's people and recorded as `deploy.people`.
+- A new head on the pull request is a new change. It gets the owner current at that time. The exception is a saved Terraform plan: its change is keyed by repository, workspace and plan digest, not by head, so a new head that registers an already-decided plan returns the existing change with its old owner.
 
-No API route, CLI command or admin tool changes an owner. To change who owns an app, change the owner in the directory (the Backstage catalog, or the `apps:` map of the file). The file is re-read every 10 seconds and each valid load is recorded as `directory.load` (see [Changes are evidence](#changes-are-evidence)). Then re-register the holding change, or push a new head. A decided change keeps its owner, and its evidence records are never rewritten.
+No API route, CLI command or admin tool changes an owner. To change who owns an app, change the owner in the directory (the Backstage catalog, or the `apps:` map of the file). The file is re-read every 10 seconds by default (`CLEARANCE_DIRECTORY_POLL_SECONDS`), and a Backstage owner lookup is cached for 300 seconds, so an owner update can take that long to show. Each valid file load is recorded as `directory.load` (see [Changes are evidence](#changes-are-evidence)). Then re-register the holding change, or push a new head. A decided change keeps its owner, and its evidence records are never rewritten.
 
 ## Doctor
 
