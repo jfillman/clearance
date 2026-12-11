@@ -255,6 +255,7 @@ func (s *Server) BreakReadsForTest() {
 // ColdAndBreakStatementIndexForTest drops the index and breaks the store's reads with the background goroutine stopped, so a read that
 // began before the call cannot finish after it and warm the index again; the goroutine then starts again and finds the store down.
 func (s *Server) ColdAndBreakStatementIndexForTest() {
+	s.waitWarmForTest() // the startup warm of the revocation and receipt indexes is done: none of its reads is refused and counted
 	s.fault()
 	s.pauseStatementLoop(func() {
 		s.ColdStatementIndexForTest()
