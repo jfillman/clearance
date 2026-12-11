@@ -54,7 +54,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Images) > 0 {
-		args := []string{"set", "image"}
+		args := []string{"set", "image", "--"}
 		for _, im := range k.Images {
 			args = append(args, env.Subst(im))
 		}
@@ -63,7 +63,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Replicas) > 0 {
-		args := []string{"set", "replicas"}
+		args := []string{"set", "replicas", "--"}
 		for _, r := range k.Replicas {
 			n, err := replicaCount(r.Count)
 			if err != nil {
@@ -86,6 +86,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		if k.LabelIncludeTemplates {
 			args = append(args, "--include-templates")
 		}
+		args = append(args, "--") // the flags above are ours; what follows is tenant input
 		labels := map[string]string{}
 		for n, v := range k.CommonLabels {
 			labels[n] = env.Subst(v)
@@ -102,6 +103,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		if k.ForceCommonAnnotations {
 			args = append(args, "--force")
 		}
+		args = append(args, "--")
 		ann := map[string]string{}
 		for n, v := range k.CommonAnnotations {
 			if k.CommonAnnotationsEnvsubst {
@@ -122,6 +124,17 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Components) > 0 {
+		// A component path is tenant input: it must stay inside the checkout (Argo CD's repo server refuses the
+		// same), with or without ignoreMissingComponents. Climbing out of appPath but staying in root is fine.
+		for i, c := range k.Components {
+			if filepath.IsAbs(c) {
+				return nil, srcErrorf("kustomize.components[%d]: %q is an absolute path; a component must be inside the repository", pos, i, c)
+			}
+			rel, err := filepath.Rel(root, filepath.Join(appPath, c))
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return nil, srcErrorf("kustomize.components[%d]: %q is outside the repository", pos, i, c)
+			}
+		}
 		found := k.Components
 		if k.IgnoreMissingComponents {
 			found = nil
@@ -132,7 +145,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 			}
 		}
 		if len(found) > 0 {
-			if err := edit(append([]string{"add", "component"}, found...)...); err != nil {
+			if err := edit(append([]string{"add", "component", "--"}, found...)...); err != nil {
 				return nil, err
 			}
 		}

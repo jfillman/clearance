@@ -759,3 +759,100 @@ func TestFileDependencyMustSatisfyItsVersionConstraint(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// TestKustomizeEditArgs: every value from the Application's kustomize options is tenant input, so each
+// `kustomize edit` ends its own flags with `--` before the first value, and a value that starts with `-` is never read
+// as a flag. Uses a fake kustomize, so it needs git but not kustomize.
+func TestKustomizeEditArgs(t *testing.T) {
+	need(t, "git")
+	repo := gitRepo(t, map[string]string{"app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"})
+	fake := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+		if name == "kustomize" {
+			return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+		}
+		return nil, false, nil
+	}}
+	run := func(k *Kustomize) (*recorder, error) {
+		r := &recorder{fake: fake.fake}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "app", Kustomize: k}}})
+		return r, err
+	}
+	edits := func(r *recorder) (out []string) {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && c[1] == "edit" {
+				out = append(out, strings.Join(c[2:], " "))
+			}
+		}
+		return
+	}
+	r, err := run(&Kustomize{
+		Images: []string{"-img=x:1"}, Replicas: []KustomizeRep{{Name: "-web", Count: []byte(`2`)}},
+		CommonLabels: map[string]string{"-l": "v"}, ForceCommonLabels: true, LabelWithoutSelector: true, LabelIncludeTemplates: true,
+		CommonAnnotations: map[string]string{"-a": "v"}, ForceCommonAnnotations: true,
+		Components: []string{"-comp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(edits(r), "\n")
+	want := strings.Join([]string{
+		"set image -- -img=x:1",
+		"set replicas -- -web=2",
+		"add label --force --without-selector --include-templates -- -l:v",
+		"add annotation --force -- -a:v",
+		"add component -- -comp",
+	}, "\n")
+	if got != want {
+		t.Errorf("kustomize edit calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestKustomizeComponentBounds: a component path from the Application must stay inside the checkout, with or without
+// ignoreMissingComponents; a path that leaves appPath but stays in the checkout is fine. A refused path runs no
+// `kustomize edit`.
+func TestKustomizeComponentBounds(t *testing.T) {
+	need(t, "git")
+	repo := gitRepo(t, map[string]string{"apps/app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"})
+	run := func(comps []string, ignore bool) (*recorder, error) {
+		r := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+			if name == "kustomize" {
+				return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+			}
+			return nil, false, nil
+		}}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "apps/app",
+			Kustomize: &Kustomize{Components: comps, IgnoreMissingComponents: ignore}}}})
+		return r, err
+	}
+	edited := func(r *recorder) bool {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && c[1] == "edit" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, ignore := range []bool{false, true} {
+		for _, c := range []string{"/etc/passwd", "../../../outside", "../../..", "ok/../../../../x"} {
+			r, err := run([]string{c}, ignore)
+			if err == nil || IsUnsupported(err) || !IsSources(err) || !strings.Contains(err.Error(), "kustomize.components[0]") {
+				t.Errorf("%q (ignoreMissing=%v): want a source error naming kustomize.components[0], got %v", c, ignore, err)
+			}
+			if edited(r) {
+				t.Errorf("%q (ignoreMissing=%v): refused, but kustomize edit ran: %v", c, ignore, r.calls)
+			}
+		}
+		// The second entry is the bad one: the index names it and nothing runs.
+		r, err := run([]string{"../../components/x", "/abs"}, ignore)
+		if err == nil || !strings.Contains(err.Error(), "kustomize.components[1]") || edited(r) {
+			t.Errorf("ignoreMissing=%v: want components[1] refused with no edit, got %v %v", ignore, err, r.calls)
+		}
+	}
+	r, err := run([]string{"../../components/x"}, false)
+	if err != nil {
+		t.Fatalf("../../components/x is inside the checkout: %v", err)
+	}
+	if !edited(r) {
+		t.Errorf("no kustomize edit ran: %v", r.calls)
+	}
+}
