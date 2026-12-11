@@ -292,6 +292,8 @@ func TestMainHelper(t *testing.T) {
 		}
 	}
 	main()
+	// exit here so the test runner never prints its own PASS line to stdout: the parent asserts on main's output only
+	os.Exit(0)
 }
 
 func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -330,7 +332,7 @@ func TestMainDispatchAndExitCodes(t *testing.T) {
 		t.Errorf("policy usage: %d %q", code, errOut)
 	}
 	out, errOut, code = runMain(t, "normalize", "--source", "eks", eksFixture)
-	if code != 0 || strings.Count(out, "\n") == 0 {
+	if code != 0 || strings.Count(out, "\n") == 0 || !strings.Contains(out, `"managed-1"`) || strings.Contains(out, "PASS") {
 		t.Errorf("normalize: %d %q", code, errOut)
 	}
 	// no command and no flag is `run`, which with nothing configured refuses (it never starts a listener)
