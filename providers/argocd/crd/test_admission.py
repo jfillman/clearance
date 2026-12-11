@@ -876,7 +876,8 @@ def run_bypass(deny):
         check("admit: the listed object at its hash with other content (the policy does not bind the content)", True,
               sh(["apply", "-f", "-"], dict(cm("app-cm", H1), data={"k": "changed-by-argo", "extra": "x"}), ARGO),
               gap="the stamp's content is not checked (docs/gate.md, Not checked by the policy): anyone running as Argo's controller "
-                  "can write any content under a listed key at its listed hash; the CMP's digest and the agent's drift scan are the check")
+                  "can write any content under a listed key at its listed hash; the CMP's digest and the agent's drift scan are the check "
+                  "(tracked by the architect (M-88))")
         sh(["apply", "-f", "-"], cm("app-cm", H1))
         check("a label edit on the object does not matter: the listed object keeps admitting with extra labels", True,
               patch_cm("app-cm", {"metadata": {"labels": {"x": "y"}}}))
@@ -924,13 +925,13 @@ def run_bypass(deny):
               sh(["create", "-f", "-"], wait_job("wait-tmpl-meta", job={"template": {"metadata": {"labels": marker, "annotations": {"x": "y"}},
                  "spec": wait_job("x")["spec"]["template"]["spec"]}}), ARGO),
               gap="the exemption allowlists Job spec, pod spec and container fields but not metadata: extra annotations or labels on the "
-                  "pod template are admitted")
+                  "pod template are admitted (tracked by the architect (M-88))")
         doc = wait_job("wait-extra-ann")
         doc["metadata"]["annotations"]["example.com/extra"] = "1"
         doc["metadata"]["labels"]["example.com/extra"] = "1"
         check("admit: the wait Job with an extra Job annotation and label", True, sh(["create", "-f", "-"], doc, ARGO),
               gap="Job metadata (annotations, labels, ownerReferences, finalizers) is outside the exemption's allowlist; only the spec is held. "
-                  "The U4 notes claim an unexpected annotation is refused under Deny: it is not")
+                  "The U4 notes claim an unexpected annotation is refused under Deny: it is not (tracked by the architect (M-88))")
         doc = wait_job("wait-hook-list")
         doc["metadata"]["annotations"]["argocd.argoproj.io/hook"] = "PreSync,PostSync"
         check("refuse: the hook annotation PreSync,PostSync (must be exactly PreSync)", False, sh(["create", "-f", "-"], doc, ARGO),
@@ -965,10 +966,10 @@ def run_bypass(deny):
               sh(["patch", "deployment", "web", "-n", "prot", "--subresource=status", "--type=merge", "-p",
                   '{"status":{"observedGeneration":1}}'], who=ARGO),
               gap="a subresource write by Argo's controller is not matched: status and scale are not stamped. The main resource stays "
-                  "gated, and spec cannot be changed through them for Deployments (scale reaches spec.replicas only)")
+                  "gated, and spec cannot be changed through them for Deployments (scale reaches spec.replicas only) (tracked by the architect (M-88))")
         check("not matched: the scale subresource changes spec.replicas of a listed Deployment with no stamp change", True,
               sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":3}}'], who=ARGO),
-              gap="spec.replicas is writable through /scale by Argo's controller with no grant check (by design: the gate is on the main resource)")
+              gap="spec.replicas is writable through /scale by Argo's controller with no grant check (by design: the gate is on the main resource) (tracked by the architect (M-88))")
         check("dry-run: a create of an unlisted object by Argo is refused like a real one", False,
               sh(["create", "--dry-run=server", "-f", "-"], cm("dry-unlisted", H1), ARGO), "does not list /ConfigMap/dry-unlisted")
         check("dry-run: an update of a listed object at a wrong hash is refused", False,
@@ -990,7 +991,7 @@ def run_bypass(deny):
                  "subsets": [{"addresses": [{"ip": "10.1.2.3"}], "ports": [{"port": 80}]}]}, ARGO),
               gap="Endpoints, EndpointSlices, Events and Leases are excluded from the policy so the control plane keeps working; "
                   "Argo's controller can write them in a protected namespace with no stamp or grant entry (an Endpoints object can steer a "
-                  "selector-less Service)")
+                  "selector-less Service) (tracked by the architect (M-88))")
         check("excluded: a Lease in the protected namespace written by Argo without a stamp", True,
               sh(["create", "-f", "-"], {"apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": "l1", "namespace": "prot"},
                  "spec": {"holderIdentity": "x"}}, ARGO))
@@ -1004,7 +1005,7 @@ def run_bypass(deny):
         check("not matched: Argo (cluster-admin) removes the protected label from its own namespace (Namespace is cluster-scoped)", True,
               sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=ARGO),
               gap="anyone who can patch the Namespace, Argo's controller included, lifts the gate by removing the label; the policy cannot "
-                  "see a cluster-scoped write. RBAC on namespaces is the control (docs/install-openshift.md); the agent re-applies its label")
+                  "see a cluster-scoped write. RBAC on namespaces is the control (docs/install-openshift.md); the agent re-applies its label (tracked by the architect (M-88))")
         check("not matched: with the label gone Argo writes an unstamped object into the formerly protected namespace", True,
               sh(["create", "-f", "-"], cm("after-unlabel", None), ARGO))
         sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
@@ -1033,7 +1034,7 @@ def run_bypass(deny):
         check("another user deletes the active grant (grant-writer has no DELETE rule)", True,
               sh(["delete", "clearancegrant", "g1", "-n", "prot"], who=OTHER),
               gap="DELETE of a ClearanceGrant is not matched by clearance-grant-writer (the namespace controller must be able to delete); "
-                  "anyone with delete on grants removes the active grant. Deny fails closed (nothing is admitted); Warn admits silently")
+                  "anyone with delete on grants removes the active grant. Deny fails closed (nothing is admitted); Warn admits silently (tracked by the architect (M-88))")
         r = sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"no-grant"}}'], who=ARGO)
         results.append(r[0] == (not deny))
         print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}/bypass] with the active grant deleted: "
