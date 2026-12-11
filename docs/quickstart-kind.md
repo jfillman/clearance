@@ -25,6 +25,8 @@ values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STAT
 - `kind`, `kubectl`, `helm` (3.14 or later), `openssl`, `curl` and `python3` on your `PATH`.
 - A container runtime kind can use: Docker, or Podman (`export KIND_EXPERIMENTAL_PROVIDER=podman`). About 4 CPUs and
   8 GiB of memory for the runtime, and 5 GiB of disk for the images.
+- On Podman 6, kind v0.33.0 or later. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with exit 125; it is fixed upstream in
+  kind v0.33.0 ([kubernetes-sigs/kind#4203](https://github.com/kubernetes-sigs/kind/pull/4203)). Check with `kind version`.
 - Internet access to `ghcr.io`, `quay.io`, `registry-1.docker.io`, `github.com`, `api.github.com` (to find the latest release; set `CLEARANCE_VERSION` to skip it) and
   `argoproj.github.io`.
 
@@ -90,8 +92,8 @@ change, and that change is cleared. `hack/quickstart-kind.sh cleanup` and a new 
 ## If it fails
 
 The script stops at the first failure, says which step, and leaves the cluster for you to look at. Run it again
-after fixing the cause, or `hack/quickstart-kind.sh cleanup` and start over. `kind get clusters` fails on Podman 6 (its
-template syntax changed); the script does not use it.
+after fixing the cause, or `hack/quickstart-kind.sh cleanup` and start over. `kind get clusters` fails on Podman 6 with
+kind v0.32.0 (its template syntax changed); the script does not use it, and kind v0.33.0 or later fixes it.
 
 Common causes: the container runtime has too little memory (Argo CD's repo-server pod stays `Pending` or restarts);
 an image pull is rate limited (rerun); `github.com` is not reachable from the cluster. A refused or failed render shows
