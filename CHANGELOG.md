@@ -9,14 +9,16 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
-## [0.68.2] - 2026-12-11
-
 ### Fixed
 
 - The agent of `clearance-argocd-agent` has a `--wait-previous-url` flag (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default), set
   from `waitJob.previousURL`. Its exception scan now accepts a held wait Job that still carries the previous core URL for one
   release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer
   records a false `deploy.exception`. Off by default; no new value, and the default render is unchanged.
+
+## [0.68.2] - 2026-12-11
+
+### Fixed
 
 - CI and the release workflow's Go tooling move from Go 1.26.11 to 1.26.12, which fixes four standard-library `net/http`
   vulnerabilities govulncheck reports (GO-2026-7037, GO-2026-7049, GO-2026-7051, GO-2026-7052), so the vulnerability check
