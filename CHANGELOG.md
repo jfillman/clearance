@@ -24,6 +24,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- Tests for the two command binaries that had none: `clearance-verify` (every refusal of `verify.Main` is exit 2, an empty or altered packet is exit 1, a missing statement or sample file is never a pass) and `clearance-slack` (version, each configuration refusal is exit 2, an unreachable database is exit 1, no secret is printed). No behaviour change.
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
   set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
