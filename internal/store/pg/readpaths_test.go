@@ -274,12 +274,13 @@ func TestReaderQueryRunsReadsAndRefusesWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var n int
-	if !rows.Next() || rows.Scan(&n) != nil || n != 2 {
-		t.Fatalf("count = %d", n)
-	}
-	rows.Close()
-	done()
+	func() {
+		defer func() { rows.Close(); done() }() // release the pooled connection even if the count check fails
+		var n int
+		if !rows.Next() || rows.Scan(&n) != nil || n != 2 {
+			t.Fatalf("count = %d", n)
+		}
+	}()
 
 	// pgx reports a statement's error on the rows, not on the call: drain, then read Err.
 	wantCode := map[string]string{"a write": "25006" /* read_only_sql_transaction */, "a bad statement": "42P01" /* undefined_table */}
