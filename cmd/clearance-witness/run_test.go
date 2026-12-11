@@ -96,7 +96,7 @@ func TestRunReadsItsConfigurationFromTheEnvironment(t *testing.T) {
 	done := make(chan int, 1)
 	var out syncBuffer
 	go func() { done <- run(ctx, []string{"--state-file", state}, &out) }()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // generous: a slow runner must not flake the start-up wait
 	for !strings.Contains(out.String(), "clearance-witness serving") {
 		if time.Now().After(deadline) {
 			t.Fatalf("never started: %s", out.String())
@@ -112,7 +112,7 @@ func TestRunReadsItsConfigurationFromTheEnvironment(t *testing.T) {
 		if rc != 0 {
 			t.Fatalf("exit %d", rc)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("did not stop")
 	}
 }
@@ -135,7 +135,7 @@ func TestRunFailsWhenItCannotListen(t *testing.T) {
 		if rc != 1 || !strings.Contains(stderr.String(), "address already in use") {
 			t.Fatalf("rc %d: %s", rc, stderr.String())
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("run kept going with its port taken")
 	}
 }

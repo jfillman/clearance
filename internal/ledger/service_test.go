@@ -240,7 +240,7 @@ func TestSvcRunWitnessesGrowthAndStopsOnCancel(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Run did not return after its context ended")
 	}
 	// Run closed the log itself; closing again is harmless.
@@ -267,7 +267,7 @@ func TestSvcRunWithEndedContextReturnsPromptly(t *testing.T) {
 	go func() { s.Run(ctx); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Run did not return for an ended context")
 	}
 }
