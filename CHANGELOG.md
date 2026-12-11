@@ -9,6 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.68.2] - 2026-12-11
+
 ### Fixed
 
 - CI and the release workflow's Go tooling move from Go 1.26.11 to 1.26.12, which fixes four standard-library `net/http`
@@ -3078,7 +3080,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.1...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.2...HEAD
+[0.68.2]: https://github.com/jfillman/clearance/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/jfillman/clearance/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/jfillman/clearance/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/jfillman/clearance/compare/v0.66.0...v0.67.0
