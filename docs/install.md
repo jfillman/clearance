@@ -9,6 +9,9 @@ the release workflow reruns it on the published chart and image. hangar-dev runs
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no
 Airframe, no Glidepath, no Autopilot, no Backstage. Those are integrations you can turn on with values.
 
+Want to see it work first? [The ten-minute quickstart](quickstart-kind.md) installs this chart and the Argo CD plugin on a
+throwaway kind cluster and walks one change from held to cleared.
+
 ## What you get
 
 | Feature | What the chart does |
