@@ -282,7 +282,7 @@ func TestReaderQueryRunsReadsAndRefusesWrites(t *testing.T) {
 	done()
 
 	// pgx reports a statement's error on the rows, not on the call: drain, then read Err.
-	wantCode := map[string]string{"a write": "25006" /* read_only_sql_transaction */, "a bad statement": "42703" /* undefined_column */}
+	wantCode := map[string]string{"a write": "25006" /* read_only_sql_transaction */, "a bad statement": "42P01" /* undefined_table */}
 	for name, sql := range map[string]string{"a write": "DELETE FROM clearance_evidence", "a bad statement": "SELECT nope FROM nowhere"} {
 		rows, done, err := rd.Query(bg, sql)
 		if err == nil {
