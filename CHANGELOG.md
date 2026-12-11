@@ -48,6 +48,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
   still read (and wins over that value) for one minor release; the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
   `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
+- Tests only: `internal/store/memory` coverage rises from 64.0% to 94.6% (closed-store and finished-transaction errors on every call, record limits and cursors, concurrent appends, and the sync-stream store). No behaviour change.
 
 ### Fixed
 
