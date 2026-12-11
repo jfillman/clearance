@@ -85,13 +85,13 @@ func TestMalformedAndInconsistentRegistrationsAreRefusedAndLeaveNothing(t *testi
 func TestAWorkflowTokenRegistersItsOwnRepositoryOnly(t *testing.T) {
 	f := newGate(t)
 	p := principals["ci"]
-	p.Claims = map[string]any{"repository": "jfillman/some-other-repo"}
+	p.Claims = map[string]any{"repository": "example-org/some-other-repo"}
 	if _, err := f.svc.Register(f.ctx, p, change(nil)); ruleName(err) != "DG-REPO" {
 		t.Fatal(err)
 	}
 	nothingWritten(t, f)
-	p.Claims = map[string]any{"repository": "jfillman/GitOps-Gate-API"} // the claim's case is not the repo's
-	if c, err := f.svc.Register(f.ctx, p, change(nil)); err != nil || c.Repo != "jfillman/gitops-gate-api" {
+	p.Claims = map[string]any{"repository": "example-org/Gate-API"} // the claim's case is not the repo's
+	if c, err := f.svc.Register(f.ctx, p, change(map[string]any{"repo": "example-org/gate-api"})); err != nil || c.Repo != "example-org/gate-api" {
 		t.Fatal(c, err)
 	}
 }
@@ -189,7 +189,7 @@ func TestAPlanChangeIDIsStableAcrossHeadsAndPRs(t *testing.T) {
 		"another state key":      id(plan(map[string]any{"workspace": map[string]any{"backend": "s3", "key": "other/terraform.tfstate", "name": "default"}}, r), nil),
 		"another backend":        id(plan(map[string]any{"workspace": map[string]any{"backend": "gcs", "key": "network/lab/terraform.tfstate", "name": "default"}}, r), nil),
 		"another plan":           id(plan(map[string]any{"planDigest": "sha256:" + canon.SHA256Hex([]byte("another plan"))}, r), nil),
-		"another repository":     id(plan(nil, r), map[string]any{"repo": "jfillman/other-infra"}),
+		"another repository":     id(plan(nil, r), map[string]any{"repo": "example-org/other-infra"}),
 	} {
 		if other == base {
 			t.Errorf("%s shares the id %s", name, base)
@@ -214,7 +214,7 @@ func TestAManifestChangeIDFollowsThePRAndHead(t *testing.T) {
 		return req.ID()
 	}
 	base := id(nil)
-	if id(map[string]any{"pr": json.Number("8")}) == base || id(map[string]any{"head": strings.Repeat("e", 40)}) == base || id(map[string]any{"repo": "jfillman/other"}) == base {
+	if id(map[string]any{"pr": json.Number("8")}) == base || id(map[string]any{"head": strings.Repeat("e", 40)}) == base || id(map[string]any{"repo": "example-org/other"}) == base {
 		t.Fatal("a different PR, head or repo shares the id")
 	}
 	if id(map[string]any{"base": strings.Repeat("e", 40), "proposer": "user:zed", "owner": "group:x/y"}) != base {
@@ -489,7 +489,7 @@ func TestConcurrentRegistrationsOfOneChangeMakeOneChange(t *testing.T) {
 			if got := len(f.records(t, "deploy.clear")); (name == "clearing") != (got == 1) || got > 1 {
 				t.Fatalf("%d clear records", got)
 			}
-			rows, err := f.st.ChangesForHead(f.ctx, "jfillman/gitops-gate-api", head)
+			rows, err := f.st.ChangesForHead(f.ctx, change(nil)["repo"].(string), head)
 			if err != nil || len(rows) != 1 {
 				t.Fatalf("%d changes stored: %v", len(rows), err)
 			}
@@ -514,7 +514,7 @@ func TestConcurrentHeadsOfOnePRLeaveOneLiveChange(t *testing.T) {
 			}(h)
 		}
 		wg.Wait()
-		rows, err := f.st.ChangesForPR(f.ctx, "jfillman/gitops-gate-api", 7)
+		rows, err := f.st.ChangesForPR(f.ctx, change(nil)["repo"].(string), 7)
 		if err != nil || len(rows) != len(heads) {
 			t.Fatalf("%d changes: %v", len(rows), err)
 		}
