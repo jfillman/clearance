@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"apiVersion\":\"clearance.policy/v1\",\"name\":\"b\",\"version\":\"1\",\"documents\":[{\"name\":\"d\",\"rules\":{\"inline\":{\"k\":\"v\"}}}]}")
