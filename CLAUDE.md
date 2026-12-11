@@ -20,7 +20,7 @@ Read `README.md` and `CONTRIBUTING.md` first. This file adds what a session need
 
 ## Checks (what CI runs; run the ones your change touches before opening a PR)
 
-Go 1.26 (CI pins 1.26.11). Python 3.11 and 3.13 for the client.
+Go 1.26 (CI pins 1.26.12). Python 3.11 and 3.13 for the client.
 
 ```
 go vet ./...

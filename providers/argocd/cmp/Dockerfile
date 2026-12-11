@@ -11,7 +11,7 @@
 # The sidecar mounts the clearance token (a projected service-account token, audience clearance) and nothing else
 # that is secret: no repository credentials; the gitops repository is Argo CD's to fetch.
 
-ARG GO_IMAGE=golang:1.26.5-bookworm@sha256:53eeac89074db483fdf0ab3be1df32bf6e47562263d2d0d6baa7f26acb4957dd
+ARG GO_IMAGE=golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
 ARG TOOLS_IMAGE=alpine:3.22
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build

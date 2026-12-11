@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 env:
-  GO_VERSION: "1.26.11"
+  GO_VERSION: "1.26.12"
   HELM_VERSION: v3.21.3
   # The kind release and node image chart.yaml's install test uses.
   KIND_VERSION: v0.33.0

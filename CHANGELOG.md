@@ -20,12 +20,31 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   parent sets the annotation. `docs/gate.md` has ApplicationSet and app-of-apps examples; the manual procedure stays for
   parents that do not set it.
 
+## [0.68.2] - 2026-12-11
+
 ### Fixed
+
+- CI and the release workflow's Go tooling move from Go 1.26.11 to 1.26.12, which fixes four standard-library `net/http`
+  vulnerabilities govulncheck reports (GO-2026-7037, GO-2026-7049, GO-2026-7051, GO-2026-7052), so the vulnerability check
+  passes again.
 
 - `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)
   instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
   write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
   not covered: Go ends the process with SIGPIPE before the error can be returned. Only these two error paths change.
+
+### Security
+
+- Every image now builds with Go 1.26.12 (the `GO_IMAGE` build stage of all ten Dockerfiles, still pinned by digest), up from
+  1.26.5. This fixes GO-2026-7037, GO-2026-7049, GO-2026-7051 and GO-2026-7052 in `net/http` and every earlier standard-library
+  fix from 1.26.6 on. A new test, `internal/tools/goversion`, fails when a Dockerfile's `GO_IMAGE` Go version differs from the
+  `go-version` / `GO_VERSION` the workflows use, or when those workflow values disagree with each other.
+
+### Documentation
+
+- A ten-minute quickstart on kind (`docs/quickstart-kind.md`, `hack/quickstart-kind.sh`): a throwaway cluster with Argo CD,
+  the Clearance core and the `clearance-cmp` plugin from the latest release, one protected Application held for a person
+  and then cleared and synced, and a `cleanup` step that deletes the cluster. No product code change.
 
 ## [0.68.1] - 2026-12-10
 
@@ -3072,7 +3091,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.1...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.2...HEAD
+[0.68.2]: https://github.com/jfillman/clearance/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/jfillman/clearance/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/jfillman/clearance/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/jfillman/clearance/compare/v0.66.0...v0.67.0
