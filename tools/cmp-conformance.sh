@@ -334,9 +334,11 @@ field() { kubectl -n "$ns_argo" get application "$1" -o jsonpath="$2" 2>/dev/nul
 conditions() { field "$1" '{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'; }
 
 # condition_has APP REGEX: the Application's conditions carry REGEX. Argo CD rewrites the conditions on every refresh, so one
-# read can land between two of them (or fail while the API server answers slowly); read again for up to 60 s before saying no.
+# read can land between two of them (or fail while the API server answers slowly); read again for up to 60 s before saying no,
+# but never past the Applications' shared deadline (once it has passed, one read only).
 condition_has() {
   local end=$((SECONDS + 60))
+  [ "$apps_deadline" -lt "$end" ] && end=$apps_deadline
   while :; do
     conditions "$1" | grep -q "$2" && return 0
     [ "$SECONDS" -ge "$end" ] && return 1
