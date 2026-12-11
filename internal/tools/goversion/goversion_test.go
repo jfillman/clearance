@@ -33,7 +33,11 @@ func root(t *testing.T) string {
 
 var (
 	imagePin    = regexp.MustCompile(`(?m)^\s*ARG\s+GO_IMAGE=golang:(\d+\.\d+\.\d+)(?:[-@\s]|$)`)
-	workflowPin = regexp.MustCompile(`(?m)^\s*(?:go-version|GO_VERSION):\s*"?(\d+\.\d+\.\d+)"?\s*$`)
+	workflowPin = regexp.MustCompile(`^\s*(?:go-version|GO_VERSION):\s*(?:"(\d+\.\d+\.\d+)"|'(\d+\.\d+\.\d+)'|(\d+\.\d+\.\d+))\s*(?:#.*)?$`)
+	// pinDecl is any line that declares a Go version; each must be a pin workflowPin reads or an expression that
+	// refers to one (${{ env.GO_VERSION }}), so a form the pattern cannot read fails instead of being skipped.
+	pinDecl = regexp.MustCompile(`^\s*(?:-\s*)?(?:go-version|GO_VERSION):\s*(.*)$`)
+	exprRef = regexp.MustCompile(`^\$\{\{\s*env\.GO_VERSION\s*\}\}\s*(?:#.*)?$`)
 )
 
 // dockerfiles lists every Dockerfile in the repository.
@@ -76,9 +80,21 @@ func TestGoVersionPinsAgree(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		all := workflowPin.FindAllStringSubmatch(string(b), -1)
-		for _, m := range all {
-			workflows[filepath.Base(f)] = append(workflows[filepath.Base(f)], m[1])
+		for i, line := range strings.Split(string(b), "\n") {
+			d := pinDecl.FindStringSubmatch(line)
+			if d == nil {
+				continue
+			}
+			if exprRef.MatchString(strings.TrimSpace(d[1])) {
+				continue
+			}
+			m := workflowPin.FindStringSubmatch(line)
+			if m == nil {
+				t.Errorf("%s:%d: cannot read the Go version in %q", filepath.Base(f), i+1, strings.TrimSpace(line))
+				continue
+			}
+			v := m[1] + m[2] + m[3]
+			workflows[filepath.Base(f)] = append(workflows[filepath.Base(f)], v)
 			total++
 		}
 	}

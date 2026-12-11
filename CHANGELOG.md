@@ -13,7 +13,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - CI and the release workflow's Go tooling move from Go 1.26.11 to 1.26.12, which fixes four standard-library `net/http`
   vulnerabilities govulncheck reports (GO-2026-7037, GO-2026-7049, GO-2026-7051, GO-2026-7052), so the vulnerability check
-  passes again. Shipped binaries are built inside the container images, whose Go toolchain (`golang:1.26.5`) is unchanged here.
+  passes again.
 
 - `clearance chain verify --anchor` treats a head that is not 64 hex characters as a usage error (a message on stderr, exit 2)
   instead of comparing it and exiting 1; an uppercase head is accepted. `clearance trust-root build --out -` reports a failed
