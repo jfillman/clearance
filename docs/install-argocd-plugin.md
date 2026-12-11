@@ -173,11 +173,14 @@ which the plugin does not support: its repo-server is older than the plugin's mi
 `argocd-version` check with that reason. Supporting 1.20 would be a package of its own.
 
 - **Add the sidecar through the `ArgoCD` resource.** OpenShift GitOps owns the repo-server Deployment and reverts a
-  patch of it. Merge `spec.repo.sidecarContainers` and `spec.repo.volumes` of
-  [`docs/examples/openshift/argocd-clearance-cmp.yaml`](examples/openshift/argocd-clearance-cmp.yaml) into your `ArgoCD`
-  resource (`oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file ...`). The agent chart prints
-  the same patch after install when `notes.openshiftGitops` is set (the preset below sets it). The projected token has
-  audience `clearance`, as everywhere else.
+  patch of it. Add the container in `spec.repo.sidecarContainers` and the volumes in `spec.repo.volumes` of
+  [`docs/examples/openshift/argocd-clearance-cmp.yaml`](examples/openshift/argocd-clearance-cmp.yaml) to your `ArgoCD`
+  resource. As with the [Argo CD Operator](#with-the-argo-cd-operator), append them (`oc -n openshift-gitops edit argocd
+  openshift-gitops`, or `oc -n openshift-gitops patch argocd openshift-gitops --type json` with an `add` at
+  `/spec/repo/sidecarContainers/-` and `/spec/repo/volumes/-`): a `--type merge` patch replaces each array whole and
+  removes the sidecars and volumes already there. The agent chart prints the sidecar after install when
+  `notes.openshiftGitops` is set (the preset below sets it). The projected token has audience `clearance`, as everywhere
+  else.
 - **No fixed UID.** The example sets no `runAsUser` and no `fsGroup`. The repo-server's SCC (`restricted-v2`) assigns an
   arbitrary UID in group 0 and an `fsGroup` from the namespace's range. The image is group-0 writable where it must be
   (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke

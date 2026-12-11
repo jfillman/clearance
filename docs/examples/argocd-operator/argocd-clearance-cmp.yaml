@@ -1,6 +1,9 @@
 # The Clearance plugin with the Argo CD Operator (argoproj-labs/argocd-operator; docs/install-argocd-plugin.md,
 # "With the Argo CD Operator"). The operator owns the repo-server Deployment and reverts a patch of it, so the sidecar is
-# added through the ArgoCD resource. Merge spec.repo into your ArgoCD resource:
+# added through the ArgoCD resource. Add the container under spec.repo.sidecarContainers and the volumes under
+# spec.repo.volumes (`kubectl -n argocd edit argocd argocd`, or a JSON patch `add` at /spec/repo/sidecarContainers/- and
+# /spec/repo/volumes/-). Only when the resource has no sidecars and no repo-server volumes yet is a merge patch safe;
+# otherwise it replaces each array whole and removes what is there:
 #
 #   kubectl -n argocd patch argocd argocd --type merge --patch-file argocd-clearance-cmp.yaml
 #
