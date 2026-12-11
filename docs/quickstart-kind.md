@@ -25,7 +25,7 @@ values it generates go in `~/.local/state/clearance-quickstart-kind` (`$XDG_STAT
 - `kind`, `kubectl`, `helm` (3.14 or later), `openssl`, `curl` and `python3` on your `PATH`.
 - A container runtime kind can use: Docker, or Podman (`export KIND_EXPERIMENTAL_PROVIDER=podman`). About 4 CPUs and
   8 GiB of memory for the runtime, and 5 GiB of disk for the images.
-- On Podman 6, kind v0.33.0 or later. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with exit 125; it is fixed upstream in
+- On Podman 6, kind v0.33.0 or later. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with an error; it is fixed upstream in
   kind v0.33.0 ([kubernetes-sigs/kind#4203](https://github.com/kubernetes-sigs/kind/pull/4203)). Check with `kind version`.
 - Internet access to `ghcr.io`, `quay.io`, `registry-1.docker.io`, `github.com`, `api.github.com` (to find the latest release; set `CLEARANCE_VERSION` to skip it) and
   `argoproj.github.io`.

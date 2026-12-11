@@ -24,7 +24,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Docs: `docs/quickstart-kind.md` lists kind v0.33.0 or later as a prerequisite when kind runs on Podman 6. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with exit 125 (fixed upstream in kind v0.33.0, kubernetes-sigs/kind#4203). No behaviour change.
+- Docs: `docs/quickstart-kind.md` lists kind v0.33.0 or later as a prerequisite when kind runs on Podman 6. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with an error (fixed upstream in kind v0.33.0, kubernetes-sigs/kind#4203). No behaviour change.
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
   set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
