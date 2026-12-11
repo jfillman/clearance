@@ -61,6 +61,22 @@ in force, the refusal is logged, no record is written, and `GET /readyz` carries
 
 `/readyz` stays 200: the core is one replica and also serves records. Watch the `directory.error` field.
 
+## Where a change's owner comes from, and how it changes
+
+Clearance stores no owner for an app. The owner group is set on each change when it is registered (`Service.Register`, `internal/gate/service.go`, about lines 342 to 352). It is the first of these that answers:
+
+1. The `owner` field of the change request ([`schemas/change-request.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/change-request.schema.json)).
+2. The directory's owner for the app: the Backstage Component's `spec.owner`, or the `apps:` map of the directory file.
+3. The owner fallback (`CLEARANCE_GATE_OWNER_FALLBACK`), or the policy's first outside group when there is one.
+
+What happens when the same change is registered again (same repository, pull request and head):
+
+- A change that is still holding takes the new owner (`TestReRegisteringAHoldingChangeTakesTheNewOwner`, `internal/gate/gate_test.go`).
+- A decided change (cleared, denied, an exception) is returned as it stands. A different owner is ignored and no error is raised.
+- A new head on the pull request is a new change. It gets the owner current at that time.
+
+No API route, CLI command or admin tool changes an owner. To change who owns an app, change the owner in the directory (the Backstage catalog, or the `apps:` map of the file). The file is re-read every 10 seconds and each valid load is recorded as `directory.load` (see [Changes are evidence](#changes-are-evidence)). Then re-register the holding change, or push a new head. A decided change keeps its owner, and its evidence records are never rewritten.
+
 ## Doctor
 
 ```
