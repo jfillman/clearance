@@ -3,6 +3,7 @@ site_description: 'Change assurance in the path of every change: every agent cal
 
 nav:
   - Home: index.md
+  - Quickstart on kind (ten minutes): quickstart-kind.md
   - Installing (image and Helm chart): install.md
   - Installing on OpenShift (OS-6): install-openshift.md
   - Verifying images, offline and from a mirror: verify-images.md

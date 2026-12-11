@@ -20,6 +20,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   write to stdout as `trust-root build: ...` on stderr and exits 1 instead of 0. A write to a pipe whose reader has closed is
   not covered: Go ends the process with SIGPIPE before the error can be returned. Only these two error paths change.
 
+### Documentation
+
+- A ten-minute quickstart on kind (`docs/quickstart-kind.md`, `hack/quickstart-kind.sh`): a throwaway cluster with Argo CD,
+  the Clearance core and the `clearance-cmp` plugin from the latest release, one protected Application held for a person
+  and then cleared and synced, and a `cleanup` step that deletes the cluster. No product code change.
+
 ## [0.68.1] - 2026-12-10
 
 ### Fixed
