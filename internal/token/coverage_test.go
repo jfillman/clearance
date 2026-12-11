@@ -651,7 +651,7 @@ func TestParseKeyPEMForms(t *testing.T) {
 		}
 	}
 	// An error never quotes the key material.
-	_, err := token.ParseKeyPEM(pemOf("EC PRIVATE KEY", []byte("SECRETBYTES")))
+	_, err = token.ParseKeyPEM(pemOf("EC PRIVATE KEY", []byte("SECRETBYTES")))
 	if err == nil || strings.Contains(err.Error(), "SECRETBYTES") {
 		t.Errorf("error quotes the file: %v", err)
 	}
