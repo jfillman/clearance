@@ -75,6 +75,7 @@ func run() error {
 		scanEvry      = fs.Duration("scan-interval", time.Minute, "exception scan interval")
 		repost        = fs.Bool("repost-on-start", false, "post each Application's last operation again on start (each outcome carries a stable source.event_id, so the core records an operation it already has only once)")
 		waitImage     = fs.String("wait-image", env("CLEARANCE_WAIT_IMAGE", ""), "the pinned image of the gate's PreSync wait Job, as the admission policy's exemption has it (empty: the Job is reported as out-of-band)")
+		waitPrevURL   = fs.String("wait-previous-url", env("CLEARANCE_WAIT_PREVIOUS_URL", ""), "the wait Job's previous core URL, also accepted for one release after the URL changes (empty: only --wait-url)")
 		waitPrevImage = fs.String("wait-previous-image", env("CLEARANCE_WAIT_PREVIOUS_IMAGE", ""), "the wait Job's previous pinned image, also accepted for one release after the image changes (empty: only --wait-image)")
 		waitURL       = fs.String("wait-url", env("CLEARANCE_WAIT_URL", ""), "the core URL the wait Job polls (default --core-url)")
 		caFile        = fs.String("ca-file", env("CLEARANCE_CA_FILE", ""), "a PEM file of extra root certificates for an https core or api (a private in-cluster CA); empty: the system roots")
@@ -176,7 +177,7 @@ func run() error {
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
 			ReportEvery: *optReport, MaxGrantBytes: *optBytes,
 			Rule: agent.GateRule{File: *ruleFile, ExemptMax: *exemptMax, ReleaseMax: *relMax, Recheck: *recheck, RecheckTimeout: *recheckTO}},
-		Wait: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"}},
+		Wait: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, PreviousURL: *waitPrevURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"}},
 		writer, &agent.HTTPFeeds{Base: *apiURL, Token: tok, HTTP: hc},
 		&agent.HTTPCore{Client: cc, Feeds: agent.HTTPFeeds{Base: *coreURL, Token: tok, HTTP: hc}}, nil,
 		log)

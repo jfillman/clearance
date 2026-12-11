@@ -36,6 +36,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   still read (and wins over that value) for one minor release; the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
   `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
+### Fixed
+
+- The agent of `clearance-argocd-agent` has a `--wait-previous-url` flag (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default), set
+  from `waitJob.previousURL`. Its exception scan now accepts a held wait Job that still carries the previous core URL for one
+  release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer
+  records a false `deploy.exception`. Off by default; no new value, and the default render is unchanged.
+
 ## [0.68.2] - 2026-12-11
 
 ### Fixed

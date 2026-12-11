@@ -103,6 +103,9 @@ spec:
             {{- with .Values.waitJob.url }}
             - --wait-url={{ . }}
             {{- end }}
+            {{- with .Values.waitJob.previousURL }}
+            - --wait-previous-url={{ . }}
+            {{- end }}
             {{- with .Values.waitJob.statusURL }}
             - --wait-status-url={{ . }}
             {{- end }}

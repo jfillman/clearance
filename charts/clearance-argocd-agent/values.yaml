@@ -119,7 +119,8 @@ waitJob:
   # admission policy's exemption must carry the same optional volume (the installer that renders it): set both together.
   caConfigMap: ""
   # The previous core URL the admission policy's exemption admits for one release after the URL changes (the
-  # installer's clearance.gate.previousURL). Read only by the grant-expiry webhook, which exempts the same wait Job. Empty: none.
+  # installer's clearance.gate.previousURL). Read by all three that exempt the wait Job: the admission policy, the
+  # grant-expiry webhook and the agent's exception scan. Empty: none.
   previousURL: ""
 
 # TLS to the core and the api (I-43). coreURL and apiURL become https URLs; the agent verifies the server. A private CA
