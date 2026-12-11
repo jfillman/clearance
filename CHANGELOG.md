@@ -51,6 +51,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- Test only: `TestPerEventPathUnderOneMillisecond` (`internal/observe/pipeline`) no longer fails on a loaded runner or under
+  `-race`. It checked the mean of one long run, which included every time the scheduler took the CPU away; it now checks
+  the fastest of 200 short rounds, so the 1 ms budget is unchanged but the figure no longer depends on machine load.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
