@@ -1,0 +1,466 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/readers"
+)
+
+const eksFixture = "../../../../internal/providers/observe-k8s/readers/testdata/eks.jsonl"
+
+func TestEnvAndList(t *testing.T) {
+	t.Setenv("OBSERVE_TEST_SET", "from-env")
+	t.Setenv("OBSERVE_TEST_EMPTY", "")
+	if env("OBSERVE_TEST_SET", "d") != "from-env" {
+		t.Error("a set variable is ignored")
+	}
+	if env("OBSERVE_TEST_EMPTY", "d") != "d" || env("OBSERVE_TEST_UNSET_XYZ", "d") != "d" {
+		t.Error("an empty or unset variable does not fall back to the default")
+	}
+	for in, want := range map[string]string{
+		"":              "",
+		" , ,":          "",
+		"a":             "a",
+		" a , b,,c ":    "a,b,c",
+		"ns-1,ns-2,ns3": "ns-1,ns-2,ns3",
+	} {
+		if got := strings.Join(list(in), ","); got != want {
+			t.Errorf("list(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if list("") != nil {
+		t.Error("an empty list is non-nil")
+	}
+}
+
+func TestParseWatchesRefusalsAndScope(t *testing.T) {
+	if ws, err := parseWatches(""); err != nil || len(ws) != 0 {
+		t.Errorf("empty: %v %v", ws, err)
+	}
+	if ws, err := parseWatches(" ; ;"); err != nil || len(ws) != 0 {
+		t.Errorf("blank items: %v %v", ws, err)
+	}
+	ws, err := parseWatches("apps/v1/deployments=Deployment; v1/configmaps=ConfigMap")
+	if err != nil || len(ws) != 2 || ws[0].Group != "apps" || ws[0].Resource != "deployments" || !ws[0].Namespaced ||
+		ws[1].Group != "" || ws[1].Version != "v1" || ws[1].Kind != "ConfigMap" {
+		t.Fatalf("%+v %v", ws, err)
+	}
+	// every bad item is refused, and one bad item refuses the whole flag (no partial watch set)
+	for _, bad := range []string{"v1/configmaps", "=ConfigMap", "configmaps=ConfigMap", "a/b/c/d=X", "v1/configmaps=ConfigMap,namespace",
+		"v1/Secrets=Thing", "v1/things=secret", "apps/v1/deployments=Deployment;v1/secrets=Secret"} {
+		if ws, err := parseWatches(bad); err == nil || ws != nil {
+			t.Errorf("%q was accepted: %+v %v", bad, ws, err)
+		}
+	}
+}
+
+// ---- policy / normalize error paths ---------------------------------------------------------------------------------
+
+func TestPolicyUsageAndErrors(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	for name, args := range map[string][]string{
+		"no args":            nil,
+		"unknown subcommand": {"apply"},
+		"check no file":      {"check"},
+		"check two files":    {"check", "a", "b"},
+		"check missing file": {"check", filepath.Join(dir, "absent.yaml")},
+		"render bad flag":    {"render", "--nope"},
+	} {
+		out.Reset()
+		if err := policy(args, &out); err == nil {
+			t.Errorf("%s: no error (output %q)", name, out.String())
+		}
+	}
+	garbage := filepath.Join(dir, "garbage.yaml")
+	if err := os.WriteFile(garbage, []byte("rules: [unterminated"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := policy([]string{"check", garbage}, &out); err == nil || strings.Contains(out.String(), "ok:") {
+		t.Errorf("an unparseable policy passed: %v %q", err, out.String())
+	}
+}
+
+func TestPolicyRenderHonoursNamespacesAndStatusGroups(t *testing.T) {
+	var plain, scoped bytes.Buffer
+	if err := policy([]string{"render"}, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := policy([]string{"render", "--namespaces", " shop , payments ", "--status-groups", "example.org"}, &scoped); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(plain.Bytes(), scoped.Bytes()) {
+		t.Error("the flags changed nothing")
+	}
+	for _, want := range []string{"shop", "payments", "example.org"} {
+		if !strings.Contains(scoped.String(), want) {
+			t.Errorf("rendered policy does not mention %q", want)
+		}
+	}
+	// whatever the flags, the rendered policy passes its own check
+	f := filepath.Join(t.TempDir(), "p.yaml")
+	if err := os.WriteFile(f, scoped.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var res bytes.Buffer
+	if err := policy([]string{"check", f}, &res); err != nil {
+		t.Errorf("%v %s", err, res.String())
+	}
+}
+
+func TestNormalizeRefusals(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	garbage := filepath.Join(dir, "garbage.jsonl")
+	os.WriteFile(garbage, []byte("{not json\n"), 0o600)
+	for name, args := range map[string][]string{
+		"no source":     {eksFixture},
+		"no file":       {"--source", "eks"},
+		"two files":     {"--source", "eks", eksFixture, eksFixture},
+		"missing file":  {"--source", "eks", filepath.Join(dir, "absent")},
+		"bad flag":      {"--nope"},
+		"garbage entry": {"--source", "eks", garbage},
+	} {
+		out.Reset()
+		if err := normalize(args, &out); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestNormalizeSourcesAreCaseInsensitiveAndScoped(t *testing.T) {
+	// a blank line is skipped; the scope flag lands on every emitted event; sources are named in any case
+	in := filepath.Join(t.TempDir(), "in.jsonl")
+	b, err := os.ReadFile(eksFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in, append([]byte("\n   \n"), b...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := normalize([]string{"--source", "EKS", "--scope", "cluster-x", in}, &out); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) == 0 || lines[0] == "" {
+		t.Fatal("no events")
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, `"cluster-x"`) {
+			t.Errorf("event not scoped: %.120s", l)
+		}
+	}
+	var def bytes.Buffer
+	if err := normalize([]string{"--source", "eks", eksFixture}, &def); err != nil || !strings.Contains(def.String(), `"managed-1"`) {
+		t.Errorf("default scope: %v", err)
+	}
+	if len(strings.Split(strings.TrimSpace(def.String()), "\n")) != len(lines) {
+		t.Error("the blank lines changed the event count")
+	}
+}
+
+// ---- run: configuration and refusal --------------------------------------------------------------------------
+
+// runEnv gives run a clean slate: none of its flags comes from the test machine's environment, and the process is
+// never in a cluster.
+func runEnv(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"CLEARANCE_CLUSTER", "CLEARANCE_CORE_URL", "CLEARANCE_TOKEN_FILE", "OBSERVE_RULES", "OBSERVE_DATA_DIR",
+		"OBSERVE_LISTEN", "OBSERVE_HEALTH_LISTEN", "OBSERVE_TLS_CERT", "OBSERVE_TLS_KEY", "OBSERVE_CLIENT_CA", "OBSERVE_ALLOWED_CLIENT",
+		"OBSERVE_SOURCE", "OBSERVE_RECEIVER_FORMAT", "OBSERVE_READER", "OBSERVE_READER_FILE", "POD_NAMESPACE", "POD_SERVICE_ACCOUNT",
+		"OBSERVE_HEARTBEAT_CONFIGMAP", "OBSERVE_CANARY_SECRET", "OBSERVE_POLICY_CONFIGMAP", "OBSERVE_WATCH", "OBSERVE_WATCH_NAMESPACES",
+		"CLEARANCE_GRANT_API", "CLEARANCE_CA_FILE", "KUBERNETES_SERVICE_PORT"} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+}
+
+func rulesFile(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "rules.yaml")
+	if err := os.WriteFile(p, pipeline.DefaultRules(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestRunRefusesAMissingRequiredSetting(t *testing.T) {
+	runEnv(t)
+	rules := rulesFile(t)
+	base := map[string]string{"--cluster": "c1", "--core-url": "http://core.invalid", "--rules": rules, "--namespace": "obs", "--allowed-client": "kube-apiserver"}
+	args := func(skip string) []string {
+		var a []string
+		for k, v := range base {
+			if k != skip {
+				a = append(a, k, v)
+			}
+		}
+		return a
+	}
+	for k := range base {
+		err := run(args(k))
+		if err == nil || err.Error() != k+" is required" {
+			t.Errorf("without %s: %v", k, err)
+		}
+	}
+	// a reader replaces --allowed-client by --reader-file
+	err := run(append(args("--allowed-client"), "--reader", "eks"))
+	if err == nil || err.Error() != "--reader-file is required" {
+		t.Errorf("reader without a file: %v", err)
+	}
+	// flags come from the environment too: the same refusal with the cluster set only by CLEARANCE_CLUSTER
+	t.Setenv("CLEARANCE_CLUSTER", "c1")
+	if err := run(args("--cluster")); err == nil || strings.Contains(err.Error(), "--cluster") {
+		t.Errorf("CLEARANCE_CLUSTER was not read: %v", err)
+	}
+}
+
+func TestRunFlagAndConfigRefusals(t *testing.T) {
+	runEnv(t)
+	rules := rulesFile(t)
+	good := func(extra ...string) []string {
+		return append([]string{"--cluster", "c1", "--core-url", "http://core.invalid", "--rules", rules, "--namespace", "obs",
+			"--allowed-client", "kube-apiserver", "--data-dir", t.TempDir()}, extra...)
+	}
+	badRules := filepath.Join(t.TempDir(), "bad.yaml")
+	os.WriteFile(badRules, []byte("not: [a rule set"), 0o600)
+
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown flag":           {good("--nope"), "flag provided but not defined"},
+		"bad duration":           {good("--gap-grace", "soon"), "invalid value"},
+		"rules file missing":     {append(good(), "--rules", filepath.Join(t.TempDir(), "absent")), "no such file"},
+		"rules do not parse":     {append(good(), "--rules", badRules), "the rule set"},
+		"grant api has no slash": {good("--grant-api", "clearance"), "--grant-api is <group>/<version>"},
+		// every earlier check passed: the first thing run needs from the cluster is its in-cluster identity
+		"not in a cluster": {good(), "not in a cluster"},
+	} {
+		err := run(c.args)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+func TestRunVersionFlagNeedsNoConfiguration(t *testing.T) {
+	runEnv(t)
+	old := os.Stdout
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stdout = w
+	runErr := run([]string{"--version"})
+	os.Stdout = old
+	w.Close()
+	b, _ := io.ReadAll(r)
+	if runErr != nil || !strings.HasPrefix(string(b), "observe-k8s/") {
+		t.Errorf("%v %q", runErr, b)
+	}
+}
+
+// ---- main, through the test binary itself ---------------------------------------------------------------------------
+
+// TestMainHelper is not a test: it is the entry the tests below re-run the test binary through, so main's own
+// dispatch and exit codes are exercised for real. It does nothing unless asked.
+func TestMainHelper(t *testing.T) {
+	if os.Getenv("OBSERVE_K8S_RUN_MAIN") != "1" {
+		t.Skip("helper for the main tests")
+	}
+	for i, a := range os.Args {
+		if a == "--" {
+			os.Args = append([]string{"observe-k8s"}, os.Args[i+1:]...)
+			break
+		}
+	}
+	main()
+}
+
+func runMain(t *testing.T, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], append([]string{"-test.run=^TestMainHelper$", "--"}, args...)...)
+	cmd.Env = []string{"OBSERVE_K8S_RUN_MAIN=1"} // nothing inherited: no cluster, no flag from the environment
+	var o, e bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err := cmd.Run()
+	var ee *exec.ExitError
+	switch {
+	case err == nil:
+	case errors.As(err, &ee):
+		code = ee.ExitCode()
+	default:
+		t.Fatal(err)
+	}
+	return o.String(), e.String(), code
+}
+
+func TestMainDispatchAndExitCodes(t *testing.T) {
+	out, errOut, code := runMain(t, "version")
+	if code != 0 || !strings.HasPrefix(out, "observe-k8s/") {
+		t.Errorf("version: %d %q %q", code, out, errOut)
+	}
+	out, errOut, code = runMain(t, "frobnicate")
+	if code != 1 || !strings.Contains(errOut, `unknown command "frobnicate"`) || out != "" {
+		t.Errorf("unknown: %d %q %q", code, out, errOut)
+	}
+	out, errOut, code = runMain(t, "policy", "render", "--namespaces", "shop")
+	if code != 0 || !strings.Contains(out, "shop") || errOut != "" {
+		t.Errorf("policy render: %d %q", code, errOut)
+	}
+	_, errOut, code = runMain(t, "policy")
+	if code != 1 || !strings.HasPrefix(errOut, "observe-k8s: ") {
+		t.Errorf("policy usage: %d %q", code, errOut)
+	}
+	out, errOut, code = runMain(t, "normalize", "--source", "eks", eksFixture)
+	if code != 0 || strings.Count(out, "\n") == 0 {
+		t.Errorf("normalize: %d %q", code, errOut)
+	}
+	// no command and no flag is `run`, which with nothing configured refuses (it never starts a listener)
+	_, errOut, code = runMain(t)
+	if code != 1 || !strings.Contains(errOut, "is required") {
+		t.Errorf("bare run: %d %q", code, errOut)
+	}
+	// a leading flag is a flag of `run`, not a command
+	_, errOut, code = runMain(t, "--cluster", "c1")
+	if code != 1 || !strings.Contains(errOut, "is required") {
+		t.Errorf("run with a flag: %d %q", code, errOut)
+	}
+	_, errOut, code = runMain(t, "run", "--version")
+	if code != 0 || errOut != "" {
+		t.Errorf("run --version: %d %q", code, errOut)
+	}
+}
+
+// ---- pollLoop --------------------------------------------------------------------------------------------------
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+type failingFetcher struct{ calls int }
+
+func (f *failingFetcher) Fetch(context.Context, string) ([][]byte, string, error) {
+	f.calls++
+	return nil, "", errors.New("bucket unreachable")
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for i := 0; i < 500; i++ {
+		if ok() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestPollLoopQueuesTheExportOnceAndStopsOnCancel(t *testing.T) {
+	dir := t.TempDir()
+	q, err := queue.Open(dir, queue.Options{MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	logs := &syncBuf{}
+	log := slog.New(slog.NewJSONHandler(logs, nil))
+	cur := readers.FileCursor{Path: filepath.Join(dir, "reader.cursor")}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		pollLoop(ctx, log, readers.EKS, readers.FileFetcher{Path: eksFixture}, q, cur, 5*time.Millisecond)
+		close(done)
+	}()
+	eventually(t, "the export to be queued", func() bool { return q.Stats().Pending > 0 })
+	// several more ticks pass; the cursor has moved, so nothing is queued twice
+	time.Sleep(60 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pollLoop ignored the cancelled context")
+	}
+	want, _ := os.ReadFile(eksFixture)
+	if c, _ := cur.Load(); c == "" || c != strconv.Itoa(strings.Count(string(want), "\n")) {
+		t.Errorf("cursor %q, want the line count of the export", c)
+	}
+	ents, err := q.Next(1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ents) != 3 {
+		t.Errorf("%d events queued, want 3 (once each)", len(ents))
+	}
+	if !strings.Contains(logs.String(), `"read audit events"`) || !strings.Contains(logs.String(), `"events":3`) {
+		t.Errorf("log: %s", logs.String())
+	}
+}
+
+func TestPollLoopKeepsGoingAfterAFetchError(t *testing.T) {
+	q, err := queue.Open(t.TempDir(), queue.Options{MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	logs := &syncBuf{}
+	f := &failingFetcher{}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		pollLoop(ctx, slog.New(slog.NewJSONHandler(logs, nil)), readers.GKE, f, q, readers.FileCursor{Path: filepath.Join(t.TempDir(), "c")}, 5*time.Millisecond)
+		close(done)
+	}()
+	eventually(t, "a retry after the error", func() bool {
+		return strings.Count(logs.String(), "reading the export") >= 2
+	})
+	cancel()
+	<-done
+	if !strings.Contains(logs.String(), "bucket unreachable") || !strings.Contains(logs.String(), `"source":"k8s-audit-gke"`) {
+		t.Errorf("log: %s", logs.String())
+	}
+	if q.Stats().Pending != 0 {
+		t.Error("a failed fetch queued something")
+	}
+}
+
+func TestPollLoopReturnsAtOnceWhenAlreadyCancelled(t *testing.T) {
+	q, err := queue.Open(t.TempDir(), queue.Options{MaxBytes: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() {
+		pollLoop(ctx, slog.New(slog.NewJSONHandler(io.Discard, nil)), readers.AKS, &failingFetcher{}, q, readers.FileCursor{Path: filepath.Join(t.TempDir(), "c")}, time.Hour)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("pollLoop waited for its interval with a cancelled context")
+	}
+}
