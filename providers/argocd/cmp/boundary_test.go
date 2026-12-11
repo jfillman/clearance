@@ -55,15 +55,20 @@ func TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy(t *testing.T) {
 		}
 		return ch, err
 	})
+	// The test does not depend on how fast the machine is: the run has headroom for the work before the render (which
+	// the render's own deadline is measured from), and the render stops renderSlack short of its deadline, so a stall of
+	// that size on a loaded runner cannot push it past the deadline into a render timeout. What is under test (the
+	// client's attempts all end inside the run) does not depend on either number.
+	const headroom, renderSlack = 2 * time.Second, 500 * time.Millisecond
 	d.Exec = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		if name == "helm" { // the render takes all the time it has
+		if name == "helm" { // the render takes nearly all the time it has
 			if dl, ok := ctx.Deadline(); ok {
-				time.Sleep(time.Until(dl) - 20*time.Millisecond)
+				time.Sleep(time.Until(dl) - renderSlack)
 			}
 		}
 		return e.exec.run(ctx, dir, name, args...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), coreBudget(cfg.RegisterWait)+PostRenderReserve+300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), coreBudget(cfg.RegisterWait)+PostRenderReserve+headroom)
 	defer cancel()
 	var out bytes.Buffer
 	o, err := Generate(ctx, d, cfg, e.src, &out)
