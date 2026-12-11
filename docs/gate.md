@@ -2748,6 +2748,11 @@ one-element array). There is no translation to get wrong: the agent copies the f
 | `kustomize` | `namePrefix`, `nameSuffix`, `images`, `replicas`, `commonLabels`, `commonAnnotations`, `forceCommonLabels`, `forceCommonAnnotations`, `commonAnnotationsEnvsubst`, `labelWithoutSelector`, `labelIncludeTemplates`, `namespace`, `components`, `ignoreMissingComponents` |
 | `directory` | `recurse`, `include`, `exclude` (a `jsonnet` block is accepted and only matters if a `.jsonnet` file is selected) |
 
+A `kustomize.components` path must stay inside the repository checkout. An absolute path, or one that climbs out of
+the checkout (symlinks are resolved), is refused as a source error naming `kustomize.components[i]`, also with
+`ignoreMissingComponents` (where Argo CD itself would skip a component it cannot find). A relative path such as
+`../../components/x` that climbs out of the application's `path` but stays inside the checkout is allowed.
+
 The rest of what a render needs comes from the environment Argo CD itself gives a plugin, never from parameters the
 agent could get wrong: `ARGOCD_APP_NAME` (the Helm release name unless a source sets `releaseName`; an
 `<namespace>_<name>` name is reduced to the name, as `argo.ParseInstanceName` does), `ARGOCD_APP_NAMESPACE` (the

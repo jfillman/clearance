@@ -126,8 +126,10 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Components) > 0 {
-		// A component path is tenant input: it must stay inside the checkout (Argo CD's repo server refuses the
-		// same), with or without ignoreMissingComponents. Climbing out of appPath but staying in root is fine.
+		// A component path is tenant input: it must stay inside the checkout, with or without
+		// ignoreMissingComponents. This is stricter than Argo CD, which with ignoreMissingComponents skips a
+		// component it cannot stat; the plugin refuses it before that filter. Climbing out of appPath but staying
+		// in root is fine.
 		for i, c := range k.Components {
 			if filepath.IsAbs(c) {
 				return nil, srcErrorf("kustomize.components[%d]: %q is an absolute path; a component must be inside the repository", pos, i, c)
