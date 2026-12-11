@@ -163,7 +163,14 @@ func TestP3AHungStoreIs503WithoutPilingUpGoroutines(t *testing.T) {
 	l := p3Lab(t, p3opts{})
 	st := l.issue(t, l.req())
 	l.get(t, "/s/"+st.ID)
+	// The background loop re-reads the chain's tail every second. A read of it that was already past the store when the
+	// hang starts would finish after the index was aged and mark it fresh again, and every request below would be
+	// answered from that fresh index. So the loop is paused (and has returned) before the store hangs, and started again
+	// afterwards: its next read then waits on the hung store like any other.
+	l.f.core.Server.PauseStatementLoopForTest()
+	waitFor(t, func() bool { return !l.f.core.Server.StatementLoopRunningForTest() })
 	l.f.core.Server.HangReadsForTest()
+	l.f.core.Server.StartStatements()
 	before := runtime.NumGoroutine()
 	var wg sync.WaitGroup
 	codes := make([]int, 40)

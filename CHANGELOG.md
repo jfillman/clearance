@@ -51,6 +51,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The server test for a hung store (`TestP3AHungStoreIs503WithoutPilingUpGoroutines`) now pauses the background statement
+  loop before it hangs the store and starts it again afterwards, so a tail read already in flight cannot finish after the index
+  was aged and mark it fresh. Test only; no product change.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
