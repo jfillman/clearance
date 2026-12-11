@@ -11,6 +11,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
+  an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
 - A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
   (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the

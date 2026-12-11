@@ -63,7 +63,7 @@ plugin runs is fenced in:
 ## Outline
 
 1. [Prerequisites](#prerequisites)
-2. [The sidecar](#the-sidecar): Helm chart values, a patch of the plain manifests, or [OpenShift GitOps](#on-openshift-gitops); [more than one
+2. [The sidecar](#the-sidecar): Helm chart values, a patch of the plain manifests, [OpenShift GitOps](#on-openshift-gitops), or the [Argo CD Operator](#with-the-argo-cd-operator); [more than one
    repo-server](#more-than-one-repo-server-ha-optional) for HA
 3. [Run `doctor` first](#run-doctor-first)
 4. [Every setting](#every-setting), [last-known-good](#last-known-good-optional-off-by-default), and
@@ -199,6 +199,31 @@ The PreSync wait Job the plugin creates for a held change runs as UID and GID 65
 `CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart: the Job then sets no UID, GID
 or `fsGroup`, and runs under the SCC with no widening (rendered and tested; the live check on OpenShift is still owed, see
 [install-openshift.md](install-openshift.md#the-wait-job)).
+
+### With the Argo CD Operator
+
+Status: Built; not yet run on a live cluster.
+
+For an Argo CD installed and managed by the community [Argo CD Operator](https://argocd-operator.readthedocs.io/)
+(`argoproj-labs/argocd-operator`, the `ArgoCD` resource).
+
+- **Add the sidecar through the `ArgoCD` resource.** The operator owns the repo-server Deployment and reverts a patch of
+  it. Merge `spec.repo.sidecarContainers` and `spec.repo.volumes` of
+  [`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`](examples/argocd-operator/argocd-clearance-cmp.yaml) into your
+  `ArgoCD` resource (`kubectl -n argocd patch argocd argocd --type merge --patch-file ...`; use your resource's name and
+  namespace). The sidecar definition is the same as in [On OpenShift GitOps](#on-openshift-gitops). The projected token
+  has audience `clearance`, as everywhere else.
+- **Security context.** The example sets no `runAsUser` and no `fsGroup`. Where the cluster assigns IDs (an admission
+  policy or a platform such as OpenShift) the sidecar runs as the assigned UID in group 0 and the token's
+  `defaultMode: 0440` makes it readable by that group. On a cluster that assigns none, set the pod's `fsGroup` or the
+  sidecar's user so that it can read the token.
+- **The wait Job's IDs.** The example leaves `CLEARANCE_POD_IDS` at its default (UID and GID 65532 for the PreSync wait
+  Job). Set `CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart if your
+  cluster assigns the IDs.
+- **Protecting an Application.** As on OpenShift GitOps: the [annotation opt-in](gate.md#annotation-opt-in-g-argo-10c-built)
+  or [Gating one Application](#gating-one-application) by hand.
+- **Run `doctor`** in the sidecar (`kubectl -n argocd exec deploy/argocd-repo-server -c clearance-cmp -- clearance-cmp
+  doctor`; the operator names the Deployment `<ArgoCD name>-repo-server`).
 
 ### With plain manifests or kustomize
 
