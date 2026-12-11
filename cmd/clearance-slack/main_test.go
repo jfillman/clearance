@@ -36,6 +36,8 @@ func runBin(t *testing.T, bin string, env map[string]string, args ...string) (in
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
+	// An empty, non-nil list: a nil Env would inherit the runner's environment, including any real CLEARANCE_* variables.
+	cmd.Env = []string{}
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
