@@ -488,8 +488,9 @@ func TestParseFilteredAndKubeObjectKey(t *testing.T) {
 	if k := KubeObjectKey("c1", "Deployment", "ns", "web"); k != "c1|Deployment|ns|web" {
 		t.Fatal(k)
 	}
-	if KubeObjectKey("a", "b|c", "d", "e") == KubeObjectKey("a", "b", "c|d", "e") {
-		// documents the known property: the separator is not escaped
-		t.Log("keys with a separator in a part can collide")
+	// the documented property: the separator is not escaped, so parts that contain '|' (never valid Kubernetes
+	// kinds, namespaces or names; see TestAPipeIsNotAValidKubernetesValue) can collide
+	if k1, k2 := KubeObjectKey("a", "b|c", "d", "e"), KubeObjectKey("a", "b", "c|d", "e"); k1 != k2 {
+		t.Errorf("keys with a '|' in a part no longer collide as documented: %q vs %q", k1, k2)
 	}
 }

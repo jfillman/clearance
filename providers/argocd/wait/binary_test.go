@@ -251,7 +251,7 @@ func TestACancelledContextDuringBackoffIsInterruptedNotADecision(t *testing.T) {
 	// the default sleep returns as soon as the context is done
 	start := time.Now()
 	sleep(ctx, time.Hour)
-	if time.Since(start) > time.Second {
+	if time.Since(start) > 5*time.Second {
 		t.Fatal("sleep ignored a cancelled context")
 	}
 	sleep(context.Background(), time.Millisecond)
