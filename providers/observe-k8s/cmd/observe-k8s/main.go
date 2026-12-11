@@ -47,6 +47,21 @@ func env(k, d string) string {
 	return d
 }
 
+// defaultArgoNamespace is upstream Argo CD's namespace, used only when the rule set names no application controller.
+const defaultArgoNamespace = "argocd"
+
+// argoNamespace is the namespace Argo CD's Applications live in: the namespace of the application controller the rule set
+// names (the chart generates it from argocd.applicationControllerServiceAccount), the first that parses as
+// system:serviceaccount:<namespace>:<name>.
+func argoNamespace(subjects []string) string {
+	for _, s := range subjects {
+		if p := strings.Split(s, ":"); len(p) == 4 && p[0] == "system" && p[1] == "serviceaccount" && p[2] != "" && p[3] != "" {
+			return p[2]
+		}
+	}
+	return defaultArgoNamespace
+}
+
 func list(s string) []string {
 	var out []string
 	for _, p := range strings.Split(s, ",") {
@@ -92,7 +107,7 @@ func policy(args []string, out io.Writer) error {
 	case "render":
 		fs := flag.NewFlagSet("policy render", flag.ContinueOnError)
 		nss := fs.String("namespaces", "", "the protected namespaces whose desired-state writes are recorded with bodies, comma-separated")
-		groups := fs.String("status-groups", "", "API groups whose status writes drop to Metadata (default: the groups the Hangar clusters run)")
+		groups := fs.String("status-groups", "", "API groups whose status writes drop to Metadata (default: the audit policy's built-in list)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
@@ -223,7 +238,7 @@ func run(args []string) error {
 		policyCM  = fs.String("policy-configmap", env("OBSERVE_POLICY_CONFIGMAP", ""), "namespace/name of a ConfigMap mirroring the live audit policy, to hold to the Secret rule (empty: none)")
 		watches   = fs.String("watch", env("OBSERVE_WATCH", ""), "resources to watch, items separated by semicolons: group/version/resource=Kind, with a trailing ,cluster for a cluster-scoped resource (v1/configmaps=ConfigMap;rbac.authorization.k8s.io/v1/clusterroles=ClusterRole,cluster)")
 		watchNS   = fs.String("watch-namespaces", env("OBSERVE_WATCH_NAMESPACES", ""), "the namespaces the namespaced watches cover, comma-separated")
-		grantAPI  = fs.String("grant-api", env("CLEARANCE_GRANT_API", "clearance.hangar.io/v1"), "the ClearanceGrant CRD's group/version")
+		grantAPI  = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the ClearanceGrant CRD's group/version")
 		grantsOn  = fs.Bool("grants-enabled", true, "the cluster has the gate, so the ClearanceGrant CRD exists and its grants are listed (false: no gate on this cluster, no grant is listed, only break-glass windows are read)")
 		healthEv  = fs.Duration("health-interval", time.Minute, "the health record's interval")
 		beatEv    = fs.Duration("heartbeat-interval", 30*time.Second, "how often the heartbeat is written")
@@ -267,7 +282,7 @@ func run(args []string) error {
 		return errors.New("--grant-api is <group>/<version>")
 	}
 	grants.Group, grants.Version = g, v
-	argoKube, err := agent.InCluster(grants, "argocd")
+	argoKube, err := agent.InCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
 	if err != nil {
 		return err
 	}

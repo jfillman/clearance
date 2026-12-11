@@ -1,0 +1,4 @@
+{{- if .Values.rules.argoControllerSubject }}
+WARNING: rules.argoControllerSubject is deprecated and will be removed in the next minor release. It is read now and wins over
+argocd.applicationControllerServiceAccount. Set argocd.applicationControllerServiceAccount to {{ regexReplaceAll "^system:serviceaccount:([^:]+):([^:]+)$" .Values.rules.argoControllerSubject "${1}/${2}" }} and remove it.
+{{- end }}

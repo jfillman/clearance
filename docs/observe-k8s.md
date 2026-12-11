@@ -75,7 +75,7 @@ audit log on as a second sink if a longer outage matters ([the runbook](observe-
 **The API server is authenticated by mutual TLS**, with its own client CA and a name allowlist; it needs a certificate
 from a CA that is not the cluster's. The kubeconfig it needs is in the runbook.
 
-**A cluster with no gate (`grants.enabled: false`, since 0.41.1).** hangar-dev runs the collector and no Argo CD agent, so it has no
+**A cluster with no gate (`grants.enabled: false`, since 0.41.1).** A cluster that runs the collector and no Argo CD agent, so it has no
 `ClearanceGrant` CRD and listing the grants answers 404; `lookups-fresh` failed on it for that, and the collector's health was `degraded`
 for no reason it could fix. With `grants.enabled: false` (chart; `--grants-enabled=false`) no grant is listed, the collector's ClusterRole no
 longer asks for `clearancegrants`, only the core's break-glass windows are read, and `lookups-fresh` is ok and says *no gate on this
@@ -122,10 +122,10 @@ the resource name and both spellings are listed (`ClearanceGrant` and `Clearance
 
 | rule | identity | shape |
 |---|---|---|
-| `calico-cni-pod-status` | `kube-system:calico-cni-plugin` | patch of the `status` subresource of Pods (the annotation shape is not visible at Metadata) |
 | `clearance-argocd-agent-grants` | `rules.grantAgentSubject` | create, update, patch or delete of `ClearanceGrant`s |
-| `crossplane-composite-resources` | `rules.crossplaneSubject` | update or patch of `rules.crossplaneCompositeKinds` (default `RolloutWatch`) carrying the `crossplane.io/composite` label |
-| `crossplane-composed-resources` | `rules.crossplaneSubject` | create, update or patch of `rules.crossplaneComposedKinds` (default `ServiceAccount`) owned by one of those composites |
+| `crossplane-owned-crds` | `rules.crossplaneSubject` (empty: no rule) | update or patch of a `CustomResourceDefinition` owned by a `ProviderRevision` or `CompositeResourceDefinition` |
+| `crossplane-composite-resources` | `rules.crossplaneSubject` (empty: no rule) | update or patch of `rules.crossplaneCompositeKinds` (default none) carrying the `crossplane.io/composite` label |
+| `crossplane-composed-resources` | `rules.crossplaneSubject` (empty: no rule) | create, update or patch of `rules.crossplaneComposedKinds` (default `ServiceAccount`) owned by one of those composites |
 | `disruption-controller-status` | `kube-system:disruption-controller` | update of the `status` subresource of PodDisruptionBudgets |
 | `external-secrets-status` | `rules.externalSecretsSubject` | update of the `status` subresource of ExternalSecrets |
 | `external-secrets-owned-secrets` (since 0.41.0) | `rules.externalSecretsSubject` | create, update or patch of `Secret`s in the governed namespaces (see below) |
@@ -141,8 +141,7 @@ one, and every change to an `ExternalSecret` itself (its spec is an object of th
 `platform-gitops` when Argo CD applies it). The limit of the rule is that External Secrets writing a Secret it was *told* to write
 by a hostile `ExternalSecret` is not seen as a Secret write; the `ExternalSecret` change is.
 
-**Deployment-specific noise (`rules.extraNoise`, since 0.41.0).** A routine writer that only one cluster has (Hangar's
-`notification-prune` CronJob, which strips Argo Rollouts' `notified.notifications.argoproj.io` annotation from Rollouts) is
+**Deployment-specific noise (`rules.extraNoise`, since 0.41.0).** A routine writer that only one cluster has (a CronJob that strips Argo Rollouts' `notified.notifications.argoproj.io` annotation from Rollouts, a CNI plugin patching pod status, a metrics operator keeping its kubelet Service) is
 not a chart default: the deployment lists it in `rules.extraNoise`, each entry `{name, provider: kubernetes, why, identity:
 {subject}, shape: {kinds, verbs, namespaces, subresources, when}}`. The loader holds it to the same validator as every rule
 above (an exact subject, exact kinds and verbs, a `why`; anything wider fails the load).
@@ -155,7 +154,7 @@ kubelet (`system:node:*`, an exact noise rule per named node); a `status` write 
 attributed to the grant. `scale` and every other subresource are as before. A named noise rule is checked first, so the chart's
 status rules above keep their own counts and `why`.
 
-**Platform GitOps (G-ARGO-10a, since 0.41.0).** A cluster can run two Argo CD instances: the gated one (`argoControllerSubject`)
+**Platform GitOps (G-ARGO-10a, since 0.41.0).** A cluster can run two Argo CD instances: the gated one (`argocd.applicationControllerServiceAccount`)
 applies what Clearance cleared, and a platform one applies the cluster repository (RBAC, ExternalSecrets, the platform's own
 Secrets), for which no grant exists. Name the platform instance's application controller in `rules.platformGitops.subjects` (one
 exact service account; never the gated instance's) and its Applications' namespace in `rules.platformGitops.namespaces`, which the
@@ -228,7 +227,7 @@ not-writes) are held with the queue cursor, reported each health interval in the
 record (`observe.FilteredSchema`: since, until, rule set, per-rule counts and their `why`) and cleared when the health record
 is posted. They are in the chain, so the packet sums those whose time falls in its window and passes them as
 `packet.Params.Filtered` (`packet.chainFiltered`; a caller's own counts win): *"filtered: N events under rule X
-(observe-hangar@2026.11.3)"*.
+(observe-default@2026.12.1)"*.
 
 **Blind window.** The collector posts a health record with `interval_seconds`; the core holds it for twice that, then the
 feed is blind until the next. The coverage route and the packet read it the same way (`observe.Build`): a collector that is
@@ -435,15 +434,32 @@ is the documentation). First match wins:
    Argo CD applications, namespaces.
 5. Every other write at `Metadata`; everything else dropped.
 
-## What the apron render has to give it
+## Defaults that left the chart (OS-10, a behaviour change for upgraders)
 
-Under `56-clearance-gate/`, behind `clearance.observe.enabled`, from `charts/clearance-observe-k8s` (the values are
-documented in the chart's `values.yaml`):
+The chart's defaults are the product's, not any one platform's (the boundary test, `internal/boundary`, fails when a chart's
+`values.yaml` or the embedded default rules name another platform). What used to be a default and is now a value:
 
-- `grants.enabled` (default true): **false on a cluster with no gate** (hangar-dev), or `lookups-fresh` fails on the missing
-  `ClearanceGrant` CRD. Apron must set it for hangar-dev.
-- `cluster` (hangar-prod; must equal the Argo CD agent's cluster name), `coreURL` (+ `hostAliases` on hangar-prod: the
-  core is on hangar-dev), `protectedNamespaces`, `argocd.namespace`, `rules.argoControllerSubject`.
+| was a default | now |
+|---|---|
+| rule set name `observe-hangar`, version `2026.11.7` | `observe-default`, `2026.12.1`; set `rules.name` and `rules.version` to keep the old ones |
+| `rules.argoControllerSubject` (`system:serviceaccount:argocd:argocd-application-controller`) and `argocd.namespace` (`argocd`) | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, default `argocd/argocd-application-controller`; `argocd.namespace` is empty (the controller's namespace). `rules.argoControllerSubject` is deprecated for one minor release: still read, wins, and the install notes warn |
+| the Crossplane service account, and `RolloutWatch` as a composite kind | `rules.crossplaneSubject: ""` and `rules.crossplaneCompositeKinds: []`: no Crossplane rule until set |
+| the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules | not rendered; add them under `rules.extraNoise` (a rule's text with `# after: <rule>` keeps its place, so the render is unchanged) |
+| `grantAPI` and `rules.annotations` fixed to the legacy names | `grantAPI` keeps the legacy group; with `productDomain` set the collector reads the domain's group. `rules.annotations.*` default to empty and follow `productDomain` (empty: the group of `grantAPI`, so the same legacy names as before while `grantAPI` is the default; a different `grantAPI` group gives that group's names, so set the three explicitly to keep other stamps); a name set explicitly is used as written |
+
+A deployment that relied on the old defaults sets them in its values; `internal/tools/charttest/testdata/observe-k8s-previous-defaults-values.yaml`
+is that set (the CI example: replace its `calico-cni-pod-status` namespace list with your own `protectedNamespaces`, Applications namespace and `rules.extraGovernedNamespaces`), and a chart test renders the old chart's output from it byte for byte. An upgrader whose `rules.argoControllerSubject` names a controller outside `argocd`, with Applications in `argocd`, sets `argocd.namespace: argocd`.
+
+## What the deployment has to give it
+
+From `charts/clearance-observe-k8s` (the values are documented in the chart's `values.yaml`):
+
+- `grants.enabled` (default true): **false on a cluster with no gate**, or `lookups-fresh` fails on the missing
+  `ClearanceGrant` CRD.
+- `cluster` (must equal the Argo CD agent's cluster name), `coreURL` (+ `hostAliases` where the core is reached through
+  another cluster's ingress), `protectedNamespaces`, and `argocd.applicationControllerServiceAccount`
+  (`<namespace>/<name>`, default upstream Argo CD's: its application controller; the Argo CD agent chart's admission policy reads the same value).
+  `argocd.namespace` is only for Applications that live outside the controller's namespace.
 - **Provider registration in the core** (`CLEARANCE_PROVIDERS`): `observe-k8s` with `kinds` `observation`, `assessment`,
   `resolution`, `observation.health`; the collector's service account (`<ns>/clearance-observe-k8s`) in
   `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS`. Its identity is the projected token, audience `clearance`; no secret.

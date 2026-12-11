@@ -8,3 +8,11 @@
 {{- end }}
 {{- if not (has .Values.webhook.format (list "eventlist" "forwarder")) }}{{ fail "webhook.format is eventlist (the kube-apiserver audit webhook) or forwarder (an OpenShift Logging ClusterLogForwarder http output)" }}{{ end }}
 {{- if and (eq .Values.webhook.format "forwarder") (lt (int .Values.webhook.dedupWindow) 1) }}{{ fail "webhook.dedupWindow must be at least 1 with webhook.format forwarder" }}{{ end }}
+{{- if .Values.rules.argoControllerSubject }}{{ if not (regexMatch "^system:serviceaccount:[^:]+:[^:]+$" .Values.rules.argoControllerSubject) }}{{ fail "rules.argoControllerSubject (deprecated: use argocd.applicationControllerServiceAccount) must be system:serviceaccount:<namespace>:<name>" }}{{ end }}{{ end }}
+{{- if not .Values.rules.argoControllerSubject }}{{ $_ := include "observe.argoSA" . }}{{ end }}
+{{- $_ := include "observe.domain" . }}
+{{- $names := splitList " " (include "observe.noiseAfterNames" .) }}
+{{- range .Values.rules.extraNoise }}
+{{- $a := "" }}{{ if kindIs "string" . }}{{ if hasPrefix "# after:" . }}{{ $first := first (splitList "\n" .) }}{{ if not (regexMatch "^# after: [a-z0-9-]+$" $first) }}{{ fail (printf "rules.extraNoise: the first line of a placed rule is exactly \"# after: <rule>\" (no other spaces), got %q" $first) }}{{ end }}{{ $a = trimPrefix "# after: " $first }}{{ end }}{{ else }}{{ $a = .after | default "" }}{{ end }}
+{{- if and $a (not (has $a $names)) }}{{ fail (printf "rules.extraNoise: after %q is not a place; the places are %s" $a (join ", " $names)) }}{{ end }}
+{{- end }}

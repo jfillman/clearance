@@ -213,7 +213,7 @@ attestation:
   # CLEARANCE_ATTEST_REKOR_URL: the Rekor log. Required with keyless; with a static key, optional (unlogged without).
   rekorUrl: ""
   keyless:
-    # CLEARANCE_ATTEST_FULCIO_URL: the Hangar Fulcio (C-2a). Setting it turns the keyless backend on and projects the
+    # CLEARANCE_ATTEST_FULCIO_URL: the Fulcio instance (C-2a). Setting it turns the keyless backend on and projects the
     # core's service account token at /var/run/clearance-attest/oidc-token (CLEARANCE_ATTEST_OIDC_TOKEN_FILE).
     fulcioUrl: ""
     # The projected token's audience: what the Fulcio's OIDC issuer config for this cluster expects (sigstore is
@@ -626,13 +626,13 @@ api:
   # cleared changes with their tokens), each {principal: <glob>, cluster: <name or "*">}: a protected cluster's
   # grant-sync agent. A feed reader reads nothing else.
   feedReaders: []
-  #  - principal: hangar-prod/clearance-system/clearance-agent
-  #    cluster: hangar-prod
+  #  - principal: prod-1/clearance-system/clearance-agent
+  #    cluster: prod-1
   # CLEARANCE_GATEWAY_URL: the AI gateway (where the runtime's writes go), named in /v1/contract. Empty: none.
   gatewayURL: ""
   # CLEARANCE_API_POOL: the read pool's size.
   pool: 5
-  # CLEARANCE_API_COVERAGE_CONCURRENCY: coverage computations in flight at once per replica (1 to 20); a read past it
+  # CLEARANCE_API_COVERAGE_CONCURRENCY: coverage computations running at once per replica (1 to 20); a read past it
   # is answered 503 with Retry-After.
   coverageConcurrency: 2
   # CLEARANCE_API_METRICS_LISTEN: host:port for /metrics (Go runtime memory, goroutines, coverage gauges); "" is off.
@@ -716,7 +716,7 @@ web:
   # CLEARANCE_WEB_API_URL and _CORE_URL: "" is this release's api and core Services (needs api.enabled).
   apiURL: ""
   coreURL: ""
-  # CLEARANCE_WEB_GATEWAY_URL: the Autopilot gateway's person controls. Empty: /api/gateway/* does not exist.
+  # CLEARANCE_WEB_GATEWAY_URL: the AI gateway's person controls. Empty: /api/gateway/* does not exist.
   gatewayURL: ""
   # Optional limits (Go durations / numbers); "" keeps the server's default (docs/web.md).
   sessionTTL: ""      # CLEARANCE_WEB_SESSION_TTL, at most 1h

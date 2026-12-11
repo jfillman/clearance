@@ -16,7 +16,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{/* the namespaces the namespaced watches cover: the protected ones, the Argo CD namespace, where the platform GitOps instances keep their Applications, and watch.extraNamespaces */}}
 {{- define "observe.watchNamespaces" -}}
-{{- $ns := concat .Values.protectedNamespaces (list .Values.argocd.namespace) .Values.rules.platformGitops.namespaces .Values.watch.extraNamespaces | uniq -}}
+{{- $ns := concat .Values.protectedNamespaces (list (include "observe.argoNS" .)) .Values.rules.platformGitops.namespaces .Values.watch.extraNamespaces | uniq -}}
 {{- join "," $ns -}}
 {{- end -}}
 
@@ -45,4 +45,67 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- define "observe.pullSecrets" -}}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
+{{- end -}}
+
+{{- /* N-7: the product domain. productDomain when set, else the legacy group grantAPI names. */ -}}
+{{- define "observe.domain" -}}
+{{- $d := toString (.Values.productDomain | default "") -}}
+{{- if $d -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
+{{- $d -}}
+{{- else -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
+{{- end -}}
+{{- /* The ClearanceGrant group/version the collector reads: grantAPI as written, or with productDomain set the domain's group at grantAPI's version (as the Argo CD agent chart reads the domain from migration step 2). */ -}}
+{{- define "observe.grantAPI" -}}
+{{- if .Values.productDomain -}}{{- $v := (split "/" .Values.grantAPI)._1 -}}{{- if not $v }}{{ fail "grantAPI must be <group>/<version>, for example example.com/v1, when productDomain is set" }}{{ end -}}{{ include "observe.domain" . }}/{{ $v }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
+{{- end -}}
+
+{{- /* Argo CD's application controller (argocd.applicationControllerServiceAccount, <namespace>/<name>; the Argo CD agent chart's
+       admission policy reads the same value): the identity the API server names, and the namespace its Applications live in. */ -}}
+{{- define "observe.argoSA" -}}
+{{- $sa := .Values.argocd.applicationControllerServiceAccount | default "" -}}
+{{- if not $sa }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name> (default argocd/argocd-application-controller, upstream Argo CD; OpenShift GitOps: openshift-gitops/openshift-gitops-argocd-application-controller)" }}{{ end -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" $sa) }}{{ fail "argocd.applicationControllerServiceAccount must be <namespace>/<name>" }}{{ end -}}
+{{- $sa -}}
+{{- end -}}
+{{- /* rules.argoControllerSubject is a deprecated alias for one minor release: when set it wins (NOTES.txt says so). */ -}}
+{{- define "observe.argoSubject" -}}
+{{- if .Values.rules.argoControllerSubject -}}{{ .Values.rules.argoControllerSubject }}
+{{- else -}}{{ $p := splitList "/" (include "observe.argoSA" .) }}system:serviceaccount:{{ index $p 0 }}:{{ index $p 1 }}{{- end -}}
+{{- end -}}
+{{- /* The namespace is written unquoted into the rule file (as the old chart did, byte for byte), so a name YAML reads as another type is refused. */ -}}
+{{- define "observe.argoNS" -}}
+{{- $ns := "" -}}
+{{- if .Values.argocd.namespace -}}{{ $ns = .Values.argocd.namespace }}
+{{- else if .Values.rules.argoControllerSubject -}}{{ $ns = index (splitList ":" .Values.rules.argoControllerSubject) 2 }}
+{{- else -}}{{ $ns = index (splitList "/" (include "observe.argoSA" .)) 0 }}{{- end -}}
+{{- if has (lower (toString $ns)) (list "null" "true" "false" "yes" "no" "on" "off" "~") }}{{ fail (printf "the Argo CD namespace %q reads as a YAML value, not a name; set argocd.namespace to the real namespace" $ns) }}{{ end -}}
+{{- $ns -}}
+{{- end -}}
+
+{{- /* rules.extraNoise (the deployment's own noise rules). An item is a map (rendered as YAML) or a string (a rule's text, written
+       as it is to appear under noise:, starting "  - name:"). An item is placed after a rule of this chart when it names it:
+       a map with `after: <rule>`, a string whose first line is `# after: <rule>`. The places are applicationset-status,
+       crossplane-owned-crds and clearance-argocd-agent-grants; an item with none is written at the end, in list order. */ -}}
+{{- define "observe.noiseAfterNames" -}}applicationset-status crossplane-owned-crds clearance-argocd-agent-grants{{- end -}}
+{{- define "observe.noiseAfter" -}}
+{{- $name := .name -}}
+{{- range .ctx.Values.rules.extraNoise -}}
+{{- if kindIs "string" . -}}
+{{- if hasPrefix (printf "# after: %s\n" $name) . -}}
+{{ "\n" }}{{ trimSuffix "\n" (trimPrefix (printf "# after: %s\n" $name) .) }}
+{{- end -}}
+{{- else if eq (.after | default "") $name -}}
+{{ "\n" }}{{ toYaml (list (omit . "after")) | indent 2 }}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- define "observe.noiseUnplaced" -}}
+{{- $parts := list -}}
+{{- range .Values.rules.extraNoise -}}
+{{- if kindIs "string" . -}}
+{{- if not (hasPrefix "# after: " .) -}}{{ $parts = append $parts (trimSuffix "\n" .) }}{{- end -}}
+{{- else if not .after -}}{{ $parts = append $parts (toYaml (list (omit . "after")) | indent 2) }}{{- end -}}
+{{- end -}}
+{{- join "\n" $parts -}}
 {{- end -}}

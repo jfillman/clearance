@@ -13,7 +13,7 @@ metadata:
   labels: {{- include "observe.labels" . | nindent 4 }}
 rules:
 {{- if .Values.grants.enabled }}
-  - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}]
+  - apiGroups: [{{ (split "/" (include "observe.grantAPI" .))._0 | quote }}]
     resources: [clearancegrants]
     verbs: [list]
 {{- end }}

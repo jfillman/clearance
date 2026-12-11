@@ -244,6 +244,9 @@ type RuleSet struct {
 	Costs map[string]uint64
 }
 
+// ArgoControllerSubjects is the Kubernetes subjects of Argo CD's application controller the rule set names (identities.argo_controller).
+func (rs *RuleSet) ArgoControllerSubjects() []string { return slices.Clone(rs.ids.ArgoController) }
+
 // Default loads DefaultRules.
 func Default() (*RuleSet, error) { return Load(defaultRules) }
 

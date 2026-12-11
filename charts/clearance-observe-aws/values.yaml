@@ -35,7 +35,7 @@ tokenAudience: clearance
 # The observed account.
 account: ""
 region: us-east-1
-# The SQS queue the EventBridge rules deliver to (hangar-infra observe/lab output queue_url).
+# The SQS queue the EventBridge rules deliver to (the queue_url of the infrastructure that creates it).
 queueURL: ""
 # The environment the account's cleared applies are recorded under (a cleared change's env).
 environment: ""
@@ -52,7 +52,7 @@ aws:
 # The S3 trail (the organization trail, delivered to the logging account).
 trail:
   name: organization
-  # The observed account's own trail that records the data buckets' events (hangar-infra: observe-data). Empty: any logging
+  # The observed account's own trail that records the data buckets' events (the observe-data trail of that infrastructure). Empty: any logging
   # trail in the account, or the main trail, that records them satisfies event-selectors. Read with the account's role, which
   # needs cloudtrail:DescribeTrails, GetTrailStatus and GetEventSelectors.
   dataTrail: ""
