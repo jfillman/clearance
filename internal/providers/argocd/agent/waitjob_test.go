@@ -193,6 +193,34 @@ func TestIsWaitJobAcceptsThePreviousImageForOneRelease(t *testing.T) {
 	}
 }
 
+// CF-17: during a core URL rollover a held Job may still carry the previous URL. With a previous pin the Job on it is not
+// reported; with none it is (as before); a third URL is still reported.
+func TestIsWaitJobAcceptsThePreviousURLForOneRelease(t *testing.T) {
+	const prev = "http://clearance-old.example.test"
+	onURL := func(u string) ObjectDetail {
+		return waitObject(t, func(s map[string]any, _ *ObjectDetail) {
+			ctrOf(s)["env"].([]any)[0].(map[string]any)["value"] = u
+		})
+	}
+	pin := testPin
+	pin.PreviousURL = prev
+	if !isWaitJob(onURL(testPin.URL), pin) {
+		t.Error("the current URL must be accepted with a previous pin set")
+	}
+	if !isWaitJob(onURL(prev), pin) {
+		t.Error("the previous URL must be accepted")
+	}
+	if isWaitJob(onURL(prev), testPin) {
+		t.Error("with no previous pin the previous URL must still be out-of-band")
+	}
+	if isWaitJob(onURL("http://unrelated.example.test"), pin) {
+		t.Error("a third URL must be out-of-band")
+	}
+	if isWaitJob(onURL(""), pin) {
+		t.Error("an empty URL must not match an unset previous pin")
+	}
+}
+
 // podSecurity.ids=platform: the Job sets no runAsUser, runAsGroup or fsGroup (the platform assigns them). The scan keys off
 // the label, the hook and the pinned image and URL, so it skips that form exactly as it skips the fixed one, and a Job that
 // sets any fixed ID is not the gate's under the platform pin (nor a platform-form Job under the fixed pin).

@@ -366,6 +366,53 @@ func TestTheAgentChartPreviousWaitImageIsOptIn(t *testing.T) {
 	}
 }
 
+// CF-17: waitJob.previousURL reaches the agent. Unset (or empty) the render has no previous-URL flag on the agent and is
+// byte-identical to the render that never mentions the value; set, the agent gets the flag.
+func TestTheAgentChartPreviousWaitURLIsOptIn(t *testing.T) {
+	base := []string{"--set", "waitJob.image=registry.example.test/wait@sha256:00", "--set", "waitJob.url=http://clearance.example.test"}
+	off, err := helmAgent(t, base...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := helmAgent(t, append([]string{"--set", "waitJob.previousURL="}, base...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off != empty {
+		t.Error("an empty previousURL changes the render")
+	}
+	if off == "" || !strings.Contains(off, "--wait-url=http://clearance.example.test") {
+		t.Error("the unset render is empty or lacks the wait URL")
+	}
+	if strings.Contains(off, "--wait-previous-url") {
+		t.Error("previousURL unset but the render has the flag")
+	}
+	on, err := helmAgent(t, append([]string{"--set", "waitJob.previousURL=http://clearance-old.example.test"}, base...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(on, "- --wait-previous-url=http://clearance-old.example.test") {
+		t.Error("previousURL set but the agent lacks the flag")
+	}
+}
+
+// withoutAgentPreviousURL drops --wait-previous-url from the agent Deployment's args: CF-17 added that flag (the golden below
+// predates it), so with waitJob.previousURL set the agent differs from the 0.66.0 render by that one argument and no other.
+func withoutAgentPreviousURL(docs map[string]obj) map[string]obj {
+	c, _ := get(docs["Deployment/<nil>/clearance-argocd-agent"], "spec", "template", "spec", "containers", 0).(obj)
+	args, _ := c["args"].([]any)
+	kept := make([]any, 0, len(args))
+	for _, a := range args {
+		if s, _ := a.(string); !strings.HasPrefix(s, "--wait-previous-url=") {
+			kept = append(kept, a)
+		}
+	}
+	if c != nil {
+		c["args"] = kept
+	}
+	return docs
+}
+
 // CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden
 // file is that render, made from the 0.66.0 chart: admission on with every optional pin, the grant-expiry webhook on).
 // The comparison is of the decoded documents (Helm's order differs between releases); both sides are non-empty.
@@ -378,7 +425,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
-	want, have := decodeDocs(t, string(golden)), decodeDocs(t, got)
+	want, have := decodeDocs(t, string(golden)), withoutAgentPreviousURL(decodeDocs(t, got))
 	for _, k := range []string{"ValidatingAdmissionPolicy/<nil>/clearance-protected-writes", "Deployment/<nil>/clearance-argocd-agent"} {
 		if want[k] == nil || have[k] == nil {
 			t.Fatalf("%s is missing from a render (golden %d documents, got %d)", k, len(want), len(have))
@@ -403,7 +450,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		t.Error("waitJob.statusURL is empty but the render mentions it")
 	}
 	// Explicitly empty is the same as unset.
-	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(decodeDocs(t, off), have) {
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutAgentPreviousURL(decodeDocs(t, off)), have) {
 		t.Error("waitJob.statusURL= differs from unset")
 	}
 }
