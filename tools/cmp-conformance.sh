@@ -333,6 +333,17 @@ ok "7 Applications created"
 field() { kubectl -n "$ns_argo" get application "$1" -o jsonpath="$2" 2>/dev/null; }
 conditions() { field "$1" '{range .status.conditions[*]}{.type}: {.message}{"\n"}{end}'; }
 
+# condition_has APP REGEX: the Application's conditions carry REGEX. Argo CD rewrites the conditions on every refresh, so one
+# read can land between two of them (or fail while the API server answers slowly); read again for up to 60 s before saying no.
+condition_has() {
+  local end=$((SECONDS + 60))
+  while :; do
+    conditions "$1" | grep -q "$2" && return 0
+    [ "$SECONDS" -ge "$end" ] && return 1
+    sleep 2
+  done
+}
+
 # A cleared render: synced, Healthy, and the objects carry the change the double cleared.
 cleared() { # APP CONFIGMAP GREETING
   local a="$1" sync health
@@ -382,10 +393,10 @@ cleared chart chart-config from-the-chart-parameters
 
 step "a refusal, a plugin fault and a render error, each its own code"
 refused denied CMP-REFUSED-DENIED 'CMP-(FAULT|DEP|RENDER)-'
-conditions denied | grep -q 'hold: .*chg-denied' && ok "denied: the refusal links the change (hold:)" || bad "denied: no hold: line naming the change"
+condition_has denied 'hold: .*chg-denied' && ok "denied: the refusal links the change (hold:)" || bad "denied: no hold: line naming the change"
 refused fault CMP-FAULT-CORE-RESPONSE 'CMP-(REFUSED|DEP|RENDER)-'
 refused unlisted CMP-RENDER-REFUSED 'CMP-(REFUSED|DEP|FAULT)-'
-conditions unlisted | grep -q 'CLEARANCE_CHART_REPOS' && ok "unlisted: the refusal names CLEARANCE_CHART_REPOS" || bad "unlisted: the refusal does not name the allow list"
+condition_has unlisted 'CLEARANCE_CHART_REPOS' && ok "unlisted: the refusal names CLEARANCE_CHART_REPOS" || bad "unlisted: the refusal does not name the allow list"
 
 step "what reached the core"
 reg="$(kubectl -n "$ns_double" exec deploy/cmp-double -- cat /tmp/register.log 2>&1)"
