@@ -112,11 +112,15 @@ func TestSeenNoteThatIsNotOursIsNeverOverwritten(t *testing.T) {
 	wantStatus(t, verify.Verify(l.dir, seenOpts(l, dir)), "checkpoints seen before", verify.Fail)
 	// A note with no logs map is accepted and filled.
 	p := filepath.Join(dir, "empty.json")
-	_ = os.WriteFile(p, []byte(`{"schema":"clearance.verify-seen/v1"}`), 0o644)
+	if err := os.WriteFile(p, []byte(`{"schema":"clearance.verify-seen/v1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	wantStatus(t, verify.Verify(l.dir, seenOpts(l, p)), "checkpoints seen before", verify.Pass)
 	// A note under a path that is not a directory cannot be read: a failure, not a silent fresh start.
 	blocker := filepath.Join(dir, "blocker")
-	_ = os.WriteFile(blocker, nil, 0o644)
+	if err := os.WriteFile(blocker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	wantStatus(t, verify.Verify(l.dir, seenOpts(l, filepath.Join(blocker, "n.json"))), "checkpoints seen before", verify.Fail)
 	// A note that cannot be written says so and does not fail the packet.
 	ro := filepath.Join(dir, "ro")
@@ -124,11 +128,12 @@ func TestSeenNoteThatIsNotOursIsNeverOverwritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(ro, 0o700) })
-	if os.Geteuid() != 0 {
-		c := wantStatus(t, verify.Verify(l.dir, seenOpts(l, filepath.Join(ro, "n.json"))), "checkpoints seen before", verify.Pass)
-		if !anyFinding(c, "not recorded:") {
-			t.Fatalf("%v", c.Findings)
-		}
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: a read-only directory is still writable, so the unwritable-note case cannot be exercised")
+	}
+	c := wantStatus(t, verify.Verify(l.dir, seenOpts(l, filepath.Join(ro, "n.json"))), "checkpoints seen before", verify.Pass)
+	if !anyFinding(c, "not recorded:") {
+		t.Fatalf("%v", c.Findings)
 	}
 }
 
