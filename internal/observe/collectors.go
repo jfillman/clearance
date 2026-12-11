@@ -47,6 +47,11 @@ func ParseFiltered(detail string) (Filtered, bool) {
 // (cluster, and each object's kind, namespace and name) and the audit collector's observation (scope, and the
 // resource's kind, namespace and name). The cluster name is the scope: both are configured with the same one. The
 // packet folds a gate exception and an observation with the same key, close in time, into one exception row.
+//
+// The parts are joined with '|' and not escaped. That is safe because Kubernetes kinds, namespaces, names and API
+// groups cannot contain '|' (names and namespaces are DNS-1123 labels or subdomains, kinds are CamelCase
+// identifiers), so distinct valid objects always get distinct keys. The scope is the operator's configured cluster
+// name and must not contain '|' either.
 func KubeObjectKey(scope, kind, namespace, name string) string {
 	return strings.Join([]string{scope, kind, namespace, name}, "|")
 }

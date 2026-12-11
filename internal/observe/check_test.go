@@ -2,6 +2,7 @@ package observe
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -422,6 +423,54 @@ func TestSeqOfAndIntOfReadEveryNumberShapeAndNothingElse(t *testing.T) {
 	}
 	if _, ok := intOf(json.Number("1.5")); ok {
 		t.Fatal("a fraction is not an int")
+	}
+}
+
+// KubeObjectKey does not escape its '|' separator because Kubernetes values cannot contain one. k8s.io/apimachinery is
+// not a dependency, so the rules are written out: names and namespaces are DNS-1123 subdomains / labels, a kind is a
+// CamelCase identifier.
+var (
+	dns1123Subdomain = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+	dns1123Label     = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
+	kubeKind         = regexp.MustCompile(`^[A-Z][A-Za-z0-9]*$`)
+)
+
+func TestKubeObjectKeyIsInjectiveOverValidKubernetesValues(t *testing.T) {
+	scopes := []string{"c1", "c2"}
+	kinds := []string{"Deployment", "Service", "ConfigMap"}
+	nss := []string{"ns", "ns-b", "a.b"}
+	names := []string{"web", "web-2", "a.b.c", "x"}
+	seen := map[string][4]string{}
+	for _, s := range scopes {
+		for _, k := range kinds {
+			for _, ns := range nss {
+				for _, n := range names {
+					if !dns1123Label.MatchString(s) || !kubeKind.MatchString(k) || !dns1123Subdomain.MatchString(ns) || !dns1123Subdomain.MatchString(n) {
+						t.Fatalf("sample %q %q %q %q is not valid", s, k, ns, n)
+					}
+					key := KubeObjectKey(s, k, ns, n)
+					if prev, dup := seen[key]; dup {
+						t.Fatalf("%v and %v share the key %q", prev, [4]string{s, k, ns, n}, key)
+					}
+					seen[key] = [4]string{s, k, ns, n}
+				}
+			}
+		}
+	}
+	if want := len(scopes) * len(kinds) * len(nss) * len(names); len(seen) != want {
+		t.Fatalf("%d keys, want %d", len(seen), want)
+	}
+}
+
+func TestAPipeIsNotAValidKubernetesValue(t *testing.T) {
+	for _, v := range []string{"a|b", "|", "web|", "|ns"} {
+		if dns1123Label.MatchString(v) || dns1123Subdomain.MatchString(v) || kubeKind.MatchString(v) {
+			t.Errorf("%q is accepted as a Kubernetes name, namespace or kind", v)
+		}
+	}
+	// the colliding pair from TestParseFilteredAndKubeObjectKey uses a '|' in a part, so neither side is valid
+	if kubeKind.MatchString("b|c") || dns1123Subdomain.MatchString("c|d") {
+		t.Error("the colliding example is made of valid values")
 	}
 }
 
