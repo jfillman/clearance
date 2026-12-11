@@ -89,6 +89,10 @@ Three words. They say what a release will not change under you.
 
 - The Python client, `clearance-core-client`.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
+- The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
+  legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
+  at most 64 KiB ([gate.md](gate.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
+  this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
 - The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`). The agent
   chart's `argocd.globEngine`, which renders it into the sidecar patch, is a new values key and follows the Stable
   chart-values rule above like every other key; only the sidecar setting is Beta

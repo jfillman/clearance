@@ -3276,8 +3276,9 @@ generatedApp.Annotations`; the controller reconciles again whenever one of its A
   an opt-out has nothing to put back): the checks on the parent below do not look for this entry. (Read from the code of both Argo CD and
 the agent; **Unverified** on a live cluster until the opt-in is first run.)
 
-`ignoreApplicationDifferences` also stays in force after the opt-out: the restored source is the snapshot the agent took when it
-switched the Application, and a later change to the template's source is not applied to the live Application until the Application
+`ignoreApplicationDifferences` also stays in force after the opt-out: the restored source is what the plugin's `sources` parameter
+held (the snapshot the agent took when it switched the Application, or the last parent-source value it followed; see "A switched
+Application follows its parent" below), and a later change to the template's source is not applied to the live Application until the Application
 is deleted and generated again (or the entry is removed). Deleting the Application also deletes its managed workloads, because the generated
 Application carries the resources finalizer unless the ApplicationSet sets `syncPolicy.preserveResourcesOnDeletion: true`: prefer removing the
 entry. Scope the entry with `name:` to the Applications that opt in.
@@ -3297,9 +3298,10 @@ it names the owner and what is missing, e.g. `blocked: the parent Application ro
 argoproj.io, kind Application, jsonPointers /spec/source and /spec/sources: it would put the original back`. The operator adds
 the entry above to the parent's source in git; the next pass switches the Application.
 
-**What the entry costs, and is not fixed here.** While an Application is opted in, an edit to its `spec.source` in the parent's git
+**What the entry costs.** While an Application is opted in, an edit to its `spec.source` in the parent's git
 (a chart version bump, say) is ignored: the live Application keeps the sources it was switched with and the parent shows `Synced`.
-To change them, the parent's ignore entry has to be out of the way while the new source is written, because the entry stays in force
+**The fix is the parent-source annotation** (next section): a parent that sets it on each child has its source changes followed.
+The manual procedure below is for a parent that does not set it. To change them, the parent's ignore entry has to be out of the way while the new source is written, because the entry stays in force
 after an opt-out and the restored source is only the snapshot taken at the switch. Under an **app-of-apps** (turn off automated sync on the child, in the parent's git, and wait until the live child shows it
 off before step (1); if the parent ignores `/spec` or `/spec/syncPolicy` the git change cannot reach the child: first replace an
 entry with no `name:` by entries scoped by `name:` to each child (as below), then narrow only this child's entry to
@@ -3319,10 +3321,124 @@ finalizer their workloads too) and
 remove it only for the child being changed; (2) remove the `ignoreApplicationDifferences` entry and wait for the controller to write the
 template's source; (3) edit the source for that child only (a per-child generator value the template reads, not the
 literal template source, which every child and every new child would take) and wait until the edited source is on the generated Application; (4) put the entry back and
-add the annotation again. Without that order a new opt-in switches the old snapshot, and the parent can still show `Synced`. The agent does not
+add the annotation again. Without that order a new opt-in switches the old snapshot, and the parent can still show `Synced`. Without the annotation the agent does not
 adopt the new sources: it has no way to read the parent's rendered manifest. **If the entry has no `name:` it covers every child of the parent**:
 before step (2) replace it with entries scoped by `name:` to each child that stays opted in, keep those through the sync, and only the changed
 child's entry is out of the way; otherwise the sync writes the original source over every other switched child.
+
+#### A switched Application follows its parent: the parent-source annotation (CF-19)
+
+The agent cannot work out what a parent would render (an ApplicationSet template holds generator placeholders only Argo CD
+fills in), so the parent says it. It sets one more annotation on each child, **`clearance.hangar.io/parent-source`**, whose value
+is the child's intended sources: a JSON array of Argo CD source objects, the same format as the plugin's `sources` parameter.
+With a product domain `D` set ([product-domain.md](product-domain.md)) the name is `D/parent-source`; the agent reads both,
+the primary prefix first. The annotation is not ignored and not preserved, so Argo CD keeps it current on every change of the
+parent, while `/spec/source` and `/spec/sources` stay ignored.
+
+What the agent does with it, on each pass, for an Application that asks to be protected:
+
+- **Switched, with a parent** (the owner the parent check reads: an ApplicationSet owner reference, else the Application named
+  by Argo CD's tracking): if the value differs from the plugin's `sources` parameter (compared as JSON), the agent builds the
+  plugin source from it and writes it through the usual path: the parent check, the write bound, one update of the Application.
+  The `switched` marker keeps its shape. The log says `Application source followed from its parent` with the Application; the
+  status stays `switched`. The new sources render through the plugin and are gated like any change: the plugin registers the
+  new tree, and nothing new is admitted until it is cleared. The same value: nothing is written.
+- **Not switched yet**, or **no parent**: the annotation is not read. The status says so (`switched (the parent-source
+  annotation is ...)`), and nothing is written for it. An Application that is not switched yet is switched from its own spec,
+  which is what the parent wrote; on a later pass it follows the annotation like any switched Application.
+- **Refused**, keeping the current sources, with the status `blocked: the parent-source annotation is refused, ...` and one
+  warning: a value that is not a JSON array of one or more objects, over 64 KiB, with a source that uses a plugin, with no git
+  source to carry the plugin (every source a chart from an HTTP or OCI repository), or with more than one source for an
+  Application switched from `spec.source` (its restore puts back exactly one).
+
+**Who can set it.** Anyone who can annotate the Application can change what it renders through this annotation, as anyone who
+can edit its spec can change its source ("Who can set the annotation" above applies). It does not open the gate: the new
+sources render through the plugin, the plugin registers what they render, and admission refuses it until a clearance of that
+change is in the grant. Under an ApplicationSet a hand edit is put back by the controller on its next reconcile; under an
+app-of-apps it is drift that a sync of the parent reverts.
+
+The opt-out is unchanged: it puts back what the `sources` parameter holds, which after a follow is the parent's current
+sources. A parent that sets the annotation needs nothing else from the procedure above.
+
+**An ApplicationSet.** Keep the source once, in a generator value, and write both the source and the annotation from it in
+`templatePatch` (`goTemplate`, Argo CD 2.10 or later; `toJson` and `list` are the template's own functions):
+
+<!-- parent-source example: applicationset -->
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - name: web
+            source:
+              repoURL: https://git.example.test/org/gitops.git
+              path: charts/web
+              targetRevision: 2.0.0
+              helm:
+                parameters:
+                  - name: image.tag
+                    value: "9.9.9"
+  ignoreApplicationDifferences:
+    - jsonPointers: [/spec/source, /spec/sources]
+  preservedFields:
+    annotations: [clearance.hangar.io/switched]   # not parent-source: a preserved annotation is never updated
+  template:
+    metadata:
+      name: '{{ .name }}-prod'
+      annotations:
+        clearance.hangar.io/protect: "true"
+    spec:
+      project: tenants
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'app-{{ .name }}-prod'
+  templatePatch: |
+    metadata:
+      annotations:
+        clearance.hangar.io/parent-source: {{ list .source | toJson | quote }}
+    spec:
+      source: {{ toJson .source }}
+```
+
+A new chart version is a change to `targetRevision` in the element: the controller writes the new annotation (the source it
+also writes is ignored), and the agent follows it on its next pass.
+
+**An app-of-apps.** The child's manifest in the parent's git carries the same sources twice, in `spec.source` (what the child
+is created with) and in the annotation; change both together:
+
+<!-- parent-source example: app-of-apps -->
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: web-prod
+  namespace: argocd
+  annotations:
+    clearance.hangar.io/protect: "true"
+    clearance.hangar.io/parent-source: >-
+      [{"repoURL":"https://git.example.test/org/gitops.git","path":"charts/web","targetRevision":"2.0.0"}]
+spec:
+  project: tenants
+  source:
+    repoURL: https://git.example.test/org/gitops.git
+    path: charts/web
+    targetRevision: 2.0.0
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: app-web-prod
+```
+
+The parent's `ignoreDifferences` entry and `RespectIgnoreDifferences=true` stay as in "What the parent must say": they cover
+only `/spec/source` and `/spec/sources`, so a sync of the parent writes the annotation. An entry that ignores `/metadata` or
+the annotations, or an ApplicationSet that preserves `parent-source`, freezes the annotation, and the child no longer
+follows. `TestParentSourceDocExamples` reads both examples and checks them with the agent's own parser.
 
 #### The merged grant
 
