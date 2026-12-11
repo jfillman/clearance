@@ -51,8 +51,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
-- The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) no longer
-  depends on timing: it leaves room for a slow machine, so it stopped failing now and then on loaded CI runners.
+- The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
+  sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
+  deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
+  margins still could.
 - The agent of `clearance-argocd-agent` has a `--wait-previous-url` flag (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default), set
   from `waitJob.previousURL`. Its exception scan now accepts a held wait Job that still carries the previous core URL for one
   release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer

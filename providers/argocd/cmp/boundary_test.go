@@ -55,10 +55,11 @@ func TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy(t *testing.T) {
 		}
 		return ch, err
 	})
-	// The test does not depend on how fast the machine is: the run has headroom for the work before the render (which
-	// the render's own deadline is measured from), and the render stops renderSlack short of its deadline, so a stall of
-	// that size on a loaded runner cannot push it past the deadline into a render timeout. What is under test (the
-	// client's attempts all end inside the run) does not depend on either number.
+	// Margins for a slow machine: the run has headroom for the work before the render (which the render's own deadline
+	// is measured from), and the render stops renderSlack short of its deadline, so a stall shorter than that on a loaded
+	// runner does not push it past the deadline into a render timeout. A longer stall still could: the margins reduce
+	// the timing sensitivity, they do not remove it. What is under test (the client's attempts all end inside the run)
+	// does not depend on either number.
 	const headroom, renderSlack = 2 * time.Second, 500 * time.Millisecond
 	d.Exec = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
 		if name == "helm" { // the render takes nearly all the time it has
