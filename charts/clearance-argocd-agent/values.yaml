@@ -1,4 +1,4 @@
-# Clearance's Argo CD gate agent. Install it on the protected cluster (hangar-prod), in its own namespace.
+# Clearance's Argo CD gate agent. Install it on the protected cluster, in its own namespace.
 # fixed (the default): uid and gid 65532 as before. platform: runAsUser, runAsGroup and fsGroup are omitted so the platform
 # assigns them (OpenShift's restricted-v2 SCC). runAsNonRoot, the read-only root filesystem, dropped capabilities, no privilege
 # escalation and the RuntimeDefault seccomp profile stay in both modes. It also decides the form of the PreSync wait Job the
@@ -116,11 +116,11 @@ waitJob:
   hostAlias: ""
   # The ConfigMap (key ca.crt) the wait Job mounts as its CA for an https core with a private CA; it must exist in every
   # destination namespace (trust-manager's Bundle target, say). Empty: no mount, the wait Job trusts the system roots. The
-  # admission policy's exemption must carry the same optional volume (apron renders it): set both together.
+  # admission policy's exemption must carry the same optional volume (the installer that renders it): set both together.
   caConfigMap: ""
-  # The previous core URL the admission policy's exemption admits for one release after the URL changes (Apron's
-  # clearance.gate.previousURL). Read by all three that
-  # exempt the wait Job: the admission policy, the grant-expiry webhook and the agent's exception scan. Empty: none.
+  # The previous core URL the admission policy's exemption admits for one release after the URL changes (the
+  # installer's clearance.gate.previousURL). Read by all three that exempt the wait Job: the admission policy, the
+  # grant-expiry webhook and the agent's exception scan. Empty: none.
   previousURL: ""
 
 # TLS to the core and the api (I-43). coreURL and apiURL become https URLs; the agent verifies the server. A private CA
@@ -282,10 +282,10 @@ alerts:
   # Labels on the PrometheusRule and the PodMonitor (the operator's ruleSelector / podMonitorSelector).
   labels: {}
 
-# hangar-prod reaches the lab core over plain HTTP through a host alias to the other cluster's ingress.
+# A cluster that reaches the core over plain HTTP through a host alias to another cluster's ingress.
 hostAliases: []
 #  - ip: 192.168.1.72
-#    hostnames: [clearance.hangar-dev.local, clearance-api.hangar-dev.local]
+#    hostnames: [clearance.example.com, clearance-api.example.com]
 
 # Egress for the agent: DNS, the kube-apiserver and the core/api. Off by default; turn it on with the CIDRs.
 networkPolicy:

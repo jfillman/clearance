@@ -16,9 +16,37 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
   agent switched and a parent owns, the agent rewrites the plugin source from it through the usual parent check and write
   bound, and the new sources are gated as any change. A value that is not an array of one or more objects, is over 64 KiB,
-  uses a plugin or has no git source is refused (status `blocked: ...`, the sources stay). Additive: nothing changes until a
+  uses a plugin or has no git source is refused, as is more than one source for an Application switched from one source
+  (`spec.source`) (status `blocked: ...`, the sources stay). Additive: nothing changes until a
   parent sets the annotation. `docs/gate.md` has ApplicationSet and app-of-apps examples; the manual procedure stays for
   parents that do not set it.
+
+### Changed
+
+- **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
+  that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
+  set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
+  rule set is named `observe-default` (version `2026.12.1`, was `observe-hangar` `2026.11.7`). Argo CD's application controller
+  is one value, `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`, default `argocd/argocd-application-controller`,
+  upstream Argo CD's; the value the Argo CD agent chart's admission policy reads); `argocd.namespace` is empty (the controller's
+  namespace) unless Applications live elsewhere. `rules.crossplaneSubject` and `rules.crossplaneCompositeKinds` default to empty
+  (no Crossplane rule), and the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules are no longer
+  rendered; add them under `rules.extraNoise`, which now takes a rule's text and an `after: <rule>` place so a rule keeps its
+  position. The new `productDomain` value moves the grant API group (`grantAPI` keeps the legacy group) and the annotation names
+  (`rules.annotations.*` default to empty); with it empty they follow the group of `grantAPI`, which is `clearance.hangar.io` by
+  default, so `clearance.hangar.io/grant`, `/rendered` and the strip list as before. An install whose `grantAPI` names another group
+  now gets that group's names: set `rules.annotations.grant`, `rendered` and `strip` explicitly to keep the stamps it uses. An annotation name
+  set explicitly is used as written. The collector's Application watches are not set by the rule set:
+  which namespaces it watches is still set by `--watch-namespaces`, that is by `protectedNamespaces`, `argocd.namespace`
+  (the controller's namespace by default), `rules.platformGitops.namespaces` and `watch.extraNamespaces`, so with `rules.override` set them too, and its `--grant-api` default is the legacy group, as the chart's. Chart comments that
+  named clusters are generic. The boundary test now reads every chart's `values.yaml` and the embedded default rules and fails
+  on a Hangar name; the only names it allows are the product's legacy API group and OpenShift GitOps' own service accounts.
+
+### Deprecated
+
+- `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
+  still read (and wins over that value) for one minor release; the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
+  `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
 ### Fixed
 

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 	"github.com/jfillman/clearance/internal/vocab"
 )
 
@@ -64,5 +65,41 @@ func TestParseWatches(t *testing.T) {
 	}
 	if _, err := parseWatches("v1/secrets=Secret"); err == nil {
 		t.Fatal("watching Secrets must be refused")
+	}
+}
+
+// OS-10: the Applications' namespace is the application controller's, read from the rule set the chart generates from
+// argocd.applicationControllerServiceAccount; nothing but upstream Argo CD's own default is spelled here.
+func TestArgoNamespaceIsTheControllersFromTheRuleSet(t *testing.T) {
+	for name, c := range map[string]struct {
+		subjects []string
+		want     string
+	}{
+		"upstream":        {[]string{"system:serviceaccount:argocd:argocd-application-controller"}, "argocd"},
+		"another":         {[]string{"system:serviceaccount:openshift-gitops:openshift-gitops-argocd-application-controller"}, "openshift-gitops"},
+		"first that fits": {[]string{"oidc:someone", "system:serviceaccount:argo-two:ctl"}, "argo-two"},
+		"none":            {nil, defaultArgoNamespace},
+		"malformed":       {[]string{"system:serviceaccount:only-ns", "system:serviceaccount::x"}, defaultArgoNamespace},
+	} {
+		if got := argoNamespace(c.subjects); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestArgoNamespaceOfTheDefaultRuleSet(t *testing.T) {
+	rs, err := pipeline.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := argoNamespace(rs.ArgoControllerSubjects()); got != "argocd" {
+		t.Errorf("%q", got)
+	}
+}
+
+// --grant-api defaults to the legacy group the chart's productDomain-less render passes, with no CLEARANCE_GRANT_API set.
+func TestGrantAPIDefaultIsTheLegacyGroup(t *testing.T) {
+	if got := agent.DefaultGrantAPI.Group + "/" + agent.DefaultGrantAPI.Version; got != "clearance.hangar.io/v1" {
+		t.Errorf("default grant api %q", got)
 	}
 }

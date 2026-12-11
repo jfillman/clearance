@@ -70,6 +70,25 @@
           "minimum": 1
         }
       }
+    },
+    "productDomain": {
+      "type": "string",
+      "description": "The product domain (N-7): a lower-case DNS name of two or more labels, at most 200 characters. Empty: the legacy names.",
+      "maxLength": 200,
+      "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$"
+    },
+    "argocd": {
+      "type": "object",
+      "description": "Argo CD. applicationControllerServiceAccount is required, <namespace>/<name> of the application controller; the template refuses an empty one and names the upstream and OpenShift GitOps values.",
+      "properties": {
+        "applicationControllerServiceAccount": {
+          "type": "string",
+          "pattern": "^$|^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        },
+        "namespace": {
+          "type": "string"
+        }
+      }
     }
   }
 }

@@ -9,9 +9,8 @@ charts/clearance-argocd-agent/templates/deployment.yaml 1
 charts/clearance-argocd-agent/templates/grant-expiry.yaml 4
 charts/clearance-argocd-agent/templates/rbac.yaml 1
 charts/clearance-argocd-agent/values.yaml 5
-charts/clearance-observe-k8s/values.yaml 5
+charts/clearance-observe-k8s/values.yaml 2
 charts/clearance/Chart.yaml 1
-charts/clearance/values.yaml 1
 contract/clearance-api.json 1
 contract/clearance-core.json 1
 internal/authn/authenticate.go 1
@@ -42,7 +41,6 @@ providers/argocd/cmp/job.go 3
 providers/argocd/cmp/objects.go 4
 providers/argocd/crd/admission.yaml 9
 providers/argocd/crd/clearancegrant-crd.yaml 4
-providers/observe-k8s/cmd/observe-k8s/main.go 2
 schemas/change-attestation.schema.json 3
 schemas/change-description.schema.json 1
 schemas/change-request.schema.json 1
