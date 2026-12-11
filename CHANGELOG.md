@@ -51,6 +51,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The test that a failed statement-index warm is retried in the background and the page recovers no longer depends on timing: it
+  waits until the broken store has refused a read, with no fixed sleep, and no read already under way can warm the index behind
+  it. Test-only; no behaviour change.
 - The agent of `clearance-argocd-agent` has a `--wait-previous-url` flag (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default), set
   from `waitJob.previousURL`. Its exception scan now accepts a held wait Job that still carries the previous core URL for one
   release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer
