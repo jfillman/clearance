@@ -57,6 +57,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   that is absolute, or climbs out of the repository checkout (symlinks are resolved), is now refused as a source error naming `kustomize.components[i]`
   (also with `ignoreMissingComponents`, where Argo CD would skip a component it cannot find: the plugin is stricter here); `../../components/x` that stays inside the checkout
   still renders. No flag, value, chart or API change.
+- The CMP conformance script (`tools/cmp-conformance.sh`) reads an Application's conditions again, for up to 60 s, before it
+  reports a missing `hold:` line or a missing `CLEARANCE_CHART_REPOS` hint (never past the shared Application deadline), because Argo CD rewrites the conditions on each
+  refresh and one read could land between two of them. Test script only; a condition that never appears still fails.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
