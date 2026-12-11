@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/pkg/syncverify"
@@ -281,6 +282,7 @@ func TestReaderQueryRunsReadsAndRefusesWrites(t *testing.T) {
 	done()
 
 	// pgx reports a statement's error on the rows, not on the call: drain, then read Err.
+	wantCode := map[string]string{"a write": "25006" /* read_only_sql_transaction */, "a bad statement": "42703" /* undefined_column */}
 	for name, sql := range map[string]string{"a write": "DELETE FROM clearance_evidence", "a bad statement": "SELECT nope FROM nowhere"} {
 		rows, done, err := rd.Query(bg, sql)
 		if err == nil {
@@ -292,6 +294,16 @@ func TestReaderQueryRunsReadsAndRefusesWrites(t *testing.T) {
 		}
 		if err == nil {
 			t.Errorf("%s through Query was accepted", name)
+			continue
+		}
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) {
+			t.Errorf("%s through Query: %v is not a Postgres error", name, err)
+			continue
+		}
+		// The write is refused because the transaction is read-only; the bad statement is refused as an undefined column.
+		if want := wantCode[name]; pgErr.Code != want {
+			t.Errorf("%s through Query: SQLSTATE %s (%s), want %s", name, pgErr.Code, pgErr.Message, want)
 		}
 	}
 	if seq, _, err := s.Head(bg); err != nil || seq != 2 {
@@ -456,13 +468,13 @@ func TestLedgerKeyRefusalsInATransaction(t *testing.T) {
 	// Rotation with nothing pending to supersede, and a supersede with no pending key, are refused by the shared rules.
 	if err := write(func(w store.LedgerKeyWriter) error {
 		return w.SupersedeLedgerKey(bg, key("k2", 2, readT0.Add(time.Hour)), readT0.Add(time.Minute))
-	}); err == nil {
-		t.Fatal("a supersede with no pending rotation was accepted")
+	}); !errors.Is(err, store.ErrLedgerNoPending) {
+		t.Fatalf("a supersede with no pending rotation: %v, want ErrLedgerNoPending", err)
 	}
 	if err := write(func(w store.LedgerKeyWriter) error {
 		return w.RotateLedgerKey(bg, key("k1", 3, readT0.Add(time.Hour)), readT0.Add(time.Minute))
-	}); err == nil {
-		t.Fatal("a rotation to a key id that exists was accepted")
+	}); !errors.Is(err, store.ErrLedgerKeyExists) {
+		t.Fatalf("a rotation to a key id that exists: %v, want ErrLedgerKeyExists", err)
 	}
 	if err := write(func(w store.LedgerKeyWriter) error {
 		return w.RotateLedgerKey(bg, key("k2", 2, readT0.Add(time.Hour)), readT0.Add(time.Minute))
