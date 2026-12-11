@@ -208,11 +208,25 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 (`argoproj-labs/argocd-operator`, the `ArgoCD` resource).
 
 - **Add the sidecar through the `ArgoCD` resource.** The operator owns the repo-server Deployment and reverts a patch of
-  it. Merge `spec.repo.sidecarContainers` and `spec.repo.volumes` of
-  [`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`](examples/argocd-operator/argocd-clearance-cmp.yaml) into your
-  `ArgoCD` resource (`kubectl -n argocd patch argocd argocd --type merge --patch-file ...`; use your resource's name and
-  namespace). The sidecar definition is the same as in [On OpenShift GitOps](#on-openshift-gitops). The projected token
-  has audience `clearance`, as everywhere else.
+  it. Add the container in `spec.repo.sidecarContainers` and the volumes in `spec.repo.volumes` of
+  [`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`](examples/argocd-operator/argocd-clearance-cmp.yaml) to your
+  `ArgoCD` resource (use your resource's name and namespace). The sidecar definition is the same as in
+  [On OpenShift GitOps](#on-openshift-gitops). The projected token has audience `clearance`, as everywhere else.
+- **Append; do not merge-patch.** `kubectl patch --type merge` replaces each array whole, so on a resource that already
+  has sidecars or repo-server volumes it removes them. Edit the resource (`kubectl -n argocd edit argocd argocd`), or
+  append each entry with a JSON patch `add` at the end of the array:
+
+  ```bash
+  kubectl -n argocd patch argocd argocd --type json -p '[
+    {"op": "add", "path": "/spec/repo/sidecarContainers/-", "value": { ...the clearance-cmp container... }},
+    {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...first volume... }},
+    {"op": "add", "path": "/spec/repo/volumes/-", "value": { ...second volume... }}
+  ]'
+  ```
+
+  The `/-` form needs the array to exist. Where `spec.repo` has no `sidecarContainers` or no `volumes` yet, add the
+  whole array instead (`"path": "/spec/repo/sidecarContainers"` with the list as the value); a merge patch is then
+  safe too.
 - **Security context.** The example sets no `runAsUser` and no `fsGroup`. Where the cluster assigns IDs (an admission
   policy or a platform such as OpenShift) the sidecar runs as the assigned UID in group 0 and the token's
   `defaultMode: 0440` makes it readable by that group. On a cluster that assigns none, set the pod's `fsGroup` or the
