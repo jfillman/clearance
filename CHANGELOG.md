@@ -17,8 +17,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   agent switched and a parent owns, the agent rewrites the plugin source from it through the usual parent check and write
   bound, and the new sources are gated as any change. A value that is not an array of one or more objects, is over 64 KiB,
   uses a plugin or has no git source is refused, as is more than one source for an Application switched from one source
-  (`spec.source`) (status `blocked: ...`, the sources stay). Additive: nothing changes until a
-  parent sets the annotation. `docs/gate.md` has ApplicationSet and app-of-apps examples; the manual procedure stays for
+  (`spec.source`) (status `blocked: ...`, the sources stay). Additive: nothing changes until the
+  annotation is set. Following is not limited to the parent: anyone who can annotate the child can set it, and what it
+  names is gated as any change (`docs/gate.md`, "Who can set it"). `docs/gate.md` has ApplicationSet and app-of-apps examples; the manual procedure stays for
   parents that do not set it.
 
 ### Changed
