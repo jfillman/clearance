@@ -254,13 +254,18 @@ func (s *Server) BreakReadsForTest() {
 
 // ColdAndBreakStatementIndexForTest drops the index and breaks the store's reads with the background goroutine stopped, so a read that
 // began before the call cannot finish after it and warm the index again; the goroutine then starts again and finds the store down.
-func (s *Server) ColdAndBreakStatementIndexForTest() {
-	s.waitWarmForTest() // the startup warm of the revocation and receipt indexes is done: none of its reads is refused and counted
+// It reports false, and breaks nothing, if the startup warm of the revocation and receipt indexes had not finished: one
+// of its reads could then be refused and counted as the statement loop's.
+func (s *Server) ColdAndBreakStatementIndexForTest() bool {
+	if !s.waitWarmForTest() {
+		return false
+	}
 	s.fault()
 	s.pauseStatementLoop(func() {
 		s.ColdStatementIndexForTest()
 		s.BreakReadsForTest()
 	})
+	return true
 }
 
 // RefusedReadsForTest is how many reads the broken store has refused so far.
@@ -315,14 +320,17 @@ func (c *countingReads) Records(ctx context.Context, from int64, limit int) ([]s
 	return c.Store.Records(ctx, from, limit)
 }
 
-// waitWarmForTest waits for the background read of the revocation and receipt indexes that New starts.
-func (s *Server) waitWarmForTest() {
+// waitWarmForTest waits for the background read of the revocation and receipt indexes that New starts. It reports
+// false if either was still running after 10 s.
+func (s *Server) waitWarmForTest() bool {
 	for _, ch := range []chan struct{}{s.rev.warmChan(), s.receiptWarm()} {
 		select {
 		case <-ch:
 		case <-time.After(10 * time.Second):
+			return false
 		}
 	}
+	return true
 }
 
 // SyncRevokedStatementKeysForTest is one tick of the statement loop's re-read of the signing keys' revoked flags.
