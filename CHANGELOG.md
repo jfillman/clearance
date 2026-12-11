@@ -42,6 +42,7 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (the controller's namespace by default), `rules.platformGitops.namespaces` and `watch.extraNamespaces`, so with `rules.override` set them too, and its `--grant-api` default is the legacy group, as the chart's. Chart comments that
   named clusters are generic. The boundary test now reads every chart's `values.yaml` and the embedded default rules and fails
   on a Hangar name; the only names it allows are the product's legacy API group and OpenShift GitOps' own service accounts.
+- Tests only: `internal/verify` statement coverage rises from 6.6% to 79%. The offline verifier's rejection paths (altered or reordered records, a broken chain link, a changed or extra file, a checkpoint under another log key or not countersigned, a tampered inclusion proof, figures that do not recount, a statement under another key or issuer or for another packet, a stale or revoked status, a sample whose population, seed, selection or sampling record was altered, the seen-checkpoints note and the command's flags) are pinned with keys generated in the test and no network. No behaviour changes.
 
 ### Deprecated
 
