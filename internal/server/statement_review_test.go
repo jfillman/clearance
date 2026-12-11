@@ -222,14 +222,16 @@ func waitFor(t *testing.T, ok func() bool) {
 func TestP3AFailedWarmIsRetriedInTheBackgroundAndThePageRecovers(t *testing.T) {
 	l := p3Lab(t, p3opts{})
 	st := l.issue(t, l.req())
-	l.f.core.Server.ColdStatementIndexForTest()
-	l.f.core.Server.BreakReadsForTest()
-	time.Sleep(2500 * time.Millisecond) // the background goroutine tries and fails
+	if !l.f.core.Server.ColdAndBreakStatementIndexForTest() {
+		t.Fatal("the startup warm of the revocation and receipt indexes did not finish in 10 s")
+	}
+	// the background goroutine tries and fails: wait until the broken store has refused a read, not for a fixed time
+	waitFor(t, func() bool { return l.f.core.Server.RefusedReadsForTest() > 0 })
 	if p := l.get(t, "/s/"+st.ID); p.status != 503 {
 		t.Fatalf("%d", p.status)
 	}
 	l.f.core.Server.HealReadsForTest()
-	deadline := time.Now().Add(12 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	for {
 		if p := l.get(t, "/s/"+st.ID); p.status == 200 {
 			return

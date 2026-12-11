@@ -51,6 +51,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The test that a failed statement-index warm is retried in the background and the page recovers no longer races the
+  background refresh: it breaks the store with the refresh loop paused, so no read already under way can warm the index behind
+  it, waits until the broken store has refused a read instead of a fixed 2.5 s sleep, and gives recovery 60 s instead of 12 s.
+  Test-only; no behaviour change.
+
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those

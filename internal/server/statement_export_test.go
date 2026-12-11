@@ -86,9 +86,10 @@ func (s *Server) AgeStatementIndexForTest(d time.Duration) {
 // atomically, so a background retry that is reading the store never races the test that heals it.
 type faultStore struct {
 	store.Store
-	mode   atomic.Int32 // 0 healthy, 1 broken, 2 hung, 3 slow
-	delay  atomic.Int64 // mode 3: each read takes this many nanoseconds
-	budget atomic.Int32 // reads of the records that may succeed before they fail (negative: no limit)
+	mode    atomic.Int32 // 0 healthy, 1 broken, 2 hung, 3 slow
+	delay   atomic.Int64 // mode 3: each read takes this many nanoseconds
+	refused atomic.Int32 // reads refused because the store is broken (mode 1)
+	budget  atomic.Int32 // reads of the records that may succeed before they fail (negative: no limit)
 }
 
 func (f *faultStore) Head(ctx context.Context) (int64, string, error) {
@@ -101,6 +102,7 @@ func (f *faultStore) Head(ctx context.Context) (int64, string, error) {
 func (f *faultStore) wait(ctx context.Context) error {
 	switch f.mode.Load() {
 	case 1:
+		f.refused.Add(1)
 		return errors.New("the store is down")
 	case 2:
 		for f.mode.Load() == 2 { // hung until healed or the caller gives up
@@ -250,6 +252,25 @@ func (s *Server) BreakReadsForTest() {
 	s.AgeStatementIndexForTest(time.Hour)
 }
 
+// ColdAndBreakStatementIndexForTest drops the index and breaks the store's reads with the background goroutine stopped, so a read that
+// began before the call cannot finish after it and warm the index again; the goroutine then starts again and finds the store down.
+// It reports false, and breaks nothing, if the startup warm of the revocation and receipt indexes had not finished: one
+// of its reads could then be refused and counted as the statement loop's.
+func (s *Server) ColdAndBreakStatementIndexForTest() bool {
+	if !s.waitWarmForTest() {
+		return false
+	}
+	s.fault()
+	s.pauseStatementLoop(func() {
+		s.ColdStatementIndexForTest()
+		s.BreakReadsForTest()
+	})
+	return true
+}
+
+// RefusedReadsForTest is how many reads the broken store has refused so far.
+func (s *Server) RefusedReadsForTest() int { return int(s.fault().refused.Load()) }
+
 // HangReadsForTest makes every read of the chain's records wait for its context, and the index look old: a hung store.
 func (s *Server) HangReadsForTest() {
 	s.fault().mode.Store(2)
@@ -299,14 +320,17 @@ func (c *countingReads) Records(ctx context.Context, from int64, limit int) ([]s
 	return c.Store.Records(ctx, from, limit)
 }
 
-// waitWarmForTest waits for the background read of the revocation and receipt indexes that New starts.
-func (s *Server) waitWarmForTest() {
+// waitWarmForTest waits for the background read of the revocation and receipt indexes that New starts. It reports
+// false if either was still running after 10 s.
+func (s *Server) waitWarmForTest() bool {
 	for _, ch := range []chan struct{}{s.rev.warmChan(), s.receiptWarm()} {
 		select {
 		case <-ch:
 		case <-time.After(10 * time.Second):
+			return false
 		}
 	}
+	return true
 }
 
 // SyncRevokedStatementKeysForTest is one tick of the statement loop's re-read of the signing keys' revoked flags.
