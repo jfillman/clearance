@@ -739,6 +739,318 @@ def run(deny):
     return results
 
 
+def run_bypass(deny):
+    """X5/D1: the known ways around the protected-writes policy, each asserted as the policy really answers (refused in Deny,
+    admitted with a warning in Warn), or admitted where the design lets it through. A case that lets something through the
+    docs would not expect is printed with "GAP:" and passes on current behaviour, so it shows in the log and in the PR."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    gaps = []
+    stamp_key = "clearance.hangar.io/rendered"
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def sh(args, doc=None, who=None):
+            return k.kubectl(args, doc, who)
+
+        def check(name, want, got, expect_text=None, gap=None):
+            """want: True = admitted, False = refused (an admit with a warning in Warn). gap: a one-line note, printed as GAP:."""
+            ok, out = got
+            warn = False
+            if not deny and want is False:
+                want, warn = True, True
+            warned = "Warning: Validation failed" in out
+            good = ok == want and (not expect_text or expect_text in out) and (warned == warn if want else True)
+            results.append(good)
+            print(("PASS " if good else "FAIL ") + f"[{mode}/bypass] {name}" + ("" if good else f"\n     ok={ok} warned={warned} out={out[:400]}"))
+            if gap and good:
+                gaps.append(name)
+                print(f"     GAP: {gap}")
+
+        def need(args, doc=None, who=None):
+            ok, out = sh(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        def patch_cm(name, patch, who=ARGO, ns="prot", ptype="merge", dry=False):
+            return sh(["patch", "configmap", name, "-n", ns, "--type=" + ptype, "-p", json.dumps(patch)] + (["--dry-run=server"] if dry else []), who=who)
+
+        def restamp(name):  # Warn lets a refused write land: put the object back at its listed hash
+            sh(["apply", "-f", "-"], cm(name, H1))
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        other_ns_argo = "system:serviceaccount:other-ns:argocd-application-controller"
+        same_ns_sa = "system:serviceaccount:argocd-apps:some-other-sa"
+        other_ns_agent = "system:serviceaccount:other-ns:clearance-argocd-agent"
+        for who in (ARGO, AGENT, OTHER, other_ns_argo, same_ns_sa, other_ns_agent):
+            need(["create", "clusterrolebinding", "t-" + who.replace(":", "-"), "--clusterrole=cluster-admin", "--user=" + who])
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "open"}})
+        # no controller-manager runs here: the pod below needs the default service account its admission looks up
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "default", "namespace": "prot"}})
+        need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": load_policies(deny)})
+        for _ in range(60):
+            ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
+            if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                break
+            if ok:
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+            time.sleep(1)
+        time.sleep(2)
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1, "apps/Deployment/web": H2, "/ConfigMap/ok": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+        need(["create", "-f", "-"], cm("app-cm", H1), ARGO)
+        need(["create", "-f", "-"], deploy("web", H2), ARGO)
+
+        print(f"-- who is matched: other identities, the same names in another namespace ({mode})")
+        check("not matched: a service account in Argo's namespace with another name writes an unstamped object", True,
+              sh(["create", "-f", "-"], cm("by-same-ns-sa"), same_ns_sa))
+        check("not matched: the controller's name in ANOTHER namespace writes an unstamped object", True,
+              sh(["create", "-f", "-"], cm("by-other-ns-argo"), other_ns_argo))
+        check("not matched: the agent's service account writes an unstamped object in a protected namespace", True,
+              sh(["create", "-f", "-"], cm("by-agent"), AGENT))
+        check("refuse: the agent's name in another namespace cannot create a grant", False,
+              sh(["create", "-f", "-"], grant("evil", {"/ConfigMap/x": H1}), other_ns_agent), "only the Clearance grant-sync agent")
+        sh(["delete", "clearancegrant", "evil", "-n", "prot", "--ignore-not-found"])
+        check("refuse: Argo's controller cannot create its own grant (the grant is excluded from the protected-writes policy only)", False,
+              sh(["create", "-f", "-"], grant("by-argo", {"/ConfigMap/x": H1}), ARGO), "only the Clearance grant-sync agent")
+        sh(["delete", "clearancegrant", "by-argo", "-n", "prot", "--ignore-not-found"])
+        check("refuse: Argo's controller cannot write status.valid on the grant", False,
+              sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+                  '{"status":{"valid":true}}'], who=ARGO), "only the Clearance grant-sync agent")
+        check("refuse: Argo's controller cannot edit the grant's objects (add a key it wants admitted)", False,
+              sh(["patch", "clearancegrant", "g1", "-n", "prot", "--type=merge", "-p",
+                  json.dumps({"spec": {"objects": {"/ConfigMap/sneak": {"rendered": H3, "changed": True}}}})], who=ARGO),
+              "only the Clearance grant-sync agent")
+        check("refuse: Argo's controller cannot relabel a second grant active", False,
+              sh(["label", "clearancegrant", "g1", "-n", "prot", "x=y"], who=ARGO), "only the Clearance grant-sync agent")
+        # Warn lets the refused edits above land: the agent puts the grant back
+        sh(["patch", "clearancegrant", "g1", "-n", "prot", "--type=json", "-p",
+            '[{"op":"remove","path":"/spec/objects/~1ConfigMap~1sneak"}]'], who=AGENT)
+        sh(["label", "clearancegrant", "g1", "-n", "prot", "x-"], who=AGENT)
+        sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":true}}'], who=AGENT)
+
+        print(f"-- the stamp and its binding to the object ({mode})")
+        # The key is <group>/<kind>/<name>: a listed name under another kind or group is another key.
+        check("refuse: a Secret named like a listed ConfigMap, at the listed hash (kind is part of the key)", False,
+              sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "app-cm", "namespace": "prot",
+                 "annotations": {stamp_key: H1}}, "stringData": {"k": "v"}}, ARGO), "does not list /Secret/app-cm")
+        check("refuse: a Deployment named like a listed ConfigMap, at the listed hash", False,
+              sh(["create", "-f", "-"], deploy("app-cm", H1), ARGO), "does not list apps/Deployment/app-cm")
+        check("refuse: a ConfigMap named like the listed Deployment, at that Deployment's hash (no cross-kind)", False,
+              sh(["create", "-f", "-"], cm("web", H2), ARGO), "does not list /ConfigMap/web")
+        for what, val in (("an uppercase hash", H1.upper()), ("a hash with a trailing space", H1 + " "), ("a truncated hash", H1[:63]),
+                          ("an empty stamp", "")):
+            doc = cm("ok", None)
+            doc["metadata"]["annotations"] = {stamp_key: val}
+            check(f"refuse: the listed name with {what}", False, sh(["create", "-f", "-"], doc, ARGO),
+                  "no clearance.hangar.io/rendered annotation" if val == "" else "does not list /ConfigMap/ok")
+            sh(["delete", "configmap", "ok", "-n", "prot", "--ignore-not-found"])  # Warn lets the write land
+        sh(["delete", "configmap", "ok", "-n", "prot", "--ignore-not-found"])
+        doc = cm("ok", None)
+        doc["metadata"]["annotations"] = {"clearance.hangar.io/Rendered": H1, "example.com/rendered": H1}
+        check("refuse: a lookalike annotation key (case, another domain) is not the stamp", False, sh(["create", "-f", "-"], doc, ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        sh(["delete", "configmap", "ok", "-n", "prot", "--ignore-not-found"])
+        doc = cm("ok", None, labels={"clearance.hangar.io/rendered": H1[:63]})
+        check("refuse: the stamp as a label instead of an annotation", False, sh(["create", "-f", "-"], doc, ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        sh(["delete", "configmap", "ok", "-n", "prot", "--ignore-not-found"])
+        check("refuse: an update that drops the stamp (JSON patch remove)", False,
+              patch_cm("app-cm", [{"op": "remove", "path": "/metadata/annotations/clearance.hangar.io~1rendered"}], ptype="json"),
+              "no clearance.hangar.io/rendered annotation")
+        restamp("app-cm")
+        check("refuse: an update that blanks the stamp (merge patch to empty)", False,
+              patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: ""}}}), "no clearance.hangar.io/rendered annotation")
+        restamp("app-cm")
+        check("refuse: an update that nulls the stamp (merge patch null deletes it)", False,
+              patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: None}}}), "no clearance.hangar.io/rendered annotation")
+        restamp("app-cm")
+        check("refuse: a full replace (PUT) with no annotations at all", False,
+              sh(["replace", "-f", "-"], cm("app-cm"), ARGO), "no clearance.hangar.io/rendered annotation")
+        restamp("app-cm")
+        check("refuse: a replace that keeps the stamp of another listed object (the hash is per key)", False,
+              sh(["replace", "-f", "-"], cm("app-cm", H2), ARGO), "at " + H2)
+        restamp("app-cm")
+        check("admit: the listed object at its hash with other content (the policy does not bind the content)", True,
+              sh(["apply", "-f", "-"], dict(cm("app-cm", H1), data={"k": "changed-by-argo", "extra": "x"}), ARGO),
+              gap="the stamp's content is not checked (docs/gate.md, Not checked by the policy): anyone running as Argo's controller "
+                  "can write any content under a listed key at its listed hash; the CMP's digest and the agent's drift scan are the check")
+        sh(["apply", "-f", "-"], cm("app-cm", H1))
+        check("a label edit on the object does not matter: the listed object keeps admitting with extra labels", True,
+              patch_cm("app-cm", {"metadata": {"labels": {"x": "y"}}}))
+        check("refuse: the wait Job's label and hook on a ConfigMap, nothing else (a marker alone exempts nothing)", False,
+              sh(["create", "-f", "-"], cm("fake-wait", None, labels={"clearance.hangar.io/injected": "wait"}), ARGO),
+              "no clearance.hangar.io/rendered annotation")
+
+        print(f"-- the wait Job exemption abused ({mode})")
+        marker = {"clearance.hangar.io/injected": "wait"}
+        hook = {"argocd.argoproj.io/hook": "PreSync"}
+        check("refuse: a ConfigMap with the Job's label and hook annotation", False,
+              sh(["create", "-f", "-"], cm("fake-wait2", None, labels=marker, annotations=hook), ARGO), "no clearance.hangar.io/rendered annotation")
+        check("refuse: a Deployment with the Job's label and hook annotation", False,
+              sh(["create", "-f", "-"], dict(deploy("fake-dep", H3), metadata={"name": "fake-dep", "namespace": "prot", "labels": marker,
+                                                                              "annotations": dict(hook, **{stamp_key: H3})}), ARGO),
+              "does not list apps/Deployment/fake-dep")
+        cron = wait_job("fake-cron")
+        cron.update(kind="CronJob", apiVersion="batch/v1", spec={"schedule": "* * * * *", "jobTemplate": {"spec": cron["spec"]}})
+        check("refuse: a CronJob that wraps the exact wait Job (kind is not Job)", False, sh(["create", "-f", "-"], cron, ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        pod = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "fake-pod", "namespace": "prot", "labels": marker, "annotations": hook},
+               "spec": wait_job("x")["spec"]["template"]["spec"]}
+        check("refuse: a bare Pod with the wait Job's pod spec, label and hook", False, sh(["create", "-f", "-"], pod, ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        need(["create", "-f", "-"], wait_job("wait-ok"), ARGO)
+        check("admit: the label and hook annotation are still there on an annotation-only update of the admitted Job", True,
+              sh(["annotate", "job", "wait-ok", "-n", "prot", "note=1"], who=ARGO))
+        # The API server copies the pod template's labels onto a Job that has none, so the label only comes off while another stays.
+        sh(["label", "job", "wait-ok", "-n", "prot", "x=y"])
+        check("refuse: an UPDATE of the admitted Job that removes the injected label (no stamp, no longer exempt)", False,
+              sh(["label", "job", "wait-ok", "-n", "prot", "clearance.hangar.io/injected-"], who=ARGO), "no clearance.hangar.io/rendered annotation")
+        check("refuse: an UPDATE of the admitted Job that sets the injected label to another value", False,
+              sh(["label", "job", "wait-ok", "-n", "prot", "clearance.hangar.io/injected=other", "--overwrite"], who=ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        sh(["label", "job", "wait-ok", "-n", "prot", "clearance.hangar.io/injected=wait", "--overwrite"])
+        check("refuse: an UPDATE of the admitted Job that changes the hook annotation", False,
+              sh(["annotate", "job", "wait-ok", "-n", "prot", "argocd.argoproj.io/hook=Sync", "--overwrite"], who=ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        sh(["annotate", "job", "wait-ok", "-n", "prot", "argocd.argoproj.io/hook=PreSync", "--overwrite"])
+        check("refuse: the wait Job with manualSelector true and its own selector", False,
+              sh(["create", "-f", "-"], wait_job("wait-selector", job={"manualSelector": True, "selector": {"matchLabels": marker},
+                 "template": {"metadata": {"labels": marker}, "spec": wait_job("x")["spec"]["template"]["spec"]}}), ARGO),
+              "clearance-protected-writes" if deny else None)
+        check("admit: the wait Job with labels and annotations on its pod template", True,
+              sh(["create", "-f", "-"], wait_job("wait-tmpl-meta", job={"template": {"metadata": {"labels": marker, "annotations": {"x": "y"}},
+                 "spec": wait_job("x")["spec"]["template"]["spec"]}}), ARGO),
+              gap="the exemption allowlists Job spec, pod spec and container fields but not metadata: extra annotations or labels on the "
+                  "pod template are admitted")
+        doc = wait_job("wait-extra-ann")
+        doc["metadata"]["annotations"]["example.com/extra"] = "1"
+        doc["metadata"]["labels"]["example.com/extra"] = "1"
+        check("admit: the wait Job with an extra Job annotation and label", True, sh(["create", "-f", "-"], doc, ARGO),
+              gap="Job metadata (annotations, labels, ownerReferences, finalizers) is outside the exemption's allowlist; only the spec is held. "
+                  "The U4 notes claim an unexpected annotation is refused under Deny: it is not")
+        doc = wait_job("wait-hook-list")
+        doc["metadata"]["annotations"]["argocd.argoproj.io/hook"] = "PreSync,PostSync"
+        check("refuse: the hook annotation PreSync,PostSync (must be exactly PreSync)", False, sh(["create", "-f", "-"], doc, ARGO),
+              "no clearance.hangar.io/rendered annotation")
+        check("refuse: a stamped Job at a hash the grant does not list, with a spec that is not the CMP's", False,
+              sh(["create", "-f", "-"], dict(wait_job("wait-stamped-bad", image="busybox"), metadata={
+                  "name": "wait-stamped-bad", "namespace": "prot", "labels": marker,
+                  "annotations": dict(hook, **{stamp_key: H3})}), ARGO), "does not list batch/Job/wait-stamped-bad")
+
+        print(f"-- the previous core URL exemption ({mode})")
+        tf = {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}
+        for i, (what, url) in enumerate([("a trailing slash", PREV_URL + "/"), ("https for the same host", PREV_URL.replace("http:", "https:")),
+                                        ("another port", PREV_URL.replace("8080", "8081")), ("a userinfo prefix", "http://user@" + PREV_URL[7:]),
+                                        ("upper case host", PREV_URL.replace("clearance-core-previous", "Clearance-Core-Previous")),
+                                        ("the pinned URL with a trailing slash", CORE_URL + "/"), ("an empty URL", "")]):
+            check("refuse: CLEARANCE_URL is " + what, False,
+                  sh(["create", "-f", "-"], wait_job(f"wait-purl{i}", env=[{"name": "CLEARANCE_URL", "value": url}, tf]), ARGO),
+                  "clearance-protected-writes" if deny else None)
+        check("refuse: the previous URL in the token-file slot and the pinned URL second (order is fixed)", False,
+              sh(["create", "-f", "-"], wait_job("wait-purl-order", env=[tf, {"name": "CLEARANCE_URL", "value": PREV_URL}]), ARGO),
+              "clearance-protected-writes" if deny else None)
+        check("refuse: the previous URL under another variable name", False,
+              sh(["create", "-f", "-"], wait_job("wait-purl-name", env=[{"name": "CLEARANCE_URL2", "value": PREV_URL}, tf]), ARGO),
+              "clearance-protected-writes" if deny else None)
+        check("refuse: the previous URL, a CLEARANCE_STATUS_URL not pinned in this render (3 variables)", False,
+              sh(["create", "-f", "-"], wait_job("wait-purl-status", env=[{"name": "CLEARANCE_URL", "value": PREV_URL}, tf,
+                                                                          {"name": "CLEARANCE_STATUS_URL", "value": PREV_URL}]), ARGO),
+              "clearance-protected-writes" if deny else None)
+
+        print(f"-- subresources and dry-run ({mode})")
+        check("not matched: the status subresource of a Deployment as Argo (matchCondition: main resource only)", True,
+              sh(["patch", "deployment", "web", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+                  '{"status":{"observedGeneration":1}}'], who=ARGO),
+              gap="a subresource write by Argo's controller is not matched: status and scale are not stamped. The main resource stays "
+                  "gated, and spec cannot be changed through them for Deployments (scale reaches spec.replicas only)")
+        check("not matched: the scale subresource changes spec.replicas of a listed Deployment with no stamp change", True,
+              sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":3}}'], who=ARGO),
+              gap="spec.replicas is writable through /scale by Argo's controller with no grant check (by design: the gate is on the main resource)")
+        check("dry-run: a create of an unlisted object by Argo is refused like a real one", False,
+              sh(["create", "--dry-run=server", "-f", "-"], cm("dry-unlisted", H1), ARGO), "does not list /ConfigMap/dry-unlisted")
+        check("dry-run: an update of a listed object at a wrong hash is refused", False,
+              patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: H3}}}, dry=True), "at " + H3)
+        check("dry-run: a listed object at its hash is admitted", True, patch_cm("app-cm", {"data": {"k": "dry"}}, dry=True))
+        check("dry-run: the exact wait Job is admitted", True, sh(["create", "--dry-run=server", "-f", "-"], wait_job("wait-dry"), ARGO))
+        check("dry-run: the wait Job with another image is refused", False,
+              sh(["create", "--dry-run=server", "-f", "-"], wait_job("wait-dry2", image="busybox"), ARGO),
+              "clearance-protected-writes" if deny else None)
+        check("dry-run: another writer is not matched", True, sh(["create", "--dry-run=server", "-f", "-"], cm("dry-other"), OTHER))
+
+        print(f"-- excluded resources and namespaces ({mode})")
+        check("excluded: an Event in the protected namespace written by Argo without a stamp", True,
+              sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Event", "metadata": {"name": "ev1", "namespace": "prot"},
+                 "involvedObject": {"kind": "ConfigMap", "name": "app-cm", "namespace": "prot"}, "reason": "x", "message": "m",
+                 "type": "Normal"}, ARGO))
+        check("excluded: an Endpoints object in the protected namespace written by Argo without a stamp", True,
+              sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Endpoints", "metadata": {"name": "ep1", "namespace": "prot"},
+                 "subsets": [{"addresses": [{"ip": "10.1.2.3"}], "ports": [{"port": 80}]}]}, ARGO),
+              gap="Endpoints, EndpointSlices, Events and Leases are excluded from the policy so the control plane keeps working; "
+                  "Argo's controller can write them in a protected namespace with no stamp or grant entry (an Endpoints object can steer a "
+                  "selector-less Service)")
+        check("excluded: a Lease in the protected namespace written by Argo without a stamp", True,
+              sh(["create", "-f", "-"], {"apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": "l1", "namespace": "prot"},
+                 "spec": {"holderIdentity": "x"}}, ARGO))
+        check("refuse: an unlisted ConfigMap in the protected namespace (the exclusions are narrow)", False,
+              sh(["create", "-f", "-"], cm("not-excluded", H1), ARGO), "does not list /ConfigMap/not-excluded")
+        check("not matched: Argo writes an unstamped object in an unlabelled namespace", True, sh(["create", "-f", "-"], cm("free", None, ns="open"), ARGO))
+        check("not matched: the namespace label with another value (protected=false)", True,
+              sh(["label", "namespace", "open", "clearance.hangar.io/protected=false"]))
+        check("not matched: Argo writes an unstamped object in a namespace labelled protected=false", True,
+              sh(["create", "-f", "-"], cm("free2", None, ns="open"), ARGO))
+        check("not matched: Argo (cluster-admin) removes the protected label from its own namespace (Namespace is cluster-scoped)", True,
+              sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=ARGO),
+              gap="anyone who can patch the Namespace, Argo's controller included, lifts the gate by removing the label; the policy cannot "
+                  "see a cluster-scoped write. RBAC on namespaces is the control (docs/install-openshift.md); the agent re-applies its label")
+        check("not matched: with the label gone Argo writes an unstamped object into the formerly protected namespace", True,
+              sh(["create", "-f", "-"], cm("after-unlabel", None), ARGO))
+        sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
+        time.sleep(2)
+        check("refuse: once the label is back the gate holds again", False, sh(["create", "-f", "-"], cm("after-relabel", H3), ARGO),
+              "does not list /ConfigMap/after-relabel")
+
+        print(f"-- the grant itself: expired, unlabelled, deleted, a different stamp ({mode})")
+        sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+            '{"status":{"valid":false,"reason":"expired"}}'], who=AGENT)
+        check("refuse: a listed object at its hash under a grant the agent marked expired", False,
+              patch_cm("app-cm", {"data": {"k": "after-expiry"}}), "is not valid")
+        check("admit: the exact wait Job under an expired grant (the exemption reads no grant)", True,
+              sh(["create", "--dry-run=server", "-f", "-"], wait_job("wait-expired"), ARGO))
+        check("refuse: a listed object created fresh at its hash under the expired grant", False,
+              sh(["create", "-f", "-"], cm("ok", H1), ARGO), "is not valid")
+        sh(["delete", "configmap", "ok", "-n", "prot", "--ignore-not-found"])
+        sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":true}}'], who=AGENT)
+        check("admit again once the agent marks it valid", True, patch_cm("app-cm", {"data": {"k": "after-valid"}}))
+        sh(["label", "clearancegrant", "g1", "-n", "prot", "clearance.hangar.io/active-"], who=AGENT)
+        r = sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"unlabelled"}}'], who=ARGO)
+        results.append(r[0] == (not deny))
+        print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}/bypass] a valid grant that is not labelled active admits nothing: "
+              + ("refused (no active grant, parameterNotFoundAction Deny)" if deny else "admitted (Warn, parameterNotFoundAction Allow)"))
+        sh(["label", "clearancegrant", "g1", "-n", "prot", "clearance.hangar.io/active=true"], who=AGENT)
+        check("another user deletes the active grant (grant-writer has no DELETE rule)", True,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot"], who=OTHER),
+              gap="DELETE of a ClearanceGrant is not matched by clearance-grant-writer (the namespace controller must be able to delete); "
+                  "anyone with delete on grants removes the active grant. Deny fails closed (nothing is admitted); Warn admits silently")
+        r = sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"no-grant"}}'], who=ARGO)
+        results.append(r[0] == (not deny))
+        print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}/bypass] with the active grant deleted: "
+              + ("refused, fail closed" if deny else "admitted (Warn)"))
+        check("the agent recreates the grant", True, sh(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H3}), AGENT))
+        sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":true}}'], who=AGENT)
+        check("refuse: the old hash after the grant moved on to a new stamp", False,
+              patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: H1}}}), "at " + H1)
+        check("admit: the new hash of the recreated grant", True, patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: H3}}}))
+        check("refuse: a key the recreated grant no longer lists (the old grant's objects do not linger)", False,
+              sh(["create", "-f", "-"], cm("ok", H1), ARGO), "does not list /ConfigMap/ok")
+    print(f"[{mode}/bypass] GAPs documented: {len(gaps)}")
+    for g in gaps:
+        print(f"     GAP: {g}")
+    return results
+
+
 def main():
     if not os.environ.get("KUBEBUILDER_ASSETS"):
         if os.environ.get("CI") == "true":  # a green CI run must have tested something
@@ -746,7 +1058,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 
