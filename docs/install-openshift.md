@@ -158,6 +158,14 @@ and `clearance-observe-aws`) have no DNS value: each allows UDP and TCP on both 
 resolve names on OpenShift with the policies on, and there is no need to turn a NetworkPolicy off for DNS. **The live check is still owed**:
 there is no OpenShift cluster to run it on (see Owed live check 3).
 
+### Egress to the core
+
+With a policy on in the agent, observe-k8s or observe-aws chart and the core in the same cluster, do not put the core's Service
+ClusterIP in `networkPolicy.clearanceCIDRs`: OVN-Kubernetes checks a NetworkPolicy after the Service address is translated to a
+pod address, so the /32 never matches and every connection to the core and the api times out. Select the core's pods with
+`networkPolicy.clearancePeers`, or list the pod CIDR, and set `networkPolicy.clearancePorts` to the container ports (8080).
+See [install.md](install.md#the-other-charts-egress-to-the-core).
+
 ## 4. The agent and the admission policy
 
 **Rendered** (the values), **Read** (everything applied).
