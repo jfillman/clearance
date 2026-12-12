@@ -1,0 +1,56 @@
+# The Clearance plugin with the Argo CD Operator (argoproj-labs/argocd-operator; docs/install-argocd-plugin.md,
+# "With the Argo CD Operator"). The operator owns the repo-server Deployment and reverts a patch of it, so the sidecar is
+# added through the ArgoCD resource. Add the container under spec.repo.sidecarContainers and the volumes under
+# spec.repo.volumes (`kubectl -n argocd edit argocd argocd`, or a JSON patch `add` at /spec/repo/sidecarContainers/- and
+# /spec/repo/volumes/-). Only when the resource has no sidecars and no repo-server volumes yet is a merge patch safe;
+# otherwise it replaces each array whole and removes what is there:
+#
+#   kubectl -n argocd patch argocd argocd --type merge --patch-file argocd-clearance-cmp.yaml
+#
+# Status: built; not yet run on a live cluster. Replace the placeholders: the core's URL, the chart allow list, the image
+# digests, and the ArgoCD resource's name and namespace.
+apiVersion: argoproj.io/v1beta1
+kind: ArgoCD
+metadata:
+  name: argocd
+  namespace: argocd
+spec:
+  repo:
+    sidecarContainers:
+      - name: clearance-cmp
+        image: ghcr.io/jfillman/clearance-cmp@sha256:<digest of the release you pin>
+        command: [/var/run/argocd/argocd-cmp-server]
+        securityContext:
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+          seccompProfile: {type: RuntimeDefault}
+        env:
+          - {name: CLEARANCE_URL, value: "https://clearance.example.test"}
+          - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+          # The repositories a chart may be fetched from. Required: with none, every chart is refused.
+          - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
+          # The PreSync wait Job's image: needed the first time a change is held for people.
+          - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
+          - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
+          # The advisory phase (docs/install-argocd-plugin.md): register every render, record what would have happened, refuse and
+          # hold nothing, and create no PreSync wait Job. Delete this entry to enforce (the guide gives the order).
+          - {name: CLEARANCE_CMP_MODE, value: record-only}
+        resources:
+          requests: {cpu: 50m, memory: 128Mi}
+          # 4 renders at once x 512Mi per step, plus 512Mi for the plugin and the cmp-server (Render limits).
+          limits: {memory: 2560Mi}
+        volumeMounts:
+          - {name: var-files, mountPath: /var/run/argocd}
+          - {name: plugins, mountPath: /home/argocd/cmp-server/plugins}
+          - {name: cmp-tmp, mountPath: /tmp}
+          - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+    volumes:
+      - {name: cmp-tmp, emptyDir: {}}
+      - name: clearance-token
+        projected:
+          sources:
+            - serviceAccountToken: {audience: clearance, expirationSeconds: 3600, path: clearance}
+          # Not world-readable. Set the pod's fsGroup (or run the sidecar as a user that can read the file) so the sidecar can read it.
+          defaultMode: 0440

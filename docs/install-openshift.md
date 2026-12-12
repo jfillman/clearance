@@ -218,7 +218,8 @@ Deployment, so the sidecar goes in through the `ArgoCD` resource:
    (`http://clearance-core.clearance.svc:8080` in-cluster), `CLEARANCE_CHART_REPOS` (the repositories a chart may be fetched
    from; with none, every chart is refused), and the two image digests. The file has **no `runAsUser`, `runAsGroup` or
    `fsGroup`**, and sets `CLEARANCE_CMP_MODE=record-only`.
-3. Merge it into the resource:
+3. Add it to the resource. The merge patch below is safe only when the `ArgoCD` resource has no sidecars and no
+   repo-server volumes yet (see the note after the block):
 
 ```shell
 oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file argocd-clearance-cmp.yaml
@@ -227,8 +228,9 @@ oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp
 ```
 
 `doctor` must show no `fail`. In record-only it prints a **warning** for the mode, so a readiness check never reads as an
-enforcing install. A merge patch replaces the whole `sidecarContainers` list: if your `ArgoCD` resource already has sidecars,
-add this one to the list instead. For a user-defined, namespace-scoped Argo CD instance, set `argocd.namespace` and
+enforcing install. A merge patch replaces the whole `sidecarContainers` and `volumes` lists: if your `ArgoCD` resource already has sidecars
+or repo-server volumes, append these instead (`oc edit`, or `oc patch --type json` with an `add` at
+`/spec/repo/sidecarContainers/-` and `/spec/repo/volumes/-`). For a user-defined, namespace-scoped Argo CD instance, set `argocd.namespace` and
 `argocd.applicationControllerServiceAccount` in the agent values to that instance's, and patch that instance's own `ArgoCD`
 resource. The agent chart also prints this patch after install when `notes.openshiftGitops` is set (the preset sets it).
 
