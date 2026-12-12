@@ -76,6 +76,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   from `waitJob.previousURL`. Its exception scan now accepts a held wait Job that still carries the previous core URL for one
   release after `waitJob.url` changes, as admission and the grant-expiry webhook already did, so the rollover no longer
   records a false `deploy.exception`. Off by default; no new value, and the default render is unchanged.
+- Tests: `internal/directory/backstage` (the owner and group lookup behind approval, now including the person's-apps
+  lookup, cache expiry and fail-closed answers) and `internal/compat` (version parsing, row selection and provider bounds)
+  are covered above 97%; no product code changes.
 
 ## [0.68.2] - 2026-12-11
 
