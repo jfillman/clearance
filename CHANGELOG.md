@@ -11,6 +11,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
+  an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
+
+- `networkPolicy.clearancePeers` in the `clearance-argocd-agent`, `clearance-observe-k8s` and `clearance-observe-aws` charts: NetworkPolicy
+  peers (`namespaceSelector` and/or `podSelector`) added to the egress rule to the core and the api, beside the `clearanceCIDRs`
+  ipBlocks, so an in-cluster core is selected by label and no address has to be known. The schema refuses a peer with no selector
+  or with an `ipBlock`. Default empty: the policies render byte-for-byte as before (a chart test compares them).
 - A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
   (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
@@ -24,6 +31,23 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
+  repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
+  not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
+  digest, with `git-core` and `ca-certificates` from microdnf; uid 999 (named `argocd` in `/etc/passwd`, home `/home/argocd`) in group 0, the paths, and the SHA-256-checked static
+  helm and kustomize are unchanged, and one image still serves every platform (upstream's static binary runs too). NOTICE and
+  the image's labels name the base and its licence. A new smoke step, `tools/cmp-glibc-smoke.sh`, starts a glibc-linked
+  `argocd-cmp-server` in the built image and makes the discovery call. Operators who added an init container that copies a
+  static `argocd-cmp-server` into the sidecar remove it. The metrics checks call `curl` in the image (it has no `wget`).
+
+- Tests: gate enforcement coverage (refused registrations, decided changes kept on re-registration, saved-plan ids, expiry, store failures that refuse, racing registrations).
+
+- **Admission envtest: bypass drills (X5).** `providers/argocd/crd/test_admission.py` runs a new `run_bypass` matrix in Deny and Warn (CI job
+  `admission-policy`): other identities and same names in another namespace, stamp tampering (dropped, blank, lookalike, wrong kind or key), the wait Job
+  exemption abused (non-Job kinds, label or hook edits, previous-URL variants), subresources, dry-run, excluded resources and namespaces, and the grant
+  expired, unlabelled or deleted. Tests only: no chart or policy change. The matrix also fails on any CEL evaluation error and waits for admission to see a namespace-label removal before asserting. Cases that pass on today's behaviour but let something through are marked `GAP:`.
+
+- Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
   set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
@@ -45,6 +69,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 - Tests only: `internal/token` coverage rises from 74.1% to 99.1% (expiry and clock-skew edges, issuer, algorithm, key-set and
   rotation refusals, malformed envelopes, JWTs and feeds, signer failures). No behaviour change.
 
+- Tests: the ledger service loop and the witness binary (`Service.Step` and `Run` against a growing, refused, rolled-back, forked and unreachable witness, `FromEnv` validation, the key store's HTTP client, the keyring's cutover release, and `clearance-witness` argument, environment and listen failures).
+
 ### Deprecated
 
 - `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
@@ -53,6 +79,29 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
+  the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
+  `spec.repo.volumes` whole and removes what is there. They now say to append (`oc edit`, or a JSON patch `add` at the end
+  of each list). Notes text only; no rendered object changes.
+
+- Docs and the values comments of the agent, observe-k8s and observe-aws charts: with the core in the same cluster,
+  `networkPolicy.clearanceCIDRs` must cover the core's and the api's pod addresses and `clearancePorts` are their container ports.
+  A NetworkPolicy is checked after a Service address is translated, so a Service ClusterIP never matches and the connections time
+  out (seen on OpenShift with OVN-Kubernetes; Calico and Cilium behave the same) (docs/install.md, "The other charts' egress to the core").
+- jwks workload authentication now works against API servers that serve the key set only as
+  application/jwk-set+json (OpenShift). Every key set fetch (the local cluster's, a foreign cluster's and a CI issuer's)
+  sends `Accept: application/jwk-set+json, application/json`; the discovery document keeps `application/json`. A failed
+  fetch names its URL and HTTP status, and the readiness error names the step that failed (issuer discovery or the key set).
+
+- The Argo CD plugin's kustomize edits (security hardening) end their flags with `--` before the first value for `set image`,
+  `set replicas`, `add label`, `add annotation` and `add component` (as `nameprefix`, `namesuffix` and `namespace` already did), so
+  a value from an Application's `spec.source.kustomize` that starts with `-` is never read as a flag. A kustomize component path
+  that is absolute, or climbs out of the repository checkout (symlinks are resolved), is now refused as a source error naming `kustomize.components[i]`
+  (also with `ignoreMissingComponents`, where Argo CD would skip a component it cannot find: the plugin is stricter here); `../../components/x` that stays inside the checkout
+  still renders. No flag, value, chart or API change.
+- The CMP conformance script (`tools/cmp-conformance.sh`) reads an Application's conditions again, for up to 60 s, before it
+  reports a missing `hold:` line or a missing `CLEARANCE_CHART_REPOS` hint (never past the shared Application deadline), because Argo CD rewrites the conditions on each
+  refresh and one read could land between two of them. Test script only; a condition that never appears still fails.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
