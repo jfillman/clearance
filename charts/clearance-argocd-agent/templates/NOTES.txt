@@ -28,9 +28,18 @@ The wait image Argo CD runs and waitJob.image (what the admission policy pins) m
 OpenShift GitOps (1.21 or later, Argo CD 3.4): the agent is installed. The plugin that renders and registers each change
 is a repo-server sidecar, and OpenShift GitOps manages the repo-server, so add it through the ArgoCD resource, not the
 Deployment. Add the container and the volumes below to the resource in {{ .Values.argocd.namespace }}
-(oc -n {{ .Values.argocd.namespace }} get argocd): append them with `oc edit argocd`, or with `oc patch --type json` and an
-`add` at /spec/repo/sidecarContainers/- and /spec/repo/volumes/-. A `--type merge` patch replaces each list whole and
-removes the sidecars and volumes already there.
+(oc -n {{ .Values.argocd.namespace }} get argocd; the name it prints is <argocd-name> below). The simplest way is
+`oc -n {{ .Values.argocd.namespace }} edit argocd <argocd-name>`, which works whether or not the lists exist yet.
+
+With `oc -n {{ .Values.argocd.namespace }} patch argocd <argocd-name> --type json`, first check which case applies, once for each list:
+  oc -n {{ .Values.argocd.namespace }} get argocd <argocd-name> -o jsonpath='{.spec.repo.sidecarContainers}'
+  oc -n {{ .Values.argocd.namespace }} get argocd <argocd-name> -o jsonpath='{.spec.repo.volumes}'     (empty output: the list is absent)
+  - List absent (typical on a first install): `add` the whole list, with an array value, at /spec/repo/sidecarContainers
+    or /spec/repo/volumes, for example {"op":"add","path":"/spec/repo/volumes","value":[ ... ]}. An `add` at the `/-`
+    path fails with a path-not-found error when the list does not exist.
+  - List present: append one entry with an `add` at /spec/repo/sidecarContainers/- or /spec/repo/volumes/-, which keeps
+    the entries already there.
+A `--type merge` patch replaces each list whole and removes the sidecars and volumes already there.
 
 spec:
   repo:
