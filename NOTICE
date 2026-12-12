@@ -10,5 +10,12 @@ This product includes a copy of the matcher of gobwas/glob v1.0.0 (https://githu
 Copyright (c) 2016 Sergey Kamardin, licensed under the MIT License, in internal/argosrc/globv1 (its LICENSE
 file is kept there). It is used for Directory source include and exclude patterns under Argo CD 3.6.
 
+The clearance-cmp container image (providers/argocd/cmp/Dockerfile) is built on Red Hat Universal Base Image 9
+minimal (registry.access.redhat.com/ubi9/ubi-minimal), Copyright Red Hat, Inc., and includes its packages and git-core
+from the UBI 9 repositories. UBI is freely redistributable under the Red Hat Universal Base Image End User License
+Agreement (https://www.redhat.com/en/about/red-hat-end-user-license-agreements#UBI); each package keeps its own
+licence. The image's labels name the base (org.opencontainers.image.base.name) and that licence
+(com.redhat.license_terms).
+
 "Clearance" and the Clearance logo (brand/) are trademarks of James Fillman. The
 Apache License does not grant permission to use them (Section 6); see brand/README.md.
