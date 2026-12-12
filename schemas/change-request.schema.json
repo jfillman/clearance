@@ -155,6 +155,7 @@
           "enum": [
             "person",
             "agent",
+            "system",
             "unknown"
           ]
         }

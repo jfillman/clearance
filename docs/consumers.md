@@ -231,6 +231,12 @@ A client newer than its core is not covered. Its models may require a response f
 option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
 first, or pin the client to the core's release.
 
+A response field whose values the contract types as a plain string may gain a value in an additive revision; the
+clients pass it through unchanged and never refuse it, in either mode. The proposer kind is one: a change's
+`proposer_kind` is `person`, `agent`, `system` or `unknown` (`system`, the Argo CD plugin's registrations, is the
+newest; [gate.md](gate.md#proposer-kinds)). Code that switches on it should treat `system` as `person`, and show a
+value it does not know as it is.
+
 Clients released before this change are strict by default. They already have an opt-in that tolerates unknown fields
 without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
