@@ -11,6 +11,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- A load harness for the Argo CD plugin (`tools/cmp-load.sh`, run by hand or from the manual `cmp-load` workflow, never in pull-request CI): it renders
+  50, 500 or 5000 Applications at a set concurrency against a real core on an in-memory store and prints renders per second, render and
+  registration latency percentiles, peak memory of the core and the plugin, cache size and errors by code. Test tooling only.
 - A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
   (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
