@@ -357,6 +357,11 @@ def run_platform(deny):
     return results
 
 
+def is_cel_error(out):
+    low = out.lower()
+    return "evaluation error" in low or "compilation failed" in low or "cel" in low and "error" in low
+
+
 def run(deny):
     mode = "Deny" if deny else "Warn"
     results = []
@@ -365,8 +370,7 @@ def run(deny):
     with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
         def sh(args, doc=None, who=None):
             ok, out = k.kubectl(args, doc, who)
-            low = out.lower()
-            if "evaluation error" in low or "compilation failed" in low or "cel" in low and "error" in low:
+            if is_cel_error(out):
                 cel_errors.append(out)
             return ok, out
 
@@ -746,10 +750,14 @@ def run_bypass(deny):
     mode = "Deny" if deny else "Warn"
     results = []
     gaps = []
+    cel_errors = []
     stamp_key = "clearance.hangar.io/rendered"
     with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
         def sh(args, doc=None, who=None):
-            return k.kubectl(args, doc, who)
+            ok, out = k.kubectl(args, doc, who)
+            if is_cel_error(out):  # a CEL evaluation error is not a policy refusal: fail the run on it, in both modes
+                cel_errors.append(out)
+            return ok, out
 
         def check(name, want, got, expect_text=None, gap=None):
             """want: True = admitted, False = refused (an admit with a warning in Warn). gap: a one-line note, printed as GAP:."""
@@ -1006,6 +1014,15 @@ def run_bypass(deny):
               sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=ARGO),
               gap="anyone who can patch the Namespace, Argo's controller included, lifts the gate by removing the label; the policy cannot "
                   "see a cluster-scoped write. RBAC on namespaces is the control (docs/install-openshift.md); the agent re-applies its label (tracked by the architect (M-88))")
+        # admission reads namespace labels from an informer cache: wait until a dry-run create is admitted with no warning
+        deadline = time.time() + 30
+        while True:
+            ok, out = sh(["create", "--dry-run=server", "-f", "-"], cm("unlabel-probe", None), ARGO)
+            if ok and "Warning: Validation failed" not in out:
+                break
+            if time.time() > deadline:
+                raise RuntimeError("admission never observed the namespace label removal: " + out)
+            time.sleep(0.5)
         check("not matched: with the label gone Argo writes an unstamped object into the formerly protected namespace", True,
               sh(["create", "-f", "-"], cm("after-unlabel", None), ARGO))
         sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
@@ -1046,6 +1063,8 @@ def run_bypass(deny):
         check("admit: the new hash of the recreated grant", True, patch_cm("app-cm", {"metadata": {"annotations": {stamp_key: H3}}}))
         check("refuse: a key the recreated grant no longer lists (the old grant's objects do not linger)", False,
               sh(["create", "-f", "-"], cm("ok", H1), ARGO), "does not list /ConfigMap/ok")
+    results.append(not cel_errors)
+    print(("PASS " if not cel_errors else "FAIL ") + f"[{mode}/bypass] no CEL evaluation error in any response" + ("" if not cel_errors else "\n" + cel_errors[0]))
     print(f"[{mode}/bypass] GAPs documented: {len(gaps)}")
     for g in gaps:
         print(f"     GAP: {g}")
