@@ -469,7 +469,8 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
   on the heartbeat ConfigMap and the canary Secret (`patch` by name), and, if `auditPolicyMirror` is set, `get` on that one
   ConfigMap. **No `get`, `list` or `watch` on Secrets anywhere.**
 - **NetworkPolicy:** ingress on 8443 and 8080 from the control-plane CIDRs only; egress to DNS, the API server and the
-  core.
+  core. A core in the same cluster is reached by its pod addresses and container ports, never its Service ClusterIP: use
+  `networkPolicy.clearancePeers` or the pod CIDR ([install.md](install.md#the-other-charts-egress-to-the-core)).
 - **A TLS Secret** (`webhook.tlsSecret`: `tls.crt`, `tls.key`, `ca.crt`) the owner creates; the chart creates no key. The
   server certificate needs the Service's IP as an IP SAN.
 - **A Service** with a pinned `clusterIP` (the API server runs on the host network and cannot resolve cluster DNS) or a
