@@ -24,6 +24,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- Tests: gate enforcement coverage (refused registrations, decided changes kept on re-registration, saved-plan ids, expiry, store failures that refuse, racing registrations).
+
 - **Admission envtest: bypass drills (X5).** `providers/argocd/crd/test_admission.py` runs a new `run_bypass` matrix in Deny and Warn (CI job
   `admission-policy`): other identities and same names in another namespace, stamp tampering (dropped, blank, lookalike, wrong kind or key), the wait Job
   exemption abused (non-Job kinds, label or hook edits, previous-URL variants), subresources, dry-run, excluded resources and namespaces, and the grant
