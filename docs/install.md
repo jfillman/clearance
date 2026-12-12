@@ -239,6 +239,39 @@ pack and definition variables above.
 | `networkPolicy.postgres.{to,port}` | Your Postgres; the chart's CNPG instances are added automatically. With `cnpg.enabled`, a policy on the instances admits only the core, the api, the test pod, each other and the operator. |
 | `networkPolicy.extraEgress` | NetworkPolicyEgressRules: the OIDC JWKS, Backstage, the GitHub API. |
 
+### The other charts' egress to the core
+
+The agent chart (`clearance-argocd-agent`), `clearance-observe-k8s` and `clearance-observe-aws` each have an optional
+NetworkPolicy (`networkPolicy.enabled`, off by default) whose last egress rule lets the pod reach the core and the api. Three
+values build that rule:
+
+| Value | Meaning |
+|---|---|
+| `networkPolicy.clearanceCIDRs` | `ipBlock` peers. With the core in the same cluster they must cover the core's and the api's **pod** addresses (the cluster's pod CIDR, or a narrower range), not a Service ClusterIP. With the core reached from outside the cluster, its addresses (the ingress or load balancer). |
+| `networkPolicy.clearancePorts` | Default `[80, 443]`. With the core in the same cluster, the core's and the api's **container** ports (8080 with the `clearance` chart, or its `tls.port` with TLS on), not the Service ports. From outside, the ingress or Service ports. |
+| `networkPolicy.clearancePeers` | Default `[]`. NetworkPolicy peers added to the same rule, each a `namespaceSelector`, a `podSelector` or both (an `ipBlock` is refused by the schema: addresses go in `clearanceCIDRs`). They select the core and api pods by label, so no address has to be known. Empty, the policy renders as before. |
+
+**A Service ClusterIP never matches a NetworkPolicy.** A policy is checked after the Service address is translated to a pod
+address, so an `ipBlock` with the core Service's ClusterIP (a /32) admits nothing and the agent's connections to the core time out.
+This is how OVN-Kubernetes (OpenShift), Calico and Cilium enforce policy; a plugin that does not enforce NetworkPolicy (kind's
+default) lets the traffic through, which hides the mistake. For the same reason the ports the policy sees are the pods' container
+ports.
+
+For a core in the same cluster, select its pods (labels from the `clearance` chart; adjust the namespace and release):
+
+```yaml
+networkPolicy:
+  enabled: true
+  apiServerCIDRs: [<the API server's addresses>]   # the agent and observe-k8s only
+  clearancePeers:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+      podSelector: {matchLabels: {app.kubernetes.io/instance: clearance}}
+  clearancePorts: [8080]
+```
+
+The alternative is the pod CIDR in `clearanceCIDRs` (wider: every pod in the cluster on those ports). The core's own policy must
+also admit the caller (`networkPolicy.core.from` and `networkPolicy.api.from` above).
+
 ### Routes and tests
 
 | Value | Meaning |
