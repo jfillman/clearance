@@ -45,13 +45,22 @@ func TestSvcKeyringReleaseEndsAHoldWithoutANewKey(t *testing.T) {
 		t.Fatal("has: the ring holds k1 and not k2")
 	}
 	k.hold()
+	blocked := make(chan struct{}, 1)
+	k.onBlocked = func() { // runs with the keyring mutex held: never block
+		select {
+		case blocked <- struct{}{}:
+		default:
+		}
+	}
 	done := make(chan error, 1)
 	go func() { _, err := k.Sign([]byte("x\n")); done <- err }()
-	// Sign without a pin is blocked at a hold; give it a moment to be waiting, then release.
+	// Sign without a pin must be seen waiting at the hold before it is released.
 	select {
+	case <-blocked:
 	case <-done:
 		t.Fatal("a Sign went through a hold")
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(5 * time.Second):
+		t.Fatal("Sign did not reach the hold")
 	}
 	k.release()
 	select {

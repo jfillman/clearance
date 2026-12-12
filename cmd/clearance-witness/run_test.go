@@ -37,6 +37,9 @@ func runFiles(t *testing.T) (keyFile, logsFile, stateFile string) {
 }
 
 func TestRunRefusesBadArguments(t *testing.T) {
+	for _, v := range []string{"KEY_FILE", "LOGS_FILE", "STATE_FILE", "LISTEN"} {
+		t.Setenv("CLEARANCE_WITNESS_"+v, "")
+	}
 	key, logs, state := runFiles(t)
 	dir := t.TempDir()
 	garbage := filepath.Join(dir, "garbage")

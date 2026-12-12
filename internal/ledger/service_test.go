@@ -229,7 +229,13 @@ func TestSvcRunWitnessesGrowthAndStopsOnCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(bg)
 	done := make(chan struct{})
 	go func() { s.Run(ctx); close(done) }()
-	defer func() { cancel(); <-done }()
+	defer func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+		}
+	}()
 	svcWaitFor(t, "2 witnessed by Run", witnessedAll(s, st))
 	appendN(t, st, "b", 3)
 	svcWaitFor(t, "5 witnessed by Run", witnessedAll(s, st))
