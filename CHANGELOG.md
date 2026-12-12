@@ -52,6 +52,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The Argo CD plugin's kustomize edits (security hardening) end their flags with `--` before the first value for `set image`,
+  `set replicas`, `add label`, `add annotation` and `add component` (as `nameprefix`, `namesuffix` and `namespace` already did), so
+  a value from an Application's `spec.source.kustomize` that starts with `-` is never read as a flag. A kustomize component path
+  that is absolute, or climbs out of the repository checkout (symlinks are resolved), is now refused as a source error naming `kustomize.components[i]`
+  (also with `ignoreMissingComponents`, where Argo CD would skip a component it cannot find: the plugin is stricter here); `../../components/x` that stays inside the checkout
+  still renders. No flag, value, chart or API change.
 - The CMP conformance script (`tools/cmp-conformance.sh`) reads an Application's conditions again, for up to 60 s, before it
   reports a missing `hold:` line or a missing `CLEARANCE_CHART_REPOS` hint (never past the shared Application deadline), because Argo CD rewrites the conditions on each
   refresh and one read could land between two of them. Test script only; a condition that never appears still fails.
