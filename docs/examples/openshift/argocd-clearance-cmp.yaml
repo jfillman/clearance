@@ -1,6 +1,9 @@
 # The Clearance plugin on OpenShift GitOps (OS-5; docs/install-argocd-plugin.md, "On OpenShift GitOps"). OpenShift GitOps
 # manages the repo-server Deployment, so the sidecar is added through the ArgoCD resource, never by patching the Deployment
-# (the operator would revert that). Merge spec.repo into your ArgoCD resource:
+# (the operator would revert that). Add the container under spec.repo.sidecarContainers and the volumes under
+# spec.repo.volumes of your ArgoCD resource (`oc -n openshift-gitops edit argocd openshift-gitops`, or a JSON patch `add`
+# at /spec/repo/sidecarContainers/- and /spec/repo/volumes/-). Only when the resource has no sidecars and no repo-server
+# volumes yet is a merge patch safe; otherwise it replaces each array whole and removes what is there:
 #
 #   oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file argocd-clearance-cmp.yaml
 #

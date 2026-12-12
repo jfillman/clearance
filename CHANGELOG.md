@@ -11,6 +11,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
+  an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
+
+- `networkPolicy.clearancePeers` in the `clearance-argocd-agent`, `clearance-observe-k8s` and `clearance-observe-aws` charts: NetworkPolicy
+  peers (`namespaceSelector` and/or `podSelector`) added to the egress rule to the core and the api, beside the `clearanceCIDRs`
+  ipBlocks, so an in-cluster core is selected by label and no address has to be known. The schema refuses a peer with no selector
+  or with an `ipBlock`. Default empty: the policies render byte-for-byte as before (a chart test compares them).
 - A switched Application follows its parent's source changes through a new annotation, `<domain>/parent-source`
   (`clearance.hangar.io/parent-source` until a product domain is set). The parent's template sets it to the child's intended
   sources (a JSON array of Argo CD source objects); when it differs from the plugin's `sources` parameter of an Application the
@@ -69,6 +76,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
+  the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
+  `spec.repo.volumes` whole and removes what is there. They now say to append (`oc edit`, or a JSON patch `add` at the end
+  of each list). Notes text only; no rendered object changes.
+
+- Docs and the values comments of the agent, observe-k8s and observe-aws charts: with the core in the same cluster,
+  `networkPolicy.clearanceCIDRs` must cover the core's and the api's pod addresses and `clearancePorts` are their container ports.
+  A NetworkPolicy is checked after a Service address is translated, so a Service ClusterIP never matches and the connections time
+  out (seen on OpenShift with OVN-Kubernetes; Calico and Cilium behave the same) (docs/install.md, "The other charts' egress to the core").
 - jwks workload authentication now works against API servers that serve the key set only as
   application/jwk-set+json (OpenShift). Every key set fetch (the local cluster's, a foreign cluster's and a CI issuer's)
   sends `Accept: application/jwk-set+json, application/json`; the discovery document keeps `application/json`. A failed
