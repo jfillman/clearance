@@ -24,6 +24,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- Tests: observe-k8s's command (run configuration and refusals, `main` dispatch and exit codes, policy and normalize errors,
+  the export poll loop) and observe-aws's detector (credentials, SigV4 calls, Terraform plan, evidence paging, detection
+  windows and de-duplication) gain tests; no product code changes.
+
 - Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
