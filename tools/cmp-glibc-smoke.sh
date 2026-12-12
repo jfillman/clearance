@@ -103,6 +103,11 @@ echo "   NEEDED: $needed; interpreter: $interp"
 case " $needed" in *" libc.so.6 "*) ;; *) echo "FAIL argocd-cmp-server does not link libc.so.6"; exit 1;; esac
 case "$interp" in /lib*/ld-linux-*) ;; *) echo "FAIL argocd-cmp-server has no glibc interpreter ($interp)"; exit 1;; esac
 
+echo "== the image's user: uid 999 is named argocd"
+uname="$("$engine" run --rm --user 999:0 --entrypoint id "$image" -un 2>&1)" || true
+[ "$uname" = argocd ] || { echo "FAIL id -un as uid 999 prints '$uname', want argocd"; exit 1; }
+echo "ok   id -un as uid 999 prints argocd"
+
 echo "== the sidecar: argocd-cmp-server as the command, inside $image"
 "$engine" run -d --name "$cname" --user "$run_user" --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,mode=1777 --tmpfs /home/argocd/cmp-server/plugins:rw,mode=1777 \

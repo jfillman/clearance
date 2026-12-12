@@ -56,6 +56,8 @@ func TestDockerfileBaseIsUBIMinimalPinned(t *testing.T) {
 		{`microdnf clean all`, "the package cache is cleaned"},
 		{`rm -rf /var/cache/yum /var/cache/dnf /var/lib/dnf`, "nothing of the package manager's state is left"},
 		{`(?m)^USER 999:0$`, "non-root: uid 999, group 0"},
+		{`sed -i '/\^\[\^:\]\*:\[\^:\]\*:999:/d' /etc/passwd && echo 'argocd:x:999:0:Argo CD plugin:/home/argocd:/sbin/nologin' >> /etc/passwd`, "uid 999 is named argocd, home /home/argocd"},
+		{`sed -i 's/\^polkitd:\\\(\[\^:\]\*\\\):999:/argocd:\\1:999:/' /etc/group`, "a gid 999 group named polkitd is renamed argocd"},
 		{`org\.opencontainers\.image\.base\.name="\$\{BASE_IMAGE\}"`, "the base is named in the labels"},
 		{`com\.redhat\.license_terms="https://www\.redhat\.com/en/about/red-hat-end-user-license-agreements#UBI"`, "the base's licence is named in the labels"},
 		{`vendor=""`, "the base's vendor label is not this image's"},

@@ -81,8 +81,13 @@ LABEL org.opencontainers.image.title="clearance-cmp" \
       com.redhat.component="" io.openshift.tags=""
 # git-core is the git command without the perl and email extras of the `git` package; nothing is left in the package
 # cache. The plugin's home is group 0 with the owner's permissions (any uid in group 0 may run it).
+# uid 999 is named argocd, as in upstream Argo CD, with the HOME the image sets: the base has no entry for it, and a
+# runtime that fills a missing one in from its host can name it after a host account (polkitd, for one). No useradd in
+# ubi-minimal: any uid 999 line is replaced with sed, and a gid 999 group named polkitd, if present, is renamed.
 RUN microdnf install -y --nodocs --setopt=install_weak_deps=0 git-core ca-certificates && microdnf clean all && \
     rm -rf /var/cache/yum /var/cache/dnf /var/lib/dnf /var/log/dnf* && \
+    sed -i '/^[^:]*:[^:]*:999:/d' /etc/passwd && echo 'argocd:x:999:0:Argo CD plugin:/home/argocd:/sbin/nologin' >> /etc/passwd && \
+    sed -i 's/^polkitd:\([^:]*\):999:/argocd:\1:999:/' /etc/group && \
     mkdir -p /home/argocd/cmp-server/config /home/argocd/cmp-server/config-canary /home/argocd/cmp-server/plugins && chown -R 999:0 /home/argocd && chmod -R g=u /home/argocd
 COPY --from=tools /usr/local/bin/helm /usr/local/bin/kustomize /usr/local/bin/
 COPY --from=build /out/clearance-cmp /usr/local/bin/clearance-cmp
