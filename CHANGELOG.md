@@ -24,6 +24,15 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
+  repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
+  not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
+  digest, with `git-core` and `ca-certificates` from microdnf; uid 999 in group 0, the paths, and the SHA-256-checked static
+  helm and kustomize are unchanged, and one image still serves every platform (upstream's static binary runs too). NOTICE and
+  the image's labels name the base and its licence. A new smoke step, `tools/cmp-glibc-smoke.sh`, starts a glibc-linked
+  `argocd-cmp-server` in the built image and makes the discovery call. Operators who added an init container that copies a
+  static `argocd-cmp-server` into the sidecar remove it. The metrics checks call `curl` in the image (it has no `wget`).
+
 - Tests: gate enforcement coverage (refused registrations, decided changes kept on re-registration, saved-plan ids, expiry, store failures that refuse, racing registrations).
 
 - **Admission envtest: bypass drills (X5).** `providers/argocd/crd/test_admission.py` runs a new `run_bypass` matrix in Deny and Warn (CI job

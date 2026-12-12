@@ -94,9 +94,11 @@ Directory `include` and `exclude` patterns: Argo CD 3.6 links a rewritten glob m
 The sidecar is a container of the repo-server pod:
 
 - **image**: `clearance-cmp` (git, helm, kustomize, the static `clearance-cmp` binary, and the plugin's `plugin.yaml`
-  baked in, so no `argocd-cmp-cm` ConfigMap is needed);
+  baked in, so no `argocd-cmp-cm` ConfigMap is needed), on Red Hat Universal Base Image 9 minimal, which has glibc;
 - **command**: `/var/run/argocd/argocd-cmp-server`, the binary the repo-server's `copyutil` init container copies into the
-  shared `var-files` volume;
+  shared `var-files` volume. It is the repo-server image's own: static in upstream Argo CD, linked against glibc in
+  OpenShift GitOps. The image runs both, so the sidecar needs no other init container (CI starts a glibc-linked
+  `argocd-cmp-server` in the built image: `tools/cmp-glibc-smoke.sh`);
 - **user** 999, read-only root filesystem, no capabilities, no privilege escalation;
 - **volumes**: `var-files` at `/var/run/argocd` and `plugins` at `/home/argocd/cmp-server/plugins` (both are defined by
   Argo CD's own repo-server; this is how the repo-server finds the plugin's socket), a writable emptyDir at `/tmp`
@@ -178,6 +180,10 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   resource (`oc -n openshift-gitops patch argocd openshift-gitops --type merge --patch-file ...`). The agent chart prints
   the same patch after install when `notes.openshiftGitops` is set (the preset below sets it). The projected token has
   audience `clearance`, as everywhere else.
+- **OpenShift GitOps' own `argocd-cmp-server`.** Its `argocd-cmp-server` is linked against glibc. The image runs it as it is,
+  so the `ArgoCD` patch needs no init container. Plugin images before 0.69.0 were Alpine (musl) and could not start it;
+  if you added an init container that copies a static upstream `argocd-cmp-server` into the sidecar, remove it and point
+  the sidecar's command back at `/var/run/argocd/argocd-cmp-server`.
 - **No fixed UID.** The example sets no `runAsUser` and no `fsGroup`. The repo-server's SCC (`restricted-v2`) assigns an
   arbitrary UID in group 0 and an `fsGroup` from the namespace's range. The image is group-0 writable where it must be
   (`/home/argocd`), and the token's `defaultMode: 0440` makes it readable by that group. CI runs the image's smoke
