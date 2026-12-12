@@ -91,7 +91,7 @@ GO
 bin="$work/bin"
 mkdir -p "$bin"
 "$engine" run --rm -v "$src:/src" -v "$bin:/out" -w /src -e CGO_ENABLED=1 -e GOFLAGS=-mod=mod -e GOTOOLCHAIN=local "$go_image" \
-  sh -c 'go build -trimpath -o /out/argocd-cmp-server ./hack/cmp-glibc-smoke/server && go build -trimpath -o /out/cmp-check ./hack/cmp-glibc-smoke/check && chmod 0755 /out/* \
+  sh -c 'go build -trimpath -buildvcs=false -o /out/argocd-cmp-server ./hack/cmp-glibc-smoke/server && go build -trimpath -buildvcs=false -o /out/cmp-check ./hack/cmp-glibc-smoke/check && chmod 0755 /out/* \
     && readelf -d /out/argocd-cmp-server > /out/dynamic.txt && readelf -l /out/argocd-cmp-server > /out/program.txt' 2>&1 \
   | { grep -v '^go: downloading ' || true; }
 
