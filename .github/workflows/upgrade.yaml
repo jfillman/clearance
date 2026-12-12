@@ -31,21 +31,51 @@ env:
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
 jobs:
+  # The starting releases (tools/upgrade-test/plan.sh, from the stable tags that do not contain HEAD): the latest earlier
+  # tag (the existing path, which may be a patch of this minor) and the latest patch of the minor before that tag's minor
+  # (1.0 criterion 9: an install one minor further back must reach this release too). The legs come from the tags alone,
+  # not from VERSION, so the release run (VERSION already bumped) tests the same two. One leg when there is no earlier minor.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.tags.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: test the plan script
+        run: tools/upgrade-test/plan_test.sh
+      - id: tags
+        run: |
+          set -euo pipefail
+          matrix="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --no-contains HEAD | tools/upgrade-test/plan.sh)"
+          echo "$matrix"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   upgrade:
+    name: upgrade (from ${{ matrix.from }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
       - name: the previous release's checkout, and the candidate's version
+        env:
+          FROM_TAG: ${{ matrix.from }}
         run: |
           set -euo pipefail
-          prev="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname --no-contains HEAD | head -1)"
-          test -n "$prev"
+          prev="$FROM_TAG"
+          git rev-parse --verify --quiet "refs/tags/$prev" > /dev/null
           echo "previous release: $prev"
           git worktree add --detach "$RUNNER_TEMP/prev" "$prev"
           echo "PREV_TAG=$prev" >> "$GITHUB_ENV"

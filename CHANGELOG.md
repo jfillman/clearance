@@ -24,6 +24,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- The upgrade test (`.github/workflows/upgrade.yaml`) now also starts from the latest patch of the minor before the latest
+  tag's minor, besides the latest earlier tag (one run when there is no earlier minor): 1.0 criterion 9. The legs come from
+  the tags alone (`tools/upgrade-test/plan.sh`), not from `VERSION`, so the release run tests the same two (with the latest
+  tag v0.68.2: v0.68.2 and the latest v0.67.x). CI only; no product, chart or artefact change.
+
 - Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
