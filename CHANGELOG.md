@@ -24,6 +24,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- **Admission envtest: bypass drills (X5).** `providers/argocd/crd/test_admission.py` runs a new `run_bypass` matrix in Deny and Warn (CI job
+  `admission-policy`): other identities and same names in another namespace, stamp tampering (dropped, blank, lookalike, wrong kind or key), the wait Job
+  exemption abused (non-Job kinds, label or hook edits, previous-URL variants), subresources, dry-run, excluded resources and namespaces, and the grant
+  expired, unlabelled or deleted. Tests only: no chart or policy change. The matrix also fails on any CEL evaluation error and waits for admission to see a namespace-label removal before asserting. Cases that pass on today's behaviour but let something through are marked `GAP:`.
+
 - Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
