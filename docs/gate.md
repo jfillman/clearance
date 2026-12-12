@@ -2437,7 +2437,7 @@ The defaults, how they were sized and what is real or best-effort are in the ins
 
 Paths and the chart tag are validated (relative, no `..` segment, no leading `-`).
 
-Images: `providers/argocd/cmp/Dockerfile` (alpine with git, helm and kustomize pinned and checksum-verified, the static
+Images: `providers/argocd/cmp/Dockerfile` (Red Hat UBI 9 minimal, pinned by digest, with git from its packages and helm and kustomize pinned and checksum-verified, the static
 binary, `plugin.yaml` and `plugin-canary.yaml`; uid 999) and `providers/argocd/wait/Dockerfile` (distroless static). Both build from the
 repository root; the release workflow publishes both (`ghcr.io/jfillman/clearance-cmp` and `clearance-wait`).
 
