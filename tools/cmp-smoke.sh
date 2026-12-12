@@ -305,7 +305,7 @@ grep -q 'smoke-token' "$mdir/cmp-metrics.json" 2>/dev/null && bad "the store hol
 # shellcheck disable=SC2086
 mout="$("$engine" run --rm $net_args --user "$run_user" --read-only --cap-drop ALL -v "$mdir:/var/run/clearance-cmp-metrics:ro" \
   -e CLEARANCE_CMP_METRICS_DIR=/var/run/clearance-cmp-metrics -e CLEARANCE_CMP_METRICS_ADDR=127.0.0.1:9464 --entrypoint /bin/sh "$image" \
-  -c '/usr/local/bin/clearance-cmp metrics & pid=$!; for i in 1 2 3 4 5 6 7 8 9 10; do wget -qO- http://127.0.0.1:9464/metrics && break; sleep 0.5; done; kill "$pid"' 2>&1)"
+  -c '/usr/local/bin/clearance-cmp metrics & pid=$!; for i in 1 2 3 4 5 6 7 8 9 10; do curl -fsS http://127.0.0.1:9464/metrics && break; sleep 0.5; done; kill "$pid"' 2>&1)"
 echo "$mout" | grep -E '^clearance_cmp_(renders_total|metrics_store_up)' | sed 's/^/     metrics: /'
 # The image's own build version (its OCI label, set from the same VERSION build argument as the binary's).
 want_version="$("$engine" image inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$image" 2>/dev/null)"

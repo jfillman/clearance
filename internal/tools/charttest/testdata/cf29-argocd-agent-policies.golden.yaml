@@ -1,0 +1,119 @@
+# values: admission-values.yaml
+# values: cluster-values.yaml
+# values: domain-values.yaml
+# values: gaterule-values.yaml
+# values: grant-expiry-values.yaml
+---
+# Source: clearance-argocd-agent/templates/deployment.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-argocd-agent
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 203.0.113.10/32}
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+---
+# Source: clearance-argocd-agent/templates/grant-expiry.yaml
+# Egress for the webhook: DNS and the kube-apiserver (its list and watch). Ingress is the API server's call on 8443 and the
+# kubelet's probes; neither is restricted here (the API server's source address is not portable).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-grant-expiry
+  labels:
+    app.kubernetes.io/name: clearance-grant-expiry
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/part-of: clearance
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-grant-expiry
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.0.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+# values: minimal-values.yaml
+---
+# Source: clearance-argocd-agent/templates/deployment.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-argocd-agent
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.96.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 192.168.1.72/32}
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+# values: optin-values.yaml
+# values: overlay-platform.yaml
+---
+# Source: clearance-argocd-agent/templates/deployment.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: clearance-argocd-agent
+  labels:
+    app.kubernetes.io/name: clearance-argocd-agent
+    app.kubernetes.io/instance: t
+    app.kubernetes.io/version: "0.0.0-dev"
+    app.kubernetes.io/managed-by: Helm
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clearance-argocd-agent
+      app.kubernetes.io/instance: t
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 10.96.0.1/32}
+      ports: [{port: 443, protocol: TCP}, {port: 6443, protocol: TCP}]
+    - to:
+        - ipBlock: {cidr: 192.168.1.72/32}
+      ports:
+        - {port: 80, protocol: TCP}
+        - {port: 443, protocol: TCP}
+# values: tls-values.yaml
