@@ -247,12 +247,24 @@ hostAliases: []
 
 # Ingress from the control plane (where the API server runs) and egress for DNS, the kube-apiserver and the core. Off by
 # default; turn it on with the CIDRs.
+#
+# clearanceCIDRs and clearancePorts open the rule to the core and the api. A NetworkPolicy is checked after a Service address
+# is translated to a pod address, so with the core in this cluster a Service ClusterIP never matches: clearanceCIDRs must
+# cover the core's and the api's pod addresses (the pod CIDR, or a narrower range), and clearancePorts are the pods'
+# container ports, not the Service ports. With the core reached from outside the cluster, they are its addresses and the
+# Service or ingress ports. clearancePeers adds NetworkPolicy peers to the same rule (namespaceSelector and/or podSelector,
+# no ipBlock) that select the core and api pods by label, so no address has to be known (docs/install.md, "The other
+# charts' egress to the core"). For example:
+#   clearancePeers:
+#     - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+#       podSelector: {matchLabels: {app.kubernetes.io/instance: clearance}}
 networkPolicy:
   enabled: false
   controlPlaneCIDRs: []
   apiServerCIDRs: []
   clearanceCIDRs: []
   clearancePorts: [80, 443]
+  clearancePeers: []
 
 resources:
   requests: {cpu: 50m, memory: 64Mi}
