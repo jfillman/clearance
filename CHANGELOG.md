@@ -67,6 +67,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
+  the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
+  `spec.repo.volumes` whole and removes what is there. They now say to append (`oc edit`, or a JSON patch `add` at the end
+  of each list). Notes text only; no rendered object changes.
+
 - Docs and the values comments of the agent, observe-k8s and observe-aws charts: with the core in the same cluster,
   `networkPolicy.clearanceCIDRs` must cover the core's and the api's pod addresses and `clearancePorts` are their container ports.
   A NetworkPolicy is checked after a Service address is translated, so a Service ClusterIP never matches and the connections time
