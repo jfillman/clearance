@@ -69,6 +69,11 @@ type refresh struct {
 	err  error
 }
 
+// KeySetAccept is the Accept header of every key set fetch. RFC 7517 registers application/jwk-set+json for a key set, and
+// a Kubernetes API server may serve /openid/v1/jwks only as that type (406 to Accept: application/json, as OpenShift
+// does); application/json stays for issuers that serve the set as plain JSON.
+const KeySetAccept = "application/jwk-set+json, application/json"
+
 // NewJWKS is a JWKS over HTTP with a one-minute minimum refresh and a 10 s fetch deadline.
 func NewJWKS(url string) *JWKS {
 	return &JWKS{URL: url, MinRefresh: time.Minute, Client: &http.Client{Timeout: 10 * time.Second}}
@@ -92,14 +97,14 @@ func (j *JWKS) get(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", KeySetAccept)
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("JWKS fetch: HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("JWKS fetch: GET %s: HTTP %d", url, resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxJWKSBytes+1))
 	if err != nil {
