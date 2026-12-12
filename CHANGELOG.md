@@ -28,6 +28,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `admission-policy`): other identities and same names in another namespace, stamp tampering (dropped, blank, lookalike, wrong kind or key), the wait Job
   exemption abused (non-Job kinds, label or hook edits, previous-URL variants), subresources, dry-run, excluded resources and namespaces, and the grant
   expired, unlabelled or deleted. Tests only: no chart or policy change. Cases that pass on today's behaviour but let something through are marked `GAP:`.
+
+- Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
   set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
@@ -55,6 +57,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The CMP conformance script (`tools/cmp-conformance.sh`) reads an Application's conditions again, for up to 60 s, before it
+  reports a missing `hold:` line or a missing `CLEARANCE_CHART_REPOS` hint (never past the shared Application deadline), because Argo CD rewrites the conditions on each
+  refresh and one read could land between two of them. Test script only; a condition that never appears still fails.
 - The Argo CD plugin test for an outage at the render boundary (`TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy`) is much less
   sensitive to timing: it now allows about 2 s for the work before the render and stops the render 500 ms short of its
   deadline (was 300 ms and 20 ms), so the short stalls of a loaded CI runner no longer fail it. A stall longer than those
