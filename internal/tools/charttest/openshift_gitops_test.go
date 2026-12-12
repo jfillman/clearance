@@ -100,6 +100,39 @@ func TestOpenShiftArgoCDExample(t *testing.T) {
 	}
 }
 
+// The Argo CD Operator example: the same sidecar and volumes as the OpenShift one, with no fixed ID.
+func TestArgoCDOperatorExample(t *testing.T) {
+	raw, err := os.ReadFile("../../../docs/examples/argocd-operator/argocd-clearance-cmp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"runAsUser", "runAsGroup", "fsGroup:"} {
+		for _, line := range strings.Split(string(raw), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(line), "#") && strings.Contains(line, bad) {
+				t.Errorf("the example sets %s: %s", bad, line)
+			}
+		}
+	}
+	var doc struct {
+		Kind string `yaml:"kind"`
+		Spec struct {
+			Repo struct {
+				Sidecars []obj `yaml:"sidecarContainers"`
+				Volumes  []obj `yaml:"volumes"`
+			} `yaml:"repo"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Kind != "ArgoCD" || len(doc.Spec.Repo.Sidecars) != 1 || len(doc.Spec.Repo.Volumes) != 2 {
+		t.Fatalf("unexpected shape: kind %s, %d sidecars, %d volumes", doc.Kind, len(doc.Spec.Repo.Sidecars), len(doc.Spec.Repo.Volumes))
+	}
+	if !strings.Contains(string(raw), "audience: clearance") {
+		t.Error("the token's audience is not clearance")
+	}
+}
+
 // helm template does not print NOTES.txt, so the test renders it as an ordinary template in a copy of the chart.
 func TestOpenShiftNotesPrintAValidPatch(t *testing.T) {
 	bin, err := exec.LookPath("helm")
