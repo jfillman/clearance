@@ -409,7 +409,7 @@ echo "$reg" | grep -q '"app":"unlisted"' && bad "an Application refused before i
 echo "$reg" | grep -q '"_authorization":false' && bad "a register call came without a bearer token" || ok "every register call carried a bearer token"
 
 step "metrics: the metrics container serves /metrics"
-metrics="$(kubectl -n "$ns_argo" exec deploy/argocd-repo-server -c clearance-cmp-metrics -- wget -qO- http://127.0.0.1:9464/metrics 2>&1)"
+metrics="$(kubectl -n "$ns_argo" exec deploy/argocd-repo-server -c clearance-cmp-metrics -- curl -fsS http://127.0.0.1:9464/metrics 2>&1)"
 echo "$metrics" | grep -E '^clearance_cmp_(renders_total|render_errors_total|metrics_store_up)' | sed 's/^/     metrics: /'
 # SERIES_AND_LABELS (a regex up to the closing brace): the series is served with a count of at least 1.
 series() { echo "$metrics" | grep -Eq "^$1[^}]*\} [1-9][0-9]*$"; }
