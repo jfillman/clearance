@@ -11,6 +11,9 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
+  an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
+
 - `networkPolicy.clearancePeers` in the `clearance-argocd-agent`, `clearance-observe-k8s` and `clearance-observe-aws` charts: NetworkPolicy
   peers (`namespaceSelector` and/or `podSelector`) added to the egress rule to the core and the api, beside the `clearanceCIDRs`
   ipBlocks, so an in-cluster core is selected by label and no address has to be known. The schema refuses a peer with no selector
