@@ -31,7 +31,7 @@ const (
 )
 
 // ErrWorkloadNotReady: the local issuer has not been checked yet (discovery or its key set failed).
-var ErrWorkloadNotReady = errors.New("workload authentication is not ready: the cluster's issuer discovery has not succeeded")
+var ErrWorkloadNotReady = errors.New("workload authentication is not ready")
 
 // Readier is an authenticator that can say it is not ready to authenticate: /readyz asks it.
 type Readier interface {
@@ -89,13 +89,13 @@ func newLocal(audience, issuer string, maxAge time.Duration, g *clusterGetter) *
 	if err != nil {
 		panic(err) // a constant: cannot happen
 	}
-	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.get,
+	keys := &JWKS{URL: jwksURL, MinRefresh: time.Minute, RefreshEvery: DefaultKeyRefresh, MaxStale: DefaultKeyMaxStale, Fetch: g.getKeySet,
 		Log: slog.Default(), Name: "workload"}
 	a := &LocalWorkloadAuthenticator{Issuer: issuer, Audience: audience, MaxTokenAge: maxAge, Leeway: DefaultLeeway, Keys: keys,
 		Discover: func(ctx context.Context) ([]byte, error) { return g.get(ctx, issuerkeys.DiscoveryURL(g.API)) }}
 	// The key set that proves readiness is the one in use: it goes into Keys, so the first caller does not fetch it again.
 	a.probe = func(ctx context.Context) error {
-		raw, err := g.get(ctx, jwksURL)
+		raw, err := g.getKeySet(ctx, jwksURL)
 		if err != nil {
 			return err
 		}
@@ -149,20 +149,21 @@ func (a *LocalWorkloadAuthenticator) ensure(ctx context.Context) error {
 }
 
 func (a *LocalWorkloadAuthenticator) check(ctx context.Context) error {
+	// Each error names the step that failed: the issuer discovery document or the key set.
 	raw, err := a.Discover(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrWorkloadNotReady, err)
+		return fmt.Errorf("%w: the cluster's issuer discovery failed: %v", ErrWorkloadNotReady, err)
 	}
 	d, err := issuerkeys.ParseDiscovery(raw)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrWorkloadNotReady, err)
+		return fmt.Errorf("%w: the cluster's issuer discovery failed: %v", ErrWorkloadNotReady, err)
 	}
 	if d.Issuer != a.Issuer {
 		return fmt.Errorf("%w: the cluster's issuer is %q, CLEARANCE_WORKLOAD_ISSUER is %q", ErrWorkloadNotReady, d.Issuer, a.Issuer)
 	}
 	if a.probe != nil {
 		if err := a.probe(ctx); err != nil {
-			return fmt.Errorf("%w: %v", ErrWorkloadNotReady, err)
+			return fmt.Errorf("%w: the cluster's key set fetch failed: %v", ErrWorkloadNotReady, err)
 		}
 	}
 	return nil
@@ -242,7 +243,18 @@ func parseSASubject(sub string) (ns, sa string, ok bool) {
 // rotates it) and a client that trusts exactly the cluster CA. Do, when set, replaces the HTTPS client (tests).
 type clusterGetter struct{ WorkloadAuthenticator }
 
+// get GETs a JSON document (the issuer discovery document) with Accept: application/json.
 func (g *clusterGetter) get(ctx context.Context, url string) ([]byte, error) {
+	return g.fetch(ctx, url, "application/json")
+}
+
+// getKeySet GETs a key set with KeySetAccept: an API server may serve /openid/v1/jwks only as application/jwk-set+json
+// and answer 406 to Accept: application/json (OpenShift does).
+func (g *clusterGetter) getKeySet(ctx context.Context, url string) ([]byte, error) {
+	return g.fetch(ctx, url, KeySetAccept)
+}
+
+func (g *clusterGetter) fetch(ctx context.Context, url, accept string) ([]byte, error) {
 	own, err := os.ReadFile(g.TokenFile)
 	if err != nil {
 		return nil, err
@@ -258,7 +270,7 @@ func (g *clusterGetter) get(ctx context.Context, url string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(own)))
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	do := g.Do
 	if do == nil {
 		c, err := g.httpClient()
@@ -273,7 +285,7 @@ func (g *clusterGetter) get(ctx context.Context, url string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, fmt.Errorf("GET %s: HTTP %d", url, resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, MaxJWKSBytes+1))
 	if err != nil {
