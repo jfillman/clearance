@@ -59,6 +59,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- jwks workload authentication now works against API servers that serve the key set only as
+  application/jwk-set+json (OpenShift). Every key set fetch (the local cluster's, a foreign cluster's and a CI issuer's)
+  sends `Accept: application/jwk-set+json, application/json`; the discovery document keeps `application/json`. A failed
+  fetch names its URL and HTTP status, and the readiness error names the step that failed (issuer discovery or the key set).
+
 - The Argo CD plugin's kustomize edits (security hardening) end their flags with `--` before the first value for `set image`,
   `set replicas`, `add label`, `add annotation` and `add component` (as `nameprefix`, `namesuffix` and `namespace` already did), so
   a value from an Application's `spec.source.kustomize` that starts with `-` is never read as a flag. A kustomize component path
