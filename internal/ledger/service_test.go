@@ -403,11 +403,11 @@ func TestSvcWitnessRefusesRollbackAndFork(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeSvc(t, es)
-			deadline := time.Now().Add(3 * time.Second)
-			for time.Now().Before(deadline) {
-				es.Step(bg)
-				time.Sleep(60 * time.Millisecond)
-			}
+			// The witness must actually be asked and refuse: wait for the recorded rejection, bounded by run.
+			run(t, es, "the witness to refuse the "+name, func() bool {
+				ws := es.Status(bg).Witnesses
+				return len(ws) > 0 && ws[0].State == "rejected"
+			})
 			if w := es.Status(bg).Witnessed; w != 0 {
 				t.Fatalf("a %s was witnessed (%d)", name, w)
 			}
