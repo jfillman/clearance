@@ -26,6 +26,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - Tests: gate enforcement coverage (refused registrations, decided changes kept on re-registration, saved-plan ids, expiry, store failures that refuse, racing registrations).
 
+- **Admission envtest: bypass drills (X5).** `providers/argocd/crd/test_admission.py` runs a new `run_bypass` matrix in Deny and Warn (CI job
+  `admission-policy`): other identities and same names in another namespace, stamp tampering (dropped, blank, lookalike, wrong kind or key), the wait Job
+  exemption abused (non-Job kinds, label or hook edits, previous-URL variants), subresources, dry-run, excluded resources and namespaces, and the grant
+  expired, unlabelled or deleted. Tests only: no chart or policy change. The matrix also fails on any CEL evaluation error and waits for admission to see a namespace-label removal before asserting. Cases that pass on today's behaviour but let something through are marked `GAP:`.
+
 - Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
 - **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
@@ -54,6 +59,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The Argo CD plugin's kustomize edits (security hardening) end their flags with `--` before the first value for `set image`,
+  `set replicas`, `add label`, `add annotation` and `add component` (as `nameprefix`, `namesuffix` and `namespace` already did), so
+  a value from an Application's `spec.source.kustomize` that starts with `-` is never read as a flag. A kustomize component path
+  that is absolute, or climbs out of the repository checkout (symlinks are resolved), is now refused as a source error naming `kustomize.components[i]`
+  (also with `ignoreMissingComponents`, where Argo CD would skip a component it cannot find: the plugin is stricter here); `../../components/x` that stays inside the checkout
+  still renders. No flag, value, chart or API change.
 - The CMP conformance script (`tools/cmp-conformance.sh`) reads an Application's conditions again, for up to 60 s, before it
   reports a missing `hold:` line or a missing `CLEARANCE_CHART_REPOS` hint (never past the shared Application deadline), because Argo CD rewrites the conditions on each
   refresh and one read could land between two of them. Test script only; a condition that never appears still fails.
