@@ -37,11 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- The upgrade test (`.github/workflows/upgrade.yaml`) now also starts from the latest patch of the minor before the latest
-  tag's minor, besides the latest earlier tag (one run when there is no earlier minor): 1.0 criterion 9. The legs come from
-  the tags alone (`tools/upgrade-test/plan.sh`), not from `VERSION`, so the release run tests the same two (with the latest
-  tag v0.68.2: v0.68.2 and the latest v0.67.x). CI only; no product, chart or artefact change.
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
