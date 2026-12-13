@@ -37,8 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Docs: `docs/quickstart-kind.md` lists kind v0.33.0 or later as a prerequisite when kind runs on Podman 6. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with an error (fixed upstream in kind v0.33.0, kubernetes-sigs/kind#4203). No behaviour change.
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
