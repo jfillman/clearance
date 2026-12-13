@@ -28,7 +28,7 @@ var hangarRx = regexp.MustCompile(`hangar\.io|hangarplatform|\bHangar `)
 func excluded(path string) bool {
 	base := filepath.Base(path)
 	switch {
-	case strings.HasPrefix(path, "docs/"), path == "CHANGELOG.md", path == "mkdocs.yml":
+	case strings.HasPrefix(path, "docs/"), path == "CHANGELOG.md", strings.HasPrefix(path, "changes/") && path != "changes/README.md", path == "mkdocs.yml":
 		return true
 	case strings.HasSuffix(path, "_test.go"), strings.HasPrefix(base, "test_") && strings.HasSuffix(base, ".py"),
 		strings.Contains(path, "/testdata/"), strings.HasPrefix(path, "testdata/"), strings.Contains(path, "/tests/"), strings.HasPrefix(path, "tests/"):
