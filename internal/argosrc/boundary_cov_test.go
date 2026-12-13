@@ -466,10 +466,9 @@ func TestFetchChartRefusalsAndPackageChecks(t *testing.T) {
 		{"ftp repo", "ftp://charts.example.test", "c", "1.0.0", "not an http(s) URL"},
 	} {
 		_, _, err := o.fetchChart(ctx, 1, c.repo, c.chart, c.ver)
-		if err == nil || !IsSources(err) {
-			t.Errorf("%s: %v", c.name, err)
+		if err == nil || !IsSources(err) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v (want %q)", c.name, err, c.want)
 		}
-		_ = c.want
 	}
 
 	// helm pull fails (unreachable repository): the error names the chart and hides a credential.
