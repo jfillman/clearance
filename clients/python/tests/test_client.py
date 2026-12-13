@@ -204,6 +204,19 @@ def test_the_gate(core):
     assert cc.CoreClient(core.url, strict_responses=True).keys().keys == []
 
 
+
+def test_a_system_proposer(core):
+    """CF-21: a change registered with proposer kind system (the Argo CD plugin's) decodes, strictly, with that kind."""
+    change = {"app": "gate-api", "env": "prod", "cluster": "hangar-prod", "repo": "jfillman/gitops-gate-api",
+              "pr": 0, "head": "5" * 40, "proposer": "system:argocd-cmp", "proposerKind": "system",
+              "owner": "group:default/team-gate", "protected": True, "treeDigest": "d" * 64,
+              "paths": ["."], "linesChanged": 0, "objects": [],
+              "checks": {"ci": "unknown", "provenance": "unknown", "render": "ok", "admission": "unknown"}}
+    ch = cc.CoreClient(core.url, strict_responses=True, token=CI).register_change(change)
+    assert isinstance(ch, cc.GateChange) and ch.proposer_kind == "system" and ch.proposer == "system:argocd-cmp"
+    got = cc.CoreClient(core.url, strict_responses=True, token=CI).get_clearance(ch.id)
+    assert got.id == ch.id
+
 def test_a_plan_outcome(core):
     """G-TF-2: a tag-only plan clears by policy; its registrant reports the apply once, and a second is DG-STATE."""
     digest = "e6" * 32

@@ -357,16 +357,28 @@ func TestAMalformedChangeIsRefused(t *testing.T) {
 	}
 }
 
-func TestTheChangeIDIsThePrHead(t *testing.T) {
+func TestTheChangeIDIsThePrHeadAndTarget(t *testing.T) {
 	a, _ := gate.ParseRequest(change(nil))
 	b, _ := gate.ParseRequest(change(map[string]any{"head": strings.Repeat("f", 40)}))
 	a2, _ := gate.ParseRequest(change(nil))
 	if !strings.HasPrefix(a.ID(), "ch-") || a.ID() == b.ID() || a.ID() != a2.ID() {
 		t.Fatal(a.ID(), b.ID())
 	}
-	// the Python id: "ch-" + sha256("jfillman/gitops-gate-api#7@aaaa...")[:16]
-	if want := "ch-" + canon.SHA256Hex([]byte("jfillman/gitops-gate-api#7@" + head))[:16]; a.ID() != want {
+	// "ch-" + sha256 of the JSON array ["change", repo, pr, head, app, env, cluster], pr a number
+	key := `["change","jfillman/gitops-gate-api",7,"` + head + `","gate-api","prod","hangar-prod"]`
+	if want := "ch-" + canon.SHA256Hex([]byte(key))[:16]; a.ID() != want {
 		t.Fatal(a.ID(), want)
+	}
+	// The id of a release before 0.69.1 was of "repo#pr@head" alone; it is not the id now.
+	if old := "ch-" + canon.SHA256Hex([]byte("jfillman/gitops-gate-api#7@" + head))[:16]; a.ID() == old {
+		t.Fatal("the id is still of repo#pr@head", a.ID())
+	}
+	// Another app, environment or cluster at the same repo, PR and head is another id.
+	for _, k := range []string{"app", "env", "cluster"} {
+		o, err := gate.ParseRequest(change(map[string]any{k: "other"}))
+		if err != nil || o.ID() == a.ID() {
+			t.Errorf("%s: %v %s", k, err, o.ID())
+		}
 	}
 }
 

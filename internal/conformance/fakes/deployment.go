@@ -75,7 +75,7 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 		}
 	}
 
-	// Hold: re-registering is idempotent by repo, PR and head and answers the change as it stands.
+	// Hold: re-registering is idempotent by repo, PR, head, app, environment and cluster and answers the change as it stands.
 	for c.State == "holding" {
 		set(func(s *conformance.Status) { s.State = conformance.StateHolding })
 		select {
