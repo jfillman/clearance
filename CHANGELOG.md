@@ -9,6 +9,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-13
+
 ### Added
 
 - Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
@@ -48,7 +50,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   expired, unlabelled or deleted. Tests only: no chart or policy change. The matrix also fails on any CEL evaluation error and waits for admission to see a namespace-label removal before asserting. Cases that pass on today's behaviour but let something through are marked `GAP:`.
 
 - Tests only: the Postgres store tests (`internal/store/pg`) now cover every read inside a transaction and on the read-only reader, the mirrored-stream (sync) reads and writes with their refusals, and `Reader.Query` (package coverage with a database 70.8% to 85.8%).
-- **Behaviour change for upgraders: the `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
+- Tests: the ledger service loop and the witness binary (`Service.Step` and `Run` against a growing, refused, rolled-back, forked and unreachable witness, `FromEnv` validation, the key store's HTTP client, the keyring's cutover release, and `clearance-witness` argument, environment and listen failures).
+
+### Breaking
+
+- **The `clearance-observe-k8s` chart's defaults are product-neutral (OS-10).** A deployment
   that relied on the old defaults must set them in its values (docs/observe-k8s.md, "Defaults that left the chart"); with them
   set the render is the old chart's (a chart test pins it, as documents and rule text with the Deployment's rules checksum, for the CI values; the `calico-cni-pod-status` text lists the governed namespaces, so an upgrader writes the list of its own `protectedNamespaces`, Argo CD namespace and `rules.extraGovernedNamespaces`). The default
   rule set is named `observe-default` (version `2026.12.1`, was `observe-hangar` `2026.11.7`). Argo CD's application controller
@@ -70,10 +76,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - Tests: the ledger service loop and the witness binary (`Service.Step` and `Run` against a growing, refused, rolled-back, forked and unreachable witness, `FromEnv` validation, the key store's HTTP client, the keyring's cutover release, and `clearance-witness` argument, environment and listen failures).
 
+
 ### Deprecated
 
 - `rules.argoControllerSubject` of the `clearance-observe-k8s` chart: use `argocd.applicationControllerServiceAccount`. It is
-  still read (and wins over that value) for one minor release; the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
+  still read (and wins over that value) until the next major chart version, as every renamed chart value is
+  ([upgrade.md](docs/upgrade.md#chart-value-renames)); the install notes warn when it is set. When the alias names a controller outside `argocd` and Applications stay in `argocd`, set
   `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
 ### Fixed
@@ -3181,7 +3189,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.2...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/jfillman/clearance/compare/v0.68.2...v0.69.0
 [0.68.2]: https://github.com/jfillman/clearance/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/jfillman/clearance/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/jfillman/clearance/compare/v0.67.0...v0.68.0
