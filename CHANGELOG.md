@@ -86,10 +86,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
-- Test only: `TestPerEventPathUnderOneMillisecond` (`internal/observe/pipeline`) no longer fails on a loaded runner or under
-  `-race`. It checked the mean of one long run, which included every time the scheduler took the CPU away; it now checks
-  the fastest of 200 short rounds, so the 1 ms budget is unchanged but the figure no longer depends on machine load.
-
 - The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
   the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
   `spec.repo.volumes` whole and removes what is there. They now say to append (`oc edit`, or a JSON patch `add` at the end
