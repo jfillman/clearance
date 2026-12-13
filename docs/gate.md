@@ -745,17 +745,18 @@ marked (G-ARGO-4), the PreSync wait
 ## Proposer kinds
 
 A registration's `proposerKind` (recorded as the change's `proposer_kind`, and in the token's and the attestation's
-`provenance`) says what proposed the change. Absent, null or empty is `person`; any other value is a 400.
+`provenance`) says what proposed the change. Absent, null or empty is `person`; a value other than `person`,
+`agent`, `system` or `unknown` is a 400.
 
 | `proposerKind` | Who proposed it | How the classifier treats it |
 | --- | --- | --- |
 | `person` | a person (the PR's opener, as the verifier found it) | by the tier table |
 | `agent` | an agent (the PR is an agent's) | by the tier table, and never below tier 1 (`provenance:agent`) |
-| `system` | a Clearance component registering on its own, with no person or agent behind it that Clearance can name: the Argo CD plugin, which sees a pushed commit and not who pushed it | exactly as `person`: same tier, reasons and decision; only the recorded kind differs |
+| `system` | a Clearance component registering on its own, with no person or agent behind it that Clearance can name: the Argo CD plugin, which sees a pushed commit and not who pushed it | exactly as `person`: same tier, reasons and decision; only the recorded kind differs, and the provenance level is `unknown`, never `confirmed-human` |
 | `unknown` | the verifier could not say | denied (`DG-PROVENANCE`) unless the reason is `unvouched-commits` ([Unvouched commits](#unvouched-commits-built)) |
 
-`system` was added after the other three. A consumer that switches on the kind should treat it as `person`; the clients
-pass any kind through as a string ([consumers.md](consumers.md#client-compatibility)).
+`system` was added after the other three. A consumer that classifies on the kind should treat it as `person`, but not as
+evidence of a human; the clients pass any kind through as a string ([consumers.md](consumers.md#client-compatibility)).
 
 ## The people behind a change (Built)
 
