@@ -42,26 +42,34 @@ const (
 	perEventRoundLen = 16  // events per round, short enough to fit between preemptions
 )
 
+// Each corpus is checked on its own fastest round: one minimum over both could come from a round of only one corpus,
+// and a regression confined to the other would not raise it.
 func TestPerEventPathUnderOneMillisecond(t *testing.T) {
 	if testing.Short() {
 		t.Skip("benchmark")
 	}
-	p, evs := benchEvents(t)
-	best := time.Duration(1<<63 - 1)
-	for r := 0; r < perEventRounds; r++ {
-		p.Flush() // the correlator closes what it holds, as a window ending would; its cost is in the figure
-		start := time.Now()
-		for i := 0; i < perEventRoundLen; i++ {
-			if _, _, _, err := p.Process(evs[(r*perEventRoundLen+i)%len(evs)]); err != nil {
-				t.Fatal(err)
+	rs := mustRules(t)
+	for _, name := range []string{"kubernetes.jsonl", "aws.jsonl"} {
+		p, evs := New(rs, mustLookups(t, rs), vocab.Default()), corpus(t, name)
+		if len(evs) == 0 {
+			t.Fatalf("%s: empty corpus", name)
+		}
+		best := time.Duration(1<<63 - 1)
+		for r := 0; r < perEventRounds; r++ {
+			p.Flush() // the correlator closes what it holds, as a window ending would; its cost is in the figure
+			start := time.Now()
+			for i := 0; i < perEventRoundLen; i++ {
+				if _, _, _, err := p.Process(evs[(r*perEventRoundLen+i)%len(evs)]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if per := time.Since(start) / perEventRoundLen; per < best {
+				best = per
 			}
 		}
-		if per := time.Since(start) / perEventRoundLen; per < best {
-			best = per
+		t.Logf("%s: fastest of %d rounds of %d events: %s per event", name, perEventRounds, perEventRoundLen, best)
+		if best >= perEventBudget {
+			t.Fatalf("%s: the per-event path takes %s at best, over %s", name, best, perEventBudget)
 		}
-	}
-	t.Logf("fastest of %d rounds of %d events: %s per event", perEventRounds, perEventRoundLen, best)
-	if best >= perEventBudget {
-		t.Fatalf("the per-event path takes %s at best, over %s", best, perEventBudget)
 	}
 }
