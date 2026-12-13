@@ -37,8 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Tests for the two command binaries that had none: `clearance-verify` (every refusal of `verify.Main` is exit 2, an empty or altered packet is exit 1, a missing statement or sample file is never a pass) and `clearance-slack` (version, each configuration refusal is exit 2, an unreachable database is exit 1, no secret is printed). No behaviour change.
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
