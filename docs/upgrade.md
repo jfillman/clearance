@@ -157,6 +157,13 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
+`clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
+`argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
+The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that
+relied on them sets them in its values before it upgrades, or its rule set, noise rules and Crossplane rule change.
+[observe-k8s.md](observe-k8s.md#defaults-that-left-the-chart-os-10-a-behaviour-change-for-upgraders) lists each one and the
+values that keep the old render byte for byte.
+
 ## Restoring from a backup
 
 From release 0.65.0, a restore of the whole database also restores `clearance_verified_checkpoints` as it was when the backup was
