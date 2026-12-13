@@ -37,8 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Test coverage of `internal/gate/render` (74.5% to 97%) and `internal/statement` (74.9% to 95%): refusal and fail-closed paths pinned by new tests. No behaviour change.
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by

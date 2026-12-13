@@ -1,0 +1,1 @@
+- Test coverage of `internal/gate/render` (74.5% to 97%) and `internal/statement` (74.9% to 95%): refusal and fail-closed paths pinned by new tests. No behaviour change.
