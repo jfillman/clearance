@@ -10,5 +10,5 @@
 
 - [ ] Every commit is signed off (`git commit -s`, see CONTRIBUTING.md).
 - [ ] Tests cover the change, and `go test ./...` passes locally.
-- [ ] User-visible changes have a line under Unreleased in CHANGELOG.md.
+- [ ] User-visible changes have an entry file under `changes/<section>/` (see changes/README.md); CHANGELOG.md is not edited.
 - [ ] Docs are updated where behaviour, settings or chart values change.
