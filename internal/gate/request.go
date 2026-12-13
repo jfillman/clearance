@@ -109,14 +109,24 @@ func (r ChangeRequest) Kind() string {
 	return KindManifestTree
 }
 
-// ID is "ch-" + the first 16 hex of sha256("repo#pr@head"). A saved Terraform plan is registered once per repository,
-// workspace and plan (G-TF-2): its id is of sha256 over the JSON array ["terraform-plan", repo, backend, key, name,
-// planDigest], so the same plan registered again (from another job, PR or commit) is the same change, and two
-// workspaces planned at one commit are two changes.
+// ID is "ch-" + the first 16 hex of sha256 over the JSON array ["change", repo, pr, head, app, env, cluster], pr as a
+// JSON number (json.Marshal of a []any): a change is one commit of one repository for one application, environment
+// and cluster, so two Applications (or environments, or clusters) rendered from one commit are two changes. A change
+// registered by a release before 0.69.1 keeps the id it was stored under, sha256("repo#pr@head").
+//
+// A saved Terraform plan is registered once per repository, workspace and plan (G-TF-2): its id is of sha256 over the
+// JSON array ["terraform-plan", repo, backend, key, name, planDigest], so the same plan registered again (from another
+// job, PR or commit) is the same change, and two workspaces planned at one commit are two changes. A terraform-plan
+// subject without a workspace keeps sha256("repo#pr@head").
 func (r ChangeRequest) ID() string {
-	key := []byte(fmt.Sprintf("%s#%d@%s", r.Repo, r.PR, r.Head))
-	if s := r.Subject; s != nil && s.Kind == KindTerraformPlan && s.Workspace != nil {
+	var key []byte
+	switch s := r.Subject; {
+	case s != nil && s.Kind == KindTerraformPlan && s.Workspace != nil:
 		key, _ = json.Marshal([]string{KindTerraformPlan, r.Repo, s.Workspace.Backend, s.Workspace.Key, s.Workspace.Name, s.PlanDigest})
+	case s != nil && s.Kind == KindTerraformPlan:
+		key = []byte(fmt.Sprintf("%s#%d@%s", r.Repo, r.PR, r.Head))
+	default:
+		key, _ = json.Marshal([]any{"change", r.Repo, r.PR, r.Head, r.App, r.Env, r.Cluster})
 	}
 	h := sha256.Sum256(key)
 	return "ch-" + hex.EncodeToString(h[:])[:16]
@@ -212,7 +222,7 @@ func ParseRequest(v any) (ChangeRequest, error) {
 		return r, err
 	}
 	if !slices.Contains(ProposerKinds, r.ProposerKind) {
-		return r, bad("proposerKind is person, agent or unknown")
+		return r, bad("proposerKind is person, agent, system or unknown")
 	}
 	if perr := parseProvenanceReason(d, &r); perr != nil {
 		return r, perr

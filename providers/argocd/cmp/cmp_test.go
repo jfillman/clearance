@@ -556,6 +556,10 @@ func TestTheRegistrationIsAValidChangeRequestAndAnUncoveredTreeHolds(t *testing.
 	if parsed.PR != 0 || len(parsed.Objects) != 6 || parsed.Objects[0].Digest == "" || parsed.TreeDigest != tree.Root {
 		t.Fatalf("%+v", parsed)
 	}
+	// CF-21: the plugin sees a pushed commit, not who pushed it: it registers as a system, not a person.
+	if req.ProposerKind != "system" || parsed.ProposerKind != "system" || parsed.Proposer != "system:argocd-cmp" {
+		t.Errorf("the plugin's proposer is %q (%q), parsed as %q", req.Proposer, req.ProposerKind, parsed.ProposerKind)
+	}
 	var keys map[string]json.RawMessage
 	_ = json.Unmarshal(raw, &keys)
 	for _, k := range []string{"app", "env", "cluster", "repo", "pr", "head", "proposer", "proposerKind", "protected", "treeDigest", "paths", "linesChanged", "objects", "checks"} {

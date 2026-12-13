@@ -442,7 +442,7 @@ The chart's defaults are the product's, not any one platform's (the boundary tes
 | was a default | now |
 |---|---|
 | rule set name `observe-hangar`, version `2026.11.7` | `observe-default`, `2026.12.1`; set `rules.name` and `rules.version` to keep the old ones |
-| `rules.argoControllerSubject` (`system:serviceaccount:argocd:argocd-application-controller`) and `argocd.namespace` (`argocd`) | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, default `argocd/argocd-application-controller`; `argocd.namespace` is empty (the controller's namespace). `rules.argoControllerSubject` is deprecated for one minor release: still read, wins, and the install notes warn |
+| `rules.argoControllerSubject` (`system:serviceaccount:argocd:argocd-application-controller`) and `argocd.namespace` (`argocd`) | `argocd.applicationControllerServiceAccount`, `<namespace>/<name>`, default `argocd/argocd-application-controller`; `argocd.namespace` is empty (the controller's namespace). `rules.argoControllerSubject` is deprecated, read until the next major chart version ([upgrade.md](upgrade.md#chart-value-renames)): still read, wins, and the install notes warn |
 | the Crossplane service account, and `RolloutWatch` as a composite kind | `rules.crossplaneSubject: ""` and `rules.crossplaneCompositeKinds: []`: no Crossplane rule until set |
 | the `prometheus-operator-kubelet-service` and `calico-cni-pod-status` noise rules | not rendered; add them under `rules.extraNoise` (a rule's text with `# after: <rule>` keeps its place, so the render is unchanged) |
 | `grantAPI` and `rules.annotations` fixed to the legacy names | `grantAPI` keeps the legacy group; with `productDomain` set the collector reads the domain's group. `rules.annotations.*` default to empty and follow `productDomain` (empty: the group of `grantAPI`, so the same legacy names as before while `grantAPI` is the default; a different `grantAPI` group gives that group's names, so set the three explicitly to keep other stamps); a name set explicitly is used as written |
@@ -469,7 +469,8 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
   on the heartbeat ConfigMap and the canary Secret (`patch` by name), and, if `auditPolicyMirror` is set, `get` on that one
   ConfigMap. **No `get`, `list` or `watch` on Secrets anywhere.**
 - **NetworkPolicy:** ingress on 8443 and 8080 from the control-plane CIDRs only; egress to DNS, the API server and the
-  core.
+  core. A core in the same cluster is reached by its pod addresses and container ports, never its Service ClusterIP: use
+  `networkPolicy.clearancePeers` or the pod CIDR ([install.md](install.md#the-other-charts-egress-to-the-core)).
 - **A TLS Secret** (`webhook.tlsSecret`: `tls.crt`, `tls.key`, `ca.crt`) the owner creates; the chart creates no key. The
   server certificate needs the Service's IP as an IP SAN.
 - **A Service** with a pinned `clusterIP` (the API server runs on the host network and cannot resolve cluster DNS) or a

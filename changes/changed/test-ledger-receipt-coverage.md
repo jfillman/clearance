@@ -1,0 +1,1 @@
+- Tests: `internal/ledger` and `internal/receipt` gain tests for checkpoint-note verification, offline inclusion proofs, the witness protocol's refusals, key loading and the receipt payload rules.

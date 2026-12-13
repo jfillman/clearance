@@ -231,6 +231,13 @@ A client newer than its core is not covered. Its models may require a response f
 option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
 first, or pin the client to the core's release.
 
+A response field whose values the contract types as a plain string may gain a value in an additive revision; the
+clients pass it through unchanged and never refuse it, in either mode. The proposer kind is one: a change's
+`proposer_kind` is `person`, `agent`, `system` or `unknown` (`system`, the Argo CD plugin's registrations, is the
+newest; [gate.md](gate.md#proposer-kinds)). Code that classifies on it should treat `system` as `person`, but not as
+evidence of a human: `system` never yields a `confirmed-human` provenance level (it records `unknown`). Show a value
+it does not know as it is.
+
 Clients released before this change are strict by default. They already have an opt-in that tolerates unknown fields
 without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
@@ -243,7 +250,9 @@ removed; [deprecations.md](deprecations.md) holds the full policy (the longer pe
 minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
 working.
 
-No stable item is deprecated now.
+Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
+`argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
+([upgrade.md](upgrade.md#chart-value-renames)). The binaries deprecate nothing.
 
 ## Names that depend on the product domain
 

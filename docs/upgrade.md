@@ -157,6 +157,13 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
+`clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
+`argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
+The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that
+relied on them sets them in its values before it upgrades, or its rule set, noise rules and Crossplane rule change.
+[observe-k8s.md](observe-k8s.md#defaults-that-left-the-chart-os-10-a-behaviour-change-for-upgraders) lists each one and the
+values that keep the old render byte for byte.
+
 ## Restoring from a backup
 
 From release 0.65.0, a restore of the whole database also restores `clearance_verified_checkpoints` as it was when the backup was
@@ -333,6 +340,32 @@ so a comment that contains it counts):
 An entry the table allows is served only when last-known-good is enabled (`CLEARANCE_CMP_LAST_KNOWN_GOOD=on`) and the usual checks
 pass: the core confirms the remembered change, and the outage policy applies as for any last-known-good. An entry that is not
 served leaves that app with no fallback until its next cleared render writes a new entry.
+
+## 0.69.1: the change id covers the app, environment and cluster
+
+From 0.69.1 a change's id is of its repository, pull request, commit, app, environment and cluster
+([gate.md](gate.md#the-change-id)); before, it was of the repository, pull request and commit alone. No migration
+runs and no stored change is rewritten:
+
+- A change registered by an older release keeps its id, and is read, cleared and denied under it as before.
+- A change an older release denied is not returned to a registration of the same request: that registration computes
+  the new id and opens a new change, which starts over. It is classified again, so a denial by policy is reached
+  again from the same request; a change a person denied holds and must be denied again. The old denial stays under
+  its id and in the evidence chain. No lookup under the old id is made.
+- A new registration of the same commit gets the new id, so it is a new change, not the stored one.
+- A change cleared for its own app stays cleared: a registration without a pull request (the Argo CD plugin's) is
+  matched to it by app, environment, cluster and tree, as before. A pull request's check that registers a head again
+  opens a new change, classified as any new change is.
+- An app that was only covered by another app's change at the same commit is held for review like any change no one
+  has cleared.
+- Changes still holding from before the upgrade are superseded by a new head or expire at their TTL, as today.
+- A registration whose id names a stored change of another app, environment, cluster or repository (a Terraform
+  plan excepted), or a decided change of another tree, is refused `DG-CHANGE-MISMATCH` (409) and changes nothing.
+- A holding change registered again with another tree takes that tree, and the approvals it had are set aside: the
+  new tree needs its full requirement again.
+- A PreSync wait Job created before the upgrade waits on the change id it was rendered with until Argo CD renders the
+  Application again. After upgrading, hard-refresh every protected Application (`argocd app get <app> --hard-refresh`,
+  or Refresh, Hard Refresh in the UI) so each one registers under its own id.
 
 ## Adding a migration
 
