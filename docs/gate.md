@@ -976,7 +976,9 @@ keeps today's deny.
 
 **Upgrading.** A change already denied under `DG-PROVENANCE` stays denied: its id is the repo, PR, head and target, and a
 re-registration of a decided change returns it unchanged. A new head (a new release PR, or a new push to it) registers
-a new change that gets the hold.
+a new change that gets the hold. One exception: a change a release before 0.69.1 denied is stored under the old id
+([the change id](#the-change-id)), so the same request registered again computes the new id and opens a new change,
+classified again (denied again, or held when the verifier now sends `unvouched-commits`) and decided again; the old denial stays as it was.
 
 ## Protected environments, the outage policy, states, exceptions and break-glass (C-6, Built)
 
@@ -1866,14 +1868,22 @@ cluster]`, with `pr` a JSON number (`ChangeRequest.ID`, `internal/gate/request.g
 repository for one application, environment and cluster: two Argo CD Applications, environments or clusters
 rendered from the same commit are two changes, each held and cleared on its own. A saved Terraform plan has its own
 id ([below](#hold-release-and-outcome-for-a-plan-g-tf-2-built)). Releases before 0.69.1 used sha256 of
-`repo#pr@head`; a change stored under such an id keeps it ([upgrade.md](upgrade.md)).
+`repo#pr@head`; a change stored under such an id keeps it ([upgrade.md](upgrade.md)). The same request registered
+again computes the new id, so it is not answered with that stored change: a change denied before 0.69.1 is not
+returned to it, and the registration opens a new change that is classified again and must be decided again (a
+denial by a person included). No lookup under the old id is made.
 
 `POST /v1/clearances` answers a registration with the change stored under its id only when that change is of the
 same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
 when the change is decided (not holding), of the same bound tree digest (a placeholder digest on either side is not
 compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and nothing is registered or recorded. A holding change
 re-registered with another bound tree takes the new request and its tree (the digest, subject, paths and objects)
-and is classified again, so it is cleared, and later matched by tree, as the tree it names.
+and is classified again, so it is cleared, and later matched by tree, as the tree it names. An approval clears the
+tree it was given for: the approvals the change had are set aside (kept in its history with the reason, recorded as
+`deploy.people`, and not counted), so the new tree needs its full requirement again, and a person whose approval was
+set aside this way may approve the new tree. A holding change denied because the new request's `clearance.yaml`
+loosens the baseline takes the new tree too, so the denial describes the tree it denied and the same request again
+is answered with it.
 
 ## The manifest-tree digest (Built)
 

@@ -295,3 +295,74 @@ func TestAPlanUnderAnotherTargetIsReturned(t *testing.T) {
 		}
 	}
 }
+
+// An approval clears the tree it was given for: a holding change that takes another tree sets aside the approvals
+// given before, so an outside approval alone does not clear the new tree; the owner approves it again, and then it
+// clears.
+func TestAHoldingChangeThatTakesAnotherTreeSetsAsideItsApprovals(t *testing.T) {
+	other := canon.SHA256Hex([]byte("another rendered tree"))
+	f := newGate(t)
+	held := f.register(t, "ci", change(map[string]any{"objects": secret}))
+	out, err := f.svc.Clear(f.ctx, principals["erin"], held.ID, "")
+	if err != nil || out.State != gate.StateHolding || out.Tier != 3 {
+		t.Fatal(out, err)
+	}
+	again := f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": other}))
+	if again.ID != held.ID || again.State != gate.StateHolding || len(again.Approvals) != 1 || again.Approvals[0].Counts() ||
+		!strings.HasPrefix(again.Approvals[0].SetAside, "approved for tree ") {
+		t.Fatalf("%s %s %+v", again.ID, again.State, again.Approvals)
+	}
+	if recs := f.records(t, "deploy.people"); len(recs) == 0 || !strings.Contains(recs[len(recs)-1]["result"].(string), "approval of user:erin set aside") {
+		t.Fatal(recs)
+	}
+	out, err = f.svc.Clear(f.ctx, principals["root"], held.ID, "")
+	if err != nil || out.State != gate.StateHolding {
+		t.Fatalf("an outside approval cleared the new tree on an owner approval of the old one: %v %v", out.State, err)
+	}
+	out, err = f.svc.Clear(f.ctx, principals["erin"], held.ID, "")
+	if err != nil || out.State != gate.StateCleared || len(gate.CountedApprovals(out.Approvals)) != 2 {
+		t.Fatal(out, err)
+	}
+	if bare := strings.TrimPrefix(f.get(t, held.ID).TreeDigest, "sha256:"); bare != other {
+		t.Fatal(bare)
+	}
+	// The same person may not approve the tree the change names twice.
+	f = newGate(t)
+	held = f.register(t, "ci", change(map[string]any{"objects": secret}))
+	if _, err := f.svc.Clear(f.ctx, principals["erin"], held.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": secret, "treeDigest": other}))
+	if _, err := f.svc.Clear(f.ctx, principals["erin"], held.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Clear(f.ctx, principals["erin"], held.ID, ""); func() string { r, _ := ruleOf(err); return r }() != "DG-TWICE" {
+		t.Fatal(err)
+	}
+}
+
+// A holding change denied because the new request's clearance.yaml loosens the baseline takes that request's tree
+// first: the denial describes the tree it denied, and the same request again is answered with it.
+func TestAHoldingChangeDeniedForItsPolicyTakesTheNewTree(t *testing.T) {
+	other := canon.SHA256Hex([]byte("another rendered tree"))
+	f := newGate(t)
+	held := f.register(t, "ci", change(map[string]any{"objects": replicas}))
+	if held.State != gate.StateHolding {
+		t.Fatal(held.State)
+	}
+	body := map[string]any{"objects": imageBump, "treeDigest": other, "policy": map[string]any{"ttlDays": 99}}
+	denied := f.register(t, "ci", change(body))
+	if denied.ID != held.ID || denied.State != gate.StateDenied {
+		t.Fatal(denied.ID, denied.State)
+	}
+	stored := f.get(t, held.ID)
+	if bare := strings.TrimPrefix(stored.TreeDigest, "sha256:"); bare != other || stored.Subject == nil ||
+		stored.Subject.Digests["sha256"] != other || len(stored.Objects) != 1 ||
+		stored.Objects[0].Fields[0] != "/spec/template/spec/containers/0/image" {
+		t.Fatalf("the denial does not describe the tree it denied: %s %+v %+v", stored.TreeDigest, stored.Subject, stored.Objects)
+	}
+	retry, err := f.svc.Register(f.ctx, principals["ci"], change(body))
+	if err != nil || retry.ID != held.ID || retry.State != gate.StateDenied {
+		t.Fatal(retry, err)
+	}
+}

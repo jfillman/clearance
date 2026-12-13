@@ -348,6 +348,10 @@ From 0.69.1 a change's id is of its repository, pull request, commit, app, envir
 runs and no stored change is rewritten:
 
 - A change registered by an older release keeps its id, and is read, cleared and denied under it as before.
+- A change an older release denied is not returned to a registration of the same request: that registration computes
+  the new id and opens a new change, which starts over. It is classified again, so a denial by policy is reached
+  again from the same request; a change a person denied holds and must be denied again. The old denial stays under
+  its id and in the evidence chain. No lookup under the old id is made.
 - A new registration of the same commit gets the new id, so it is a new change, not the stored one.
 - A change cleared for its own app stays cleared: a registration without a pull request (the Argo CD plugin's) is
   matched to it by app, environment, cluster and tree, as before. A pull request's check that registers a head again
@@ -357,6 +361,8 @@ runs and no stored change is rewritten:
 - Changes still holding from before the upgrade are superseded by a new head or expire at their TTL, as today.
 - A registration whose id names a stored change of another app, environment, cluster or repository (a Terraform
   plan excepted), or a decided change of another tree, is refused `DG-CHANGE-MISMATCH` (409) and changes nothing.
+- A holding change registered again with another tree takes that tree, and the approvals it had are set aside: the
+  new tree needs its full requirement again.
 - A PreSync wait Job created before the upgrade waits on the change id it was rendered with until Argo CD renders the
   Application again. After upgrading, hard-refresh every protected Application (`argocd app get <app> --hard-refresh`,
   or Refresh, Hard Refresh in the UI) so each one registers under its own id.

@@ -420,6 +420,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 				ch.State = ""
 				w.opened(ch, StateDenied)
 			} else {
+				// The denial is of this request's tree: a holding change of another tree takes it first, so the
+				// stored change describes what was denied and the same request again is answered with the denial.
+				w.takeTree(ch, req, s.Policy)
 				w.move(ch, StateDenied, "", nil)
 			}
 			now := PyTime{w.now}
@@ -472,14 +475,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
-			if !Unbound(req.TreeDigest) && bareHex(req.TreeDigest) != bareHex(ch.TreeDigest) {
-				// The holding change takes the request's tree, and what describes it, as Open sets them: the change is
-				// classified, cleared and later matched by tree (clearedByTree) as the tree it now names.
-				ch.TreeDigest, ch.Subject = req.TreeDigest, subjectFor(req)
-				ch.Paths, ch.LinesChanged = append([]string(nil), req.Paths...), req.LinesChanged
-				ch.Objects = append([]ObjectChange(nil), req.Objects...)
-				ch.OperationalClasses, ch.ClassMapping = OperationalClasses(ch, c.Policy), OperationalClassMapping()
-			}
+			w.takeTree(ch, req, c.Policy)
 			if to != StateHolding {
 				w.move(ch, to, "", nil)
 			}
@@ -760,7 +756,7 @@ func (s *Service) Clear(ctx context.Context, p authn.Principal, changeID, onBeha
 		} else if waiting != "" {
 			result += " (requirement met; waiting, the evidence cannot be checkpointed: " + waiting + ")"
 		} else {
-			result += fmt.Sprintf(" (%d of the people needed)", len(c.Approvals))
+			result += fmt.Sprintf(" (%d of the people needed)", len(CountedApprovals(c.Approvals)))
 		}
 		extra := clearedFields(c, nonce)
 		withSurface(ctx, extra)
@@ -1021,6 +1017,36 @@ func holdWindow(c *Change) time.Duration {
 		return d
 	}
 	return 7 * 24 * time.Hour
+}
+
+// otherTree begins the reason an approval is set aside when its change takes another tree.
+const otherTree = "approved for tree "
+
+// forAnotherTree is whether the approval was set aside because its change took another tree since it was given. Its
+// person may approve the tree the change names now; the checks that refuse a second approval from one person skip it.
+func (a Approval) forAnotherTree() bool { return strings.HasPrefix(a.SetAside, otherTree) }
+
+// takeTree gives a holding change the request's tree when the request names another bound tree (a placeholder is not
+// compared), and what describes it, as Open sets them: the change is classified, cleared and later matched by tree
+// (clearedByTree) as the tree it now names. An approval clears the tree it was given for, so each approval that still
+// counts is set aside (it stays in the history, as a set-aside for the people does): the new tree needs its own.
+func (w *writer) takeTree(ch *Change, req ChangeRequest, pol Policy) {
+	if Unbound(req.TreeDigest) || bareHex(req.TreeDigest) == bareHex(ch.TreeDigest) {
+		return
+	}
+	was := bareHex(ch.TreeDigest)
+	ch.TreeDigest, ch.Subject = req.TreeDigest, subjectFor(req)
+	ch.Paths, ch.LinesChanged = append([]string(nil), req.Paths...), req.LinesChanged
+	ch.Objects = append([]ObjectChange(nil), req.Objects...)
+	ch.OperationalClasses, ch.ClassMapping = OperationalClasses(ch, pol), OperationalClassMapping()
+	for i := range ch.Approvals {
+		a := &ch.Approvals[i]
+		if !a.Counts() {
+			continue
+		}
+		a.SetAside = otherTree + pycompat.Truncate(was, 12) + "; the change now names tree " + pycompat.Truncate(bareHex(req.TreeDigest), 12)
+		w.note(ch, "policy", "approval of "+a.Person+" set aside: "+a.SetAside)
+	}
 }
 
 // setAside marks each approval from a person now behind c, and persists c when it (or the people) changed.
