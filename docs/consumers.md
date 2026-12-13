@@ -243,7 +243,9 @@ removed; [deprecations.md](deprecations.md) holds the full policy (the longer pe
 minor releases, is the one that applies) and the list of deprecated items. The mark names the item, the release that deprecated it and what replaces it. Until it is removed it keeps
 working.
 
-No stable item is deprecated now.
+Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
+`argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
+([upgrade.md](upgrade.md#chart-value-renames)). The binaries deprecate nothing.
 
 ## Names that depend on the product domain
 
