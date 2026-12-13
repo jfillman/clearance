@@ -5,6 +5,10 @@ the versions are [semantic](https://semver.org/spec/v2.0.0.html): a `vX.Y.Z` tag
 publishes a GitHub Release whose notes are that version's section here (`.github/workflows/release.yaml`), so a
 release PR adds its section before the tag is pushed.
 
+A pull request does not edit this file: it adds its entry as a file under [`changes/`](changes/README.md), and the
+release PR assembles those into the version's section (`go run ./tools/changelog -release X.Y.Z`). `[Unreleased]`
+stays empty; `go run ./tools/changelog` shows what the next release will say.
+
 Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between tags and their pull requests.
 
 ## [Unreleased]
