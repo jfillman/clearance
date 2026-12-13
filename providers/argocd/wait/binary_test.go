@@ -139,6 +139,7 @@ func TestBinaryTimesOutHoldingWithExitTwo(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	termLog := filepath.Join(t.TempDir(), "term")
+	waitBinary(t) // build first: the bound below is on the run, not on a cold compile
 	start := time.Now()
 	code, out, _ := runBinary(t, []string{"PATH=" + os.Getenv("PATH")},
 		"--change", "ch-1", "--url", srv.URL, "--token-file", tokenFile(t), "--termination-log", termLog, "--timeout", "1s", "--poll", "1s")
