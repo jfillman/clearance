@@ -60,12 +60,17 @@ type Event struct {
 	AdmissionAudit bool
 	ErrorCode      string // AWS errorCode
 	Kind           string // Kubernetes kind; AWS: the service (the event source without ".amazonaws.com")
-	Group          string // Kubernetes API group of the resource (objectRef.apiGroup; empty for the core group)
-	Namespace      string
-	Name           string
-	Subresource    string
-	ResourceID     string // AWS: the resource the request names
-	Region         string
+	// KindGuessed: Kubernetes only. The event's object did not say its kind (a patch, a status update, a Metadata-level
+	// event) and the resource is not one the pipeline knows, so Kind is the resource name made singular, a guess that
+	// cannot know the kind's capitals. Rules match such an event by its resource (see kindIs).
+	KindGuessed bool
+	Resource    string // Kubernetes: the resource the request names (objectRef.resource, the plural: "widgets")
+	Group       string // Kubernetes API group of the resource (objectRef.apiGroup; empty for the core group)
+	Namespace   string
+	Name        string
+	Subresource string
+	ResourceID  string // AWS: the resource the request names
+	Region      string
 
 	// The actor, as the source verified it (Subject, Type, Issuer, SourceIdentity) and as the actor reported it
 	// (SessionName, UserAgent, the claims in the user agent).
@@ -106,12 +111,29 @@ type Event struct {
 // it is counted, not assessed.
 var ErrSkip = errors.New("not a write")
 
-// Key is the resource's identity within its scope.
+// Key is the resource's identity within its scope. When the kind was guessed, the key names the resource and its API
+// group instead ("widgets.example.com/<namespace>/<name>"), which is what an operator writing a rule can look up.
 func (e *Event) Key() string {
 	if e.Provider == AWS {
 		return e.Kind + "/" + e.ResourceID
 	}
+	if e.KindGuessed && e.Resource != "" {
+		r := e.Resource
+		if e.Group != "" {
+			r += "." + e.Group
+		}
+		return r + "/" + e.Namespace + "/" + e.Name
+	}
 	return e.Kind + "/" + e.Namespace + "/" + e.Name
+}
+
+// identity is the object's identity within its scope whether or not its kind was guessed: the kind in lower case, so a
+// write that carried its kind and one that did not are the same object.
+func (e *Event) identity() string {
+	if e.Provider == AWS {
+		return e.Key()
+	}
+	return strings.ToLower(e.Kind) + "/" + e.Namespace + "/" + e.Name
 }
 
 // Normalize flattens a raw event and canonicalizes the stored object. Secrets are never read into the event: a
@@ -172,21 +194,23 @@ var kubeKinds = map[string]string{
 	"clusterroles":                      "ClusterRole", "clusterrolebindings": "ClusterRoleBinding", "rolebindings": "RoleBinding", "roles": "Role",
 }
 
-func kindOf(resource string, o map[string]any) string {
+// kindOf is the event's kind: the object's own, else the known kind of the resource, else a guess from the resource name
+// (guessed true).
+func kindOf(resource string, o map[string]any) (kind string, guessed bool) {
 	// A Status is a delete's answer and DeleteOptions is its request body: neither names what was deleted, the resource does.
 	// PartialObjectMetadata is what the garbage collector's metadata-only client gets back: the object's metadata, under a kind that
 	// is not the object's.
 	if k := str(o["kind"]); k != "" && k != "Status" && k != "DeleteOptions" && k != "PartialObjectMetadata" {
-		return k
+		return k, false
 	}
 	if k, ok := kubeKinds[resource]; ok {
-		return k
+		return k, false
 	}
-	r := strings.TrimSuffix(resource, "s")
+	r := singular(resource)
 	if r == "" {
-		return ""
+		return "", false
 	}
-	return strings.ToUpper(r[:1]) + r[1:]
+	return strings.ToUpper(r[:1]) + r[1:], true
 }
 
 func (rs *RuleSet) normalizeKube(a map[string]any, r RawEvent) (*Event, error) {
@@ -250,7 +274,8 @@ func (rs *RuleSet) normalizeKube(a map[string]any, r RawEvent) (*Event, error) {
 			after = req
 		}
 	}
-	e.Kind = kindOf(resource, firstObj(after, req))
+	e.Resource = resource
+	e.Kind, e.KindGuessed = kindOf(resource, firstObj(after, req))
 	e.PartialMetadata = str(after["kind"]) == "PartialObjectMetadata" || str(req["kind"]) == "PartialObjectMetadata" || str(resp["kind"]) == "PartialObjectMetadata"
 	e.API = verb + "." + resource
 	if e.Name == "" && after != nil {

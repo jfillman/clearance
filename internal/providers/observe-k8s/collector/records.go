@@ -71,6 +71,11 @@ func observation(source, level string, complete, verified bool, method string, a
 	if e.Namespace != "" {
 		res["namespace"] = e.Namespace
 	}
+	if e.KindGuessed && e.Group != "" {
+		// The event did not say the kind and the kind is the resource made singular: the group says which resource it was
+		// (the action's api names the resource).
+		res["group"] = e.Group
+	}
 	attrs := map[string]any{}
 	if len(e.Groups) > 0 {
 		attrs["groups"] = e.Groups

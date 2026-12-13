@@ -324,7 +324,7 @@ func (p *Pipeline) monitoring(e *Event) bool {
 	}
 	m := p.rs.monitoring
 	if e.Provider == Kubernetes {
-		if slices.Contains(m.Kubernetes, e.Kind) {
+		if e.kindIn(m.Kubernetes) {
 			return true
 		}
 		return e.Kind == "ConfigMap" && slices.Contains(m.ConfigMaps, e.Namespace+"/"+e.Name)
@@ -342,7 +342,7 @@ func (p *Pipeline) exempt(e *Event) string {
 		return ""
 	}
 	for _, x := range p.rs.monitoring.KubernetesExempt {
-		if x.Subject == e.Subject && slices.Contains(x.Verbs, e.Verb) && slices.Contains(x.Kinds, e.Kind) &&
+		if x.Subject == e.Subject && slices.Contains(x.Verbs, e.Verb) && e.kindIn(x.Kinds) &&
 			e.Subresource == "" && pycompat.MatchAny(e.Name, x.Names) {
 			return "monitoring-exempt:" + x.Name
 		}
@@ -360,7 +360,7 @@ func (p *Pipeline) inScope(e *Event) bool {
 		if len(g.Namespaces) > 0 && !pycompat.MatchAny(e.Namespace, g.Namespaces) {
 			continue
 		}
-		if len(g.Kinds) > 0 && !slices.Contains(g.Kinds, e.Kind) {
+		if len(g.Kinds) > 0 && !e.kindIn(g.Kinds) {
 			continue
 		}
 		if g.when != nil {
@@ -388,7 +388,7 @@ func (p *Pipeline) noise(e *Event) string {
 	idx := p.rs.noiseBySub[e.Provider+"\x00"+e.Subject+"\x00"+issuer]
 	for _, i := range idx {
 		r := &p.rs.noise[i]
-		if !slices.Contains(r.kinds, e.Kind) || !slices.Contains(r.verbs, e.Verb) {
+		if !e.kindIn(r.kinds) || !slices.Contains(r.verbs, e.Verb) {
 			continue
 		}
 		if len(r.ns) > 0 && !slices.Contains(r.ns, e.Namespace) {

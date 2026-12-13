@@ -329,7 +329,7 @@ func (c *Correlator) foldReverts(txs []*Transaction) folds {
 	}
 	for _, t := range txs {
 		for _, a := range t.as {
-			k := a.Scope + "|" + a.Resource
+			k := a.Scope + "|" + a.identity()
 			byRes[k] = append(byRes[k], a)
 			owner[a] = t
 		}

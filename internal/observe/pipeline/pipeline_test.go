@@ -83,7 +83,7 @@ func replay(t testing.TB, name string, lk Lookups) (*Report, *Pipeline) {
 
 // Done when: a golden corpus of recorded Kubernetes and AWS raw events replays to the expected assessments.
 func TestGoldenCorpus(t *testing.T) {
-	for _, name := range []string{"kubernetes", "aws"} {
+	for _, name := range []string{"kubernetes", "aws", "guessed-kind"} {
 		t.Run(name, func(t *testing.T) {
 			rep, _ := replay(t, name+".jsonl", nil)
 			got, err := json.MarshalIndent(rep, "", "  ")
