@@ -5,6 +5,10 @@ the versions are [semantic](https://semver.org/spec/v2.0.0.html): a `vX.Y.Z` tag
 publishes a GitHub Release whose notes are that version's section here (`.github/workflows/release.yaml`), so a
 release PR adds its section before the tag is pushed.
 
+A pull request does not edit this file: it adds its entry as a file under [`changes/`](changes/README.md), and the
+release PR assembles those into the version's section (`go run ./tools/changelog -release X.Y.Z`). `[Unreleased]`
+stays empty; `go run ./tools/changelog` shows what the next release will say.
+
 Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between tags and their pull requests.
 
 ## [Unreleased]
@@ -12,10 +16,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 ## [0.69.0] - 2026-12-13
 
 ### Added
-
-- A load harness for the Argo CD plugin (`tools/cmp-load.sh`, run by hand or from the manual `cmp-load` workflow, never in pull-request CI): it renders
-  50, 500 or 5000 Applications at a set concurrency against a real core on an in-memory store and prints renders per second, render and
-  registration latency percentiles, peak memory of the core and the plugin, cache size and errors by code. Test tooling only.
 
 - Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
   an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
@@ -36,8 +36,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   parents that do not set it.
 
 ### Changed
-
-- Docs: `docs/directory.md` now says where a change's owner group comes from (the request, then the directory, then the fallback), that a holding change takes a new owner on re-registration while a decided change keeps its owner, and that the way to change an owner is the directory or catalog followed by a re-registration or a new head. `docs/gate.md` links to it. No behaviour change.
 
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
@@ -78,10 +76,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (the controller's namespace by default), `rules.platformGitops.namespaces` and `watch.extraNamespaces`, so with `rules.override` set them too, and its `--grant-api` default is the legacy group, as the chart's. Chart comments that
   named clusters are generic. The boundary test now reads every chart's `values.yaml` and the embedded default rules and fails
   on a Hangar name; the only names it allows are the product's legacy API group and OpenShift GitOps' own service accounts.
-- Tests only: `internal/verify` statement coverage rises from 6.6% to 79%. The offline verifier's rejection paths (altered or reordered records, a broken chain link, a changed or extra file, a checkpoint under another log key or not countersigned, a tampered inclusion proof, figures that do not recount, a statement under another key or issuer or for another packet, a stale or revoked status, a sample whose population, seed, selection or sampling record was altered, the seen-checkpoints note and the command's flags) are pinned with keys generated in the test and no network. No behaviour changes.
-
-- Tests: the ledger service loop and the witness binary (`Service.Step` and `Run` against a growing, refused, rolled-back, forked and unreachable witness, `FromEnv` validation, the key store's HTTP client, the keyring's cutover release, and `clearance-witness` argument, environment and listen failures).
-
 
 ### Deprecated
 
@@ -91,11 +85,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
 ### Fixed
-
-- The test that a failed statement-index warm is retried in the background and the page recovers no longer races the
-  background refresh: it breaks the store with the refresh loop paused, so no read already under way can warm the index behind
-  it, waits until the broken store has refused a read instead of a fixed 2.5 s sleep, and gives recovery 60 s instead of 12 s.
-  Test-only; no behaviour change.
 
 - The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
   the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
