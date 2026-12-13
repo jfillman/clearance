@@ -17,15 +17,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
-- **Proposer kind `system` (CF-21; additive, a new value in the public contract).** A change a Clearance component
-  registers on its own, with no person or agent behind it that Clearance can name, now records `proposerKind: system`
-  (`proposer_kind` on the change, in the token's and the attestation's `provenance`, and as the GRC push's `origin`). The
-  classifier treats it exactly as `person`: same tier, reasons and decision. The request parser and the change-request
-  schema accept it; any other unknown kind is still refused. The Go and Python clients already carry the kind as a plain
-  string, so older clients accept it too; code that switches on the kind should treat `system` as `person`
-  (`docs/gate.md`, "Proposer kinds"; `docs/consumers.md`). `clearance register` and `clearance terraform` accept it in
-  `--proposer-kind`, as they accept every kind the core does.
-
 - Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
   an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
 
@@ -94,10 +85,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `argocd.namespace: argocd` too: the namespace is now taken from the alias, where the old chart's default was `argocd`.
 
 ### Fixed
-
-- The Argo CD plugin no longer records a person as the proposer of every change it registers: it sees a pushed commit,
-  not who pushed it, and now registers with proposer kind `system` (was `person`; the proposer stays `system:argocd-cmp`).
-  No decision changes; only the recorded kind does.
 
 - The `clearance-argocd-agent` chart's install notes for OpenShift GitOps (`notes.openshiftGitops`) no longer say to merge
   the sidecar into the `ArgoCD` resource: a `--type merge` patch replaces `spec.repo.sidecarContainers` and
