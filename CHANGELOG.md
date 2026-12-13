@@ -13,6 +13,10 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Added
 
+- A load harness for the Argo CD plugin (`tools/cmp-load.sh`, run by hand or from the manual `cmp-load` workflow, never in pull-request CI): it renders
+  50, 500 or 5000 Applications at a set concurrency against a real core on an in-memory store and prints renders per second, render and
+  registration latency percentiles, peak memory of the core and the plugin, cache size and errors by code. Test tooling only.
+
 - Docs: [install the CMP plugin with the Argo CD Operator](docs/install-argocd-plugin.md#with-the-argo-cd-operator), with
   an example `ArgoCD` resource (`docs/examples/argocd-operator/argocd-clearance-cmp.yaml`). Not yet run on a live cluster.
 
