@@ -1,0 +1,1 @@
+- Tests only: `internal/store/memory` coverage rises from 64.0% to 94.6% (closed-store and finished-transaction errors on every call, record limits and cursors, concurrent appends, and the sync-stream store). No behaviour change.
