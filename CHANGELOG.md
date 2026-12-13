@@ -76,10 +76,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (the controller's namespace by default), `rules.platformGitops.namespaces` and `watch.extraNamespaces`, so with `rules.override` set them too, and its `--grant-api` default is the legacy group, as the chart's. Chart comments that
   named clusters are generic. The boundary test now reads every chart's `values.yaml` and the embedded default rules and fails
   on a Hangar name; the only names it allows are the product's legacy API group and OpenShift GitOps' own service accounts.
-- Tests only: the Argo CD plugin's sandbox refusal paths (a network namespace or Landlock refused after a good probe, require against try), the render cache's whole-entry and recorded-decision checks, and the step-limit classifier are now covered (`providers/argocd/cmp` 81.8% to 83.6%).
-
-- Tests: the ledger service loop and the witness binary (`Service.Step` and `Run` against a growing, refused, rolled-back, forked and unreachable witness, `FromEnv` validation, the key store's HTTP client, the keyring's cutover release, and `clearance-witness` argument, environment and listen failures).
-
 
 ### Deprecated
 
