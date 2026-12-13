@@ -5,9 +5,15 @@ the versions are [semantic](https://semver.org/spec/v2.0.0.html): a `vX.Y.Z` tag
 publishes a GitHub Release whose notes are that version's section here (`.github/workflows/release.yaml`), so a
 release PR adds its section before the tag is pushed.
 
+A pull request does not edit this file: it adds its entry as a file under [`changes/`](changes/README.md), and the
+release PR assembles those into the version's section (`go run ./tools/changelog -release X.Y.Z`). `[Unreleased]`
+stays empty; `go run ./tools/changelog` shows what the next release will say.
+
 Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between tags and their pull requests.
 
 ## [Unreleased]
+
+## [0.69.0] - 2026-12-13
 
 ### Added
 
@@ -3187,7 +3193,8 @@ What the Autopilot gateway needs of the core before the hangar-dev cutover (R-3e
   scope, narrow-only limits, CEL policy, sessions, the hash-chained audit log and the gateway; the Hangar pack's
   `glidepath.*` and `airframe.*` tools over glidepath-api and a GET-only Kubernetes adapter.
 
-[Unreleased]: https://github.com/jfillman/clearance/compare/v0.68.2...HEAD
+[Unreleased]: https://github.com/jfillman/clearance/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/jfillman/clearance/compare/v0.68.2...v0.69.0
 [0.68.2]: https://github.com/jfillman/clearance/compare/v0.68.1...v0.68.2
 [0.68.1]: https://github.com/jfillman/clearance/compare/v0.68.0...v0.68.1
 [0.68.0]: https://github.com/jfillman/clearance/compare/v0.67.0...v0.68.0
