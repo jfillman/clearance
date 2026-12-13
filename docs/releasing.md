@@ -5,10 +5,12 @@ A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.y
 
 ## A release from main
 
-1. A release PR changes only `VERSION`, `clients/python/src/clearance_client/_version.py` and `CHANGELOG.md` (the
-   version's section).
+1. A release PR changes only `VERSION`, `clients/python/src/clearance_client/_version.py`, `CHANGELOG.md` and
+   `changes/`: `go run ./tools/changelog -release X.Y.Z` writes the version's section from the entries waiting in
+   `changes/` and deletes them. Merged pull requests add those entries ([changes/README.md](https://github.com/jfillman/clearance/blob/main/changes/README.md)).
 2. After it merges and `main`'s CI is green, tag that commit `vX.Y.Z` and push the tag.
-3. The workflow checks that the tag, `VERSION` and the changelog section agree and that the commit is on `main`. The
+3. The workflow checks that the tag, `VERSION` and the changelog section agree, that no entry is left in `changes/`,
+   and that the commit is on `main`. The
    GitHub Release becomes the latest release.
 
 ## A patch release line
@@ -34,8 +36,9 @@ A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor ver
 1. Land the fix on `main` first, through the usual pull request.
 2. Cherry-pick it onto a branch from `release/X.Y`, recording the original commit and signing off:
    `git cherry-pick -x -s <sha>`. Open the pull request against `release/X.Y`; the same checks run.
-3. A release PR for the line changes only `VERSION`, `_version.py` and `CHANGELOG.md`, as on `main`: `VERSION` is
-   `X.Y.Z` and the changelog gets the section for `vX.Y.Z`.
+3. A release PR for the line changes only `VERSION`, `_version.py`, `CHANGELOG.md` and `changes/`, as on `main`:
+   `VERSION` is `X.Y.Z` and `go run ./tools/changelog -release X.Y.Z` writes the section for `vX.Y.Z` from the entries
+   the cherry-picked fixes brought with them.
 4. After the merge and a green CI on `release/X.Y`, tag the merge commit `vX.Y.Z` and push the tag.
 
 **What the workflow does with a line tag**
