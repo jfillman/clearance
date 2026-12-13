@@ -341,6 +341,23 @@ An entry the table allows is served only when last-known-good is enabled (`CLEAR
 pass: the core confirms the remembered change, and the outage policy applies as for any last-known-good. An entry that is not
 served leaves that app with no fallback until its next cleared render writes a new entry.
 
+## 0.69.1: the change id covers the app, environment and cluster
+
+From 0.69.1 a change's id is of its repository, pull request, commit, app, environment and cluster
+([gate.md](gate.md#the-change-id)); before, it was of the repository, pull request and commit alone. No migration
+runs and no stored change is rewritten:
+
+- A change registered by an older release keeps its id, and is read, cleared and denied under it as before.
+- A new registration of the same commit gets the new id, so it is a new change, not the stored one.
+- A change cleared for its own app stays cleared: a registration without a pull request (the Argo CD plugin's) is
+  matched to it by app, environment, cluster and tree, as before. A pull request's check that registers a head again
+  opens a new change, classified as any new change is.
+- An app that was only covered by another app's change at the same commit is held for review like any change no one
+  has cleared.
+- Changes still holding from before the upgrade are superseded by a new head or expire at their TTL, as today.
+- A registration whose id names a stored change of another app, environment, cluster or repository, or a decided
+  change of another tree, is refused `DG-CHANGE-MISMATCH` (409) and changes nothing.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

@@ -34,7 +34,7 @@ the queue, the panels, the marks, admission) is how grants are made and checked.
 
 - **Change**: a commit to a gitops repo that Argo CD syncs to a protected environment (today: the merge of a release
   PR to `gitops-<app>` or `gitops-infra-<name>` for an environment with `production: true`, later any protected
-  environment). Identified by repo, PR, head commit; described by the **rendered manifest tree** (what Argo would
+  environment). Identified by repo, PR, head commit, app, environment and cluster; described by the **rendered manifest tree** (what Argo would
   apply) and the **objects** in it.
 - **Tier** (0 to 3): how much a change can hurt, decided from what it touches, on its own merits at the deployment
   boundary, whoever proposed it (design.md: a T2 runtime proposal is tiered again here).
@@ -112,7 +112,7 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
 
 **Phase 1, soft (merge time).** A Glidepath check, `clearance-gate-`, on every release PR to a protected environment
 (like `agent-gates-`): it renders the tree for the PR head, asks Clearance to register and evaluate the change
-(`POST /v1/clearances`, idempotent by repo, PR, head), and reports: cleared by policy (green), holding for N people
+(`POST /v1/clearances`, idempotent by repo, PR, head, app, environment and cluster), and reports: cleared by policy (green), holding for N people
 (pending, with who may clear and the Tower link), denied (red, with the rule). GitHub Free cannot require a check on a
 private repo, so this is a soft gate exactly like today's sign-off status: Tower shows it, the release record keeps
 it, a merge past it is a high-severity notification and an **exception** in the record. It is also a release
@@ -686,7 +686,8 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   (owner-group people, outside-group people), an unknown proposer is denied (`DG-PROVENANCE`; held at tier 3 when the
   verifier's reason is `unvouched-commits`, [Unvouched commits](#unvouched-commits-built)). `Change`: the record,
   with `role_for()` (owner first, then outside; `DG-PROPOSER`, `DG-TWICE`, `DG-FILLED`, `DG-FORBIDDEN`, `DG-STATE`; since C-14 also `DG-APPROVER-AUTOMATION` and `DG-APPROVER-SAME`, [rule GATE-APPROVER-001](#tier-3-approvers-are-people-c-14-built)).
-- **Gateway**: `register_change` (a verifier's call; idempotent by repo, PR and head; a holding change is re-evaluated
+- **Gateway**: `register_change` (a verifier's call; idempotent by repo, PR, head, app, environment and cluster ([the
+  change id](#the-change-id)); a holding change is re-evaluated
   with the new check results and clears by policy once they hold; a new head supersedes the heads still holding),
   `clear_change` and `deny_change` (the delegate model; the owner group is the request's, or the catalog's through
   `AppOwners`, or the outside group when nobody knows), `expire_changes` in the expiry sweep. Records in the
@@ -973,7 +974,7 @@ hid under that one rule, and they are now told apart by the verifier:
 "unrecorded-agent"` (no commits) asks for the deny explicitly. The fields are optional: a verifier that sends neither
 keeps today's deny.
 
-**Upgrading.** A change already denied under `DG-PROVENANCE` stays denied: its id is the repo, PR and head, and a
+**Upgrading.** A change already denied under `DG-PROVENANCE` stays denied: its id is the repo, PR, head and target, and a
 re-registration of a decided change returns it unchanged. A new head (a new release PR, or a new push to it) registers
 a new change that gets the hold.
 
@@ -1209,6 +1210,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
 | `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
+| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository, or is decided for another tree; nothing was registered ([the change id](#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |
 | `DG-RESOLUTION` | `POST /v1/observations/{seq}/resolution`, 403 | not an admin |
 | `DG-BREAKGLASS-TTL` | `POST /v1/breakglass`, 400 | the TTL is not a Go duration from 1m to the deployment's maximum (at most 4h) |
@@ -1857,6 +1859,21 @@ The principal is `gitlab:repo:gitlab.example.com/acme/shop` and the change's rep
 `GITLAB_USER_LOGIN` when the GitHub variables are absent; `--repo`, `--head`, `--base` and `--pr` override them. GitLab
 merge-request status checks are not part of this.
 
+## The change id
+
+A change's id is `ch-` and the first 16 hex of sha256 over the JSON array `["change", repo, pr, head, app, env,
+cluster]`, with `pr` a JSON number (`ChangeRequest.ID`, `internal/gate/request.go`). A change is one commit of one
+repository for one application, environment and cluster: two Argo CD Applications, environments or clusters
+rendered from the same commit are two changes, each held and cleared on its own. A saved Terraform plan has its own
+id ([below](#hold-release-and-outcome-for-a-plan-g-tf-2-built)). Releases before 0.69.1 used sha256 of
+`repo#pr@head`; a change stored under such an id keeps it ([upgrade.md](upgrade.md)).
+
+`POST /v1/clearances` answers a registration with the change stored under its id only when that change is of the
+same app, environment, cluster and repository, and, when the change is decided (not holding), of the same bound tree
+digest (a placeholder digest on either side is not compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and
+nothing is registered or recorded. A holding change re-registered with another tree takes the new request and is
+classified again, as before.
+
 ## The manifest-tree digest (Built)
 
 A change binds to what will be applied through one digest, the **manifest-tree digest** of the rendered "after"
@@ -2015,8 +2032,8 @@ Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `requ
 `clearance hold`, `release` and `report` ([docs/terraform-gate.md](terraform-gate.md), Built); the lab workflow is G-TF-4 ([terraform-gate.md](terraform-gate.md#the-lab-workflow-g-tf-4-draft), Draft).
 
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
-16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not of
-`repo#pr@head`. The same saved plan registered again (a re-run, another job, the merge commit) is the same change:
+16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the
+[change id](#the-change-id) of a manifest tree. The same saved plan registered again (a re-run, another job, the merge commit) is the same change:
 a holding one is re-evaluated with the new checks, a decided one returned as it stands, with one `deploy.request`.
 Another workspace, state key or plan is another change, so two workspaces planned at one commit no longer collide.
 Superseding is unchanged: a new head on the same pull request supersedes the heads still holding.

@@ -302,8 +302,9 @@ func (s *Service) gateOn() error {
 type Registered = Change
 
 // Register is Gateway.register_change: the clearance-gate check registers (or re-evaluates) a change. The caller
-// must be a verifier. Idempotent by (repo, pr, head): a holding change is re-evaluated with the new checks, a
-// decided one returned as it stands; a new head on the same PR supersedes the heads still holding. body is the
+// must be a verifier. Idempotent by (repo, pr, head, app, env, cluster), the change's id (ChangeRequest.ID): a holding change is
+// re-evaluated with the new checks, a decided one returned as it stands (a stored change of another target, or a
+// decided one of another bound tree, is refused DG-CHANGE-MISMATCH); a new head on the same PR supersedes the heads still holding. body is the
 // decoded JSON (numbers as json.Number). Errors: *NotVerifier, *BadChange, *Error.
 func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*Change, error) {
 	if !pycompat.MatchAny(p.ID, s.Config.Verifiers) {
@@ -377,6 +378,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		}
 		existing, err := load(ctx, tx, req.ID())
 		if err != nil {
+			return err
+		}
+		if err := mismatch(existing, req); err != nil {
 			return err
 		}
 		if existing != nil {
@@ -493,6 +497,26 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, err
 	}
 	return out.View(), nil
+}
+
+// mismatch refuses a registration the change stored under its id may not answer: the stored change must be of
+// the same app, environment, cluster and repository, and a decided one of the same bound tree (bare hex; a placeholder
+// on either side is not compared). Otherwise DG-CHANGE-MISMATCH (409), and the registration changes nothing. A holding
+// change of another tree is not refused: it takes the new request and is classified again.
+func mismatch(existing *Change, req ChangeRequest) error {
+	if existing == nil {
+		return nil
+	}
+	if existing.App != req.App || existing.Env != req.Env || existing.Cluster != req.Cluster || existing.Repo != req.Repo {
+		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is of %s/%s on %s from %s, not of this registration", existing.ID,
+			existing.App, existing.Env, existing.Cluster, existing.Repo), "Nothing was registered.", 409)
+	}
+	if existing.State != StateHolding && !Unbound(existing.TreeDigest) && !Unbound(req.TreeDigest) &&
+		bareHex(existing.TreeDigest) != bareHex(req.TreeDigest) {
+		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is %s for another tree than this registration's", existing.ID, existing.State),
+			"Nothing was registered.", 409)
+	}
+	return nil
 }
 
 // memberLookupTimeout bounds the directory's membership answer: the warning is advice, and it is asked for before the
