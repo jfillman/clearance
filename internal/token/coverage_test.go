@@ -66,6 +66,16 @@ func hdrFor(s *token.KeySigner, typ string) string {
 	return `{"alg":"ES256","kid":"` + s.KeyID() + `","typ":"` + typ + `"}`
 }
 
+// withExtra adds one unknown field to a JSON object, so a signed payload built from it is otherwise valid and is
+// refused only for the unknown field.
+func withExtra(t testing.TB, payload []byte) string {
+	t.Helper()
+	if len(payload) < 2 || payload[0] != '{' {
+		t.Fatalf("not a JSON object: %q", payload)
+	}
+	return `{"extra":1,` + string(payload[1:])
+}
+
 func forgeEnv(t testing.TB, s *token.KeySigner, ptype string, payload []byte) []byte {
 	t.Helper()
 	env, err := token.SignDSSE(bg, s, ptype, payload)
@@ -372,7 +382,7 @@ func TestVerifyEnvelopeRefusals(t *testing.T) {
 		"trailing data":          {append(enc(good), []byte(` {}`)...), token.ErrMalformed},
 		"oversized":              {make([]byte, token.MaxEnvelopeBytes+1), token.ErrMalformed},
 		"signed non-token claim": {forgeEnv(t, s, token.PayloadType, badClaims), token.ErrMalformed},
-		"signed unknown claim":   {forgeEnv(t, s, token.PayloadType, []byte(`{"_type":"clearance.token/v1","extra":1}`)), token.ErrMalformed},
+		"signed unknown claim":   {forgeEnv(t, s, token.PayloadType, []byte(withExtra(t, payload))), token.ErrMalformed},
 		"signed trailing claim":  {forgeEnv(t, s, token.PayloadType, append(payload, ' ', '{', '}')), token.ErrMalformed},
 		"signed non-json claim":  {forgeEnv(t, s, token.PayloadType, []byte("not json")), token.ErrMalformed},
 	}
@@ -380,6 +390,10 @@ func TestVerifyEnvelopeRefusals(t *testing.T) {
 		if _, err := token.Verify(bg, c.raw, ks, opts(t0)); !errors.Is(err, c.want) {
 			t.Errorf("%s: got %v, want %v", name, err, c.want)
 		}
+	}
+	// The control: the same payload, re-signed without the unknown field, verifies.
+	if _, err := token.Verify(bg, forgeEnv(t, s, token.PayloadType, payload), ks, opts(t0)); err != nil {
+		t.Fatalf("re-signed control payload: %v", err)
 	}
 	// A grant feed's envelope is not a token.
 	feedRaw := forgeEnv(t, s, token.FeedPayloadType, payload)
@@ -508,7 +522,7 @@ func TestVerifyJWTRefusals(t *testing.T) {
 		"tampered payload":         {forgedTamper, token.ErrSignature},
 		"other key, our kid":       {parts[0] + "." + parts[1] + "." + sigOther, token.ErrSignature},
 		"signed claim fails check": {forgeJWT(t, s, hdrFor(s, token.JWTType), string(badClaims)), token.ErrMalformed},
-		"signed unknown claim":     {forgeJWT(t, s, hdrFor(s, token.JWTType), `{"extra":1}`), token.ErrMalformed},
+		"signed unknown claim":     {forgeJWT(t, s, hdrFor(s, token.JWTType), withExtra(t, payload)), token.ErrMalformed},
 		"signed non-json claim":    {forgeJWT(t, s, hdrFor(s, token.JWTType), `nope`), token.ErrMalformed},
 	}
 	for name, c := range cases {
@@ -518,6 +532,9 @@ func TestVerifyJWTRefusals(t *testing.T) {
 	}
 	if _, err := token.VerifyJWT(bg, tok.JWT, ks, opts(t0)); err != nil {
 		t.Fatalf("the control token: %v", err)
+	}
+	if _, err := token.VerifyJWT(bg, forgeJWT(t, s, hdrFor(s, token.JWTType), string(payload)), ks, opts(t0)); err != nil {
+		t.Fatalf("re-signed control payload: %v", err)
 	}
 }
 
@@ -988,7 +1005,7 @@ func TestParseAccessMoreRefusals(t *testing.T) {
 		"tampered payload":         {parts[0] + "." + b64([]byte(tampered)) + "." + parts[2], token.ErrSignature},
 		"zero signature":           {parts[0] + "." + parts[1] + "." + b64(make([]byte, 64)), token.ErrSignature},
 		"signed, wrong audience":   {forgeJWT(t, s, hdrFor(s, token.AccessJWTType), string(badClaims)), token.ErrMalformed},
-		"signed, unknown claim":    {forgeJWT(t, s, hdrFor(s, token.AccessJWTType), `{"x":1}`), token.ErrMalformed},
+		"signed, unknown claim":    {forgeJWT(t, s, hdrFor(s, token.AccessJWTType), withExtra(t, payload)), token.ErrMalformed},
 		"signed, not json":         {forgeJWT(t, s, hdrFor(s, token.AccessJWTType), `nope`), token.ErrMalformed},
 		"signed by a key not ours": {forgeJWT(t, other, hdrFor(other, token.AccessJWTType), string(payload)), token.ErrUnknownKey},
 		"other key under our kid":  {forgeJWT(t, other, hdrFor(s, token.AccessJWTType), string(payload)), token.ErrSignature},
@@ -996,6 +1013,10 @@ func TestParseAccessMoreRefusals(t *testing.T) {
 		if _, err := token.ParseAccess(tc.jwt, ks); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)
 		}
+	}
+	// The control: the same claims, re-signed without the unknown field, parse.
+	if _, err := token.ParseAccess(forgeJWT(t, s, hdrFor(s, token.AccessJWTType), string(payload)), ks); err != nil {
+		t.Fatalf("re-signed control payload: %v", err)
 	}
 	// Key rotation: the retired key's credential is refused, the published key's accepted.
 	if _, err := token.ParseAccess(good, keys(t, other)); !errors.Is(err, token.ErrUnknownKey) {
