@@ -37,10 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Tests: `cmd/clearance` coverage rises from 68.9% to 75.5%, with a re-exec of the built binary under an
-  explicit environment: usage and exit codes, the exit code of each api answer, JSON and table output, and no token, DSN
-  password or credential in any output.
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
