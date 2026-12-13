@@ -33,6 +33,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
+- Docs: `docs/directory.md` now says where a change's owner group comes from (the request, then the directory, then the fallback), that a holding change takes a new owner on re-registration while a decided change keeps its owner, and that the way to change an owner is the directory or catalog followed by a re-registration or a new head. `docs/gate.md` links to it. No behaviour change.
+
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
