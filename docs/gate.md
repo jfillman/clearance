@@ -98,7 +98,7 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
   owner seat cannot be filled (fix the owner in the catalog, or break-glass)`, and the core logs a warning with the change id
   and the group. It is a warning only: the change is registered and held exactly as before. The usual cause is an owner
   that names a group nobody is in (a bare `spec.owner` becomes `group:default/<name>`). Fix the owner (the app's
-  catalog entry, or the directory file), or put people in the group; otherwise the change can only be broken-glass or left to
+  catalog entry, or the directory file; [how an owner is chosen and changed](directory.md#where-a-changes-owner-comes-from-and-how-it-changes)), or put people in the group; otherwise the change can only be broken-glass or left to
   lapse. The answer comes from the directory: the file directory reads its groups, the Backstage directory reads the group
   entity's `hasMember` relations (cached for 60 seconds). If the directory cannot say (a catalog error or timeout, a
   directory with no such lookup), nothing is added.
