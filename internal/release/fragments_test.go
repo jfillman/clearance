@@ -176,6 +176,7 @@ func TestAssembleRefuses(t *testing.T) {
 		{"no fragments", sampleChangelog, "1.1.0", "2026-02-02", nil, "nothing to release"},
 		{"entries under Unreleased", withEntry, "1.1.0", "2026-02-02", one, "entries under"},
 		{"existing version", sampleChangelog, "1.0.0", "2026-02-02", one, "already has a section"},
+		{"existing empty undated heading", strings.Replace(sampleChangelog, "## [1.0.0] - 2026-01-01", "## [1.1.0]\n\n## [1.0.0] - 2026-01-01", 1), "1.1.0", "2026-02-02", one, "already has a section"},
 		{"bad version", sampleChangelog, "v1.1.0", "2026-02-02", one, "not X.Y.Z"},
 		{"bad date", sampleChangelog, "1.1.0", "2 Feb 2026", one, "not YYYY-MM-DD"},
 		{"no Unreleased", "# Changelog\n", "1.1.0", "2026-02-02", one, "no ## [Unreleased]"},

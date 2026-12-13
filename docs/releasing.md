@@ -37,8 +37,13 @@ A release line carries patch releases (`vX.Y.Z`, `Z > 0`) for an older minor ver
 2. Cherry-pick it onto a branch from `release/X.Y`, recording the original commit and signing off:
    `git cherry-pick -x -s <sha>`. Open the pull request against `release/X.Y`; the same checks run.
 3. A release PR for the line changes only `VERSION`, `_version.py`, `CHANGELOG.md` and `changes/`, as on `main`:
-   `VERSION` is `X.Y.Z` and `go run ./tools/changelog -release X.Y.Z` writes the section for `vX.Y.Z` from the entries
-   the cherry-picked fixes brought with them.
+   `VERSION` is `X.Y.Z` and the changelog gets the section for `vX.Y.Z` from the `changes/` entries the cherry-picked
+   fixes brought with them.
+   - A line that has `tools/changelog` (cut from a tag after it was added): run `go run ./tools/changelog -release X.Y.Z`.
+   - A line cut from an older tag has no such tool and its checks do not read `changes/`: write the section in
+     `CHANGELOG.md` by hand, copying each entry's text under its section's heading (`breaking` is `### Breaking`, and so
+     on), and delete the entry files (`git rm changes/<section>/*.md`) in the same PR. Do not bring the tool over;
+     the line keeps the procedure it was cut with.
 4. After the merge and a green CI on `release/X.Y`, tag the merge commit `vX.Y.Z` and push the tag.
 
 **What the workflow does with a line tag**

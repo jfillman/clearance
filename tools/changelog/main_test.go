@@ -69,3 +69,28 @@ func TestABadEntryStopsEverything(t *testing.T) {
 		t.Errorf("a refused release removed an entry: %v", err)
 	}
 }
+
+// When an entry cannot be removed, CHANGELOG.md already has the section, so the tool names what is left instead of
+// leaving a rerun to fail on "already has a section".
+func TestAnEntryThatCannotBeRemovedIsNamed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n")
+	write(t, filepath.Join(dir, "changes/fixed/stuck.md"), "- Stuck.\n")
+	write(t, filepath.Join(dir, "changes/added/fine.md"), "- Fine.\n")
+	locked := filepath.Join(dir, "changes/fixed")
+	if err := os.Chmod(locked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o755) })
+	var out, errs bytes.Buffer
+	if code := run([]string{"-root", dir, "-release", "0.2.0", "-date", "2026-03-04"}, &out, &errs, fixed); code != 1 ||
+		!strings.Contains(errs.String(), "delete them by hand") || !strings.Contains(errs.String(), "changes/fixed/stuck.md") {
+		t.Fatalf("code %d, errs %q", code, errs.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "changes/added/fine.md")); !os.IsNotExist(err) {
+		t.Errorf("the removable entry was kept: %v", err)
+	}
+}

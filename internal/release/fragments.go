@@ -206,7 +206,7 @@ func Assemble(changelog, version, date string, frags []Fragment) (string, error)
 	if body != "" {
 		return "", fmt.Errorf("%s has entries under %s: move them into %s/<section>/ first", ChangelogPath, unreleasedHeading, ChangesDir)
 	}
-	if _, exists := Notes(changelog, version); exists || HasDatedSection(changelog, version) {
+	if regexp.MustCompile(`(?m)^## \[` + regexp.QuoteMeta(version) + `\]`).MatchString(changelog) {
 		return "", fmt.Errorf("%s already has a section for %s", ChangelogPath, version)
 	}
 	lines := strings.Split(changelog, "\n")

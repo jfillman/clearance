@@ -64,11 +64,20 @@ func run(args []string, stdout, stderr io.Writer, now func() time.Time) int {
 		fmt.Fprintln(stderr, "changelog:", err)
 		return 1
 	}
+	var left []string
 	for _, f := range frags {
-		if err := os.Remove(filepath.Join(*root, filepath.FromSlash(f.Path))); err != nil {
+		if err := os.Remove(filepath.Join(*root, filepath.FromSlash(f.Path))); err != nil && !os.IsNotExist(err) {
 			fmt.Fprintln(stderr, "changelog:", err)
-			return 1
+			left = append(left, f.Path)
 		}
+	}
+	if len(left) > 0 {
+		// CHANGELOG.md already has the section, so a rerun would refuse: say exactly what is left to do by hand.
+		fmt.Fprintf(stderr, "changelog: CHANGELOG.md has the [%s] section, but %d entries could not be removed; delete them by hand:\n", *version, len(left))
+		for _, p := range left {
+			fmt.Fprintln(stderr, "  "+p)
+		}
+		return 1
 	}
 	for _, s := range release.Sections {
 		_ = os.Remove(filepath.Join(*root, release.ChangesDir, s.Dir)) // only an empty directory goes; Git does not track them
