@@ -37,9 +37,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Changed
 
-- Tests: the gate's resolutions (single and bulk), clearance tokens and exception reports are covered, including who may
-  resolve, a bulk call that skips items, and the tokens a verifier refuses (internal/gate).
-
 - **The plugin image's base: Red Hat UBI 9 minimal (glibc), from Alpine (musl).** The `clearance-cmp` sidecar starts the
   repo-server's own `argocd-cmp-server`, and OpenShift GitOps links that binary against glibc, which the Alpine image could
   not run: the plugin never started there. The final stage is now `registry.access.redhat.com/ubi9/ubi-minimal`, pinned by
