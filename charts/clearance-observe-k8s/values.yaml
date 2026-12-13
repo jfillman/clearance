@@ -156,7 +156,7 @@ rules:
   name: observe-default
   version: "2026.12.1"
   override: ""
-  # DEPRECATED, removed in the next minor release: the subject as system:serviceaccount:<namespace>:<name>. When set it wins over
+  # DEPRECATED (0.69.0), read until the next major chart version: the subject as system:serviceaccount:<namespace>:<name>. When set it wins over
   # argocd.applicationControllerServiceAccount and NOTES.txt warns. Use that value instead.
   argoControllerSubject: ""
   # Federated agent identities (a subject with one of these prefixes, and a task_id in the user's extra).
