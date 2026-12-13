@@ -29,6 +29,9 @@ spec:
         {{- range .Values.networkPolicy.clearanceCIDRs }}
         - ipBlock: {cidr: {{ . }}}
         {{- end }}
+        {{- range .Values.networkPolicy.clearancePeers }}
+        - {{- toYaml . | nindent 10 }}
+        {{- end }}
       ports:
         {{- range .Values.networkPolicy.clearancePorts }}
         - {port: {{ . }}, protocol: TCP}
