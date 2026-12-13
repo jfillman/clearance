@@ -13,6 +13,47 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-13
+
+### Added
+
+- Changelog entries are files: a pull request adds `changes/<section>/<name>.md` instead of editing `CHANGELOG.md`, and
+  the release PR runs `go run ./tools/changelog -release X.Y.Z` to write the version's section and delete the entries
+  ([changes/README.md](changes/README.md)). Pull requests no longer conflict on the changelog, and an entry from a branch
+  cut before a release can no longer land in the released section. A test fails on entries under the `[Unreleased]` heading, and
+  the release workflow refuses a tag while entries are left in `changes/`. Contributor process only.
+
+- A load harness for the Argo CD plugin (`tools/cmp-load.sh`, run by hand or from the manual `cmp-load` workflow, never in pull-request CI): it renders
+  50, 500 or 5000 Applications at a set concurrency against a real core on an in-memory store and prints renders per second, render and
+  registration latency percentiles, peak memory of the core and the plugin, cache size and errors by code. Test tooling only.
+
+### Changed
+
+- Docs: `docs/directory.md` now says where a change's owner group comes from (the request, then the directory, then the fallback), that a holding change takes a new owner on re-registration while a decided change keeps its owner, and that the way to change an owner is the directory or catalog followed by a re-registration or a new head. `docs/gate.md` links to it. No behaviour change.
+
+- Tests only: `internal/verify` statement coverage rises from 6.6% to 79%. The offline verifier's rejection paths (altered or reordered records, a broken chain link, a changed or extra file, a checkpoint under another log key or not countersigned, a tampered inclusion proof, figures that do not recount, a statement under another key or issuer or for another packet, a stale or revoked status, a sample whose population, seed, selection or sampling record was altered, the seen-checkpoints note and the command's flags) are pinned with keys generated in the test and no network. No behaviour changes.
+
+### Fixed
+
+- `CHANGELOG.md`: four entries merged after v0.69.0 had landed in the released `[0.69.0]` section, and one 0.69.0 entry
+  was there twice; the section is again what v0.69.0 shipped, and the four entries wait in `changes/` for the next release.
+
+- The test that a failed statement-index warm is retried in the background and the page recovers no longer races the
+  background refresh: it breaks the store with the refresh loop paused, so no read already under way can warm the index behind
+  it, waits until the broken store has refused a read instead of a fixed 2.5 s sleep, and gives recovery 60 s instead of 12 s.
+  Test-only; no behaviour change.
+
+### Security
+
+- A change's identifier now covers its application, environment and cluster as well as its repository, pull
+  request and commit, so each Argo CD Application, environment and cluster rendered from one commit is its own
+  change. The core refuses a re-registration that does not match the change stored under its identifier
+  (`DG-CHANGE-MISMATCH`, 409), and a holding change registered again with another tree now takes that tree, with the approvals given for the
+  previous tree set aside. On upgrade, changes registered before keep their identifiers; a change cleared for its own
+  application stays cleared, matched by tree; an application that was only covered by another application's change is
+  held for review; a change denied before the upgrade is not returned to the same request, which opens a new change
+  that must be decided again; hard-refresh each protected Application once ([docs/upgrade.md](docs/upgrade.md)).
+
 ## [0.69.0] - 2026-12-13
 
 ### Added
