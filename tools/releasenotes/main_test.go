@@ -27,8 +27,10 @@ func TestNotesAndTagCheckAgainstTheRepo(t *testing.T) {
 		t.Errorf("a missing version: %d %q", code, errb.String())
 	}
 	out.Reset()
-	if code := run([]string{"-root", "../..", "-check-tag", "v" + v}, &out, &errb); code != 0 && !strings.Contains(errb.String(), "labelled for release") {
-		// Until the release that ships migration 1 is cut, VERSION is before it and the tag check says so.
+	if code := run([]string{"-root", "../..", "-check-tag", "v" + v}, &out, &errb); code != 0 &&
+		!strings.Contains(errb.String(), "labelled for release") && !strings.Contains(errb.String(), "entries that are not in the") {
+		// Until the release that ships migration 1 is cut, VERSION is before it and the tag check says so. Between
+		// releases main holds entries in changes/ for the next one, and the check refuses a re-tag of this VERSION.
 		t.Errorf("the tag v%s: %d %q", v, code, errb.String())
 	}
 	errb.Reset()
@@ -105,5 +107,21 @@ func TestAContractReleaseMustNameItsMigrationInTheNotes(t *testing.T) {
 	// And a migration labelled for a later release than the tag is refused.
 	if problems := strings.Join(checkMigrations(named, "0.57.3", list), "\n"); !strings.Contains(problems, "labelled for release 0.58.0, after 0.57.3") {
 		t.Fatalf("%s", problems)
+	}
+}
+
+// A tag whose release PR did not assemble changes/ is refused: its notes would miss those entries.
+func TestATagWithEntriesLeftInChangesIsRefused(t *testing.T) {
+	root := releaseRoot(t, "0.65.0", "### Added\n\n- the signed verified checkpoints table\n")
+	if err := os.MkdirAll(filepath.Join(root, "changes", "fixed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "changes", "fixed", "a.md"), []byte("- Fixed a.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"-root", root, "-check-tag", "v0.65.0"}, &out, &errb); code != 1 ||
+		!strings.Contains(errb.String(), "changes/ still holds 1 entries") || !strings.Contains(errb.String(), "-release 0.65.0") {
+		t.Fatalf("%d %q", code, errb.String())
 	}
 }
