@@ -214,7 +214,7 @@ func parseHoldArgs(argv []string, env map[string]string, stderr io.Writer) (*hol
 		return nil
 	})
 	fs.StringVar(&a.proposer, "proposer", "", "default: user:$GITHUB_ACTOR")
-	fs.StringVar(&a.proposerKind, "proposer-kind", "person", "person, agent or unknown")
+	fs.StringVar(&a.proposerKind, "proposer-kind", "person", "person, agent, system or unknown")
 	fs.Func("check", "name=value, e.g. ci=pass (repeatable)", func(s string) error { a.checks = append(a.checks, s); return nil })
 	fs.Func("path", "a file the change touches (repeatable): the gate's path rules apply", func(s string) error { a.paths = append(a.paths, s); return nil })
 	fs.BoolVar(&a.noWait, "no-wait", false, "register and answer; exit 3 when the change is holding")
