@@ -2,7 +2,8 @@
 // (.github/workflows/release.yaml), or checks that a tag names the repository's VERSION.
 //
 //	go run ./tools/releasenotes 0.29.0 [CHANGELOG.md]   # the notes; exit 1, naming the version, when there are none
-//	go run ./tools/releasenotes -check-tag v0.29.0      # exit 1 unless the tag is v<VERSION>, the migrations obey the rules
+//	go run ./tools/releasenotes -check-tag v0.29.0      # exit 1 unless the tag is v<VERSION>, changes/ holds no unreleased
+//	                                                    # entry, the migrations obey the rules
 //	                                                    # (N-6e), none is labelled for a later release, and the notes of a
 //	                                                    # release with a contract migration name it and say no-rollback (N-6b)
 //
@@ -82,7 +83,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "releasenotes: tag %s but VERSION says %s\n", *tag, v)
 			return 1
 		}
-		if problems := checkMigrations(*root, v, pg.Migrations()); len(problems) > 0 {
+		problems := checkMigrations(*root, v, pg.Migrations())
+		frags, fragProblems := release.Fragments(*root)
+		problems = append(problems, fragProblems...)
+		if len(frags) > 0 {
+			problems = append(problems, fmt.Sprintf("%s/ still holds %d entries that are not in the %s section: the release PR runs go run ./tools/changelog -release %s",
+				release.ChangesDir, len(frags), v, v))
+		}
+		if len(problems) > 0 {
 			for _, p := range problems {
 				fmt.Fprintln(stderr, "releasenotes:", p)
 			}
