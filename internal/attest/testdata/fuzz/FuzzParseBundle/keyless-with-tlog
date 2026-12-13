@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"mediaType\":\"x\",\"verificationMaterial\":{\"x509CertificateChain\":{\"certificates\":[{\"rawBytes\":\"AAAA\"}]},\"tlogEntries\":[{\"logIndex\":\"1\",\"logId\":{\"keyId\":\"AA==\"},\"kindVersion\":{\"kind\":\"dsse\",\"version\":\"0.0.1\"},\"integratedTime\":\"1\",\"canonicalizedBody\":\"e30=\"}]},\"dsseEnvelope\":{\"payloadType\":\"p\",\"payload\":\"\",\"signatures\":[]}}")

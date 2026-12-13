@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"payloadType\":\"application/vnd.in-toto+json\",\"payload\":\"e30=\",\"signatures\":[{\"keyid\":\"k\",\"sig\":\"AA==\"}]}")
