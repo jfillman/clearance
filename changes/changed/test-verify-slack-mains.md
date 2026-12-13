@@ -1,0 +1,1 @@
+- Tests for the two command binaries that had none: `clearance-verify` (every refusal of `verify.Main` is exit 2, an empty or altered packet is exit 1, a missing statement or sample file is never a pass) and `clearance-slack` (version, each configuration refusal is exit 2, an unreachable database is exit 1, no secret is printed). No behaviour change.

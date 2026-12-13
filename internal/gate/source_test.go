@@ -527,7 +527,7 @@ func TestARefusedRegistrationIsAllOrNothing(t *testing.T) {
 	if f.get(t, old.ID).State != "holding" || len(f.records(t, "")) != before {
 		t.Fatal("a refused registration left something behind")
 	}
-	if _, err := f.st.Change(f.ctx, gate.ChangeRequest{Repo: "jfillman/gitops-gate-api", PR: 7, Head: strings.Repeat("e", 40)}.ID()); err == nil {
+	if _, err := f.st.Change(f.ctx, gate.ChangeRequest{App: "gate-api", Env: "prod", Cluster: "hangar-prod", Repo: "jfillman/gitops-gate-api", PR: 7, Head: strings.Repeat("e", 40)}.ID()); err == nil {
 		t.Fatal("the refused change was opened")
 	}
 	// the names already there are still there, and a registration that adds none still works

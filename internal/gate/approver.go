@@ -103,6 +103,9 @@ func checkApproverDistinct(c *Change, person string, who identity, sid string, v
 		have[k] = true
 	}
 	for _, a := range c.Approvals {
+		if a.forAnotherTree() {
+			continue // given for a tree the change no longer names: its person may approve this one
+		}
 		ai := identity{sub: a.Sub, iss: a.Iss}
 		delegated := strings.HasPrefix(a.Iss, "delegate:")
 		for _, k := range approverKeys(a.Person, ai, a.Session, delegated) {

@@ -3,7 +3,9 @@ package argosrc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,7 +56,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Images) > 0 {
-		args := []string{"set", "image"}
+		args := []string{"set", "image", "--"}
 		for _, im := range k.Images {
 			args = append(args, env.Subst(im))
 		}
@@ -63,7 +65,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Replicas) > 0 {
-		args := []string{"set", "replicas"}
+		args := []string{"set", "replicas", "--"}
 		for _, r := range k.Replicas {
 			n, err := replicaCount(r.Count)
 			if err != nil {
@@ -86,6 +88,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		if k.LabelIncludeTemplates {
 			args = append(args, "--include-templates")
 		}
+		args = append(args, "--") // the flags above are ours; what follows is tenant input
 		labels := map[string]string{}
 		for n, v := range k.CommonLabels {
 			labels[n] = env.Subst(v)
@@ -102,6 +105,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		if k.ForceCommonAnnotations {
 			args = append(args, "--force")
 		}
+		args = append(args, "--")
 		ann := map[string]string{}
 		for n, v := range k.CommonAnnotations {
 			if k.CommonAnnotationsEnvsubst {
@@ -122,6 +126,25 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 		}
 	}
 	if len(k.Components) > 0 {
+		// A component path is tenant input: it must stay inside the checkout, with or without
+		// ignoreMissingComponents. This is stricter than Argo CD, which with ignoreMissingComponents skips a
+		// component it cannot stat; the plugin refuses it before that filter. Climbing out of appPath but staying
+		// in root is fine.
+		for i, c := range k.Components {
+			if filepath.IsAbs(c) {
+				return nil, srcErrorf("kustomize.components[%d]: %q is an absolute path; a component must be inside the repository", pos, i, c)
+			}
+			rel, err := filepath.Rel(root, filepath.Join(appPath, c))
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return nil, srcErrorf("kustomize.components[%d]: %q is outside the repository", pos, i, c)
+			}
+			// A component that exists is also resolved through symlinks (the final element and any intermediate
+			// directory): a link to a place outside the checkout is refused. A path that does not exist keeps the
+			// lexical check alone, so ignoreMissingComponents may still skip it.
+			if err := componentInsideRoot(root, filepath.Join(appPath, c)); err != nil {
+				return nil, srcErrorf("kustomize.components[%d]: %q %v", pos, i, c, err)
+			}
+		}
 		found := k.Components
 		if k.IgnoreMissingComponents {
 			found = nil
@@ -132,7 +155,7 @@ func (st *state) kustomize(ctx context.Context, pos int, req Request, s Source, 
 			}
 		}
 		if len(found) > 0 {
-			if err := edit(append([]string{"add", "component"}, found...)...); err != nil {
+			if err := edit(append([]string{"add", "component", "--"}, found...)...); err != nil {
 				return nil, err
 			}
 		}
@@ -247,4 +270,26 @@ func sortedSpecNames() []string {
 	}
 	sort.Strings(ns)
 	return ns
+}
+
+// componentInsideRoot is the symlink half of the component bounds check: when full exists, it is resolved (the last
+// element and every intermediate directory) and must land inside the resolved root. A path that does not exist passes
+// (the lexical check already ran, and ignoreMissingComponents may skip it); any other resolution error is a refusal.
+func componentInsideRoot(root, full string) error {
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("cannot be resolved: %v", err)
+		}
+		return nil
+	}
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return fmt.Errorf("cannot be checked: the repository root cannot be resolved: %v", err)
+	}
+	rel, err := filepath.Rel(realRoot, resolved)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("is outside the repository (resolved through a symlink)")
+	}
+	return nil
 }

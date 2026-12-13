@@ -812,7 +812,7 @@ func (h *harness) change(id string, pr int64, tier2 bool) fakeChange {
 	}
 	c.changeID = req.ID()
 	if h.info.Flow == FlowPushedTree && tier2 {
-		c.changeID = gate.ChangeRequest{Repo: changeRepo, PR: 0, Head: head}.ID()
+		c.changeID = gate.ChangeRequest{App: changeApp, Env: changeEnv, Cluster: changeCluster, Repo: changeRepo, PR: 0, Head: head}.ID()
 	}
 	return c
 }
