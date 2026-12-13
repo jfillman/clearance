@@ -76,6 +76,18 @@ jobs:
 
   # The agent image (providers/argocd/agent/Dockerfile) carries two binaries since I-44: the agent (the entrypoint) and the
   # grant-expiry webhook (/grant-expiry, the chart's grantExpiry Deployment). Built for the runner's architecture, never pushed.
+  # Released sections of CHANGELOG.md are frozen: each must read as it did at its tag
+  # (internal/release/frozen_test.go). The go job's shallow checkout has no tags, so the test skips there and runs here.
+  changelog-frozen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - run: CLEARANCE_REQUIRE_TAGS=1 go test -count=1 -run TestReleasedSectionsMatchTheirTags -v ./internal/release
   agent-image:
     runs-on: ubuntu-latest
     steps:
