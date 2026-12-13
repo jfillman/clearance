@@ -29,7 +29,7 @@ jobs:
   cmp-image-smoke:
     name: cmp-image-smoke (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +55,11 @@ jobs:
       # runAsUser in the sidecar, so the image must work for any uid whose group is 0.
       - name: the smoke as a random uid in group 0
         run: RUN_USER=1000680000:0 tools/cmp-smoke.sh clearance-cmp:smoke
+      # CF-30: the image starts a glibc-linked argocd-cmp-server, as OpenShift GitOps ships it (upstream's is static).
+      # Built in the job from the Argo CD source OpenShift GitOps 1.22.6 ships (v3.5.10) with cgo on; it serves the plugin's
+      # socket and answers the repo-server's discovery call.
+      - name: the sidecar runs a glibc-linked argocd-cmp-server
+        run: tools/cmp-glibc-smoke.sh clearance-cmp:smoke
 
   # The previous release's binary (the newest v* tag that is not this commit's) and this build's, on one cache directory
   # and metrics store: the new one reads or safely ignores every cache the old one wrote, emits the same manifests, keeps
