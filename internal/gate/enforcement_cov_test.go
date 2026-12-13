@@ -218,7 +218,7 @@ func TestAManifestChangeIDFollowsThePRAndHead(t *testing.T) {
 		t.Fatal("a different PR, head or repo shares the id")
 	}
 	if id(map[string]any{"base": strings.Repeat("e", 40), "proposer": "user:zed", "owner": "group:x/y"}) != base {
-		t.Fatal("fields outside repo, PR and head moved the id")
+		t.Fatal("fields outside repo, PR, head, app, env and cluster moved the id")
 	}
 }
 

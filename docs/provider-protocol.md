@@ -242,7 +242,7 @@ For every change to a protected environment:
    Terraform, a `subject` of kind `terraform-plan` instead, whose `planDigest` (the saved plan file's sha256) becomes
    the change's `tree_digest` ([gate.md](gate.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
-   or refused. Registration is idempotent by repo, PR and head (a plan: by repo, workspace and plan digest,
+   or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
    G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
    `state`, `tree_digest`, `target`, `expires_at`.
 2. **Hold while `state` is `holding`.** Tiers 0 and 1 clear by policy at once; tier 2 waits for one person from the

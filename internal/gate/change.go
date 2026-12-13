@@ -47,7 +47,8 @@ type Approval struct {
 	// refuse a second approval from the same session; the session id itself is not kept, and is not in the token).
 	Session string `json:"session,omitempty"`
 	// SetAside is why this approval no longer counts: the person is, as the tree's people stand now, behind the change
-	// (a registration after they approved named them). It stays in the history; it is not counted and not in the token.
+	// (a registration after they approved named them), or the holding change took another tree since they approved
+	// (takeTree). It stays in the history; it is not counted and not in the token.
 	SetAside string `json:"set_aside,omitempty"`
 }
 
@@ -323,7 +324,7 @@ func RoleFor(person string, groups map[string]bool, c *Change) (string, error) {
 		return "", gerr("DG-PROPOSER", m, "Someone else from the owner group must: the people behind a change (proposer, source authors and mergers, promoter) never clear it.", 403)
 	}
 	for _, a := range c.Approvals {
-		if a.Person == person {
+		if a.Person == person && !a.forAnotherTree() {
 			return "", gerr("DG-TWICE", person+" already cleared this change", "A second person is needed.", 409)
 		}
 	}
