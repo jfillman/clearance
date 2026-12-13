@@ -75,10 +75,19 @@ func write(t *testing.T, root, rel, content string) {
 // gitRepo makes a local repository with the files committed on branch main and returns its path.
 func gitRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
+	return gitRepoWith(t, files, nil)
+}
+
+// gitRepoWith is gitRepo, with a hook that runs on the work tree before the commit (for symlinks).
+func gitRepoWith(t *testing.T, files map[string]string, setup func(dir string)) string {
+	t.Helper()
 	need(t, "git")
 	dir := t.TempDir()
 	for k, v := range files {
 		write(t, dir, k, v)
+	}
+	if setup != nil {
+		setup(dir)
 	}
 	r := &recorder{}
 	for _, a := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "x"}} {
@@ -757,5 +766,183 @@ func TestFileDependencyMustSatisfyItsVersionConstraint(t *testing.T) {
 	_, err := render(t, &recorder{}, mk("^2.0.0"))
 	if err == nil || !IsUnsupported(err) || !strings.Contains(err.Error(), `the local chart is version 0.1.0, which does not satisfy "^2.0.0"`) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// TestKustomizeEditArgs: every value from the Application's kustomize options is tenant input, so each
+// `kustomize edit` ends its own flags with `--` before the first value, and a value that starts with `-` is never read
+// as a flag. Uses a fake kustomize, so it needs git but not kustomize.
+func TestKustomizeEditArgs(t *testing.T) {
+	need(t, "git")
+	repo := gitRepo(t, map[string]string{"app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"})
+	fake := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+		if name == "kustomize" {
+			return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+		}
+		return nil, false, nil
+	}}
+	run := func(k *Kustomize) (*recorder, error) {
+		r := &recorder{fake: fake.fake}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "app", Kustomize: k}}})
+		return r, err
+	}
+	edits := func(r *recorder) (out []string) {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && c[1] == "edit" {
+				out = append(out, strings.Join(c[2:], " "))
+			}
+		}
+		return
+	}
+	r, err := run(&Kustomize{
+		Images: []string{"-img=x:1"}, Replicas: []KustomizeRep{{Name: "-web", Count: []byte(`2`)}},
+		CommonLabels: map[string]string{"-l": "v"}, ForceCommonLabels: true, LabelWithoutSelector: true, LabelIncludeTemplates: true,
+		CommonAnnotations: map[string]string{"-a": "v"}, ForceCommonAnnotations: true,
+		Components: []string{"-comp"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(edits(r), "\n")
+	want := strings.Join([]string{
+		"set image -- -img=x:1",
+		"set replicas -- -web=2",
+		"add label --force --without-selector --include-templates -- -l:v",
+		"add annotation --force -- -a:v",
+		"add component -- -comp",
+	}, "\n")
+	if got != want {
+		t.Errorf("kustomize edit calls:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestKustomizeComponentBounds: a component path from the Application must stay inside the checkout, with or without
+// ignoreMissingComponents; a path that leaves appPath but stays in the checkout is fine. A refused path runs no
+// `kustomize edit`.
+func TestKustomizeComponentBounds(t *testing.T) {
+	need(t, "git")
+	repo := gitRepo(t, map[string]string{"apps/app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"})
+	run := func(comps []string, ignore bool) (*recorder, error) {
+		r := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+			if name == "kustomize" {
+				return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+			}
+			return nil, false, nil
+		}}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "apps/app",
+			Kustomize: &Kustomize{Components: comps, IgnoreMissingComponents: ignore}}}})
+		return r, err
+	}
+	edited := func(r *recorder) bool {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && c[1] == "edit" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, ignore := range []bool{false, true} {
+		for _, c := range []string{"/etc/passwd", "../../../outside", "../../..", "ok/../../../../x"} {
+			r, err := run([]string{c}, ignore)
+			if err == nil || IsUnsupported(err) || !IsSources(err) || !strings.Contains(err.Error(), "kustomize.components[0]") {
+				t.Errorf("%q (ignoreMissing=%v): want a source error naming kustomize.components[0], got %v", c, ignore, err)
+			}
+			if edited(r) {
+				t.Errorf("%q (ignoreMissing=%v): refused, but kustomize edit ran: %v", c, ignore, r.calls)
+			}
+		}
+		// The second entry is the bad one: the index names it and nothing runs.
+		r, err := run([]string{"../../components/x", "/abs"}, ignore)
+		if err == nil || !strings.Contains(err.Error(), "kustomize.components[1]") || edited(r) {
+			t.Errorf("ignoreMissing=%v: want components[1] refused with no edit, got %v %v", ignore, err, r.calls)
+		}
+	}
+	r, err := run([]string{"../../components/x"}, false)
+	if err != nil {
+		t.Fatalf("../../components/x is inside the checkout: %v", err)
+	}
+	if !edited(r) {
+		t.Errorf("no kustomize edit ran: %v", r.calls)
+	}
+}
+
+// TestKustomizeComponentSymlinks: the checkout-wide symlink scan (CheckSymlinksIn) refuses a committed link that leaves the
+// checkout, so the component check is the second line: it also catches a link that appears after that scan (here, made by
+// the first `kustomize edit`). A component that exists is resolved through symlinks (the last element and any intermediate
+// directory); one landing outside the checkout is refused with or without ignoreMissingComponents, before `add component`.
+// A link to another place inside the checkout is accepted.
+func TestKustomizeComponentSymlinks(t *testing.T) {
+	need(t, "git")
+	outside := t.TempDir()
+	write(t, outside, "c/kustomization.yaml", "kind: Component\n")
+	repo := gitRepoWith(t, map[string]string{"apps/app/kustomization.yaml": "resources: []\n", "components/x/kustomization.yaml": "kind: Component\n"},
+		func(dir string) {
+			if err := os.Symlink("../../components/x", filepath.Join(dir, "apps/app/in")); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		})
+	run := func(comps []string, ignore bool) (*recorder, error) {
+		r := &recorder{fake: func(dir, name string, args []string) ([]byte, bool, error) {
+			if name == "kustomize" {
+				if len(args) > 1 && args[0] == "edit" && args[1] == "set" { // `set namespace`: the links appear after the scan
+					app := dir // edits run in the source directory
+					_ = os.Symlink(filepath.Join(outside, "c"), filepath.Join(app, "out"))
+					_ = os.Symlink(outside, filepath.Join(app, "link"))
+				}
+				return []byte("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\n"), true, nil
+			}
+			return nil, false, nil
+		}}
+		_, err := Render(context.Background(), opts(t, r), Request{AppName: "k", Namespace: "ns", Sources: []Source{{RepoURL: repo, Path: "apps/app",
+			Kustomize: &Kustomize{Namespace: "other", Components: comps, IgnoreMissingComponents: ignore}}}})
+		return r, err
+	}
+	addedComponent := func(r *recorder) bool {
+		for _, c := range r.calls {
+			if c[0] == "kustomize" && len(c) > 3 && c[1] == "edit" && c[2] == "add" && c[3] == "component" {
+				return true
+			}
+		}
+		return false
+	}
+	for _, ignore := range []bool{false, true} {
+		for _, c := range []string{"out", "link/c"} {
+			r, err := run([]string{c}, ignore)
+			if err == nil || !IsSources(err) || !strings.Contains(err.Error(), "kustomize.components[0]") {
+				t.Errorf("%q (ignoreMissing=%v): want a source error naming kustomize.components[0], got %v", c, ignore, err)
+			}
+			if addedComponent(r) {
+				t.Errorf("%q (ignoreMissing=%v): refused, but add component ran: %v", c, ignore, r.calls)
+			}
+		}
+		r, err := run([]string{"in"}, ignore)
+		if err != nil {
+			t.Fatalf("a symlink to a directory inside the checkout (ignoreMissing=%v): %v", ignore, err)
+		}
+		if !addedComponent(r) {
+			t.Errorf("ignoreMissing=%v: no add component ran for an in-checkout link: %v", ignore, r.calls)
+		}
+	}
+	// A path that does not exist keeps the lexical check: ignoreMissingComponents skips it.
+	if _, err := run([]string{"missing"}, true); err != nil {
+		t.Errorf("a missing component with ignoreMissingComponents: %v", err)
+	}
+}
+
+// TestComponentInsideRoot is the symlink rule on its own: resolved against the resolved root, a missing path passes, and
+// a resolution error other than not-exist is a refusal.
+func TestComponentInsideRoot(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, root, "a/c/kustomization.yaml", "kind: Component\n")
+	write(t, outside, "c/kustomization.yaml", "kind: Component\n")
+	for l, target := range map[string]string{"in": filepath.Join(root, "a/c"), "out": filepath.Join(outside, "c"), "dir": outside, "loop": "loop"} {
+		if err := os.Symlink(target, filepath.Join(root, l)); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+	}
+	for p, ok := range map[string]bool{"a/c": true, "in": true, "missing": true, "out": false, "dir/c": false, "dir": false, "loop": false} {
+		if err := componentInsideRoot(root, filepath.Join(root, p)); (err == nil) != ok {
+			t.Errorf("%q: ok=%v, got %v", p, ok, err)
+		}
 	}
 }
