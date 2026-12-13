@@ -1210,7 +1210,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
 | `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
-| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository, or is decided for another tree; nothing was registered ([the change id](#the-change-id)) |
+| `DG-CHANGE-MISMATCH` | `POST /v1/clearances`, 409 | the change stored under the registration's id is of another app, environment, cluster or repository (not compared for a Terraform plan), or is decided for another tree; nothing was registered ([the change id](#the-change-id)) |
 | `DG-BREAKGLASS` | `POST /v1/breakglass`, `/close`, 403 | not an admin |
 | `DG-RESOLUTION` | `POST /v1/observations/{seq}/resolution`, 403 | not an admin |
 | `DG-BREAKGLASS-TTL` | `POST /v1/breakglass`, 400 | the TTL is not a Go duration from 1m to the deployment's maximum (at most 4h) |
@@ -1869,10 +1869,11 @@ id ([below](#hold-release-and-outcome-for-a-plan-g-tf-2-built)). Releases before
 `repo#pr@head`; a change stored under such an id keeps it ([upgrade.md](upgrade.md)).
 
 `POST /v1/clearances` answers a registration with the change stored under its id only when that change is of the
-same app, environment, cluster and repository, and, when the change is decided (not holding), of the same bound tree
-digest (a placeholder digest on either side is not compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and
-nothing is registered or recorded. A holding change re-registered with another tree takes the new request and is
-classified again, as before.
+same app, environment, cluster and repository (not compared for a saved Terraform plan, whose id is per plan), and,
+when the change is decided (not holding), of the same bound tree digest (a placeholder digest on either side is not
+compared). Otherwise it is refused `DG-CHANGE-MISMATCH` (409) and nothing is registered or recorded. A holding change
+re-registered with another bound tree takes the new request and its tree (the digest, subject, paths and objects)
+and is classified again, so it is cleared, and later matched by tree, as the tree it names.
 
 ## The manifest-tree digest (Built)
 

@@ -355,8 +355,11 @@ runs and no stored change is rewritten:
 - An app that was only covered by another app's change at the same commit is held for review like any change no one
   has cleared.
 - Changes still holding from before the upgrade are superseded by a new head or expire at their TTL, as today.
-- A registration whose id names a stored change of another app, environment, cluster or repository, or a decided
-  change of another tree, is refused `DG-CHANGE-MISMATCH` (409) and changes nothing.
+- A registration whose id names a stored change of another app, environment, cluster or repository (a Terraform
+  plan excepted), or a decided change of another tree, is refused `DG-CHANGE-MISMATCH` (409) and changes nothing.
+- A PreSync wait Job created before the upgrade waits on the change id it was rendered with until Argo CD renders the
+  Application again. After upgrading, hard-refresh every protected Application (`argocd app get <app> --hard-refresh`,
+  or Refresh, Hard Refresh in the UI) so each one registers under its own id.
 
 ## Adding a migration
 

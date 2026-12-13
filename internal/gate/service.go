@@ -472,6 +472,14 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
+			if !Unbound(req.TreeDigest) && bareHex(req.TreeDigest) != bareHex(ch.TreeDigest) {
+				// The holding change takes the request's tree, and what describes it, as Open sets them: the change is
+				// classified, cleared and later matched by tree (clearedByTree) as the tree it now names.
+				ch.TreeDigest, ch.Subject = req.TreeDigest, subjectFor(req)
+				ch.Paths, ch.LinesChanged = append([]string(nil), req.Paths...), req.LinesChanged
+				ch.Objects = append([]ObjectChange(nil), req.Objects...)
+				ch.OperationalClasses, ch.ClassMapping = OperationalClasses(ch, c.Policy), OperationalClassMapping()
+			}
 			if to != StateHolding {
 				w.move(ch, to, "", nil)
 			}
@@ -500,14 +508,16 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 }
 
 // mismatch refuses a registration the change stored under its id may not answer: the stored change must be of
-// the same app, environment, cluster and repository, and a decided one of the same bound tree (bare hex; a placeholder
+// the same app, environment, cluster and repository (except a Terraform plan's), and a decided one of the same bound tree (bare hex; a placeholder
 // on either side is not compared). Otherwise DG-CHANGE-MISMATCH (409), and the registration changes nothing. A holding
-// change of another tree is not refused: it takes the new request and is classified again.
+// change of another tree is not refused: it takes the new request and its tree, and is classified again.
 func mismatch(existing *Change, req ChangeRequest) error {
 	if existing == nil {
 		return nil
 	}
-	if existing.App != req.App || existing.Env != req.Env || existing.Cluster != req.Cluster || existing.Repo != req.Repo {
+	// A saved Terraform plan's id is per repository, workspace and plan, whoever registers it: the target is not compared.
+	if req.Kind() != KindTerraformPlan &&
+		(existing.App != req.App || existing.Env != req.Env || existing.Cluster != req.Cluster || existing.Repo != req.Repo) {
 		return gerr("DG-CHANGE-MISMATCH", fmt.Sprintf("change %s is of %s/%s on %s from %s, not of this registration", existing.ID,
 			existing.App, existing.Env, existing.Cluster, existing.Repo), "Nothing was registered.", 409)
 	}

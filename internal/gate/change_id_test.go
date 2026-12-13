@@ -243,3 +243,55 @@ func TestAChangeStoredUnderTheOldIDStillCoversItsOwnAppOnly(t *testing.T) {
 		t.Fatal(got.State, got.App)
 	}
 }
+
+// A holding change re-registered with another bound tree takes that tree: cleared by policy under the new tree, it is
+// stored with the new tree's digest and objects, so a pushed commit of the first tree is not answered by it.
+func TestAHoldingChangeTakesTheNewTree(t *testing.T) {
+	t2 := canon.SHA256Hex([]byte("a tier-2 tree"))
+	t0 := canon.SHA256Hex([]byte("a tree policy clears"))
+	f := newGate(t)
+	held := f.register(t, "ci", change(map[string]any{"objects": replicas, "treeDigest": t2}))
+	if held.State != gate.StateHolding || held.Tier != 2 {
+		t.Fatal(held.State, held.Tier)
+	}
+	again := f.register(t, "ci", change(map[string]any{"objects": imageBump, "treeDigest": "sha256:" + t0}))
+	if again.ID != held.ID || again.State != gate.StateCleared || again.Tier != 1 {
+		t.Fatal(again.ID, again.State, again.Tier)
+	}
+	stored := f.get(t, held.ID)
+	if bare := strings.TrimPrefix(stored.TreeDigest, "sha256:"); bare != t0 {
+		t.Fatalf("the cleared change is stored with tree %s, want %s", stored.TreeDigest, t0)
+	}
+	if stored.Subject == nil || stored.Subject.Digests["sha256"] != t0 || len(stored.Objects) != 1 ||
+		stored.Objects[0].Fields[0] != "/spec/template/spec/containers/0/image" {
+		t.Fatalf("the change does not describe the tree it names: %+v %+v", stored.Subject, stored.Objects)
+	}
+	// A pushed commit of the tier-2 tree is not covered: no cleared change names it, so it is a new change and holds.
+	pushed := f.register(t, "ci", change(map[string]any{"objects": replicas, "treeDigest": t2, "pr": json.Number("0")}))
+	if pushed.ID == held.ID || pushed.State != gate.StateHolding {
+		t.Fatalf("a pushed commit of the held tree is answered with %s %s", pushed.ID, pushed.State)
+	}
+	// The tree it now names is covered.
+	covered := f.register(t, "ci", change(map[string]any{"objects": imageBump, "treeDigest": t0, "pr": json.Number("0"), "head": strings.Repeat("c", 40)}))
+	if covered.ID != held.ID || covered.State != gate.StateCleared {
+		t.Fatal(covered.ID, covered.State)
+	}
+}
+
+// A saved Terraform plan is one change whoever registers it: the same plan under another app, environment or cluster
+// is the stored change, returned as it stands, not refused.
+func TestAPlanUnderAnotherTargetIsReturned(t *testing.T) {
+	r := res("aws_instance.a", "aws_instance", update, "/tags")
+	f := newGate(t)
+	one := f.register(t, "ci", tfChange(plan(nil, r), map[string]any{"app": "gate-api", "env": "prod", "cluster": nil}))
+	for _, over := range []map[string]any{
+		{"app": "network", "env": "prod", "cluster": nil},
+		{"app": "gate-api", "env": "lab", "cluster": nil},
+		{"app": "gate-api", "env": "prod", "cluster": "hangar-dev"},
+	} {
+		two, err := f.svc.Register(f.ctx, principals["ci"], tfChange(plan(nil, r), over))
+		if err != nil || two.ID != one.ID || two.App != one.App || two.State != one.State {
+			t.Fatalf("%v: %v %+v", over, err, two)
+		}
+	}
+}
