@@ -1,1 +1,0 @@
-- Tests only: `internal/store/pg/iamauth` coverage rises from 59.3% to 100%, covering the default credential chain and token-minting error paths with fake credentials and no cloud calls.

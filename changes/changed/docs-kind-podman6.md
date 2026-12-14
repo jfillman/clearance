@@ -1,1 +1,0 @@
-- Docs: `docs/quickstart-kind.md` lists kind v0.33.0 or later as a prerequisite when kind runs on Podman 6. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with an error (fixed upstream in kind v0.33.0, kubernetes-sigs/kind#4203). No behaviour change.

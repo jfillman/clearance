@@ -1,1 +1,0 @@
-- Tests only: `internal/verify` now has tests for the acceptance-receipt and change-attestation checks (fixtures are generated in the test; no network, no committed keys or certificates).

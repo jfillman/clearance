@@ -1,1 +1,0 @@
-- Tests only: the Argo CD plugin's sandbox refusal paths (a network namespace or Landlock refused after a good probe, require against try), the render cache's whole-entry and recorded-decision checks, and the step-limit classifier are now covered (`providers/argocd/cmp` 81.8% to 83.6%).
