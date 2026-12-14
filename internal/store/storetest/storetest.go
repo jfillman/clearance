@@ -1269,8 +1269,9 @@ func testBreakglass(t *testing.T, open Opener) {
 	}
 }
 
-// testLedgerCheckpoints: a witnessed checkpoint moves the records under it to checkpointed and nothing else; one
-// that would shrink or fork the held checkpoint, or that covers records the chain lacks, is refused (C-3).
+// testLedgerCheckpoints: a witnessed checkpoint, once its records are marked, moves the records under it to
+// checkpointed and nothing else; one that would shrink or fork the held checkpoint, or that covers records the chain
+// lacks, is refused (C-3).
 func testLedgerCheckpoints(t *testing.T, open Opener) {
 	s := open(t, nil)
 	defer s.Close()
@@ -1291,9 +1292,26 @@ func testLedgerCheckpoints(t *testing.T, open Opener) {
 	if err := led.PutLedgerCheckpoint(bg, cp(6, "a")); err == nil {
 		t.Fatal("a checkpoint over records the chain lacks was accepted")
 	}
+	// mark drains the records under a checkpoint of size below, two at a time, as the ledger does.
+	mark := func(below int64) {
+		t.Helper()
+		for i := 0; ; i++ {
+			n, err := led.MarkCheckpointed(bg, below, 2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n < 2 {
+				return
+			}
+			if i > 10 {
+				t.Fatal("marking does not end")
+			}
+		}
+	}
 	if err := led.PutLedgerCheckpoint(bg, cp(3, "a")); err != nil {
 		t.Fatal(err)
 	}
+	mark(3)
 	want := []string{store.AssuranceCheckpointed, store.AssuranceCheckpointed, store.AssuranceCheckpointed, store.AssuranceRecorded, store.AssuranceRecorded}
 	for i, w := range want {
 		if got, err := s.Assurance(bg, int64(i)); err != nil || got != w {
@@ -1315,6 +1333,10 @@ func testLedgerCheckpoints(t *testing.T, open Opener) {
 	}
 	if err := led.PutLedgerCheckpoint(bg, cp(5, "c")); err != nil {
 		t.Fatal(err)
+	}
+	mark(5)
+	if n, err := led.MarkCheckpointed(bg, 5, 2); err != nil || n != 0 {
+		t.Fatalf("marking again: %d %v, want nothing marked twice", n, err)
 	}
 	if got, _ := s.Assurance(bg, 4); got != store.AssuranceCheckpointed {
 		t.Fatalf("record 4: %q", got)

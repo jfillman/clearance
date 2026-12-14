@@ -3,6 +3,7 @@ package gate_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,11 +18,37 @@ import (
 
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/memory"
 )
 
 // The Done-when line end to end: a witness outage during a tier 3 change makes the change wait, the assurance
 // state shows it, and the change clears once the witness is back and the evidence is checkpointed.
 func TestWitnessOutageMakesATier3ChangeWait(t *testing.T) {
+	witnessOutage(t, func(st *memory.Store) store.Ledger { return st })
+}
+
+// unmarked is a checkpoint store whose marking never finishes: every MarkCheckpointed call fails.
+type unmarked struct {
+	*memory.Store
+	calls atomic.Int64
+}
+
+func (u *unmarked) MarkCheckpointed(context.Context, int64, int) (int, error) {
+	u.calls.Add(1)
+	return 0, errors.New("marking is slow today")
+}
+
+// A tier 3 change waiting on evidence clears by policy once the checkpoint row is stored, before the records under it
+// are marked checkpointed: the gate settles from the checkpoint, not from the marking.
+func TestATier3ChangeClearsOnTheStoredCheckpointBeforeTheMarking(t *testing.T) {
+	var u *unmarked
+	witnessOutage(t, func(st *memory.Store) store.Ledger { u = &unmarked{Store: st}; return u })
+	if u.calls.Load() == 0 {
+		t.Fatal("the ledger never tried to mark the records")
+	}
+}
+
+func witnessOutage(t *testing.T, ledgerStore func(*memory.Store) store.Ledger) {
 	const origin = "gate-test-ledger"
 	skey, _, _, err := ledger.GenerateKey(origin)
 	if err != nil {
@@ -62,7 +89,7 @@ func TestWitnessOutageMakesATier3ChangeWait(t *testing.T) {
 		Tier3Wait: true, StallAfter: 5 * time.Second, PollEvery: 50 * time.Millisecond,
 	}
 	f.register(t, "ci", change(map[string]any{"pr": json.Number("8")})) // some evidence already on the chain
-	svc, err := ledger.Open(ctx, cfg, f.st, f.st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc, err := ledger.Open(ctx, cfg, f.st, ledgerStore(f.st), nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

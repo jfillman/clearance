@@ -1362,6 +1362,16 @@ func (s *Store) PutLedgerCheckpoint(ctx context.Context, cp store.LedgerCheckpoi
 	return nil
 }
 
+// MarkCheckpointed marks nothing: here a record's assurance follows the held checkpoint directly (view.assurance).
+func (s *Store) MarkCheckpointed(ctx context.Context, below int64, batch int) (int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return 0, ErrClosed
+	}
+	return 0, nil
+}
+
 func (t *tx) PutPacket(ctx context.Context, p store.Packet) error {
 	if err := t.lock(); err != nil {
 		return err
