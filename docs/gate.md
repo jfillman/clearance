@@ -500,7 +500,10 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   cluster's own controllers, `system:serviceaccount:kube-system:namespace-controller` (it deletes the grants with their
   namespace, which would otherwise stay Terminating) and `system:serviceaccount:kube-system:generic-garbage-collector`,
   delete a grant; anyone else is refused in Deny and warned (and audited) in Warn. Without it, whoever could delete the
-  active grant made the gate fail closed in Deny and admit silently in Warn.
+  active grant made the gate fail closed in Deny and admit silently in Warn. The two names assume kube-controller-manager
+  runs with `--use-service-account-credentials` (kubeadm's default), so each controller calls the API server as its own
+  service account. A control plane that runs its controllers as `system:kube-controller-manager` instead is refused
+  the delete in Deny, and a protected namespace with a grant in it then stays Terminating until the agent deletes it.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`
   and `parameterNotFoundAction` `Allow` to `Deny`; the grant-writer binding follows `validationActions`.
 - **Found while testing: a Deny binding with no active grant refuses every matched write in the namespace, from any
