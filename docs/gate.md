@@ -503,7 +503,7 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   active grant made the gate fail closed in Deny and admit silently in Warn. The two names assume kube-controller-manager
   runs with `--use-service-account-credentials` (kubeadm's default), so each controller calls the API server as its own
   service account. A control plane that runs its controllers as `system:kube-controller-manager` instead is refused
-  the delete in Deny, and a protected namespace with a grant in it then stays Terminating until the agent deletes it.
+  the delete in Deny, and a protected namespace with a grant in it then stays Terminating.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`
   and `parameterNotFoundAction` `Allow` to `Deny`; the grant-writer binding follows `validationActions`.
 - **Found while testing: a Deny binding with no active grant refuses every matched write in the namespace, from any
