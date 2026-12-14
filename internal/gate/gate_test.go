@@ -952,7 +952,7 @@ func TestAWorkflowRegistersForItsOwnRepositoryOnly(t *testing.T) {
 	wf := authn.Principal{ID: "github:repo:" + repo + ":environment:prod", Kind: authn.KindGitHubActions, Claims: map[string]any{"repository": repo}}
 	body := func(r string) map[string]any {
 		return change(map[string]any{"app": "deploy-scratch", "cluster": "hangar-dev", "repo": r, "pr": 0, "base": nil,
-			"proposerKind": nil, "protected": nil, "linesChanged": nil, "objects": nil, "checks": nil,
+			"proposerKind": nil, "protected": nil, "linesChanged": nil, "objects": nil, "checks": map[string]any{"render": "ok"},
 			"proposer": "user:jfillman", "paths": strs([]string{"README.md"}), "owner": "group:default/admins"})
 	}
 	out, err := svc.Register(context.Background(), wf, body(repo))
@@ -973,7 +973,7 @@ func TestACIIdentityRegistersForItsOwnProjectOnly(t *testing.T) {
 	ci := authn.Principal{ID: "gitlab:repo:" + repo, Kind: authn.KindCIIdentity, Claims: map[string]any{"repository": repo}}
 	body := func(r string) map[string]any {
 		return change(map[string]any{"app": "deploy-scratch", "cluster": "prod-eu", "repo": r, "pr": 0, "base": nil,
-			"proposerKind": nil, "protected": nil, "linesChanged": nil, "objects": nil, "checks": nil,
+			"proposerKind": nil, "protected": nil, "linesChanged": nil, "objects": nil, "checks": map[string]any{"render": "ok"},
 			"proposer": "user:alice", "paths": strs([]string{"README.md"}), "owner": "group:default/admins"})
 	}
 	out, err := svc.Register(context.Background(), ci, body(repo))
