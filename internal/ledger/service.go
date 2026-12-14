@@ -511,7 +511,9 @@ func (o observer) RoundTrip(r *http.Request) (*http.Response, error) {
 	o.s.mu.Lock()
 	o.s.witness[u] = w
 	o.s.mu.Unlock()
-	if r.Context().Err() == nil { // a request cut short by the core stopping is not a witness failure
+	// A witness that missed the round's deadline (WitnessTimeout) failed; a request cancelled (the core stopping, or the
+	// round ending once the policy was met by other witnesses) did not.
+	if !errors.Is(r.Context().Err(), context.Canceled) {
 		switch w.State {
 		case "unavailable":
 			o.s.countFailure(failWitnessUnavailable)

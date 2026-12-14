@@ -85,16 +85,28 @@ func TestMetricsFailureCounterMovesForEachReason(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		reason string
-		code   int
-	}{{ledger.FailureWitnessUnavailable, http.StatusServiceUnavailable}, {ledger.FailureWitnessRejected, http.StatusForbidden}} {
-		t.Run(tc.reason, func(t *testing.T) {
+		name, reason string
+		code         int // 0: the witness never answers, and the round's WitnessTimeout ends the request
+	}{{"5xx", ledger.FailureWitnessUnavailable, http.StatusServiceUnavailable}, {"timeout", ledger.FailureWitnessUnavailable, 0},
+		{"refused", ledger.FailureWitnessRejected, http.StatusForbidden}} {
+		t.Run(tc.name, func(t *testing.T) {
 			k := newKey(t, origin)
-			sw := newSvcWitness(t, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no", tc.code) })
+			stop := make(chan struct{})
+			sw := newSvcWitness(t, func(w http.ResponseWriter, r *http.Request) {
+				if tc.code == 0 {
+					select { // the server does not see the client give up on an unread body: the test ends the wait
+					case <-r.Context().Done():
+					case <-stop:
+					}
+					return
+				}
+				http.Error(w, "no", tc.code)
+			})
+			t.Cleanup(func() { close(stop) }) // runs before the server's Close, registered earlier
 			st := newSvcFlaky(t)
 			appendN(t, st.Store, "a", 3)
 			cfg := ledger.Config{Log: ledger.LogConfig{Dir: logDir(t), Key: logKey(k), Policy: sw.policy,
-				CheckpointInterval: 200 * time.Millisecond, WitnessTimeout: 2 * time.Second, BatchAge: 20 * time.Millisecond},
+				CheckpointInterval: 200 * time.Millisecond, WitnessTimeout: 300 * time.Millisecond, BatchAge: 20 * time.Millisecond},
 				Tier3Wait: true, StallAfter: time.Hour, PollEvery: 50 * time.Millisecond}
 			s, err := ledger.Open(bg, cfg, st, st, nil, quiet())
 			if err != nil {

@@ -9,7 +9,8 @@ import (
 
 // The reasons of clearance_ledger_checkpoint_failures_total, in its reason label.
 const (
-	// FailureWitnessUnavailable: a witness request failed (down, timing out, 5xx, 429, 408).
+	// FailureWitnessUnavailable: a witness request failed (down, past the round's WitnessTimeout, 5xx, 429, 408). A request
+	// the core cancelled (a stop, or the round ending once other witnesses met the policy) is not counted.
 	FailureWitnessUnavailable = "witness-unavailable"
 	// FailureWitnessRejected: a witness refused a checkpoint.
 	FailureWitnessRejected = "witness-rejected"
