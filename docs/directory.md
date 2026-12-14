@@ -77,6 +77,23 @@ What happens when the same change is registered again (same repository, pull req
 
 No API route, CLI command or admin tool changes an owner. To change who owns an app, change the owner in the directory (the Backstage catalog, or the `apps:` map of the file). The file is re-read every 10 seconds by default (`CLEARANCE_DIRECTORY_POLL_SECONDS`), and a Backstage owner lookup is cached for 300 seconds, so an owner update can take that long to show. Each valid file load is recorded as `directory.load` (see [Changes are evidence](#changes-are-evidence)). Then re-register the holding change, or push a new head. A decided change keeps its owner, and its evidence records are never rewritten.
 
+## An app with no owner
+
+When none of the three answers (no `owner` in the request, no owner for the app in the directory, no fallback and no
+outside group), the change is still registered, with an empty owner group. A tier 0 change needs no person and clears as
+usual. The core logs a warning naming the app, and the change summary on every `deploy.*` record and stream event
+carries `ownerMissing: true`, so the UI, Slack and the CLI can show it.
+
+A change that needs an owner clear cannot get one: every clear is refused `DG-NO-OWNER` (403), "app <app> has no owner
+group, so no one can give its owner clear". To fix it:
+
+1. Set the app's owner in the directory (the Backstage Component's `spec.owner`, or the `apps:` map of the file), or set
+   `CLEARANCE_GATE_OWNER_FALLBACK`.
+2. Register the change again (re-run the check that registers it, or push a new head). A holding change takes the new
+   owner (see above), and a person from that group can clear it.
+
+`clearance doctor directory --apps <app>` warns about an app the file does not list before a change for it is held.
+
 ## Doctor
 
 ```

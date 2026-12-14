@@ -267,7 +267,7 @@ func TestWhoMayClearIsTheGatesRuleNotSlacks(t *testing.T) {
 	r.link("T1", "U3", "user:bob", 0)
 	r.click(ActClear, "c-1", "U3", "C_PAY")
 	waitFor(t, "two messages", func() bool { return len(r.slack.called("chat.postEphemeral")) >= 2 })
-	if e := r.lastEphemeral(); !strings.Contains(e, "neither group:default/payments nor an outside group") {
+	if e := r.lastEphemeral(); !strings.Contains(e, "user:bob is not in group:default/payments, and no outside group is configured") {
 		t.Errorf("another team: %s", e)
 	}
 	r.quiet()

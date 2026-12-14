@@ -349,6 +349,11 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			req.Owner = s.Policy.OutsideGroups[0]
 		}
 	}
+	if req.Owner == "" {
+		// Registered all the same: a tier 0 change needs no owner. One that needs an owner clear is refused DG-NO-OWNER
+		// until the app's owner is set and the change registered again (docs/directory.md, An app with no owner).
+		slog.WarnContext(ctx, "gate: the app has no owner group; no one can give its owner clear", "app", req.App, "change", req.ID())
+	}
 	if req.Enforcement == EnforcementRecordOnly {
 		return s.registerRecordOnly(ctx, p, req, body)
 	}
