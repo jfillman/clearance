@@ -96,9 +96,12 @@ A deployment that renders its own manifests can do steps 4 and 5 for you (below)
 6. **Routes** (`slack.routes` in the chart, or `CLEARANCE_SLACK_ROUTES_FILE`): channel ids (`C...`), not names.
 7. **Enable it**: `slack.enabled: true` with `slack.publicUrl`, `slack.slackClientId`, `slack.idpClientId`, `slack.webUrl`, and a route
    to the service for the link pages (`httpRoutes.slack`, with `networkPolicy.slack.from` naming the gateway and `networkPolicy.slack.extraEgress` the IdP).
-   The chart adds the service's service account (`<namespace>/<release>-clearance-slack`) to `delegates`, `api.notifiers` and
-   `api.observationReaders`, and opens the core's and api's ingress to its pod. Outside the chart, set those three and give the service
-   a projected service-account token of `CLEARANCE_AUDIENCE`.
+   The service needs **all three** lists: `delegates` (`CLEARANCE_DELEGATES`, its writes for a linked person),
+   `api.notifiers` (`CLEARANCE_API_NOTIFIERS`, the change list, counts and stream) and `api.observationReaders`
+   (`CLEARANCE_API_OBSERVATION_READERS`, the coverage and exception alert polls). With `slack.enabled` the chart adds the
+   service's service account (`<namespace>/<release>-clearance-slack`) to all three itself, and opens the core's and api's
+   ingress to its pod; you need not list it. Outside the chart, set all three (one glob that matches the same principal in
+   each) and give the service a projected service-account token of `CLEARANCE_AUDIENCE`.
 8. **Decide the freshness rule** for Slack clears (`gate.freshAuthDelegates`: `exempt` or `require`, above) and, if you want a
    second fence, `gate.delegatePersonAllowed` (globs of the people a delegate may name).
 9. **Try it**: `/clearance link` in Slack, then open a tier 2 change you did not propose.
@@ -199,6 +202,19 @@ Slash commands: `/clearance link`, `status`, `dm on|off` (direct messages about 
 - Rotate the Slack bot or app token: change it in Infisical; those files are read on use, no restart (the other secrets, at the next start).
 - "Link your account" for someone who has linked: they are in another workspace than the link, or the link was removed (deactivation, `unlink`).
 - Everything the service logs is JSON on stderr; tokens, codes and the websocket ticket are never logged.
+
+### Troubleshooting
+
+- **`alert poll refused by clearance-api`** at error level, with `a notifier may not call getCoverage` (or
+  `listExceptions`): the api knows the service's principal as a notifier but not as an observation reader, so the
+  coverage and exception alerts are not sent. The rest of the service (change messages, buttons) is unaffected. Add the
+  principal to `CLEARANCE_API_OBSERVATION_READERS` (chart: `api.observationReaders`; the chart does this itself with
+  `slack.enabled`), using a glob that matches the same principal as in `CLEARANCE_API_NOTIFIERS`. The principal must
+  be a service account or another machine identity: a person is never an observation reader. The line is logged once an
+  hour per poll, not on every poll.
+- One or two such refusals right after **enabling** the service on an existing release, then none: its first poll
+  reached an api pod that had not yet rolled out with the new lists (for example when the principal was already in
+  `api.notifiers` by hand). Nothing to fix once the api rollout finishes.
 
 ## Not built (descoped, so you are not surprised)
 

@@ -83,6 +83,28 @@ func TestSlackIsADelegateNotifierAndObserverOfThisRelease(t *testing.T) {
 	}
 }
 
+// The Slack app's alert polls (coverage, exceptions) need the observer role and its change reads the notifier role:
+// with slack.enabled its principal is in both api lists whether or not api.observationReaders is set, and a principal
+// already listed by hand is kept.
+func TestSlackIsInBothApiListsWithAndWithoutObservationReaders(t *testing.T) {
+	const sa = "clearance/t-clearance-slack"
+	for name, tc := range map[string]struct {
+		args               []string
+		notifiers, readers string
+	}{
+		"unset":                 {nil, "tower/backstage," + sa, sa},
+		"set":                   {[]string{"--set", "api.observationReaders={ns/poller}"}, "tower/backstage," + sa, "ns/poller," + sa},
+		"notifiers name it too": {[]string{"--set", "api.notifiers={" + sa + "}"}, sa + "," + sa, sa},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := env(container(t, find(render(t, append([]string{"-f", valuesFile("slack-values.yaml")}, tc.args...)...), "Deployment", "t-clearance-api")))
+			if api["CLEARANCE_API_NOTIFIERS"] != tc.notifiers || api["CLEARANCE_API_OBSERVATION_READERS"] != tc.readers {
+				t.Errorf("notifiers %q, observation readers %q", api["CLEARANCE_API_NOTIFIERS"], api["CLEARANCE_API_OBSERVATION_READERS"])
+			}
+		})
+	}
+}
+
 func TestSlackNetworkPolicy(t *testing.T) {
 	objs := render(t, "-f", valuesFile("slack-values.yaml"))
 	np := find(objs, "NetworkPolicy", "t-clearance-slack")

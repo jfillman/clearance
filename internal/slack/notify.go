@@ -40,6 +40,8 @@ type Notifier struct {
 
 	mu      sync.Mutex
 	persons map[string]personInfo
+	// refusedAt is when each alert poll's refusal was last logged (pollRefused).
+	refusedAt map[string]time.Time
 }
 
 type personInfo struct {
