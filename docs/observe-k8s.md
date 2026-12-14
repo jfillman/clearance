@@ -117,8 +117,9 @@ same object is still out-of-band, and so is a rendered field changed by a contro
 
 **Routine writers (noise rules the chart generates).** Each is one exact identity and the exact shape it writes, only a
 succeeded write (a refused attempt is never noise), in the governed namespaces (`protectedNamespaces`, the Argo CD
-namespace, `rules.extraGovernedNamespaces`). The audit policy records some of these at Metadata, so the kind is derived from
-the resource name and both spellings are listed (`ClearanceGrant` and `Clearancegrant`).
+namespace, `rules.extraGovernedNamespaces`). The audit policy records some of these at Metadata, so the event does not carry
+the kind; a rule naming the real kind matches it anyway (see "Kinds in rules" below). Some rules also list the spelling
+earlier releases derived from the resource name (`Clearancegrant`); it is harmless.
 
 | rule | identity | shape |
 |---|---|---|
@@ -145,6 +146,23 @@ by a hostile `ExternalSecret` is not seen as a Secret write; the `ExternalSecret
 not a chart default: the deployment lists it in `rules.extraNoise`, each entry `{name, provider: kubernetes, why, identity:
 {subject}, shape: {kinds, verbs, namespaces, subresources, when}}`. The loader holds it to the same validator as every rule
 above (an exact subject, exact kinds and verbs, a `why`; anything wider fails the load).
+
+**Kinds in rules (since 0.69.2).** Every rule that names `kinds` (a noise rule's `shape.kinds`, `rules.extraNoise`, the
+Crossplane composite and composed kinds, `scope.controller_children`, a governed scope's `kinds`) matches the kind as Kubernetes
+spells it, `RolloutWatch`, whether or not the audit event says it. An event carries the kind when it has the object (a
+RequestResponse create or update, a response body); a Metadata-level event, a patch or a status update of a custom resource
+often does not, and then the pipeline knows only the resource (`objectRef.resource`, the plural). Such an event matches a
+rule kind when its resource is a plural of the kind in lower case: the kind plus `s` or `es`, or a final `y` as `ies`
+(`rolloutwatches` is a `RolloutWatch`, `policies` a `Policy`, `ingresses` an `Ingress`). A kind the event did carry must equal
+the rule's kind exactly, as before. A plural Kubernetes forms another way (a CRD's own `plural`) is not matched: name it in
+the rule as the event shows it.
+
+**How a guessed kind is shown.** When the event does not say the kind, the observation's `resource.kind` is the resource made
+singular (`Rolloutwatch`: the capitals cannot be known), the observation also carries `resource.group`, and the assessment and
+the exception name the resource and its group instead of the kind:
+`rolloutwatches.widgets.example.com/<namespace>/<name>` (a core-group resource has no group part). The action's `api`
+(`patch.rolloutwatches`) names the resource as before. To write a rule for it, use the kind from the CRD (`kubectl api-resources`
+lists both).
 
 **Not changes (since 0.41.0).** Two kinds of write are counted, not assessed, whoever the controller is: a controller's write to
 the `status` subresource, and a service account's `create` on `serviceaccounts/token` (a TokenRequest). They are counted with the

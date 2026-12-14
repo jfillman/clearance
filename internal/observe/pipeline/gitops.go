@@ -139,7 +139,7 @@ func (p *Pipeline) platformGitops(e *Event, controller bool) (app ArgoApp, ok bo
 		t, good := parseTrackingID(tid)
 		// The annotation must be about this object: a tracking id copied from another object is no attribution.
 		// Group, kind and name always; the namespace only for a namespaced object (see trackingID).
-		if !good || t.group != e.Group || !strings.EqualFold(t.kind, e.Kind) || t.name != e.Name ||
+		if !good || t.group != e.Group || !(strings.EqualFold(t.kind, e.Kind) || e.kindIs(t.kind)) || t.name != e.Name ||
 			(e.Namespace != "" && t.namespace != e.Namespace) {
 			return ArgoApp{}, false
 		}
@@ -353,7 +353,7 @@ func (p *Pipeline) controllerChild(e *Event) bool {
 	}
 	rule, ok := p.rs.children[e.Subject]
 	kinds := rule.Kinds
-	if !ok || (!slices.Contains(kinds, e.Kind) && !slices.Contains(kinds, "*")) || slices.Contains(monitoringKinds, e.Kind) ||
+	if !ok || (!e.kindIn(kinds) && !slices.Contains(kinds, "*")) || e.kindIn(monitoringKinds) ||
 		!p.isController(e) {
 		return false
 	}

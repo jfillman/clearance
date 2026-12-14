@@ -528,3 +528,30 @@ func TestAdmissionAuditCutKeepsValidUTF8(t *testing.T) {
 		t.Fatalf("valid=%v len=%d, want valid UTF-8 of 3499 bytes", utf8.ValidString(got), len(got))
 	}
 }
+
+// An audit event that does not say the object's kind (a Metadata-level patch of a custom resource): the observation's kind
+// is the resource made singular and it names the API group, so the resource is known; the exception names the resource.
+func TestGuessedKindObservationNamesTheGroup(t *testing.T) {
+	r := newRig(t)
+	ev := auditEv(human, "kubectl/v1.36.0", "patch", "rolloutwatches", "shop", "web", 200, map[string]any{"level": "Metadata"})
+	ev["objectRef"].(map[string]any)["apiGroup"] = "widgets.example.com"
+	r.push(ev)
+	if n := r.drain(); n != 1 {
+		t.Fatalf("handled %d", n)
+	}
+	obs := r.core.kind("observation")
+	if len(obs) != 1 {
+		t.Fatalf("%d observations", len(obs))
+	}
+	res := sub(obs[0], "resource")
+	if res["kind"] != "Rolloutwatch" || res["group"] != "widgets.example.com" || sub(obs[0], "action")["api"] != "patch.rolloutwatches" {
+		t.Fatalf("observation %v", obs[0])
+	}
+	// a kind the event carried: no group is added
+	r.push(auditEv(human, "kubectl/v1.36.0", "update", "configmaps", "shop", "web-config", 200,
+		map[string]any{"responseObject": configMap("shop", "web-config", "101", map[string]any{"A": "b"})}))
+	r.drain()
+	if obs = r.core.kind("observation"); len(obs) != 2 || sub(obs[1], "resource")["group"] != nil {
+		t.Fatalf("observation %v", obs)
+	}
+}

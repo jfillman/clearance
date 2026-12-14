@@ -1,0 +1,152 @@
+{
+  "rule_set": {
+    "name": "observe-default",
+    "version": "2026.11.3",
+    "digest": "587457146cf53b041c55da4f17594ac61ee647f83df1181bf2435168fbe8e692"
+  },
+  "events": 2,
+  "not_writes": 0,
+  "out_of_scope": {},
+  "filtered": null,
+  "filtered_lines": [],
+  "assessments": [
+    {
+      "event_id": "9e2a0001-5b7c-4d1e-8f30-6a7b8c9d0e1f",
+      "provider": "kubernetes",
+      "scope": "prod-eu-1",
+      "time": "2026-11-05T11:00:00Z",
+      "resource": "rolloutwatches.widgets.example.com/shop/web",
+      "verb": "patch.rolloutwatches",
+      "succeeded": true,
+      "actor": "system:serviceaccount:widget-system:widget-controller",
+      "outcome": "out-of-band",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium",
+      "signal": "service-account.unknown",
+      "detail": "written by a service account no rule knows, with no grant",
+      "rule_set": {
+        "name": "observe-default",
+        "version": "2026.11.3",
+        "digest": "587457146cf53b041c55da4f17594ac61ee647f83df1181bf2435168fbe8e692"
+      }
+    },
+    {
+      "event_id": "9e2a0002-5b7c-4d1e-8f30-6a7b8c9d0e1f",
+      "provider": "kubernetes",
+      "scope": "prod-eu-1",
+      "time": "2026-11-05T11:05:00Z",
+      "resource": "policies.widgets.example.com/payments/default",
+      "verb": "update.policies",
+      "succeeded": true,
+      "actor": "dana@example.com",
+      "outcome": "out-of-band",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium",
+      "signal": "kubectl-agent",
+      "detail": "written by a kubectl client with no grant",
+      "rule_set": {
+        "name": "observe-default",
+        "version": "2026.11.3",
+        "digest": "587457146cf53b041c55da4f17594ac61ee647f83df1181bf2435168fbe8e692"
+      }
+    }
+  ],
+  "transactions": [
+    {
+      "id": "txn_f3da701d1859",
+      "scope": "prod-eu-1",
+      "actor": "system:serviceaccount:widget-system:widget-controller",
+      "context": "system:serviceaccount:widget-system:widget-controller via widget-controller",
+      "from": "2026-11-05T11:00:00Z",
+      "to": "2026-11-05T11:00:00Z",
+      "events": [
+        "9e2a0001-5b7c-4d1e-8f30-6a7b8c9d0e1f"
+      ],
+      "resources": [
+        "rolloutwatches.widgets.example.com/shop/web"
+      ],
+      "outcome": "out-of-band",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium"
+    },
+    {
+      "id": "txn_18ddf4089fe5",
+      "scope": "prod-eu-1",
+      "actor": "dana@example.com",
+      "context": "dana@example.com via kubectl",
+      "from": "2026-11-05T11:05:00Z",
+      "to": "2026-11-05T11:05:00Z",
+      "events": [
+        "9e2a0002-5b7c-4d1e-8f30-6a7b8c9d0e1f"
+      ],
+      "resources": [
+        "policies.widgets.example.com/payments/default"
+      ],
+      "outcome": "out-of-band",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium"
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "exc_22ef081b4691",
+      "kind": "out-of-band",
+      "scope": "prod-eu-1",
+      "transaction": "txn_18ddf4089fe5",
+      "resources": [
+        "policies.widgets.example.com/payments/default"
+      ],
+      "actor": "dana@example.com",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium",
+      "events": [
+        "9e2a0002-5b7c-4d1e-8f30-6a7b8c9d0e1f"
+      ],
+      "reverted": false,
+      "resolution": "still-live",
+      "signals": [
+        "kubectl-agent"
+      ],
+      "rule_set": {
+        "name": "observe-default",
+        "version": "2026.11.3",
+        "digest": "587457146cf53b041c55da4f17594ac61ee647f83df1181bf2435168fbe8e692"
+      }
+    },
+    {
+      "id": "exc_fc13635f8108",
+      "kind": "out-of-band",
+      "scope": "prod-eu-1",
+      "transaction": "txn_f3da701d1859",
+      "resources": [
+        "rolloutwatches.widgets.example.com/shop/web"
+      ],
+      "actor": "system:serviceaccount:widget-system:widget-controller",
+      "coverage": "out-of-band-detected",
+      "tier": 2,
+      "severity": "medium",
+      "events": [
+        "9e2a0001-5b7c-4d1e-8f30-6a7b8c9d0e1f"
+      ],
+      "reverted": false,
+      "resolution": "still-live",
+      "signals": [
+        "service-account.unknown"
+      ],
+      "rule_set": {
+        "name": "observe-default",
+        "version": "2026.11.3",
+        "digest": "587457146cf53b041c55da4f17594ac61ee647f83df1181bf2435168fbe8e692"
+      }
+    }
+  ],
+  "alerts": [],
+  "health": {
+    "prod-eu-1": "healthy"
+  }
+}
