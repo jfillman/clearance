@@ -170,8 +170,8 @@ func TestSvcStepReportsChainAndStoreFailuresAndRecovers(t *testing.T) {
 	}
 	now.Store(int64(time.Minute))
 	status := s.Status(bg)
-	if status.State != ledger.StateStalled || !strings.Contains(status.Detail, "head boom") || !status.Holding {
-		t.Fatalf("status %+v, want stalled naming the chain error and holding", status)
+	if status.State != ledger.StateStalled || !strings.Contains(status.Detail, "head boom") || !strings.Contains(status.Detail, "put boom") || !status.Holding {
+		t.Fatalf("status %+v, want stalled naming the chain and checkpoint errors and holding", status)
 	}
 
 	// A different failure text is a new event and is logged again.
@@ -576,5 +576,136 @@ func TestSvcNewSecretStoreWithoutAPodNamespace(t *testing.T) {
 	s, err := ledger.NewSecretStore("rel-key")
 	if err == nil || s != nil || !strings.Contains(err.Error(), "namespace") {
 		t.Fatalf("%v %v", s, err)
+	}
+}
+
+// After a restart with records waiting since a checkpoint stored 48 hours ago, the ledger reports a 48-hour wait, not
+// one counted from the restart.
+func TestSvcStallAgeSurvivesARestart(t *testing.T) {
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	st := newChain(t)
+	dir := logDir(t)
+	appendN(t, st, "a", 3)
+	now := time.Now()
+	then := func() time.Time { return now.Add(-48 * time.Hour) }
+	s, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, then, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, "3 witnessed", witnessedAll(s, st))
+	closeSvc(t, s)
+	appendN(t, st, "b", 2) // these wait, and no checkpoint follows
+
+	s2, err := ledger.Open(bg, lab.config(dir, logKey(k)), st, st, func() time.Time { return now }, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s2)
+	status := s2.Status(bg)
+	if status.State != ledger.StateStalled || !strings.Contains(status.Detail, "2 records have waited 48h0m0s") {
+		t.Fatalf("status after the restart %+v, want stalled for 48h", status)
+	}
+
+	// Without records waiting, a restart starts no clock.
+	lab2, dir2 := newLab(t, k), logDir(t)
+	st2 := newChain(t)
+	appendN(t, st2, "a", 2)
+	s3, err := ledger.Open(bg, lab2.config(dir2, logKey(k)), st2, st2, nil, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, s3, "2 witnessed", witnessedAll(s3, st2))
+	closeSvc(t, s3)
+	s4, err := ledger.Open(bg, lab2.config(dir2, logKey(k)), st2, st2, func() time.Time { return now.Add(48 * time.Hour) }, quiet())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s4)
+	if status := s4.Status(bg); status.State != ledger.StateCurrent {
+		t.Fatalf("a restart with nothing waiting: %+v", status)
+	}
+}
+
+// svcMarking is a checkpoint store that marks records in batches the way Postgres does, counting the calls.
+type svcMarking struct {
+	*memory.Store
+	mu     sync.Mutex
+	marked int64
+	calls  int
+	fail   error
+}
+
+func (m *svcMarking) MarkCheckpointed(_ context.Context, below int64, batch int) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls++
+	if m.fail != nil {
+		return 0, m.fail
+	}
+	n := max(0, min(int64(batch), below-m.marked))
+	m.marked += n
+	return int(n), nil
+}
+
+func (m *svcMarking) state() (marked int64, calls int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.marked, m.calls
+}
+
+// The records under a stored checkpoint are marked over several rounds, at most the budget of batches each, while the
+// checkpoint counts as witnessed from the moment it is stored; a marking failure is logged once and retried.
+func TestSvcMarksABacklogInBatchesOverSeveralRounds(t *testing.T) {
+	defer ledger.SetMarkPace(1, 2)()
+	k := newKey(t, origin)
+	lab := newLab(t, k)
+	chain := newChain(t)
+	appendN(t, chain, "a", 7)
+	st := &svcMarking{Store: chain, fail: errors.New("mark boom")}
+	var logs svcLogBuf
+	s, err := ledger.Open(bg, lab.config(logDir(t), logKey(k)), chain, st, nil, svcLogger(&logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeSvc(t, s)
+	run(t, s, "7 witnessed", witnessedAll(s, chain))
+	if status := s.Status(bg); status.State != ledger.StateCurrent || status.Holding {
+		t.Fatalf("a stored checkpoint whose records are not marked yet: %+v", status)
+	}
+	for i := 0; i < 3; i++ {
+		s.Step(bg)
+	}
+	if n := strings.Count(logs.String(), "marking records checkpointed failed"); n != 1 {
+		t.Fatalf("the marking failure was logged %d times, want once:\n%s", n, logs.String())
+	}
+
+	st.mu.Lock()
+	st.fail, st.calls = nil, 0
+	st.mu.Unlock()
+	rounds := 0
+	for {
+		_, before := st.state()
+		s.Step(bg)
+		rounds++
+		marked, after := st.state()
+		if after-before > 2 {
+			t.Fatalf("round %d made %d marking calls, the budget is 2", rounds, after-before)
+		}
+		if marked == 7 {
+			break
+		}
+		if rounds > 10 {
+			t.Fatalf("the backlog does not drain: %d marked", marked)
+		}
+	}
+	if rounds != 4 { // 7 records, 1 a batch, 2 batches a round
+		t.Fatalf("drained in %d rounds, want 4", rounds)
+	}
+	_, before := st.state()
+	s.Step(bg)
+	s.Step(bg)
+	if _, after := st.state(); after != before {
+		t.Fatalf("a drained ledger made %d more marking calls", after-before)
 	}
 }

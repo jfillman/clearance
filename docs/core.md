@@ -635,8 +635,12 @@ row; only a party outside the database catches a chain that was rebuilt consiste
   inconsistent proof) is rejected however the log signed it.
 - **The assurance state** of a record, beside it and never hashed (`clearance_evidence.assurance`), moves from
   `recorded-not-checkpointed` to `checkpointed` when its hash is under a witnessed checkpoint. The checkpoint is stored
-  in `clearance_ledger_checkpoints` and the rows under it are updated in one transaction. clearance-api and the record
-  views already read the column, so they show it.
+  in `clearance_ledger_checkpoints` first, in a short transaction of its own; the ledger then marks the rows under it in
+  batches of 5,000, up to 20 batches a round, so a large backlog drains over a few rounds and cannot push the checkpoint
+  past the store's statement timeout. Until its batch is marked, a record under a stored checkpoint still reads
+  `recorded-not-checkpointed`: that under-claims, and only for the seconds or minutes the marking takes. The gate
+  settles tier 3 changes from the stored checkpoint, not from the marking. clearance-api and the record views already
+  read the column, so they show it.
 - **The outage knob** (`CLEARANCE_LEDGER_TIER3_WAIT`, default on): while evidence cannot be checkpointed, a **tier 3**
   change whose approvals are all in does not clear. It stays `holding` with `evidence_wait` on the change
   (`assurance: waiting-for-checkpoint` and the ledger's reason), its `deploy.clear` record says so, and the core's
@@ -647,7 +651,9 @@ row; only a party outside the database catches a chain that was rebuilt consiste
 "Cannot be checkpointed" is: every witness's last answer was a failure (down, timing out, 5xx), or a witness rejected the
 log's checkpoint, or records have waited longer than `CLEARANCE_LEDGER_STALL_AFTER` for a witnessed checkpoint. With
 several witnesses and a quorum below all of them, one witness down does not hold anything unless checkpoints stop
-advancing (the stall clock).
+advancing (the stall clock). The stall clock survives a restart: a core that starts with records waiting counts their
+wait from the last stored checkpoint, not from its own start. A `stalled` detail names the last failure to add records
+or to record a checkpoint, when there is one.
 
 ### The state, in `GET /readyz`
 
@@ -1474,8 +1480,9 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
   migration, every session read-only. Every statement runs under a statement timeout and a context deadline.
 - **The ledger's checkpoints** (C-3) are `clearance_ledger_checkpoints` (size, origin, root, the signed note, time), created
   the same way; `store.Ledger` is the interface, implemented by `store/pg` and `store/memory`
-  (`PutLedgerCheckpoint` also sets `assurance = 'checkpointed'` on the rows under it, in one transaction, and refuses
-  a checkpoint that would shrink or fork the one held).
+  (`PutLedgerCheckpoint` refuses a checkpoint that would shrink or fork the one held; `MarkCheckpointed` then sets
+  `assurance = 'checkpointed'` on the rows under it, one primary-key range of at most 5,000 rows per statement and
+  transaction, in seq order, resuming where it stopped).
 - **The ledger's public keys** (C-19) are `clearance_ledger_keys` (key id, origin, 32-byte public key, `not_before`,
   `not_after`), migration 2 (an expand migration: the previous core runs on it). `store.LedgerKeyReader` and
   `store.LedgerKeyWriter` (on a transaction) are the interfaces; the rules (`store.CheckAddLedgerKey`: one open key per

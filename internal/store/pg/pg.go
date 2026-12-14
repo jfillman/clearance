@@ -361,6 +361,9 @@ type Store struct {
 	// guard is UnlessSuspect's gate: an fn holds it shared, EnterChainSuspect takes it exclusively once after the swap, so
 	// it returns only when every fn that saw the store clean has finished. It is never held with mu.
 	guard sync.RWMutex
+
+	// mark is MarkCheckpointed's cursor (internal/store/pg/ledger.go).
+	mark markCursor
 }
 
 var _ store.Store = (*Store)(nil)

@@ -464,6 +464,7 @@ func (f *fixedLedger) LedgerCheckpoint(context.Context) (store.LedgerCheckpoint,
 	return f.cp, nil
 }
 func (f *fixedLedger) PutLedgerCheckpoint(context.Context, store.LedgerCheckpoint) error { return nil }
+func (f *fixedLedger) MarkCheckpointed(context.Context, int64, int) (int, error)         { return 0, nil }
 
 // Done-when (ledger half): a witness outage makes tier 3 evidence wait, and the state says so.
 func TestWitnessOutageHoldsAndRecovers(t *testing.T) {

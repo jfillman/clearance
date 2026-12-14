@@ -18,3 +18,11 @@ func SetDrainBound(d time.Duration) time.Duration {
 	drainBound = d
 	return old
 }
+
+// SetMarkPace sets how many records one marking call covers and how many calls one Step makes; it returns a func that
+// restores both.
+func SetMarkPace(batch, budget int) (restore func()) {
+	ob, obu := markBatch, markBudget
+	markBatch, markBudget = batch, budget
+	return func() { markBatch, markBudget = ob, obu }
+}

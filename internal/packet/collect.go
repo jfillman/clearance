@@ -124,7 +124,7 @@ func readLedger(ctx context.Context, r store.Reader, c *chain, p Params) (*ledge
 }
 
 // assurance is the record's assurance state: checkpointed once a witnessed checkpoint covers its seq (store.Ledger's
-// PutLedgerCheckpoint marks exactly the records below the checkpoint's size), else recorded-not-checkpointed.
+// MarkCheckpointed marks exactly the records below the checkpoint's size), else recorded-not-checkpointed.
 func (ls *ledgerState) assurance(seq int64) string {
 	if ls.cp != nil && seq < ls.cp.Size {
 		return store.AssuranceCheckpointed

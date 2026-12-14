@@ -91,6 +91,9 @@ type Service struct {
 	progress  time.Time // when records last started waiting or a checkpoint last advanced
 	witness   map[string]WitnessStatus
 	feedErr   string
+	obsErr    string // the last checkpoint attempt's failure ("" when it did not fail)
+	marked    int64  // the records below this are known marked checkpointed in the store (drain)
+	markErr   string
 
 	closeOnce sync.Once
 }
@@ -160,6 +163,11 @@ func Open(ctx context.Context, cfg Config, chain Chain, st store.Ledger, clock f
 		s.witnessed = held.Size
 	}
 	s.chainN, s.progress = seq+1, clock()
+	if have && s.chainN > held.Size && !held.At.IsZero() {
+		// Records have waited since the last stored checkpoint at the latest, not since this process started: a stall
+		// that outlived a restart keeps its age.
+		s.progress = held.At
+	}
 	s.ledgerN, _ = s.lg.Size(ctx)
 	return s, nil
 }
@@ -289,7 +297,56 @@ func (s *Service) Step(ctx context.Context) {
 		s.mu.Unlock()
 	}
 	if err := s.observe(ctx); err != nil && ctx.Err() == nil {
+		s.mu.Lock()
+		s.obsErr = err.Error()
+		s.mu.Unlock()
 		s.log.Error("ledger: recording a checkpoint failed", "error", err.Error())
+	} else if err == nil {
+		s.mu.Lock()
+		s.obsErr = ""
+		s.mu.Unlock()
+	}
+	s.drain(ctx)
+}
+
+// markBatch is how many records one MarkCheckpointed call marks, markBudget how many calls one round makes: a large
+// backlog under a new checkpoint drains over a few rounds without holding up the feed.
+var (
+	markBatch  = store.MarkBatch
+	markBudget = 20
+)
+
+// drain marks the records under the witnessed checkpoint checkpointed in the store, at most markBudget batches a round.
+// The checkpoint itself is already stored (observe), and the gate settles from it, so a record that still reads
+// recorded-not-checkpointed meanwhile only under-claims.
+func (s *Service) drain(ctx context.Context) {
+	s.mu.Lock()
+	below, done := s.witnessed, s.marked
+	s.mu.Unlock()
+	if done >= below {
+		return
+	}
+	for i := 0; i < markBudget; i++ {
+		n, err := s.st.MarkCheckpointed(ctx, below, markBatch)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			s.mu.Lock()
+			changed := s.markErr != err.Error()
+			s.markErr = err.Error()
+			s.mu.Unlock()
+			if changed {
+				s.log.Error("ledger: marking records checkpointed failed", "error", err.Error())
+			}
+			return
+		}
+		if n < markBatch {
+			s.mu.Lock()
+			s.marked, s.markErr = max(s.marked, below), ""
+			s.mu.Unlock()
+			return
+		}
 	}
 }
 
@@ -384,6 +441,9 @@ func (s *Service) Status(_ context.Context) Status {
 		st.Detail = fmt.Sprintf("%d records have waited %s for a witnessed checkpoint", pending, waited.Truncate(time.Second))
 		if s.feedErr != "" {
 			st.Detail += " (" + s.feedErr + ")"
+		}
+		if s.obsErr != "" {
+			st.Detail += " (recording a checkpoint: " + s.obsErr + ")"
 		}
 	case pending > 0:
 		st.State = StateCheckpointing
