@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,6 +58,37 @@ func TestCoreAlertsRender(t *testing.T) {
 		if get(r, "alert") == "ClearanceChainVerificationStale" && !strings.HasSuffix(get(r, "expr").(string), "> 180000") {
 			t.Errorf("3000m is 180000 s: %v", get(r, "expr"))
 		}
+	}
+}
+
+// The ledger's group (clearance-ledger) is part of the same opt-in PrometheusRule: absent with core.alerts.enabled unset,
+// present beside the chain group with it on, with ClearanceLedgerStalled twice (critical with tier 3 wait, warning without)
+// and ClearanceLedgerCheckpointFailing, each selecting only this release's series.
+func TestCoreLedgerAlertsRenderOnlyWithAlertsOn(t *testing.T) {
+	for _, o := range render(t, "-f", valuesFile("full-values.yaml"), "--set", "core.metricsListen=:9090") {
+		if o["kind"] == "PrometheusRule" {
+			t.Fatalf("a PrometheusRule rendered with core.alerts.enabled unset: %v", get(o, "metadata", "name"))
+		}
+	}
+	rule := find(render(t, alertArgs()...), "PrometheusRule", "t-clearance-core")
+	if rule == nil {
+		t.Fatal("no PrometheusRule with core.alerts.enabled")
+	}
+	groups := get(rule, "spec", "groups").([]any)
+	if len(groups) != 2 || get(groups[0], "name") != "clearance-chain" || get(groups[1], "name") != "clearance-ledger" {
+		t.Fatalf("groups %v", groups)
+	}
+	var got []string
+	for _, r := range get(groups[1], "rules").([]any) {
+		got = append(got, fmt.Sprintf("%v/%v/%v", get(r, "alert"), get(r, "labels", "severity"), get(r, "for")))
+		expr := get(r, "expr").(string)
+		if !strings.Contains(expr, `namespace="clearance", app_kubernetes_io_instance="t"`) {
+			t.Errorf("%v does not select this release's series: %s", get(r, "alert"), expr)
+		}
+	}
+	want := "ClearanceLedgerStalled/critical/15m,ClearanceLedgerStalled/warning/15m,ClearanceLedgerCheckpointFailing/warning/10m"
+	if strings.Join(got, ",") != want {
+		t.Errorf("ledger alerts %v, want %s", got, want)
 	}
 }
 
