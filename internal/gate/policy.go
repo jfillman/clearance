@@ -238,11 +238,10 @@ func (p Policy) View() PolicyView {
 	}
 }
 
+// nonNil is a copy of s that is never nil, so it is a JSON list, never null (an empty s too: append to a nil slice
+// with nothing appended stays nil).
 func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return append([]string(nil), s...)
+	return append([]string{}, s...)
 }
 
 // Tightened applies a repo's clearance.yaml. Allowed: tiers.3.{kinds,paths,fields} (add), tiers.2.{kinds,paths}

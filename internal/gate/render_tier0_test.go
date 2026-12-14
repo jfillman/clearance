@@ -1,7 +1,9 @@
 package gate_test
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/gate"
@@ -94,5 +96,20 @@ func TestIssue394RenderReproCases(t *testing.T) {
 	out := f.register(t, "ci", change(map[string]any{"objects": []any{}, "treeDigest": emptyTree}))
 	if out.State != gate.StateCleared || out.Tier != 1 || !slices.Contains(out.Subject.Flags, gate.FlagUnboundTree) {
 		t.Fatalf("empty tree: %s tier %d %+v", out.State, out.Tier, out.Reasons)
+	}
+}
+
+// A held change's requirement names its outside groups as a JSON list, never null, also when the policy has none (the
+// published schema and the Python client read a list): a hold on a core with no outside groups set is now a common case.
+func TestAHoldWithNoOutsideGroupsListsNone(t *testing.T) {
+	pol := baseline
+	pol.OutsideGroups = []string{}
+	c := mustClassify(t, change(map[string]any{"checks": withChecks("")}), pol)
+	if c.Requirement == nil || c.Requirement.OutsideGroups == nil {
+		t.Fatalf("%+v", c.Requirement)
+	}
+	raw, err := json.Marshal(c.Requirement)
+	if err != nil || !strings.Contains(string(raw), `"outsideGroups":[]`) {
+		t.Fatal(string(raw), err)
 	}
 }
