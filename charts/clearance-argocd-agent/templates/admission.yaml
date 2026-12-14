@@ -26,12 +26,14 @@
 # With no active grant a Deny binding refuses everything the controller writes there; a missing param is a binding
 # error, which Warn cannot soften, hence Allow while in Warn.
 #
-# Two policies:
+# Three policies:
 #   clearance-protected-writes  Argo CD's application-controller (and nobody else) may create or update an object in a
 #                               namespace labelled <legacy group>/protected=true only if the object carries
 #                               the rendered stamp annotation and the namespace's one active, valid ClearanceGrant
 #                               lists the object (<group>/<kind>/<name>) at exactly that hash, in its own objects or in one entry of its `carried`
 #                               trees (the other live cleared trees; see docs/gate.md).
+#   clearance-argocd-limits     no param: Argo CD's application-controller may not write a subresource, Endpoints or
+#                               EndpointSlices in a protected namespace, nor take the protected label off a namespace.
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status.
 #
 # The policy has no clock for an UPDATE (I-44): expiry reaches it only through the agent's status.valid. The grant-expiry
@@ -114,8 +116,7 @@ spec:
     - name: waitpod
       expression: >-
         has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
-        has(object.metadata.labels) && '{{ $legacy }}/injected' in object.metadata.labels &&
-        object.metadata.labels['{{ $legacy }}/injected'] == 'wait' &&
+        has(object.metadata.labels) && '{{ $legacy }}/injected' in object.metadata.labels && object.metadata.labels['{{ $legacy }}/injected'] == 'wait' &&
         'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
         has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
         has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
@@ -290,6 +291,75 @@ spec:
     selector:
       matchLabels: {{ "{" }}{{ $g }}/active: "true"{{ "}" }}
     parameterNotFoundAction: {{ if $deny }}Deny{{ else }}Allow{{ end }}
+---
+# What clearance-protected-writes cannot see, for Argo CD's application controller only. It has no param, so it matches
+# nobody else and the control plane's own writes (kubelet status, the controller-manager's Endpoints and EndpointSlices,
+# an HPA's scale) are never refused. In a namespace labelled <legacy group>/protected=true it refuses:
+#   - a write to any subresource (scale, status, ...): /scale reaches spec.replicas with no stamp and no grant entry;
+#   - a CREATE, UPDATE or DELETE of Endpoints or EndpointSlices, which the gate excludes for the control plane and
+#     which steer a selector-less Service;
+# and, cluster-scoped, an UPDATE of a Namespace that carries the protected label set to "true" and would no longer: the
+# label is the gate's namespace selector, so removing it lifts the gate. A person with RBAC on Namespaces removes it by
+# hand first (docs/gate.md); Argo's later write of the Namespace without the label is then admitted.
+# namespaceObject (not a namespaceSelector) finds the protected namespace: for a Namespace UPDATE the API server matches
+# a selector against the NEW labels, which no longer carry the label. So every write the rules name by Argo's controller
+# is evaluated, and only those in a protected namespace (or that unprotect one) are refused.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: clearance-argocd-limits{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - {apiGroups: ["*"], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: ["*/*"], scope: Namespaced}
+      - {apiGroups: [""], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [endpoints]}
+      - {apiGroups: ["discovery.k8s.io"], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [endpointslices]}
+      - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces]}
+  matchConditions:
+    - name: argocd-application-controller
+      expression: >-
+        has(request.userInfo) && has(request.userInfo.username) &&
+        request.userInfo.username == '{{ $argoUser }}'
+  # The namespace is read in variables, not in matchConditions: the API server gives match conditions no namespaceObject.
+  variables:
+    - name: label
+      expression: "'{{ $legacy }}/protected'"
+    - name: protected
+      expression: >-
+        namespaceObject != null && has(namespaceObject.metadata) && has(namespaceObject.metadata.labels) &&
+        variables.label in namespaceObject.metadata.labels && namespaceObject.metadata.labels[variables.label] == 'true'
+    - name: unprotects
+      expression: >-
+        has(request.resource) && has(request.resource.resource) && request.resource.resource == 'namespaces' &&
+        (!has(request.subResource) || request.subResource == '') &&
+        oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.labels) &&
+        variables.label in oldObject.metadata.labels && oldObject.metadata.labels[variables.label] == 'true' &&
+        !(object != null && has(object.metadata) && has(object.metadata.labels) &&
+          variables.label in object.metadata.labels && object.metadata.labels[variables.label] == 'true')
+  validations:
+    - expression: "!variables.protected || !has(request.subResource) || request.subResource == ''"
+      messageExpression: >-
+        'Argo CD may not write the ' + request.resource.resource + '/' + request.subResource +
+        ' subresource in a protected namespace: it is not checked against the grant'
+    - expression: "!variables.protected || !(request.resource.resource in ['endpoints', 'endpointslices'])"
+      messageExpression: >-
+        'Argo CD may not write ' + request.resource.resource + ' in a protected namespace: they are not checked against the grant'
+    - expression: "!variables.unprotects"
+      messageExpression: >-
+        'Argo CD may not remove ' + variables.label + '=true from a namespace: a person with RBAC on Namespaces removes it first (docs/gate.md)'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: clearance-argocd-limits{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  policyName: clearance-argocd-limits{{ $sfx }}
+  validationActions: [{{ if $deny }}Deny{{ else }}Warn{{ end }}, Audit]
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy

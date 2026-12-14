@@ -195,7 +195,7 @@ gate:
 
 # The admission policy and its two bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
 # default): nothing renders, and an installer that renders the policy itself is unchanged. true: ValidatingAdmissionPolicy
-# and binding clearance-protected-writes and clearance-grant-writer, named from productDomain (domainMigration.step 3
+# and binding clearance-protected-writes, clearance-argocd-limits and clearance-grant-writer, named from productDomain (domainMigration.step 3
 # only), writing as argocd.applicationControllerServiceAccount (required) and the agent's own service account; Warn
 # while gate.enforce is false, Deny when true. The wait Job's pins come from waitJob.* (empty waitJob.image: no exemption).
 # Apply the policy in a LATER Argo CD sync wave than grantExpiry's webhook (see grantExpiry.syncWaves): its Deny may only

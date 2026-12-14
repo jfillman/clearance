@@ -39,7 +39,7 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
 | Reserved first-party kind prefix (SDK) | `dev.clearance.` (the SDK-1 placeholder) | the reverse of `D` plus a dot (`example.clearance.`) |
 | The SDK-1 schemas' `$id` base | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
-| Admission policies | `clearance-protected-writes`, `clearance-grant-writer` | the same names with `.D` appended |
+| Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` | the same names with `.D` appended |
 
 `D` is a lower-case DNS name of two or more labels. `product.Names` holds the derivations, and nothing else spells a
 product name. The legacy names are spelled in `internal/product/product.go` only, which is recorded as the one

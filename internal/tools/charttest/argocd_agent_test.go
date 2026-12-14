@@ -413,6 +413,14 @@ func withoutAgentPreviousURL(docs map[string]obj) map[string]obj {
 	return docs
 }
 
+// withoutArgoCDLimits drops the clearance-argocd-limits policy and binding, which 0.66.0 did not render (CF-24 added them;
+// TestAdmissionArgoCDLimits covers them).
+func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
+	delete(docs, "ValidatingAdmissionPolicy/<nil>/clearance-argocd-limits")
+	delete(docs, "ValidatingAdmissionPolicyBinding/<nil>/clearance-argocd-limits")
+	return docs
+}
+
 // CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden
 // file is that render, made from the 0.66.0 chart: admission on with every optional pin, the grant-expiry webhook on).
 // The comparison is of the decoded documents (Helm's order differs between releases); both sides are non-empty.
@@ -425,7 +433,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
-	want, have := decodeDocs(t, string(golden)), withoutAgentPreviousURL(decodeDocs(t, got))
+	want, have := decodeDocs(t, string(golden)), withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, got)))
 	for _, k := range []string{"ValidatingAdmissionPolicy/<nil>/clearance-protected-writes", "Deployment/<nil>/clearance-argocd-agent"} {
 		if want[k] == nil || have[k] == nil {
 			t.Fatalf("%s is missing from a render (golden %d documents, got %d)", k, len(want), len(have))
@@ -450,7 +458,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		t.Error("waitJob.statusURL is empty but the render mentions it")
 	}
 	// Explicitly empty is the same as unset.
-	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutAgentPreviousURL(decodeDocs(t, off)), have) {
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, off))), have) {
 		t.Error("waitJob.statusURL= differs from unset")
 	}
 }
