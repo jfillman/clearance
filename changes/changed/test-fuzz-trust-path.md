@@ -1,1 +1,0 @@
-- Tests: fuzz targets for the attestation bundle parser, the verifier's packet reader and the policy bundle loader.

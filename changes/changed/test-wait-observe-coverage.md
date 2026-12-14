@@ -1,1 +1,0 @@
-- Tests: the Argo CD PreSync wait (binary exit codes, bad configuration, chain-suspect handling, retries) and the observation record checks (every refusal path, Secret guard, health and resolution shapes) are covered much more fully, plus a doc comment on `KubeObjectKey`; no behaviour change.

@@ -1,1 +1,0 @@
-- Tests: `internal/attest` (offline bundle verification, inclusion proofs, trusted-root windows, statement shape) and `internal/kinds` (kind-document refusals, item-type classification, binding) cover the refusal branches; no product code changes.

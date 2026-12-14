@@ -13,6 +13,102 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-14
+
+### Added
+
+- **Proposer kind `system` (CF-21; additive, a new value in the public contract).** A change a Clearance component
+  registers on its own, with no person or agent behind it that Clearance can name, now records `proposerKind: system`
+  (`proposer_kind` on the change, in the token's and the attestation's `provenance`, and as the GRC push's `origin`). The
+  classifier treats it exactly as `person`: same tier, reasons and decision. The request parser and the change-request
+  schema accept it; any other unknown kind is still refused. The Go and Python clients already carry the kind as a plain
+  string, so older clients accept it too; code that switches on the kind should treat `system` as `person`
+  (`docs/gate.md`, "Proposer kinds"; `docs/consumers.md`). `clearance register` and `clearance terraform` accept it in
+  `--proposer-kind`, as they accept every kind the core does.
+
+### Changed
+
+- CI: released sections of `CHANGELOG.md` are frozen. A new `changelog-frozen` job in the go workflow checks that each
+  version's section reads as it did at its tag, so an entry added inside a released section (a branch cut before the
+  release and merged after it) fails the pull request instead of rewriting that release's notes. Four sections edited
+  after their tags before this check (0.43.0, 0.57.0, 0.62.0, 0.68.1) are pinned as they are. Contributor process only.
+
+- The upgrade test (`.github/workflows/upgrade.yaml`) now also starts from the latest patch of the minor before the latest
+  tag's minor, besides the latest earlier tag (one run when there is no earlier minor): 1.0 criterion 9. The legs come from
+  the tags alone (`tools/upgrade-test/plan.sh`), not from `VERSION`, so the release run tests the same two (with the latest
+  tag v0.68.2: v0.68.2 and the latest v0.67.x). CI only; no product, chart or artefact change.
+
+- Docs: `docs/quickstart-kind.md` lists kind v0.33.0 or later as a prerequisite when kind runs on Podman 6. With kind v0.32.0 and Podman 6.x, `kind get clusters` fails with an error (fixed upstream in kind v0.33.0, kubernetes-sigs/kind#4203). No behaviour change.
+
+- Tests: `internal/argosrc` (76.7% to 87.3%) and `internal/pyyaml` (79.1% to 95.1%) gain tests for paths that leave the
+  checkout, refused source fields, fetch and unpack failures, and PyYAML's quirks and refusals; no product code changes.
+
+- Tests: `internal/attest` (offline bundle verification, inclusion proofs, trusted-root windows, statement shape) and `internal/kinds` (kind-document refusals, item-type classification, binding) cover the refusal branches; no product code changes.
+
+- Tests: `cmd/clearance` coverage rises from 68.9% to 75.5%, with a re-exec of the built binary under an
+  explicit environment: usage and exit codes, the exit code of each api answer, JSON and table output, and no token, DSN
+  password or credential in any output.
+
+- Tests only: `internal/decide` statement coverage rises from 53.6% to 86.7% (session open and spawn, model calls, request
+  validation, limit narrowing, degraded bundles and fail-closed paths). No behaviour change.
+
+- Tests: `internal/directory/backstage` (the owner and group lookup behind approval, now including the person's-apps
+  lookup, cache expiry and fail-closed answers) and `internal/compat` (version parsing, row selection and provider bounds)
+  are covered above 97%; no product code changes.
+
+- Tests: fuzz targets for the attestation bundle parser, the verifier's packet reader and the policy bundle loader.
+
+- Tests: the gate's resolutions (single and bulk), clearance tokens and exception reports are covered, including who may
+  resolve, a bulk call that skips items, and the tokens a verifier refuses (internal/gate).
+
+- Tests only: `internal/store/pg/iamauth` coverage rises from 59.3% to 100%, covering the default credential chain and token-minting error paths with fake credentials and no cloud calls.
+
+- Tests: `internal/ledger` and `internal/receipt` gain tests for checkpoint-note verification, offline inclusion proofs, the witness protocol's refusals, key loading and the receipt payload rules.
+
+- Tests: observe-k8s's command (run configuration and refusals, `main` dispatch and exit codes, policy and normalize errors,
+  the export poll loop) and observe-aws's detector (credentials, SigV4 calls, Terraform plan, evidence paging, detection
+  windows and de-duplication) gain tests; no product code changes.
+
+- Tests only: the Argo CD plugin's sandbox refusal paths (a network namespace or Landlock refused after a good probe, require against try), the render cache's whole-entry and recorded-decision checks, and the step-limit classifier are now covered (`providers/argocd/cmp` 81.8% to 83.6%).
+
+- Test coverage of `internal/gate/render` (74.5% to 97%) and `internal/statement` (74.9% to 95%): refusal and fail-closed paths pinned by new tests. No behaviour change.
+
+- Tests only: `internal/store/memory` coverage rises from 64.0% to 94.6% (closed-store and finished-transaction errors on every call, record limits and cursors, concurrent appends, and the sync-stream store). No behaviour change.
+
+- Tests only: `internal/token` coverage rises from 74.1% to 99.1% (expiry and clock-skew edges, issuer, algorithm, key-set and
+  rotation refusals, malformed envelopes, JWTs and feeds, signer failures). No behaviour change.
+
+- Tests only: `internal/verify` now has tests for the acceptance-receipt and change-attestation checks (fixtures are generated in the test; no network, no committed keys or certificates).
+
+- Tests for the two command binaries that had none: `clearance-verify` (every refusal of `verify.Main` is exit 2, an empty or altered packet is exit 1, a missing statement or sample file is never a pass) and `clearance-slack` (version, each configuration refusal is exit 2, an unreachable database is exit 1, no secret is printed). No behaviour change.
+
+- Tests: the Argo CD PreSync wait (binary exit codes, bad configuration, chain-suspect handling, retries) and the observation record checks (every refusal path, Secret guard, health and resolution shapes) are covered much more fully, plus a doc comment on `KubeObjectKey`; no behaviour change.
+
+### Fixed
+
+- The Argo CD plugin no longer records a person as the proposer of every change it registers: it sees a pushed commit,
+  not who pushed it, and now registers with proposer kind `system` (was `person`; the proposer stays `system:argocd-cmp`).
+  No decision changes; only the recorded kind does.
+
+- Test only: `TestPerEventPathUnderOneMillisecond` (`internal/observe/pipeline`) no longer fails on a loaded runner or under
+  `-race`. It checked the mean of one long run, which included every time the scheduler took the CPU away; it now checks
+  the fastest of 200 short rounds, so the 1 ms budget is unchanged but the figure no longer depends on machine load.
+
+- The evidence ledger records a witnessed checkpoint however large the backlog of records waiting for one. Storing a
+  checkpoint marked every record under it `checkpointed` in the same statement, so a large enough backlog made that
+  statement exceed the store's statement timeout; it was cancelled and retried on every round, never succeeded, and
+  the ledger stayed `stalled` (holding tier 3 changes with `CLEARANCE_LEDGER_TIER3_WAIT` on). The checkpoint is now
+  stored on its own and the records under it are marked afterwards in batches of 5,000, so a backlog drains over a
+  few rounds; tier 3 changes settle as soon as the checkpoint is stored. A `stalled` ledger's wait is now counted from
+  the last stored checkpoint across a restart, and its detail names the last checkpoint failure.
+
+- observe-k8s: a rule that names a kind (noise rules, `rules.extraNoise`, the Crossplane composite and composed kinds,
+  controller children, governed scopes) now matches a custom resource's audit events that do not carry the kind (a
+  Metadata-level event, a patch, a status update), by the resource being a plural of the kind (`rolloutwatches` is a
+  `RolloutWatch`, `policies` a `Policy`). Before, the kind guessed from the resource was misspelt (`Rolloutwatche`) and such
+  writes were recorded out-of-band. A guessed kind is now the resource made singular, and the assessment and exception
+  name the resource and its group (`rolloutwatches.widgets.example.com/<namespace>/<name>`).
+
 ## [0.69.1] - 2026-12-13
 
 ### Added
