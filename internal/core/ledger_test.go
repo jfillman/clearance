@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +113,47 @@ func TestReadyzReportsTheLedgerOnlyWhenItIsOn(t *testing.T) {
 	l, ok := readyz(t, on)["ledger"].(map[string]any)
 	if !ok || l["enabled"] != true || l["tier3_wait"] != true || l["state"] != ledger.StateCurrent || on.Gate.Evidence == nil {
 		t.Fatalf("%v", l)
+	}
+}
+
+// The metrics listener writes the ledger's series only while the ledger is on, and the gate's holding counts either way.
+func TestMetricsWriteTheLedgerOnlyWhenItIsOn(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	scrape := func(c *Core) string {
+		rec := httptest.NewRecorder()
+		MetricsHandler(c.progress).ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+		return rec.Body.String()
+	}
+	off, err := Build(context.Background(), Config{Memory: true, Auth: DevAuthenticator()}, nil, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer off.Close()
+	m := scrape(off)
+	if strings.Contains(m, "clearance_ledger_") {
+		t.Fatalf("ledger off, but ledger series are written:\n%s", m)
+	}
+	if !strings.Contains(m, `clearance_gate_holding{reason="evidence-wait"} 0`+"\n") || !strings.Contains(m, `clearance_gate_holding{reason="approvals"} 0`+"\n") {
+		t.Fatalf("no gate holding series:\n%s", m)
+	}
+
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	lcfg, err := ledger.FromEnv(env(ledgerFiles(t, srv.URL, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	on, err := Build(context.Background(), Config{Memory: true, Auth: DevAuthenticator(), Ledger: lcfg}, nil, quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer on.Close()
+	m = scrape(on)
+	for _, want := range []string{`clearance_ledger_state{state="current"} 1` + "\n", `clearance_ledger_state{state="stalled"} 0` + "\n",
+		"clearance_ledger_pending_records 0\n", "clearance_ledger_last_witnessed_timestamp_seconds 0\n", "clearance_ledger_tier3_wait 1\n",
+		`clearance_ledger_checkpoint_failures_total{reason="mark"} 0` + "\n", `clearance_gate_holding{reason="approvals"} 0` + "\n"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("ledger on: no %q in\n%s", want, m)
+		}
 	}
 }

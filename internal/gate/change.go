@@ -215,11 +215,16 @@ func (c *Change) View() *Change {
 	return c
 }
 
-// Summary is what a record carries about the change (claimed: the verifier described it).
+// Summary is what a record carries about the change (claimed: the verifier described it). ownerMissing is there, true,
+// only when the change has no owner group (no one can give its owner clear: DG-NO-OWNER); it is absent otherwise.
 func (c *Change) Summary() map[string]any {
-	return map[string]any{"id": c.ID, "app": c.App, "env": c.Env, "cluster": c.Cluster, "head": c.Head,
+	m := map[string]any{"id": c.ID, "app": c.App, "env": c.Env, "cluster": c.Cluster, "head": c.Head,
 		"tree": c.TreeDigest, "tier": json.Number(fmt.Sprint(c.Tier)), "state": c.State,
 		"objects": json.Number(fmt.Sprint(len(c.Objects)))}
+	if c.Owner == "" {
+		m["ownerMissing"] = true
+	}
+	return m
 }
 
 // RequirementObj is the requirement, if any.
@@ -356,13 +361,36 @@ func RoleFor(person string, groups map[string]bool, c *Change) (string, error) {
 	if inOutside && outside < req.Outside {
 		return "outside", nil
 	}
+	if req.OwnerGroup == "" && owner < req.Owner {
+		// No one can give an owner clear for an app without an owner group (clearance#408): say so, and how to fix it.
+		return "", gerr("DG-NO-OWNER", fmt.Sprintf("app %s has no owner group, so no one can give its owner clear. Set the app's owner in the "+
+			"directory (or CLEARANCE_GATE_OWNER_FALLBACK) and register the change again; a holding change takes the new owner.", c.App),
+			"docs/directory.md, An app with no owner.", 403)
+	}
 	if groups[req.OwnerGroup] || inOutside {
 		which := "outside"
 		if groups[req.OwnerGroup] {
 			which = "owner"
 		}
-		return "", gerr("DG-FILLED", fmt.Sprintf("the %s requirement is already met; this change still needs %s", which, req.Words()), "", 409)
+		left := Requirement{Owner: max(req.Owner-owner, 0), Outside: max(req.Outside-outside, 0), OwnerGroup: req.OwnerGroup, OutsideGroups: req.OutsideGroups}
+		return "", gerr("DG-FILLED", fmt.Sprintf("the %s requirement is already met; this change still needs %s", which, left.Words()), "", 409)
 	}
-	return "", gerr("DG-FORBIDDEN", fmt.Sprintf("%s is in neither %s nor an outside group (%s)", person, req.OwnerGroup, strings.Join(req.OutsideGroups, ", ")),
-		"Only the app's owner group and the outside group may clear.", 403)
+	return "", gerr("DG-FORBIDDEN", forbiddenWords(person, req), "Only the app's owner group and the outside group may clear.", 403)
+}
+
+// forbiddenWords names the groups a person is in none of, and says so when there is no outside group (never "()").
+func forbiddenWords(person string, req *Requirement) string {
+	outside := "no outside group is configured"
+	if len(req.OutsideGroups) > 0 {
+		outside = "an outside group (" + strings.Join(req.OutsideGroups, ", ") + ")"
+	}
+	switch {
+	case req.OwnerGroup != "" && len(req.OutsideGroups) > 0:
+		return fmt.Sprintf("%s is in neither %s nor %s", person, req.OwnerGroup, outside)
+	case req.OwnerGroup != "":
+		return fmt.Sprintf("%s is not in %s, and %s", person, req.OwnerGroup, outside)
+	case len(req.OutsideGroups) > 0:
+		return fmt.Sprintf("%s is not in %s, and the change has no owner group", person, outside)
+	}
+	return fmt.Sprintf("%s may not clear: the change has no owner group and %s", person, outside)
 }

@@ -38,6 +38,27 @@ type StartProgress struct {
 	bgCount atomic.Int64
 	bgAt    atomic.Int64 // unix seconds; 0 before the first clean pass
 	suspect atomic.Bool
+
+	// live are the metrics of the parts Build wires (the ledger, the gate), set once Build has them; nil before.
+	live atomic.Pointer[liveMetrics]
+}
+
+// liveMetrics writes the ledger's and the gate's metrics on the core's metrics listener.
+type liveMetrics struct {
+	ledger interface{ WriteMetrics(io.Writer) error } // nil: the ledger is off, and no ledger series is written
+	gate   interface{ WriteMetrics(io.Writer) error }
+}
+
+func (l *liveMetrics) write(w io.Writer) error {
+	if l.ledger != nil {
+		if err := l.ledger.WriteMetrics(w); err != nil {
+			return err
+		}
+	}
+	if l.gate != nil {
+		return l.gate.WriteMetrics(w)
+	}
+	return nil
 }
 
 func (p *StartProgress) setVerified(count int64, at time.Time) {

@@ -130,7 +130,7 @@ earlier releases derived from the resource name (`Clearancegrant`); it is harmle
 | `disruption-controller-status` | `kube-system:disruption-controller` | update of the `status` subresource of PodDisruptionBudgets |
 | `external-secrets-status` | `rules.externalSecretsSubject` | update of the `status` subresource of ExternalSecrets |
 | `external-secrets-owned-secrets` (since 0.41.0) | `rules.externalSecretsSubject` | create, update or patch of `Secret`s in the governed namespaces (see below) |
-| `job-controller-wait-job` | `kube-system:job-controller` | the PreSync wait Job `clearance-awaiting-approval` and its pods |
+| `job-controller-wait-job` | `kube-system:job-controller` | the PreSync wait Job `clearance-awaiting-approval-<10 hex>` and its pods (the hash is of the Application's app, environment and cluster, so two Applications in one namespace do not replace each other's wait Job; the rule also accepts the old fixed name `clearance-awaiting-approval`) |
 | `applicationset-status` (since 0.39.1) | the ApplicationSet controller in `argocd.namespace` | update of the `status` subresource of ApplicationSets |
 
 **Why the ExternalSecret rule is by identity and not by ownership.** The Secrets External Secrets refreshes carry an owner

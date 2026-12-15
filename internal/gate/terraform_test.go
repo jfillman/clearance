@@ -377,7 +377,7 @@ func TestTheManifestTreeSubjectAndAnUnboundTree(t *testing.T) {
 		if out.State != "cleared" || !slices.Contains(out.Subject.Flags, gate.FlagUnboundTree) || out.Subject.Digests["sha256"] != "" {
 			t.Fatalf("%s: %s %+v", placeholder, out.State, out.Subject)
 		}
-		if !slices.ContainsFunc(out.Reasons, func(r gate.Reason) bool { return r.Rule == "tree:unbound" && r.Tier == 0 }) {
+		if !slices.ContainsFunc(out.Reasons, func(r gate.Reason) bool { return r.Rule == "tree:unbound" && r.Tier == 1 }) {
 			t.Fatalf("%s: %+v", placeholder, out.Reasons)
 		}
 		d := f.records(t, "deploy.request")[0]["subject"].(map[string]any)["digests"].(map[string]any)

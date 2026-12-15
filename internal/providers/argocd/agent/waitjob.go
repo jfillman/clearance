@@ -4,10 +4,9 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
-)
 
-// WaitJobName is the name the CMP gives the PreSync wait Job (providers/argocd/cmp/job.go).
-const WaitJobName = "clearance-awaiting-approval"
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+)
 
 // WaitPin is what the gate's own PreSync wait Job must run: the same three values the admission policy's exemption
 // is rendered with. An empty Image is no exemption, so the Job is reported as any other unstamped object.
@@ -38,13 +37,13 @@ var (
 	waitTimeout  = regexp.MustCompile(`^[0-9hms.]{1,20}$`)
 )
 
-// isWaitJob reports whether a live object is exactly the wait Job the CMP injects. The Job carries no stamp and no
+// isWaitJob reports whether a live object is exactly the wait Job the CMP injects (its name per waitname.Is). The Job carries no stamp and no
 // grant lists it, so without this every held release would report it as out-of-band. The name and label are free for
 // anyone to copy and the job mounts a Clearance token, so this checks the same field allowlist as the admission
 // policy's exemption (the waitjob, waitpod and exempt expressions of the clearance-protected-writes policy): keep the
 // two in step. The scan exists to catch writes admission did not stop, so it cannot rely on admission having checked.
 func isWaitJob(o ObjectDetail, pin WaitPin) bool {
-	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" || o.Name != WaitJobName ||
+	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" || !waitname.Is(o.Name) ||
 		o.Labels["clearance.hangar.io/injected"] != "wait" || o.Annotations["argocd.argoproj.io/hook"] != "PreSync" {
 		return false
 	}

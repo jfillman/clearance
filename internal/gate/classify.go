@@ -235,8 +235,13 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 	hold := func(tier int) Classification { return holdFor(req, pol, tier, reasons) }
 	if req.Kind() != KindTerraformPlan && Unbound(req.TreeDigest) {
 		// Flagged, not refused, for one release (CLEARANCE_GATE_UNBOUND_TREE=refuse refuses it): the change binds to
-		// its commit only.
-		reasons = append(reasons, Reason{"the tree", "tree:unbound", 0})
+		// its commit only. A manifest tree's is tier 1, so it clears only when every check (render too) is ok: an
+		// empty-tree digest may be a render that failed. A definition's stays tier 0: its release sends no render.
+		tier := 0
+		if req.Kind() == KindManifestTree {
+			tier = 1
+		}
+		reasons = append(reasons, Reason{"the tree", "tree:unbound", tier})
 	}
 	if req.Definition != nil {
 		name, _ := req.Definition["name"].(string)
@@ -315,7 +320,7 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 	if tier == 1 {
 		var missing []string
 		for _, c := range checksOK {
-			if v, ok := req.Checks[c.name]; !ok || !slices.Contains(c.ok, v) {
+			if !checkOK(req.Checks, c.name) {
 				missing = append(missing, c.name)
 			}
 		}
@@ -324,10 +329,27 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 			tier = 2
 		}
 	}
+	if tier == 0 && !checkOK(req.Checks, "render") {
+		// A manifest tree with nothing to tier may be a render that failed or was lost, not one that rendered to
+		// nothing: the render verdict tells them apart, so tier 0 needs it ok too.
+		reasons = append(reasons, Reason{"the checks", "checks:render", 2})
+		tier = 2
+	}
 	if tier <= 1 {
 		return Classification{tier, reasons, "clear", nil, fmt.Sprintf("tier %d: cleared by policy", tier), nil, pol}, nil
 	}
 	return hold(tier), nil
+}
+
+// checkOK says whether the verdict for the named check is one checksOK clears.
+func checkOK(checks Checks, name string) bool {
+	v, sent := checks[name]
+	for _, c := range checksOK {
+		if c.name == name {
+			return sent && slices.Contains(c.ok, v)
+		}
+	}
+	return false
 }
 
 // unknownProposer is the decision for a change whose proposer is unknown (proposerKind unknown). Only a verifier's

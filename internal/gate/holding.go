@@ -1,0 +1,59 @@
+package gate
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"sync/atomic"
+	"time"
+)
+
+// The reasons of clearance_gate_holding, in its reason label.
+const (
+	// HoldingEvidenceWait: a held change with evidence_wait (its approvals are in; it waits for the evidence ledger).
+	HoldingEvidenceWait = "evidence-wait"
+	// HoldingApprovals: every other held change (it waits for approvals).
+	HoldingApprovals = "approvals"
+)
+
+// HoldingEvery is how often the core's expiry loop refreshes the holding counts (RefreshHolding).
+const HoldingEvery = 30 * time.Second
+
+// holdingCounts is the cache clearance_gate_holding is written from: a scrape reads it and never the store.
+type holdingCounts struct {
+	evidence, approvals atomic.Int64
+}
+
+// RefreshHolding reads the changes in holding from the store and caches how many wait for the evidence ledger and how
+// many for approvals. The core's expiry loop calls it every HoldingEvery; on an error the cache keeps the last counts.
+func (s *Service) RefreshHolding(ctx context.Context) error {
+	held, err := loadAll(s.Store.ChangesHolding(ctx))
+	if err != nil {
+		return err
+	}
+	var ev, ap int64
+	for _, c := range held {
+		if c.State != StateHolding {
+			continue
+		}
+		if c.EvidenceWait != nil {
+			ev++
+		} else {
+			ap++
+		}
+	}
+	s.holding.evidence.Store(ev)
+	s.holding.approvals.Store(ap)
+	return nil
+}
+
+// WriteMetrics writes the cached holding counts as Prometheus text (0 for both until the first RefreshHolding):
+//
+//	clearance_gate_holding{reason}  gauge  changes in holding now: evidence-wait (with evidence_wait) or approvals (the rest)
+func (s *Service) WriteMetrics(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "# HELP clearance_gate_holding Changes in holding now, by what they wait for (refreshed every %ds).\n"+
+		"# TYPE clearance_gate_holding gauge\n"+
+		"clearance_gate_holding{reason=%q} %d\nclearance_gate_holding{reason=%q} %d\n",
+		int(HoldingEvery/time.Second), HoldingEvidenceWait, s.holding.evidence.Load(), HoldingApprovals, s.holding.approvals.Load())
+	return err
+}

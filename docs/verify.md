@@ -69,8 +69,11 @@ supplied is written to the note of checkpoints seen (below).
    bundle carries, from the entry to the root it states and, when the bundle carries Rekor's checkpoint, that
    checkpoint's size and root agree (the signature on Rekor's checkpoint is not checked; the signed entry timestamp is
    what binds the entry to Rekor's key); that the statement is about the change the packet says (a valid attestation
-   of another change is refused); and that the bundle is the envelope the packet and the chain's `deploy.attestation`
-   record name.
+   of another change is refused); that the statement names the commit and the tree or plan digest the packet records
+   for that change (`changes[].subject.git_commit`, and `changes[].subject.sha256` for a `manifest-tree` or
+   `terraform-plan` change; a statement that names another commit or tree **FAILS**, and a digest the packet does not
+   record, as in older packets, is not compared and says so in a note, never a pass); and that the bundle is the
+   envelope the packet and the chain's `deploy.attestation` record name.
 7. **Checkpoints seen.** The weak-witness behaviour. A local note (`--seen-file`, default
    `<user config dir>/clearance/verify-seen.json`, `--no-seen` to turn it off) keeps the checkpoints this verifier has
    accepted. A later packet whose checkpoint has the same size as one in the note and a different root is a **FORK**:

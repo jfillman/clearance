@@ -10,18 +10,22 @@ import (
 // attestationsCheck verifies every change attestation the packet carries: the DSSE signature, the Fulcio chain and
 // Rekor's signed entry under the trust root the user supplied (the material is the bundle's own; nothing is
 // fetched, so a pre-cutover entry that the current key could re-sign is not re-read), the Rekor inclusion proof the
-// bundle carries, that the statement is about the change the packet says, and that the bundle is the one the
-// chain's deploy.attestation record names.
+// bundle carries, that the statement is about the change the packet says and names the commit and the tree or plan
+// digest the packet records for it, and that the bundle is the one the chain's deploy.attestation record names.
 func (c *ctx) attestationsCheck() {
 	p := c.pk
 	if p == nil {
 		return
 	}
-	type item struct{ id, file, digest string }
+	type item struct{ id, file, digest, kind, tree, commit string }
 	var items []item
 	for _, ch := range p.Changes {
 		if ch.Attestation != nil && ch.Attestation.Bundle != "" {
-			items = append(items, item{ch.ID, ch.Attestation.Bundle, ch.Attestation.Digest})
+			it := item{id: ch.ID, file: ch.Attestation.Bundle, digest: ch.Attestation.Digest}
+			if s := ch.Subject; s != nil {
+				it.kind, it.tree, it.commit = s.Kind, strings.TrimPrefix(s.SHA256, "sha256:"), s.GitCommit
+			}
+			items = append(items, it)
 		}
 	}
 	// The digests the chain itself records for each change's attestation (these records are bound by the checks above).
@@ -105,6 +109,8 @@ func (c *ctx) attestationsCheck() {
 				if got := res.Statement.Predicate.Clearance.ID; got != it.id {
 					bad = append(bad, fmt.Sprintf("the signed statement is about change %q, not %q: a valid attestation of another change", got, it.id))
 				}
+				sb, sn := subjectFindings(res.Statement, it.kind, it.tree, it.commit)
+				bad, notes = append(bad, sb...), append(notes, sn...)
 				notes = append(notes, fmt.Sprintf("%s signature verified", res.Mode))
 				if res.LogVerified {
 					notes = append(notes, fmt.Sprintf("Rekor entry %d: signed entry timestamp verified", *res.LogIndex))
@@ -140,4 +146,53 @@ func (c *ctx) attestationsCheck() {
 	if len(p.Verification.AttestationsMissing) > 0 {
 		c.rep.add(Check{Name: "attestations missing from the packet", Status: NotChecked, Detail: strings.Join(p.Verification.AttestationsMissing, ", ")})
 	}
+}
+
+// subjectFindings compares the signed statement's subjects with the digests the packet records for the change
+// (changes[].subject: git_commit, and sha256 for a manifest-tree or terraform-plan change), the way attest.Verify's
+// VerifyOptions.Subjects does (Statement.HasSubject), so that a correctly signed statement of the right change that
+// names another commit or tree is refused. A digest the packet does not record is not compared: that is a note, never
+// a pass.
+func subjectFindings(st *attest.Statement, kind, tree, commit string) (bad, notes []string) {
+	if commit == "" {
+		notes = append(notes, "the packet records no commit for this change, so the statement's commit is not compared")
+	} else if !st.HasSubject("gitCommit:" + commit) {
+		bad = append(bad, fmt.Sprintf("the signed statement names commit %s, the packet records %s", subjectDigests(st, "gitCommit", "commit:"), short8(commit)))
+	}
+	switch {
+	case kind != "manifest-tree" && kind != "terraform-plan":
+		what := "no subject"
+		if kind != "" {
+			what = "a " + kind + " subject"
+		}
+		notes = append(notes, fmt.Sprintf("the packet records %s for this change, not a tree or plan digest, so the statement's tree or plan is not compared", what))
+	case tree == "":
+		notes = append(notes, fmt.Sprintf("the packet records no %s digest for this change, so the statement's is not compared", kind))
+	case !st.HasSubject("sha256:" + tree):
+		bad = append(bad, fmt.Sprintf("the signed statement names %s sha256:%s, the packet records sha256:%s", kind, subjectDigests(st, "sha256", kind+":"), short8(tree)))
+	}
+	return bad, notes
+}
+
+// subjectDigests lists, shortened, the alg digests of the statement's subjects whose name starts with prefix (all
+// subjects carrying alg when none does), or "none".
+func subjectDigests(st *attest.Statement, alg, prefix string) string {
+	var named, all []string
+	for _, s := range st.Subject {
+		d, ok := s.Digest[alg]
+		if !ok {
+			continue
+		}
+		all = append(all, short8(d))
+		if strings.HasPrefix(s.Name, prefix) {
+			named = append(named, short8(d))
+		}
+	}
+	switch {
+	case len(named) > 0:
+		return strings.Join(named, ", ")
+	case len(all) > 0:
+		return strings.Join(all, ", ")
+	}
+	return "none"
 }

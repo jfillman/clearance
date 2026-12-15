@@ -698,6 +698,14 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		c.Close()
 		return nil, err
 	}
+	live := &liveMetrics{} // a nil pointer in an interface field would not be a nil interface
+	if c.Gate != nil {
+		live.gate = c.Gate
+	}
+	if c.Ledger != nil {
+		live.ledger = c.Ledger
+	}
+	c.progress.live.Store(live)
 	c.writeStartCheckpoint(ctx)
 	return c, nil
 }
@@ -979,7 +987,8 @@ func (c *Core) Close() {
 	})
 }
 
-// Loops runs the background work until ctx ends: the gate's expiry every ExpireEvery, and the GitHub App's worker.
+// Loops runs the background work until ctx ends: the gate's expiry every ExpireEvery, the holding counts for the gate's
+// metric every gate.HoldingEvery (its own goroutine), and the GitHub App's worker.
 func (c *Core) Loops(ctx context.Context) {
 	done := make(chan struct{})
 	if c.App != nil {
@@ -1031,6 +1040,11 @@ func (c *Core) Loops(ctx context.Context) {
 	// The grant feeds are re-signed on their own beat, whatever CLEARANCE_EXPIRE_SECONDS is.
 	feeds := time.NewTicker(gate.FeedResign / 2)
 	defer feeds.Stop()
+	// The holding counts the gate's metric serves are read on their own beat, in their own goroutine so a slow read never
+	// delays the expiry, token or feed work below, and never by a scrape.
+	held := make(chan struct{})
+	go func() { c.holdingLoop(ctx); close(held) }()
+	defer func() { <-held }()
 	if c.Config.Mode != ModeHostedRecorder {
 		c.refresh(ctx) // a restart with a new key re-signs the live tokens at once
 	}
@@ -1074,6 +1088,33 @@ func (c *Core) tick(ctx context.Context) {
 		c.settleEvidence(ctx)
 	}
 	c.rotateLedgerKey(ctx)
+}
+
+// holdingLoop refreshes the holding counts at once and then every gate.HoldingEvery, one read at a time, until ctx ends.
+func (c *Core) holdingLoop(ctx context.Context) {
+	t := time.NewTicker(gate.HoldingEvery)
+	defer t.Stop()
+	for {
+		c.refreshHolding(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// refreshHolding re-reads the changes in holding for clearance_gate_holding (gate.Service.RefreshHolding), bounded so a slow
+// store cannot hold up the loop for long.
+func (c *Core) refreshHolding(ctx context.Context) {
+	if c.Gate == nil {
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, gate.HoldingEvery/2)
+	defer cancel()
+	if err := c.Gate.RefreshHolding(rctx); err != nil && ctx.Err() == nil {
+		c.log.WarnContext(ctx, "gate: counting the holding changes for the metrics failed", "error", err.Error())
+	}
 }
 
 // rotateLedgerKey is the minted log key's turn in the expiry loop: it loads a key a rotation added, so the switch at the new

@@ -572,8 +572,9 @@ core:
   # blocks it, so nothing can reach it.
   metricsListen: ""
   # Opt-in alerts on the chain's health (FS-8): a PodMonitor for the core pods and a PrometheusRule with ClearanceChainSuspect
-  # (critical: writes are refused) and ClearanceChainVerificationStale (warning). Needs the Prometheus Operator's CRDs and
-  # core.metricsListen (the chart refuses to render otherwise).
+  # (critical: writes are refused) and ClearanceChainVerificationStale (warning), and a clearance-ledger group with
+  # ClearanceLedgerStalled (critical while tier 3 changes wait, else warning) and ClearanceLedgerCheckpointFailing (warning).
+  # Needs the Prometheus Operator's CRDs and core.metricsListen (the chart refuses to render otherwise).
   alerts:
     enabled: false
     # Labels on the PodMonitor and the PrometheusRule (the operator's podMonitorSelector / ruleSelector).
@@ -789,6 +790,11 @@ slack:
   tls:
     caConfigMap: ""
     caKey: ca.crt
+  # Extra volumes and mounts for the slack pod, appended after the chart's own (as core.extraVolumes and api.extraVolumes are).
+  # Unlike tls.caConfigMap, which sets the trust for slack's calls to the core and the api, these add a file for one purpose only
+  # (for example a CA bundle that SSL_CERT_FILE in extraEnv points at, for an https JWKS fetch). Empty: none.
+  extraVolumes: []
+  extraVolumeMounts: []
   # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m).
   relinkAfter: ""
   alertInterval: ""

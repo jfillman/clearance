@@ -19,7 +19,8 @@
 #                               trees (the other live cleared trees; see docs/gate.md).
 #   clearance-argocd-limits     no param: Argo CD's application-controller may not write a subresource, Endpoints or
 #                               EndpointSlices in a protected namespace, nor take the protected label off a namespace.
-#   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status.
+#   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status; it and
+#                               the cluster's namespace and garbage-collector controllers alone delete one.
 #
 # The policy has no clock for an UPDATE (I-44): expiry reaches it only through the agent's status.valid. The grant-expiry
 # webhook (charts/clearance-argocd-agent grantExpiry, providers/argocd/grantexpiry) is the clock beside it, and an
@@ -333,14 +334,22 @@ spec:
     resourceRules:
       - apiGroups: ["clearance.hangar.io"]
         apiVersions: ["*"]
-        operations: [CREATE, UPDATE]
+        operations: [CREATE, UPDATE, DELETE]
         resources: [clearancegrants, clearancegrants/status]
-  # No DELETE: the namespace controller deletes grants with their namespace and must not be refused.
+  # DELETE is matched: anyone else who deletes the active grant would make the gate fail closed (Deny) or admit silently
+  # (Warn). Two of the cluster's own controllers delete a grant besides the agent, and are allowed to, for DELETE only:
+  # kube-system's namespace-controller, which deletes the grants with their namespace (refusing it would leave the
+  # namespace Terminating), and generic-garbage-collector, which deletes a grant whose owner is gone. No expression reads
+  # object: it is null on DELETE.
   matchConditions:
     - name: has-user
       expression: "has(request.userInfo) && has(request.userInfo.username)"
   validations:
-    - expression: "request.userInfo.username == 'system:serviceaccount:clearance-system:clearance-argocd-agent'"
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:clearance-system:clearance-argocd-agent' ||
+        (request.operation == 'DELETE' &&
+         request.userInfo.username in ['system:serviceaccount:kube-system:namespace-controller',
+                                       'system:serviceaccount:kube-system:generic-garbage-collector'])
       messageExpression: "'only the Clearance grant-sync agent writes ClearanceGrants, not ' + request.userInfo.username"
 ---
 apiVersion: admissionregistration.k8s.io/v1

@@ -351,3 +351,76 @@ func TestAttestationsMissingFromThePacket(t *testing.T) {
 		}
 	})
 }
+
+// The statement must name the commit and the tree or plan digest the packet records for the change (changes[].subject).
+func TestAttestationsSubjectsMatchThePacket(t *testing.T) {
+	commit, tree, plan := strings.Repeat("1", 40), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	statement := func(kind, digest, gitCommit string) attest.Statement {
+		st := attStatement(chg)
+		st.Subject = []attest.Subject{{Name: kind + ":example/app/dev", Digest: map[string]string{"sha256": digest}},
+			{Name: "commit:example/app", Digest: map[string]string{"gitCommit": gitCommit}},
+			{Name: "registry.example.com/app", Digest: map[string]string{"sha256": strings.Repeat("4", 64)}}}
+		return st
+	}
+	packet := func(t *testing.T, st attest.Statement, subject map[string]any) (string, verify.Options) {
+		b, pub, _ := staticBundle(t, attPayload(t, st))
+		ch := map[string]any{"id": chg, "attestation": map[string]any{"seq": 3, "bundle": "evidence/attestations/" + chg + ".json"}}
+		if subject != nil {
+			ch["subject"] = subject
+		}
+		return attPacket(t, chg, b, "", "", map[string]any{"changes": []any{ch}}), verify.Options{AttestKeys: pub}
+	}
+	recorded := func(kind, digest, gitCommit string) map[string]any {
+		return map[string]any{"kind": kind, "name": "app/dev", "sha256": digest, "git_commit": gitCommit}
+	}
+
+	t.Run("matching commit and tree: PASS as before", func(t *testing.T) {
+		dir, vo := packet(t, statement("manifest-tree", tree, commit), recorded("manifest-tree", tree, commit))
+		if c := runAttest(t, dir, vo); c.Status != verify.Pass || findingsHave(c, "not compared") {
+			t.Fatalf("%s %q %q", c.Status, c.Detail, c.Findings)
+		}
+	})
+	t.Run("matching plan digest and commit: PASS", func(t *testing.T) {
+		dir, vo := packet(t, statement("terraform-plan", plan, commit), recorded("terraform-plan", "sha256:"+plan, commit))
+		if c := runAttest(t, dir, vo); c.Status != verify.Pass {
+			t.Fatalf("%s %q %q", c.Status, c.Detail, c.Findings)
+		}
+	})
+	t.Run("right change, another commit: FAIL", func(t *testing.T) {
+		dir, vo := packet(t, statement("manifest-tree", tree, strings.Repeat("9", 40)), recorded("manifest-tree", tree, commit))
+		wantFail(t, runAttest(t, dir, vo), "the signed statement names commit 999999999999..., the packet records 111111111111...")
+	})
+	t.Run("right change, another tree: FAIL", func(t *testing.T) {
+		dir, vo := packet(t, statement("manifest-tree", strings.Repeat("8", 64), commit), recorded("manifest-tree", tree, commit))
+		wantFail(t, runAttest(t, dir, vo), "the signed statement names manifest-tree sha256:888888888888..., the packet records sha256:222222222222...")
+	})
+	t.Run("right change, another plan: FAIL", func(t *testing.T) {
+		dir, vo := packet(t, statement("terraform-plan", strings.Repeat("8", 64), commit), recorded("terraform-plan", plan, commit))
+		wantFail(t, runAttest(t, dir, vo), "the signed statement names terraform-plan sha256:888888888888...")
+	})
+	t.Run("statement names no commit: FAIL", func(t *testing.T) {
+		st := statement("manifest-tree", tree, commit)
+		st.Subject = st.Subject[:1]
+		dir, vo := packet(t, st, recorded("manifest-tree", tree, commit))
+		wantFail(t, runAttest(t, dir, vo), "the signed statement names commit none")
+	})
+	t.Run("packet records no tree digest: a note, the status of today", func(t *testing.T) {
+		dir, vo := packet(t, statement("manifest-tree", tree, commit), recorded("manifest-tree", "", commit))
+		if c := runAttest(t, dir, vo); c.Status != verify.Pass || !findingsHave(c, "the packet records no manifest-tree digest for this change, so the statement's is not compared") {
+			t.Fatalf("%s %q %q", c.Status, c.Detail, c.Findings)
+		}
+	})
+	t.Run("packet records no subject: notes, the status of today", func(t *testing.T) {
+		dir, vo := packet(t, statement("manifest-tree", tree, commit), nil)
+		c := runAttest(t, dir, vo)
+		if c.Status != verify.Pass || !findingsHave(c, "records no commit") || !findingsHave(c, "records no subject for this change") {
+			t.Fatalf("%s %q %q", c.Status, c.Detail, c.Findings)
+		}
+	})
+	t.Run("a mismatch is not checked without a key, as today", func(t *testing.T) {
+		dir, _ := packet(t, statement("manifest-tree", strings.Repeat("8", 64), commit), recorded("manifest-tree", tree, commit))
+		if c := runAttest(t, dir, verify.Options{}); c.Status != verify.NotChecked {
+			t.Fatalf("%s %q %q", c.Status, c.Detail, c.Findings)
+		}
+	})
+}

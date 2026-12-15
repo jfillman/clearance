@@ -21,6 +21,8 @@ import (
 	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/vocab"
 	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 const (
@@ -270,7 +272,7 @@ func TestHeldForPeopleEmitsTheManifestsAndAPreSyncWaitJob(t *testing.T) {
 	job := objs[6]
 	md := job["metadata"].(map[string]any)
 	a := md["annotations"].(map[string]any)
-	if job["kind"] != "Job" || md["name"] != WaitJobName || md["namespace"] != "app-gate-api-prod" ||
+	if job["kind"] != "Job" || md["name"] != waitname.For("gate-api", "prod", "hangar-prod") || md["namespace"] != "app-gate-api-prod" ||
 		a["argocd.argoproj.io/hook"] != "PreSync" || a["clearance.hangar.io/change"] != "ch-held" {
 		t.Fatalf("%v", job)
 	}

@@ -192,7 +192,7 @@ func (s *Server) endpoint(rt Route) http.HandlerFunc {
 				return
 			}
 			if role := v.role(); !allowed(role, rt.Roles) {
-				writeError(w, http.StatusForbidden, fmt.Sprintf("a %s may not call %s", role, rt.OperationID))
+				writeError(w, http.StatusForbidden, refusal(role, rt, p))
 				return
 			}
 		}
@@ -202,6 +202,21 @@ func (s *Server) endpoint(rt Route) http.HandlerFunc {
 		}
 		rt.serve(s, w, r, v)
 	}
+}
+
+// observationReadersHint is what a machine principal refused an observation read is told to configure: the observer
+// role is held only by a principal listed in CLEARANCE_API_OBSERVATION_READERS, whatever other roles it holds.
+const observationReadersHint = "a machine poller also needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)"
+
+// refusal is the 403 message for a role the route does not admit. When the route admits the observer role and the
+// caller is a machine principal, it also says which list would admit it; a person cannot be an observer, so a person
+// is not told to configure one. The status and the role model do not change.
+func refusal(role string, rt Route, p authn.Principal) string {
+	msg := fmt.Sprintf("a %s may not call %s", role, rt.OperationID)
+	if in(rt.Roles, RoleObserver) && !p.IsPerson() {
+		msg += "; " + observationReadersHint
+	}
+	return msg
 }
 
 // checkQuery refuses a query that does not parse, names a parameter the route does not take, or repeats one.

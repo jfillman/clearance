@@ -62,12 +62,18 @@ the baseline's own number, not only above it.
 
 | Tier | What it covers (baseline) | Cleared by |
 |---|---|---|
-| **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once |
+| **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once, when the `render` check is `ok`; else it becomes tier 2 (`checks:render`) |
 | **1** | An image bump on a Flight-registry image (`release.yaml`, the Rollout's image) with CI green, provenance confirmed, under 400 changed lines; ConfigMap data a Rollout does not mount as config of a tier-2 object | policy, at once, when every check holds; else it becomes tier 2 |
 | **2** | Runtime shape: replicas, resources, Rollout strategy, `values-<env>.yaml`, NetworkPolicy, HTTPRoute, environment variables, probes | **one** person from the app's owner group, not the proposer or anyone else behind the change ([source people](#the-people-behind-a-change-built)) |
 | **3** | Secrets and their references (Secret, ExternalSecret, SecretStore), RBAC (Role, RoleBinding, ServiceAccount), AppProject, migrations/jobs that write data, anything in `clearance.yaml` itself | **two** people: one from the owner group, one from outside it (a group `clearance.yaml` names: platform-leads, security), neither the proposer |
 
 Which registries count as Flight is deployment configuration, `CLEARANCE_TRUSTED_REGISTRIES` (prefixes ending in `/`). Unset, the product default, any registry counts and the `image:not-trusted-registry` rule never fires. Hangar sets `ghcr.io/riley-roooo/` from the R-4 cutover (decided 2026-11-03): a bump to any other image, the third-party images Kyverno allows included, is tier 2 and waits for one owner.
+
+A manifest-tree change with no objects to tier is tier 0, and so is one whose render failed or was lost: the gate
+cannot tell "renders to nothing" from "rendering failed" by the objects alone. So tier 0 clears a manifest-tree change
+only when its `render` verdict is `ok`; `failed`, `error`, `unknown` or no verdict at all holds it at tier 2 with the
+reason `{"the checks", "checks:render", 2}`. A registrar must send a `render` verdict on every manifest-tree change.
+A terraform-plan subject and an agent definition release have no rendered tree and are unchanged.
 
 Tier is a floor: a change touching a tier-3 object is tier 3 however small the edit ("Secrets are tier 3 however
 small"). The classifier explains itself: every grant carries **why this tier** (the objects and rules that set it),
@@ -516,7 +522,14 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   is an ordinary API write, so the cluster's audit log records who made it. Once the label is gone, Argo's write of the
   Namespace without it is admitted.
 - **`clearance-grant-writer`** admits CREATE and UPDATE (and `/status`) of a ClearanceGrant only from
-  `system:serviceaccount:clearance-system:clearance-argocd-agent`. DELETE is left alone so a namespace can be deleted.
+  `system:serviceaccount:clearance-system:clearance-argocd-agent`. It matches DELETE too: the agent, and two of the
+  cluster's own controllers, `system:serviceaccount:kube-system:namespace-controller` (it deletes the grants with their
+  namespace, which would otherwise stay Terminating) and `system:serviceaccount:kube-system:generic-garbage-collector`,
+  delete a grant; anyone else is refused in Deny and warned (and audited) in Warn. Without it, whoever could delete the
+  active grant made the gate fail closed in Deny and admit silently in Warn. The two names assume kube-controller-manager
+  runs with `--use-service-account-credentials` (kubeadm's default), so each controller calls the API server as its own
+  service account. A control plane that runs its controllers as `system:kube-controller-manager` instead is refused
+  the delete in Deny, and a protected namespace with a grant in it then stays Terminating.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`
   and `parameterNotFoundAction` `Allow` to `Deny`; the grant-writer binding follows `validationActions`.
 - **Found while testing: a Deny binding with no active grant refuses every matched write in the namespace, from any
@@ -707,7 +720,7 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   `provenance:agent`), then the decision: tiers 0 and 1 clear by policy, 2 and 3 hold for a `Requirement`
   (owner-group people, outside-group people), an unknown proposer is denied (`DG-PROVENANCE`; held at tier 3 when the
   verifier's reason is `unvouched-commits`, [Unvouched commits](#unvouched-commits-built)). `Change`: the record,
-  with `role_for()` (owner first, then outside; `DG-PROPOSER`, `DG-TWICE`, `DG-FILLED`, `DG-FORBIDDEN`, `DG-STATE`; since C-14 also `DG-APPROVER-AUTOMATION` and `DG-APPROVER-SAME`, [rule GATE-APPROVER-001](#tier-3-approvers-are-people-c-14-built)).
+  with `role_for()` (owner first, then outside; `DG-PROPOSER`, `DG-TWICE`, `DG-NO-OWNER`, `DG-FILLED` (naming only the part still unfilled), `DG-FORBIDDEN` ("no outside group is configured" when there is none), `DG-STATE`; since C-14 also `DG-APPROVER-AUTOMATION` and `DG-APPROVER-SAME`, [rule GATE-APPROVER-001](#tier-3-approvers-are-people-c-14-built)).
 - **Gateway**: `register_change` (a verifier's call; idempotent by repo, PR, head, app, environment and cluster ([the
   change id](#the-change-id)); a holding change is re-evaluated
   with the new check results and clears by policy once they hold; a new head supersedes the heads still holding),
@@ -1247,6 +1260,7 @@ partial index `clearance_evidence_exceptions`. Filters: `tool`, `kind` (an excep
 | `unprotected` | a change's reason (tier 0) | the environment is not on `CLEARANCE_PROTECTED_ENVIRONMENTS` |
 | `DG-POLICY` (outage) | `clearance.yaml` | an `outage:` entry that loosens the baseline, or not a tier 0 to 3 |
 | `DG-PROPOSER` | clear, 403 | the person is the proposer, a source author or merger, or the promoter ([the people behind a change](#the-people-behind-a-change-built)) |
+| `DG-NO-OWNER` | clear, 403 | the change has no owner group (its app has no owner in the directory and no fallback answered), so no one can give its owner clear; set the app's owner and register the change again ([directory.md](directory.md#an-app-with-no-owner)) |
 | `DG-SOURCE-LIMIT` | `POST /v1/clearances`, 409 | the tree's (or change's) people would pass 256 in a role; nothing was registered |
 | `DG-PEOPLE-WINDOW` | clear, 409 | the target has more than 64 recent people records; break-glass is the path |
 | `DG-VERIFIER-APP` | `POST /v1/clearances`, 403 | a verifier `app-<app>-cicd/<sa>` registering a manifest tree for another app |
@@ -1956,9 +1970,14 @@ is a placeholder: it binds the change to no tree, only to its commit. (hangar-de
 `clearance register`, whose registrations there, 468 to 474 and 641, carry a real tree.) What the core does with one
 is `CLEARANCE_GATE_UNBOUND_TREE` (chart `gate.unboundTree`):
 
-- `flag`, the default for this release, for backward compatibility: the change is registered and tiered as before,
-  with one more reason, `{"the tree", "tree:unbound", 0}`, `subject.flags: ["unbound-tree"]` and no
-  `subject.digests.sha256`; its records' subject carries `gitCommit` only.
+- `flag`, the default for this release, for backward compatibility: the change is registered and tiered with one
+  more reason, `tree:unbound`, `subject.flags: ["unbound-tree"]` and no `subject.digests.sha256`; its records'
+  subject carries `gitCommit` only. For a manifest-tree change the reason is `{"the tree", "tree:unbound", 1}`: an
+  unbound tree is at least tier 1, so it clears by policy only when every tier-1 check (`ci`, `provenance`, `render`)
+  is ok, and is held at tier 2 otherwise. Like any tier-1 change it also meets the line rule: more than 400 changed
+  lines holds it at tier 2 (`lines>400`). An empty render and a failed one can both send sha256 of nothing; the
+  `render` verdict is what tells them apart. For a definition release the reason stays tier 0 (a definition has no
+  rendered tree and its release sends no `render` verdict).
 - `refuse`: `DG-UNBOUND` (400), nothing recorded. The plan is to make this the default one release later, once every
   registrar sends a real tree.
 
@@ -2194,7 +2213,7 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 | The change is | The plugin | Argo CD shows |
 | --- | --- | --- |
 | `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync |
-| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval`, carrying the change id | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
+| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
 | `denied` (tier 3 policy, a person), `expired`, `superseded`, `exception`, `degraded`; or the core unreachable with no cleared allow-and-record entry (an outage hold); or a render that fails | exits 1 with the reason on stderr | `ComparisonError` on the Application; nothing syncs |
 
 **Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
@@ -3778,7 +3797,7 @@ regenerates it). Nothing below mutates hangar-prod beyond what Argo CD itself do
    release-name fix (parity item 1); until then the plugin registers the tree itself and the sync **holds** (step 3's
    shape): that outcome is the finding.
 3. **Held for people (tier 2).** Merge a change that edits replicas. The Application syncs: PreSync Job
-   `clearance-awaiting-approval` runs (`kubectl -n app-gate-api-prod get job,pod`), history reads
+   `clearance-awaiting-approval-<10 hex>` runs (`kubectl -n app-gate-api-prod get job,pod`), history reads
    "PreSync: clearance awaiting approval"; clear the change in Tower (or `POST /v1/clearances/<id>/clear` as a
    delegate); the Job exits 0, the sync proceeds, the next render adds `grant`.
 4. **Tier 3 denial is a ComparisonError.** Open a change that puts a Secret reference or RBAC object into the

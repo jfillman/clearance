@@ -382,7 +382,8 @@ gateway, never by the App), the receipts of pull requests that installation chec
 **The stream**, `GET /v1/stream` (`text/event-stream`; person roles and `feed`):
 
 - `event: record`, `data:` a record as `getEvidence` serves it; `event: clearance`, `data:` `{seq, tool, ts, change}`
-  with the change summary the `deploy.*` record carried (id, app, env, cluster, head, tree, tier, state, objects): the
+  with the change summary the `deploy.*` record carried (id, app, env, cluster, head, tree, tier, state, objects, and
+  `ownerMissing: true` when the change has no owner group): the
   state as of that record. Each has `id: <seq>`; a record and its clearance event share the seq and the id is on the
   second, so a reconnect at that id has both.
 - Resume with `Last-Event-ID` (or `after=<seq>`); with neither the stream starts at the head. `types=records`,
@@ -435,8 +436,9 @@ token, no key.
 filters (`app`, `env`, `tier`, `since`, `limit`, `after`; `state`, if given, must be `holding`). The question is the gate's
 own: each change the viewer can see is put through `gate.RoleFor`, the function `POST /v1/clearances/{id}/clear` uses to
 say which requirement a person satisfies, so a change is listed exactly when that call would not refuse the person for
-`DG-PROPOSER` (they proposed it), `DG-TWICE` (they already cleared it), `DG-FILLED` (their side of the requirement is met)
-or `DG-FORBIDDEN` (in neither the owner group nor an outside group). The api re-implements none of it. The check is by the
+`DG-PROPOSER` (they proposed it), `DG-TWICE` (they already cleared it), `DG-FILLED` (their side of the requirement is met),
+`DG-NO-OWNER` (the change has no owner group, so no one can give its owner clear) or `DG-FORBIDDEN` (in neither the
+owner group nor an outside group). The api re-implements none of it. The check is by the
 principal and their groups; the gate's session and subject checks (`DG-APPROVER-SAME`) need the approval request itself
 and still apply when they act. An admin is listed only if they also qualify as a group member: admins may deny any held
 change, but clearing is the groups'. A person's token, or a delegate naming one, is needed (an auditor or a machine is
@@ -766,7 +768,10 @@ foreign workloads by public issuer (Tower). Roles are principal globs in config:
 
 A machine principal may hold more than one machine role (Tower's backend is a `notifier` and an `observer`). Each
 route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`; a route that admits none
-of them refuses the principal by its first (0.41.3).
+of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
+not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
+needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
+`observer`; listing one there changes nothing.
 
 A record's visibility is decided by its session's owner and agent, so a person never sees another team's agents'
 sessions through a filter.

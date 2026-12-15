@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -25,17 +26,55 @@ func (n *Notifier) RunAlerts(ctx context.Context) {
 	t := time.NewTicker(n.Cfg.AlertInterval)
 	defer t.Stop()
 	for {
-		for name, f := range map[string]func(context.Context) error{"exceptions": n.alertExceptions, "coverage": n.alertCoverage, "attestations": n.alertAttestations} {
-			if err := f(ctx); err != nil && ctx.Err() == nil {
-				n.Log.Warn("alert poll failed", "poll", name, "error", err.Error())
-			}
-		}
+		n.pollAlerts(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+// refusedLogEvery is how often a refused alert poll is logged: a refusal is configuration (the service's principal
+// lacks a role the route needs), it repeats on every poll until someone changes it, and one line an hour says so
+// without filling the log.
+const refusedLogEvery = time.Hour
+
+// pollAlerts runs each alert poll once. A poll the api refuses (HTTP 403) is logged at error level with the api's
+// message, which says what to configure, once per hour per poll; any other failure is a warning every time.
+func (n *Notifier) pollAlerts(ctx context.Context) {
+	for name, f := range map[string]func(context.Context) error{"exceptions": n.alertExceptions, "coverage": n.alertCoverage, "attestations": n.alertAttestations} {
+		err := f(ctx)
+		if err == nil || ctx.Err() != nil {
+			continue
+		}
+		var ce *CallError
+		if errors.As(err, &ce) && ce.Status == http.StatusForbidden {
+			n.pollRefused(name, ce)
+			continue
+		}
+		n.Log.Warn("alert poll failed", "poll", name, "error", err.Error())
+	}
+}
+
+func (n *Notifier) pollRefused(poll string, ce *CallError) {
+	now := n.now()
+	n.mu.Lock()
+	last, seen := n.refusedAt[poll]
+	logIt := !seen || now.Sub(last) >= refusedLogEvery
+	if logIt {
+		if n.refusedAt == nil {
+			n.refusedAt = map[string]time.Time{}
+		}
+		n.refusedAt[poll] = now
+	}
+	n.mu.Unlock()
+	if !logIt {
+		n.Log.Debug("alert poll refused (logged at error level once an hour)", "poll", poll, "status", ce.Status)
+		return
+	}
+	n.Log.Error("alert poll refused by clearance-api; its alerts are not sent until this is fixed", "poll", poll,
+		"status", ce.Status, "error", ce.Message)
 }
 
 // tell posts one alert to each channel (a channel named twice gets one). It reports whether the alert should be tried

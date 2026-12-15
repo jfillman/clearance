@@ -27,6 +27,9 @@ OTHER = "system:serviceaccount:default:somebody-else"
 KCM = "system:kube-controller-manager"
 HPA = "system:serviceaccount:kube-system:horizontal-pod-autoscaler"
 PERSON = "alice@example.com"
+# the cluster's own controllers that delete a grant besides the agent (clearance-grant-writer admits their DELETE only)
+NSC = "system:serviceaccount:kube-system:namespace-controller"
+GC = "system:serviceaccount:kube-system:generic-garbage-collector"
 H1, H2, H3 = "a" * 64, "b" * 64, "c" * 64
 
 
@@ -266,10 +269,10 @@ def run_status(deny):
         for _ in range(60):  # the policy controller needs a moment
             ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
             if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
                 break
             if ok:
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
             time.sleep(1)
         time.sleep(2)
         need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
@@ -332,10 +335,10 @@ def run_platform(deny):
         for _ in range(60):  # the policy controller needs a moment
             ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
             if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
                 break
             if ok:
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
             time.sleep(1)
         time.sleep(2)
         need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
@@ -407,7 +410,7 @@ def run(deny):
 
         need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
         need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
-        for who in (ARGO, AGENT, OTHER):  # RBAC allows all three everything; the policies are what is under test
+        for who in (ARGO, AGENT, OTHER, NSC, GC):  # RBAC allows all of them everything; the policies are what is under test
             need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
         for name, labels in (("prot", {"clearance.hangar.io/protected": "true"}), ("open", {})):
             need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": name, "labels": labels}})
@@ -418,10 +421,10 @@ def run(deny):
             for _ in range(60):
                 ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
                 if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
-                    k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                    k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
                     return
                 if ok:
-                    k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                    k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
                 time.sleep(1)
             raise RuntimeError("policies never took effect: " + out)
         settle()
@@ -430,9 +433,9 @@ def run(deny):
         print(f"-- ClearanceGrant: who writes it ({mode})")
         g = grant("g1", {"/ConfigMap/app-cm": H1, "apps/Deployment/web": H2, "/ConfigMap/later": H1})
         check("another user cannot create a grant", False, sh(["create", "-f", "-"], g, OTHER), "only the Clearance grant-sync agent")
-        sh(["delete", "clearancegrant", "g1", "-n", "prot", "--ignore-not-found"])
+        sh(["delete", "clearancegrant", "g1", "-n", "prot", "--ignore-not-found"], who=AGENT)
         check("an admin cannot create a grant either", False, sh(["create", "-f", "-"], g), "only the Clearance grant-sync agent")
-        sh(["delete", "clearancegrant", "g1", "-n", "prot", "--ignore-not-found"])
+        sh(["delete", "clearancegrant", "g1", "-n", "prot", "--ignore-not-found"], who=AGENT)
         check("the agent creates the grant", True, sh(["create", "-f", "-"], g, AGENT))
         check("the agent writes status.valid", True, sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status",
               "--type=merge", "-p", '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT))
@@ -442,8 +445,20 @@ def run(deny):
             check("the CRD refuses a grant whose objects entry has no hash", False,
                   sh(["create", "-f", "-"], dict(grant("bad", {}), spec={"subject": {"tree": "d" * 64}, "expiresAt": "2099-01-01T00:00:00Z",
                      "objects": {"/ConfigMap/x": {"changed": True}}}), AGENT), "rendered")
-            check("the namespace controller's kind of write (DELETE) is not refused", True,
-                  sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=OTHER))
+        check("another user cannot delete a grant", False,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=OTHER), "only the Clearance grant-sync agent")
+        check("an admin cannot delete a grant either", False,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"]), "only the Clearance grant-sync agent")
+        check("the namespace controller deletes a grant", True,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=NSC))
+        check("the garbage collector deletes a grant", True,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=GC))
+        check("the namespace controller cannot create a grant (its allowance is DELETE only)", False,
+              sh(["create", "--dry-run=server", "-f", "-"], grant("by-nsc", {}), NSC), "only the Clearance grant-sync agent")
+        check("the agent creates a grant that then expires", True, sh(["create", "-f", "-"], grant("old", {}, active=False), AGENT))
+        sh(["patch", "clearancegrant", "old", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+            '{"status":{"valid":false,"reason":"expired"}}'], who=AGENT)
+        check("the agent deletes the expired grant", True, sh(["delete", "clearancegrant", "old", "-n", "prot"], who=AGENT))
 
         print(f"-- protected writes: Argo's application-controller ({mode})")
         check("admit: a listed ConfigMap at its hash", True, sh(["create", "-f", "-"], cm("app-cm", H1), ARGO))
@@ -647,7 +662,7 @@ def run(deny):
         r = sh(["create", "-f", "-"], grant("g3", {}), AGENT)
         results.append(r[0])
         print(("PASS " if r[0] else "FAIL ") + f"[{mode}] no active grant: the agent can still create a grant (excluded from the policy)")
-        sh(["delete", "clearancegrant", "g3", "-n", "prot"])
+        sh(["delete", "clearancegrant", "g3", "-n", "prot"], who=AGENT)
 
         print(f"-- the merged grant of a namespace two Applications share (G-ARGO-10c) ({mode})")
         # The agent builds ONE grant per namespace, named clearance-merged, from the cleared trees of every protected
@@ -691,7 +706,7 @@ def run(deny):
         sh(["delete", "deployment", "web", "api", "-n", "shared", "--ignore-not-found"])
         # The order the agent keeps on removal: the label comes off first, then the grant goes. The state it never makes
         # (labelled, no grant) refuses everything Argo writes there under Deny, which is why the label goes first.
-        sh(["delete", "clearancegrant", "clearance-merged", "-n", "shared"])
+        sh(["delete", "clearancegrant", "clearance-merged", "-n", "shared"], who=AGENT)
         r = sh(["create", "-f", "-"], mcm("no-grant-here", H1), ARGO)
         results.append(r[0] == (not deny))
         print(("PASS " if r[0] == (not deny) else "FAIL ") +
@@ -738,6 +753,41 @@ def run(deny):
         sh(["patch", "clearancegrant", "g1", "-n", "prot", "--type=merge", "-p", '{"spec":{"expiresAt":"2099-01-01T00:00:00Z"}}'], who=AGENT)
         need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": load_policies(deny)})
         time.sleep(2)
+
+        print(f"-- a protected namespace with grants in it is deleted ({mode})")
+        # No kube-controller-manager runs here, so this test does what its namespace controller does, as that controller:
+        # a DeleteCollection of each resource in the namespace, then the finalize subresource drops the "kubernetes"
+        # finalizer, and the namespace is gone.
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace",
+                                     "metadata": {"name": "doomed", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["create", "-f", "-"], grant("d1", {"/ConfigMap/d-cm": H1}, ns="doomed"), AGENT)
+        need(["create", "-f", "-"], grant("d2", {}, active=False, ns="doomed"), AGENT)
+        need(["create", "-f", "-"], cm("d-cm", H1, ns="doomed"))
+        need(["delete", "namespace", "doomed", "--wait=false"])
+        ok, out = sh(["get", "namespace", "doomed", "-o", "jsonpath={.status.phase}"])
+        results.append(ok and out == "Terminating")
+        print(("PASS " if ok and out == "Terminating" else "FAIL ") + f"[{mode}] the deleted namespace is Terminating: {out[:200]}")
+        check("the namespace controller deletes every grant in the namespace (DeleteCollection)", True,
+              sh(["delete", "--raw", "/apis/clearance.hangar.io/v1/namespaces/doomed/clearancegrants"], who=NSC))
+        check("the namespace controller deletes the namespace's ConfigMaps (DeleteCollection)", True,
+              sh(["delete", "--raw", "/api/v1/namespaces/doomed/configmaps"], who=NSC))
+        ok, out = sh(["get", "clearancegrants,configmaps", "-n", "doomed", "-o", "name"])
+        results.append(ok and out == "")
+        print(("PASS " if ok and out == "" else "FAIL ") + f"[{mode}] the namespace is empty: {out[:200]}")
+        ok, out = sh(["get", "namespace", "doomed", "-o", "json"])
+        ns = json.loads(out) if ok else {"spec": {}}
+        ns["spec"]["finalizers"] = []
+        check("the namespace controller finalizes the namespace", True,
+              sh(["replace", "--raw", "/api/v1/namespaces/doomed/finalize", "-f", "-"], ns, NSC))
+        gone = False
+        for _ in range(30):
+            ok, out = k.kubectl(["get", "namespace", "doomed"])
+            if not ok and "NotFound" in out:
+                gone = True
+                break
+            time.sleep(1)
+        results.append(gone)
+        print(("PASS " if gone else "FAIL ") + f"[{mode}] the namespace leaves Terminating (it is gone)")
 
         print(f"-- audit annotation names the grant checked ({mode})")
         sh(["label", "clearancegrant", "g1", "-n", "prot", "clearance.hangar.io/active=true"], who=AGENT)
@@ -813,10 +863,10 @@ def run_bypass(deny):
         for _ in range(60):
             ok, out = k.kubectl(["create", "-f", "-"], grant("probe", {}), OTHER)
             if (not ok and "only the Clearance grant-sync agent" in out) or (ok and "Warning:" in out):
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
                 break
             if ok:
-                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"])
+                k.kubectl(["delete", "clearancegrant", "probe", "-n", "prot"], as_user=AGENT)
             time.sleep(1)
         time.sleep(2)
         need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1, "apps/Deployment/web": H2, "/ConfigMap/ok": H1}), AGENT)
@@ -843,10 +893,10 @@ def run_bypass(deny):
               sh(["create", "-f", "-"], cm("by-agent"), AGENT))
         check("refuse: the agent's name in another namespace cannot create a grant", False,
               sh(["create", "-f", "-"], grant("evil", {"/ConfigMap/x": H1}), other_ns_agent), "only the Clearance grant-sync agent")
-        sh(["delete", "clearancegrant", "evil", "-n", "prot", "--ignore-not-found"])
+        sh(["delete", "clearancegrant", "evil", "-n", "prot", "--ignore-not-found"], who=AGENT)
         check("refuse: Argo's controller cannot create its own grant (the grant is excluded from the protected-writes policy only)", False,
               sh(["create", "-f", "-"], grant("by-argo", {"/ConfigMap/x": H1}), ARGO), "only the Clearance grant-sync agent")
-        sh(["delete", "clearancegrant", "by-argo", "-n", "prot", "--ignore-not-found"])
+        sh(["delete", "clearancegrant", "by-argo", "-n", "prot", "--ignore-not-found"], who=AGENT)
         check("refuse: Argo's controller cannot write status.valid on the grant", False,
               sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
                   '{"status":{"valid":true}}'], who=ARGO),
@@ -1113,10 +1163,16 @@ def run_bypass(deny):
         print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}/bypass] a valid grant that is not labelled active admits nothing: "
               + ("refused (no active grant, parameterNotFoundAction Deny)" if deny else "admitted (Warn, parameterNotFoundAction Allow)"))
         sh(["label", "clearancegrant", "g1", "-n", "prot", "clearance.hangar.io/active=true"], who=AGENT)
-        check("another user deletes the active grant (grant-writer has no DELETE rule)", True,
-              sh(["delete", "clearancegrant", "g1", "-n", "prot"], who=OTHER),
-              gap="DELETE of a ClearanceGrant is not matched by clearance-grant-writer (the namespace controller must be able to delete); "
-                  "anyone with delete on grants removes the active grant. Deny fails closed (nothing is admitted); Warn admits silently (tracked by the architect (M-88))")
+        check("refuse: another user deletes the active grant (grant-writer matches DELETE)", False,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot"], who=OTHER), "only the Clearance grant-sync agent")
+        if not deny:  # Warn lets the delete land, with a warning: the agent puts the grant back as it would
+            sh(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1, "apps/Deployment/web": H2, "/ConfigMap/ok": H1}), AGENT)
+            sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p", '{"status":{"valid":true}}'], who=AGENT)
+        check("refuse: the agent's name in another namespace cannot delete the grant", False,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=other_ns_agent), "only the Clearance grant-sync agent")
+        check("refuse: Argo's controller cannot delete the grant", False,
+              sh(["delete", "clearancegrant", "g1", "-n", "prot", "--dry-run=server"], who=ARGO), "only the Clearance grant-sync agent")
+        check("the agent deletes the active grant", True, sh(["delete", "clearancegrant", "g1", "-n", "prot"], who=AGENT))
         r = sh(["patch", "configmap", "app-cm", "-n", "prot", "--type=merge", "-p", '{"data":{"k":"no-grant"}}'], who=ARGO)
         results.append(r[0] == (not deny))
         print(("PASS " if r[0] == (not deny) else "FAIL ") + f"[{mode}/bypass] with the active grant deleted: "

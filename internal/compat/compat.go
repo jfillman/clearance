@@ -225,10 +225,16 @@ func (t Table) Accepts(core, program, version string) (ok bool, reason string) {
 	return true, ""
 }
 
-// ParseHeader splits a ProviderHeader value into program and version.
+// ParseHeader splits a ProviderHeader value into program and version. Surrounding whitespace is trimmed once, and every
+// check (length, inner whitespace, empty program or version) runs on the trimmed value, so a padded header is read the
+// same way it is checked.
 func ParseHeader(v string) (program, version string, ok bool) {
-	program, version, ok = strings.Cut(strings.TrimSpace(v), "/")
-	if !ok || program == "" || version == "" || len(v) > 200 || strings.ContainsAny(v, " \t\r\n") {
+	v = strings.TrimSpace(v)
+	if len(v) > 200 || strings.ContainsAny(v, " \t\r\n") {
+		return "", "", false
+	}
+	program, version, ok = strings.Cut(v, "/")
+	if !ok || program == "" || version == "" {
 		return "", "", false
 	}
 	return program, version, true
