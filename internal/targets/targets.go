@@ -48,7 +48,7 @@ var (
 	printable  = regexp.MustCompile(`^[\x21-\x7e]{1,256}$`)
 )
 
-// Gate is one gate that guards a target: its type (the kind of gate: a CI check, g-argo, g-tf, agent, ...), its
+// Gate is one gate that guards a target: its type (the kind of gate: ci-check, g-argo, g-tf, agent, ...), its
 // instance (the name its records carry: the registered provider's name, or the verifier principal that registers its
 // changes) and its mode.
 type Gate struct {
