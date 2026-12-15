@@ -12,7 +12,8 @@ import (
 const (
 	// HoldingEvidenceWait: a held change with evidence_wait (its approvals are in; it waits for the evidence ledger).
 	HoldingEvidenceWait = "evidence-wait"
-	// HoldingApprovals: every other held change (it waits for approvals).
+	// HoldingApprovals: every other held change (it waits for approvals; that includes a change with no owner group, which nobody can
+	// clear until the app's owner is set and the change is registered again, DG-NO-OWNER).
 	HoldingApprovals = "approvals"
 )
 
@@ -25,7 +26,7 @@ type holdingCounts struct {
 }
 
 // RefreshHolding reads the changes in holding from the store and caches how many wait for the evidence ledger and how
-// many for approvals. The core's expiry loop calls it every HoldingEvery; on an error the cache keeps the last counts.
+// many for approvals (a change with no owner group counts as approvals). The core's expiry loop calls it every HoldingEvery; on an error the cache keeps the last counts.
 func (s *Service) RefreshHolding(ctx context.Context) error {
 	held, err := loadAll(s.Store.ChangesHolding(ctx))
 	if err != nil {

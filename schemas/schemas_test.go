@@ -54,8 +54,8 @@ func TestEvidenceSchemaMatchesTheWriter(t *testing.T) {
 	}
 }
 
-// TestTheChangeSummaryDeclaresOwnerMissing: the gate's change summary carries ownerMissing, true, only when the change
-// has no owner group (DG-NO-OWNER); the schema declares it so, and a summary with it false or a string is invalid.
+// TestTheChangeSummaryDeclaresOwnerMissing: the evidence schema declares change.ownerMissing as a property whose only
+// allowed value is true (const true); it checks the declaration, not a summary the gate writes.
 func TestTheChangeSummaryDeclaresOwnerMissing(t *testing.T) {
 	var s struct {
 		Props map[string]struct {
