@@ -294,10 +294,12 @@ wait_for() { # SECONDS DESCRIPTION COMMAND...: poll until the command succeeds
     sleep 3
   done
 }
-# The wait Job is clearance-awaiting-approval-<10 hex>: the hash is of the Application's app, environment and cluster.
+# The wait Job is clearance-awaiting-approval-<10 hex> (the hash is of the Application's app, environment and cluster);
+# releases up to 0.70 named it clearance-awaiting-approval, and CLEARANCE_VERSION may pick one of those.
 held() { case "$(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.operationState.message}' 2> /dev/null)" in
-  "waiting for completion of hook batch/Job/clearance-awaiting-approval-"*) return 0 ;; *) return 1 ;; esac; }
-wait_job() { k -n "$app_ns" get job -o name | grep '^job[.a-z/]*/clearance-awaiting-approval-' | head -1; }
+  "waiting for completion of hook batch/Job/clearance-awaiting-approval" | \
+    "waiting for completion of hook batch/Job/clearance-awaiting-approval-"*) return 0 ;; *) return 1 ;; esac; }
+wait_job() { k -n "$app_ns" get job -o name | grep -E '/clearance-awaiting-approval(-[0-9a-f]{10})?$' | head -1; }
 
 synced() { [ "$(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2> /dev/null)" = Synced/Healthy ]; }
 held_or_synced() { held || synced; }
