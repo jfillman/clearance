@@ -1,7 +1,7 @@
 package authn
 
 // Authenticators that turn a bearer token into a Principal, ported from auth.py (interim, until agent identity
-// comes from ID-JAG; Hangar decision D19 picks the issuer):
+// comes from ID-JAG; the deployment picks the issuer):
 //
 //	WorkloadAuthenticator        a Kubernetes service-account token, checked by the API server's TokenReview for the
 //	                             clearance audience. Principal "<namespace>/<name>", KindServiceAccount.
@@ -163,9 +163,9 @@ func (a *OIDCAuthenticator) Authenticate(ctx context.Context, token string) (Pri
 
 // ForeignWorkloadAuthenticator is a service-account token from another cluster, verified against that cluster's
 // public issuer (its JWKS), since this cluster's TokenReview cannot. The principal is
-// "<Name>/<namespace>/<serviceaccount>" (hangar-prod/app-backstage-prod/backstage), and only the service accounts
+// "<Name>/<namespace>/<serviceaccount>" (prod-cluster/app-portal/backend), and only the service accounts
 // Allowed names (globs on "<namespace>/<serviceaccount>") get in: an issuer signs a token for every pod of its
-// cluster. Used for delegates such as Tower's backend; routed by issuer like an OIDC verifier.
+// cluster. Used for delegates such as a portal's backend; routed by issuer like an OIDC verifier.
 type ForeignWorkloadAuthenticator struct {
 	Name, Issuer, Audience string
 	Keys                   *JWKS

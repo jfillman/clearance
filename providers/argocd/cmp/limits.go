@@ -112,8 +112,7 @@ type Limits struct {
 }
 
 // DefaultLimits are the bounds with nothing set, each sized from measurement (docs/install-argocd-plugin.md, "Render
-// limits", has the table). The parity fixture's render (testdata/parity-gate-api, the gate-api Application on
-// hangar-prod) is 5.7 KB of manifests; helm renders it in 0.06 s wall and 0.05 s CPU at 45 MB peak RSS, but needs a
+// limits", has the table). The parity fixture's render (testdata/parity-gate-api, a sample Application) is 5.7 KB of manifests; helm renders it in 0.06 s wall and 0.05 s CPU at 45 MB peak RSS, but needs a
 // data segment of about 96 MiB to start at all (the Go runtime's heap arena map counts), kustomize about 48 MiB. Its
 // chart repository checks out at about 50 MB. So: wall 30 s (500x the render; with the 5 s chart lookup and the core
 // call's two 20 s attempts it fits the 80 s PluginDeadline, under Argo CD's 90 s), CPU 30 s per step, memory 512 MiB per step (5x helm's floor, and the

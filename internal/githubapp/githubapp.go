@@ -47,7 +47,7 @@ const (
 	IdentityCheck = "Clearance / agent-identity"
 	ScopeCheck    = "Clearance / agent-scope"
 	CommentMarker = "<!-- clearance:provenance -->"
-	// NeedsPersonTitle starts the title of the agent-scope check run of a PR that needs a person's merge; Glidepath's
+	// NeedsPersonTitle starts the title of the agent-scope check run of a PR that needs a person's merge; CI
 	// readers match it (docs/provenance-app.md).
 	NeedsPersonTitle = "needs a person: "
 	MaxPages         = 30
@@ -738,7 +738,7 @@ func messageLines(msg string) []string {
 
 func (a *App) postCheck(ctx context.Context, token, repo, head, name string, result provenance.Check, violations []provenance.Violation, v provenance.Verdict) (CheckRun, error) {
 	// An unattested verdict (agent work outside Clearance) is a warning: neutral, never failure (2026-11-04). So is a PR that
-	// needs a person and has none merging it yet: neutral, never success, titled "needs a person: <paths>" (Glidepath's readers
+	// needs a person and has none merging it yet: neutral, never success, titled "needs a person: <paths>" (CI readers
 	// match that title and do not read it as success).
 	needs := result.OK && result.Status == provenance.NeedsPerson
 	warn := (result.OK && result.Status == provenance.Unattested) || needs

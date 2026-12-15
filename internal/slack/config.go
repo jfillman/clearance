@@ -61,7 +61,7 @@ type Config struct {
 
 	RoutesFile string
 	// WebURL is where a person steps up: "https://clearance.example/changes/{id}" ({id} is the change id), the
-	// standalone web UI or Tower. Empty: the message says to use the CLI.
+	// standalone web UI or a portal. Empty: the message says to use the CLI.
 	WebURL string
 
 	// ClearMaxTier is the highest tier a person may clear from Slack (default 2, never above 2: a tier 3 clear needs a

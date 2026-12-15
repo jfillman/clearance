@@ -53,7 +53,7 @@ func automationRefusal(who, why string) error {
 // person (a service account, GitHub Actions, a foreign workload) is refused by Clear before the person is
 // resolved, and neither the person
 // nor, when they signed in themselves, their subject or issuer may match the vocabulary's automation patterns. A
-// delegate (Tower's backend) is a service identity by design and is not tested: the person it names is.
+// delegate (a portal's backend) is a service identity by design and is not tested: the person it names is.
 func checkApproverKind(onBehalfOf, person string, who identity) error {
 	v := vocab.Get()
 	iss := ""

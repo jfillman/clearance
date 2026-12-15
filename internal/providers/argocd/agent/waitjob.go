@@ -25,7 +25,7 @@ type WaitPin struct {
 	StatusURL string
 	HostAlias string // "ip=host[,host]", empty when the waiter has no host alias
 	// CAConfigMap is the ConfigMap (key ca.crt) the waiter mounts at /etc/clearance-ca as its CA for an https core; "" is
-	// no such mount. The admission policy's exemption must carry the same optional volume and mount (apron renders it).
+	// no such mount. The admission policy's exemption must carry the same optional volume and mount (the deployment tooling renders it).
 	CAConfigMap string
 	// PlatformIDs is podSecurity.ids=platform: the Job sets no runAsUser, runAsGroup or fsGroup (the platform assigns
 	// them), and a Job that sets one is not the gate's. False (the default) is the fixed form, uid and gid 65532.

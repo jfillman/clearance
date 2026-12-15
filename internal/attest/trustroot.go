@@ -43,7 +43,7 @@ type TrustedLog struct {
 }
 
 // TrustedRoot is the Sigstore TrustedRoot as Clearance reads it: every Fulcio chain and Rekor key with its window.
-// Certificate transparency logs and timestamp authorities are ignored: Hangar's Fulcio has no CT log.
+// Certificate transparency logs and timestamp authorities are ignored: a private Fulcio may have no CT log.
 type TrustedRoot struct {
 	CAs  []TrustedCA
 	Logs []TrustedLog
@@ -293,7 +293,7 @@ func orderChain(raw []byte) ([]*x509.Certificate, error) {
 	return chain, nil
 }
 
-// ParseTrustedRoot reads a Sigstore TrustedRoot JSON (Hangar's from `clearance trust-root build`, or any with Fulcio
+// ParseTrustedRoot reads a Sigstore TrustedRoot JSON (one built by `clearance trust-root build`, or any with Fulcio
 // CAs and Rekor v1 ECDSA keys).
 func ParseTrustedRoot(raw []byte) (*TrustedRoot, error) {
 	if len(raw) > maxRootBytes {

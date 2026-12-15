@@ -149,7 +149,7 @@ func (s *Service) SetResolutions(ctx context.Context, p authn.Principal, req Bul
 			todo = append(todo, plan{seq, scope, what})
 		}
 		// No scan for each item's newest resolution: that walked the chain from the oldest item to the head inside the gate's
-		// lock (PR Lens, #148). A repeat is a new, harmless record; the caller (Tower) skips same-as-newest rows itself.
+		// lock (PR Lens, #148). A repeat is a new, harmless record; the caller (a portal) skips same-as-newest rows itself.
 		write := todo
 		for _, pl := range write {
 			r := cloneRes(res)

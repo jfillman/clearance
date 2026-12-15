@@ -53,7 +53,7 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	var err error
 	// The plugin runs with srcDir "." (main below). Every containment check compares resolved paths, and a relative
 	// path resolves to a relative one, which never has the absolute root as its prefix: on 0.52.0 that refused every
-	// value file ("resolves outside the repository", hangar-prod 2026-11-18). Resolve it once, here.
+	// value file ("resolves outside the repository", seen 2026-11-18). Resolve it once, here.
 	if srcDir, err = filepath.Abs(srcDir); err != nil {
 		return "", newErr(CodeFaultInternal, "the source directory cannot be resolved", err)
 	}
@@ -338,7 +338,7 @@ func emit(tree *Tree, out io.Writer, o Outcome, id string, cfg Config) (Outcome,
 }
 
 // registration is the change request, the same object shape the clearance-gate Tekton task posts
-// (glidepath's catalog task, the register step), for a pushed commit: pr 0, head the commit Argo syncs, every object
+// (a CI catalog task, the register step), for a pushed commit: pr 0, head the commit Argo syncs, every object
 // "added" because there is no base render to diff (an uncovered tree is classified as wholly new). The core answers
 // the cleared change for the same app, environment, cluster and tree when there is one (gate.Service.clearedByTree).
 func registration(cfg Config, tree *Tree) (*client.ChangeRequest, error) {

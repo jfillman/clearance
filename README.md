@@ -6,13 +6,13 @@ open and spawn, and writes each outcome through it; a deployment gate's provider
 deployment protection rule, `clearance register` in CI) ask it whether a change may land in a protected environment.
 Every decision carries a stable rule id and a fix hint, and every record goes into one hash-chained evidence chain.
 
-It is a Hangar product (https://hangarplatform.dev). Autopilot, Hangar's agent gateway and runtime, is its native
-consumer, but Clearance installs alone: the core knows nothing about Airframe, Glidepath, Autopilot or any other
-platform, and imports nothing from them.
+It is part of the Hangar platform family (https://hangarplatform.dev). Autopilot, the family's agent gateway and
+runtime, is its native consumer, but Clearance installs alone: the core knows nothing about Airframe, Glidepath,
+Autopilot or any other platform, and imports nothing from them.
 
 ## The core
 
-**Built and deployed** (on hangar-dev since 2026-11-03). One Go module (`go.mod`), one static binary `clearance` with
+**Built and deployed.** One Go module (`go.mod`), one static binary `clearance` with
 the subcommands `core` (the HTTP API: decisions, outcomes, provider records, the gate, provenance, the GitHub App),
 `api` (clearance-api, the read-only API), `attest verify`, `trust-root build`, `chain verify`, `packet`, `verify`, `ledger keygen`, `register`, `conformance`
 ([docs/provider-protocol.md](docs/provider-protocol.md)) and `version`, plus the Go and Python clients (`client`,
@@ -27,7 +27,7 @@ here is the generated client, `clients/python` (`clearance-core-client`).
 
 ## Install
 
-**Built and deployed** (hangar-dev runs chart 0.29.0 since 2026-11-03). Clearance ships as one image,
+**Built and deployed.** Clearance ships as one image,
 `ghcr.io/jfillman/clearance` (amd64 and arm64, a static Go binary on distroless nonroot, under 40 MB, with an SPDX
 SBOM and a keyless signature), and one Helm chart,
 `oci://ghcr.io/jfillman/charts/clearance`. It installs on any cluster with a Postgres database: no Airframe,
@@ -78,7 +78,7 @@ their argument checks, and field scope over a file its CI owns (read live from t
 names, with its version, in every decision. The deployment's other names (the on-behalf-of header, the commit-trailer
 prefix, baseline deny paths, environment naming, group refs) are configuration too. The core's source carries no
 platform's names; `internal/boundary` checks that. See [docs/core.md, Policy bundles](docs/core.md#policy-bundles).
-Hangar's bundle ships with Autopilot (`policy/hangar/bundle.json`) and Apron deploys it.
+The family's bundle ships with Autopilot (`policy/hangar/bundle.json`).
 
 ## Tests
 

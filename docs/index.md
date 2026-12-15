@@ -6,8 +6,9 @@ open and spawn, and writes each outcome through it; a deployment gate's provider
 a protected environment. A denial carries a stable rule id and a fix hint, so an agent corrects itself against a
 deterministic gate instead of guessing, and every decision and outcome is one record in a hash-chained evidence chain.
 
-It is a [Hangar](https://hangarplatform.dev) product. Autopilot, the Hangar agent gateway and runtime, is its native
-consumer, but Clearance installs alone: the core knows nothing about Autopilot or any other platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
+It is part of the [Hangar](https://hangarplatform.dev) platform family. Autopilot, the family's agent gateway and
+runtime, is its native consumer, but Clearance installs alone: the core knows nothing about Autopilot or any other
+platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
 
 ## Two boundaries
 

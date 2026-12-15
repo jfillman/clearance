@@ -1,4 +1,4 @@
-// Package backstage is the deployment gate's group directory and app-owner lookup on Tower's Backstage catalog:
+// Package backstage is the deployment gate's group directory and app-owner lookup on a Backstage catalog:
 // gate.Directory (a person's groups are their User entity's memberOf relations) and gate.Owners (an app's owner group
 // is its Component's spec.owner). Ported from autopilot reads.py BackstageDirectory and BackstageAppOwners, with the
 // BackstageCatalog transport they share: the same catalog paths, the same group-ref forms, the same TTLs, and the same
@@ -191,7 +191,7 @@ func (c *cache[V]) put(k string, v V) {
 }
 
 // Directory is gate.Directory on the catalog (reads.py BackstageDirectory). A Clearance person `user:<login>` is the
-// catalog's `user:default/<login>` (Tower signs people in by GitHub login, usernameMatchingUserEntityName).
+// catalog's `user:default/<login>` (the portal signs people in by GitHub login, usernameMatchingUserEntityName).
 type Directory struct {
 	catalog *Catalog
 	cache   *cache[[]string]

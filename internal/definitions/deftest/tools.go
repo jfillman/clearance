@@ -2,7 +2,7 @@ package deftest
 
 import "github.com/jfillman/clearance/internal/review"
 
-// Tools is the core registry (tiers.CORE_TOOLS) and the Hangar pack's tools the ported tests name.
+// Tools is the core registry (tiers.CORE_TOOLS) and the sample pack's tools the ported tests name.
 func Tools() review.Registry {
 	t := map[string]review.ToolSpec{
 		"catalog.read": {Tier: 0}, "metrics.query": {Tier: 0}, "logs.query": {Tier: 0}, "argo.app.get": {Tier: 0},
@@ -12,7 +12,7 @@ func Tools() review.Registry {
 		"xr.request":    {Tier: 1}, "argo.sync.lower": {Tier: 1}, "artifact.put": {Tier: 1}, "artifact.get": {Tier: 0},
 		"run.spawn": {Tier: 1}, "run.close": {Tier: 1}, "human.request": {Tier: 1}, "human.request.get": {Tier: 0},
 		"repo.pr.open_upper": {Tier: 2, ProposeOnly: true, WritesFiles: true},
-		// the Hangar pack's read tools
+		// the sample pack's read tools
 		"glidepath.runs.list": {Tier: 0}, "glidepath.run.get": {Tier: 0}, "glidepath.logs.get": {Tier: 0}, "glidepath.explain": {Tier: 0},
 	}
 	trip := map[string]bool{}

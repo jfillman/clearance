@@ -166,7 +166,7 @@
     {
       "name": "catalog.read",
       "tier": 0,
-      "description": "Search the Backstage catalog. `query` with `=` is a Backstage filter, comma-separated fields that must all match (kind=component,spec.type=service; kind=component,spec.owner=group:default/<team>; kind=system); without `=` it is a full-text search of entity names, titles and descriptions. Apps and services are kind=component",
+      "description": "Search a service catalog. `query` with `=` is a Backstage filter, comma-separated fields that must all match (kind=component,spec.type=service; kind=component,spec.owner=group:default/<team>; kind=system); without `=` it is a full-text search of entity names, titles and descriptions. Apps and services are kind=component",
       "required_args": [
         "query"
       ],

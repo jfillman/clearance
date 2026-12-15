@@ -10,7 +10,7 @@
 //	          definition is gone | AS005 a PR that needed a person was merged by a bot or an agents' login
 //
 // needs-person: the receipt says the PR is human-merge (`merge: person`) and names the paths that need a person
-// (`needsPerson`, set by the tool that opened it: a Flight environment, Flight values; Glidepath's `propose` scope
+// (`needsPerson`, set by the tool that opened it: a deployment-environment file or values file; a CI `propose` scope
 // class). While the PR is open the verdict is ok but never success (the App's check concludes neutral, titled "needs a
 // person: <paths>"), so nothing that requires success can read it as approved. When the PR is merged, by a login that is
 // not a bot and not an agents' login the verdict is person-merged (success); by a bot or an agents' login it is AS005

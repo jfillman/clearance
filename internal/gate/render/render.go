@@ -389,7 +389,7 @@ func ObjectDigest(d Doc) string {
 // TreeDigest is the manifest-tree digest of a rendered directory (docs/gate.md, "The manifest-tree digest"): one
 // line per object, "apiVersion/kind/namespace/name:" and its ObjectDigest (namespace empty when the object has
 // none), the lines sorted byte-wise and joined with "\n" (no trailing newline), and the lowercase hex sha256 of that.
-// It is what Glidepath's clearance-gate check computes for the same render, and what the Argo CD plugin stamps. It is
+// It is what a CI clearance-gate check computes for the same render, and what the Argo CD plugin stamps. It is
 // manifest-tree's root function, tree/1 (internal/describe Tree1).
 func TreeDigest(after Set) string {
 	entries := make([]describe.TreeEntry, 0, len(after))

@@ -42,7 +42,7 @@ const (
 
 // AppResult is one Application's parity result.
 type AppResult struct {
-	Instance      string               `json:"instance"` // which Argo CD, e.g. "hangar-dev/argocd"
+	Instance      string               `json:"instance"` // which Argo CD, e.g. "dev-cluster/argocd"
 	Name          string               `json:"name"`
 	Status        string               `json:"status"`
 	Detail        string               `json:"detail,omitempty"`
@@ -513,7 +513,7 @@ func parityMain(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("parity", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	apps := fs.String("apps", "", "`kubectl get applications -o json` output (required)")
-	instance := fs.String("instance", "", "a label for this Argo CD (e.g. hangar-dev/argocd)")
+	instance := fs.String("instance", "", "a label for this Argo CD (e.g. prod-cluster/argocd)")
 	clusterFile := fs.String("cluster-info", "", "`argocd cluster get <server> -o json` output: the cluster's version and API versions")
 	scopesFile := fs.String("scopes", "", "lines of `Kind true|false` (cluster-scoped?) from the cluster's discovery, for the scope audit")
 	argoDir := fs.String("argo-dir", "", "read Argo CD's manifests from <dir>/<application>.yaml instead of asking `argocd`")

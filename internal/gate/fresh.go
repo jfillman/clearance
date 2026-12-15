@@ -19,7 +19,7 @@ import (
 // Freshness: a person's write is refused when the sign-in behind it is older than the deployment allows for that
 // action. The sign-in time is the ID token's auth_time (when the IdP says the person authenticated), else its iat,
 // both verified by the authenticator (authn.ClaimAuthTime). It is evaluated by the core from the token it verified,
-// not by a client, so it holds from every surface: the CLI, Tower, Slack. Off (zero) is the product default.
+// not by a client, so it holds from every surface: the CLI, a portal, Slack. Off (zero) is the product default.
 
 // Freshness is the maximum age of a person's sign-in per action class (CLEARANCE_FRESH_AUTH_*). Zero is no
 // requirement.
