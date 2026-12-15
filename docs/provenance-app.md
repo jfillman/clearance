@@ -1,17 +1,16 @@
 # The Clearance provenance App: design pass, 2026-11-01
 
-Status (v0.26.1): **built**, phases 1 (v0.21.0), 2a (v0.22.0) and 2b (v0.23.0), and live on Hangar as `Hangar
-Clearance` (app 5561694) beside `agent-gates-`. The design below is as reviewed; the Built sections say what exists.
+Status (v0.26.1): **built**, phases 1 (v0.21.0), 2a (v0.22.0) and 2b (v0.23.0), and running as a
+self-hosted App beside a CI check that asks the same endpoint. The design below is as reviewed; the Built sections say what exists.
 
 Clearance decides whether a pull request is the one its agent opened and whether it stays inside that agent's scope
-(`provenance.py`). Today those verdicts reach GitHub through a CI check someone else runs: on Hangar, Glidepath's
-`agent-gates-` Pipelines-as-Code check reads the PR with Glidepath's GitHub App and asks `POST /v1/provenance`. That is
-an integration, not a product surface. A team that buys Clearance and does not run Glidepath has no way to get the
-verdicts onto its PRs, and no way to let the deployment gate hold a GitHub deployment.
+(`provenance.py`). Without the App, those verdicts reach GitHub through a CI check the team runs itself: the check reads the PR with its
+own GitHub App and asks `POST /v1/provenance`. That is an integration, not a product surface. A team that does not run
+such a check has no way to get the verdicts onto its PRs, and no way to let the deployment gate hold a GitHub deployment.
 
 The **Clearance provenance App** is Clearance's own GitHub App: the customer installs it on their repos, Clearance
 receives the webhooks itself, and it posts its own check runs and answers GitHub's deployment protection rules. This
-document proposes how; it builds nothing, and every decision is the owner's.
+document proposes how; it builds nothing, and the decisions are recorded below.
 
 ## What exists, and what the App adds
 
@@ -19,8 +18,8 @@ document proposes how; it builds nothing, and every decision is the owner's.
 |---|---|
 | `provenance.verify` decides identity (`confirmed`, `not-agent`, AI001-AI004) and scope (`in-scope`, `not-agent`, AS001-AS004) from Clearance's own receipts; each verdict is a `provenance.verify` evidence record | nothing changes in the decision; the App is a new way to ask and to report |
 | `POST /v1/provenance` answers a verifier (a principal in `CLEARANCE_VERIFIERS`); the caller gathers the PR's head, paths, author and trailers | Clearance gathers them itself, from the webhook and the GitHub API, with an installation token for that repo only |
-| Glidepath's `agent-gates-` check reports the verdict as a PaC check run and a PR comment (Hangar only) | `Clearance / agent-identity` and `Clearance / agent-scope` check runs, posted by Clearance, on any GitHub repo the App is installed on |
-| The deployment gate (`gate.md`) is enforced at merge by Glidepath's `clearance-gate-` check and, in phase 2, at admission by a pulled grant | a **GitHub custom deployment protection rule**: a GitHub Actions deployment to a protected environment waits until Clearance clears the change |
+| A CI check the team runs reports the verdict as a check run and a PR comment | `Clearance / agent-identity` and `Clearance / agent-scope` check runs, posted by Clearance, on any GitHub repo the App is installed on |
+| The deployment gate (`gate.md`) is enforced at merge by a CI check the team runs (only when a deployment makes that check required; it is advisory until then) and, in phase 2, at admission by a pulled grant | a **GitHub custom deployment protection rule**: a GitHub Actions deployment to a protected environment waits until Clearance clears the change |
 | Decision D4: the agents' App authors agent PRs | unchanged, and kept separate: the App that writes a change must never be the App that attests to it, and each needs its own rate-limit bucket |
 
 ## Two Apps, never one
@@ -29,7 +28,7 @@ document proposes how; it builds nothing, and every decision is the owner's.
 |---|---|---|
 | Job | open PRs as agents (`repo.pr.open`) | attest to PRs and gate deployments |
 | Permissions | contents and pull requests **write** on one repo per token | pull requests, contents, metadata **read**; checks **write**; deployments **read** and deployment protection rules; never contents write, administration or workflows |
-| Who holds its key | Glidepath's broker on Hangar; Clearance's runtime for a customer | Clearance only |
+| Who holds its key | the team's own broker, or Clearance's runtime | Clearance only |
 | Events | none | `pull_request` (opened, synchronize, reopened, edited), `check_run` (rerequested), `check_suite` (rerequested), `deployment_protection_rule`, `installation`, `installation_repositories` |
 
 An App that can write code can also make a commit look like its own work. Keeping attestation in an App with no
@@ -42,8 +41,8 @@ write permission on contents is what makes "Clearance confirmed this" mean somet
    queueing the work.
 2. A worker mints an **installation token scoped to that one repository**, read-only on contents and pull requests,
    write on checks. It reads the head commit, the changed paths including each rename's previous name (the files
-   API, 100 per page, at most 3,000 as GitHub allows), the author, and the head commit's `Hangar-*` trailers. This is
-   exactly what `agent-gates-` sends today, now gathered by Clearance.
+   API, 100 per page, at most 3,000 as GitHub allows), the author, and the head commit's `<prefix>*` trailers (the configured trailer prefix). This is
+   exactly what a CI check would send to `POST /v1/provenance`, now gathered by Clearance.
 3. It calls the same `provenance.verify` with the receipts from its own evidence chain, and records the verdict
    (`provenance.verify`, principal `app:<installation id>`, target `repo#pr`).
 4. It creates or updates two check runs on the head commit:
@@ -56,7 +55,7 @@ write permission on contents is what makes "Clearance confirmed this" mean somet
 5. `check_run` rerequested (the "Re-run" button) runs it again; a new push is a new head and runs it again.
 
 No PR comment by default: check runs already carry the summary and annotations, and a comment per PR is noise. A
-customer may turn comments on for agent PRs only, the way `agent-gates-` does.
+customer may turn comments on for agent PRs only, the way a CI check can.
 
 ## How a deployment is gated
 
@@ -71,12 +70,11 @@ environment. This is the deployment gate's enforcement for customers who deploy 
    and it waits while the change holds for people, approving later when they clear it (GitHub keeps the deployment
    waiting, up to 30 days).
 4. Where does the change come from? Two options (open question 3): the customer's own CI registers it with a
-   `clearance register` step that renders and diffs what it will deploy (`POST /v1/clearances`, as Glidepath's check
-   does); or the App classifies the PR's diff by paths and objects it can read from the repo, which is weaker because
+   `clearance register` step that renders and diffs what it will deploy (`POST /v1/clearances`); or the App classifies the PR's diff by paths and objects it can read from the repo, which is weaker because
    it sees source, not the rendered result.
 
 Every answer is a `deploy.clear`, `deploy.deny` or `deploy.expire` record naming the App installation, so the chain
-holds the same evidence as Hangar's.
+holds the same evidence as any other gated deployment.
 
 ## Hosted and self-hosted
 
@@ -93,12 +91,12 @@ A customer who uses Clearance's runtime gateway gets agent receipts for free. A 
 attestation for agents that open PRs some other way gets `not-agent` for everything until their agents go through
 Clearance: the App proves what Clearance did, not what it did not see.
 
-## Hangar
+## Replacing a CI check with the App
 
-Hangar can keep `agent-gates-`, or replace it with the App so Hangar runs exactly what customers run. Replacing it
-removes Glidepath's need for a Clearance token and a NetworkPolicy exception, and gives Hangar the deployment
-protection rule for any app that ever deploys through Actions. The recommendation is to replace it once the App runs,
-behind a period where both report, so the verdicts can be compared.
+A team that already runs a CI check that asks `POST /v1/provenance` can keep it, or replace it with the App. Replacing
+it removes the check's need for a Clearance token and a network exception, and gives the team the deployment protection
+rule for any app that deploys through Actions. The recommendation is to replace it once the App runs, behind a period
+where both report, so the verdicts can be compared.
 
 ## The record
 
@@ -116,21 +114,21 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
 
 ## Phases
 
-1. **Check runs.** The App, webhooks, installation tokens, the two check runs, the records. Self-hosted first, on
-   Hangar beside `agent-gates-`, so both verdicts can be compared on real PRs.
+1. **Check runs.** The App, webhooks, installation tokens, the two check runs, the records. Self-hosted first, beside
+   the existing check, so both verdicts can be compared on real PRs.
 2. **Deployment protection rules.** Grants looked up and answered; `clearance register` for customers' CI.
 3. **Hosted.** Multi-tenant tenancy, KMS for the key, per-installation rate limits, the public App listing.
-4. **Hangar switches** from `agent-gates-` to the App.
+4. **Switch** from the CI check to the App.
 
 ## Decided 2026-11-01
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Replace `agent-gates-` on Hangar | **Yes, after running both for a while.** The App's check runs report beside `agent-gates-` until their verdicts agree on real PRs, then `agent-gates-` retires (its onboarding template removed, the guardrail renamed to the App's check). |
-| 2 | Self-hosted or hosted first | **Self-hosted first, on Hangar**: a Hangar-registered App, Clearance's webhook endpoint on hangar-dev, one tenant. Hosted (tenancy, KMS, the public listing) is phase 3. |
+| 1 | Replace an existing CI check | **Yes, after running both for a while.** The App's check runs report beside the CI check until their verdicts agree on real PRs, then the CI check retires. |
+| 2 | Self-hosted or hosted first | **Self-hosted first**: an App the operator registers, Clearance's webhook endpoint on their own cluster, one tenant. Hosted (tenancy, KMS, the public listing) is phase 3. |
 
-| 3 | Where a gated deployment's change comes from | **Both.** A `clearance register` step in the customer's deploy workflow (it renders and diffs what it applies, the same strength as Hangar's check) is preferred; without one, the App classifies the PR's source diff and the change is marked **source-only** so people know its tier is coarse. |
-| 4 | PR comments | **Off by default**, a per-installation setting with **"failures on agent PRs"** as the option (Hangar uses it while both checks run, so the comparison is visible). Turning it on adds `issues: write` to the App's token. |
+| 3 | Where a gated deployment's change comes from | **Both.** A `clearance register` step in the customer's deploy workflow (it renders and diffs what it applies, the same strength as a CI check that renders) is preferred; without one, the App classifies the PR's source diff and the change is marked **source-only** so people know its tier is coarse. |
+| 4 | PR comments | **Off by default**, a per-installation setting with **"failures on agent PRs"** as the option (useful while both checks run, so the comparison is visible). Turning it on adds `issues: write` to the App's token. |
 | 5 | Names | **As proposed**: the App is **Clearance** (slug `clearance`); the checks are `Clearance / agent-identity` and `Clearance / agent-scope`; the deployment rule is **Clearance deployment gate**; records name `app:<installation id>`. |
 
 ## Built, phase 1 (v0.21.0): the check runs
@@ -140,8 +138,8 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
   synchronize, reopened, edited, ready_for_review), `check_run` / `check_suite` rerequested (only the App's own
   checks) and `installation` / `installation_repositories`. The App's JWT (RS256, 9 minutes), an installation token
   for the one repository (`checks: write`, `contents`/`pull_requests`/`metadata: read`; `issues: write` only with
-  comments on), `gather` (head, author, every changed path and a rename's old name, the head commit's `Hangar-*`
-  trailers: what `agent-gates-` sends), two check runs with the rule, the hint, the evidence record and one annotation
+  comments on), `gather` (head, author, every changed path and a rename's old name, the head commit's `<prefix>*`
+  trailers: what a CI check sends), two check runs with the rule, the hint, the evidence record and one annotation
   per out-of-scope path, and the optional comment (upserted by a marker).
 - **Gateway**: `provenance_from_app(installation, request)` (the same `provenance.verify`, recorded with principal
   `app:<id>`), `record_app_installation` (`app.installation` records). The `/v1/provenance` path is unchanged.
@@ -151,14 +149,8 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
   `CLEARANCE_HOST` and `CLEARANCE_ORG`): private, the permissions and events above. A GitHub App's name is unique
   across all of GitHub and `Clearance` is taken (reserved for the account `clearance`), so the manifest's neutral
   default is `CLEARANCE_ORG Clearance`: the subscriber registering their own App names it after themselves
-  (`<Org> Clearance`). Until N-7 the manifest carried Hangar's own name (`Hangar Clearance`), which is the App Hangar
-  registered and still runs; renaming a registered App is a setting on GitHub and changes nothing here. The check runs keep their names
+  (`<Org> Clearance`). Renaming a registered App is a setting on GitHub and changes nothing here. The check runs keep their names
   (`Clearance / agent-identity`, `Clearance / agent-scope`) whatever the App is called: Clearance sets them, not GitHub.
-- **Live on Hangar, 2026-11-01**: `Hangar Clearance` (app 5561694), installed on 25 Hangar repos, webhooks through
-  `clearance-webhook.hangarplatform.dev` (a Cloudflare tunnel that forwards only `POST /v1/github/webhook`) to the
-  hangar-dev gateway (gateway-v0.3.18, apron `autopilot.githubApp`). First verdicts: both checks `not-agent` on a
-  person's PR (gitops-hangar-dev#93), evidence `provenance.verify` and `app.installation` as `app:177375213`. It runs
-  beside `agent-gates-` until their verdicts agree on agent PRs (decision 1).
 - Not yet: `clearance register` (phase 2b).
 
 ## Built, phase 2a (v0.22.0): the deployment protection rule
@@ -181,7 +173,7 @@ receipts reads, and `GET /v1/github/installations` for an operator page ([cleara
 - **Turning it on**: the App needs the two new permissions and the event (the manifest has them; an existing App is
   updated in its settings, and each installation accepts the new permissions), then an environment adds the App under
   *Deployment protection rules*.
-- **Registering the change** without Glidepath: phase 2b, below.
+- **Registering the change** without a separate CI check: phase 2b, below.
 
 ## Built, phase 2b (v0.23.0): `clearance register`
 
@@ -190,9 +182,9 @@ The customer's own CI registers what it is about to deploy, so the protection ru
 - **The identity**: the workflow's GitHub Actions OIDC ID token (`permissions: id-token: write`), verified against
   GitHub's JWKS (RS256, the configured audience, default `clearance`, not expired; `internal/authn`, was
   `auth.GitHubActionsAuthenticator`).
-  The principal is `github:<sub>`, for example `github:repo:acme/shop:environment:prod`; it registers only when
-  `CLEARANCE_VERIFIERS` lists it (a glob such as `github:repo:acme/*`). Newer repositories' tokens carry GitHub's
-  immutable-ID subject (`repo:acme@123/shop@456:...`); since v0.24.2 the ids are dropped for matching and naming, so
+  The principal is `github:<sub>`, for example `github:repo:my-org/my-app:environment:prod`; it registers only when
+  `CLEARANCE_VERIFIERS` lists it (a glob such as `github:repo:my-org/*`). Newer repositories' tokens carry GitHub's
+  immutable-ID subject (`repo:my-org@123/my-app@456:...`); since v0.24.2 the ids are dropped for matching and naming, so
   globs stay by name, and the raw subject and ids are kept as the principal's attributes.
 - **Its own repository only**: the token's `repository` claim travels with the principal, and `POST /v1/clearances`
   refuses a change for any other repository (`DG-REPO`, 403). A workflow cannot clear the way for another repo.
@@ -204,21 +196,21 @@ The customer's own CI registers what it is about to deploy, so the protection ru
   anything is sent; `--dry-run` prints the body.
 - **The exit code**: 0 cleared, 3 holding for people (the deploy job then waits on the protection rule), 1 denied or
   refused, 2 a usage error. It never waits itself: the protection rule does.
-- **The GitHub Action**: `jfillman/clearance/register@<ref>` (`register/action.yml`) builds the Go `clearance`
+- **The GitHub Action**: `<owner>/clearance/register@<ref>` (the repository this project is published from) (`register/action.yml`) builds the Go `clearance`
   binary from its own checkout at that ref (`actions/setup-go` with the repo's `go.mod`; no Python since v0.30.0) and
   runs the command, with the same inputs as before; holding is not a failure there. See `register/README.md`.
-- **On Hangar**: the gateway needs `CLEARANCE_GITHUB_OIDC_AUDIENCE` set (autopilot) and `POST /v1/clearances` reachable
-  from GitHub's runners (the apron route and the Cloudflare tunnel's path list).
+- **Deployment**: the gateway needs `CLEARANCE_GITHUB_OIDC_AUDIENCE` set (when it differs from the default `clearance`) and `POST /v1/clearances` reachable
+  from GitHub's runners (through whatever ingress or tunnel exposes the webhook endpoint).
 - **Elsewhere**: `--token-file` takes any bearer Clearance accepts as a verifier.
 
 
-## Open questions for the owner (all decided 2026-11-01; kept for the record)
+## Open questions (all decided 2026-11-01; kept for the record)
 
-1. ~~Replace `agent-gates-` on Hangar~~ Decided: yes, after running both.
-2. ~~Hosted first or self-hosted first?~~ Decided: self-hosted on Hangar first.
+1. ~~Replace an existing CI check~~ Decided: yes, after running both.
+2. ~~Hosted first or self-hosted first?~~ Decided: self-hosted first.
 3. ~~Where a gated deployment's change comes from~~ Decided: both. Was: a `clearance register` CI step that renders what it deploys
-   (recommended: the same strength as Hangar's), or the App classifying the PR's source diff (weaker, zero setup).
-4. ~~PR comments~~ Decided: off by default, "failures on agent PRs" as an option. Was: off by default, check runs only (recommended), or on for agent PRs like `agent-gates-`?
+   (recommended: the same strength as a CI check that renders), or the App classifying the PR's source diff (weaker, zero setup).
+4. ~~PR comments~~ Decided: off by default, "failures on agent PRs" as an option. Was: off by default, check runs only (recommended), or on for agent PRs like a CI check?
 5. ~~Name~~ Decided: as proposed. Was: `clearance-provenance` for the App and `Clearance / agent-identity`, `Clearance / agent-scope` for the
    checks, or another name the product site uses.
 
@@ -227,8 +219,8 @@ The customer's own CI registers what it is about to deploy, so the protection ru
 **Why.** `Clearance / agent-identity` and `agent-scope` said `not-agent` on PRs AI coding agents wrote: Claude Code
 sessions that push with the person's own GitHub credentials, each commit carrying `Co-Authored-By: Claude ...
 <noreply@anthropic.com>`. Before this, a PR was an agent's only when Clearance held a record of it, its head commit had
-the `<prefix>*` trailers (`CLEARANCE_TRAILER_PREFIX`, `Hangar-` on Hangar), or an agents' login (`AGENT_LOGINS`)
-authored it. The user's decision of 2026-11-04 ("option 1, warn-only"): recognise AI co-author trailers as agent work
+the `<prefix>*` trailers (`CLEARANCE_TRAILER_PREFIX`, for example `Agent-`), or an agents' login (`AGENT_LOGINS`)
+authored it. The decision of 2026-11-04 ("option 1, warn-only"): recognise AI co-author trailers as agent work
 Clearance has no record of, report it, and never fail a check on it.
 
 **The verdict.** When none of those signals is present but any commit of the PR carries a `Co-Authored-By`, `Assisted-by`
@@ -253,8 +245,8 @@ commits, three pages of 100) and sends every co-author trailer it finds, so an a
 commit, or a merge from main, no longer turns the PR back into `not-agent`. The head commit's trailers are listed first,
 so the verdict names the head when it matches. The `<prefix>*` trailers are still read from the head commit only.
 `POST /v1/provenance` takes `coauthors: [{commit, trailer}]` (at most 200, each one line of at most 1,024 characters
-whose key is one of the three) so a caller that scans every commit may send them all; Glidepath's `agent-gates-` sends
-the head commit's only until its task is changed to send all of them.
+whose key is one of the three) so a caller that scans every commit may send them all; a caller that sends only the head commit's
+co-author trailer gets a verdict on that one alone.
 
 **The matchers** are vocabulary, `CLEARANCE_AI_COAUTHORS` (chart `vocabulary.aiCoauthors`): comma-separated `<email>`
 (any name) or `Name <email>`, compared case-insensitively with whitespace collapsed. Unset: the default below. `none`
@@ -275,15 +267,13 @@ trailer, which is not a co-author trailer and is not matched. A deployment adds 
 
 ## A PR that needs a person: `needs-person` (A-11, Built)
 
-**Why.** Glidepath's `propose` scope class (its contract version 2) lets an agent propose a Flight environment, its release step
-and the Flight values, in a pull request that a person must merge (owner decision 2026-11-12: the agent configures every
-environment named, a person approves anything that touches prod). There are no GitHub rulesets on the private repos (free plan), so
-nothing can make GitHub require "a person". This verdict makes the check say it, and fail when it is not so.
+**Why.** A scope class that lets an agent propose a deployment environment, its release step and its values, in a pull request
+that a person must merge (the agent configures every environment named, a person approves anything that touches prod). Where a repository has no branch-protection rule or ruleset requiring a review (for example on GitHub's free plan for private repositories), nothing can make GitHub require "a person". This verdict makes the check say it, and fail when it is not so.
 
-**The mark.** The tool that opens such a PR (Autopilot's `glidepath.cicd.propose` and `airframe.apply`, never the agent) puts
+**The mark.** The tool that opens such a PR (the proposing tool, never the agent) puts
 `merge: person` and `needsPerson: [paths]` in the call's result, which Clearance records in the receipt (`effect`) like `pr`,
 `commit` and `paths`. Nothing the PR says about itself is read: a PR without that receipt is not a proposal, and a receipt
-without it is an ordinary agent PR. The bundle's `receipt` list for those tools names the two keys.
+without it is an ordinary agent PR. The tool bundle's `receipt` list names the two keys.
 
 **The verdict** (scope only; identity is unchanged), after the AS001 to AS004 checks pass and only when the receipt's
 `needsPerson` names a path the PR changed:
@@ -299,17 +289,16 @@ success or failure on the same head commit. It reads `merged` and `merged_by` fr
 requests). `POST /v1/provenance` takes `merged`, `mergedBy` and `mergedByBot` for a caller that gathers the PR itself; an open PR sends
 none of them. The verdict's check carries `needs_person` (the paths) and, once merged, `merged_by`.
 
-**What reads it.** The neutral is a pending decision. Glidepath's readers (the promotion fan-in, `PROM-03`, the guardrail wait,
-the release log) treat a neutral Clearance check as success for `unattested` and match the title prefix `needs a person` to
-treat this one as not success; `detect-bypass-merge` reads it as success only when the merger is a person and reports a bypass
-otherwise (Glidepath docs/admin/contract.md, "propose"). `needs-person` is neither a deny rule nor a tier rule: the core's
+**What reads it.** The neutral is a pending decision. A release pipeline that reads the check should treat a neutral Clearance check as success for `unattested` and match the
+title prefix `needs a person` to treat this one as not success; a bypass-merge detector should read it as success only
+when the merger is a person and report a bypass otherwise. `needs-person` is neither a deny rule nor a tier rule: the core's
 decisions do not read it.
 
 **What it cannot do.** It does not stop anyone with write access from pressing merge, and a merge by a person who is not the
 right person is not detected here (who may merge is the repo's collaborator list). It makes a merge by an agent, a bot or an
 unknown account visible and red, and it keeps a proposal from reading as approved.
 
-## The Go core (R-1c, Built, deployed on hangar-dev 2026-11-03)
+## The Go core (R-1c, Built)
 
 `internal/provenance` (`POST /v1/provenance`, the `provenance.verify` and `app.installation` records) and
 `internal/githubapp` (`POST /v1/github/webhook`: the constant-time X-Hub-Signature-256 check, the queue, the

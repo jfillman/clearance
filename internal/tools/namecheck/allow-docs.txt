@@ -6,12 +6,11 @@ docs/change-description.md 1
 docs/consumers.md 2
 docs/core.md 3
 docs/evidence.md 1
-docs/gate.md 74
+docs/gate.md 62
 docs/grc-push.md 1
 docs/index.md 2
 docs/install-argocd-plugin.md 5
 docs/product-domain.md 15
-docs/provenance-app.md 12
 docs/spikes/g-argo-1/celcost/cost_test.go 3
 docs/spikes/g-argo-1/cmp/main.go 5
 docs/spikes/g-argo-1/down.sh 7
