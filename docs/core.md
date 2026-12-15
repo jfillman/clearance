@@ -1597,6 +1597,12 @@ in progress or interrupted (the next start drops and rebuilds an interrupted one
 records: each page is a range scan of the index of its kind with no Sort, and the look-back and the audit-gap read read a
 small part of the scope's history. It logs the time of one full statement and asserts no duration.
 
+**Evidence by session or task.** Three more indexes from the same background build serve `GET /v1/evidence` and its counts:
+`clearance_evidence_session` and `clearance_evidence_task` (the records of one session or one task, by `seq`), and
+`clearance_evidence_session_open` (who opened each task, which every read by a person who is not an auditor looks up).
+Until they are valid, those reads can scan the whole chain, and on a chain of millions of records they can pass
+`statement_timeout` and answer 503. The query above checks them too, with their names in its list.
+
 ## Building and testing
 
 ```shell

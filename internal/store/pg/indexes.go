@@ -15,7 +15,7 @@ import (
 )
 
 // MapIndexes are the partial indexes behind clearance-api's GET /v1/map (api/mapstore.go spells each predicate as its
-// index does). A record's jsonb is TOASTed (about 2 KB compressed), so every record a statement has to look at costs a
+// index does), its coverage reads, and its evidence reads by session or task. A record's jsonb is TOASTed (about 2 KB compressed), so every record a statement has to look at costs a
 // fetch and a decompress: each index holds only the rows its statement wants, in the order it wants them.
 //
 // They are not in Schema. On a chain of millions of records an index takes minutes to build, and the core must not be
@@ -53,6 +53,16 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'tool' = 'deploy.config'`},
 	{"clearance_evidence_health_src", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_health_src ON clearance_evidence ((record->>'scope'), (COALESCE(record->'source'->>'name', '')), seq, (record->>'ts'))
   WHERE record->>'tool' = 'observation.health'`},
+	// api.PG.Evidence and its counts for one session or one task, newest first. Few records of a chain belong to a session
+	// (collectors write the most), so without these the read walked the chain backwards, decompressing every record.
+	{"clearance_evidence_session", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session ON clearance_evidence ((record->>'session'), seq)
+  WHERE record->>'session' IS NOT NULL`},
+	{"clearance_evidence_task", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_task ON clearance_evidence ((record->>'task_id'), seq)
+  WHERE record->>'task_id' IS NOT NULL`},
+	// Who opened each task (api's `opened`, part of every read by a person who is not an auditor): the first session.open
+	// record of every task, in the order its DISTINCT ON wants. Without it each such read scanned the whole chain.
+	{"clearance_evidence_session_open", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open ON clearance_evidence ((record->>'task_id'), seq)
+  WHERE record->>'tool' = 'session.open' AND record->>'task_id' IS NOT NULL`},
 }
 
 // indexBuildTimeout bounds one index build (its own bound, not the statement timeout).
