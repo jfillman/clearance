@@ -115,7 +115,7 @@ after).
 
 ## Chart value renames
 
-The group directory's settings have neutral names (0.71.0, [directory.md](directory.md#deprecated-names)): `backstage.url` and
+The group directory's settings have neutral names (0.72.0, [directory.md](directory.md#deprecated-names)): `backstage.url` and
 `backstage.tokenAudience` are now `directory.backstage.url` and `directory.backstage.tokenAudience`, and the core's and the api's
 `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` are now `CLEARANCE_DIRECTORY_URL` and `CLEARANCE_DIRECTORY_TOKEN_FILE`. The old names
 work until the removal release in [deprecations.md](deprecations.md) (`D-backstage-values`, `D-backstage-env`); the new name wins
