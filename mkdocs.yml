@@ -37,6 +37,17 @@ nav:
   - The AWS collector (O-4): observe-aws.md
   - The provenance App (design pass): provenance-app.md
   - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
+  - Architecture decision records:
+      - Index and how to write one: adr/README.md
+      - 0001 Changelog entries are files: adr/0001-changelog-entries-are-files.md
+      - 0002 Release tags and release lines: adr/0002-release-tags-and-release-lines.md
+      - 0003 Deprecation policy: adr/0003-deprecation-policy.md
+      - 0004 Permanent identifiers on the product domain: adr/0004-permanent-identifiers-on-the-product-domain.md
+      - 0005 Upgrade order and compatibility table: adr/0005-upgrade-order-and-compatibility-table.md
+      - 0006 The gate fails closed: adr/0006-the-gate-fails-closed.md
+      - 0007 Semantic versioning while 0.x: adr/0007-semantic-versioning-while-0x.md
+      - 0008 The product boundary: adr/0008-the-product-boundary.md
+      - Template: adr/0000-template.md
 
 plugins:
   - techdocs-core
