@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -256,6 +257,21 @@ func TestWitnessAcceptsAnEmptyLogFirst(t *testing.T) {
 	// Idempotent, and remembered across a restart.
 	if rec = r.do("POST", "/add-checkpoint", "old 0\n\n"+empty); rec.Code != 200 {
 		t.Fatalf("empty log again: %d %q", rec.Code, rec.Body)
+	}
+	// The empty log is stored, not only accepted: a fresh witness would accept it too.
+	raw, err := os.ReadFile(state)
+	if err != nil {
+		t.Fatalf("the empty log was not recorded: %v", err)
+	}
+	var saved map[string]struct {
+		Size uint64 `json:"size"`
+		Root string `json:"root"`
+	}
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := saved[origin]; !ok || got.Size != 0 || got.Root != base64.StdEncoding.EncodeToString(rfc6962.DefaultHasher.EmptyRoot()) {
+		t.Fatalf("recorded state for the empty log: %+v (present %v)", got, ok)
 	}
 	w2, err := ledger.NewWitness(r.ws, []note.Verifier{r.log.vkey}, state)
 	if err != nil {
