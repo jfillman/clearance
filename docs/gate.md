@@ -502,7 +502,14 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   binding, `paramRef` by selector `clearance.hangar.io/active=true` with no namespace: the grant is read from the
   object's own namespace, and the agent keeps exactly one active per namespace.
 - **`clearance-grant-writer`** admits CREATE and UPDATE (and `/status`) of a ClearanceGrant only from
-  `system:serviceaccount:clearance-system:clearance-argocd-agent`. DELETE is left alone so a namespace can be deleted.
+  `system:serviceaccount:clearance-system:clearance-argocd-agent`. It matches DELETE too: the agent, and two of the
+  cluster's own controllers, `system:serviceaccount:kube-system:namespace-controller` (it deletes the grants with their
+  namespace, which would otherwise stay Terminating) and `system:serviceaccount:kube-system:generic-garbage-collector`,
+  delete a grant; anyone else is refused in Deny and warned (and audited) in Warn. Without it, whoever could delete the
+  active grant made the gate fail closed in Deny and admit silently in Warn. The two names assume kube-controller-manager
+  runs with `--use-service-account-credentials` (kubeadm's default), so each controller calls the API server as its own
+  service account. A control plane that runs its controllers as `system:kube-controller-manager` instead is refused
+  the delete in Deny, and a protected namespace with a grant in it then stays Terminating.
 - **Warn to Deny** flips two fields together on the first binding: `validationActions` `[Warn, Audit]` to `[Deny, Audit]`
   and `parameterNotFoundAction` `Allow` to `Deny`; the grant-writer binding follows `validationActions`.
 - **Found while testing: a Deny binding with no active grant refuses every matched write in the namespace, from any
