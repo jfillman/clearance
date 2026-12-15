@@ -62,12 +62,18 @@ the baseline's own number, not only above it.
 
 | Tier | What it covers (baseline) | Cleared by |
 |---|---|---|
-| **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once |
+| **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once, when the `render` check is `ok`; else it becomes tier 2 (`checks:render`) |
 | **1** | An image bump on a Flight-registry image (`release.yaml`, the Rollout's image) with CI green, provenance confirmed, under 400 changed lines; ConfigMap data a Rollout does not mount as config of a tier-2 object | policy, at once, when every check holds; else it becomes tier 2 |
 | **2** | Runtime shape: replicas, resources, Rollout strategy, `values-<env>.yaml`, NetworkPolicy, HTTPRoute, environment variables, probes | **one** person from the app's owner group, not the proposer or anyone else behind the change ([source people](#the-people-behind-a-change-built)) |
 | **3** | Secrets and their references (Secret, ExternalSecret, SecretStore), RBAC (Role, RoleBinding, ServiceAccount), AppProject, migrations/jobs that write data, anything in `clearance.yaml` itself | **two** people: one from the owner group, one from outside it (a group `clearance.yaml` names: platform-leads, security), neither the proposer |
 
 Which registries count as Flight is deployment configuration, `CLEARANCE_TRUSTED_REGISTRIES` (prefixes ending in `/`). Unset, the product default, any registry counts and the `image:not-trusted-registry` rule never fires. Hangar sets `ghcr.io/riley-roooo/` from the R-4 cutover (decided 2026-11-03): a bump to any other image, the third-party images Kyverno allows included, is tier 2 and waits for one owner.
+
+A manifest-tree change with no objects to tier is tier 0, and so is one whose render failed or was lost: the gate
+cannot tell "renders to nothing" from "rendering failed" by the objects alone. So tier 0 clears a manifest-tree change
+only when its `render` verdict is `ok`; `failed`, `error`, `unknown` or no verdict at all holds it at tier 2 with the
+reason `{"the checks", "checks:render", 2}`. A registrar must send a `render` verdict on every manifest-tree change.
+A terraform-plan subject and an agent definition release have no rendered tree and are unchanged.
 
 Tier is a floor: a change touching a tier-3 object is tier 3 however small the edit ("Secrets are tier 3 however
 small"). The classifier explains itself: every grant carries **why this tier** (the objects and rules that set it),
@@ -1934,9 +1940,14 @@ is a placeholder: it binds the change to no tree, only to its commit. (hangar-de
 `clearance register`, whose registrations there, 468 to 474 and 641, carry a real tree.) What the core does with one
 is `CLEARANCE_GATE_UNBOUND_TREE` (chart `gate.unboundTree`):
 
-- `flag`, the default for this release, for backward compatibility: the change is registered and tiered as before,
-  with one more reason, `{"the tree", "tree:unbound", 0}`, `subject.flags: ["unbound-tree"]` and no
-  `subject.digests.sha256`; its records' subject carries `gitCommit` only.
+- `flag`, the default for this release, for backward compatibility: the change is registered and tiered with one
+  more reason, `tree:unbound`, `subject.flags: ["unbound-tree"]` and no `subject.digests.sha256`; its records'
+  subject carries `gitCommit` only. For a manifest-tree change the reason is `{"the tree", "tree:unbound", 1}`: an
+  unbound tree is at least tier 1, so it clears by policy only when every tier-1 check (`ci`, `provenance`, `render`)
+  is ok, and is held at tier 2 otherwise. Like any tier-1 change it also meets the line rule: more than 400 changed
+  lines holds it at tier 2 (`lines>400`). An empty render and a failed one can both send sha256 of nothing; the
+  `render` verdict is what tells them apart. For a definition release the reason stays tier 0 (a definition has no
+  rendered tree and its release sends no `render` verdict).
 - `refuse`: `DG-UNBOUND` (400), nothing recorded. The plan is to make this the default one release later, once every
   registrar sends a real tree.
 
