@@ -185,7 +185,7 @@ func TestCostComputeClassesAreTheProfiles(t *testing.T) {
 // preflight.definition takes exactly the names an agent definition may have (the agent-definition schema's name
 // pattern): the schema's pattern is read here, so a change to it fails this test until cost.go follows.
 func TestPreflightDefinitionIsADefinitionName(t *testing.T) {
-	raw, err := os.ReadFile("../profile/agent-definition.schema.json")
+	raw, err := os.ReadFile("../../schemas/agent-definition.schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}
