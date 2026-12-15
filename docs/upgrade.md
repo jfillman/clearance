@@ -77,6 +77,14 @@ observe-k8s that carries it (a succeeded request that a ValidatingAdmissionPolic
 compatibility table does not catch this, because earlier rows set no upper bound for observe-k8s, so the order is yours to
 keep: core first, then observe-k8s.
 
+**Upgrade the core before the Argo CD plugin for 0.70.0.** From 0.70.0 the plugin registers the changes it makes on its
+own with `proposerKind: system`. A core older than 0.70.0 accepts only `person`, `agent` and `unknown`, and refuses such a
+registration with HTTP 400 ("proposerKind is person, agent or unknown"), so while the plugin is newer than the core those
+changes never reach the gate, and their Applications wait. The compatibility table does not catch this either: it
+sets no upper bound for the plugin. Upgrade the core first, then the plugin. Where one core serves several clusters, that
+means the core's cluster before any cluster whose plugin talks to it. A plugin that was upgraded first recovers on its
+own once the core is upgraded: its next sync registers again.
+
 ## `clearance upgrade check`
 
 ```
