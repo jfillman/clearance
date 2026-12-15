@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -51,5 +52,32 @@ func TestDirectoryExistingConfigMap(t *testing.T) {
 	}
 	if !ok {
 		t.Error("the core does not mount my-dir")
+	}
+}
+
+// The NOTES warn that the gate has no group directory only when neither backstage.url nor a directory file is set (#404).
+// helm template does not print NOTES, so this uses a client-side dry-run install.
+func TestNotesGroupDirectoryWarning(t *testing.T) {
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	const warn = "has no group directory"
+	for name, tc := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"none":              {[]string{"-f", valuesFile("minimal-values.yaml")}, true},
+		"file directory":    {[]string{"-f", valuesFile("directory-values.yaml")}, false},
+		"existingConfigMap": {[]string{"-f", valuesFile("minimal-values.yaml"), "--set", "directory.existingConfigMap=my-dir"}, false},
+		"backstage url":     {[]string{"-f", valuesFile("minimal-values.yaml"), "--set", "backstage.url=https://backstage.example.com"}, false},
+	} {
+		out, err := exec.Command(bin, append([]string{"install", "t", chartDir, "--namespace", "clearance", "--dry-run=client"}, tc.args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: helm install --dry-run: %v\n%s", name, err, out)
+		}
+		if got := strings.Contains(string(out), warn); got != tc.want {
+			t.Errorf("%s: NOTES warn = %v, want %v", name, got, tc.want)
+		}
 	}
 }

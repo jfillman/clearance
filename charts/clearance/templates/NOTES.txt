@@ -17,8 +17,8 @@ WARNING: networkPolicy.core.from is empty, so no pod can reach the core.
 NOTE: the api uses the core's database credentials (opened read-only). Prefer a read-only role:
       database.reader.existingSecret.
 {{- end }}
-{{- if not .Values.backstage.url }}
-NOTE: no backstage.url, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
+{{- if not (or .Values.backstage.url (include "clearance.directoryOn" .)) }}
+NOTE: no backstage.url and no directory file, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
 {{- end }}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}
 {{- if or (kindIs "string" .Values.ledger.key) .Values.ledger.existingSecret }}
