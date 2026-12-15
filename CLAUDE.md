@@ -63,7 +63,8 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
 - **Stand alone.** Nothing here may need a repository, cluster, chart, service or name of the platform family
   (see `README.md`) to build, install or run. New API groups, labels and annotations derive from the product-domain
   setting (`internal/product`), never a literal domain. `internal/tools/namecheck` fails on any new platform name outside
-  `docs/`, the changelog and test fixtures: reword, do not add to its allow list. Existing names are being removed
+  the changelog and test fixtures (`allow.txt` for code, `allow-docs.txt` for `docs/` and `README.md`): reword, do not
+  add to its allow lists, and lower a file's count in the same PR when you remove a name. Existing names are being removed
   in a planned separation, so do not remove them either unless your task says so. The family's colours and type are
   intended.
 - **Public repository.** No customer names, pricing, business reasoning, account ids or hosted-service internals in
