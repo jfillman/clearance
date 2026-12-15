@@ -83,6 +83,9 @@ spec:
             {{- if include "clearance.dbIAM" . }}
             {{- include "clearance.dbCAMount" . | nindent 12 }}
             {{- end }}
+            {{- with $s.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: secrets
           secret:
@@ -108,6 +111,9 @@ spec:
         {{- end }}
         {{- if include "clearance.dbIAM" . }}
         {{- include "clearance.dbCAVolume" . | nindent 8 }}
+        {{- end }}
+        {{- with $s.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
         {{- end }}
       {{- with $s.nodeSelector }}
       nodeSelector: {{ toYaml . | nindent 8 }}

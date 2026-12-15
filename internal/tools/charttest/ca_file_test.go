@@ -247,3 +247,55 @@ func TestSlackEgressAllowsThePortItsURLsUse(t *testing.T) {
 		t.Errorf("plain http on: ports = %v, want [8080]", got)
 	}
 }
+
+// slack.extraVolumes and slack.extraVolumeMounts (CF-22): empty (the default) renders the Deployment byte for byte as the
+// chart rendered it without the values; one volume and one mount appear after the chart's own.
+func TestSlackExtraVolumesAndMounts(t *testing.T) {
+	base := func(args ...string) string {
+		out, err := helm(t, append([]string{"-f", valuesFile("slack-values.yaml")}, args...)...)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	deploy := func(text string) obj {
+		d := decodeDocs(t, text)["Deployment/<nil>/t-clearance-slack"]
+		if d == nil {
+			t.Fatal("no slack Deployment")
+		}
+		return d
+	}
+	def := base()
+	golden, err := os.ReadFile("testdata/slack-main.golden.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := decodeDocs(t, string(golden))["Deployment/<nil>/t-clearance-slack"]; want == nil || !reflect.DeepEqual(want, deploy(def)) {
+		t.Error("the default Deployment differs from main's")
+	}
+	if empty := base("--set-json", "slack.extraVolumes=[]", "--set-json", "slack.extraVolumeMounts=[]"); empty != def {
+		t.Error("empty lists render differently from the default, byte for byte")
+	}
+	withBoth := base("--set-json", `slack.extraVolumes=[{"name":"extra-ca","configMap":{"name":"extra-ca"}}]`,
+		"--set-json", `slack.extraVolumeMounts=[{"name":"extra-ca","mountPath":"/etc/extra-ca","readOnly":true}]`)
+	d := deploy(withBoth)
+	ctr, _ := get(d, "spec", "template", "spec", "containers", 0).(obj)
+	mounts, _ := ctr["volumeMounts"].([]any)
+	vols, _ := get(d, "spec", "template", "spec", "volumes").([]any)
+	baseD := deploy(def)
+	baseCtr, _ := get(baseD, "spec", "template", "spec", "containers", 0).(obj)
+	baseMounts, _ := baseCtr["volumeMounts"].([]any)
+	baseVols, _ := get(baseD, "spec", "template", "spec", "volumes").([]any)
+	if len(mounts) != len(baseMounts)+1 || len(vols) != len(baseVols)+1 || len(baseMounts) == 0 || len(baseVols) == 0 {
+		t.Fatalf("mounts %d (was %d), volumes %d (was %d)", len(mounts), len(baseMounts), len(vols), len(baseVols))
+	}
+	if !reflect.DeepEqual(mounts[:len(baseMounts)], baseMounts) || !reflect.DeepEqual(vols[:len(baseVols)], baseVols) {
+		t.Error("the chart's own volumes and mounts changed")
+	}
+	if m, _ := mounts[len(mounts)-1].(obj); m["name"] != "extra-ca" || m["mountPath"] != "/etc/extra-ca" || m["readOnly"] != true {
+		t.Errorf("last mount = %v", mounts[len(mounts)-1])
+	}
+	if v, _ := vols[len(vols)-1].(obj); v["name"] != "extra-ca" || get(v, "configMap", "name") != "extra-ca" {
+		t.Errorf("last volume = %v", vols[len(vols)-1])
+	}
+}
