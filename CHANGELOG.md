@@ -13,6 +13,89 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-15
+
+### Added
+
+- **`slack.extraVolumes` and `slack.extraVolumeMounts` (CF-22).** The chart's clearance-slack Deployment takes extra volumes and
+  mounts, rendered after its own as `core` and `api` render theirs. Both default to empty and the default render does not change.
+  Use them to give slack a file for one purpose (for example a CA bundle that `SSL_CERT_FILE` in `slack.extraEnv` points at) without
+  widening `slack.tls.caConfigMap`, which is the trust for slack's calls to the core and the api (`docs/slack.md`).
+
+- Gate: a change whose app has no owner group (no owner in the request or the directory, no
+  `CLEARANCE_GATE_OWNER_FALLBACK`, no outside group) is still registered, with a warning in the core's log, and its
+  change summary on `deploy.*` records and `clearance` stream events carries `ownerMissing: true`. A clear that needs
+  its owner seat is refused `DG-NO-OWNER` (403), naming the app and the fix: set the app's owner in the directory and
+  register the change again ([directory.md](docs/directory.md#an-app-with-no-owner)). Tier 0 changes clear as before.
+
+- Metrics for the evidence ledger and the gate on the core's metrics listener (`CLEARANCE_METRICS_LISTEN`), Beta:
+  `clearance_ledger_state{state}` (1 for the current state of `current`, `checkpointing`, `witness-unavailable`,
+  `witness-rejected`, `stalled`), `clearance_ledger_pending_records`, `clearance_ledger_last_witnessed_timestamp_seconds`
+  (read from the store at start, so it survives a restart), `clearance_ledger_tier3_wait` and
+  `clearance_ledger_checkpoint_failures_total{reason}` (`witness-unavailable`, `witness-rejected`, `store`, `mark`),
+  written only while the ledger is on, and `clearance_gate_holding{reason}` (`evidence-wait`, `approvals`), counted
+  every 30 s in the background so a scrape never reads the store. With chart `core.alerts.enabled`, the core's
+  `PrometheusRule` gains a `clearance-ledger` group: `ClearanceLedgerStalled` (the ledger `stalled`,
+  `witness-unavailable` or `witness-rejected` for 15 minutes; critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning
+  with it off) and `ClearanceLedgerCheckpointFailing` (storing or marking checkpoints failing for 10 minutes; warning).
+  No new chart value; `/readyz` is unchanged. [core.md](docs/core.md#metrics) lists every core metric and has the
+  runbook for both alerts.
+
+### Changed
+
+- Security: the agent chart's admission policies gain `clearance-argocd-limits` and its binding (named with the
+  product-domain suffix like the others; no param; Warn or Deny with `gate.enforce`). In a namespace labelled
+  protected, Argo CD's application controller may no longer write any subresource (`scale`, `status`, ...), nor
+  create, update or delete Endpoints or EndpointSlices, and it may not remove the protected label from a Namespace.
+  Endpoints kept in Git in a protected namespace are refused; to unprotect a namespace a person removes the label by
+  hand first, then the Git change is merged (docs/gate.md). The control plane, an HPA and people are not matched.
+
+- The gate clears a manifest-tree change at tier 0 only when its `render` check is `ok`. A failed, errored, unknown
+  or missing `render` verdict now holds it at tier 2 (`checks:render`): an empty render could not be told from a
+  failed one. A placeholder or empty-tree `treeDigest` on a manifest-tree change now adds `tree:unbound` at tier 1,
+  not 0, so it clears only when `ci`, `provenance` and `render` are all ok. A consumer that sends no `render` verdict
+  will now see empty manifest changes held. Terraform-plan subjects and agent definition releases are unchanged
+  (docs/gate.md, tiers and "The manifest-tree digest").
+
+### Fixed
+
+- Empty policy lists are now `[]` in API responses, not `null`. A held change's `requirement.outsideGroups`, when the
+  policy names no outside groups, and the effective policy's empty lists (such as `outsideGroups`,
+  `trustedRegistries` and the tier path lists) used to come back as `null`. The schema says these are lists, and the
+  strict Python client refused the response (`list expected, not null`). Clients that handled `null` keep working.
+
+- The `Clearance-Provider` header is now checked after the same trim it is read with: a value with leading or
+  trailing whitespace is parsed and its provider version checked, where before it was treated as not sent.
+
+- Gate: `DG-FORBIDDEN` says "no outside group is configured" when there is none, instead of an empty group list
+  ("nor an outside group ()"), and `DG-FILLED` names only the part of the requirement still unfilled, not the whole
+  requirement.
+
+- clearance-api: a 403 on an observation read (`getCoverage`, `listExceptions`, the observation reads) refused to a
+  machine principal by another role now also says what to configure: `a notifier may not call getCoverage; a machine
+  poller also needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. The status
+  and the role model are unchanged. `clearance-slack` logs a refused alert poll at error level with that message once an
+  hour per poll instead of a warning on every poll; `docs/slack.md` says all three lists are needed and has a
+  troubleshooting entry for this refusal.
+
+- The Argo CD plugin's PreSync wait Job is named `clearance-awaiting-approval-<h>`, `<h>` the first 10 hex characters of
+  the SHA-256 of the Application's app, environment and cluster, instead of `clearance-awaiting-approval` for every
+  Application. With one shared name and the hook's `BeforeHookCreation` delete policy, two gated Applications held at
+  once in one namespace deleted each other's wait Job and one release lost its wait. The hook's name in Argo CD's UI and
+  sync history changes: update anything that looks for the old name. The agent's out-of-band scan and grant-expiry's
+  replay accept the old name too for one release, so a wait Job still running during the upgrade is not reported.
+
+### Security
+
+- `clearance-grant-writer` now matches DELETE of a ClearanceGrant: only the grant-sync agent and the cluster's
+  `namespace-controller` and `generic-garbage-collector` (kube-system) may delete one. Anyone else is refused in Deny
+  and warned and audited in Warn; before, deleting the active grant made the gate fail closed in Deny and went
+  unrecorded in Warn. Deleting a protected namespace still completes.
+
+- `clearance verify` checks that each change attestation's signed statement names the commit and the tree or plan
+  digest the packet records for that change (`changes[].subject`). A statement that names another commit or tree
+  fails; a packet that records no such digest gets a note, and its status is unchanged.
+
 ## [0.70.0] - 2026-12-14
 
 ### Added
