@@ -46,6 +46,12 @@ jobs:
       - run: go test -race ./...
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+      # The per-event latency bound (1 ms) is a timing check, so it runs without the race detector, which skips it.
+      # It must pass here, not skip.
+      - run: |
+          set -euo pipefail
+          go test -count=1 -v -run '^TestPerEventPathUnderOneMillisecond$' ./internal/observe/pipeline | tee "$RUNNER_TEMP/per-event.log"
+          grep -E '^--- PASS: TestPerEventPathUnderOneMillisecond ' "$RUNNER_TEMP/per-event.log"
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers
       # of the v0.2.3 matcher the core links (internal/argosrc/testdata/globparity.json). Fails on an unlisted difference.
       - run: cd internal/argosrc/globparity && go test -count=1 -v ./...
