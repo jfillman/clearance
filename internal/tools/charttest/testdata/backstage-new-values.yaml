@@ -6,5 +6,4 @@ directory:
   backstage:
     url: http://backstage.example.com:7007
     tokenAudience: example-audience
-backstage:
-  tokenExpirationSeconds: 1800
+    tokenExpirationSeconds: 1800

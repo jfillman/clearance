@@ -92,6 +92,11 @@
             "tokenAudience": {
               "description": "The projected token's audience. Empty: backstage.tokenAudience (default backstage).",
               "type": "string"
+            },
+            "tokenExpirationSeconds": {
+              "description": "The projected token's life in seconds. Unset (0): backstage.tokenExpirationSeconds (default 3600).",
+              "type": "integer",
+              "minimum": 0
             }
           },
           "additionalProperties": false

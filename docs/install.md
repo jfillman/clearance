@@ -157,8 +157,8 @@ unset, so the core's default applies. Lists are joined with commas.
 | `directory.kind` | `CLEARANCE_DIRECTORY_KIND` | The [group directory](directory.md)'s kind: `backstage`, `file`, or empty (taken from the values that are set). Without a directory, no person can clear a tier-2 or tier-3 change. |
 | `directory.backstage.url`, `.tokenFile`, `.tokenAudience` | `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`, `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE` | The `backstage` kind: a Backstage catalog, the group directory and app owners. The token is projected for `tokenAudience` (empty: `backstage`) at `/var/run/clearance/backstage-token`, unless `tokenFile` names one you mount. |
 | `directory.groups`, `directory.apps`, `directory.existingConfigMap`, `directory.pollSeconds` | `CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS` | The `file` kind, for an install with no Backstage: rendered into a ConfigMap mounted in the core and the api, or a ConfigMap you manage. Setting it with a catalog URL is refused at render. |
-| `backstage.url`, `backstage.tokenAudience` | `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` | Deprecated aliases of `directory.backstage.url` and `.tokenAudience` ([D-backstage-values](deprecations.md)); the new values win. With only these set the render is as before. |
-| `backstage.tokenExpirationSeconds` | | The projected token's life (3600). |
+| `backstage.url`, `backstage.tokenAudience`, `backstage.tokenExpirationSeconds` | `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` | Deprecated aliases of `directory.backstage.url`, `.tokenAudience` and `.tokenExpirationSeconds` ([D-backstage-values](deprecations.md)); the new values win. With only these set the render is as before. |
+| `directory.backstage.tokenExpirationSeconds` | | The projected token's life in seconds (3600 when unset). |
 
 ### Database
 

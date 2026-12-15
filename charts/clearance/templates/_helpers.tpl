@@ -539,6 +539,7 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 url: {{ $url | quote }}
 tokenFile: {{ $tokenFile | quote }}
 tokenAudience: {{ $n.tokenAudience | default $old.tokenAudience | quote }}
+tokenExpirationSeconds: {{ int ($n.tokenExpirationSeconds | default $old.tokenExpirationSeconds | default 3600) }}
 project: {{ if and $url (not $n.tokenFile) }}true{{ else }}false{{ end }}
 neutral: {{ if $neutral }}true{{ else }}false{{ end }}
 {{- end -}}
@@ -632,7 +633,7 @@ true
       - serviceAccountToken:
           path: backstage-token
           audience: {{ $bs.tokenAudience | quote }}
-          expirationSeconds: {{ .Values.backstage.tokenExpirationSeconds }}
+          expirationSeconds: {{ $bs.tokenExpirationSeconds }}
 {{- end }}
 {{- if include "clearance.directoryOn" . }}
 - name: directory

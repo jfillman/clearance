@@ -23,7 +23,7 @@ twice.
 | `CLEARANCE_DIRECTORY_FILE` | `directory.groups`, `directory.apps`, `directory.existingConfigMap` | The `file` kind: the file below. |
 | `CLEARANCE_DIRECTORY_POLL_SECONDS` | `directory.pollSeconds` | How often the file is re-read (default 10, up to 3600). |
 
-`backstage.tokenExpirationSeconds` (3600) is the projected token's life.
+`directory.backstage.tokenExpirationSeconds` (default 3600) is the projected token's life. The old chart value `backstage.tokenExpirationSeconds` still works as a deprecated alias (`D-backstage-values`); the new value wins when both are set.
 
 ### Deprecated names
 
@@ -37,6 +37,7 @@ the deprecation notices.
 | `BACKSTAGE_TOKEN_FILE` | `CLEARANCE_DIRECTORY_TOKEN_FILE` | `D-backstage-env` |
 | chart `backstage.url` | `directory.backstage.url` | `D-backstage-values` |
 | chart `backstage.tokenAudience` | `directory.backstage.tokenAudience` | `D-backstage-values` |
+| chart `backstage.tokenExpirationSeconds` | `directory.backstage.tokenExpirationSeconds` | `D-backstage-values` |
 
 A process that reads `BACKSTAGE_URL` or `BACKSTAGE_TOKEN_FILE` logs one warning at start naming the replacement and the removal
 date, and counts the use in `clearance_deprecated_use_total{item="D-backstage-env"}`. A render on `backstage.url` carries a

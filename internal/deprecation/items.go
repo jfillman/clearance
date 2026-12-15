@@ -16,8 +16,8 @@ var items = []Item{
 	{
 		// A chart value: the render carries a comment and the install notes a line; the binaries never see it.
 		ID:           "D-backstage-values",
-		What:         "the clearance chart's backstage.url and backstage.tokenAudience",
-		Replacement:  "directory.backstage.url and directory.backstage.tokenAudience (docs/directory.md)",
+		What:         "the clearance chart's backstage.url, backstage.tokenAudience and backstage.tokenExpirationSeconds",
+		Replacement:  "directory.backstage.url, directory.backstage.tokenAudience and directory.backstage.tokenExpirationSeconds (docs/directory.md)",
 		DeprecatedIn: "v0.72.0",
 		DeprecatedOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
 		RemoveAfter:  time.Date(2027, 3, 16, 0, 0, 0, 0, time.UTC),

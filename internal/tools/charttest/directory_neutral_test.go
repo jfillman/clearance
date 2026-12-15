@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"reflect"
@@ -220,6 +221,40 @@ func TestDirectoryKindAndTokenFile(t *testing.T) {
 			t.Errorf("%s rendered", name)
 		} else if !strings.Contains(out, "directory") {
 			t.Errorf("%s: %s", name, out)
+		}
+	}
+}
+
+// backstageTokenLife is the projected Backstage token's expirationSeconds in a Deployment's pod ("" with none).
+func backstageTokenLife(t *testing.T, objs []map[string]any, deployment string) string {
+	t.Helper()
+	vols, _ := get(find(objs, "Deployment", deployment), "spec", "template", "spec", "volumes").([]any)
+	for _, v := range vols {
+		if get(v, "name") == "backstage-token" {
+			return fmt.Sprint(get(v, "projected", "sources", 0, "serviceAccountToken", "expirationSeconds"))
+		}
+	}
+	return ""
+}
+
+// directory.backstage.tokenExpirationSeconds (SEP-3): neither name, the old name alone, the new name alone, and both
+// (the new one wins), in the core's pod and the api's.
+func TestBackstageTokenExpirationNames(t *testing.T) {
+	for name, c := range map[string]struct {
+		args []string
+		want string
+	}{
+		"neither":   {nil, "3600"},
+		"old only":  {[]string{"--set", "backstage.tokenExpirationSeconds=1800"}, "1800"},
+		"new only":  {[]string{"--set", "directory.backstage.tokenExpirationSeconds=2400"}, "2400"},
+		"both, new": {[]string{"--set", "backstage.tokenExpirationSeconds=1800", "--set", "directory.backstage.tokenExpirationSeconds=2400"}, "2400"},
+	} {
+		args := append([]string{"-f", valuesFile("minimal-values.yaml"), "--set", "directory.backstage.url=https://catalog.example.com"}, c.args...)
+		objs := render(t, args...)
+		for _, d := range []string{"t-clearance-core", "t-clearance-api"} {
+			if got := backstageTokenLife(t, objs, d); got != c.want {
+				t.Errorf("%s, %s: expirationSeconds %q, want %q", name, d, got, c.want)
+			}
 		}
 	}
 }

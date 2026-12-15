@@ -373,13 +373,15 @@ directory:
   kind: ""
   # The backstage kind. The core and the api read a person's groups and an app's owner from the catalog at url
   # (CLEARANCE_DIRECTORY_URL), sending a projected service-account token for tokenAudience (empty: backstage), mounted at
-  # /var/run/clearance/backstage-token, with backstage.tokenExpirationSeconds below. tokenFile set: the token is read from
+  # /var/run/clearance/backstage-token, with tokenExpirationSeconds (unset: backstage.tokenExpirationSeconds, 3600). tokenFile set: the token is read from
   # that file instead (CLEARANCE_DIRECTORY_TOKEN_FILE), which you mount (core.extraVolumes, api.extraVolumes), and none is
   # projected. These replace backstage.url and backstage.tokenAudience, which still work (deprecated, D-backstage-values).
   backstage:
     url: ""
     tokenFile: ""
     tokenAudience: ""
+    # The projected token's life in seconds. Unset: backstage.tokenExpirationSeconds (deprecated alias, default 3600).
+    tokenExpirationSeconds: 0
   # The file kind: groups maps a group name to its members (user:<login>); apps maps an app to its owner group. Rendered
   # into a ConfigMap mounted at /etc/clearance/directory (CLEARANCE_DIRECTORY_FILE) in the core and the api, re-read without
   # a restart. Or existingConfigMap: a ConfigMap you manage (for example from GitOps) with the file as directory.yaml.
@@ -478,9 +480,9 @@ githubApp:
   # CLEARANCE_GITHUB_API (empty: https://api.github.com)
   api: ""
 
-# Deprecated (D-backstage-values, docs/deprecations.md): url and tokenAudience are aliases of directory.backstage.url and
-# directory.backstage.tokenAudience, which win when set. With only these set, the render is as before (BACKSTAGE_URL,
-# BACKSTAGE_TOKEN_FILE). tokenExpirationSeconds is the projected token's life for either name and is not deprecated.
+# Deprecated (D-backstage-values, docs/deprecations.md): url, tokenAudience and tokenExpirationSeconds are aliases of
+# directory.backstage.url, .tokenAudience and .tokenExpirationSeconds, which win when set. With only these set, the render
+# is as before (BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE, the projected token's life).
 backstage:
   url: ""
   tokenAudience: backstage
