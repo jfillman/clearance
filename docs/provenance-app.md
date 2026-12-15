@@ -19,7 +19,7 @@ document proposes how; it builds nothing, and the decisions are recorded below.
 | `provenance.verify` decides identity (`confirmed`, `not-agent`, AI001-AI004) and scope (`in-scope`, `not-agent`, AS001-AS004) from Clearance's own receipts; each verdict is a `provenance.verify` evidence record | nothing changes in the decision; the App is a new way to ask and to report |
 | `POST /v1/provenance` answers a verifier (a principal in `CLEARANCE_VERIFIERS`); the caller gathers the PR's head, paths, author and trailers | Clearance gathers them itself, from the webhook and the GitHub API, with an installation token for that repo only |
 | A CI check the team runs reports the verdict as a check run and a PR comment | `Clearance / agent-identity` and `Clearance / agent-scope` check runs, posted by Clearance, on any GitHub repo the App is installed on |
-| The deployment gate (`gate.md`) is enforced at merge by a CI check the team runs and, in phase 2, at admission by a pulled grant | a **GitHub custom deployment protection rule**: a GitHub Actions deployment to a protected environment waits until Clearance clears the change |
+| The deployment gate (`gate.md`) is enforced at merge by a CI check the team runs (only when a deployment makes that check required; it is advisory until then) and, in phase 2, at admission by a pulled grant | a **GitHub custom deployment protection rule**: a GitHub Actions deployment to a protected environment waits until Clearance clears the change |
 | Decision D4: the agents' App authors agent PRs | unchanged, and kept separate: the App that writes a change must never be the App that attests to it, and each needs its own rate-limit bucket |
 
 ## Two Apps, never one

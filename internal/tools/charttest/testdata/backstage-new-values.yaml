@@ -1,0 +1,9 @@
+# SEP-3: the same install as backstage-old-values.yaml on the neutral directory values. Its env is the old render's under
+# the new names (CLEARANCE_DIRECTORY_*), and its volumes and mounts are the same.
+database:
+  existingSecret: clearance-db
+directory:
+  backstage:
+    url: http://backstage.example.com:7007
+    tokenAudience: example-audience
+    tokenExpirationSeconds: 1800

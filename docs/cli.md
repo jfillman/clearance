@@ -1,8 +1,8 @@
 # The person CLI (`clearance`, alias `clr`)
 
-Using Clearance without Backstage: sign in, read, and write. It is the existing `clearance` binary
+Using Clearance without a portal: sign in, read, and write. It is the existing `clearance` binary
 ([core.md](core.md)); the person commands call [clearance-api](clearance-api.md) with **your own ID token**, so the api
-sees `user:<you>` (never a delegate) and shows you exactly what the Clearance pages in Tower show you. The
+sees `user:<you>` (never a delegate) and shows you exactly what a portal's Clearance pages show you. The
 [writes](#writes) (clear, deny, resolve, break-glass) go to the core with the same token.
 
 ## `clr`
@@ -33,8 +33,8 @@ The file is `$XDG_CONFIG_HOME/clearance/config.yaml`, else `~/.config/clearance/
 issuer only:
 
 ```yaml
-api_url: https://clearance-api.hangar-dev.example
-oidc_issuer: https://dex.hangar-dev.example/dex
+api_url: https://clearance-api.example.com
+oidc_issuer: https://dex.example.com/dex
 oidc_client_id: clearance
 ```
 
@@ -44,12 +44,12 @@ Redirects are never followed.
 
 ## Signing in
 
-`clearance login` runs the OIDC **device-code** flow against the people IdP (people-dex in the lab; any IdP with
+`clearance login` runs the OIDC **device-code** flow against the people IdP (a Dex instance, say; any IdP with
 discovery and the device flow in production). Nothing listens on your machine, so it works over SSH.
 
 ```
 $ clearance login
-To sign in, open  https://dex.hangar-dev.example/dex/device
+To sign in, open  https://dex.example.com/dex/device
 and enter the code  ABCD-EFGH
 Waiting for you to approve...
 signed in as user:erin; the token is kept in the OS keychain and used until 2026-11-13T13:00:00Z (at most 1 hour)
@@ -80,15 +80,14 @@ The client is **public**: the CLI has no client secret and sends none.
   Keychain library would break it. One limit: a macOS entry holds about 4 KiB, so an ID token over roughly 2.5 KB
   (many group claims) cannot be saved and `login` says so; use `--token-stdin` then.
 
-### The IdP side (people-dex)
+### The IdP side (Dex)
 
-Nothing to change in the lab: apron's `55-identity/people-dex/dex.yaml` already enables
-`urn:ietf:params:oauth:grant-type:device_code`, defines the public static client `clearance` (`public: true`,
-`redirectURIs: ["/dex/device/callback"]`) and issues 1 hour ID tokens with no refresh grant. Point the CLI at it:
-`CLEARANCE_OIDC_ISSUER=https://dex.<cluster-domain>/dex`, `CLEARANCE_OIDC_CLIENT_ID=clearance`. The ID token's audience
+With Dex, the IdP needs the `urn:ietf:params:oauth:grant-type:device_code` grant enabled, a public static client
+`clearance` (`public: true`, `redirectURIs: ["/dex/device/callback"]`), and 1 hour ID tokens with no refresh grant. Point
+the CLI at it: `CLEARANCE_OIDC_ISSUER=https://dex.example.com/dex`, `CLEARANCE_OIDC_CLIENT_ID=clearance`. The ID token's audience
 is the client id, which is what clearance-api's OIDC settings accept. For another IdP: enable the device authorization
 grant for a public client, allow the `openid` scope, and issue ID tokens of an hour or less. The CLI trusts your system's
-CA store for the IdP and the api; a lab CA must be in it.
+CA store for the IdP and the api; a private CA must be in it.
 
 ## Commands
 
@@ -222,7 +221,7 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 ## `clearance trust-root build`
 
 Builds a Sigstore TrustedRoot JSON document from public Fulcio chains and Rekor public keys, each with its validity
-window. `attest verify --trust-root`, cosign and Glidepath's verify tasks read it. Everything in the input is public
+window. `attest verify --trust-root`, cosign and your pipeline's verify steps read it. Everything in the input is public
 material; nothing is read from the environment and nothing is sent anywhere. The same inputs give the same bytes
 ([Trusted root](core.md#trusted-root-c-2a)).
 
@@ -347,10 +346,10 @@ Your note: diff reviewed, replicas only [y/N] y
 approved c-7f3a: the change is cleared, owner 1/1 (record 4821)
 
 $ clearance changes deny c-7f3a --reason "wrong tree; rebase and push again" --yes
-$ clearance exceptions list --kind drift --scope hangar-prod -o jsonl > drift.jsonl
+$ clearance exceptions list --kind drift --scope prod-cluster -o jsonl > drift.jsonl
 $ clearance exceptions resolve --from-file drift.jsonl --as ratified --note "reviewed 2026-11-13" --plan
-$ clearance exceptions resolve --all-matching --kind drift --scope hangar-prod --as reverted --cause human-initiated --yes
-$ clearance breakglass open --cluster hangar-prod --env prod --ttl 30m --reason "prod is down, INC-123"
+$ clearance exceptions resolve --all-matching --kind drift --scope prod-cluster --as reverted --cause human-initiated --yes
+$ clearance breakglass open --cluster prod-cluster --env prod --ttl 30m --reason "prod is down, INC-123"
 ```
 
 ## The server side (clearance-api)

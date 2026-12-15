@@ -18,6 +18,12 @@ import (
 // real client still ends inside the run (the render's deadline keeps the core's whole budget and the plugin's own work),
 // so the call fails as unavailable and the outage policy serves the cleared, allow-and-record tree: it is not cut by
 // the run's deadline into a context error, which would skip the fallback.
+//
+// No wall-clock margin decides the outcome. The render's deadline is read, not raced: it must be exactly the run's
+// deadline less the core's budget and the plugin's own work. The time the render would have used is then spent before
+// the call instead (the call waits for the render's deadline to pass), so the call starts with exactly what a render
+// that took all its time leaves it, and the render itself never runs into its own deadline on a slow runner (a
+// render that stops at its deadline fails as a timeout, which is not what is under test here).
 func TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy(t *testing.T) {
 	e := newEnv(t)
 	e.core.answer = &client.Change{ID: "ch-c", State: "cleared", Tier: 1, Outage: "allow-and-record", ExpiresAt: e.now.Add(48 * time.Hour).Format(time.RFC3339Nano)}
@@ -46,35 +52,45 @@ func TestAnOutageAtTheBoundaryStillGetsTheOutagePolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var calls int
+	var renderDeadline time.Time // the render's deadline, as the render step saw it
 	d := e.d
 	d.Core = coreFunc(func(ctx context.Context, r *client.ChangeRequest) (*client.Change, error) {
 		calls++
+		if renderDeadline.IsZero() {
+			t.Error("the core was asked before the render ran")
+		}
+		// The render took all its time: the call starts at the render's deadline, whatever the runner's speed.
+		<-time.After(time.Until(renderDeadline))
 		ch, err := core.RegisterChange(ctx, r)
 		if err != nil && !errors.Is(err, client.ErrCoreUnavailable) {
 			t.Errorf("the call ended as %v, not as an outage: the run's deadline cut it", err)
 		}
 		return ch, err
 	})
-	// Margins for a slow machine: the run has headroom for the work before the render (which the render's own deadline
-	// is measured from), and the render stops renderSlack short of its deadline, so a stall shorter than that on a loaded
-	// runner does not push it past the deadline into a render timeout. A longer stall still could: the margins reduce
-	// the timing sensitivity, they do not remove it. What is under test (the client's attempts all end inside the run)
-	// does not depend on either number.
-	const headroom, renderSlack = 2 * time.Second, 500 * time.Millisecond
 	d.Exec = func(ctx context.Context, dir, name string, args ...string) ([]byte, error) {
-		if name == "helm" { // the render takes nearly all the time it has
-			if dl, ok := ctx.Deadline(); ok {
-				time.Sleep(time.Until(dl) - renderSlack)
+		if name == "helm" {
+			dl, ok := ctx.Deadline()
+			if !ok {
+				t.Error("the render step has no deadline")
 			}
+			renderDeadline = dl
 		}
 		return e.exec.run(ctx, dir, name, args...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), coreBudget(cfg.RegisterWait)+PostRenderReserve+headroom)
+	// headroom: the work before the render, which the render's deadline is measured back from; it is not what is tested.
+	const headroom = 2 * time.Second
+	reserve := coreBudget(cfg.RegisterWait) + PostRenderReserve
+	ctx, cancel := context.WithTimeout(context.Background(), reserve+headroom)
 	defer cancel()
+	runDeadline, _ := ctx.Deadline()
 	var out bytes.Buffer
 	o, err := Generate(ctx, d, cfg, e.src, &out)
 	if err != nil || o != Cleared || calls != 1 {
 		t.Fatalf("outcome %q, %d calls, %v: the outage policy did not serve the cleared tree", o, calls, err)
+	}
+	if want := runDeadline.Add(-reserve); !renderDeadline.Equal(want) {
+		t.Fatalf("the render's deadline is %s before the run's, want %s (the core's budget and the plugin's own work)",
+			runDeadline.Sub(renderDeadline), reserve)
 	}
 }
 

@@ -2,7 +2,7 @@
 
 Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
 hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
-the schema froze are read, and the record check on real hangar-dev records.
+the schema froze are read, and the record check on records from a live deployment.
 
 Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](#observations-clearanceevidencev11-o-1)). The schema is published at
 [`schemas/evidence.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/evidence.schema.json) (`$id`
@@ -24,7 +24,7 @@ configured: [core.md](core.md#the-evidence-ledger-c-3)); record signing is a lat
   `manifest-tree`, `terraform-plan`, `definition`, `model-call` from revision 3) and digests keyed by algorithm (`sha256`, `gitCommit`).
 - **Intent redacted by default.** Free text an agent or a change gives as its reason is stored only as a SHA-256;
   the text is kept only where the deployment opts in (`Writer.intent_capture = "full"`).
-- **One chain across versions.** The chain rule did not change, so the 612 v0-draft rows on hangar-dev and every v1
+- **One chain across versions.** The chain rule did not change, so the 612 v0-draft rows of one live deployment and every v1
   record after them verify as one chain, in Python and in Go.
 
 ## The chain rule (unchanged since v0-draft)
@@ -199,7 +199,7 @@ a configuration recorder) reports what it *saw*. Seeing is not clearing: every o
 is **additive**: the schema file is the same, `x-clearance-revision` is 4, and a record says
 `clearance.evidence/v1.1` only when it is one of the kinds below or its coverage is `break-glass` or
 `attempted-refused`. Every other record is still `clearance.evidence/v1`, byte for byte, and one chain holds v0-draft,
-v1 and v1.1 (`TestChainVerifiesAcrossTheV1ToV1_1Boundary`: the lab-shaped fixture chain, extended with v1 then v1.1
+v1 and v1.1 (`TestChainVerifiesAcrossTheV1ToV1_1Boundary`: the fixture chain shaped like it, extended with v1 then v1.1
 records, `clearance chain verify` ok).
 
 **Seven coverage states.** The four of v1, plus `break-glass` (inside a declared break-glass window),
@@ -310,7 +310,7 @@ after_sha256, result (ok, refused, failed), detail, occurred_at}`, all claimed, 
 key in `source` `{name, event_id}`. The fields sit in one object because `action`, `actor` and `target` are other kinds'
 top-level fields with other types. It carries no coverage, tier or decision: it says a provider said something, never that
 Clearance decided. It is written through the sync entries route ([sync.md](sync.md#the-entries-receiver)), which also holds the
-sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the lab-shaped chain with audit.event records and
+sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the fixture chain with audit.event records and
 verifies it whole against this schema.
 
 ## The sync.stream.register and sync.accepted records (C-25)
@@ -345,7 +345,7 @@ content.
 
 ## v0-draft rows: the projection
 
-hangar-dev seq 0 to 611 were written as `clearance.evidence/v0-draft`. They are not rewritten (that would break
+A live deployment's seq 0 to 611 were written as `clearance.evidence/v0-draft`. They are not rewritten (that would break
 every hash after them). clearance-api serves every record through `audit.project`:
 
 - A v0-draft row is returned as written, plus `provider` = `{"name": "autopilot-gateway", "version":
@@ -362,12 +362,12 @@ The routes that serve records (`GET /v1/evidence`, `GET /v1/evidence/{seq}`, `GE
 (`contract/clearance-api.json`) is unchanged.
 
 The Go clearance-api (R-2b, `internal/api`) does the same: it runs every served record through `evidence.Project` and adds `assurance`
-beside it; `evidence.Project` is byte-identical to `audit.project` on all 612 hangar-dev rows (below).
+beside it; `evidence.Project` is byte-identical to `audit.project` on all 612 rows of that deployment (below).
 
-## The record check (hangar-dev, 2026-11-03)
+## The record check (a live deployment, 2026-11-03)
 
 The architecture (chapter 01) asks for one real record held against the six questions an auditor asks of every
-sampled change. It was run on a dump of the live hangar-dev chain: 612 records, seq 0 to 611, all
+sampled change. It was run on a dump of that live chain: 612 records, seq 0 to 611, all
 `clearance.evidence/v0-draft`, `clearance chain verify --file` `ok 612 head
 08cf40674262c1d5e7b7d236dd991c9c6d11cbb4c114f6508bb7058ab1d2a918`. Records of each kind:
 
@@ -375,11 +375,11 @@ sampled change. It was run on a dump of the live hangar-dev chain: 612 records, 
 | --- | --- | --- |
 | 0 | session.open | nightly-reviewer, principal `autopilot-runs/nightly-reviewer`, task `t-fbd9fbf5728a`, allow |
 | 3 | tool call (deny) | repo.pr.open, tier 1, target `lower`, deny R006 "tool is not permitted for this session" |
-| 139 | tool call (write) | repo.pr.open by triage-agent, tier 1, allow; `effect` {repo jfillman/gate-api, pr 32, commit 5348e71, paths [app.js]} |
-| 141 | provenance verdict | provenance.verify of jfillman/gate-api#32: `identity:confirmed scope:in-scope`, same task `t-59cf28628f59` as 139 |
+| 139 | tool call (write) | repo.pr.open by triage-agent, tier 1, allow; `effect` {repo example-org/my-app, pr 32, commit 5348e71, paths [app.js]} |
+| 141 | provenance verdict | provenance.verify of example-org/my-app#32: `identity:confirmed scope:in-scope`, same task `t-59cf28628f59` as 139 |
 | 16 | model call | model.call, target `claude-sonnet-5-5`, allow, result ok |
-| 236 | human.answer | principal `user:jfillman` answered h-01b274e4bd90 for coding-agent |
-| 335, 336 | deploy.request, deploy.clear | checks-only-scratch to agents on hangar-dev, tier 0 cleared by policy; `change` with head 25216f9 and tree 8b191d0c… |
+| 236 | human.answer | principal `user:erin` answered h-01b274e4bd90 for coding-agent |
+| 335, 336 | deploy.request, deploy.clear | checks-only-scratch to a protected environment, tier 0 cleared by policy; `change` with head 25216f9 and tree 8b191d0c… |
 | 397 | deploy.request | DG-UNREGISTERED: deployment run 41274084765 to prod rejected, no change registered |
 | 405 | deploy.answer | the App's answer, deployment run 41274084765 approved; change tree is 64 zeros |
 
@@ -404,7 +404,7 @@ records), R-5 (`policy`), G-ARGO and G-TF (`subject`, `outcome`) and A-4 (`model
 Projected, the 612 rows have subjects `tool-call` 576, `definition` 17, `manifest-tree` 14 and none for 5
 (397, 402, 403, 404, 405, the findings above); every projected row is valid against the v1 schema.
 
-## Across the v0 to v1 boundary (on a copy of the lab chain)
+## Across the v0 to v1 boundary (on a copy of that chain)
 
 Run on 2026-11-03 against copies of the dump; the dump itself is not in the repo.
 

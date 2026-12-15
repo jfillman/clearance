@@ -1,8 +1,7 @@
 # The Kubernetes audit collector (O-3)
 
 Status: **Built, not yet rolled out.** Code, image, chart and the audit-policy template are in this repository
-(`providers/observe-k8s`, `charts/clearance-observe-k8s`); nothing runs on a cluster yet, and on Hangar neither cluster
-has any audit flag set. [observe-k8s-runbook.md](observe-k8s-runbook.md) is what the operator does to the API server.
+(`providers/observe-k8s`, `charts/clearance-observe-k8s`); nothing runs on a cluster yet, and no API server has an audit flag set for it. [observe-k8s-runbook.md](observe-k8s-runbook.md) is what the operator does to the API server.
 
 The collector watches what is written to a Kubernetes cluster, whoever wrote it, and tells the evidence chain. The
 Argo CD agent ([gate.md](gate.md#the-argo-cd-agent-g-argo-3-built)) sees what is *there*; the collector sees *who did it, and the diff*.
@@ -279,8 +278,8 @@ heartbeat must have come back *after* the operation, or the feed stays blind.
 
 The collector lists and watches the configured kinds (never Secrets): namespaced kinds in the protected namespaces and the
 Argo CD namespace, cluster-scoped ones (RBAC, admission configuration) once. **CustomResourceDefinitions are not
-watched by default**: the cache keeps whole objects, and a cluster with hundreds of CRDs is tens of MB of JSON (the hangar-dev
-rehearsal, about 470 CRDs, was OOMKilled at the 256Mi limit). `CustomResourceDefinition` stays in `rules.governedKinds`, so a CRD
+watched by default**: the cache keeps whole objects, and a cluster with hundreds of CRDs is tens of MB of JSON (a rehearsal
+on a cluster with about 470 CRDs, was OOMKilled at the 256Mi limit). `CustomResourceDefinition` stays in `rules.governedKinds`, so a CRD
 write is still observed through its audit event; it just has no before-object (no diff) and no watch-based audit-gap
 detection. A deployment that wants them back adds the resource to `watch.resources` and raises the memory limit. The cache keeps the last four versions
 of each object: with the `resourceVersion` of the audit event's response object the object before is exact; without one
@@ -493,7 +492,7 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
   server certificate needs the Service's IP as an IP SAN.
 - **A Service** with a pinned `clusterIP` (the API server runs on the host network and cannot resolve cluster DNS) or a
   NodePort.
-- **The API server's flags**: not rendered by apron, applied by the owner on the control-plane node:
+- **The API server's flags**: not rendered by the chart, applied by the owner on the control-plane node:
   [the runbook](observe-k8s-runbook.md).
 
 ## Limits

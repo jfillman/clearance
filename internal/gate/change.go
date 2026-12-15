@@ -355,7 +355,9 @@ func RoleFor(person string, groups map[string]bool, c *Change) (string, error) {
 			inOutside = true
 		}
 	}
-	if groups[req.OwnerGroup] && owner < req.Owner {
+	// An empty owner group never matches: a person cannot be "in" a group nobody named (fail closed by construction).
+	inOwner := req.OwnerGroup != "" && groups[req.OwnerGroup]
+	if inOwner && owner < req.Owner {
 		return "owner", nil
 	}
 	if inOutside && outside < req.Outside {
@@ -367,9 +369,9 @@ func RoleFor(person string, groups map[string]bool, c *Change) (string, error) {
 			"directory (or CLEARANCE_GATE_OWNER_FALLBACK) and register the change again; a holding change takes the new owner.", c.App),
 			"docs/directory.md, An app with no owner.", 403)
 	}
-	if groups[req.OwnerGroup] || inOutside {
+	if inOwner || inOutside {
 		which := "outside"
-		if groups[req.OwnerGroup] {
+		if inOwner {
 			which = "owner"
 		}
 		left := Requirement{Owner: max(req.Owner-owner, 0), Outside: max(req.Outside-outside, 0), OwnerGroup: req.OwnerGroup, OutsideGroups: req.OutsideGroups}

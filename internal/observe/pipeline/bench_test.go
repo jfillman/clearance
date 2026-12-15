@@ -44,9 +44,17 @@ const (
 
 // Each corpus is checked on its own fastest round: one minimum over both could come from a round of only one corpus,
 // and a regression confined to the other would not raise it.
+//
+// Not under the race detector: it slows this path about tenfold (17 us to 160 us per event here) and by more on a
+// shared runner, so a 1 ms bound would measure the detector and the runner, not the code, and a larger bound under
+// -race would no longer be the card's. The go workflow runs this test on its own without -race and requires it to pass
+// (not skip), so the bound is still checked on every change.
 func TestPerEventPathUnderOneMillisecond(t *testing.T) {
 	if testing.Short() {
 		t.Skip("benchmark")
+	}
+	if raceEnabled {
+		t.Skip("a timing bound: checked without -race (the go workflow's per-event step)")
 	}
 	rs := mustRules(t)
 	for _, name := range []string{"kubernetes.jsonl", "aws.jsonl"} {

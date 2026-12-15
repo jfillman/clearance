@@ -47,6 +47,7 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
 
 ## Rules
 
+- **Decisions.** Read `docs/adr/` before changing anything an ADR covers; a new technical decision gets an ADR in the same PR.
 - **Sign off every commit**: `git commit -s`, trailer matching the author. The `dco` check covers every non-merge
   commit.
 - Branch from `main`; one change per pull request; never push to `main`; do not merge your own PR.

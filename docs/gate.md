@@ -51,7 +51,7 @@ baseline is platform-owned; a repo's `clearance.yaml` can only **tighten** (add 
 people), never loosen.
 
 The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/clearance-yaml.schema.json)
-(`$id` `https://clearance.example.com/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
+(`$id` `https://clearance.hangarplatform.dev/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
 over the JSON the verifier sends as the registration's `policy` (a YAML integer key such as `3:` is the string `"3"`), with
 a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
 a test holds the two to the same verdict. It states the baseline's numbers (people required, the 7-day TTL, the outage
@@ -185,7 +185,7 @@ and the policy in force per environment `GET /v1/clearance-policy?app&env` (the 
    panels and the PR mark, Slack/PR comment through the check.
 2. **Jan 2027, hard gate**: grants published to the cluster, grant-match admission (option A unless decided
    otherwise), exceptions from admission, signed attestations, the "clearance attestation ✓" mark, ledger and packet.
-3. **Later**: AgentRun claims gated at admission (roadmap phase 5, the native entry point); the gate as an AuthZEN PDP
+3. **Later**: AgentRun claims gated at admission (the native entry point); the gate as an AuthZEN PDP
    behind a proxy if a deployment ever runs one.
 
 ## Decided 2026-10-31
@@ -219,7 +219,7 @@ covers from reaching a protected cluster. What each option actually protects aga
 #### A without a remote write: the grant is pulled
 
 The design rule is that nothing on the control plane writes to a protected cluster: durable changes reach it as commits
-that its own Argo CD pulls, and Clearance's one Kubernetes write (AgentRun) is on the control-plane cluster only. The
+that its own Argo CD pulls, and Clearance's one Kubernetes write from the control plane is the `AgentRun` it creates when in-cluster agent runs are used (an installation that does not use them has none), on the control-plane cluster only. The
 first draft of A said "Clearance publishes each grant to the target cluster", which would break that rule. It does
 not have to. Grants travel the way everything else reaches an upper cluster: the cluster **pulls** them.
 
@@ -907,7 +907,7 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   carry the set in the request and clear records but not the refusals or the notes.** A refused clear is a
   `deploy.refuse` record (it carries the change's agent, so the packet's AI identities skip it and `deploy.people`) (decision `deny`, rule `DG-PROPOSER`, the person and the role that excluded them); at most 32
   `deploy.people` and, on a separate budget, 32 `deploy.refuse` records per change. The packet reads `deploy.request`,
-  `deploy.clear` and `deploy.deny` for a change's state and ignores the two new tools. clearance-ui's activity log shows an
+  `deploy.clear` and `deploy.deny` for a change's state and ignores the two new tools. clearance-ui's flight log shows an
   unknown `deploy.*` record by its tool name and `result`, and the change history by tool name with no label until a UI
   change adds `deploy.refuse` and `deploy.people` to its tool table (fields: `decision`, `rule`, `result`,
   `change.people`). **It is not in the clearance token**: a consumer of the token verifies *what* was cleared and *who
@@ -1351,7 +1351,8 @@ Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/age
 conformance suite** as `argocd-agent` (G-ARGO-9, with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
 [the provider protocol](provider-protocol.md#the-gates-adapters-g-tf-7-g-argo-9)). In **Warn mode** (the
 admission binding's `validationActions`) admission warns about what a grant does not list and refuses nothing; only a
-Deny binding enforces. The numbered proof below is **Unverified** by this repository (its steps were
+Deny binding enforces. The binding only warns: the grant-expiry webhook, once `grantExpiry.enforce` is on, can still refuse a write under an expired grant
+while the binding is in Warn ([below](#the-grant-expiry-webhook-i-44-built)). The numbered proof below is **Unverified** by this repository (its steps were
 not run for this change). One controller on the protected cluster, one replica by default (two behind a leader Lease with
 `ha.enabled`, [below](#the-grant-expiry-webhook-i-44-built)), three loops. It holds no key and
 decides nothing; its credential is the pod's projected service-account token (audience `clearance`), read fresh for
@@ -1613,7 +1614,8 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
 **Guardrails.**
 
 - **The chart refuses `gate.enforce: true` unless `grantExpiry.enabled` and `grantExpiry.enforce` are both true.** `gate.enforce` is the mode
-  the installer runs the policy's first binding in (the chart does not render the policy). The only override
+  the policy's first binding runs in: the chart renders the policy and its bindings when `admission.enabled` is true
+  (default false), and an installer that renders the policy itself runs the binding in this mode. The only override
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
@@ -1656,7 +1658,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 
 | Value | Default | Meaning |
 | --- | --- | --- |
-| `gate.enforce` | `false` | The policy's mode as the installer runs it; `true` needs the webhook enforcing (above) |
+| `gate.enforce` | `false` | The policy's mode: Warn when false, Deny when true. Rendered by the chart when `admission.enabled` is true, otherwise as the installer runs it; `true` needs the webhook enforcing (above) |
 | `grantExpiry.enabled` | `false` | Render the webhook (nothing renders when false) |
 | `grantExpiry.enforce` | `false` | Enforce and `Fail`; false is audit and `Ignore` |
 | `grantExpiry.acceptResidualRisk` | `false` | The recorded override of the `gate.enforce` rule |
@@ -1702,8 +1704,8 @@ without an owner gets its app's Component `spec.owner` (`.../by-name/component/d
 
 | Variable | Meaning |
 | --- | --- |
-| `BACKSTAGE_URL` | the Backstage catalog's base URL (http or https). Unset: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
-| `BACKSTAGE_TOKEN_FILE` | the bearer token, re-read on every call (default `/var/run/clearance/backstage-token`, a projected service-account token for the `backstage` audience). Never logged |
+| `CLEARANCE_DIRECTORY_URL` (deprecated alias `BACKSTAGE_URL`) | a Backstage catalog (http or https), the `backstage` kind of [group directory](directory.md). Unset, with no directory file: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
+| `CLEARANCE_DIRECTORY_TOKEN_FILE` (deprecated alias `BACKSTAGE_TOKEN_FILE`) | the bearer token, re-read on every call (default `/var/run/clearance/backstage-token`, a projected service-account token for the `backstage` audience). Never logged |
 
 It fails closed for clearing: Backstage down, refusing, slow (10 s deadline per call), redirecting, answering more
 than 1 MiB or answering something that is not an entity is no groups and no owner, cached for the TTL like any
@@ -2086,7 +2088,7 @@ registered from this release on (and for older ones once they are written again)
 ## Hold, release and outcome for a plan (G-TF-2, Built)
 
 Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `request.go`); its caller is G-TF-3's
-`clearance hold`, `release` and `report` ([docs/terraform-gate.md](terraform-gate.md), Built); the example workflow is G-TF-4 ([terraform-gate.md](terraform-gate.md#the-lab-workflow-g-tf-4-draft), Draft).
+`clearance hold`, `release` and `report` ([docs/terraform-gate.md](terraform-gate.md), Built); the example workflow is G-TF-4 ([terraform-gate.md](terraform-gate.md#a-two-job-workflow-g-tf-4-draft), Draft).
 
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
 16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the

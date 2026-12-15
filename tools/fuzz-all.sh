@@ -13,26 +13,45 @@ shift $(($# > 0 ? 1 : 0))
 # "context deadline exceeded" with nothing found. Cap it; a crasher is still written (minimized as far as it got).
 minimize="${FUZZ_MINIMIZE_TIME:-5s}"
 count=0
+# deadline_only OUT NAME: the run's only failure is NAME's, and its only message is "context deadline exceeded".
+deadline_only() {
+  local fails msgs
+  ! grep -q 'Failing input written to' "$1" || return 1
+  fails=$(grep -E '^--- FAIL: ' "$1" | sed -E 's/ \(.*//') || true
+  [ "$fails" = "--- FAIL: $2" ] || return 1
+  # the lines between "--- FAIL" and the closing "FAIL" are the failure's message
+  msgs=$(awk '/^--- FAIL: /{on=1; next} /^FAIL$/{on=0} on' "$1")
+  [ "$(sed -E 's/^[[:space:]]+//' <<<"$msgs")" = "context deadline exceeded" ]
+}
+# new_corpus DIR MARK: files in DIR newer than MARK (a crasher the run wrote).
+new_corpus() {
+  if [ -d "$1" ]; then find "$1" -type f -newer "$2"; fi
+}
 pkgs=$(go list "${@:-./...}")
 if [ -n "${FUZZ_EXCLUDE:-}" ]; then pkgs=$(grep -Ev "$FUZZ_EXCLUDE" <<<"$pkgs" || true); fi
 for pkg in $pkgs; do
   names=$(go test -list '^Fuzz' "$pkg" | grep -E '^Fuzz' | sort -u || true)
   for name in $names; do
     echo "== $pkg $name ($fuzztime)"
-    # The fuzzer can fail with only "context deadline exceeded" when a worker is slow to stop at -fuzztime
-    # (golang/go#56238). That is not a finding: no input is saved under testdata/fuzz. Retry such a run once; any
-    # other failure, or a saved crasher, fails the job.
+    # A clean run can still end "--- FAIL: <name>" with only "context deadline exceeded": when -fuzztime runs out, the
+    # coordinator (internal/fuzz) reads the run's expired context and compares its error with that of the workers'
+    # child context, which context cancels a moment later (Err() is an atomic load in current Go releases, so it does not
+    # waits for the children); the comparison misses and the deadline itself is reported as the failure. It is a race
+    # at the very end of every time-limited run, so a retry can lose it again. That exact ending is no finding and is
+    # read as a pass: nothing else in the output may fail, no input may be written, and testdata/fuzz must gain no
+    # file. Any other failure, or a saved crasher, fails the job.
     out=$(mktemp)
+    mark=$(mktemp)
+    dir=$(go list -f '{{.Dir}}' "$pkg")
     if ! go test -run '^$' -fuzz "^${name}\$" -fuzztime "$fuzztime" -fuzzminimizetime "$minimize" "$pkg" 2>&1 | tee "$out"; then
-      if grep -q 'context deadline exceeded' "$out" && ! grep -q 'Failing input written to' "$out"; then
-        echo "fuzz-all: $name stopped on the fuzzer's own deadline; retrying once"
-        go test -run '^$' -fuzz "^${name}\$" -fuzztime "$fuzztime" -fuzzminimizetime "$minimize" "$pkg"
+      if deadline_only "$out" "$name" && [ -z "$(new_corpus "$dir/testdata/fuzz/$name" "$mark")" ]; then
+        echo "fuzz-all: $name ended on -fuzztime with only the fuzzer's own deadline error (no finding); passing"
       else
-        rm -f "$out"
+        rm -f "$out" "$mark"
         exit 1
       fi
     fi
-    rm -f "$out"
+    rm -f "$out" "$mark"
     count=$((count + 1))
   done
 done

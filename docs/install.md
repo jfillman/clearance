@@ -3,11 +3,10 @@
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
 (`oci://ghcr.io/jfillman/charts/clearance`) are built and published by the release workflow from the first tag after
 R-2 (v0.27.0). The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
-the release workflow reruns it on the published chart and image. hangar-dev runs this chart (0.29.0, Apron's
-`components.clearance`, R-7) since the cutover of 2026-11-03 (R-4).
+the release workflow reruns it on the published chart and image.
 
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no
-Airframe, no Glidepath, no Autopilot, no Backstage. Those are integrations you can turn on with values.
+Autopilot, no Backstage, no other platform. Those are integrations you can turn on with values.
 
 Want to see it work first? [The ten-minute quickstart](quickstart-kind.md) installs this chart and the Argo CD plugin on a
 throwaway kind cluster and walks one change from held to cleared.
@@ -191,7 +190,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.viasExtra` | `CLEARANCE_VIAS_EXTRA` | Surface names a write may claim beside `cli`, `web`, `slack`, `api` (the deployment's portal). |
 | `gate.delegatePersonAllowed` | `CLEARANCE_DELEGATE_PERSON_ALLOWED` | Globs (`user:<login>`) a person named by a delegate must match (empty: any). |
 | `gate.unknownClusterScopedTier` | `CLEARANCE_UNKNOWN_CLUSTER_TIER` | Tier (2 or 3) of a changed cluster-scoped object whose kind no table names. Default 2; set 3 on a platform that is mostly cluster-scoped configuration (OpenShift). |
-| `gate.trustedRegistries` | `CLEARANCE_TRUSTED_REGISTRIES` | Image prefixes, each ending in `/`, a tier-1 image bump may come from; others are tier 2. Empty: any registry (the product default; Hangar sets its own in Apron). |
+| `gate.trustedRegistries` | `CLEARANCE_TRUSTED_REGISTRIES` | Image prefixes, each ending in `/`, a tier-1 image bump may come from; others are tier 2. Empty: any registry (the product default). |
 | `gate.unboundTree` | `CLEARANCE_GATE_UNBOUND_TREE` | `flag` or `refuse`: a manifest-tree registration whose `treeDigest` is a placeholder (64 copies of one digit, or sha256 of nothing) is flagged `tree:unbound` and binds to its commit only, or refused `DG-UNBOUND`. Empty: `flag` (the default for one release, then `refuse` is planned; [gate.md](gate.md#the-manifest-tree-digest-built)). |
 | `agents.configMap` | `CLEARANCE_AGENTS_DIR` | A ConfigMap of bundled agent definitions, mounted at `/etc/clearance/agents`. |
 
@@ -216,9 +215,11 @@ unset, so the core's default applies. Lists are joined with commas.
 | `token.ttl`, `token.issuer` | `CLEARANCE_TOKEN_TTL`, `CLEARANCE_TOKEN_ISSUER` | Each token's life (empty: `15m`; at least four `gate.expireSeconds`) and its `iss` (empty: `clearance`). |
 | `sync.send.enabled`, `.url`, `.stream`, `.binding`, `.audience` | `CLEARANCE_SYNC_SEND`, `..._URL`, `..._STREAM`, `..._BINDING` | The [sync sender](sync.md#the-sender) (off): mirrors the chain to a receiver. `audience` is the receiver's, for the projected token (`sync.send.tokenExpirationSeconds`, 3600) mounted read-only at `/var/run/secrets/clearance-sync/`. `binding: checkpoint` needs `ledger.enabled`. `.cursorFile`, `.maxRecords`, `.maxBody`, `.interval`, `.maxBackoff` are the optional limits; `.egress` the NetworkPolicy rules to the receiver. Any of them with the sender off is refused at render. |
 | `sync.receive.enabled`, `.limits.maxEntries`, `.limits.maxBody`, `.limits.maxRecords`, `.limits.maxStreamBody`, `.rate.requestsPerSecond`, `.rate.bytesPerSecond`, `.maxQueue`, `.refusalInterval`, `.witness.keys`, `.witness.min` | `CLEARANCE_SYNC_RECEIVE`, `..._MAX_ENTRIES`, `..._MAX_BODY`, `..._MAX_RECORDS`, `..._MAX_STREAM_BODY`, `..._RATE`, `..._MAX_QUEUE`, `..._REFUSAL_INTERVAL`, `..._WITNESS_KEYS_FILE`, `..._WITNESS_MIN` | The [sync receiver](sync.md#the-entries-receiver) (off): `POST /v1/sync/entries`. Needs a `providers` entry with `routes: [sync.entries]` and `kinds: [audit.event]`, or `admins`. The provider is the prerequisite of `POST /v1/sync/entries` only: entries are accepted only from a principal that matches such a provider. With `admins` alone the core starts and an admin can register a mirrored stream (`PUT /v1/sync/streams/{id}`), whose registered principals then submit records and checkpoints with no entries provider; callers authenticate with `auth.workload`, and one in another namespace needs `networkPolicy.core.from`. `witness.keys` (public cosignature verifier keys, one per line, in a ConfigMap) makes the receiver [verify witness cosignatures](sync.md#witness-cosignatures) on mirrored checkpoints and refuse one that fails; `witness.min` (default 1) is how many distinct witnesses must have cosigned. Any setting with it off is refused at render. |
-| `backstage.url` | `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` | The group directory and app owners. Without it, and without the [file directory](directory.md) below, no person can clear a tier-2 or tier-3 change. |
-| `directory.groups`, `directory.apps`, `directory.existingConfigMap`, `directory.pollSeconds` | `CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS` | The [group directory from a file](directory.md), for an install with no Backstage: rendered into a ConfigMap mounted in the core and the api, or a ConfigMap you manage. Setting it with `backstage.url` is refused at render. |
-| `backstage.tokenAudience`, `backstage.tokenExpirationSeconds` | | The projected token sent to Backstage (`backstage`, 3600). |
+| `directory.kind` | `CLEARANCE_DIRECTORY_KIND` | The [group directory](directory.md)'s kind: `backstage`, `file`, or empty (taken from the values that are set). Without a directory, no person can clear a tier-2 or tier-3 change. |
+| `directory.backstage.url`, `.tokenFile`, `.tokenAudience` | `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`, `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE` | The `backstage` kind: a Backstage catalog, the group directory and app owners. The token is projected for `tokenAudience` (empty: `backstage`) at `/var/run/clearance/backstage-token`, unless `tokenFile` names one you mount. |
+| `directory.groups`, `directory.apps`, `directory.existingConfigMap`, `directory.pollSeconds` | `CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS` | The `file` kind, for an install with no Backstage: rendered into a ConfigMap mounted in the core and the api, or a ConfigMap you manage. Setting it with a catalog URL is refused at render. |
+| `backstage.url`, `backstage.tokenAudience`, `backstage.tokenExpirationSeconds` | `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` | Deprecated aliases of `directory.backstage.url`, `.tokenAudience` and `.tokenExpirationSeconds` ([D-backstage-values](deprecations.md)); the new values win. With only these set the render is as before. |
+| `directory.backstage.tokenExpirationSeconds` | | The projected token's life in seconds (3600 when unset). |
 
 ### Database
 

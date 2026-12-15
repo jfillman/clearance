@@ -1,0 +1,8 @@
+# SEP-3: an install on the deprecated backstage: values only, every one set. Its render is held to
+# backstage-old-main.golden.yaml (main's chart before directory.backstage existed, Helm v3.21.3) apart from the deprecation comments.
+database:
+  existingSecret: clearance-db
+backstage:
+  url: http://backstage.example.com:7007
+  tokenAudience: example-audience
+  tokenExpirationSeconds: 1800
