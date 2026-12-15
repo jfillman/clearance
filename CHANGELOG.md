@@ -72,6 +72,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - The docs build with `mkdocs build --strict` again: the links to `policy.schema.json` (core) and `clearance-yaml.schema.json` (gate) pointed outside `docs/`, and now point at the files on `main`.
 
+- `GET /v1/evidence` and its counts for one session or one task no longer scan the whole evidence chain, and neither does
+  the lookup of who opened each task, which is part of every read by a person who is not an auditor. On a chain of
+  millions of records these reads passed the statement timeout and answered 503 `read failed`. The core builds three small
+  partial indexes in the background after it starts (`clearance_evidence_session`, `clearance_evidence_task`,
+  `clearance_evidence_session_open`); until they are valid, the reads are as slow as before.
+
 - Test and CI flakes: `tools/fuzz-all.sh` no longer fails a fuzz target whose run ends on `-fuzztime` with only the
   Go fuzzer's own "context deadline exceeded" (a race in the fuzz coordinator at the end of a time-limited run; a
   saved input or any other failure still fails the job); the plugin's outage-at-the-boundary test reads the render's
