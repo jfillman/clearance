@@ -196,7 +196,13 @@ legacy CRD), the agent's unit tests (`internal/providers/argocd/agent/domain_tes
 
 ## The guard against new Hangar names
 
-`internal/tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) outside the
-docs, the changelog and the test fixtures, beyond `internal/tools/namecheck/allow.txt`. That file lists the legacy defaults and
-the references that predate the guard, as a line count per file. It only ever shrinks. A new legacy name goes through
-`internal/product`, never as a new literal.
+`internal/tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) beyond a
+per-file line count in one of two allowlists. `internal/tools/namecheck/allow.txt` covers everything outside the docs, the
+changelog and the test fixtures: the legacy defaults and the references that predate the guard. A new legacy name goes
+through `internal/product`, never as a new literal. `internal/tools/namecheck/allow-docs.txt` covers every file under `docs/`
+and `README.md`. The changelog (`CHANGELOG.md`, `changes/`) is history and is not scanned.
+
+Both lists only ever shrink. The test also fails when a count is higher than the file's real count, so a stale allowance
+cannot hide a later regression, and when a list names a file that is gone: a pull request that removes a name lowers the
+count in the same change (`NAMECHECK_UPDATE=1 go test ./internal/tools/namecheck` rewrites both lists). CI's verbose run
+of the package prints the totals (`namecheck: total code=..., docs=...`).
