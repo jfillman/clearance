@@ -482,7 +482,7 @@ generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/
 
 The group (`clearance.hangar.io`, the legacy name that is the default until a product domain is set, see product-domain.md) and the gate's label and annotation prefix come from the product domain; with no domain set they are the legacy names. The labels on
 namespaces (`protected` and the others the policies select on) keep the legacy prefix under every product domain. A product domain
-moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
+moves the group, the grant labels and the stamp annotations to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
 [product-domain.md](product-domain.md) (N-7).
 
 - **`ClearanceGrant`** (`clearancegrants.clearance.hangar.io/v1`, namespaced in the protected namespace):
