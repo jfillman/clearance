@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jfillman/clearance/internal/store"
@@ -94,6 +95,11 @@ type Service struct {
 	obsErr    string // the last checkpoint attempt's failure ("" when it did not fail)
 	marked    int64  // the records below this are known marked checkpointed in the store (drain)
 	markErr   string
+	// lastWitnessed is when the last witnessed checkpoint was stored (its At), read from the store at Open; zero: none.
+	lastWitnessed time.Time
+
+	// failures counts checkpoint failures by reason, in failureReasons order (clearance_ledger_checkpoint_failures_total).
+	failures [len(failureReasons)]atomic.Int64
 
 	closeOnce sync.Once
 }
@@ -160,7 +166,7 @@ func Open(ctx context.Context, cfg Config, chain Chain, st store.Ledger, clock f
 				return nil, err
 			}
 		}
-		s.witnessed = held.Size
+		s.witnessed, s.lastWitnessed = held.Size, held.At
 	}
 	s.chainN, s.progress = seq+1, clock()
 	if have && s.chainN > held.Size && !held.At.IsZero() {
@@ -332,6 +338,7 @@ func (s *Service) drain(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			s.countFailure(failMark)
 			s.mu.Lock()
 			changed := s.markErr != err.Error()
 			s.markErr = err.Error()
@@ -400,13 +407,17 @@ func (s *Service) observe(ctx context.Context) error {
 	if !ok || !cp.Witnessed || cp.Size <= witnessed {
 		return nil
 	}
+	at := s.clock().UTC()
 	err = s.st.PutLedgerCheckpoint(ctx, store.LedgerCheckpoint{Origin: cp.Origin, Size: cp.Size,
-		Root: hex.EncodeToString(cp.Root), Note: cp.Note, At: s.clock().UTC()})
+		Root: hex.EncodeToString(cp.Root), Note: cp.Note, At: at})
 	if err != nil {
+		if ctx.Err() == nil {
+			s.countFailure(failStore)
+		}
 		return err
 	}
 	s.mu.Lock()
-	s.witnessed, s.progress = cp.Size, s.clock()
+	s.witnessed, s.progress, s.lastWitnessed = cp.Size, s.clock(), at
 	s.mu.Unlock()
 	s.log.Info("ledger: checkpoint witnessed", "size", cp.Size, "witnesses", cp.Cosigned)
 	return nil
@@ -500,6 +511,16 @@ func (o observer) RoundTrip(r *http.Request) (*http.Response, error) {
 	o.s.mu.Lock()
 	o.s.witness[u] = w
 	o.s.mu.Unlock()
+	// A witness that missed the round's deadline (WitnessTimeout) failed; a request cancelled (the core stopping, or the
+	// round ending once the policy was met by other witnesses) did not.
+	if !errors.Is(r.Context().Err(), context.Canceled) {
+		switch w.State {
+		case "unavailable":
+			o.s.countFailure(failWitnessUnavailable)
+		case "rejected":
+			o.s.countFailure(failWitnessRejected)
+		}
+	}
 	return resp, err
 }
 

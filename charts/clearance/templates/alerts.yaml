@@ -5,6 +5,12 @@
 {{- $stale := int (include "clearance.alertSeconds" (dict "v" .Values.core.alerts.verifiedStaleAfter "name" "core.alerts.verifiedStaleAfter")) -}}
 {{- /* Both rules read only this release's series: the PodMonitor adds the namespace and the instance label as target labels. */}}
 {{- $sel := printf "{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name -}}
+{{- $stuck := printf "{namespace=%q, app_kubernetes_io_instance=%q, state=~\"stalled|witness-unavailable|witness-rejected\"}" .Release.Namespace .Release.Name -}}
+{{- $failing := printf "{namespace=%q, app_kubernetes_io_instance=%q, reason=~\"store|mark\"}" .Release.Namespace .Release.Name -}}
+{{- /* The ledger alerts' description reads the state that is 1 for the alerting pod: a Prometheus template, kept from Helm in a
+       raw string, with its quotes escaped for the YAML double-quoted string it goes in. */}}
+{{- $state := `{{ range query (printf \"clearance_ledger_state{namespace='%s',app_kubernetes_io_instance='%s',pod='%s'} == 1\" $labels.namespace $labels.app_kubernetes_io_instance $labels.pod) }}{{ .Labels.state }}{{ end }}` -}}
+{{- $pending := `{{ printf \"%.0f\" $value }}` -}}
 {{- range .Values.core.extraEnv }}{{ if eq (.name | toString) "CLEARANCE_VERIFY_INTERVAL" }}{{ fail "core.alerts.enabled: set the verification interval with core.verifyInterval, not CLEARANCE_VERIFY_INTERVAL in core.extraEnv: the alert threshold is checked against core.verifyInterval" }}{{ end }}{{ end -}}
 {{- $interval := int (include "clearance.durationSeconds" (dict "v" .Values.core.verifyInterval "def" "24h" "name" "core.verifyInterval (with core.alerts.enabled: whole h, m and s parts, such as 90m rather than 1.5h)" "min" 3600 "max" 360000000)) -}}
 {{- if le $stale $interval }}{{ fail (printf "core.alerts.verifiedStaleAfter %q must be longer than core.verifyInterval (%ds; 24h when unset): a healthy core's last clean pass is up to one interval old" .Values.core.alerts.verifiedStaleAfter $interval) }}{{ end -}}
@@ -60,4 +66,33 @@ spec:
           annotations:
             summary: "No clean background verification of the Clearance evidence chain within {{ .Values.core.alerts.verifiedStaleAfter }}"
             description: "The core has not completed a clean full-chain verification pass for longer than core.alerts.verifiedStaleAfter ({{ .Values.core.alerts.verifiedStaleAfter }}; the interval is core.verifyInterval). The condition must hold for 2h without a break in the series: an evaluation that finds no matching series (the target down or gone, or a new pod with new labels) resets the pending timer, while a restart of the container in the same pod, which Prometheus keeps scraping with the same labels, does not, so the hold can complete across such restarts. Check the core's logs and restarts."
+    # The evidence ledger (C-3). Its series are written only while the ledger is on, so these never fire for a core without it.
+    - name: clearance-ledger
+      rules:
+        # The 15m hold is on "some bad state" (the state label is summed away), so a ledger that moves between the three bad
+        # states does not restart it; the value is the pending records, and the description reads the state back. Which
+        # severity follows the core's own CLEARANCE_LEDGER_TIER3_WAIT, through clearance_ledger_tier3_wait: no chart value.
+        - alert: ClearanceLedgerStalled
+          expr: (sum without (state) (clearance_ledger_state{{ $stuck }}) == 1) * clearance_ledger_pending_records{{ $sel }} and (clearance_ledger_tier3_wait{{ $sel }} == 1)
+          for: 15m
+          labels: {severity: critical}
+          annotations:
+            summary: "The Clearance evidence ledger cannot checkpoint, and tier 3 changes are waiting"
+            description: "The evidence ledger has been unable to get a witnessed checkpoint for 15 minutes: its state is {{ $state }}, with {{ $pending }} chain records waiting. CLEARANCE_LEDGER_TIER3_WAIT is on, so tier 3 changes whose approvals are in stay holding (evidence_wait) until it recovers. Read the ledger block of the core's /readyz (state, detail, witnesses) and the core log (lines starting ledger:); docs/core.md, Ledger alerts."
+        - alert: ClearanceLedgerStalled
+          expr: (sum without (state) (clearance_ledger_state{{ $stuck }}) == 1) * clearance_ledger_pending_records{{ $sel }} and (clearance_ledger_tier3_wait{{ $sel }} == 0)
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "The Clearance evidence ledger cannot checkpoint"
+            description: "The evidence ledger has been unable to get a witnessed checkpoint for 15 minutes: its state is {{ $state }}, with {{ $pending }} chain records waiting. CLEARANCE_LEDGER_TIER3_WAIT is off, so no change waits, but new evidence is not under a witnessed checkpoint. Read the ledger block of the core's /readyz (state, detail, witnesses) and the core log (lines starting ledger:); docs/core.md, Ledger alerts."
+        # Witness failures are left to ClearanceLedgerStalled: one flapping witness of several, with the quorum still met, does
+        # not fire anything.
+        - alert: ClearanceLedgerCheckpointFailing
+          expr: rate(clearance_ledger_checkpoint_failures_total{{ $failing }}[5m]) > 0
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: "The Clearance evidence ledger keeps failing to store or mark its checkpoints"
+            description: "For 10 minutes the core has failed to {{`{{ if eq $labels.reason \"store\" }}store witnessed checkpoints{{ else }}mark the records under the stored checkpoint{{ end }}`}} (reason {{`{{ $labels.reason }}`}}). Usually the database: statement timeouts, the database down or overloaded. Read the core log (ledger: recording a checkpoint failed, or marking records checkpointed failed) and the ledger block of /readyz; docs/core.md, Ledger alerts."
 {{- end }}

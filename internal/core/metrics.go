@@ -10,7 +10,8 @@ import (
 
 // MetricsHandler serves the core's numbers as Prometheus text: the Go runtime's memory and goroutines, the verify-progress
 // gauges (clearance_core_verify_records and _total_records, which move while the chain is verified at start) and the
-// deprecation counter. Numbers only, and unauthenticated: the network is the control (CLEARANCE_METRICS_LISTEN).
+// deprecation counter, and once the core is built the evidence ledger's series (only while it is on) and the gate's holding
+// counts. Numbers only, and unauthenticated: the network is the control (CLEARANCE_METRICS_LISTEN).
 func MetricsHandler(prog *StartProgress) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -24,6 +25,9 @@ func MetricsHandler(prog *StartProgress) http.Handler {
 		_ = runtimemetrics.Write(w)
 		if prog != nil {
 			_ = prog.WriteMetrics(w)
+			if l := prog.live.Load(); l != nil {
+				_ = l.write(w)
+			}
 		}
 		_ = deprecation.WriteMetrics(w)
 	})

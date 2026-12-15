@@ -130,8 +130,9 @@ type Service struct {
 	// nil: no ledger, nothing waits.
 	Evidence EvidenceGate
 
-	mu     sync.Mutex
-	notify Notifier
+	mu      sync.Mutex
+	notify  Notifier
+	holding holdingCounts // clearance_gate_holding (RefreshHolding)
 }
 
 // Watch is the gate's Notifier.Watch: a channel closed when change id is next written.

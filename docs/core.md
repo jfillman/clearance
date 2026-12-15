@@ -179,7 +179,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_DB_AUTH` | `password` (default: the DSN's password, exactly as before) or `iam` (a token minted for each connection, no stored password). [Database authentication](#database-authentication). |
 | `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `iam` only: the token provider (default `aws-rds`), its region (default: read from the database host name), and the pinned CA bundle (required). Setting one without `CLEARANCE_DB_AUTH=iam` is an error. The same variables apply to clearance-api, `clearance-slack` and the `chain verify` and `packet` commands. |
 | `CLEARANCE_LISTEN` | Listen address (default `:8080`). |
-| `CLEARANCE_METRICS_LISTEN` | `host:port` of a separate listener that serves `/metrics` (Prometheus text): Go runtime memory (`go_memstats_heap_alloc_bytes`, `_heap_inuse_bytes`, `_heap_idle_bytes`, `_heap_released_bytes`, `_sys_bytes`, `_next_gc_bytes`), `go_goroutines`, GC cycles and pause, and the verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`. The listener opens with the service port, before the chain is verified, so a scrape during a long start shows the verification advance (the gauges are the records verified and the chain length). **Unset (the default): no listener.** **Unauthenticated numbers** (no memory contents, no request data), so the network is the control: bind to the pod IP or `:PORT` only together with a NetworkPolicy that names who may scrape. Never on the service port; only `/metrics` is served there. A value that is not `host:port`, or a port in use, stops the core at start. See [Install](install.md) for the chart values. |
+| `CLEARANCE_METRICS_LISTEN` | `host:port` of a separate listener that serves `/metrics` (Prometheus text): Go runtime memory (`go_memstats_heap_alloc_bytes`, `_heap_inuse_bytes`, `_heap_idle_bytes`, `_heap_released_bytes`, `_sys_bytes`, `_next_gc_bytes`), `go_goroutines`, GC cycles and pause, the verify-progress gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`, and the chain, ledger and gate series; every one is listed under [Metrics](#metrics). The listener opens with the service port, before the chain is verified, so a scrape during a long start shows the verification advance (the gauges are the records verified and the chain length). **Unset (the default): no listener.** **Unauthenticated numbers** (no memory contents, no request data), so the network is the control: bind to the pod IP or `:PORT` only together with a NetworkPolicy that names who may scrape. Never on the service port; only `/metrics` is served there. A value that is not `host:port`, or a port in use, stops the core at start. See [Install](install.md) for the chart values. |
 | `CLEARANCE_TLS_LISTEN`, `CLEARANCE_TLS_CERT_FILE`, `CLEARANCE_TLS_KEY_FILE` | An optional https listener beside the plain one (all three or none); the certificate is re-read when its files change. `CLEARANCE_LISTEN=off` drops plain http and needs it. [tls.md](tls.md). |
 | `CLEARANCE_PROVIDERS` | The registered providers (above). |
 | `CLEARANCE_BUNDLES` | Comma-separated [policy bundle](#policy-bundles) files. Default none: the core rules only. (`CLEARANCE_PACKS` is gone; setting it is an error.) |
@@ -281,6 +281,36 @@ The source of truth is the package documentation of `internal/core`, `internal/b
 `authn.EnvVars`. `clearance register`
 reads `CLEARANCE_URL` and GitHub Actions' `GITHUB_EVENT_PATH`, `GITHUB_REPOSITORY`, `GITHUB_SHA` and
 `GITHUB_ACTOR`.
+
+## Metrics
+
+With `CLEARANCE_METRICS_LISTEN` set (chart `core.metricsListen`) the core serves `/metrics` in the Prometheus text format
+on its own listener. These are every series it writes. **The names, the label names and the label values are a
+contract** (Beta, [consumers.md](consumers.md)): a release never renames one; a replacement is added and the old one
+deprecated through the deprecation counter below. No label carries unbounded values (no change ids, names, addresses
+or free text).
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `go_goroutines` | gauge | | Goroutines that exist now. |
+| `go_memstats_alloc_bytes`, `go_memstats_heap_alloc_bytes`, `go_memstats_heap_inuse_bytes`, `go_memstats_heap_idle_bytes`, `go_memstats_heap_released_bytes`, `go_memstats_heap_sys_bytes`, `go_memstats_stack_inuse_bytes`, `go_memstats_sys_bytes`, `go_memstats_next_gc_bytes` | gauge | | The Go runtime's memory, in the names the Go client's collector uses. |
+| `go_memstats_mallocs_total`, `go_memstats_alloc_bytes_total`, `go_gc_cycles_total`, `go_gc_pause_seconds_total` | counter | | Heap objects and bytes allocated, GC cycles, total GC pause. |
+| `clearance_core_verify_records` | gauge | | Records of the chain verified so far at start. |
+| `clearance_core_verify_total_records` | gauge | | Records the chain held when the start verification began. |
+| `clearance_chain_verified_count` | gauge | | Records the last clean background verification covered (0 before the first). |
+| `clearance_chain_verified_timestamp_seconds` | gauge | | When that pass ended, Unix seconds (0 before the first; kept in memory, so 0 again after a restart). |
+| `clearance_chain_suspect` | gauge | | 1 in chain-suspect (writes refused), else 0. |
+| `clearance_deprecated_use_total` | counter | `item` (a deprecation id from [deprecations.md](deprecations.md)) | Uses of a deprecated item; no series until one is used. |
+| `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
+| `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |
+| `clearance_ledger_last_witnessed_timestamp_seconds` | gauge | | When the last witnessed checkpoint was stored, Unix seconds. Read from the store at start, so it survives a restart; 0 when there is none. |
+| `clearance_ledger_tier3_wait` | gauge | | 1 when `CLEARANCE_LEDGER_TIER3_WAIT` is on (a tier 3 change waits while evidence cannot be checkpointed). |
+| `clearance_ledger_checkpoint_failures_total` | counter | `reason`: `witness-unavailable` (a witness request failed: down, past the witness timeout (20 s), 5xx; a request the core cancelled, at a stop or once the other witnesses met the policy, is not counted), `witness-rejected` (a witness refused a checkpoint), `store` (storing the witnessed checkpoint failed, such as a statement timeout), `mark` (a batch marking the records under it failed) | Failures on the way to a stored, marked checkpoint. All four series start at 0. |
+| `clearance_gate_holding` | gauge | `reason`: `evidence-wait` (the change has `evidence_wait`: its approvals are in and it waits for the ledger), `approvals` (every other held change) | Changes in `holding` now. Counted every 30 s by a worker the core's background loop starts (its own goroutine, so a slow read never delays expiry or token work) and cached: a scrape never reads the store. 0 until the first count. |
+
+The `clearance_ledger_*` series are written only while the ledger is on; with it off there are none. A scrape never
+makes the core unready and never reads the database. The chart's opt-in alerts on these series are under
+[Ledger alerts](#ledger-alerts) and in [The store](#the-store-internalstore).
 
 ## Fresh sign-in and the surface (G3, G4)
 
@@ -669,6 +699,53 @@ does not take the core out of service):
 
 `state` is `current` (every record is under a witnessed checkpoint), `checkpointing`, `witness-unavailable`,
 `witness-rejected` or `stalled`. `holding` is whether a tier 3 change would wait right now.
+
+The same state, the pending count, the outage knob and the checkpoint failures are on the metrics listener
+([Metrics](#metrics)).
+
+### Ledger alerts
+
+With chart `core.alerts.enabled` (Beta; it needs `core.metricsListen`), the core's `PrometheusRule` has a
+`clearance-ledger` group beside the chain alerts. Like those, they match only this release's series (namespace and
+`app_kubernetes_io_instance`). They read the ledger's series, which exist only while the ledger is on, so a core
+without the ledger never fires them. Their severity follows the core's own `CLEARANCE_LEDGER_TIER3_WAIT` through
+`clearance_ledger_tier3_wait`; there is no chart value for it.
+
+**`ClearanceLedgerStalled`** (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off). The ledger has been
+`stalled`, `witness-unavailable` or `witness-rejected` (`clearance_ledger_state{state=~"stalled|witness-unavailable|witness-rejected"} == 1`)
+for 15 minutes. The hold counts from the first of the three, so a ledger that moves from `witness-unavailable` to
+`stalled` keeps its 15 minutes. The description names the state and the pending records. Critical means tier 3 changes
+whose approvals are in are waiting (`holding`, with `evidence_wait`) and stay so until it recovers; warning means nothing
+waits, but new evidence is not under a witnessed checkpoint.
+
+- **Confirm.** Read the `ledger` block of the core's `/readyz` (port-forward to the pod): `state`, `detail` (a stalled
+  detail names the last failure to add records or to record a checkpoint), `chain` and `witnessed`, and each witness's
+  last answer under `witnesses`. The core log has the same, in lines starting `ledger:`.
+- **Usual causes.**
+  - *A witness down or unreachable* (`witness-unavailable`; the witness shows `unavailable` with `request failed` or
+    `HTTP 5xx`): its pod, its network path (NetworkPolicy egress from the core), its TLS. Checkpoints resume when it
+    answers.
+  - *A witness rejecting* (`witness-rejected`; the detail says why): a witness that does not trust the log key (403, after
+    a key change it was not told of), one that does not know the log (404), or a log that was truncated, rewritten or
+    forked (409, 422). The last is a tamper signal: treat it as [chain-suspect](#the-store-internalstore) until explained.
+  - *The store failing* (`stalled`, the detail says `recording a checkpoint: ...`; `ClearanceLedgerCheckpointFailing`
+    usually fires too): statement timeouts or the database down.
+  - *A backlog draining after recovery*: `clearance_ledger_pending_records` falls round by round; the alert clears once
+    the state is `checkpointing` or `current`.
+- Turning `CLEARANCE_LEDGER_TIER3_WAIT` off lets waiting tier 3 changes clear by policy without a checkpoint; it is
+  the outage knob, not a fix, and the alert drops to warning.
+
+**`ClearanceLedgerCheckpointFailing`** (warning). The core failed to store a witnessed checkpoint or to mark the records
+under it (`rate(clearance_ledger_checkpoint_failures_total{reason=~"store|mark"}[5m]) > 0`) for 10 minutes. Witness
+failures are left to `ClearanceLedgerStalled`, so one flapping witness of several, with the quorum still met, fires
+nothing.
+
+- **Confirm.** The `reason` label says which. The core log has `ledger: recording a checkpoint failed` (`store`) or
+  `ledger: marking records checkpointed failed` (`mark`) with the database's error; `/readyz` may still say `current`
+  while only the marking fails (the gate settles from the stored checkpoint).
+- **Usual causes.** The database: statement timeouts, the database down, failing over or overloaded. A `mark` failure
+  only delays records from reading `checkpointed`; a `store` failure stops checkpoints and, left long enough, stalls the
+  ledger.
 
 ### The volume, and rebuilding it
 
@@ -1437,7 +1514,7 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
     first) and `clearance_chain_suspect` (0 or 1).
   - **Alerts (FS-8, Beta).** Chart `core.alerts.enabled: true` renders a `PodMonitor` for the core pods and a `PrometheusRule`
     (Prometheus Operator CRDs needed; `core.alerts.labels` carries the labels your operator selects on). It needs
-    `core.metricsListen`: the chart refuses to render without it. Two alerts:
+    `core.metricsListen`: the chart refuses to render without it. Two alerts on the chain (the same rule's `clearance-ledger` group is under [Ledger alerts](#ledger-alerts)):
     - `ClearanceChainSuspect` (critical): `clearance_chain_suspect == 1`, `for: 0m`. Writes are refused. The first bad seq is in the
       `/readyz` body (reach the pod directly); a restart does not clear the condition.
     - `ClearanceChainVerificationStale` (warning): `clearance_chain_verified_timestamp_seconds == 0 or time() - clearance_chain_verified_timestamp_seconds > verifiedStaleAfter`
