@@ -88,9 +88,8 @@ tools/fuzz-all.sh 10s
 cd clients/python && pip install -e '.[test]' && CLEARANCE_BIN=... pytest -q   # the Python client, against a real core
 ```
 
-No cluster is needed. `internal/profile`'s schema check compares with Autopilot's copy when `CLEARANCE_AGENT_SCHEMA`
-names it and skips without it. CI does not set it: Autopilot's own CI compares its schema with the copy each Clearance
-release publishes as an asset.
+No cluster is needed. The agent-definition schema lives in `schemas/agent-definition.schema.json`, and `internal/profile` validates
+definitions against it; nothing outside this repository is read.
 
 ## Releases
 
