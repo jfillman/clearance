@@ -72,7 +72,13 @@ type packetDoc struct {
 		} `json:"observation_health"`
 	} `json:"coverage_statement"`
 	Changes []struct {
-		ID          string `json:"id"`
+		ID string `json:"id"`
+		// Subject is what the change's records say it is about: its kind and digests (the packet's changes[].subject).
+		Subject *struct {
+			Kind      string `json:"kind"`
+			SHA256    string `json:"sha256"`
+			GitCommit string `json:"git_commit"`
+		} `json:"subject"`
 		Attestation *struct {
 			Seq    int64  `json:"seq"`
 			Digest string `json:"digest"`
