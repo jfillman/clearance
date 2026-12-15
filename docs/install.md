@@ -70,6 +70,68 @@ The core authenticates it as `<namespace>/<serviceaccount>`, which is what `prov
 Services: `<release>-core` and `<release>-api` on port 8080 (`clearance-core` and `clearance-api` when the release is
 named `clearance`).
 
+## Install a witness
+
+A witness cosigns the ledger's checkpoints, so the core can prove its log was not rewritten. It is a separate chart,
+`clearance-witness`, and should run outside the core's failure domain (its own namespace at least, ideally another cluster).
+One replica only. The names below are examples.
+
+1. Make the keys, on a machine you trust. The secret keys go to files (mode 0600) and only the public keys are printed:
+
+   ```shell
+   clearance ledger keygen --witness --name example-witness --out witness.key   # prints the witness's public vkey
+   clearance ledger keygen --name example-log --out ledger.key                  # prints the log's public vkey
+   ```
+
+2. Create the two Secrets from those files. The chart never creates them:
+
+   ```shell
+   kubectl create namespace clearance-witness
+   kubectl -n clearance-witness create secret generic example-witness-key --from-file=witness-key=witness.key
+   kubectl -n clearance create secret generic clearance-ledger-key --from-file=ledger-key=ledger.key
+   ```
+
+3. Install the witness with the log's public key as the one log it cosigns for:
+
+   ```yaml
+   # witness-values.yaml
+   existingSecret: example-witness-key
+   key: witness-key
+   logs: |
+     <the log's public vkey from step 1>
+   ```
+
+   ```shell
+   helm install witness oci://ghcr.io/jfillman/charts/clearance-witness --version <version> -n clearance-witness -f witness-values.yaml
+   ```
+
+   The Service is `<release>-clearance-witness` on port 8080, so `witness-clearance-witness.clearance-witness.svc:8080`
+   here. The witness's state volume is a claim, not scratch space: keep it. [Chart README](../charts/clearance-witness/README.md).
+
+4. Point the core at it and upgrade the `clearance` release. The vkey is the witness's public key from step 1:
+
+   ```yaml
+   ledger:
+     enabled: true
+     key:
+       source: file
+       existingSecret: clearance-ledger-key
+       item: ledger-key
+     witnessPolicy: |
+       witness example-witness <the witness's public vkey> http://witness-clearance-witness.clearance-witness.svc:8080
+       quorum example-witness
+     egress:                       # with networkPolicy.enabled: the core may reach the witness
+       - to:
+           - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-witness}}
+         ports: [{protocol: TCP, port: 8080}]
+   ```
+
+5. Check it. `/readyz` on the core shows `ledger.state: current` once a checkpoint is witnessed, and the core log has
+   `ledger: checkpoint witnessed`. With `core.alerts.enabled`, `ClearanceLedgerStalled` fires if the witness stays away:
+   [Ledger alerts](core.md#ledger-alerts).
+
+Both charts' images are tagged `v` + the chart's appVersion (for example `v0.71.0`) unless you set `image.tag`.
+
 ## OpenShift
 
 On OpenShift (4.19 or later, with OpenShift GitOps 1.21 or later): [Installing Clearance on OpenShift](install-openshift.md), a Draft guide that
@@ -227,6 +289,25 @@ unset, so the core's default applies. Lists are joined with commas.
 
 The api is also given `CLEARANCE_CORE_URL` (the core's Service, where writes go) and the shared identity, Backstage,
 pack and definition variables above.
+
+### Evidence ledger
+
+Off by default. The ledger needs a signing key, at least one witness and a volume; see [Install a witness](#install-a-witness)
+for the steps and [The evidence ledger](core.md#the-evidence-ledger-c-3) for what it does.
+
+| Value | Default | Meaning |
+|---|---|---|
+| `ledger.enabled` | `false` | Turns the ledger on. Every other `ledger.*` setting with it off is refused. |
+| `ledger.key.source` | `file` | `file`: an existing Secret holds the log's signing key. `minted`: the core makes the key, keeps the private half as a Secret in its own namespace and the chart renders a namespaced Role for it (needs etcd encryption at rest). |
+| `ledger.key.existingSecret`, `ledger.key.item` | empty, `ledger-key` | With `source: file`: the Secret and the file name in it. The chart never creates the Secret. The deprecated `ledger.existingSecret` and string `ledger.key` still work until the next MAJOR chart version. |
+| `ledger.key.{store,origin,generations,denyTokenSecrets,rotationLead,maxAge}` | | `source: minted` only (refused with `file`): where the private half lives, the log's name, how many key generations the core reads back (16), a ValidatingAdmissionPolicy that denies the core creating service-account-token Secrets (off), the rotation lead (10m) and a rotation schedule (never). |
+| `ledger.witnessPolicy` | empty | Public text in a ConfigMap: a `witness <name> <vkey> <url>` line per witness, a `group` line per quorum and a `quorum` line. At least one witness. |
+| `ledger.retiredKeys` | empty | The vkeys of retired signing keys, one per line, so checkpoints an old key signed stay verifiable. |
+| `ledger.checkpointInterval` | empty: `1m` | A Go duration, 1s to 1h. |
+| `ledger.tier3Wait` | `true` | A tier 3 change waits while evidence cannot be checkpointed. Off, it clears by policy without a checkpoint: the outage knob, not a fix. |
+| `ledger.stallAfter` | empty: three intervals and the witness timeout | How long records may wait for a witnessed checkpoint before the ledger counts as stalled. |
+| `ledger.persistence.{size,storageClass,accessMode}` | `1Gi`, empty, `ReadWriteOnce` | The log's tile volume, a rebuildable copy of the chain's hashes. One writer. |
+| `ledger.egress` | `[]` | NetworkPolicy egress rules to the witnesses, added to the core's when `networkPolicy.enabled`. |
 
 ### NetworkPolicy
 
