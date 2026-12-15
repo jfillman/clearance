@@ -51,11 +51,20 @@ var PolicyV1 []byte
 //go:embed clearance-yaml.schema.json
 var ClearanceYAMLV1 []byte
 
-// SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version:
-// TestTheSchemaIDsComeFromTheBase holds each file's $id to SchemaID, and -update rewrites it.
+// AgentDefinitionV1 is schemas/agent-definition.schema.json: an agent definition, which internal/profile Parse
+// validates before it reads the definition. Its profile is open to the sections a platform adds: any key the schema
+// does not name must be an object, and the core passes it through unread.
+//
+//go:embed agent-definition.schema.json
+var AgentDefinitionV1 []byte
+
+// SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version: the
+// four SDK-1 published and the agent-definition schema. TestTheSchemaIDsComeFromTheBase holds each file's $id to
+// SchemaID, and -update rewrites it.
 var SDK1Schemas = []struct {
 	File    string
 	Name    string
 	Version int
 }{{"change-description.schema.json", "change-description", 1}, {"kind.schema.json", "kind", 1},
-	{"policy.schema.json", "policy", 1}, {"clearance-yaml.schema.json", "clearance-yaml", 1}}
+	{"policy.schema.json", "policy", 1}, {"clearance-yaml.schema.json", "clearance-yaml", 1},
+	{"agent-definition.schema.json", "agent-definition", 1}}

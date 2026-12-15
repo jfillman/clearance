@@ -6,9 +6,9 @@ import (
 	"github.com/jfillman/clearance/internal/product"
 )
 
-// SchemaBase is the $id base of the schemas SDK-1 publishes (change-description, kind, policy and clearance-yaml): the
-// product domain's (internal/product, N-7), compiled in. Until the owner sets the domain (Y-55) it is the legacy
-// placeholder (product.LegacySchemaBase). The switch is internal/product's DefaultDomain, then
+// SchemaBase is the $id base of the schemas in SDK1Schemas (change-description, kind, policy, clearance-yaml and
+// agent-definition): the product domain's (internal/product, N-7), compiled in. Until the owner sets the domain (Y-55)
+// it is the legacy placeholder (product.LegacySchemaBase). The switch is internal/product's DefaultDomain, then
 // `go test ./schemas -update` (it rewrites the $id of each) and `go generate ./internal/server` (the contract). The
 // schemas published before SDK-1 keep their own $id.
 var SchemaBase = product.Default().SchemaBase()

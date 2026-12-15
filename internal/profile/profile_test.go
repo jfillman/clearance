@@ -1,10 +1,9 @@
 package profile_test
 
-// Ported from tests/test_profile.py (names mirrored), plus the schema drift test, the placeholder digest and
-// runs_in, and the Parser adapter.
+// Ported from tests/test_profile.py (names mirrored), plus the placeholder digest and runs_in, and the Parser
+// adapter. The schema's open profile is schema_test.go.
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -61,24 +60,6 @@ func write(t *testing.T, dir, name string, d map[string]any) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, name), b, 0o644); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The agent-definition schema is Autopilot's (it owns agent definitions); the gate embeds a byte-identical copy so it
-// can tier a definition change. Each release publishes the embedded copy as a release asset, and Autopilot's CI compares
-// its own schema with that asset, so Clearance's CI needs no Autopilot checkout. For a local check, set
-// CLEARANCE_AGENT_SCHEMA to Autopilot's agent-definition.schema.json; without it the check is skipped.
-func TestSchemaIsByteIdenticalToAutopilots(t *testing.T) {
-	path := os.Getenv("CLEARANCE_AGENT_SCHEMA")
-	if path == "" {
-		t.Skip("set CLEARANCE_AGENT_SCHEMA to Autopilot's agent-definition.schema.json")
-	}
-	theirs, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(theirs) == 0 || !bytes.Equal(theirs, profile.SchemaJSON()) {
-		t.Fatalf("internal/profile/agent-definition.schema.json drifted from %s; copy it again", path)
 	}
 }
 
@@ -197,26 +178,6 @@ func TestSchemaRejects(t *testing.T) {
 				t.Fatalf("\n got %s\nwant %s", err, c.want)
 			}
 		})
-	}
-}
-
-// profile.airframe.proposeFlight is a boolean and nothing else under airframe is new: a policy bundle reads it (a definition that
-// does not set it cannot ask airframe.apply for the production half of an app).
-func TestAirframeProposeFlightIsABoolean(t *testing.T) {
-	d := doc(t)
-	prof(d)["repos"] = map[string]any{"allow": []any{"jfillman/*"}}
-	prof(d)["airframe"] = map[string]any{"apps": []any{"*"}, "proposeFlight": true}
-	if _, err := profile.Parse(d); err != nil {
-		t.Fatal(err)
-	}
-	prof(d)["airframe"] = map[string]any{"apps": []any{"*"}, "proposeFlight": "yes"}
-	_, err := profile.Parse(d)
-	if err == nil || !strings.Contains(err.Error(), "profile/airframe/proposeFlight: 'yes' is not of type 'boolean'") {
-		t.Fatal(err)
-	}
-	prof(d)["airframe"] = map[string]any{"proposeFlights": true}
-	if _, err := profile.Parse(d); err == nil || !strings.Contains(err.Error(), "Additional properties are not allowed") {
-		t.Fatal(err)
 	}
 }
 

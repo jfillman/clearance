@@ -1604,9 +1604,12 @@ CI (`.github/workflows/go.yaml`) runs vet, gofmt, the race tests, the fuzz targe
 `.github/workflows/cmp.yaml`, with its smoke, upgrade, soak and HA jobs: [gate.md](gate.md#the-plugins-release-gates-w-34-f7)) and govulncheck, and builds and dry-runs the `register` action. The contract is
 regenerated with `go generate ./internal/server`. The release version is the `VERSION` file (`internal/release`):
 `tools/pyclient` writes it into the Python client, and the release workflow checks the tag against it
-(`go run ./tools/releasenotes -check-tag vX.Y.Z`). The embedded agent-definition schema (`internal/profile`) is published
-with each release, and Autopilot's CI checks its own copy against that asset; locally, `CLEARANCE_AGENT_SCHEMA` pointing at
-Autopilot's copy runs the same comparison here (the test skips without it).
+(`go run ./tools/releasenotes -check-tag vX.Y.Z`). The agent-definition schema (`schemas/agent-definition.schema.json`, read by
+`internal/profile`) is Clearance's and is published with each release. Its profile names the sections the core reads
+(`tierCeiling`, `tools`, `repos`, `models`, `network`, `compute`, `limits`, `apis`); any other profile key is a section a
+platform adds for its own policy, which must be an object and which the core passes through unread (`RawProfile`, where
+a policy bundle may read it). A platform that wants its sections checked validates its definitions against a stricter
+schema of its own.
 
 ### The boundary (`internal/boundary`)
 
@@ -1619,7 +1622,7 @@ What the core is not, as tests over its non-test source (`internal/`, `cmd/`, `c
   the gateway reports it in a decision request) and the actions `session.open` and `session.spawn` are decision
   vocabulary and stay. Those are Autopilot's (R-3).
 - **No Hangar vocabulary** (R-5): no string literal or identifier, and no line of an embedded data file, names Hangar
-  or one of its products, with one recorded exception (the embedded agent-definition schema).
+  or one of its products, with one recorded exception (`internal/product`, the legacy product names).
 
 Comments are not checked: they may say where a port came from. Each check has a test that it finds what it should. The image (`Dockerfile`) and the Helm chart (`charts/clearance`) are
 in [install.md](install.md); every variable above is a chart value, and `internal/tools/charttest` fails when one is not.
