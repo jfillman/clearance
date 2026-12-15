@@ -33,12 +33,30 @@ GC = "system:serviceaccount:kube-system:generic-garbage-collector"
 H1, H2, H3 = "a" * 64, "b" * 64, "c" * 64
 
 
+def free_ports(n):
+    """n distinct free ports. The sockets are held open together, so the kernel cannot hand the same port back twice."""
+    socks = []
+    try:
+        for _ in range(n):
+            s = socket.socket()
+            s.bind(("127.0.0.1", 0))
+            socks.append(s)
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
 def free_port():
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    p = s.getsockname()[1]
-    s.close()
-    return p
+    """One free port (other harnesses import it)."""
+    return free_ports(1)[0]
+
+
+def log_tail(path, lines=40):
+    try:
+        return "\n".join(Path(path).read_text(errors="replace").splitlines()[-lines:])
+    except OSError as e:
+        return f"(unreadable: {e})"
 
 
 class Apiserver:
@@ -48,6 +66,12 @@ class Apiserver:
         self.procs = []
         self.audit = self.dir / "audit.log"
 
+    # A cold runner can take well over a minute to start etcd and the API server (the first start also generates the
+    # serving certificates); a start that still fails (a port taken between choosing and binding it, a process that
+    # exited early) is retried once from scratch before the run fails, and the failure prints the logs' tails.
+    READY_TIMEOUT = 180  # seconds per attempt
+    START_ATTEMPTS = 2
+
     def __enter__(self):
         d = self.dir
         subprocess.run(["openssl", "genrsa", "-out", d / "sa.key", "2048"], check=True, capture_output=True)
@@ -55,7 +79,25 @@ class Apiserver:
         (d / "tokens.csv").write_text("admintoken,admin,admin,system:masters\n")
         (d / "audit-policy.yaml").write_text(
             "apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: Metadata\n  resources: [{group: '', resources: [configmaps]}]\n")
-        ec, ep, ap = free_port(), free_port(), free_port()
+        why = ""
+        for attempt in range(1, self.START_ATTEMPTS + 1):
+            why = self._start(attempt)
+            if not why:
+                return self
+            print(f"kube-apiserver start {attempt}/{self.START_ATTEMPTS} failed: {why}", file=sys.stderr)
+            for name in ("apiserver.log", "etcd.log"):
+                print(f"--- last lines of {d}/{name} (attempt {attempt}) ---\n{log_tail(d / name)}", file=sys.stderr)
+            self._stop()
+        self._stop()
+        raise RuntimeError(f"kube-apiserver did not become ready after {self.START_ATTEMPTS} starts ({why}); see {d}/apiserver.log")
+
+    def _start(self, attempt):
+        """Starts etcd and the API server on fresh ports and a fresh data directory; returns "" once /readyz answers,
+        or why it did not."""
+        d = self.dir
+        shutil.rmtree(d / "etcd", ignore_errors=True)
+        shutil.rmtree(d / "certs", ignore_errors=True)
+        ec, ep, ap = free_ports(3)
         log = open(d / "etcd.log", "w")
         self.procs.append(subprocess.Popen([self.assets / "etcd", "--data-dir", d / "etcd",
                                             "--listen-client-urls", f"http://127.0.0.1:{ec}",
@@ -76,19 +118,30 @@ class Apiserver:
             "users": [{"name": "admin", "user": {"token": "admintoken"}}],
             "contexts": [{"name": "t", "context": {"cluster": "t", "user": "admin"}}]}))
         self.kubeconfig = str(d / "kubeconfig")
-        for _ in range(90):
-            if self.kubectl(["get", "--raw", "/readyz"])[0]:
-                return self
+        deadline = time.monotonic() + self.READY_TIMEOUT
+        last = ""
+        while time.monotonic() < deadline:
+            ok, last = self.kubectl(["get", "--raw", "/readyz"])
+            if ok:
+                return ""
+            for p in self.procs:
+                if p.poll() is not None:  # waiting longer cannot help
+                    return f"{Path(p.args[0]).name} exited with status {p.returncode}"
             time.sleep(1)
-        raise RuntimeError(f"kube-apiserver did not become ready; see {d}/apiserver.log")
+        return f"/readyz did not answer ok within {self.READY_TIMEOUT}s (last: {last[-300:]})"
 
-    def __exit__(self, *exc):
+    def _stop(self):
         for p in reversed(self.procs):
             p.terminate()
             try:
                 p.wait(10)
             except subprocess.TimeoutExpired:
                 p.kill()
+                p.wait()
+        self.procs = []
+
+    def __exit__(self, *exc):
+        self._stop()
         shutil.rmtree(self.dir, ignore_errors=True)
 
     def kubectl(self, args, doc=None, as_user=None):
