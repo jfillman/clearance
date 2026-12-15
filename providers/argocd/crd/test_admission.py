@@ -47,6 +47,11 @@ def free_ports(n):
             s.close()
 
 
+def free_port():
+    """One free port (other harnesses import it)."""
+    return free_ports(1)[0]
+
+
 def log_tail(path, lines=40):
     try:
         return "\n".join(Path(path).read_text(errors="replace").splitlines()[-lines:])
