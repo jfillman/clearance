@@ -50,7 +50,7 @@ Computed from the rendered diff (objects, not only paths), as the maximum over e
 baseline is platform-owned; a repo's `clearance.yaml` can only **tighten** (add paths to a higher tier, require more
 people), never loosen.
 
-The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](../schemas/clearance-yaml.schema.json)
+The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/clearance-yaml.schema.json)
 (`$id` `https://clearance.example.com/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
 over the JSON the verifier sends as the registration's `policy` (a YAML integer key such as `3:` is the string `"3"`), with
 a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
