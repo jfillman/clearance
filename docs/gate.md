@@ -1,10 +1,10 @@
 # The deployment gate (Clearances): design pass, 2026-10-31
 
-Status (v0.30.0): **phase 1a built** (the gate's core, v0.19.0; in Go since R-1c), fed by Glidepath's
-`clearance-gate-` check (advisory on Hangar) and `clearance register` (v0.23.0), and answered to GitHub Actions
+Status (v0.30.0): **phase 1a built** (the gate's core, v0.19.0; in Go since R-1c), fed by the CI system's
+`clearance-gate-` check (advisory until a deployment makes it required) and `clearance register` (v0.23.0), and answered to GitHub Actions
 deployments by the App's protection rule (v0.22.0; [provenance-app.md](provenance-app.md)). **Not built**: phase 2
 admission (the pulled grant and the admission policy), `deploy.exception` and outcome records. **Phase 2's shapes are
-chosen** ([Phase 2 design pass](#phase-2-design-pass-g-argo-1-2026-11-03), Draft, spiked on hangar-dev 2026-11-03):
+chosen** ([Phase 2 design pass](#phase-2-design-pass-g-argo-1-2026-11-03), Draft, spiked on a test cluster 2026-11-03):
 the admission policy is a native ValidatingAdmissionPolicy, not the Kyverno policy the first draft below names. The
 design below is as reviewed; the Built sections at the end say what exists.
 G-TF-1 adds a second subject beside the manifest tree, a saved Terraform plan, with its
@@ -14,16 +14,16 @@ change binds to ([The manifest-tree digest](#the-manifest-tree-digest-built)).
 Clearance has two boundaries. The **runtime boundary** is built: every tool call an agent makes goes through the
 gateway, is decided by policy and recorded as evidence. The **deployment boundary** is this document: may a change
 land in a protected environment, and can we prove afterwards that it did so under policy? The product site names the
-screen **Clearances**; the UI design doc calls it board C1 and the Tower panels T1. This is the design pass the owner
-asked for before anything is built (decision 2026-10-31). It proposes; it decides nothing the owner has not.
+screen **Clearances**; the UI design doc calls it board C1 and the portal panels T1. This is the design pass written
+before anything is built (decision 2026-10-31). It proposes; it decides nothing the design review has not.
 
 ## What exists, and what the gate adds
 
 | Today | Gap the gate closes |
 |---|---|
-| Glidepath opens a **release PR** per Flight environment; a person merges it (Assisted), or one owner signs off first (Hand-flown, a soft `hangar/release-signoff` commit status from Tower). Argo CD syncs the merge. | Nothing looks at **what** the change is. A one-line image bump and a secret-reference rotation are the same PR to GitHub. There is no tiering, no "two people for secrets", and no record that a *change* was cleared, only that a PR was merged. |
-| The **agent gates** (`agent-gates-` check) prove whether a PR is the one an agent opened, and that it stayed inside the agent's scope; Clearance records the verdict (`provenance.verify`). ADR-0027 verifies the promoted commit's signature. | Provenance of the *proposer* is known; nothing ties it to a decision about the *change*. |
-| Kyverno admits only Flight-registry images on upper clusters (ADR-0029). | Admission knows images, not changes. A `kubectl apply` into prod is invisible to every record. |
+| A release pipeline opens a **release PR** per environment; a person merges it, or one owner signs off first (a soft commit status). Argo CD syncs the merge. | Nothing looks at **what** the change is. A one-line image bump and a secret-reference rotation are the same PR to GitHub. There is no tiering, no "two people for secrets", and no record that a *change* was cleared, only that a PR was merged. |
+| The **agent gates** prove whether a PR is the one an agent opened, and that it stayed inside the agent's scope; Clearance records the verdict (`provenance.verify`). The promoted commit's signature is verified. | Provenance of the *proposer* is known; nothing ties it to a decision about the *change*. |
+| An admission policy (Kyverno, for example) admits only images from trusted registries on upper clusters. | Admission knows images, not changes. A `kubectl apply` into prod is invisible to every record. |
 | Clearance's runtime record already carries receipts: which agent opened which PR, commit, paths. | The deployment record would be the other half: who let it in, under which policy, bound to which tree. |
 
 The gate adds one thing: a **grant**, Clearance's recorded decision that a specific change may land in a specific
@@ -33,7 +33,7 @@ the queue, the panels, the marks, admission) is how grants are made and checked.
 ## Vocabulary
 
 - **Change**: a commit to a gitops repo that Argo CD syncs to a protected environment (today: the merge of a release
-  PR to `gitops-<app>` or `gitops-infra-<name>` for an environment with `production: true`, later any protected
+  PR to the app's gitops repo for an environment marked as production, later any protected
   environment). Identified by repo, PR, head commit, app, environment and cluster; described by the **rendered manifest tree** (what Argo would
   apply) and the **objects** in it.
 - **Tier** (0 to 3): how much a change can hurt, decided from what it touches, on its own merits at the deployment
@@ -48,10 +48,10 @@ the queue, the panels, the marks, admission) is how grants are made and checked.
 
 Computed from the rendered diff (objects, not only paths), as the maximum over everything the change touches. The
 baseline is platform-owned; a repo's `clearance.yaml` can only **tighten** (add paths to a higher tier, require more
-people), never loosen, the way `cicd.yaml`'s `governance` fields work.
+people), never loosen.
 
 The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](../schemas/clearance-yaml.schema.json)
-(`$id` `https://clearance.hangarplatform.dev/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
+(`$id` `https://clearance.example.com/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
 over the JSON the verifier sends as the registration's `policy` (a YAML integer key such as `3:` is the string `"3"`), with
 a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
 a test holds the two to the same verdict. It states the baseline's numbers (people required, the 7-day TTL, the outage
@@ -63,11 +63,11 @@ the baseline's own number, not only above it.
 | Tier | What it covers (baseline) | Cleared by |
 |---|---|---|
 | **0** | Docs, tests, comments, labels and annotations without effect, anything outside a runtime path | policy, at once, when the `render` check is `ok`; else it becomes tier 2 (`checks:render`) |
-| **1** | An image bump on a Flight-registry image (`release.yaml`, the Rollout's image) with CI green, provenance confirmed, under 400 changed lines; ConfigMap data a Rollout does not mount as config of a tier-2 object | policy, at once, when every check holds; else it becomes tier 2 |
+| **1** | An image bump on a trusted-registry image (a release file such as `release.yaml`, the Rollout's image) with CI green, provenance confirmed, under 400 changed lines; ConfigMap data a Rollout does not mount as config of a tier-2 object | policy, at once, when every check holds; else it becomes tier 2 |
 | **2** | Runtime shape: replicas, resources, Rollout strategy, `values-<env>.yaml`, NetworkPolicy, HTTPRoute, environment variables, probes | **one** person from the app's owner group, not the proposer or anyone else behind the change ([source people](#the-people-behind-a-change-built)) |
 | **3** | Secrets and their references (Secret, ExternalSecret, SecretStore), RBAC (Role, RoleBinding, ServiceAccount), AppProject, migrations/jobs that write data, anything in `clearance.yaml` itself | **two** people: one from the owner group, one from outside it (a group `clearance.yaml` names: platform-leads, security), neither the proposer |
 
-Which registries count as Flight is deployment configuration, `CLEARANCE_TRUSTED_REGISTRIES` (prefixes ending in `/`). Unset, the product default, any registry counts and the `image:not-trusted-registry` rule never fires. Hangar sets `ghcr.io/riley-roooo/` from the R-4 cutover (decided 2026-11-03): a bump to any other image, the third-party images Kyverno allows included, is tier 2 and waits for one owner.
+Which registries count as trusted is deployment configuration, `CLEARANCE_TRUSTED_REGISTRIES` (prefixes ending in `/`, for example `ghcr.io/my-org/`). Unset, the product default, any registry counts and the `image:not-trusted-registry` rule never fires. With it set, a bump to any other image, the third-party images an admission policy allows included, is tier 2 and waits for one owner.
 
 A manifest-tree change with no objects to tier is tier 0, and so is one whose render failed or was lost: the gate
 cannot tell "renders to nothing" from "rendering failed" by the objects alone. So tier 0 clears a manifest-tree change
@@ -77,7 +77,7 @@ A terraform-plan subject and an agent definition release have no rendered tree a
 
 Tier is a floor: a change touching a tier-3 object is tier 3 however small the edit ("Secrets are tier 3 however
 small"). The classifier explains itself: every grant carries **why this tier** (the objects and rules that set it),
-which is what the Tower callout and the C1 detail show.
+which is what the portal callout and the C1 detail show.
 
 Provenance from the agent gates feeds the tier: a change whose PR is a **confirmed agent** PR is never tier 0 or 1
 by policy alone (it is at least tier 1 with every check, so a person sees agent output land); a PR that looks like an
@@ -88,11 +88,11 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
 ## Who clears, and how
 
 - **By policy**: tiers 0 and 1, when the checks hold: CI green on the PR, provenance confirmed (agent or human, per
-  ADR-0027 and the agent gates; `unattested`, AI-co-authored work outside Clearance, counts as `not-agent`: a warning,
-  never a tier, [provenance-app.md](provenance-app.md#ai-co-author-trailers-agent-unattested-built)), the tree renders, admission policies pass offline (ADR-0028). Recorded as
+  commit-signature verification and the agent gates; `unattested`, AI-co-authored work outside Clearance, counts as `not-agent`: a warning,
+  never a tier, [provenance-app.md](provenance-app.md#ai-co-author-trailers-agent-unattested-built)), the tree renders, admission policies pass offline. Recorded as
   `deploy.clear` with `principal: policy`.
 - **By people**: the delegate model, as every person write in Clearance (decision 2026-10-31): the person clears
-  from Tower, Backstage's backend calls the gateway as itself naming them, Clearance checks the person against the
+  from the portal, the portal's backend (Backstage, for example) calls the gateway as itself naming them, Clearance checks the person against the
   requirement (owner group, the outside group, not the proposer, not the same person twice) and records
   `deploy.clear` naming person and delegate. `Deny` is `deploy.deny` with a reason. A person may also sign in themselves
   and call the core directly (the [CLI](cli.md#writes)); either way the core checks the same rules, and a deployment can
@@ -108,29 +108,26 @@ held at tier 3 for two people instead, when the verifier says so ([Unvouched com
   lapse. The answer comes from the directory: the file directory reads its groups, the Backstage directory reads the group
   entity's `hasMember` relations (cached for 60 seconds). If the directory cannot say (a catalog error or timeout, a
   directory with no such lookup), nothing is added.
-- A grant **expires**: a change holding for people expires after its TTL (proposed: 7 days, with the PR; Tower
+- A grant **expires**: a change holding for people expires after its TTL (proposed: 7 days, with the PR; the check
   re-asks on a new push). Expired is a state the queue shows, not a decision.
-- Hand-flown release mode becomes a case of the gate: its "one owner, not the merger, approves" is tier 2's rule. Phase
-  1 keeps Tower's `hangar/release-signoff` status working beside the gate; the owner decides whether the gate replaces
-  it (open question 2).
 
 ## Enforcement: soft at merge, hard at admission
 
-**Phase 1, soft (merge time).** A Glidepath check, `clearance-gate-`, on every release PR to a protected environment
-(like `agent-gates-`): it renders the tree for the PR head, asks Clearance to register and evaluate the change
+**Phase 1, soft (merge time).** A CI check, `clearance-gate-`, on every release PR to a protected environment
+(like the agent gates): it renders the tree for the PR head, asks Clearance to register and evaluate the change
 (`POST /v1/clearances`, idempotent by repo, PR, head, app, environment and cluster), and reports: cleared by policy (green), holding for N people
-(pending, with who may clear and the Tower link), denied (red, with the rule). GitHub Free cannot require a check on a
-private repo, so this is a soft gate exactly like today's sign-off status: Tower shows it, the release record keeps
-it, a merge past it is a high-severity notification and an **exception** in the record. It is also a release
-guardrail (`releaseGuardrails`), so the promotion fan-in waits on it.
+(pending, with who may clear and the portal link), denied (red, with the rule). GitHub Free cannot require a check on a
+private repo, so this is a soft gate: the portal shows it, the release record keeps
+it, a merge past it is a high-severity notification and an **exception** in the record. A release pipeline can also treat it as a release
+guardrail that its promotion waits on.
 
 **Phase 2, hard (admission time).** The board's promise, "a push after clearing produces a new tree that no grant
-covers, so the sync is refused at admission", needs the cluster to know the grants. Three ways, for the owner to pick
+covers, so the sync is refused at admission", needs the cluster to know the grants. Three ways, for the design review to pick
 (open question 1):
 
 | Option | How | For | Against |
 |---|---|---|---|
-| **A. Grant-match admission** (recommended) | Clearance publishes each grant to the target cluster as a `Clearance` resource (one CRD, cluster-scoped, named by app and environment) holding the granted objects' specs. A Kyverno ValidatingPolicy on protected namespaces, matching Argo CD's service account, looks the grant up and admits an object only when its spec equals the granted one. Anything else (a drifted push, a `kubectl apply`) is refused and recorded as an exception by the policy's own report. | Enforcement is in the cluster, independent of GitHub and Argo; exceptions are caught by construction; same containment pattern as AgentRun (one kind, the composition decides). | Clearance gains a cluster write (publishing grants) per protected cluster, the same departure D3 already accepted for AgentRun; deep-equality on specs needs care with defaults and mutating webhooks (compare the rendered, server-side-dry-run-normalised spec). |
+| **A. Grant-match admission** (recommended) | Clearance publishes each grant to the target cluster as a `Clearance` resource (one CRD, cluster-scoped, named by app and environment) holding the granted objects' specs. A Kyverno ValidatingPolicy on protected namespaces, matching Argo CD's service account, looks the grant up and admits an object only when its spec equals the granted one. Anything else (a drifted push, a `kubectl apply`) is refused and recorded as an exception by the policy's own report. | Enforcement is in the cluster, independent of GitHub and Argo; exceptions are caught by construction; same containment pattern as AgentRun (one kind, the composition decides). | Clearance gains a cluster write (publishing grants) per protected cluster, the same departure already accepted for AgentRun; deep-equality on specs needs care with defaults and mutating webhooks (compare the rendered, server-side-dry-run-normalised spec). |
 | **B. Sync by grant** | Protected Argo Applications get a manual sync policy; Clearance's controller calls Argo's sync API with the granted revision once a grant exists. | No admission policy to write; Argo's own UI shows what is pending. | Clearance holds an Argo write credential; a `kubectl apply` is still invisible; a rogue push is only prevented until someone syncs by hand. |
 | **C. Protected branch** | Argo syncs a `prod` branch that only the gate fast-forwards to a granted commit. | Pure git; easy to audit. | Clearance holds a git write credential on every gitops repo; `kubectl apply` invisible; two branches to reason about. |
 
@@ -176,44 +173,44 @@ and the policy in force per environment `GET /v1/clearance-policy?app&env` (the 
   with why-this-tier, approvals (cleared, needed, and whether *you* qualify), what the grant binds to, provenance
   verified versus claimed, the runtime task; **Clear as <you>**, **Deny…**, the rendered diff. Tabs Active, Cleared
   today, Denied, Exceptions.
-- **Tower › app › Clearance** (T1): the needs-you callout for a change holding on this app; the change policy per
+- **Portal › app › Clearance** (T1): the needs-you callout for a change holding on this app; the change policy per
   environment (protected, coverage, 24 h counts, the tiers for this app); the existing agent panels stay.
 - **Marks**: Pull requests "tier 2 · holding" on the release PR; Releases "clearance attestation ✓" once signed;
-  the agent-request-style chip and toast for a change holding for *you*.
+  a chip and toast for a change holding for *you*.
 
 ## Phases
 
 1. **Dec 2026, soft gate**: classifier (rendered diff, baseline tiers, `clearance.yaml` tighten-only), `deploy.*`
    records, grants in Postgres, gateway and read API, the `clearance-gate-` check and release guardrail, C1 page, T1
-   panels and the PR mark, Slack/PR comment through the check. Hand-flown's sign-off runs beside it.
+   panels and the PR mark, Slack/PR comment through the check.
 2. **Jan 2027, hard gate**: grants published to the cluster, grant-match admission (option A unless decided
    otherwise), exceptions from admission, signed attestations, the "clearance attestation ✓" mark, ledger and packet.
 3. **Later**: AgentRun claims gated at admission (roadmap phase 5, the native entry point); the gate as an AuthZEN PDP
-   behind a proxy (D17) if Hangar ever runs one.
+   behind a proxy if a deployment ever runs one.
 
 ## Decided 2026-10-31
 
-The owner answered all five questions below (the first on 2026-10-31 after the expansion that follows the table).
+All five questions below were decided (the first on 2026-10-31 after the expansion that follows the table).
 
 | # | Question | Decision |
 |---|---|---|
-| 1 | Phase 2 enforcement | **A, grant-match admission, with the grant pulled** by a sync on the protected cluster ("A without a remote write" below). Clearance keeps no credential for any other cluster; the upper cluster reads clearance-api as Tower already does. B and C are not pursued. |
-| 2 | Hand-flown sign-off | **The gate replaces it.** Tier 2's rule ("one owner, not the proposer") is Hand-flown's rule, so the `clearance-gate-` check becomes the thing Tower shows and the release guardrail waits on; the `hangar/release-signoff` status retires when the check ships (phase 1). One rule, one record. |
-| 3 | Where `clearance.yaml` lives | **In each gitops repo**, beside the environments it governs, tighten-only; the platform baseline (the tier table above) lives in the catalog like `releaseSigning`, never in `cicd.yaml`. |
-| 4 | The outside group for tier 3 | **`group:default/admins`** for now, because it exists; a `security` group when there are people to put in it. The requirement reads "one from the owner group, one from the outside group, neither the proposer"; a person in both counts once. |
+| 1 | Phase 2 enforcement | **A, grant-match admission, with the grant pulled** by a sync on the protected cluster ("A without a remote write" below). Clearance keeps no credential for any other cluster; the upper cluster reads clearance-api with a read-only identity of its own. B and C are not pursued. |
+| 2 | A separate single-owner sign-off | **The gate replaces it.** Tier 2's rule ("one owner, not the proposer") is that sign-off's rule, so the `clearance-gate-` check becomes the thing the portal shows and a release guardrail waits on; a separate sign-off status retires when the check ships (phase 1). One rule, one record. |
+| 3 | Where `clearance.yaml` lives | **In each gitops repo**, beside the environments it governs, tighten-only; the platform baseline (the tier table above) lives in the catalog, never in a pipeline's own config file. |
+| 4 | The outside group for tier 3 | **`group:default/admins`** to start with; a `security` group when there are people to put in it. The requirement reads "one from the owner group, one from the outside group, neither the proposer"; a person in both counts once. |
 | 5 | Holding TTL | **7 days, with the PR.** A new push is a new change: the check re-registers it (new tree digest), the old grant request expires as `deploy.expire`, and the people are asked again. |
 
 ### Question 1, expanded: how the hard gate enforces (phase 2)
 
 The soft gate (phase 1) is the same whichever option is chosen; the question is what stops a change that no grant
-covers from reaching a protected cluster. What each option actually protects against, on Hangar as it is:
+covers from reaching a protected cluster. What each option actually protects against, in a typical installation:
 
 | | A. Grant-match admission | B. Sync by grant (Argo) | C. Protected branch |
 |---|---|---|---|
 | A push to the gitops repo after clearing (the tree changed) | Refused at admission: the object's spec is not the granted one | Prevented until someone syncs by hand; a manual sync in the Argo UI applies it | Prevented: the branch Argo watches moves only to granted commits |
 | A `kubectl apply` into prod | Refused (Argo's service account is matched; anyone else is refused by the same policy on protected namespaces) | Invisible | Invisible |
 | Argo auto-sync of an ungranted commit | Refused per object | Off by design (manual sync policy) | Not possible: the branch is the grant |
-| What Clearance must hold | **Nothing on the protected cluster.** The grant is *pulled*: a small grant sync on the upper cluster reads clearance-api (as Tower on hangar-prod already does) and writes the `Clearance` objects itself; Clearance keeps no credential for any other cluster (see "A without a remote write" below) | An Argo CD API credential on the protected cluster: a remote write, which breaks the rule, unless a prod-side syncer pulls the granted revision and triggers the sync | A git credential able to push to every gitops repo's protected branch; no cluster write at all |
+| What Clearance must hold | **Nothing on the protected cluster.** The grant is *pulled*: a small grant sync on the upper cluster reads clearance-api (as other read-only clients already do) and writes the `Clearance` objects itself; Clearance keeps no credential for any other cluster (see "A without a remote write" below) | An Argo CD API credential on the protected cluster: a remote write, which breaks the rule, unless a prod-side syncer pulls the granted revision and triggers the sync | A git credential able to push to every gitops repo's protected branch; no cluster write at all |
 | How an exception is caught | By construction: the admission refusal is the record (`deploy.exception` from the policy report, with the requester) | Not caught: nothing watches what was applied by hand | Not caught for `kubectl apply`; a push to the watched branch is impossible, so there is nothing to catch |
 | Blast radius of a mistake in the mechanism | A Kyverno `ValidatingPolicy` with `failurePolicy: Fail` on protected namespaces: a CEL error refuses every matching admission cluster-wide (the lesson of the fail-closed webhooks: `has()`-guard every `matchConditions` expression, match only Argo's service account and the protected namespaces, keep Kyverno itself out of scope). A broken grant publish blocks syncs, not running workloads | A stuck controller means no syncs; a bad one syncs the wrong revision | A bad fast-forward moves prod; recovery is a revert commit |
 | Spec equality | Needs care: compare the server-side-dry-run-normalised rendered object (defaults, mutating webhooks, Argo's tracking labels), not the raw manifest | Not needed | Not needed |
@@ -221,16 +218,16 @@ covers from reaching a protected cluster. What each option actually protects aga
 
 #### A without a remote write: the grant is pulled
 
-Hangar's rule is that nothing on the control plane writes to a protected cluster: durable changes reach it as commits
+The design rule is that nothing on the control plane writes to a protected cluster: durable changes reach it as commits
 that its own Argo CD pulls, and Clearance's one Kubernetes write (AgentRun) is on the control-plane cluster only. The
 first draft of A said "Clearance publishes each grant to the target cluster", which would break that rule. It does
 not have to. Grants travel the way everything else reaches an upper cluster: the cluster **pulls** them.
 
 - **The grant lives in Clearance** (Postgres, `deploy.clear` evidence, in phase 2 a signed attestation), and
   clearance-api serves it: `GET /v1/clearances?cluster=<name>&state=cleared`.
-- **A grant sync runs on the protected cluster** (`clearance-grant-sync`, part of the cluster repo's Autopilot layer
-  for upper clusters). Every 30 s it reads clearance-api as its own identity, the same foreign-workload path Tower's
-  backend on hangar-prod uses today (verified against the cluster's public issuer, read-only), verifies each grant's
+- **A grant sync runs on the protected cluster** (`clearance-grant-sync`, installed with the cluster's baseline
+  for upper clusters). Every 30 s it reads clearance-api as its own identity, the same foreign-workload path any workload on another cluster uses
+  (verified against the cluster's public issuer, read-only), verifies each grant's
   attestation against Clearance's public key, and creates, updates or removes the local `Clearance` objects. It is the
   only identity that may write that kind: a second admission rule refuses everyone else.
 - **The admission policy reads only local objects.** Kyverno's ValidatingPolicy on protected namespaces matches Argo's
@@ -265,29 +262,28 @@ keeping B's manual sync policy as defence in depth. The record is the same eithe
 
 Status: **Draft** as a design record; the shapes below are chosen, and since then built (the admission policy and
 grant, G-ARGO-2; the agent, G-ARGO-3; the plugin and the PreSync wait, G-ARGO-4 and G-ARGO-5; the release join,
-G-ARGO-6: each section says its own status). Each was spiked on hangar-dev (Argo CD 3.5.0,
+G-ARGO-6: each section says its own status). Each was spiked on a test cluster (Argo CD 3.5.0,
 Kubernetes 1.36.5, Kyverno 1.19.0) in scratch namespaces created and deleted for the purpose, in Warn mode only. The
-two measurements that only mean something on hangar-prod (Kyverno's failure modes under prod load, the cross-cluster
-path) are prepared for the user in [spikes/g-argo-1/prod-plan.md](spikes/g-argo-1/prod-plan.md) and are
-**Unverified** until the user runs them. The spike code and manifests are in [spikes/g-argo-1/](https://github.com/jfillman/clearance/tree/main/docs/spikes/g-argo-1/).
-The hangar decisions D25 to D29 record the choices.
+two measurements that only mean something on a production-like cluster (Kyverno's failure modes under prod load, the cross-cluster
+path) are prepared in [spikes/g-argo-1/prod-plan.md](spikes/g-argo-1/prod-plan.md) and are
+**Unverified** until someone runs them. The spike code and manifests are in [spikes/g-argo-1/](spikes/g-argo-1/).
 
 ### The chosen shapes
 
 | Question | Chosen | Why, in one line |
 | --- | --- | --- |
-| (a) Where the CMP sits in a tenant Application | **The plugin replaces the Helm source.** The plugin source is the gitops (values) repo; the CMP fetches the airframe chart at the pinned tag and renders it with those values. The Application keeps no other generating source | A plugin source is handed only its own repository: `$appsrc` never reaches it (a1), and objects from any other source are not stamped |
+| (a) Where the CMP sits in a tenant Application | **The plugin replaces the Helm source.** The plugin source is the gitops (values) repo; the CMP fetches the Helm chart at the pinned tag and renders it with those values. The Application keeps no other generating source | A plugin source is handed only its own repository: `$appsrc` never reaches it (a1), and objects from any other source are not stamped |
 | (b) What a grant matches | **The `clearance.hangar.io/rendered` annotation the CMP stamps**, keyed by group/kind/name, never the live spec | The stamp survived Argo's tracking annotation, a mutating policy and API-server defaulting byte for byte; the live object's canonical hash differed from the render for every object |
-| (c) The admission engine | **A native ValidatingAdmissionPolicy**, `paramKind: ClearanceGrant`, one binding, `paramRef` by selector with **exactly one active grant per protected namespace**, objects as a map | In-process (about 1 ms, no webhook to time out); Kyverno's webhook refused Argo's writes in Audit/Warn mode while its controller was down on hangar-dev |
+| (c) The admission engine | **A native ValidatingAdmissionPolicy**, `paramKind: ClearanceGrant`, one binding, `paramRef` by selector with **exactly one active grant per protected namespace**, objects as a map | In-process (about 1 ms, no webhook to time out); Kyverno's webhook refused Argo's writes in Audit/Warn mode while its controller was down on the test cluster |
 | (d) The outcome source | **The agent watches Application status** | The watch saw every operation within a second, including one Notifications lost for good when its receiver was down for 30 s |
-| (e) How prod reaches the core | **Two more hangar-prod foreign workloads** on the existing path (prod issuer, Traefik route, hostAlias): the CMP as `argocd-apps/argocd-apps-repo-server`, the agent as its own service account | The core's foreign authenticator already takes a list of service accounts; three config lists and one route change, no code |
+| (e) How prod reaches the core | **Two more foreign workloads** on the existing path (the workload cluster's issuer, the ingress route, a hostAlias): the CMP as `argocd-apps/argocd-apps-repo-server`, the agent as its own service account | The core's foreign authenticator already takes a list of service accounts; three config lists and one route change, no code |
 
 ### (a) The Config Management Plugin on a multi-source Application
 
-Hangar's tenant Applications are multi-source: on hangar-prod the airframe chart (a Helm source whose value files
-are `$appsrc/hangar-prod/...`) and the `gitops-<app>` repo as `ref: appsrc`; on hangar-dev a third source,
-`charts/glidepath-env`. The spike ran three shapes on a namespaced Argo CD 3.5.0 with a spike plugin
-([spikes/g-argo-1/cmp](spikes/g-argo-1/cmp/main.go)), against the real airframe chart at v0.3.168 and a values file in
+A typical tenant Application is multi-source: an application chart (a Helm source whose value files
+are `$appsrc/prod/...`) and the app's gitops repo as `ref: appsrc`; some installs add a third source,
+such as a per-environment chart. The spike ran three shapes on a namespaced Argo CD 3.5.0 with a spike plugin
+([spikes/g-argo-1/cmp](spikes/g-argo-1/cmp/main.go)), against a real application chart at v0.3.168 and a values file in
 this repository standing in for the gitops repo:
 
 | Shape | Result |
@@ -299,18 +295,18 @@ this repository standing in for the gitops repo:
 
 What follows for G-ARGO-4 and the ApplicationSet template:
 
-- The protected Application has **one generating source**, the plugin on `gitops-<app>`; the chart's repo, tag and
-  path are plugin parameters set by the tenant-onboarding template (`#@if clearance.gate.enabled`). The `ref: appsrc`
+- The protected Application has **one generating source**, the plugin on the app's gitops repo; the chart's repo, tag and
+  path are plugin parameters set by the template that onboards the application. The `ref: appsrc`
   source can stay for the template's other environments but means nothing to the plugin. Any other generating source
-  (hangar-dev's `glidepath-env`) must be rendered by the CMP too or left out of protected apps: an object from a
+  (such as a per-environment chart) must be rendered by the CMP too or left out of protected apps: an object from a
   non-plugin source carries no stamp and admission refuses it (seen in a2: the directory source's ConfigMap was the
   one object the policy flagged as unstamped).
-- The CMP fetches the chart itself. On Hangar the airframe repo is public, so a shallow clone at the tag works; the
-  CMP records the **peeled commit**, not the tag, in the change subject. A customer's private chart means an OCI
+- The CMP fetches the chart itself. When the chart's repository is public, a shallow clone at the tag works; the
+  CMP records the **peeled commit**, not the tag, in the change subject. A private chart means an OCI
   chart pulled by digest with a registry credential mounted into the sidecar only. The gitops repo stays Argo's to
   fetch with its own repository credentials, which the CMP never sees.
 - The render is `helm template <Application name> <chart> --namespace <destination>`: the release name and the
-  namespace are part of what is hashed (the chart stamps `app.kubernetes.io/instance`), so the Tekton
+  namespace are part of what is hashed (the chart stamps `app.kubernetes.io/instance`), so the CI
   `clearance-gate` render must use the same two values for the parity test (G-ARGO-8).
 - The CMP computes the tree root as [The manifest-tree digest](#the-manifest-tree-digest-built) defines it (G-TF-1);
   the spike plugin's own line format predates that definition and is not the one to build.
@@ -371,7 +367,7 @@ Each case below was a server-side dry run impersonating the controller ([run-c.s
 | two active grants, the object in one | **warned by the other**: `paramRef` by selector evaluates every matching grant and each must pass | admitted (the stamp names the grant, `resource.Get` reads that one) |
 | no grant at all, `parameterNotFoundAction: Deny` | **refused, in Warn**: a missing param is a binding error, not a validation result, so `validationActions: [Warn]` does not soften it. Argo's whole sync failed on it | n/a |
 | no grant at all, `parameterNotFoundAction: Allow` | admitted silently (no warning, even with a bad stamp) | n/a |
-| Kyverno's admission controller down (234 to 237 restarts on hangar-dev during the spike) | unaffected | **refused**: `failed calling webhook ... connection refused` or `context deadline exceeded` (10 s timeout), in Audit/Warn, because the policy is `failurePolicy: Fail`. Argo failed to sync the Deployment four times in a row; 16 of 30 webhook calls were rejected with 503 |
+| Kyverno's admission controller down (234 to 237 restarts on the test cluster during the spike) | unaffected | **refused**: `failed calling webhook ... connection refused` or `context deadline exceeded` (10 s timeout), in Audit/Warn, because the policy is `failurePolicy: Fail`. Argo failed to sync the Deployment four times in a row; 16 of 30 webhook calls were rejected with 503 |
 | the policy deleted while Kyverno is down | gone at once | its webhook stayed about 4 minutes, until the controller came back to reconcile it |
 
 Cost and latency:
@@ -382,7 +378,7 @@ Cost and latency:
   whatever the size. The budget is 10,000,000 per binding and 1,000,000 per expression, so neither shape is close,
   but the map is constant and is the one chosen. The API server type-checked the policy against the CRD's schema
   with no warnings.
-- **Latency** (API server metrics on hangar-dev): the VAP's checks took 21 ms for 20 evaluations, about 1 ms each;
+- **Latency** (API server metrics on the test cluster): the VAP's checks took 21 ms for 20 evaluations, about 1 ms each;
   the Kyverno webhook averaged 0.5 to 1.2 s per call when it answered.
 - Kyverno's 1.19 webhook is fine-grained: it carried the policy's namespace selector and match condition, so its blast
   radius was the policy's scope. Inside that scope, though, its availability is the gate's.
@@ -403,7 +399,7 @@ What follows for G-ARGO-2:
   Deny in Deny), and Warn has a gap the agent covers: with no grant, nothing warns.
 - `auditAnnotations` must be typed: `string(params.metadata.name)` (an untyped `params.metadata.name` is refused at
   create).
-- Kyverno is not used for the gate. It stays Hangar's Flight-registry policy engine; a Kyverno outage must not decide
+- Kyverno is not used for the gate. It can stay the policy engine for other rules, such as a trusted-registry policy; a Kyverno outage must not decide
   whether a protected sync can land.
 
 ### (d) The outcome source
@@ -420,7 +416,7 @@ The same Application was synced with Argo CD Notifications sending a webhook on 
 | multi-source | `status.sync.revisions` and `status.operationState.syncResult.revisions` (plural) | the template's `.app.status.sync.revision` was empty (`<no value>`) |
 | credential | the agent's own read of Applications on its cluster | the notifications controller would hold a token for the core on the protected cluster |
 
-Glidepath's relay already lives with this (its doc: Rollouts and Argo notifications are at-most-once and fail
+A release relay already lives with this (Rollouts and Argo notifications are at-most-once and fail
 silently; the 15-minute heartbeat is the retry). An outcome record cannot wait for a heartbeat: it is what C-2
 signs. **The agent watches.** It keys each outcome by the operation's `finishedAt` and the Application's UID, posts
 it once (`deploy.outcome` through `POST /v1/records`, or the change-bound route when C-10 has it), and on restart
@@ -428,13 +424,13 @@ reposts the last operation, which the core must answer idempotently. It reports 
 namespace is labelled protected: a project can hold an environment the gate doesn't protect, such as a staging beside a
 gated prod, and the agent has no read there.
 
-### (e) How the CMP on hangar-prod reaches the core on hangar-dev
+### (e) How the CMP on the workload cluster reaches the core
 
-The path exists: hangar-prod Backstage (service account `app-backstage-prod/backstage-ingestor`) holds a projected
-token with audience `clearance`, reaches `clearance.hangar-dev.local` and `clearance-api.hangar-dev.local` through a
-hostAlias to hangar-dev's ingress (192.168.1.72) and Traefik, and the core verifies the token against hangar-prod's
-public issuer `https://hangarplatform.dev/oidc/hangar-prod` (`CLEARANCE_FOREIGN_*`, principal
-`hangar-prod/<namespace>/<sa>`).
+The path exists: a workload on the workload cluster (service account `my-ns/my-ingestor`) holds a projected
+token with audience `clearance`, reaches `clearance.example.com` and `clearance-api.example.com` through a
+hostAlias to the core cluster's ingress (`10.0.0.10`), and the core verifies the token against the workload cluster's
+public issuer `https://idp.example.com/oidc/prod` (`CLEARANCE_FOREIGN_*`, principal
+`prod/<namespace>/<sa>`).
 
 - **More than one service account: supported.** `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` is a comma-separated list of
   `<namespace>/<sa>` globs (`internal/authn`, `ForeignWorkloadAuthenticator.Allowed`). A new test,
@@ -444,20 +440,20 @@ public issuer `https://hangarplatform.dev/oidc/hangar-prod` (`CLEARANCE_FOREIGN_
 - **The CMP's identity** is the repo-server pod's service account, `argocd-apps/argocd-apps-repo-server`, with the
   projected `clearance` token mounted into the CMP sidecar only. **The agent** gets its own,
   `clearance-system/clearance-argocd-agent` (name to be fixed by G-ARGO-3).
-- **Config changes, all apron values for hangar-dev, no code:**
+- **Config changes, all values on the core cluster, no code:**
 
   | Where | Change |
   | --- | --- |
   | `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `argocd-apps/argocd-apps-repo-server` and the agent's account |
   | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` (its own copy) | add the agent's account (the grant feed is read there) |
-  | `CLEARANCE_VERIFIERS` | add `hangar-prod/argocd-apps/argocd-apps-repo-server` (the CMP registers changes) |
+  | `CLEARANCE_VERIFIERS` | add `prod/argocd-apps/argocd-apps-repo-server` (the CMP registers changes) |
   | `CLEARANCE_PROVIDERS` | `argocd-cmp` for the repo-server principal; `argocd-agent` for the agent's, `kinds: [deploy.outcome, deploy.exception]` |
   | clearance-api roles | a grant-feed reader role for the agent's principal (today only auditors, notifiers, delegates and owners exist): C-10's work |
-  | HTTPRoute `clearance-github-webhook` | add `Exact /v1/records` (probed from the laptop: `/v1/clearances` reaches the core, 401 without a token; `/v1/records` is a Traefik 404 today) |
-  | hangar-prod, argocd-apps Helm values and the agent's chart | the hostAlias and an egress NetworkPolicy to 192.168.1.72:80 for the repo-server and the agent |
-- **The route is plain HTTP across the LAN**, as Tower's is today (https on `*.hangar-dev.local` is a Traefik 404). A
+  | The core's HTTPRoute | add `Exact /v1/records` (probed from outside the cluster: `/v1/clearances` reaches the core, 401 without a token; `/v1/records` is a 404 at the ingress today) |
+  | The workload cluster: Argo CD's Helm values and the agent's chart | the hostAlias and an egress NetworkPolicy to 10.0.0.10:80 for the repo-server and the agent |
+- **In the test setup the route is plain HTTP across the LAN** (https on the test hostnames is a 404 at the ingress). A
   verifier token on that hop is a lab limitation the decision records; a real deployment terminates TLS at the route.
-- **The grant feed's seq is not enough on its own.** C-10 (clearance#58) signs a grant feed per cluster whose seq
+- **The grant feed's seq is not enough on its own.** C-10 signs a grant feed per cluster whose seq
   restarts at 1 if the core's database is rebuilt. G-ARGO-3's grant sync must therefore keep a feed epoch beside the
   seq it last applied (the chain's genesis hash or a per-database id that the feed carries), so it can tell a rebuilt
   core (new epoch: start again at 1) from a replay (same epoch, lower seq: refuse) without an operator resetting its
@@ -465,7 +461,7 @@ public issuer `https://hangarplatform.dev/oidc/hangar-prod` (`CLEARANCE_FOREIGN_
 
 ### G-ARGO-2: the grant and the admission policy (Built)
 
-Status: **Built** (manifests in [`providers/argocd/crd/`](https://github.com/jfillman/clearance/tree/main/providers/argocd/crd/), tested against a real
+Status: **Built** (manifests in [`providers/argocd/crd/`](../providers/argocd/crd/), tested against a real
 kube-apiserver); **not yet applied** anywhere. The agent chart renders them behind `admission.enabled` (below); an
 installer that renders the policy itself is unchanged, and `providers/argocd/crd/admission.yaml` is generated from the
 chart template, so there is one source. Warn until `gate.enforce`.
@@ -484,7 +480,7 @@ render with `internal/tools/charttest/testdata/admission-example-values.yaml` di
 domain form against `crd.Policy`, and checks the missing-identity failure; the `admission-policy` envtest runs on the
 generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
-The group `clearance.hangar.io` and the gate's label and annotation prefix are the legacy names. A product domain
+The group (`clearance.hangar.io`, the legacy name that is the default until a product domain is set, see product-domain.md) and the gate's label and annotation prefix come from the product domain; with no domain set they are the legacy names. A product domain
 moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
 [product-domain.md](product-domain.md) (N-7).
 
@@ -493,7 +489,7 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   `spec.objects` (a **map** keyed `<group>/<kind>/<name>`, core group empty, each `{rendered, changed}`: every object of the
   tree, not only the diff), `spec.expiresAt`, `spec.clearance` (`id`, `tier`, `policy.name`/`version`), `spec.signature`
   (the signed grant the agent verified; admission does not read it), and `status.valid` (with `reason`, `checkedAt`), a
-  status subresource. This follows D27, not the card's `objects[]` list.
+  status subresource. This follows the design pass (b)(c), not the card's `objects[]` list.
 - **`clearance-protected-writes`** (ValidatingAdmissionPolicy, `paramKind: ClearanceGrant`) matches CREATE and UPDATE
   of namespaced main resources in namespaces labelled `clearance.hangar.io/protected=true`, and only when the writer is
   `system:serviceaccount:argocd-apps:argocd-application-controller` (every `matchConditions` term `has()`-guarded). It
@@ -555,7 +551,7 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   admission (`dnsPolicy: ClusterFirst`, `schedulerName: default-scheduler`, completions and parallelism 1, `suspend: false`,
   the generated selector, `terminationMessagePath`, the projected volume's `defaultMode`), each held to its default.
   The Job must have that label and the PreSync hook; one container on the pinned wait image (a digest reference
-  Apron renders from `versions.clearance.waitImage`; empty means no exemption); `args` `[--change <id> --timeout
+  set at install time; empty means no exemption); `args` `[--change <id> --timeout
   <duration>]` (only the id and the duration vary); `env` exactly `CLEARANCE_URL=<the pinned core URL>` and
   `CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance`; every `securityContext` value pinned to the CMP's (pod: `runAsNonRoot: true`, user and group 65532, seccomp
   `RuntimeDefault`; container: no privilege escalation, read-only root filesystem, `capabilities.drop: [ALL]`);
@@ -571,38 +567,38 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
 
 ### Release records and the Clearance record (decided 2026-11-03)
 
-The owner's decision (hangar D25): **Clearance's signed record is the authority for what was cleared and what
-deployed; Glidepath's release record cross-references it by `releaseId` and the change id.** The release record is
+The decision: **Clearance's signed record is the authority for what was cleared and what
+deployed; a release pipeline's release record cross-references it by `releaseId` and the change id.** The release record is
 a pointer, never evidence; when the two disagree, the signed record wins and the disagreement is a finding.
 
 What each carries today:
 
 | Record | Where, who writes | Carries |
 | --- | --- | --- |
-| `release.yaml` `releaseTracking` | the gitops repo, inside the rendered tree; `open-release-pr` | `releaseId` (`<chainId>:<cluster>/<env>`), `cluster`, `appNamespace`; the airframe chart renders `releaseId` onto the Rollout as `hangar.io/release-id` |
-| `release-tracking-<chainId>` ConfigMap, served by glidepath-api `GET /v1/apps/{app}/releases/{chainId}` | hangar-dev; `open-release-pr`, `mark-release-merged`, the relay, the ITSM tasks | PR, image, state machine, facts, drift, the change request |
-| the release log, `releases/<app>@<tag>.yaml` | the gitops repo, outside the tree; Tower, once final | guardrails (every check's result), change request, test evidence, promotion attestation (Rekor `logIndex`), release mode and sign-off, outcome |
+| `release.yaml` `releaseTracking` | the gitops repo, inside the rendered tree; the release pipeline's PR step | `releaseId` (`<chainId>:<cluster>/<env>`), `cluster`, `appNamespace`; the deployment chart renders `releaseId` onto the Rollout as `example.com/release-id` |
+| the release-tracking record (`release-tracking-<chainId>`), served by the pipeline API's `GET /v1/apps/{app}/releases/{chainId}` | the pipeline's own store; its PR, merge, relay and ITSM steps | PR, image, state machine, facts, drift, the change request |
+| the release log, `releases/<app>@<tag>.yaml` | the gitops repo, outside the tree; the portal, once final | guardrails (every check's result), change request, test evidence, promotion attestation (Rekor `logIndex`), release mode and sign-off, outcome |
 | Clearance's change and `deploy.*` records | the core's chain | the change (repo, PR, head, tree digest, objects, tier and why, approvals), outcome, and from C-2 the signed attestation |
 
-The overlap is the decision about the change (Tower's sign-off block, the guardrail list) and the outcome; the
+The overlap is the decision about the change (the sign-off block, the guardrail list) and the outcome; the
 release log already holds a promotion attestation by Rekor index, which is the pattern to follow.
 
 **The fields.**
 
 | Record | New fields | Written by, when |
 | --- | --- | --- |
-| Clearance change row and its `deploy.request` | `release: {id}`, the `releaseId` | the registering provider. The CMP reads it from the rendered object's annotation named by `CLEARANCE_RELEASE_ANNOTATION` (the airframe chart's is `hangar.io/release-id`; unset, none is read), else the values file's `releaseTracking.releaseId` whenever no configured annotation supplies a release id (with a Rollout or without; two objects with conflicting annotation values give no release, and the fallback is not used then). An annotation id is inside the tree and bound by the tree digest; the values-file fallback is not, only claimed. The clearance-gate check sends the same value from `release.yaml` |
+| Clearance change row and its `deploy.request` | `release: {id}`, the `releaseId` | the registering provider. The CMP reads it from the rendered object's annotation named by `CLEARANCE_RELEASE_ANNOTATION` (for example `example.com/release-id`; unset, none is read), else the values file's `releaseTracking.releaseId` whenever no configured annotation supplies a release id (with a Rollout or without; two objects with conflicting annotation values give no release, and the fallback is not used then). An annotation id is inside the tree and bound by the tree digest; the values-file fallback is not, only claimed. The clearance-gate check sends the same value from `release.yaml` |
 | `deploy.outcome` | `release: {id}` beside `change: {id, tree}` (Built, G-ARGO-6) | the agent, from the objects' `clearance.hangar.io/release` stamp (else the annotation `CLEARANCE_RELEASE_ANNOTATION` / `annotations.releaseId` names, if set) and the object's `clearance.hangar.io/grant` |
 | the attestation predicate (C-2) | `release: {id}` | the core's signer, copied from the change |
-| `release-tracking-<chainId>` ConfigMap | `clearanceId`, `clearanceTree`, `clearanceRequestSeq`, `clearanceRequestHash` | the `clearance-gate` task, right after `POST /v1/clearances` answers (the answer gains the `deploy.request` record's `seq` and `hash`) |
-| glidepath-api `GET /v1/apps/{app}/releases/{chainId}` | `clearance: {id, tree, request: {seq, hash}}` | glidepath-api, from the ConfigMap |
-| the release log `releases/<app>@<tag>.yaml` | `clearance: {id, tree, state, request: {seq, hash}, outcome: {seq, hash}, attestation: {digest, rekorLogIndex}}` | Tower, when it writes the final outcome, read from clearance-api `GET /v1/clearances/{id}`; `request` is the answer's `request: {seq, hash}` (the change's first `deploy.request`) |
+| the release-tracking record | `clearanceId`, `clearanceTree`, `clearanceRequestSeq`, `clearanceRequestHash` | the pipeline's `clearance-gate` step, right after `POST /v1/clearances` answers (the answer gains the `deploy.request` record's `seq` and `hash`) |
+| the pipeline API's `GET /v1/apps/{app}/releases/{chainId}` | `clearance: {id, tree, request: {seq, hash}}` | the pipeline's API, from the release-tracking record |
+| the release log `releases/<app>@<tag>.yaml` | `clearance: {id, tree, state, request: {seq, hash}, outcome: {seq, hash}, attestation: {digest, rekorLogIndex}}` | the portal, when it writes the final outcome, read from clearance-api `GET /v1/clearances/{id}`; `request` is the answer's `request: {seq, hash}` (the change's first `deploy.request`) |
 | `release.yaml` `releaseTracking` | **nothing new** | it is inside the rendered tree: a change id written there would change the tree it names, so it carries only `releaseId`, as today |
 
 **Following the link.**
 
 - *From Clearance to the release.* A `deploy.request` or `deploy.outcome` names `release.id`. The verifier splits it
-  into the chain id and `<cluster>/<env>`, reads the release (glidepath-api `GET /v1/apps/{app}/releases/{chainId}`,
+  into the chain id and `<cluster>/<env>`, reads the release (the pipeline API's `GET /v1/apps/{app}/releases/{chainId}`,
   or the release log file after the sweep), and checks that its `clearance.id` is this change and its `clearance.tree`
   is this tree digest.
 - *From the release to Clearance.* The release log's `clearance.request.seq` and `hash` name a record: the verifier
@@ -610,7 +606,7 @@ release log already holds a promotion attestation by Rekor index, which is the p
   verifies through it, and checks that the record's `release.id` and tree are this release's. The attestation is
   checked with `cosign verify-attestation` against the tree digest and the Rekor index the log names.
 - A pointer that does not round-trip is a finding (`deploy.exception`-style, raised by `clearance verify` and shown by
-  Tower), never a reason to trust the release record over the chain.
+  the portal), never a reason to trust the release record over the chain.
 
 **What changes where.**
 
@@ -619,15 +615,14 @@ release log already holds a promotion attestation by Rekor index, which is the p
 - **C-10 / G-ARGO-6 (core):** store `release_id` on the change; `GET /v1/clearances?release=<releaseId>`; return the
   `deploy.request` record's `seq` and `hash` in the registration answer and in `GET /v1/clearances/{id}`; the signer
   copies `release.id` into the predicate.
-- **Glidepath `open-release-pr`:** nothing new in `release.yaml`, deliberately. It keeps writing
+- **The release pipeline's PR step:** nothing new in `release.yaml`, deliberately. It keeps writing
   `releaseTracking.releaseId` into the tree (that is how the CMP learns the release), and the release-tracking
-  ConfigMap it creates gains the four `clearance*` keys, empty until the gate task fills them.
-- **Glidepath `clearance-gate` task and glidepath-api:** the task sends `release.id` and writes the four keys; the API
+  record it creates gains the four `clearance*` keys, empty until the gate step fills them.
+- **The pipeline's `clearance-gate` step and its API:** the step sends `release.id` and writes the four keys; the API
   returns them (G-ARGO-6 already names `clearanceId` and `treeDigest`).
-- **Tower:** writes the `clearance:` block into the release log with the final outcome; Hand-flown's `signoff` block
-  retires with the sign-off status (decision 2 above), replaced by the clearance block.
-- Clearance stays installable without Glidepath: `release` is an optional, opaque identifier on the change, and the
-  annotation it is read from is deployment vocabulary (Hangar's `hangar.io/release-id`), not product code.
+- **The portal:** writes the `clearance:` block into the release log with the final outcome.
+- Clearance stays installable without a release pipeline: `release` is an optional, opaque identifier on the change, and the
+  annotation it is read from is deployment vocabulary (for example `example.com/release-id`), not product code.
 
 ### The release-record join (G-ARGO-6, Built)
 
@@ -636,8 +631,8 @@ pull request, change, grant, outcome, attestation, release record, joined by ids
 
 | Link | Carries | Where |
 | --- | --- | --- |
-| the PR's change | `id`, `tree_digest`, `pr`, `head` | `POST /v1/clearances`; the `clearance-gate` task |
-| the release record | `clearanceId`, `clearanceTree` | glidepath's `release-tracking-<chainId>` ConfigMap, written by the `clearance-gate` task; glidepath-api returns `clearance: {id, tree}`; the release log has `clearance_id`, `clearance_tree` |
+| the PR's change | `id`, `tree_digest`, `pr`, `head` | `POST /v1/clearances`; the pipeline's `clearance-gate` step |
+| the release record | `clearanceId`, `clearanceTree` | the release pipeline's release-tracking record, written by its `clearance-gate` step; its API returns `clearance: {id, tree}`; the release log has `clearance_id`, `clearance_tree` |
 | the grant | the change id, in the cleared token and on every object as `clearance.hangar.io/grant` | the CMP, the agent |
 | the outcome | `release: {id}` and `change: {id, tree}` | the agent's `deploy.outcome` on `POST /v1/records` |
 | the change's view | `outcome: {seq, hash, applied, matched, digest, release, provider, at}` | `GET /v1/clearances/{id}` on the core and clearance-api |
@@ -655,8 +650,8 @@ pull request, change, grant, outcome, attestation, release record, joined by ids
   checks the hash. `matched` is whether the applied digest is the cleared tree; a record with no digest is
   `matched: false`, with `digest` empty. Everything in it is the provider's claim; the core did not observe the target.
   A terraform-plan change keeps its own outcome route.
-- **Which app and environment.** Changes are registered under the Glidepath app and environment names (`gate-api`, `prod`). A tenant-onboarded Application is named `<app>-<env>` and carries the labels the agent is configured to read (`labels.app` / `CLEARANCE_APP_LABEL`, `labels.env` / `CLEARANCE_ENV_LABEL`; set them to `hangar.io/app` and `hangar.io/env` to keep the former lookups), so the agent reports its outcomes (and refused-sync exceptions) under those labels. With a setting empty it falls back to the Application's name (app) or the namespace's environment (env); the outcome attaches only when they equal the change's.
-- **The stamp.** The airframe chart renders its release id onto the Rollout as the annotation `hangar.io/release-id` (set `annotations.releaseId` / `CLEARANCE_RELEASE_ANNOTATION` to that name to read it; empty reads none), so that id is inside the tree and
+- **Which app and environment.** Changes are registered under the release pipeline's app and environment names (`my-app`, `prod`). A tenant-onboarded Application is named `<app>-<env>` and carries the labels the agent is configured to read (`labels.app` / `CLEARANCE_APP_LABEL`, `labels.env` / `CLEARANCE_ENV_LABEL`; set them to the labels your pipeline uses, for example `example.com/app` and `example.com/env`), so the agent reports its outcomes (and refused-sync exceptions) under those labels. With a setting empty it falls back to the Application's name (app) or the namespace's environment (env); the outcome attaches only when they equal the change's.
+- **The stamp.** A deployment chart can render its release id onto the Rollout as an annotation (for example `example.com/release-id`; set `annotations.releaseId` / `CLEARANCE_RELEASE_ANNOTATION` to that name to read it; empty reads none), so that id is inside the tree and
   bound by the tree digest. An app with no Rollout has none, so the CMP now copies the release id to every object as
   `clearance.hangar.io/release`: the one the objects' configured release annotation agrees on, else `releaseTracking.releaseId`
   of the value files (not rendered output, so the digest does not bind that fallback: it is claimed). Two objects naming different releases get no stamp. It is a gate annotation: never hashed, removed
@@ -665,14 +660,14 @@ pull request, change, grant, outcome, attestation, release record, joined by ids
   `mixed_stamps`.
 
 Not built: registering the release id on the change (`GET /v1/clearances?release=<releaseId>`), and the
-`deploy.request` record's `seq` and `hash` in the registration answer, with glidepath's `clearanceRequestSeq` and
+`deploy.request` record's `seq` and `hash` in the registration answer, with the pipeline's `clearanceRequestSeq` and
 `clearanceRequestHash` keys. The join above runs from the release record to the change by id, and from the outcome and
 attestation back to the release by `release.id`.
 
-**The live check on hangar-prod** (Unverified until run). For one real release of a protected app, with `<chainId>`
+**The live check on a workload cluster** (Unverified until run). For one real release of a protected app, with `<chainId>`
 from its release PR and `<app>` its name:
 
-1. `GET <glidepath-api>/v1/apps/<app>/releases/<chainId>`: `clearance.id` is `ch-...`, `clearance.tree` is the PR's tree
+1. `GET <release-api>/v1/apps/<app>/releases/<chainId>`: `clearance.id` is `ch-...`, `clearance.tree` is the PR's tree
    digest.
 2. `GET <clearance-api>/v1/clearances/<clearance.id>`: `state` is `cleared`; `outcome.release` is
    `<chainId>:<cluster>/<env>`, `outcome.applied` and `outcome.matched` are true, `outcome.digest` equals the tree
@@ -693,15 +688,15 @@ from its release PR and `<app>` its name:
 | G-ARGO-4 | the plugin replaces the Helm source; one generating source per protected app; chart fetched by tag and recorded by peeled commit; namespace set before hashing; lookup by tree digest for the merge commit; `release.id` from the tree |
 | G-ARGO-6 | the release-record fields above, in both directions |
 | C-10 | registration without `pr` (by app, env and tree); the grant-feed reader role on clearance-api; `release` on the change; record `seq`/`hash` in answers |
-| G-ARGO-7 | the route's `Exact /v1/records`, the hostAlias and egress on hangar-prod, the three foreign-list entries |
+| G-ARGO-7 | the route's `Exact /v1/records`, the hostAlias and egress on the workload cluster, the three foreign-list entries |
 
-### Reproducing the spikes (hangar-dev only)
+### Reproducing the spikes (a test cluster only)
 
 `spikes/g-argo-1/up.sh` installs a namespaced Argo CD 3.5.0 with the spike plugin in `clearance-spike-argo`
 (deploying into `clearance-spike-prot`), `kubectl apply -f manifests/40-apps.yaml` creates the four Applications,
 `manifests/20-grant-crd.yaml`, `30-vap.yaml`, `31-kyverno.yaml` and `32-mutating.yaml` the CRD and policies (Warn),
 `run-c.sh` and `run-d.sh` run spikes c and d, `celcost` (`go test -v ./...` in that directory) measures the CEL cost,
-and `down.sh` removes everything. The scripts refuse any context but hangar-dev. The spike plugin is not G-ARGO-4:
+and `down.sh` removes everything. The scripts refuse any context but the test cluster's. The spike plugin is not G-ARGO-4:
 it registers nothing and keeps no cache.
 
 ## Built, phase 1a (v0.19.0): the gate's core
@@ -709,7 +704,7 @@ it registers nothing and keeps no cache.
 What exists in Clearance now; the check, the release guardrail and the screens follow (1b, 1c).
 
 - **`gate.py`**: `GatePolicy` (the baseline tier table: tier-3 kinds, field tokens and paths, non-runtime paths, the
-  Flight registries, the 400-line cap, the outside groups, the 7-day TTL, approvers per tier) and `tightened()`, which
+  trusted registries, the 400-line cap, the outside groups, the 7-day TTL, approvers per tier) and `tightened()`, which
   applies a repo's `clearance.yaml` (add kinds, paths and field tokens to tiers 2 and 3; raise the people required;
   shorten the TTL; anything else, or anything looser, is `DG-POLICY` and the change is denied). `ChangeRequest`: what
   the check posts (app, env, cluster, repo, PR, head, base, proposer and its kind from the agent gates, the owner
@@ -734,16 +729,16 @@ What exists in Clearance now; the check, the release guardrail and the screens f
   `{reason}`; clearance-api `GET /v1/clearances` (app, env, state, repo, pr, tier, since; a person sees their apps'
   changes and the ones their groups may clear), `GET /v1/clearances/counts?by=state|tier|app|env|cleared_by`,
   `GET /v1/clearances/{id}`, `GET /v1/clearance-policy`. Postgres `clearance_changes`.
-- Not yet: the `clearance-gate-` check (1b: it renders the tree, diffs objects, posts here; the PaC check is red while
-  holding and re-run after people clear), the release guardrail, the C1 page and T1 panels, the PR mark, retiring
-  `hangar/release-signoff`, `deploy.exception` and the pulled grants (phase 2).
+- Not yet: the `clearance-gate-` check (1b: it renders the tree, diffs objects, posts here; the CI check is red while
+  holding and re-run after people clear), the release guardrail, the C1 page and T1 panels, the PR mark,
+  `deploy.exception` and the pulled grants (phase 2).
 
 ## Open questions for the owner (all decided 2026-10-31; kept for the record)
 
 1. ~~Phase 2 enforcement: A (grant-match admission, recommended), B or C, or B then A.~~ Decided: A, pulled (see "Question 1, expanded").
-2. ~~Does the gate **replace** Tower's Hand-flown sign-off (one rule, one record), or run beside it for a release?~~ Decided: replace.
+2. ~~Does the gate **replace** a separate single-owner sign-off (one rule, one record), or run beside it for a release?~~ Decided: replace.
 3. ~~Where `clearance.yaml` lives~~ Decided: each gitops repo. Was: in each gitops repo beside the environments it governs (recommended: it changes with
-   the environment, it is tier 3 itself, and the platform baseline lives in the catalog like `releaseSigning`), or
+   the environment, it is tier 3 itself, and the platform baseline lives in the catalog), or
    centrally in the platform's catalog only.
 4. ~~The outside group for tier 3~~ Decided: `group:default/admins`. Was: `group:default/admins` today (it exists), or new `platform-leads` / `security`
    groups.
@@ -771,8 +766,8 @@ format, the claims, the key and the replay rules. In short:
   carried in the token and on every `deploy.*` record's `task_id`.
 
 `objects[].op` may be `unchanged` (Built): an object in the rendered tree that the diff does not touch. It is kept on the
-change and in the token (`changed: false`) so a grant covers the whole tree, and it adds nothing to the tier. Glidepath's
-clearance-gate lists every rendered object this way.
+change and in the token (`changed: false`) so a grant covers the whole tree, and it adds nothing to the tier. The CI
+`clearance-gate` check lists every rendered object this way.
 
 Not yet: admission on the grant (G-ARGO-2), the CMP that registers the whole rendered tree with unchanged objects
 marked (G-ARGO-4), the PreSync wait
@@ -883,10 +878,9 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   person from clearing that deploy and set their approval aside. Which registrars: a bound `app-<app>-cicd` principal,
   for its own app only; the Argo CD plugin principal and `infra-*` principals, for any app; an OIDC workflow, for its
   repository. It is permanent for that tree (no admin removal).
-- **What sends the set.** Glidepath's gate sends only `proposer` today; `source.authors`, `source.mergers` and
-  `source.promoter` need the Glidepath change that resolves them from GitHub (jfillman/glidepath#247, not merged at the
-  time of writing). Until it ships, what is excluded is the proposer of every change on a tree and the window above, not
-  the authors and mergers.
+- **What sends the set.** A verifier that sends only `proposer` gets the proposer of every change on a tree and the
+  window above, not the authors and mergers. `source.authors`, `source.mergers` and `source.promoter` take effect only
+  when the verifier resolves them from the source host (the pull request openers and merge actors) and sends them.
 - **Rollback and small teams.** The people record is permanent per tree: there is no admin removal, and only that exact
   tree is affected. After a rollback to an older tree whose change has expired, everyone who ever proposed, authored,
   merged or promoted that tree is excluded; while the old tree's cleared change is still live nobody needs to clear
@@ -899,7 +893,7 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
 - **Who may supply it.** Only a verifier, because only a verifier may register a change (`CLEARANCE_VERIFIERS`): a
   person at the CLI or in the UI cannot register, so cannot name `source` for their own benefit. The set can only
   narrow who may clear; a verifier that leaves it out gets today's behaviour, so the verifier is trusted to send what
-  it resolved from authenticated facts (Glidepath: the GitHub pull request openers and merge actors, not commit text).
+  it resolved from authenticated facts (for example the source host's pull request openers and merge actors, not commit text).
 - **Stored, returned, recorded.** The tree's people are in `clearance_tree_people` (a small table created with
   `CREATE TABLE IF NOT EXISTS`, a primary-key index only, nothing added to the evidence table). The change's snapshot is
   in its record, so it is returned as `source` (plus `also_behind`, the people added later) on every read
@@ -912,7 +906,7 @@ oversize list, an unknown key or a malformed entry is a 400, like any other malf
   carry the set in the request and clear records but not the refusals or the notes.** A refused clear is a
   `deploy.refuse` record (it carries the change's agent, so the packet's AI identities skip it and `deploy.people`) (decision `deny`, rule `DG-PROPOSER`, the person and the role that excluded them); at most 32
   `deploy.people` and, on a separate budget, 32 `deploy.refuse` records per change. The packet reads `deploy.request`,
-  `deploy.clear` and `deploy.deny` for a change's state and ignores the two new tools. clearance-ui's flight log shows an
+  `deploy.clear` and `deploy.deny` for a change's state and ignores the two new tools. clearance-ui's activity log shows an
   unknown `deploy.*` record by its tool name and `result`, and the change history by tool name with no label until a UI
   change adds `deploy.refuse` and `deploy.people` to its tool table (fields: `decision`, `rule`, `result`,
   `change.people`). **It is not in the clearance token**: a consumer of the token verifies *what* was cleared and *who
@@ -934,8 +928,8 @@ How the check reads an approval:
 
 - **Signed in directly**: the principal's name, the token's `sub` and its `iss` are tested. The issuer is tested only
   here: a Kubernetes or GitHub Actions issuer, or an ID-JAG issuer, never signs a person.
-- **Through a delegate** (Tower clears as `hangar-prod/app-backstage-prod/backstage` naming `user:riley-roooo`, recorded as
-  `iss: delegate:<delegate>`, `sub: user:riley-roooo`, `via: <delegate>`): the person named is the approver and is
+- **Through a delegate** (a portal clears as `prod/my-portal/portal` naming `user:dana`, recorded as
+  `iss: delegate:<delegate>`, `sub: user:dana`, `via: <delegate>`): the person named is the approver and is
   tested. The delegate is a service identity by design and is **not** refused; a delegate naming `user:cicd-pac[bot]`
   or an agent identity is.
 - **Distinct**: an approval's keys are its person, its subject, its subject at its issuer (direct sign-ins only), its
@@ -985,14 +979,14 @@ hid under that one rule, and they are now told apart by the verifier:
   released branch without a pull request has had no review at all; an owner-only tier 2 would let the owner group,
   which may include whoever pushed, review itself. The outage policy for tier 3 (hold, by default) applies.
 - **The hold says why.** The change's reasons carry `provenance:unvouched-commits` with the commits as its subject
-  ("2 commits in no merged pull request: 1a2b3c4, 5d6e7f8", the first 8 and a count), which Tower's why-this-tier shows;
+  ("2 commits in no merged pull request: 1a2b3c4, 5d6e7f8", the first 8 and a count), which a UI's why-this-tier view shows;
   the `deploy.request` record's result reads "tier 3: holding for ...: 2 commits no merged pull request contains (a
   direct push or a merge made outside a pull request), so no review vouches for them", and its body keeps every commit.
 - **Fail closed.** No reason, or `unrecorded-agent`, denies. A reason with any `proposerKind` but `unknown`, an unknown
   reason, `unvouched-commits` without commits, commits without `unvouched-commits`, a malformed or repeated commit, or
   more than 250 are a 400 (`schemas/change-request.schema.json` encodes the same rules).
 - **Unchanged.** Agent impersonation is still an absolute deny. The token's provenance level for such a change stays
-  `unknown`. The proposer rules, the approval rules, Tower, the audit records, the clear and `/retest` flow are those
+  `unknown`. The proposer rules, the approval rules, the UI, the audit records, the clear and `/retest` flow are those
   of every hold; there is no new record type.
 
 **The threat, reasoned.** This loosens an absolute deny into a two-person hold, so what could go wrong:
@@ -1055,7 +1049,7 @@ recorded break-glass path. Everything here is in the core (`internal/gate`: `pro
 ### Protected environments
 
 `CLEARANCE_PROTECTED_ENVIRONMENTS` (chart `gate.protectedEnvironments`) is a comma-separated list of
-`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `hangar-prod/*`).
+`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `workload/*`).
 
 | Configured | A change to `cluster/env` |
 | --- | --- |
@@ -1068,11 +1062,10 @@ Since G-ARGO-10c a second source adds to the list: the app and environment pairs
 or its cluster's agent reported its app and environment; the list never shrinks because an agent says less, and a break-glass window is
 available for an environment either source protects. A report the core cannot read counts as protected.
 
-The caller's `protected` field: `true` (what Glidepath's clearance-gate task sends) or absent is accepted and decides
+The caller's `protected` field: `true` (what a CI check typically sends) or absent is accepted and decides
 nothing; `false` is refused 400 `DG-PROTECTED`, so a caller cannot unprotect a change and nobody reads a stored
-`protected: false` as the caller's say-so. The user's decision of 2026-11-03 left ignore-or-refuse to this
-package; refusing was chosen because no caller sends `false` today (Glidepath sends `true`), so it breaks nothing and
-makes a caller that tries visible.
+`protected: false` as the caller's say-so. The design left ignore-or-refuse open; refusing was chosen
+because no known caller sends `false`, so it breaks nothing and makes a caller that tries visible.
 
 ### The outage policy
 
@@ -1159,11 +1152,11 @@ transaction as the record.
 
 ```json
 {"provider": "argo-gate", "kind": "deploy.exception", "record": {
-  "principal": "kubernetes-admin", "target": "apps/v1/Deployment/app-gate-api-prod/gate-api",
-  "result": "applied without a grant", "app": "gate-api",
-  "destination": {"cluster": "hangar-prod", "environment": "prod"},
+  "principal": "kubernetes-admin", "target": "apps/v1/Deployment/app-my-app-prod/my-app",
+  "result": "applied without a grant", "app": "my-app",
+  "destination": {"cluster": "workload", "environment": "prod"},
   "exception": {"kind": "out-of-band", "objects": [{"apiVersion": "apps/v1", "kind": "Deployment",
-    "namespace": "app-gate-api-prod", "name": "gate-api"}]}}}
+    "namespace": "app-my-app-prod", "name": "my-app"}]}}}
 ```
 
 #### Gate exemptions: the core's decision
@@ -1298,7 +1291,7 @@ set.
 over
 
 ```json
-{"_type": "clearance.grant-feed/v1", "iss": "clearance", "cluster": "hangar-prod",
+{"_type": "clearance.grant-feed/v1", "iss": "clearance", "cluster": "workload",
  "epoch": "<hex: the hash of the chain's first record>", "seq": 41, "iat": 1762200000, "exp": 1762200300, "records_seq": 1093,
  "entries": [{"change_id": "ch-...", "nonce": "...", "exp": 1762200800, "payload_sha256": "<hex>"}]}
 ```
@@ -1355,14 +1348,14 @@ subject kind.
 
 Status: **Built**; tested against a fake Argo CD (`internal/providers/argocd/agent`, `go test`) and **passing the provider
 conformance suite** as `argocd-agent` (G-ARGO-9, with the plugin: `TestArgoConformance` in `providers/argocd/cmp`; see
-[the provider protocol](provider-protocol.md#the-gates-adapters-g-tf-7-g-argo-9)). The gate is **live on hangar-prod in
-Warn mode, not Deny** (reported by the owner, 2026-11-09): admission warns about what a grant does not list and refuses
-nothing, so nothing here claims enforcement. The numbered proof below is **Unverified** by this repository (its steps were
+[the provider protocol](provider-protocol.md#the-gates-adapters-g-tf-7-g-argo-9)). In **Warn mode** (the
+admission binding's `validationActions`) admission warns about what a grant does not list and refuses nothing; only a
+Deny binding enforces. The numbered proof below is **Unverified** by this repository (its steps were
 not run for this change). One controller on the protected cluster, one replica by default (two behind a leader Lease with
 `ha.enabled`, [below](#the-grant-expiry-webhook-i-44-built)), three loops. It holds no key and
 decides nothing; its credential is the pod's projected service-account token (audience `clearance`), read fresh for
 every request. Provider identity `argocd-agent/<version>` is in `source.provider` of every record it posts, and the core's verified
-`provider` is `argocd-agent` with the registered version (live records name `argocd-agent`, owner, 2026-11-09).
+`provider` is `argocd-agent` with the registered version.
 
 | Loop | Every | Does |
 | --- | --- | --- |
@@ -1407,7 +1400,7 @@ agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotation
 
 ### The running tree and the active grant
 
-**The gap (seen on hangar-prod, 2026-11-09).** The agent makes a grant active as soon as its change clears on the pull
+**The gap (seen in a live install).** The agent makes a grant active as soon as its change clears on the pull
 request, not when it merges or syncs, and the policy reads exactly one active grant. So between the clear and the merge
 the tree prod still runs had no active grant: the Rollout was stamped with grant `ch-0a29f11f80f20359` while
 `ch-212c050629a9d5d7` was active. If Argo CD re-applied the running tree in that gap (self-heal correcting drift), the
@@ -1476,13 +1469,13 @@ testing"). Running pods are not touched. Recovery:
 - *The path returns:* the next grant sync (30 s) reads a fresh feed, rewrites the grants with new `expiresAt`, marks them
   valid and flips the active label back (`TestTheActiveGrantCarriesTheRunningTree`, "recovery"). No operator action.
 - *The path does not return and the namespace must move:* a cluster admin sets the first binding back to Warn
-  (`validationActions: [Warn, Audit]` and `parameterNotFoundAction: Allow`, in apron `clearance.gate.enforce`), or removes the
+  (`validationActions: [Warn, Audit]` and `parameterNotFoundAction: Allow`, in the chart's `gate.enforce` values), or removes the
   `clearance.hangar.io/protected` label from the namespace. Either is a break-glass act: restore it and confirm one active, valid grant
   (`kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true`) before enforcing again.
 
-Apron renders the admission policy from `providers/argocd/crd/admission.yaml` and the CRD from
-`clearancegrant-crd.yaml`; both changed here (the third validation and `spec.carried`), so apron's copies must be
-re-rendered to match before the Deny flip, and the agent image must be at this version first (an older agent writes no
+The admission policy is `providers/argocd/crd/admission.yaml` and the CRD is
+`clearancegrant-crd.yaml`; both changed here (the third validation and `spec.carried`), so a deployment that renders its
+own copies must re-render them to match before the Deny flip, and the agent image must be at this version first (an older agent writes no
 `carried`, so the policy behaves as before).
 
 **Break-glass.** The agent reads `GET /v1/breakglass?cluster=<c>` (it is a registered provider). It reports exceptions
@@ -1507,26 +1500,26 @@ value of the token's `objects[].rendered` for the object, which is the object's 
 prefix is accepted when comparing, but the grant lists the token's value as it is, and admission compares it to the
 stamp literally).
 
-**Deploying it** (apron values the manager wires; hangar-dev):
+**Deploying it** (the values to set on the core and API deployments):
 
 | Where | Value |
 | --- | --- |
 | `clearance-core` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` (the service account G-ARGO-2 settled on; Argo's is `argocd-apps/argocd-application-controller`) |
 | `clearance-api` `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` | add `clearance-system/clearance-argocd-agent` |
-| `clearance-api` `api.feedReaders` | `{principal: hangar-prod/clearance-system/clearance-argocd-agent, cluster: hangar-prod}` |
-| `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `hangar-prod/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]` |
+| `clearance-api` `api.feedReaders` | `{principal: workload/clearance-system/clearance-argocd-agent, cluster: workload}` |
+| `CLEARANCE_PROVIDERS` | `argocd-agent`, principal `workload/clearance-system/clearance-argocd-agent`, `kinds: [deploy.outcome, deploy.exception]` |
 | HTTPRoute | `Exact /v1/records`, `/v1/breakglass` on the core's host; `/v1/keys` and `/v1/grant-feeds/*` on clearance-api's |
 
-On hangar-prod: the chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL`, `argocd.namespace`,
+The chart `charts/clearance-argocd-agent` (values: `cluster`, `apiURL`, `coreURL`, `argocd.namespace`,
 `argocd.projects`, `scope`, `protectedNamespaces`, `hostAliases`, `networkPolicy`; and, all off by default, `gate.enforce`, `grantExpiry`,
 `ha`, `statusHeartbeat` and `alerts`: [the grant-expiry webhook](#the-grant-expiry-webhook-i-44-built)), the image
-`ghcr.io/jfillman/clearance-argocd-agent` (the agent, and the webhook's `/grant-expiry`).
+`ghcr.io/my-org/clearance-argocd-agent` (the agent, and the webhook's `/grant-expiry`).
 
-**Proof on hangar-prod** (Unverified until run; the manager runs it, with the agent deployed, the namespace
+**Proof on a protected cluster** (Unverified until run; an operator runs it, with the agent deployed, the namespace
 `app-<x>-prod` labelled `clearance.hangar.io/protected=true`, G-ARGO-2's CRD and policy installed):
 
 1. `kubectl -n clearance-system logs deploy/clearance-argocd-agent` shows a feed accepted, no `refused`.
-2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). On hangar-prod within 30 s
+2. Clear a change for the app (a tier 0/1 PR merged, or `clearance register` then clear). Within 30 s
    (plus the feed's re-sign): `kubectl get clearancegrants -A -l app.kubernetes.io/managed-by=clearance-argocd-agent
    -L clearance.hangar.io/active` lists `<change id>` active, `status.valid` true. Record the time of the clear
    (`GET /v1/clearances/<id>`, `decided_at`) and of the grant (`creationTimestamp`).
@@ -1577,7 +1570,7 @@ What cluster scope still limits:
 
 Status: **Built**, off by default; tested in Go (table-driven, a replay of every `test_admission.py` case against the handler) and against a
 real kube-apiserver (`providers/argocd/grantexpiry/test_webhook.py`, envtest, CI `admission-policy`). **Not applied** to any cluster: an
-installer turns it on (values below). Code: [`internal/providers/argocd/grantexpiry`](https://github.com/jfillman/clearance/tree/main/internal/providers/argocd/grantexpiry/); chart:
+installer turns it on (values below). Code: `internal/providers/argocd/grantexpiry`; chart:
 `charts/clearance-argocd-agent`, `grantExpiry`.
 
 **What you get.**
@@ -1613,13 +1606,13 @@ installer turns it on (values below). Code: [`internal/providers/argocd/grantexp
   `providers/argocd/crd/admission.yaml` (the installer renders `true`). On a CREATE the API server stamps `metadata.creationTimestamp` with its
   own clock before admission runs, overwriting what the client sent, so the policy can refuse a CREATE after the grant's `spec.expiresAt`. It
   says nothing on an UPDATE, and every Argo CD re-sync is an UPDATE, so it is defence in depth, not the fix. It is stricter than the webhook:
-  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); the owner verifies it live with a dry-run create
+  it reads only the grant's own expiry. Proven on envtest (`test_admission.py`, both modes); verify it live with a dry-run create
   under a grant whose `expiresAt` has passed before it is turned on.
 
 **Guardrails.**
 
 - **The chart refuses `gate.enforce: true` unless `grantExpiry.enabled` and `grantExpiry.enforce` are both true.** `gate.enforce` is the mode
-  the installer runs the policy's first binding in (the chart does not render the policy; Apron's `clearance.gate.enforce`). The only override
+  the installer runs the policy's first binding in (the chart does not render the policy). The only override
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
@@ -1637,7 +1630,7 @@ installer turns it on (values below). Code: [`internal/providers/argocd/grantexp
   zones; the chart refuses enforce with fewer than two. On SIGTERM it reports not Ready and keeps answering for `--shutdown-delay` (5 s)
   while its endpoint is removed.
 - **TLS is the core's scheme** ([tls.md](tls.md)): a cert-manager Certificate, signed by the chart's own namespaced CA by default (a
-  self-signed Issuer, a CA Certificate and a CA Issuer: nothing but cert-manager is needed, no trust-manager, no Apron) or by a named Issuer or
+  self-signed Issuer, a CA Certificate and a CA Issuer: nothing but cert-manager is needed, no trust-manager) or by a named Issuer or
   ClusterIssuer such as a shared cluster CA (`grantExpiry.tls.certManager.issuerRef`). cert-manager's CA injector writes the configuration's
   `caBundle` (`cert-manager.io/inject-ca-from`). Without cert-manager: `tls.certManager.enabled: false`, a `kubernetes.io/tls` Secret
   (`existingSecret`) and its CA (`caBundle`). The certificate is re-read when it changes, as the core's is.
@@ -1691,7 +1684,7 @@ The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew
 decision is an in-memory lookup), cert-manager's CA injection timing on the first install (the configuration is applied in audit, `Ignore`,
 long before it becomes `Fail`), and the CREATE-only clock on a production API server (proven on envtest 1.36.2 only).
 
-## The Go core (R-1c, Built, deployed on hangar-dev 2026-11-03)
+## The Go core (R-1c, Built)
 
 The gate is ported to Go with behaviour unchanged: `internal/gate` (classification, the change record,
 `POST /v1/clearances`, `.../{id}/clear`, `.../{id}/deny`, expiry and the GitHub deployment answers), `internal/review`
@@ -1700,17 +1693,15 @@ The gate is ported to Go with behaviour unchanged: `internal/gate` (classificati
 operation is one store transaction: the change row and its `deploy.*` records commit together. One tightening: an unknown
 field in a request body is refused (400) where the Python core ignored it.
 
-**Who is in a group (Built).** The Go core reads the owner group and people's groups from Tower's
-Backstage catalog, as the Python deployment does (`internal/directory/backstage`, ported from autopilot `reads.py`
-`BackstageDirectory` and `BackstageAppOwners`). A person `user:<login>`'s groups are the `memberOf` relations of
+**Who is in a group (Built).** The Go core reads the owner group and people's groups from a Backstage
+catalog, as the earlier Python implementation did (`internal/directory/backstage`). A person `user:<login>`'s groups are the `memberOf` relations of
 `user:default/<login>` (`GET /api/catalog/entities/by-name/user/default/<login>`), cached 60 s; a change registered
 without an owner gets its app's Component `spec.owner` (`.../by-name/component/default/<app>`), a bare name read as
-`group:default/<name>`, `<namespace>/<name>` as `group:<namespace>/<name>`, and a user owner ignored, cached 300 s. Configuration, the same variables as autopilot
-`serve.py` so apron's values carry over:
+`group:default/<name>`, `<namespace>/<name>` as `group:<namespace>/<name>`, and a user owner ignored, cached 300 s. Configuration, the same variables the Python implementation used so existing values carry over:
 
 | Variable | Meaning |
 | --- | --- |
-| `BACKSTAGE_URL` | Tower's Backstage (http or https). Unset: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
+| `BACKSTAGE_URL` | the Backstage catalog's base URL (http or https). Unset: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
 | `BACKSTAGE_TOKEN_FILE` | the bearer token, re-read on every call (default `/var/run/clearance/backstage-token`, a projected service-account token for the `backstage` audience). Never logged |
 
 It fails closed for clearing: Backstage down, refusing, slow (10 s deadline per call), redirecting, answering more
@@ -1735,7 +1726,7 @@ offline over the rendered tree before it registers the change. Every `deploy.*` 
   "version": "baseline-2026-10-31+sha256:3905e609...e3e5",
   "engine": "kyverno/1.19.0",
   "verdict": "pass",
-  "bundle": "https://github.com/jfillman/gitops-hangar-dev.git//30-policy@4b1d...07"
+  "bundle": "https://github.com/my-org/gitops-policy.git//30-policy@4b1d...07"
 }
 ```
 
@@ -1766,14 +1757,14 @@ registered before this release has neither, and its records name `clearance.yaml
 re-registration of a holding change takes the new admission result, so the `deploy.clear` that follows records the
 verdict it cleared on.
 
-**Recorded, not enforced.** The tier rules do not read the verdict: on Hangar the `policy-validation-` check is the
-required gate for an admission failure, and phase 2's grant-match admission is the hard one. Making a tier-1 clear by
+**Recorded, not enforced.** The tier rules do not read the verdict: a separate required policy-validation check in the
+CI system is the gate for an admission failure, and phase 2's grant-match admission is the hard one. Making a tier-1 clear by
 policy wait for `admission` in (`pass`, `warn`, `skipped`) is a one-line change to the checks a tier-1 change needs,
-left for the owner to decide (it would turn every verifier that sends no admission result into tier 2).
+left as a design choice (it would turn every verifier that sends no admission result into tier 2).
 
-**Who sends it.** Glidepath's `clearance-gate-` task evaluates each protected environment's rendered head with the
-Kyverno CLI against the target cluster's policy bundle, exactly as the `policy-validation-` gate does (glidepath
-`docs/admin/policy-validation.md`; the two tasks share the evaluation), and sends `admission` and `policyCommit`.
+**Who sends it.** A CI check evaluates each protected environment's rendered head with the
+Kyverno CLI against the target cluster's policy bundle, the same evaluation a policy-validation gate makes, and sends
+`admission` and `policyCommit`.
 Argo CD's config management plugin (G-ARGO) sends the same `admission` object from its own offline evaluation of the
 tree it rendered; `clearance register` sends none today (`not-evaluated`).
 
@@ -1897,7 +1888,7 @@ verifiers: ["gitlab:repo:gitlab.example.com/acme/*"]
 # .gitlab-ci.yml
 register:
   stage: build
-  image: ghcr.io/jfillman/clearance:vX.Y.Z      # pin a release tag
+  image: ghcr.io/my-org/clearance:vX.Y.Z      # pin a release tag
   id_tokens:
     CLEARANCE_ID_TOKEN:
       aud: clearance                              # the entry's audience
@@ -1940,8 +1931,8 @@ is answered with it.
 ## The manifest-tree digest (Built)
 
 A change binds to what will be applied through one digest, the **manifest-tree digest** of the rendered "after"
-tree. `clearance register` computes it from `--after`, Glidepath's `clearance-gate-` check computes the same value
-for the same render (it always has), and the Argo CD plugin (G-ARGO) is to stamp the same value; the core keeps it as
+tree. `clearance register` computes it from `--after`, a CI check that registers changes computes the same value
+for the same render, and the Argo CD plugin (G-ARGO) is to stamp the same value; the core keeps it as
 the change's `tree_digest` and `subject.digests.sha256`, and the provider protocol's outcome compares against it.
 
 1. **Objects.** Every document in the directory's `*.yaml`, `*.yml` and `*.json` files (recursively, in path order)
@@ -1958,16 +1949,14 @@ the change's `tree_digest` and `subject.digests.sha256`, and the provider protoc
    that. It is sent as 64 hex digits (a `sha256:` prefix is accepted and dropped).
 
 `internal/gate/render/testdata/parity` pins the definition: its three objects' hashes and the root
-`27cbba8e2f2c...1238` were computed with Glidepath's own Python over the same file, and
-`TestTreeDigestIsGlidepaths` holds the Go to them. Before G-TF-1, `clearance register` hashed the canonical
+`27cbba8e2f2c...1238` were computed with the reference Python implementation over the same file, and
+a parity test holds the Go to them. Before G-TF-1, `clearance register` hashed the canonical
 documents themselves (sha256 over each object's canonical JSON and a newline, in identity order), so its digest for a
-render differed from Glidepath's; a change registered by a v0.30.0 or earlier `clearance register` keeps the digest it
+render differed from the reference implementation's; a change registered by a v0.30.0 or earlier `clearance register` keeps the digest it
 was registered with.
 
 **Placeholders.** A `treeDigest` of 64 copies of one hex digit, or sha256 of nothing (the tree of an empty render),
-is a placeholder: it binds the change to no tree, only to its commit. (hangar-dev's records 402 to 405, on
-2026-11-01, carry an all-zero tree; they were a hand-made registration by `app-gate-api-cicd/pipeline-runner`, not
-`clearance register`, whose registrations there, 468 to 474 and 641, carry a real tree.) What the core does with one
+is a placeholder: it binds the change to no tree, only to its commit. What the core does with one
 is `CLEARANCE_GATE_UNBOUND_TREE` (chart `gate.unboundTree`):
 
 - `flag`, the default for this release, for backward compatibility: the change is registered and tiered with one
@@ -1991,8 +1980,7 @@ The manifest-tree digest is the `tree/1` root function of the [generic change de
 
 Status: **Built** in the core (classification, the request and the record); the hold, release and outcome on the
 core API are G-TF-2's (next section, Built). The CLI and CI step that post it are G-TF-3
-([docs/terraform-gate.md](terraform-gate.md), Built); detection of applies that went around the gate (G-TF-5) come next; nothing in
-Glidepath or the lab's `jfillman/hangar-infra` posts one yet.
+([docs/terraform-gate.md](terraform-gate.md), Built); detection of applies that went around the gate (G-TF-5) come next.
 
 A change's **subject** is what it binds to. Beside the Kubernetes object diff (kind `manifest-tree`, described by
 `treeDigest` and `objects`) and an agent definition's release (kind `definition`), a change can now be a saved
@@ -2005,13 +1993,13 @@ OIDC token, which registers for its own repository only, `DG-REPO`):
   "kind": "terraform-plan",
   "planDigest": "<sha256 of the saved plan file, terraform plan -out>",
   "planJsonDigest": "<sha256 of the redacted plan JSON, terraform show -json with sensitive values replaced>",
-  "workspace": {"backend": "s3", "key": "network/lab/terraform.tfstate", "name": "default"},
+  "workspace": {"backend": "s3", "key": "network/prod/terraform.tfstate", "name": "default"},
   "versions": {"terraform": "1.9.8", "providers": {"registry.terraform.io/hashicorp/aws": "5.70.0"}},
   "summary": {"create": 0, "update": 1, "replace": 0, "destroy": 1, "destroyedAddresses": ["aws_instance.bastion"]},
   "targeted": false,
   "variableSetDigest": "<sha256 of the variable set>",
   "resources": [
-    {"address": "aws_vpc.lab", "type": "aws_vpc", "actions": ["update"], "fields": ["/tags/Owner"]},
+    {"address": "aws_vpc.main", "type": "aws_vpc", "actions": ["update"], "fields": ["/tags/Owner"]},
     {"address": "aws_instance.bastion", "type": "aws_instance", "actions": ["delete"]}
   ]
 }
@@ -2053,7 +2041,7 @@ Then, as for manifests: an unknown proposer is denied (`DG-PROVENANCE`); a tier-
 `ci: pass` and `provenance` confirmed, not-agent or unattested (there is no `render` check for a plan), else it is tier 2
 (`checks:...`); tier 2 holds for one owner, tier 3 for one owner and one outside person. Tier 3 is never cleared by
 policy, so **a destroy in a protected workspace never clears by policy**. The decision's `result` names the
-workspace and what set the tier: `tier 3: holding for 1 from group:... and 1 from outside (...) (s3:network/lab/
+workspace and what set the tier: `tier 3: holding for 1 from group:... and 1 from outside (...) (s3:network/prod/
 terraform.tfstate#default, protected; set by aws_instance.bastion)`.
 
 The type globs (fnmatch on the resource type), by category: **iam** `aws_iam_*`, `aws_ssoadmin_*`,
@@ -2097,7 +2085,7 @@ registered from this release on (and for older ones once they are written again)
 ## Hold, release and outcome for a plan (G-TF-2, Built)
 
 Status: **Built** in the core (`internal/gate/outcome.go`, `terraform.go`, `request.go`); its caller is G-TF-3's
-`clearance hold`, `release` and `report` ([docs/terraform-gate.md](terraform-gate.md), Built); the lab workflow is G-TF-4 ([terraform-gate.md](terraform-gate.md#the-lab-workflow-g-tf-4-draft), Draft).
+`clearance hold`, `release` and `report` ([docs/terraform-gate.md](terraform-gate.md), Built); the example workflow is G-TF-4 ([terraform-gate.md](terraform-gate.md#the-lab-workflow-g-tf-4-draft), Draft).
 
 **Registration is idempotent by repository, workspace and plan.** A terraform-plan change's id is `ch-` and the first
 16 hex of sha256 over the JSON array `["terraform-plan", repo, backend, key, name, planDigest]`, not the
@@ -2123,7 +2111,7 @@ same workflow's OIDC subject, or the same verifier), strictly decoded (unknown f
 
 ```json
 {"applied": true, "planDigest": "sha256:<the saved plan file that was applied>",
- "changes": [{"address": "aws_vpc.lab", "action": "update", "status": "complete"}],
+ "changes": [{"address": "aws_vpc.main", "action": "update", "status": "complete"}],
  "startedAt": "2026-11-03T12:00:00Z", "finishedAt": "2026-11-03T12:00:09Z", "error": ""}
 ```
 
@@ -2175,17 +2163,16 @@ recorded gate-api render, and the provider conformance suite (G-ARGO-9: the plug
 fake Argo CD, `TestArgoConformance`: it holds a tree nobody cleared with the PreSync wait Job and applies nothing, stamps
 and syncs once a person clears it, finds a tree a pull request's check cleared by policy, and refuses a denied or an
 expired one); the lookup it needs is in the core (`gate.Service.clearedByTree`). The conformance run does not start the
-Job's container (`clearance-wait` has its own tests). The owner reports the gate **live on hangar-prod in Warn mode, not
-Deny** (2026-11-09); the steps [at the end](#checking-it-on-hangar-prod-steps-for-the-manager) were not run for this
-change and stay **Unverified** here. The plugin writes no evidence record of its own: it registers changes as a verifier
+Job's container (`clearance-wait` has its own tests). The live check of the gate in Warn mode has not been run for this
+change and stays **Unverified** here. The plugin writes no evidence record of its own: it registers changes as a verifier
 (`proposer: system:argocd-cmp`), so the records that name the gate are the agent's.
-Apron's half (the sidecar and the ApplicationSet's plugin source, off by default) is `clearance.gate.enabled` in
-[apron](https://github.com/jfillman/apron) `README.md`. The shape is the Phase 2 design pass's (D26, (a) above): the
+The platform's half (the sidecar and the ApplicationSet's plugin source, off by default) is installed as in
+[install-argocd-plugin.md](install-argocd-plugin.md). The shape is the Phase 2 design pass's (D26, (a) above): the
 plugin replaces the Helm source.
 
 ### What `generate` does
 
-`providers/argocd/cmp` is the `clearance-cmp` binary, run by Argo CD's CMP server in a sidecar of argocd-apps'
+`providers/argocd/cmp` is the `clearance-cmp` binary, run by Argo CD's CMP server in a sidecar of Argo CD's
 repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name: clearance`). For one Application:
 
 1. **Render.** The chart is fetched at its pinned tag (`git clone --depth 1 --branch <tag>`, or the chart cache,
@@ -2201,7 +2188,7 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 3. **Cache.** A cleared tree is remembered for two minutes (per app, environment, cluster and tree) so a refresh of an
    unchanged render does not call the core. Two more caches sit before the render, [below](#caches): the fetched chart
    and the whole cleared render.
-4. **Register.** `POST /v1/clearances` as a verifier, the object shape the `clearance-gate` Tekton task posts, for a
+4. **Register.** `POST /v1/clearances` as a verifier, the object shape a CI check posts, for a
    pushed commit: `pr: 0`, `head` the commit Argo CD syncs (`ARGOCD_APP_REVISION`), `repo` the gitops repository,
    `proposer: system:argocd-cmp`, every object `added` (there is no base render to diff), checks `ci`, `provenance`
    and `admission` unknown and `render` ok. A tree nobody has cleared is therefore never cleared by policy at tier 1
@@ -2277,7 +2264,7 @@ scoped to an app, environment or cluster does not list it (`gateMatch` keeps onl
 
 ### The lookup by tree (core)
 
-Argo CD syncs the merge commit, not the PR head the `clearance-gate` check registered, so `POST /v1/clearances`
+Argo CD syncs the merge commit, not the PR head the CI check registered, so `POST /v1/clearances`
 with `pr: 0` and a bound manifest-tree digest first looks for a **cleared, unexpired change of the same app,
 environment, cluster and tree** and answers it, recording nothing; otherwise the registration proceeds as before (a
 new change, superseding older pushed commits of the same app, environment and cluster). A registration with a PR is
@@ -2405,7 +2392,7 @@ the default `/tmp` emptyDir the store is lost when the pod restarts. Full rules:
 [install-argocd-plugin.md](install-argocd-plugin.md#last-known-good-optional-off-by-default).
 
 **What a warm render still costs.** Every render asks the remote what the tag is (`git ls-remote`), because that is how a
-moved tag is seen. Measured from a laptop against GitHub (airframe v0.3.176): an uncached render 1.4 s, a warm one 0.8 to
+moved tag is seen. Measured from a laptop against GitHub (a typical chart): an uncached render 1.4 s, a warm one 0.8 to
 1.0 s, `ls-remote` alone about 0.85 s, so the lookup is now most of a warm render. Caching the tag-to-commit answer is a
 separate decision (it trades the moved-tag guarantee for time) and is not done here. The summary line on stderr reports
 `chart-cache=hit|miss|off` for the render.
@@ -2414,7 +2401,7 @@ separate decision (it trades the moved-tag guarantee for time) and is not done h
 `sourceRepos` no longer apply to it. `CLEARANCE_CHART_REPOS` (repository URLs, comma or white-space separated) is the
 platform's list, and the plugin refuses, before it fetches anything, a `chartRepo` (or, in the generic mode, any source
 repository) that is not on it. It is an environment variable of the sidecar, set per cluster by the platform, and
-deliberately not a plugin parameter: the parameters are built from values the tenant writes (`identity.yaml`), and
+deliberately not a plugin parameter: the parameters are built from values the tenant writes, and
 this list is the check on them. URLs are compared after normalising: scheme and host lowercased, user and default
 port dropped, `git@host:o/r` read as ssh, one trailing `/` and `.git` dropped; the path keeps its case. A local path,
 `file://`, `ext::`, an option, a query, or a `..` / `.` / empty path segment is refused whatever the list says. The
@@ -2524,7 +2511,7 @@ Paths and the chart tag are validated (relative, no `..` segment, no leading `-`
 
 Images: `providers/argocd/cmp/Dockerfile` (Red Hat UBI 9 minimal, pinned by digest, with git from its packages and helm and kustomize pinned and checksum-verified, the static
 binary, `plugin.yaml` and `plugin-canary.yaml`; uid 999) and `providers/argocd/wait/Dockerfile` (distroless static). Both build from the
-repository root; the release workflow publishes both (`ghcr.io/jfillman/clearance-cmp` and `clearance-wait`).
+repository root; the release workflow publishes both (`ghcr.io/my-org/clearance-cmp` and `clearance-wait`).
 
 **Install guide and preflight.** [Installing the Argo CD plugin](install-argocd-plugin.md) is the step-by-step install for any
 Argo CD (the sidecar's Helm values and manifest patch, every setting and parameter, an ApplicationSet pattern, turning it
@@ -2566,7 +2553,7 @@ config directory, as Argo CD documents.)
 other sidecar's `cmp-tmp` or the repo-server's. Both share the `plugins` socket volume (that is how the repo-server
 finds them) and `var-files`, and, when the plugin's metrics are on, the metrics store's volume
 (`CLEARANCE_CMP_METRICS_DIR`: locked, and every series labelled by version, so the two releases stay apart). Both may mount the same projected token: the canary calls the core as the same verifier,
-so a release that registers wrongly does so under that identity. Apron renders this when `clearance.gate.canary` is set.
+so a release that registers wrongly does so under that identity.
 
 1. **Canary one Application.** Run the new image as the canary sidecar and list one low-risk app (a dev environment's):
    its Application now names `clearance-canary`, every other Application still names `clearance`. **Hard-refresh the
@@ -2586,7 +2573,7 @@ so a release that registers wrongly does so under that identity. Apron renders t
    `clearance`). Once the default sidecar is ready, **hard-refresh every Application that names `clearance`**: the
    cache key is the same as before the image changed, so without it an Application keeps the old image's render until
    the cache expires.
-4. **Roll back.** For a bad canary, remove the app from the canary list (the last one: delete apron's whole `clearance.gate.canary` block, an empty list is
+4. **Roll back.** For a bad canary, remove the app from the canary list (the last one: delete the whole canary block, an empty list is
    refused): the app names `clearance` again; hard-refresh it so a cached canary render is not what it shows. For a bad
    release already promoted, re-pin the previous image digest as the default sidecar's, then hard-refresh the
    affected Applications once it is ready (a restart of the repo-server does not clear cached output or cached
@@ -2608,7 +2595,7 @@ linux/arm64 on GitHub's hosted `ubuntu-24.04-arm` runner; never pushed), and run
 directory, a chart repository served by `git daemon` and listed in `CLEARANCE_CHART_REPOS`, and a fake core
 (`tools/cmpsmoke`) that answers the register call as cleared. It runs the image's `clearance-cmp` with the checkout as
 the working directory, the `ARGOCD_APP_*`, `PARAM_*` and `KUBE_*` environment Argo CD sets, uid 999, a read-only root
-filesystem, a tmpfs `/tmp` and no capabilities, as apron renders the sidecar. It asserts that the good checkout exits 0
+filesystem, a tmpfs `/tmp` and no capabilities, as the install guide's values render the sidecar. It asserts that the good checkout exits 0
 with the rendered objects (value files from all three layers, the platform's injected values, the kustomize directory,
 the change's stamp) after one register call; that a checkout whose value file is a symlink out of the repository is
 refused with `refused: value file ... resolves outside the repository`, writing nothing and registering nothing; and that
@@ -2769,15 +2756,15 @@ These are for orientation, not limits: the job compares the two sides of each ru
 
 ### Parity with the Tekton check, and what is not yet the same
 
-`providers/argocd/cmp/testdata/parity-gate-api` holds gate-api's `hangar-prod/prod` values, a recorded `helm template`
-(airframe v0.3.168) and the digests Glidepath's own Python code (`tekton_digest.py`, verbatim from the task) computes
+`providers/argocd/cmp/testdata/parity-gate-api` holds a sample application's `prod` values, a recorded `helm template`
+and the digests a CI render check's own Python code (`tekton_digest.py`, verbatim from the task) computes
 for it. `TestParityWithTheTektonGateRender` holds the plugin's tree and all six object hashes to them. Three
 differences remain, none in this repository to close:
 
-1. **The release name.** The Tekton task renders with `helm template "${APP_NAME}"` (`gate-api`); Argo CD, and the
-   plugin, use the Application's name (`gate-api-prod`), and the chart stamps `app.kubernetes.io/instance` from it.
+1. **The release name.** The Tekton task renders with `helm template "${APP_NAME}"` (`my-app`); Argo CD, and the
+   plugin, use the Application's name (`my-app-prod`), and the chart stamps `app.kubernetes.io/instance` from it.
    The trees differ (`TestTheTektonTaskTodayRendersADifferentTree` pins this). Until the task renders with
-   `<app>-<env>`, a PR's clearance is not found by tree at sync time. G-ARGO-8 (glidepath `clearance-gate` task).
+   `<app>-<env>`, a PR's clearance is not found by tree at sync time. G-ARGO-8 (the CI check's task).
 2. **The platform values.** The ApplicationSet gives the chart `observability` (namespace, instrumentation, runtime);
    the task's injected values do not. A tenant with those set renders differently in the two. Same fix.
 3. **Only the diff is registered.** A PR registration lists the changed objects; `ClearanceGrant.spec.objects` is to
@@ -2786,26 +2773,26 @@ differences remain, none in this repository to close:
    objects need the full list (G-ARGO-2/3/6: the grant feed or a `GET` for the tree's objects).
 
 Not built: `release.id` on the registration (the request has no such field until C-10's release work lands; the plugin
-could read it from the Rollout's `hangar.io/release-id`), an OCI chart (the chart is a git repository), a private
+could read it from the Rollout's release-id label), an OCI chart (the chart is a git repository), a private
 chart repository's credential, and `--include-crds` and cluster capabilities (`KUBE_VERSION`, `--api-versions`) on
-the render, which Argo CD's own Helm passes and the Tekton task does not. The Airframe-chart parameters keep these
+the render, which Argo CD's own Helm passes and the Tekton task does not. The chart parameters keep these
 limits; generic mode, below ("Rendering any source"), has all four.
 
 ### Rendering any source (G-ARGO-10b, Built; wiring is G-ARGO-10c, Built)
 
 Status: **Built** in `internal/argosrc` (the renderer) and `providers/argocd/cmp` (the mode switch and the parity
-suite), unit-tested, and run read-only against every Application on both clusters (below). Nothing is deployed from it:
+suite), unit-tested, and run read-only against every Application on the clusters of the first installs (below). Nothing is deployed from it:
 no Application passes `sources` yet. G-ARGO-10c ([Annotation opt-in](#annotation-opt-in-g-argo-10c-built), Built, not deployed) has
 the argocd-agent switch an annotated Application to the plugin and hand it the original sources; G-ARGO-10e is the enforcement rollout.
 
-The Airframe-chart parameters above render one thing: the Airframe chart from a git tag, with the gitops repository's
+The chart-mode parameters above render one thing: a single application chart from a git tag, with the gitops repository's
 value files. Most Applications are not that. **Generic mode** renders what the Application already uses, as Argo CD
 would, so the gate can clear it without anyone rewriting the Application: Helm from an HTTP repository, an OCI
 registry or a git path, with value files, inline values, parameters and multi-source `$ref/` value files; Kustomize;
 and a plain directory. Both modes exist side by side. `PARAM_SOURCES` set selects generic mode; the chart parameters
 (`chartRepo`, `chartRevision`, `chartPath`, `valueFiles`, `valuesJson`, `kustomizeDir`) set with it is a configuration
 error (the plugin would have to pick, and a wrong pick renders a different tree). With `sources` unset nothing changed:
-gate-api-prod's path, hashes and tests are as they were.
+my-app-prod's path, hashes and tests are as they were.
 
 #### The parameter contract
 
@@ -2868,7 +2855,7 @@ namespace renders (Helm gets no `--namespace`, as under Argo CD) but the plugin'
 
 Each git source is fetched once at its target revision and the **peeled commit is recorded**, not the branch; each
 chart by the digest of its package. The plugin logs them on stderr (`source 1 Helm <repo>@<commit>`) and the parity
-report carries them. They are not part of the tree digest: the tree is the objects, as for the Airframe chart.
+report carries them. They are not part of the tree digest: the tree is the objects, as for the chart mode.
 
 **The Application's own repository comes from Argo CD's checkout (I-83).** Argo CD hands the plugin a checkout of the
 source that carries it (the Application's gitops repository, at the carrier's `targetRevision`), fetched with Argo CD's
@@ -2952,53 +2939,36 @@ command reads private repositories with the operator's own git credential helper
 `helm`, `kustomize` and `git` on the PATH, **of the versions Argo CD runs** (finding 1); the report names the ones it
 used.
 
-**Result, 2026-11-11** (Argo CD v3.5.0 on both clusters; renderer helm v4.2.1, kustomize v5.8.1; every Application of
-both clusters' two Argo CD instances; 186 sources rendered: 83 Helm, 65 directory, 37 ref, 1 kustomize found by its
-`kustomization.yaml`):
-
-| Instance | Applications | identical | differs | unsupported | not comparable |
-| --- | --- | --- | --- | --- | --- |
-| hangar-dev / argocd | 67 | 61 | 5 | 1 | 0 |
-| hangar-dev / argocd-apps | 25 | 25 | 0 | 0 | 0 |
-| hangar-prod / argocd | 37 | 34 | 1 | 2 | 0 |
-| hangar-prod / argocd-apps | 14 | 13 | 0 | 0 | 1 |
-| **Total** | **143** | **133** | **6** | **3** | **1** |
-
-2,130 objects are hash-identical in the 133. The slowest plugin-side render (fetching included, from a laptop) took
-8.3 s, against the sidecar's 80 s.
-
-| Application | Status | What it is |
-| --- | --- | --- |
-| crossplane (both clusters), loki, rekor, testkube | differs | the chart renders `metadata.annotations: null` on a Service: finding 2 |
-| infisical | differs | the chart renders `updatedAt` from the clock, so its output differs on every render, Argo CD's and the plugin's alike: finding 3 |
-| kube-prometheus-stack (both clusters) | unsupported | a bare `=` in a rule: finding 4 |
-| hangar-prod-root | unsupported | a mapping that repeats a key: finding 4 |
-| gate-api-prod | not comparable | already rendered by the clearance plugin (the Airframe-chart parameters); its original sources are not in the cluster. Its render is the recorded parity above |
+**Result, 2026-11-11** (Argo CD v3.5.0; renderer helm v4.2.1, kustomize v5.8.1; every Application of the Argo CD instances of the first installs; 186 sources rendered: 83 Helm, 65 directory, 37 ref, 1 kustomize found by its
+`kustomization.yaml`): 143 Applications, of which 133 were **identical** (2,130 objects hash-identical), 6 **differ**, 3 are **unsupported** and
+1 is **not comparable**. The slowest plugin-side render (fetching included, from a laptop) took 8.3 s, against the sidecar's 80 s. The six that
+differ and the three that are unsupported are the causes in findings 2 to 4; the one that is not comparable was already rendered by the plugin in chart mode,
+and its original sources are not in the cluster.
 
 **Findings.**
 
 1. **The renderer's Helm must be Argo CD's Helm.** Argo CD v3.5.0 ships Helm 4.2.1 and kustomize 5.8.1
-   (`hack/tool-versions.sh`); the sidecar image had Helm 3.21.3. With Helm 3 the first run differed on tempo, whose
+   (`hack/tool-versions.sh`); the sidecar image had Helm 3.21.3. With Helm 3 the first run differed on one Application, whose
    config is rendered from a value the Application sets to `null`: Helm 3 kept `opencensus: null` in the
    rendered config, Argo CD's Helm 4 did not. The Dockerfile now pins Helm v4.2.1 and kustomize v5.8.1 (checksum-verified, both
-   architectures) and says to move them with Argo CD. This also changes the tool the Airframe-chart path runs once
-   the image is rebuilt, to the one Argo CD uses for the same chart; the 11 Applications on the Airframe chart above
-   (`charts/airframe-application` from git) are identical.
+   architectures) and says to move them with Argo CD. This also changes the tool the chart-mode path runs once
+   the image is rebuilt, to the one Argo CD uses for the same chart; the 11 Applications on the chart mode's chart above
+   (`charts/<application-chart>` from git) are identical.
 2. **`annotations: null`.** A chart that renders `annotations:` with no value hashes with a null there (so does the
    Tekton check). Argo CD's repo-server replaces it with a map when it adds the tracking annotation, and the agent
    (G-ARGO-3) recomputes a hash from the live object with an empty annotations map deleted, so the stamp of such an
    object cannot equal the agent's recomputation. The shared hashing is untouched here (changing it moves the Tekton
    check's trees too): it is a decision for `internal/gate/render`, the agent and `register.py` together. Until then
    an Application with such an object cannot be enforced reliably.
-3. **A chart that is not deterministic** (a clock or a random value in its output) renders a new tree on every refresh:
+3. **A chart that is not deterministic** (a clock or a random value in its output; one chart renders `updatedAt` from the clock) renders a new tree on every refresh:
    every refresh would register a new change and hold. Such an Application cannot be gated until its chart is fixed or
    it is exempted.
 4. **Two readers.** The stamping reader is the PyYAML-compatible one `clearance register` uses (YAML 1.1: a bare `=`
    is the `value` tag, which PyYAML's safe loader refuses), checked against a second, YAML 1.2, reader. Argo CD's
    reader is laxer: it renders `- =` and a mapping that repeats a key (the last wins). The plugin refuses both, as the
    Tekton check would. Fixing the source (quote the `=`, remove the duplicate key) clears them.
-5. **Scope.** Argo CD asks the cluster whether a kind is namespaced; the plugin has a list. The audit found, on both
-   clusters, cluster-scoped kinds the list does not have (`CompositeResourceDefinition`, `Composition`,
+5. **Scope.** Argo CD asks the cluster whether a kind is namespaced; the plugin has a list. The audit found, on the
+   clusters audited, cluster-scoped kinds the list does not have (`CompositeResourceDefinition`, `Composition`,
    `DeploymentRuntimeConfig`, `Function`, `ManagedResourceActivationPolicy`, `Provider`, `ImageValidatingPolicy`,
    `TektonConfig`: the plugin would give them the destination namespace) and one it has wrong (CloudNativePG's
    `Cluster` is namespaced). Both sides of the comparison use the plugin's rules, so these Applications read
@@ -3061,13 +3031,13 @@ and the merged grant goes. An Application without the annotation is read and nev
 
 | Where | What |
 | --- | --- |
-| core, `CLEARANCE_PROVIDERS` | the agent's entry gets `"protection": ["<the agent's principal>=<cluster>"]`, e.g. `["hangar-prod/clearance-system/clearance-argocd-agent=hangar-prod"]` (the principal as the core knows it; the glob must match one of the entry's `principals`). No `protection`, no reports: the agent's pair reports are refused (403) |
+| core, `CLEARANCE_PROVIDERS` | the agent's entry gets `"protection": ["<the agent's principal>=<cluster>"]`, e.g. `["prod/clearance-system/clearance-argocd-agent=prod"]` (the principal as the core knows it; the glob must match one of the entry's `principals`). No `protection`, no reports: the agent's pair reports are refused (403) |
 | agent chart | `optIn.enabled: true`; `protectedNamespaces` lists every namespace an opted-in Application may target (the chart then also lets the agent get and patch exactly those Namespace objects); `optIn.denyApplications` names Clearance's own Applications (default `clearance`, `clearance-*`, `*-clearance`) |
 | the ClearanceGrant CRD | **applied first**: `providers/argocd/crd/clearancegrant-crd.yaml` (schema revision 3, annotation `clearance.hangar.io/schema-revision`) adds `objects[].app` and `objects[].expiresAt`; the order is **CRD, then the agent, then `optIn.enabled`** |
 | each opted-in Application's parent | the entry in [What the parent must say](#what-the-parent-must-say) |
 | the CMP sidecar | as for 10b (the plugin, its credential and egress); the opt-in does not change it |
 
-**What a plain install must also have in place** (an installer that is not apron meets these first): every namespace in `protectedNamespaces`
+**What a plain install must also have in place** (an installer that does not set these up for you meets these first): every namespace in `protectedNamespaces`
 exists before the agent chart syncs (the chart creates a `Role` and `RoleBinding` in each, and the agent writes a namespaced `ClearanceGrant`
 into it); the core's and clearance-api's `NetworkPolicy` admit the agent and, for the plugin, the repo-server (`networkPolicy.core.from`,
 `networkPolicy.api.from`); the core knows both callers (`providers` for the agent with its `principals`, `protection` and `kinds`,
@@ -3319,7 +3289,7 @@ switched is not read at all.
 **The marker has two halves.** The annotation `clearance.hangar.io/switched` can be written by anyone who can annotate; the plugin
 source's own `switched` parameter can only be written by editing the spec. The agent treats an Application as its own, and restores it,
 only when both are present and agree (`source` or `sources`). An Application on the plugin without both (set up by hand, by the
-Airframe parameters of G-ARGO-4, or with a forged annotation) is **left alone** and said so once in the status; otherwise an annotate-only
+chart-mode parameters of G-ARGO-4, or with a forged annotation) is **left alone** and said so once in the status; otherwise an annotate-only
 user could take a hand-made plugin Application off the plugin.
 
 #### What the parent must say
@@ -3656,7 +3626,7 @@ nobody's annotation behaves as before, and the variable keeps working as an addi
 - **an agent that stops reporting changes nothing**: the last set stays in force. `GET /v1/protection` (read by the agent that reports the cluster: it needs its last sequence number, and gets only its own cluster's entry and the static
   list; an admin reads all; any other provider principal gets 403) shows each cluster's
   `reported_at`, its age, and `stale` once it is over 15 minutes old. That is all staleness does; nothing is acted on it, and clearance-api
-  and Tower do not show it yet.
+  and a portal UI do not show it yet.
 - **removal is explicit**: a pair leaves only in a report that omits it. The agent never reports from an Application list that failed
   (an empty list would remove every pair), and it does not act on an opt-out until the core has taken the report.
 
@@ -3730,7 +3700,7 @@ the agent's Application and Namespace writes are not yet a named rule there and 
   refresh. The agent does not resolve and write commits into `sources` (that needs a credential and egress it does not hold).
 - A private repository's credential and the sidecar's egress (10b's finding), unchanged.
 - Applications with no destination namespace are blocked, not decided.
-- Tower and clearance-api do not show a cluster's reported pairs or their age yet; the core route does.
+- clearance-api and a portal UI do not show a cluster's reported pairs or their age yet; the core route does.
 
 #### Rules chosen where the card left a choice
 
@@ -3754,70 +3724,69 @@ blocked; an unreadable namespace is unknown, never the default. 18. The marker i
 never switched; a refused unlabel of an unconfigured namespace does not hold an opt-out. 20. The flip to or from a merged grant activates the
 new grant first (the overlap is an intersection).
 
-### Wiring for the manager (hangar-prod to hangar-dev; D29)
+### Wiring for the manager (workload cluster to core cluster; D29)
 
-The code does none of this; each line is a change to a values file or a manifest.
+The code does none of this; each line is a change to a values file or a manifest. Commands and values in this section are illustrative unless noted.
 
-**Core and clearance-api (hangar-dev, apron values):**
-
-| What | Value |
-| --- | --- |
-| `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` (core) | `argocd-apps/argocd-apps-repo-server` (the plugin's identity: `hangar-prod/argocd-apps/argocd-apps-repo-server`); and the wait Job's account (below) |
-| `CLEARANCE_VERIFIERS` | `hangar-prod/argocd-apps/argocd-apps-repo-server`: the plugin registers changes (`POST /v1/clearances`) |
-| `CLEARANCE_PROVIDERS` | one entry for the wait Job, e.g. `argocd-wait`, principals `hangar-prod/app-*/default` and `hangar-prod/infra-*/default` (the Job runs in the destination namespace as its default account: the CMP sets no `serviceAccountName`, and the admission policy refuses one), **no kinds**: the wait route admits a registered provider or the verifier that registered the change, and a Job pod is neither the repo-server nor listed. Confirm a provider with no kinds is accepted, else a read-only variant is a core change |
-| route allowlist (HTTPRoute `clearance-github-webhook`) | `Exact /v1/clearances` (POST, already reaching the core) and **`PathPrefix /v1/clearances/`** for `GET /v1/clearances/{id}` and `/wait` |
-
-**hangar-prod (apron, `clearance.gate`, and the repo-server and tenant namespaces):**
+**Core and clearance-api (on the core cluster):**
 
 | What | Value |
 | --- | --- |
-| cluster.yaml | `clearance.gate.enabled: true`, `clearance.gate.url: http://clearance.hangar-dev.local`, `clearance.gate.hostAlias: 192.168.1.72=clearance.hangar-dev.local`, `clearance.protectedEnvironments: [hangar-prod/prod]`, `versions.clearance.cmpImage` and `waitImage` by digest |
-| repo-server pod | a hostAlias `192.168.1.72 clearance.hangar-dev.local` (the sidecar shares the pod's) and an egress NetworkPolicy to 192.168.1.72:80 |
-| tenant namespaces (`app-*-prod`) | egress for the wait Job's pod to 192.168.1.72:80 (the hostAlias is set on the Job by `CLEARANCE_WAIT_HOST_ALIAS`) |
+| `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS` (core) | `argocd-apps/argocd-apps-repo-server` (the plugin's identity: `prod/argocd-apps/argocd-apps-repo-server`); and the wait Job's account (below) |
+| `CLEARANCE_VERIFIERS` | `prod/argocd-apps/argocd-apps-repo-server`: the plugin registers changes (`POST /v1/clearances`) |
+| `CLEARANCE_PROVIDERS` | one entry for the wait Job, e.g. `argocd-wait`, principals `prod/app-*/default` and `prod/infra-*/default` (the Job runs in the destination namespace as its default account: the CMP sets no `serviceAccountName`, and the admission policy refuses one), **no kinds**: the wait route admits a registered provider or the verifier that registered the change, and a Job pod is neither the repo-server nor listed. Confirm a provider with no kinds is accepted, else a read-only variant is a core change |
+| route allowlist (the HTTPRoute that exposes the core) | `Exact /v1/clearances` (POST, already reaching the core) and **`PathPrefix /v1/clearances/`** for `GET /v1/clearances/{id}` and `/wait` |
+
+**The workload cluster (the Clearance gate settings, and the repo-server and tenant namespaces):**
+
+| What | Value |
+| --- | --- |
+| installer values | the gate switched on with the core's URL (e.g. `http://clearance.example.com`, with a host alias if it does not resolve from the cluster), the protected environments (e.g. `[prod/prod]`), and the `clearance-cmp` and `clearance-wait` images by digest |
+| repo-server pod | a host alias for the core's name if needed (the sidecar shares the pod's) and an egress NetworkPolicy to the core |
+| tenant namespaces (`app-*-prod`) | egress for the wait Job's pod to the core (a host alias is set on the Job by `CLEARANCE_WAIT_HOST_ALIAS`) |
 | admission (G-ARGO-2's policy) | exempt Jobs labelled `clearance.hangar.io/injected: wait` from "no stamp, refused": the injected Job is not in the tree and carries no grant entry; without the exemption the PreSync hook is refused |
 | the images | `clearance-cmp` and `clearance-wait` published and pinned (a release workflow step, not in this change) |
 
-### Checking it on hangar-prod (steps for the manager)
+### Checking it on the workload cluster (steps for the manager)
 
-Prerequisites: the wiring above applied, the images published, hangar-dev's core on a release with this change, a
-protected tenant (gate-api, `hangar-prod/prod`) whose Application has become `plugin: clearance` (the ApplicationSet
-regenerates it). Nothing below mutates hangar-prod beyond what Argo CD itself does; run reads from the laptop.
+Prerequisites: the wiring above applied, the images published, the core on a release with this change, a
+protected tenant (my-app, `prod/prod`) whose Application has become `plugin: clearance` (the ApplicationSet
+regenerates it). Nothing below mutates the workload cluster beyond what Argo CD itself does; run reads from an operator workstation.
 
 1. **The sidecar is up and registered.** `kubectl -n argocd-apps get pod -l app.kubernetes.io/name=argocd-apps-repo-server`
    shows the extra container `clearance-cmp` ready; `kubectl -n argocd-apps logs <pod> -c clearance-cmp` shows the
-   plugin server listening. The Application `app-gate-api-prod-cicd/gate-api-prod` (or its name in `argocd-apps`)
+   plugin server listening. The Application `my-app-prod` (in its Argo CD namespace)
    has `spec.sources[0].plugin.name: clearance` and no other generating source.
-2. **Tier 1 syncs with annotations.** Land a release PR for gate-api that only bumps the image on
-   `hangar-prod/prod/release.yaml`; the `clearance-gate` check clears it by policy (tier 1). Merge it. On the next
-   refresh `argocd app get gate-api-prod` shows the new revision, and a render from the plugin logged
+2. **Tier 1 syncs with annotations.** Land a release change for my-app that only bumps the image in
+   `prod/release.yaml`; the CI check that registers the change clears it by policy (tier 1). Merge it. On the next
+   refresh `argocd app get my-app-prod` shows the new revision, and a render from the plugin logged
    `rendered 6 objects, tree <12 hex>`. Expect **Synced**, then:
-   `kubectl -n app-gate-api-prod get rollout,svc,sa,networkpolicy -o json | jq '.items[].metadata.annotations | with_entries(select(.key|startswith("clearance.hangar.io/")))'`
+   `kubectl -n app-my-app-prod get rollout,svc,sa,networkpolicy -o json | jq '.items[].metadata.annotations | with_entries(select(.key|startswith("clearance.hangar.io/")))'`
    shows `rendered`, `tree` and `grant` on every object, `grant` equal to the PR's change id
    (`GET /v1/clearances/<id>` on clearance-api: `state: cleared`, `tree_digest` equal to the annotation). This needs the
    release-name fix (parity item 1); until then the plugin registers the tree itself and the sync **holds** (step 3's
    shape): that outcome is the finding.
 3. **Held for people (tier 2).** Merge a change that edits replicas. The Application syncs: PreSync Job
-   `clearance-awaiting-approval-<10 hex>` runs (`kubectl -n app-gate-api-prod get job,pod`), history reads
-   "PreSync: clearance awaiting approval"; clear the change in Tower (or `POST /v1/clearances/<id>/clear` as a
+   `clearance-awaiting-approval-<10 hex>` runs (`kubectl -n app-my-app-prod get job,pod`), history reads
+   "PreSync: clearance awaiting approval"; clear the change in your approval UI (or `POST /v1/clearances/<id>/clear` as a
    delegate); the Job exits 0, the sync proceeds, the next render adds `grant`.
 4. **Tier 3 denial is a ComparisonError.** Open a change that puts a Secret reference or RBAC object into the
    tree with a `clearance.yaml` that loosens the baseline (`DG-POLICY`, denied by policy), merge it, and
-   `argocd app get gate-api-prod` shows **ComparisonError** with `change ch-... is denied (tier 3): DG-POLICY ...;
+   `argocd app get my-app-prod` shows **ComparisonError** with `change ch-... is denied (tier 3): DG-POLICY ...;
    nothing syncs`, and no object of the Application changed (`kubectl get ... -o jsonpath='{.metadata.resourceVersion}'`
    before and after). A tier 3 change held for two people is not a denial: it waits like step 3. Revert the commit
    afterwards.
-5. **Outage hold.** (Optional, hangar-dev's core only: `kubectl scale` on hangar-dev is fine, hangar-prod is not
-   touched.) Scale `clearance-core` to 0 on hangar-dev; a refresh of an unchanged, cleared tree keeps its sync
+5. **Outage hold.** (Optional, on a test core only; do not do this on a production core.) Scale `clearance-core` to 0; a refresh of an unchanged, cleared tree keeps its sync
    (served from the cache while its tier is allow-and-record) and a changed tree shows ComparisonError
    `clearance outage hold`. Scale it back.
-6. **Skipping the wait.** On a held change, `argocd app sync gate-api-prod --strategy apply` skips the hook and
+6. **Skipping the wait.** On a held change, `argocd app sync my-app-prod --strategy apply` skips the hook and
    applies the manifests: with G-ARGO-2's admission enforcing, the apply is refused for want of a grant (Warn mode:
    logged). This is the documented bypass the admission policy backstops.
 
 ## A person's resolution of an observation (O-5)
 
 `POST /v1/observations/{seq}/resolution` on the core, for an observation record (`GET /v1/observations` lists them).
-The caller is a person who is an admin (`CLEARANCE_ADMINS`), signed in, or a delegate (Tower's backend) naming one in
+The caller is a person who is an admin (`CLEARANCE_ADMINS`), signed in, or a delegate (a portal's backend, say) naming one in
 the on-behalf-of header: the same authentication and the same `person` resolution as `deny` and break-glass, so a
 service, an agent or a person who is not an admin is refused (403). The body is `{state, cause?, note?}` and nothing
 else (a field the route does not take is 400): `state` one of `reverted`, `ratified`, `declared-break-glass`,
@@ -3851,8 +3820,8 @@ The answer is `{batch, state, cause, note, by, via, ts, recorded: [{seq, record_
 failed: [{seq, error}]}`. An item is **skipped**, not failed, when it is not an observation or a resolvable exception (the
 single route's 404 reasons: a refused or monitoring-protection exception, an unknown seq) or when it is named twice. The
 core does not look up each item's newest resolution (that would walk the chain inside the gate's lock): a repeated call
-records again, which is harmless because the newest resolution wins; a caller that wants to skip unchanged rows (Tower
-does) compares with the history it already read. `failed` is an
+records again, which is harmless because the newest resolution wins; a caller that wants to skip unchanged rows (a portal UI
+can) compares with the history it already read. `failed` is an
 item whose record the vocabulary check refused after the call-level check passed; a store error rolls the whole call back
 and is an error response. Tested: `TestBulkResolutionWritesOneRecordPerItem`.
 
@@ -3877,7 +3846,7 @@ The packet's Exceptions row for that exception then shows the newest resolution 
 `resolution_seq`) instead of "none recorded", beside any break-glass window it was inside. Tested:
 `TestAPersonResolvesAGateException`, `TestAPersonsResolutionOfAGateExceptionIsTheRowsResolution`.
 
-For example, to ratify a false out-of-band report (seq 9723 on hangar-prod):
+For example, to ratify a false out-of-band report (seq 9723 on the prod cluster):
 
 ```
 curl -sS -X POST "$CLEARANCE_CORE/v1/observations/9723/resolution" \
