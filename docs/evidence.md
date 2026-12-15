@@ -81,7 +81,9 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
   manifest-tree digest, `gitCommit`), `definition` for an agent definition's release (name = the agent), or
   `terraform-plan` (name `app/env`; `sha256` = the saved plan, `planJson` = the redacted plan JSON, `variableSet` =
   the variable-set hash, `gitCommit`). A placeholder tree is left out: the subject then carries `gitCommit` only. The
-  subject is claimed (the verifier described the change).
+  subject is claimed (the verifier described the change). The packet carries it as `changes[].subject`, and the
+  offline verifier checks that each change's signed attestation names the same commit and tree or plan digest
+  ([verify.md](verify.md), step 6).
 - `verified` and `claimed` together name every field outside the chain's own (`seq`, `schema`, `boundary`,
   `coverage`, `verified`, `claimed`, `prev_hash`, `hash`).
 
