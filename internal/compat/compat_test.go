@@ -253,20 +253,41 @@ func TestAcceptsWindowEdgesAndReasons(t *testing.T) {
 	}
 }
 
+// The value is trimmed once and every check runs on the trimmed value: a padded header parses, whitespace inside it,
+// an over-long value and an empty program or version do not.
 func TestParseHeaderEdges(t *testing.T) {
-	// The value is trimmed before the split but the whitespace check runs on the untrimmed value, so a padded header
-	// is refused (the trim is moot). Pinned as is; a caller treats a refused header as unchecked.
-	if _, _, ok := ParseHeader("  a/1.0.0\n"); ok {
-		t.Error("a padded header parsed")
-	}
-	if p, v, ok := ParseHeader("a/b/c"); !ok || p != "a" || v != "b/c" {
-		t.Fatal(p, v, ok) // only the first slash splits
-	}
-	if _, _, ok := ParseHeader("a/" + strings.Repeat("1", 200)); ok {
-		t.Error("an over-long header parsed")
-	}
-	if _, _, ok := ParseHeader("a/1.0 .0"); ok {
-		t.Error("inner whitespace parsed")
+	long := "a/" + strings.Repeat("1", 199) // 201 bytes
+	for _, tc := range []struct {
+		name, in, program, version string
+		ok                         bool
+	}{
+		{"plain", "argocd-agent/0.58.0", "argocd-agent", "0.58.0", true},
+		{"padded spaces and newline", "  a/1.0.0\n", "a", "1.0.0", true},
+		{"padded tabs and CRLF", "\ta/1.0.0\r\n", "a", "1.0.0", true},
+		{"only the first slash splits", "a/b/c", "a", "b/c", true},
+		{"200 bytes after trim", "  a/" + strings.Repeat("1", 198) + "  ", "a", strings.Repeat("1", 198), true},
+		{"inner space in version", "a/1.0 .0", "", "", false},
+		{"inner space in program", "a b/1.0.0", "", "", false},
+		{"inner tab", "a/1.0\t.0", "", "", false},
+		{"inner newline", "a/1.0\n.0", "", "", false},
+		{"over-long", long, "", "", false},
+		{"over-long after trim", " " + long + " ", "", "", false},
+		{"empty", "", "", "", false},
+		{"whitespace only", " \t ", "", "", false},
+		{"no slash", "a", "", "", false},
+		{"empty program", "/1.0.0", "", "", false},
+		{"empty program padded", "  /1.0.0", "", "", false},
+		{"empty version", "a/", "", "", false},
+		{"empty version padded", "a/  ", "", "", false},
+		{"space after slash", "a/ 1.0.0", "", "", false},
+		{"space before slash", "a /1.0.0", "", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, v, ok := ParseHeader(tc.in)
+			if ok != tc.ok || p != tc.program || v != tc.version {
+				t.Errorf("ParseHeader(%q) = %q, %q, %v; want %q, %q, %v", tc.in, p, v, ok, tc.program, tc.version, tc.ok)
+			}
+		})
 	}
 }
 
