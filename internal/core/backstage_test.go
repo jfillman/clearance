@@ -180,13 +180,13 @@ func TestGateBackstageDownCannotClear(t *testing.T) {
 		t.Fatalf("cleared with Backstage down: %d %v", status, out)
 	}
 
-	// Unreachable altogether, and the owner unknown at registration: the outside group stands in as owner, and
-	// still nobody is in it.
+	// Unreachable altogether, and the owner unknown at registration: with no fallback and no outside group the change
+	// has no owner group, and the refusal says so (DG-NO-OWNER).
 	bs.Close()
 	g2 := newGateFixture(t, stage, bs.URL)
 	id2 := g2.register(3)
 	status, out = g2.post("user:alice", "/v1/clearances/"+id2+"/clear", map[string]any{})
-	if status != 403 || out["rule"] != "DG-FORBIDDEN" {
+	if status != 403 || out["rule"] != "DG-NO-OWNER" {
 		t.Fatalf("cleared with Backstage unreachable: %d %v", status, out)
 	}
 }

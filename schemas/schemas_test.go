@@ -53,3 +53,22 @@ func TestEvidenceSchemaMatchesTheWriter(t *testing.T) {
 		}
 	}
 }
+
+// TestTheChangeSummaryDeclaresOwnerMissing: the gate's change summary carries ownerMissing, true, only when the change
+// has no owner group (DG-NO-OWNER); the schema declares it so, and a summary with it false or a string is invalid.
+func TestTheChangeSummaryDeclaresOwnerMissing(t *testing.T) {
+	var s struct {
+		Props map[string]struct {
+			Properties map[string]struct {
+				Const *bool `json:"const"`
+			} `json:"properties"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(EvidenceV1, &s); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.Props["change"].Properties["ownerMissing"]
+	if !ok || p.Const == nil || !*p.Const {
+		t.Fatalf("change.ownerMissing is not declared const true: %+v", s.Props["change"])
+	}
+}

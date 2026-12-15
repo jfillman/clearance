@@ -267,8 +267,14 @@
     },
     "change": {
       "type": "object",
+      "properties": {
+        "ownerMissing": {
+          "const": true,
+          "description": "Present, true, only when the change has no owner group: no one can give its owner clear (DG-NO-OWNER)."
+        }
+      },
       "x-clearance-group": "source",
-      "description": "The gate's view of a change (deployment records): id, app, env, cluster, head, tree, tier, state, objects."
+      "description": "The gate's view of a change (deployment records): id, app, env, cluster, head, tree, tier, state, objects, and ownerMissing when the change has no owner group."
     },
     "source": {
       "type": "object",
