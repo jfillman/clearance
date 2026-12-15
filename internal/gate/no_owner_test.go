@@ -116,3 +116,14 @@ func TestFilledNamesOnlyWhatIsStillMissing(t *testing.T) {
 		t.Fatalf("%s %q", ge.Rule, ge.Message)
 	}
 }
+
+// A person whose group set holds the empty string (a malformed directory entry) is not "in" the owner group of a change
+// that has none: RoleFor refuses DG-NO-OWNER and never returns an owner role.
+func TestAnEmptyOwnerGroupNeverMatchesAnEmptyGroupName(t *testing.T) {
+	c := &gate.Change{App: "gate-api", State: gate.StateHolding, Tier: 2,
+		Requirement: &gate.Requirement{Owner: 1, OwnerGroup: ""}}
+	role, err := gate.RoleFor("user:erin", map[string]bool{"": true, owner: true}, c)
+	if role != "" || refusal(t, err).Rule != "DG-NO-OWNER" {
+		t.Fatalf("role %q err %v", role, err)
+	}
+}
