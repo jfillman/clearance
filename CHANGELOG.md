@@ -13,7 +13,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
-<<<<<<< Updated upstream
 ## [0.71.0] - 2026-12-15
 
 ### Added
@@ -452,16 +451,11 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (observe-k8s, observe-aws) and `slack.tls.caConfigMap` and `slack.tls.caKey` (clearance), rendered as the env var, a read-only mount
   and a ConfigMap volume. Only the ConfigMap name defaults to empty; the key defaults to `ca.crt`. An empty ConfigMap name omits the env var, the mount and the volume, so default renders are unchanged. The chart's Slack deployment still reaches the core and the api over plain HTTP (`CLEARANCE_URL`, `CLEARANCE_API_URL`); the CA file is for a standalone clearance-slack given explicit https URLs.
 
-=======
-### Added
-
->>>>>>> Stashed changes
 - observe-k8s keeps what a ValidatingAdmissionPolicy in Audit mode reported on a request that succeeded. The observation's
   new optional `action.admission_audit` (text, 3,500 characters at most, only on an action that succeeded) holds the
   `validation.policy.admission.k8s.io/*` audit annotations, and the pipeline has a new CEL fact `vap_audit` (true for a
   succeeded write whose annotations carry a `validation_failure`). Such a write is never dropped by a noise rule or counted
   out as not a change; it is recorded when it is in scope. A refused request, `vap_denial` and `refused_reason` are unchanged.
-<<<<<<< Updated upstream
   **Upgrade the core before observe-k8s:** an older core refuses an observation that carries `action.admission_audit`
   ([upgrade order](docs/upgrade.md#compatibility-as-data)).
 
@@ -470,8 +464,6 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   /v1/coverage?scope=` sends reads the index of its kind with no sort, and the health look-back and the audit-gap read
   do not walk the scope's history. The docs say how to check that the background indexes are valid
   (`pg_index.indisvalid`) and that coverage reads are slow until they are.
-=======
->>>>>>> Stashed changes
 
 ## [0.65.0] - 2026-12-08
 
