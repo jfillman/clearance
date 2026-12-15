@@ -105,6 +105,9 @@ func counts(t *testing.T, top string, files map[string]bool, covers func(string)
 		if !covers(p) {
 			continue
 		}
+		if fi, err := os.Stat(filepath.Join(top, p)); err != nil || !fi.Mode().IsRegular() {
+			continue // a submodule, or a symlink to a directory: no text of its own
+		}
 		b, err := os.ReadFile(filepath.Join(top, p))
 		if err != nil {
 			t.Fatal(err)
