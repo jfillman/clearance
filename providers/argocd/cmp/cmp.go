@@ -338,7 +338,7 @@ func emit(tree *Tree, out io.Writer, o Outcome, id string, cfg Config) (Outcome,
 }
 
 // registration is the change request, the same object shape the clearance-gate Tekton task posts
-// (glidepath's catalog task, the register step), for a pushed commit: pr 0, head the commit Argo syncs, every object
+// (a CI catalog task, the register step), for a pushed commit: pr 0, head the commit Argo syncs, every object
 // "added" because there is no base render to diff (an uncovered tree is classified as wholly new). The core answers
 // the cleared change for the same app, environment, cluster and tree when there is one (gate.Service.clearedByTree).
 func registration(cfg Config, tree *Tree) (*client.ChangeRequest, error) {

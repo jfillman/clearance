@@ -153,7 +153,7 @@ type AgentDefinition struct {
 	// Owner is the owning team (a Backstage group ref); HasOwner says whether the document names one.
 	Owner    string
 	HasOwner bool
-	// RawProfile is the profile as written: a pack reads its own sections from it (profile.glidepath.apps).
+	// RawProfile is the profile as written: a pack reads its own sections from it (profile.<pack>.apps).
 	RawProfile  map[string]any
 	Description string
 	// Raw is the whole document.
