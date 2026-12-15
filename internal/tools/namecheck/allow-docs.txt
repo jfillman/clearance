@@ -7,7 +7,7 @@ docs/clearance-api.md 3
 docs/consumers.md 2
 docs/core.md 7
 docs/evidence.md 1
-docs/gate.md 74
+docs/gate.md 61
 docs/grc-push.md 1
 docs/index.md 4
 docs/install-argocd-plugin.md 5
@@ -16,7 +16,6 @@ docs/observe-aws.md 1
 docs/observe-k8s-runbook.md 1
 docs/observe-k8s.md 1
 docs/product-domain.md 15
-docs/provenance-app.md 12
 docs/spikes/g-argo-1/celcost/cost_test.go 3
 docs/spikes/g-argo-1/cmp/main.go 5
 docs/spikes/g-argo-1/down.sh 7
