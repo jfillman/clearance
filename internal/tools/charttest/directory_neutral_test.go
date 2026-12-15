@@ -2,6 +2,7 @@ package charttest
 
 import (
 	"os"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -50,14 +51,38 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d deprecation comments, want 2 (the core and the api)", n)
 	}
-	if stripped != string(golden) {
+	// The golden is Helm v3.21.3's text (the chart workflow's helm): byte for byte under it. Another helm (the go workflow
+	// runs the CMP image's) formats the same manifests differently, so there the decoded documents are compared.
+	same := func(render string) bool { return render == string(golden) }
+	if v := helmVersion(t); v != goldenHelm {
+		t.Logf("helm %s, not %s: comparing the decoded documents", v, goldenHelm)
+		want := decodeDocs(t, string(golden))
+		same = func(render string) bool { return reflect.DeepEqual(decodeDocs(t, render), want) }
+	}
+	if !same(stripped) {
 		t.Fatalf("the render on the old values differs from main's (%d bytes against %d)", len(stripped), len(golden))
 	}
 	// The comparison can fail: the same values with the audience changed do not render as the golden.
 	other, _ := helm(t, "-f", "testdata/backstage-old-values.yaml", "--set", "backstage.tokenAudience=other")
-	if withoutBackstageDeprecation(other) == string(golden) {
+	if same(withoutBackstageDeprecation(other)) {
 		t.Fatal("a different audience rendered as the golden")
 	}
+}
+
+// goldenHelm is the helm that rendered backstage-old-main.golden.yaml.
+const goldenHelm = "v3.21.3"
+
+func helmVersion(t *testing.T) string {
+	t.Helper()
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	out, err := exec.Command(bin, "version", "--template", "{{.Version}}").Output()
+	if err != nil {
+		t.Fatalf("helm version: %v", err)
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // neutralDirectoryEnv is the variables a Deployment gets from the neutral directory values with directory.kind set
