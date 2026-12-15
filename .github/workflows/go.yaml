@@ -52,6 +52,8 @@ jobs:
           set -euo pipefail
           go test -count=1 -v -run '^TestPerEventPathUnderOneMillisecond$' ./internal/observe/pipeline | tee "$RUNNER_TEMP/per-event.log"
           grep -E '^--- PASS: TestPerEventPathUnderOneMillisecond ' "$RUNNER_TEMP/per-event.log"
+      # SEP-1: the name guard's totals, for the weekly meter (the line "namecheck: total code=N lines in F files, docs=...").
+      - run: go test -count=1 -run TestNoNewHangarNames -v ./internal/tools/namecheck
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers
       # of the v0.2.3 matcher the core links (internal/argosrc/testdata/globparity.json). Fails on an unlisted difference.
       - run: cd internal/argosrc/globparity && go test -count=1 -v ./...
