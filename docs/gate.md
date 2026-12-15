@@ -503,8 +503,8 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   and a Deny binding with no grant would refuse it; an Endpoints object kept in Git can steer a selector-less Service
   to any address, so **Endpoints and EndpointSlices managed from Git are refused in a protected namespace** (use a
   Service selector, or an `ExternalName` Service, or keep them outside the protected namespace). The controller-manager,
-  an HPA's `scale` write and people are not matched. Cluster-scoped, it refuses the controller's **UPDATE of a Namespace
-  that carries `clearance.hangar.io/protected=true` and would no longer**: the label is the gate's namespace selector, so
+  an HPA's `scale` write and people are not matched. Cluster-scoped, it refuses the controller's **UPDATE of a Namespace (or of its `status` or `finalize`
+  subresource, which carry the labels too) that carries `clearance.hangar.io/protected=true` and would no longer**: the label is the gate's namespace selector, so
   removing it would lift the gate. It finds the protected namespace through `namespaceObject` and the old Namespace,
   not a `namespaceSelector`, because a selector on a Namespace UPDATE is matched against the new labels. Its binding
   follows `gate.enforce` like the others (Warn or Deny, always Audit).

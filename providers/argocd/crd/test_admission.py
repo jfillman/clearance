@@ -1067,6 +1067,12 @@ def run_bypass(deny):
               sh(["replace", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot"}}, ARGO),
               "may not remove clearance.hangar.io/protected=true")
         sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
+        for sub in ("status", "finalize"):  # a PUT to either subresource carries the labels too
+            ns = json.loads(sh(["get", "namespace", "prot", "-o", "json"])[1])
+            ns["metadata"]["labels"].pop("clearance.hangar.io/protected", None)
+            check(f"refuse: Argo drops the protected label through namespaces/{sub}", False,
+                  sh(["replace", "--subresource=" + sub, "-f", "-"], ns, ARGO), "may not remove clearance.hangar.io/protected=true")
+            sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
         check("admit: Argo updates the protected Namespace and keeps the label", True,
               sh(["label", "namespace", "prot", "example.com/team=a", "--overwrite"], who=ARGO))
         check("admit: a person with RBAC on Namespaces removes the protected label by hand", True,

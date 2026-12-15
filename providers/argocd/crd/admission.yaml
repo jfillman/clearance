@@ -274,7 +274,8 @@ spec:
       - {apiGroups: ["*"], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: ["*/*"], scope: Namespaced}
       - {apiGroups: [""], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [endpoints]}
       - {apiGroups: ["discovery.k8s.io"], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [endpointslices]}
-      - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces]}
+      # The main resource and its status and finalize subresources: a PUT to either carries the labels too.
+      - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces, namespaces/status, namespaces/finalize]}
   matchConditions:
     - name: argocd-application-controller
       expression: >-
@@ -291,7 +292,6 @@ spec:
     - name: unprotects
       expression: >-
         has(request.resource) && has(request.resource.resource) && request.resource.resource == 'namespaces' &&
-        (!has(request.subResource) || request.subResource == '') &&
         oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.labels) &&
         variables.label in oldObject.metadata.labels && oldObject.metadata.labels[variables.label] == 'true' &&
         !(object != null && has(object.metadata) && has(object.metadata.labels) &&
