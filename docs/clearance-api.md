@@ -766,7 +766,10 @@ foreign workloads by public issuer (Tower). Roles are principal globs in config:
 
 A machine principal may hold more than one machine role (Tower's backend is a `notifier` and an `observer`). Each
 route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`; a route that admits none
-of them refuses the principal by its first (0.41.3).
+of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
+not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
+needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
+`observer`; listing one there changes nothing.
 
 A record's visibility is decided by its session's owner and agent, so a person never sees another team's agents'
 sessions through a filter.

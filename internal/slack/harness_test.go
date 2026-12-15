@@ -199,6 +199,8 @@ type fakeClearance struct {
 	countFn   func(since string) map[string]int64
 	coverage  []map[string]any
 	excs      []map[string]any
+	// refuse answers 403 with this message on a GET of the path (a route the service's principal lacks a role for)
+	refuse map[string]string
 	// the stream: events to send on each connection, and what each connection asked for
 	streamLast []string
 	streamEv   []string
@@ -259,6 +261,10 @@ func (f *fakeClearance) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	obo := r.Header.Get("X-Clearance-On-Behalf-Of")
 	path := r.URL.Path
+	if msg, ok := f.refuse[path]; ok && r.Method == "GET" {
+		writeJSON(w, 403, map[string]any{"error": msg})
+		return
+	}
 	switch {
 	case r.Method == "GET" && path == "/v1/whoami":
 		p, ok := f.persons[obo]

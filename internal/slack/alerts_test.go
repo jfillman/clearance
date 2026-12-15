@@ -2,7 +2,9 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -295,5 +297,67 @@ func TestARouteSlackRefusesDoesNotBlockLaterAlerts(t *testing.T) {
 	n.alertExceptions(bg)
 	if v, _, _ := r.store.KV(bg, exceptionsKey); v != "11" {
 		t.Errorf("a permanent refusal held the watermark at %q: every later alert would be lost", v)
+	}
+}
+
+// A refused alert poll is configuration, not an outage: it is logged at error level with the api's message (which says
+// what to configure) once per hour per poll, not on every poll; other polls still run.
+func TestARefusedAlertPollIsLoggedOnceAnHour(t *testing.T) {
+	r := newRig(t, testRoutes)
+	n := r.svc.Notifier
+	var buf strings.Builder
+	n.Log = slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	hint := "a notifier may not call getCoverage; a machine poller also needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)"
+	r.clr.mu.Lock()
+	r.clr.refuse = map[string]string{"/v1/coverage": hint, "/v1/exceptions": "a notifier may not call listExceptions"}
+	r.clr.mu.Unlock()
+	errorLines := func() []map[string]any {
+		var out []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+			var m map[string]any
+			if json.Unmarshal([]byte(line), &m) == nil && m["level"] == "ERROR" {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	start := r.now
+	for i := 0; i < 30; i++ { // an hour of polls, two minutes apart
+		r.now = start.Add(time.Duration(i) * 2 * time.Minute)
+		n.pollAlerts(bg)
+	}
+	got := errorLines()
+	if len(got) != 2 {
+		t.Fatalf("want one error line per refused poll in the hour, got %d: %s", len(got), buf.String())
+	}
+	polls := map[string]bool{}
+	for _, m := range got {
+		polls[fmt.Sprint(m["poll"])] = true
+		if m["poll"] == "coverage" && m["error"] != hint {
+			t.Errorf("the line carries the api's message: %v", m)
+		}
+		if m["status"] != float64(403) {
+			t.Errorf("status: %v", m)
+		}
+	}
+	if !polls["coverage"] || !polls["exceptions"] {
+		t.Errorf("polls logged: %v", polls)
+	}
+	// an hour after the first line: once more each
+	r.now = start.Add(time.Hour)
+	n.pollAlerts(bg)
+	if got := errorLines(); len(got) != 4 {
+		t.Fatalf("after an hour: %d lines: %s", len(got), buf.String())
+	}
+	// a failure that is not a refusal is a warning every poll, as before
+	r.clr.mu.Lock()
+	r.clr.refuse = map[string]string{"/v1/coverage": "busy"}
+	r.clr.mu.Unlock()
+	r.clr.srv.Close()
+	buf.Reset()
+	n.pollAlerts(bg)
+	n.pollAlerts(bg)
+	if strings.Count(buf.String(), `"msg":"alert poll failed"`) != 6 || len(errorLines()) != 0 {
+		t.Errorf("an unreachable api: %s", buf.String())
 	}
 }
