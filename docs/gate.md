@@ -1944,7 +1944,8 @@ is `CLEARANCE_GATE_UNBOUND_TREE` (chart `gate.unboundTree`):
   more reason, `tree:unbound`, `subject.flags: ["unbound-tree"]` and no `subject.digests.sha256`; its records'
   subject carries `gitCommit` only. For a manifest-tree change the reason is `{"the tree", "tree:unbound", 1}`: an
   unbound tree is at least tier 1, so it clears by policy only when every tier-1 check (`ci`, `provenance`, `render`)
-  is ok, and is held at tier 2 otherwise. An empty render and a failed one can both send sha256 of nothing; the
+  is ok, and is held at tier 2 otherwise. Like any tier-1 change it also meets the line rule: more than 400 changed
+  lines holds it at tier 2 (`lines>400`). An empty render and a failed one can both send sha256 of nothing; the
   `render` verdict is what tells them apart. For a definition release the reason stays tier 0 (a definition has no
   rendered tree and its release sends no `render` verdict).
 - `refuse`: `DG-UNBOUND` (400), nothing recorded. The plan is to make this the default one release later, once every
