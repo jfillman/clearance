@@ -13,12 +13,7 @@ charts/clearance-observe-k8s/values.yaml 2
 charts/clearance/Chart.yaml 1
 contract/clearance-api.json 1
 contract/clearance-core.json 1
-internal/authn/authenticate.go 1
 internal/decide/CEL_DIFFERENCES.md 1
-internal/decide/golden/doc.go 1
-internal/definitions/deftest/deftest.go 1
-internal/definitions/deftest/tools.go 2
-internal/directory/backstage/ownership.go 1
 internal/product/product.go 4
 internal/providers/argocd/agent/agent.go 1
 internal/providers/argocd/agent/kube.go 1
@@ -31,12 +26,11 @@ internal/providers/argocd/agent/types.go 13
 internal/providers/argocd/agent/waitjob.go 1
 internal/providers/argocd/grantexpiry/decide.go 2
 internal/providers/argocd/grantexpiry/webhook.go 3
-internal/providers/observe-k8s/auditpolicy/policy.go 2
+internal/providers/observe-k8s/auditpolicy/policy.go 1
 internal/providers/observe-k8s/collector/collector.go 2
 internal/providers/observe-k8s/collector/health.go 1
 internal/providers/observe-k8s/receiver/receiver.go 2
 providers/argocd/agent/cmd/argocd-agent/main.go 1
-providers/argocd/cmp/config.go 1
 providers/argocd/cmp/job.go 3
 providers/argocd/cmp/objects.go 4
 providers/argocd/crd/admission.yaml 9

@@ -17,7 +17,7 @@ import (
 // an unset one.
 //
 //	CLEARANCE_AUDIENCE              TokenReview audience for this cluster's workloads, and the audience of the
-//	                                Tower cluster's tokens (default "clearance")
+//	                                foreign cluster's tokens (default "clearance")
 //	CLEARANCE_OIDC_ISSUER           people's OIDC issuer (trailing "/" dropped); with CLEARANCE_OIDC_AUDIENCE
 //	CLEARANCE_OIDC_AUDIENCE         their ID tokens' audience; set together with the issuer or not at all
 //	CLEARANCE_OIDC_JWKS_URL         default <issuer>/keys
@@ -216,7 +216,7 @@ func parseWorkload(mode, issuer, maxAge, keyRefresh, keyMaxStale string) (Worklo
 }
 
 // FromEnv builds the authenticator serve.py's build_auth builds: a CachingAuthenticator over a
-// RoutingAuthenticator whose issuers are the people's OIDC issuer, the Tower cluster's issuer and GitHub Actions
+// RoutingAuthenticator whose issuers are the people's OIDC issuer, the foreign cluster's issuer and GitHub Actions
 // (each only when configured, a later one replacing an earlier one with the same issuer), falling back to
 // TokenReview for this cluster's workloads. The errors are config_from_env's for these variables.
 func FromEnv(getenv func(string) string) (Authenticator, error) {

@@ -53,7 +53,7 @@ func Generate(ctx context.Context, d Deps, cfg Config, srcDir string, out io.Wri
 	var err error
 	// The plugin runs with srcDir "." (main below). Every containment check compares resolved paths, and a relative
 	// path resolves to a relative one, which never has the absolute root as its prefix: on 0.52.0 that refused every
-	// value file ("resolves outside the repository", hangar-prod 2026-11-18). Resolve it once, here.
+	// value file ("resolves outside the repository", seen 2026-11-18). Resolve it once, here.
 	if srcDir, err = filepath.Abs(srcDir); err != nil {
 		return "", newErr(CodeFaultInternal, "the source directory cannot be resolved", err)
 	}

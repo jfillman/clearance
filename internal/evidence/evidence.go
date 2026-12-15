@@ -69,7 +69,7 @@ const AuditField = "audit"
 // ObservedKinds are the kinds a record says v1.1 for.
 var ObservedKinds = []string{KindObservation, KindAssessment, KindResolution, KindHealth, KindAuditGap, KindVerification}
 
-// SchemaV0 is the draft shape of the rows written before the freeze (hangar-dev seq 0-611). They stay as written;
+// SchemaV0 is the draft shape of the rows written before the freeze (live seq 0-611). They stay as written;
 // Project gives a reader their v1 shape.
 const SchemaV0 = "clearance.evidence/v0-draft"
 

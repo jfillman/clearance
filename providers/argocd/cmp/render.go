@@ -271,7 +271,7 @@ type Rendered struct {
 
 // Render fetches the chart at its pinned tag (recording the peeled commit, not the tag, which a repository can
 // move), then runs `helm template <Application> <chart> --namespace <destination>` with the gitops repository's
-// value files and the platform's injected values last (as Glidepath's clearance-gate does), and, when asked,
+// value files and the platform's injected values last (as a CI clearance-gate does), and, when asked,
 // `kustomize build` of a directory beside it. srcDir is the plugin's source directory (the gitops repository).
 func Render(ctx context.Context, run Exec, cfg Config, srcDir string) (*Rendered, error) {
 	out := &Rendered{ChartRepo: cfg.ChartRepo, ChartTag: cfg.ChartRev}

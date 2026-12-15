@@ -2,7 +2,7 @@
 // Postgres pool (store/pg) or in memory (store/memory, for `clearance core --memory` and tests).
 //
 // The tables and their columns are the ones the Python core created (clearance pg.py SCHEMA): the Go core takes
-// over the live hangar-dev database at cutover, so a column, an index or a jsonb shape here is a migration there.
+// over the live database at cutover, so a column, an index or a jsonb shape here is a migration there.
 //
 // One writer. Opening a writable Store takes the advisory lock the Python core takes (LockKey) and fails if another
 // writer holds it, because two writers would fork the chain. On open the chain is verified from genesis.

@@ -102,7 +102,7 @@ type Subject struct {
 }
 
 // Unbound says whether a digest is a placeholder rather than a digest of anything: 64 copies of one hex digit (the
-// all-zero tree hangar-dev saw on 2026-11-01, seq 402 to 405) or sha256 of nothing (an empty render).
+// all-zero tree a live deployment once saw, seq 402 to 405) or sha256 of nothing (an empty render).
 func Unbound(digest string) bool {
 	d := bareHex(digest)
 	return d == emptyDigest || (len(d) == 64 && strings.Count(d, d[:1]) == 64)

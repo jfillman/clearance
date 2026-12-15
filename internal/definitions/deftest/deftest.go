@@ -1,5 +1,5 @@
 // Package deftest is for tests only: a stand-in for profile.parse (the agent-definition schema's checks the ported
-// tests exercise, not the whole JSON schema) and the core plus Hangar read-tool registry the Python tests used.
+// tests exercise, not the whole JSON schema) and the core plus sample read-tool registry the Python tests used.
 // Production wiring passes R-1a's real parser and the deployment's registry.
 package deftest
 

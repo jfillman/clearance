@@ -15,5 +15,5 @@ sources:
 keywords: [clearance, change-assurance, deployment-gate, evidence, policy]
 annotations:
   # Optional dependencies, used only when their values are on: CloudNativePG (cnpg.enabled), External Secrets
-  # Operator (externalSecrets.enabled), Gateway API (httpRoutes.*.enabled). Nothing from Airframe or Glidepath.
+  # Operator (externalSecrets.enabled), Gateway API (httpRoutes.*.enabled). Nothing from any other platform.
   clearance.hangarplatform.dev/optional-crds: postgresql.cnpg.io/v1, external-secrets.io/v1, gateway.networking.k8s.io/v1

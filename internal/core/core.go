@@ -175,7 +175,7 @@ type Config struct {
 	// DevRecords is server.Options.DevRecords (GET /v1/dev/records): `clearance core --memory --insecure-dev-auth`.
 	// Build refuses it without Memory.
 	DevRecords bool
-	// BackstageURL is Tower's Backstage, the gate's Directory and Owners ("": neither).
+	// BackstageURL is the Backstage catalog that serves the gate's Directory and Owners ("": neither).
 	BackstageURL string
 	// BackstageTokenFile is read on every Backstage call (default backstage.DefaultTokenFile).
 	BackstageTokenFile string

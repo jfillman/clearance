@@ -74,7 +74,7 @@ const (
 	UnboundRefuse = "refuse"
 )
 
-// Owners says who owns an app (a group ref) when the check does not: on Hangar, the Backstage Component's
+// Owners says who owns an app (a group ref) when the check does not: for example, the Backstage Component's
 // spec.owner. "" when unknown.
 type Owners interface {
 	OwnerOf(ctx context.Context, app string) string

@@ -90,7 +90,7 @@ type Params struct {
 	StatusGroups []string
 }
 
-// DefaultStatusGroups are the API groups of the kinds the Hangar clusters run.
+// DefaultStatusGroups are the API groups of the kinds a typical platform cluster runs.
 var DefaultStatusGroups = []string{"", "apps", "batch", "autoscaling", "networking.k8s.io", "policy", "argoproj.io",
 	"apiextensions.k8s.io", "admissionregistration.k8s.io", "cert-manager.io", "gateway.networking.k8s.io", "clearance.hangar.io"}
 

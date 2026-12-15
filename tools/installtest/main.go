@@ -10,7 +10,7 @@
 // TokenReview, and the pod's service account is registered in CLEARANCE_PROVIDERS and CLEARANCE_VERIFIERS by the
 // test values. With --api it also reads the decision back from clearance-api and checks the chain there.
 //
-// It needs nothing from Airframe, Glidepath or Autopilot: the evaluation and the change are fixed fakes.
+// It needs nothing from any other platform: the evaluation and the change are fixed fakes.
 package main
 
 import (

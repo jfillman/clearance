@@ -12,7 +12,7 @@ import (
 //
 // Two policies stand behind a deployment decision. Clearance's own: the baseline tier table, tightened by the
 // repo's clearance.yaml, which the core applies itself. And the target cluster's admission policies, which the
-// verifier evaluates offline before it registers the change (on Hangar, the clearance-gate task runs the Kyverno CLI
+// verifier evaluates offline before it registers the change (for example, a CI task that runs the Kyverno CLI
 // over the rendered tree against the cluster's policy bundle, the policy-validation gate's mechanism) and sends as a
 // check result. Every deploy.* record names both in its `policy` group:
 //

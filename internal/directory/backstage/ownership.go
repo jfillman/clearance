@@ -15,8 +15,8 @@ import (
 const OwnershipTTL = 60 * time.Second
 
 // Ownership is clearance-api's api.Ownership on the catalog (reads.py BackstageOwnership): the apps a person owns
-// are the Components whose spec.owner is the person (user:default/<login>) or one of their groups (Directory). On
-// Hangar a Component's name is its app's. Cached for the TTL; a failure is no apps, never an error.
+// are the Components whose spec.owner is the person (user:default/<login>) or one of their groups (Directory). In a
+// typical catalog a Component's name is its app's. Cached for the TTL; a failure is no apps, never an error.
 type Ownership struct {
 	catalog   *Catalog
 	directory *Directory

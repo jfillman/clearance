@@ -42,7 +42,7 @@ const (
 
 // AppResult is one Application's parity result.
 type AppResult struct {
-	Instance      string               `json:"instance"` // which Argo CD, e.g. "hangar-dev/argocd"
+	Instance      string               `json:"instance"` // which Argo CD, e.g. "dev-cluster/argocd"
 	Name          string               `json:"name"`
 	Status        string               `json:"status"`
 	Detail        string               `json:"detail,omitempty"`

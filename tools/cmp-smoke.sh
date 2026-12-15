@@ -14,7 +14,7 @@
 #   - tools/cmpsmoke, a fake Clearance core that answers the register call as "cleared".
 # and runs the image's clearance-cmp (plugin.yaml's generate command) with cwd = the checkout, the environment Argo CD
 # sets (ARGOCD_APP_*, PARAM_*, KUBE_*), the sidecar's uid ($RUN_USER, default 999:999), a read-only root filesystem, a tmpfs /tmp, no
-# capabilities and the token mounted read-only, as apron renders the sidecar.
+# capabilities and the token mounted read-only, as a deployment tool renders the sidecar.
 #
 # Environment: ENGINE (docker, default; `container` works too), HOST_ADDR (127.0.0.1: where the container reaches this
 # machine; with the default `--network host` that is loopback), BIND_ADDR (defaults to HOST_ADDR), NET_ARGS (default

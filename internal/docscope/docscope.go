@@ -964,7 +964,7 @@ func (c *Config) scopeProblems(base any, head *pycompat.Map) ([]Problem, error) 
 		}
 		if r != nil && r.AgentScope == "propose" && r.proposes(what) {
 			// A propose field: allowed only in a PR a person merges, which this check cannot mark. Refused here; the tools
-			// that mark their PRs (glidepath.cicd.propose, airframe.apply) are not file-writing tools and meet no document check.
+			// that mark their PRs (for example a CI propose tool or an apply tool) are not file-writing tools and meet no document check.
 			problems = append(problems, Problem{ch.ptr, c.Propose.Rule,
 				ch.ptr + " " + what + ": a propose field, which needs a person to merge", c.Propose.Hint})
 		} else if r == nil || r.AgentScope == "human" || r.AgentScope == "propose" {

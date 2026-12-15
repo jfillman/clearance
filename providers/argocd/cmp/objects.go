@@ -75,7 +75,7 @@ func (t *Tree) SetRelease(fromValues, chartAnn string) {
 }
 
 // Canonicalize reads helm's (or kustomize's) output and returns the tree. Hashing follows docs/gate.md (the
-// manifest-tree digest): the objects are read the way Glidepath's clearance-gate check reads them (PyYAML
+// manifest-tree digest): the objects are read the way a CI clearance-gate check reads them (PyYAML
 // SafeLoader, internal/gate/render); each gets the destination namespace first, when it is namespaced and has none,
 // because Argo CD adds that namespace on apply and the agent must be able to reproduce the stamp. What is emitted
 // is a second parse by a YAML 1.2 reader (what Argo CD itself uses), matched to the hashed objects by identity.

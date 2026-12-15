@@ -6,9 +6,9 @@ open and spawn, and writes each outcome through it; a deployment gate's provider
 a protected environment. A denial carries a stable rule id and a fix hint, so an agent corrects itself against a
 deterministic gate instead of guessing, and every decision and outcome is one record in a hash-chained evidence chain.
 
-It is a [Hangar](https://hangarplatform.dev) product. Autopilot, Hangar's agent gateway and runtime, is its native
-consumer, but Clearance installs alone: the core knows nothing about Airframe, Glidepath, Autopilot or any other
-platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
+It is part of the [Hangar](https://hangarplatform.dev) platform family. Autopilot, the family's agent gateway and
+runtime, is its native consumer, but Clearance installs alone: the core knows nothing about Airframe, Glidepath,
+Autopilot or any other platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
 
 ## Two boundaries
 
@@ -19,7 +19,7 @@ platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/cl
 
 ## What is where
 
-Clearance is one Go module and one binary, `clearance` ([core.md](core.md)); hangar-dev runs it since 2026-11-03.
+Clearance is one Go module and one binary, `clearance` ([core.md](core.md)).
 
 - **The decision service** (`internal/decide`, `internal/scope`, `internal/docscope`): the rules, core plus each
   deployment's [policy bundles](core.md#policy-bundles). Anything that fails to evaluate denies.

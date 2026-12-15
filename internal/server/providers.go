@@ -20,7 +20,7 @@ import (
 //
 //	CLEARANCE_PROVIDERS='[{"name": "autopilot-gateway", "version": "0.3.27",
 //	                       "principals": ["autopilot-system/clearance"]},
-//	                      {"name": "argo-gate", "version": "0.1.0", "principals": ["hangar-prod/argocd/clearance-sync"],
+//	                      {"name": "argo-gate", "version": "0.1.0", "principals": ["prod-cluster/argocd/clearance-sync"],
 //	                       "kinds": ["deploy.outcome", "deploy.exception"]}]'
 //
 // name is the record's provider.name (the schema's pattern; never "clearance", the core's own); version is
@@ -46,7 +46,7 @@ type Provider struct {
 	IntentCapture string   `json:"intent_capture,omitempty"`
 	Definitions   bool     `json:"definitions,omitempty"`
 	// Targets are the source names (globs) whose declared targets the provider may publish (PUT /v1/targets/{source},
-	// the Map's registry): ["hangar-prod"], or ["*"]. A publish replaces only its own source's set, so several
+	// the Map's registry): ["prod-cluster"], or ["*"]. A publish replaces only its own source's set, so several
 	// providers may publish (each its own sources); a source belongs to the first provider that lists it.
 	Targets []string `json:"targets,omitempty"`
 	// Protection are "<principal glob>=<cluster>" entries: which principal may report which cluster's protected

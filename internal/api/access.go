@@ -147,7 +147,7 @@ func (a *Access) Viewer(ctx context.Context, p authn.Principal, onBehalfOf strin
 	return a.ViewerFor(ctx, p, onBehalfOf, nil)
 }
 
-// ViewerFor is Viewer for a route that admits roles. A machine principal may hold several machine roles (Tower's
+// ViewerFor is Viewer for a route that admits roles. A machine principal may hold several machine roles (a portal's
 // backend is a notifier and an observation reader): the first of them, in the order auditor, feed, notifier, observer,
 // that the route admits is the viewer, else the first it holds (so the route refuses it by that role). A person and a
 // delegate are unaffected. Empty roles is the first held.

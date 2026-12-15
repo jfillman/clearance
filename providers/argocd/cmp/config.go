@@ -31,7 +31,7 @@ type Config struct {
 	APIVersions []string // KUBE_API_VERSIONS: its API versions, comma separated in the environment
 
 	// Plugin parameters.
-	App          string   // the Hangar app (the change's `app`)
+	App          string   // the app (the change's `app`)
 	Env          string   // the environment
 	Cluster      string   // the cluster
 	ChartRepo    string   // the chart's repository; empty = the chart is in the source directory itself
