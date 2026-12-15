@@ -480,7 +480,8 @@ render with `internal/tools/charttest/testdata/admission-example-values.yaml` di
 domain form against `crd.Policy`, and checks the missing-identity failure; the `admission-policy` envtest runs on the
 generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
-The group (`clearance.hangar.io`, the legacy name that is the default until a product domain is set, see product-domain.md) and the gate's label and annotation prefix come from the product domain; with no domain set they are the legacy names. A product domain
+The group (`clearance.hangar.io`, the legacy name that is the default until a product domain is set, see product-domain.md) and the gate's label and annotation prefix come from the product domain; with no domain set they are the legacy names. The labels on
+namespaces (`protected` and the others the policies select on) keep the legacy prefix under every product domain. A product domain
 moves them to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
 [product-domain.md](product-domain.md) (N-7).
 
@@ -1472,7 +1473,9 @@ testing"). Running pods are not touched. Recovery:
   valid and flips the active label back (`TestTheActiveGrantCarriesTheRunningTree`, "recovery"). No operator action.
 - *The path does not return and the namespace must move:* a cluster admin sets the first binding back to Warn
   (`validationActions: [Warn, Audit]` and `parameterNotFoundAction: Allow`, in the chart's `gate.enforce` values), or removes the
-  `clearance.hangar.io/protected` label from the namespace. Either is a break-glass act: restore it and confirm one active, valid grant
+  `clearance.hangar.io/protected` label from the namespace. If the grant-expiry webhook enforces (`grantExpiry.enforce: true`), Warn alone is not enough, because the webhook
+  still refuses writes under an expired grant: once the binding change has synced, set `grantExpiry.enforce: false` as a second
+  change ([below](#the-grant-expiry-webhook-i-44-built)). Each of these is a break-glass act: undo it and confirm one active, valid grant
   (`kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true`) before enforcing again.
 
 The admission policy is `providers/argocd/crd/admission.yaml` and the CRD is
@@ -2514,7 +2517,8 @@ Paths and the chart tag are validated (relative, no `..` segment, no leading `-`
 
 Images: `providers/argocd/cmp/Dockerfile` (Red Hat UBI 9 minimal, pinned by digest, with git from its packages and helm and kustomize pinned and checksum-verified, the static
 binary, `plugin.yaml` and `plugin-canary.yaml`; uid 999) and `providers/argocd/wait/Dockerfile` (distroless static). Both build from the
-repository root; the release workflow publishes both (`ghcr.io/my-org/clearance-cmp` and `clearance-wait`).
+repository root; the release workflow publishes both (`ghcr.io/<owner>/clearance-cmp` and `clearance-wait`, where `<owner>` is the
+repository owner in lower case).
 
 **Install guide and preflight.** [Installing the Argo CD plugin](install-argocd-plugin.md) is the step-by-step install for any
 Argo CD (the sidecar's Helm values and manifest patch, every setting and parameter, an ApplicationSet pattern, turning it
