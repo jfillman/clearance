@@ -1,8 +1,8 @@
 # The Go core (`clearance`)
 
 **Status: Built and deployed.** The Go core is the only Clearance there is. It was written in this repository (R-1
-of the Clearance and Autopilot build) and has served the decision and record path on hangar-dev since the cutover of
-2026-11-03 (v0.29.0, Deployments `clearance-core` and `clearance-api` in `autopilot-system`). The Python package
+of the Clearance and Autopilot build) and has served the decision and record path of a live deployment since the cutover of
+2026-11-03 (v0.29.0, Deployments `clearance-core` and `clearance-api`). The Python package
 that came before it (`src/clearance`) is gone from v0.30.0: the gateway half moved to Autopilot (R-3), and the core
 half is this module. [CHANGELOG.md](https://github.com/jfillman/clearance/blob/main/CHANGELOG.md) (0.30.0) says
 where each module went.
@@ -56,7 +56,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | `POST /v1/packets/{id}/receipts` | a recipient's signature (a key registered for it) | P-1: the recipient's signed acceptance receipt (DSSE), checked against the registered key and the packet's digest, mappings and checkpoint, recorded as `packet.receipt`. Carried by the next packet's Acceptances section. |
 | `PUT /v1/protection/{cluster}` | a provider whose `protection` list pairs the caller's principal with the cluster | The app and environment pairs one cluster's agent reports as protected (G-ARGO-10c): the whole set replaces what the core holds for that cluster and adds to `CLEARANCE_PROTECTED_ENVIRONMENTS`. A changed set is one `protection.report` record naming the pairs added and removed; an unchanged one records nothing and renews the report's time. [gate.md](gate.md#protected-pairs-from-the-agent). |
 | `GET /v1/protection` | the agent that reports a cluster (its own cluster, and the static list), or an admin; any other provider 403 | The pairs each cluster reported, how old each report is and whether it is stale (older than 15 minutes). Staleness is shown only: the core keeps acting on the last report. |
-| `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's gitops render, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Publishing declared targets in the provider protocol](provider-protocol.md#publishing-declared-targets). |
+| `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's rendered manifests, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Publishing declared targets in the provider protocol](provider-protocol.md#publishing-declared-targets). |
 | `POST /v1/definitions/review` | a verifier, a person, or a delegate naming one | Would Clearance load this agent definition, and how much more may its agent do (the definition-change tier). Stateless, unrecorded. |
 | `POST /v1/provenance` | a verifier | The agent-identity and agent-scope verdicts for a pull request, recorded as `provenance.verify`. |
 | `POST /v1/github/webhook` | GitHub (HMAC signature, no bearer token) | The Clearance GitHub App ([provenance-app.md](provenance-app.md)). |
@@ -74,7 +74,7 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
 ```json
 [{"name": "autopilot-gateway", "version": "0.3.27", "principals": ["autopilot-system/clearance"],
   "definitions": true},
- {"name": "argo-gate", "version": "0.1.0", "principals": ["hangar-prod/argocd/clearance-sync"],
+ {"name": "argo-gate", "version": "0.1.0", "principals": ["prod-cluster/argocd/clearance-sync"],
   "kinds": ["deploy.outcome", "deploy.exception"]}]
 ```
 
@@ -88,7 +88,7 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
 - `definitions: true` lets the provider publish its cluster-pinned agent definitions (`PUT /v1/definitions`). At
   most one provider has it, because a publish replaces the whole set: two publishers would undo each other.
 - `targets` is a list of source names (fnmatch globs) whose declared targets the provider may publish
-  (`PUT /v1/targets/{source}`): `["hangar-prod"]`, or `["*"]`. A publish replaces only its own source's set, so several
+  (`PUT /v1/targets/{source}`): `["prod-cluster"]`, or `["*"]`. A publish replaces only its own source's set, so several
   providers may publish; a source belongs to the first provider that lists it.
 - `protection` is a list of `<principal glob>=<cluster>` entries: which principal may report which cluster's protected app/environment pairs (`PUT /v1/protection/{cluster}`, G-ARGO-10c). The cluster is exact. A principal reports only for the clusters its own entries name, so an agent on one cluster cannot change what is protected on another; a cluster belongs to the first provider that lists it; each entry's glob must match one of the provider's `principals`. Absent: the provider reports no protection. An entry with `"kinds": []` and `protection` is a provider that does something.
 - `conformance` is the conformance suite the provider passed and when, as `<suite>/v<n>[@YYYY-MM-DD]`
@@ -106,7 +106,7 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
 - **The decision record** names its `caller` (`{provider, principal}`), and that field is verified because the
   core authenticated it. Its `ts` is the evaluation's `context.now`, which must be within 5 minutes of the core's
   clock (`CLEARANCE_MAX_CLOCK_SKEW`, `--max-clock-skew`). A caller cannot move it.
-- **A person's run.** A `session.open` with `run: true` is Gateway.run_agent: a person (Tower's Run, or their own
+- **A person's run.** A `session.open` with `run: true` is Gateway.run_agent: a person (a portal's Run button, or their own
   token) opens a session to launch a task agent. It asks for no limits and is not triggered. `via` names the
   delegate the person acted through. The record is the Python gateway's: `args_sha256` of `{"via": <delegate or
   null>}` and result `opened to run`, or `opened to run via <delegate>`. The delegate is the provider's word: the
@@ -208,7 +208,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `AGENT_LOGINS` | GitHub logins agents open PRs as. Default none: an agent PR is known by its Clearance record or its trailers. |
 | `MODEL_ROUTES` | `alias=upstream,...`: the model aliases a definition release may name. When unset they are not checked. |
 | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
-| `CLEARANCE_TRUSTED_REGISTRIES` | Comma-separated image prefixes, each ending in `/`, that a tier-1 image bump may come from; an image bump from anywhere else is tier 2 (`image:not-trusted-registry`) and held for the owner group. Unset: any registry (the product default). Hangar sets `ghcr.io/riley-roooo/` (decided 2026-11-03, live from the R-4 cutover). |
+| `CLEARANCE_TRUSTED_REGISTRIES` | Comma-separated image prefixes, each ending in `/`, that a tier-1 image bump may come from; an image bump from anywhere else is tier 2 (`image:not-trusted-registry`) and held for the owner group. Unset: any registry (the product default). |
 | `CLEARANCE_GATE_UNBOUND_TREE` | `flag` (default) or `refuse`. A manifest-tree registration whose `treeDigest` is a placeholder (64 copies of one hex digit, or sha256 of nothing) is registered and flagged (`tree:unbound`, `subject.flags: ["unbound-tree"]`, the record's subject carries the commit only), or refused `DG-UNBOUND` (400). Planned: `refuse` becomes the default one release after this flag ships ([gate.md](gate.md#the-manifest-tree-digest-built)). |
 | `CLEARANCE_SIGNING_KEY_FILE` | The [clearance token](#the-clearance-token) signing key: a PEM ECDSA P-256 private key (SEC 1 `EC PRIVATE KEY` or PKCS #8 `PRIVATE KEY`), read once at start. Unset: no tokens are issued, and the core logs a warning. |
 | `CLEARANCE_SIGNING_KMS` | A KMS key reference. Reserved: the KMS signer is not built, and the core refuses to start with it set. |
@@ -319,7 +319,7 @@ Two additions to every **person write** (clear, deny, resolution and bulk resolu
 ### Fresh sign-in (G3)
 
 A person's write may be refused when the sign-in behind it is too old. The core evaluates it from the ID token it
-verified, so it holds from every surface (the CLI, Tower, a Slack action) and cannot be skipped by a client.
+verified, so it holds from every surface (the CLI, a portal, a Slack action) and cannot be skipped by a client.
 
 - **The sign-in time** is the token's `auth_time` when the IdP sends it (the moment the person authenticated), else its
   `iat` (people-dex sends no `auth_time`; its `iat` is the sign-in, and a CLI token is never refreshed). Both are
@@ -339,12 +339,12 @@ verified, so it holds from every surface (the CLI, Tower, a Slack action) and ca
 - **The refusal** is `401`, `{"error": "your sign-in is 22m0s old; this action needs one at most 15m0s old", "rule":
   "DG-AUTH-NOT-FRESH", "max_age": "15m0s", "age": "22m0s", "hint": ...}`. The CLI turns it into "sign in again
   (`clearance login`)" and exit 4; the person signs in again and repeats the action.
-- **Delegates.** A delegate (Tower's backend) names the person; it holds the person's session, not their ID token, so it
+- **Delegates.** A delegate (a portal's backend) names the person; it holds the person's session, not their ID token, so it
   cannot prove their `auth_time`. By default (`CLEARANCE_FRESH_AUTH_DELEGATES=exempt`) a delegate-named write is **not**
   checked: the limits apply to direct person tokens only, and nothing about the delegate path is weakened. With
   `require`, the delegate must forward the person's sign-in time in `X-Clearance-Auth-Time` (unix seconds) and it is
   checked against the same limits; a write without it is refused the same way (no `age` in the answer). That time is the
-  delegate's word, trusted exactly as far as the delegate already is for naming the person. Tower's backend does not send
+  delegate's word, trusted exactly as far as the delegate already is for naming the person. a portal's backend may not send
   it yet; turning `require` on before it does would refuse every delegated tier 2/3 clear.
 - `core --memory --insecure-dev-auth` tokens have no age: a dev person token just signed in, so the limits never refuse it.
 
@@ -357,7 +357,7 @@ OIDC allowlist (`CLEARANCE_OIDC_ALLOWED_USERS`): that runs in the authenticator,
 never presents one. `CLEARANCE_DELEGATE_PERSON_ALLOWED` closes that: globs (`user:<login>`) the named person must match,
 else `403 DG-PERSON-ALLOWED`. It is **unset by default** (any `user:<name>` a delegate says, as before) because the name a
 delegate sends (a Backstage user entity) need not have the shape of the OIDC claim the allowlist matches (an email), and
-turning it on blindly could lock Tower out. Set it to the names Tower actually sends.
+turning it on blindly could lock the portal out. Set it to the names the portal actually sends.
 
 ### The surface (G4)
 
@@ -366,14 +366,14 @@ Any person write may say where it came from, in two headers: `X-Clearance-Via` (
 `via`, else `400 DG-SURFACE-REF`). The core records them as a **claimed** `surface` {`via`, `ref`} on the evidence record
 ([evidence.md](evidence.md#the-surface-of-a-persons-write-revision-7-g4)): `deploy.clear`, `deploy.deny`, every
 `resolution` of a call, `breakglass.open` and an early `breakglass.close`. Nothing verifies it; the verified identity is
-the person. The CLI sends `cli`; a portal's backend (on Hangar, Tower's, a separate repo) names itself in `CLEARANCE_VIAS_EXTRA` and
+the person. The CLI sends `cli`; a portal's backend names itself in `CLEARANCE_VIAS_EXTRA` and
 sends that name for the person it names; a Slack service sends `slack` with the message permalink.
 
 A clear may also carry `{"reason": "..."}` (at most 4000 characters), recorded as the claimed `reason` of `deploy.clear`.
 
 ## The clearance token
 
-**Status: Built** (C-1). Not yet deployed: hangar-dev runs v0.30.0 until a release carries it and the lab key
+**Status: Built** (C-1). Not yet deployed: a deployment on v0.30.0 gets it with the first release that carries it, once the signing key
 exists ([install.md](install.md#the-clearance-token-signing-key)). Nothing consumes a token yet: the Argo CD grant
 sync (G-ARGO-3), the Config Management Plugin (G-ARGO-4), the PreSync wait (G-ARGO-5) and the Terraform gate
 (G-TF-2) are the consumers.
@@ -413,7 +413,7 @@ Both carry the same claims. A verifier may check either one and gets the same an
 | `provenance` | `{level, check, proposer, proposer_kind, agent, task_id}`: `level` is the evidence schema's (`confirmed-agent` for an agent PR the agent gates confirmed, `probable-agent` for another agent PR, `confirmed-human` for a person's PR the gates found no agent in, else `unknown`); `proposer_kind` is the registration's (`person`, `agent`, `system` or `unknown`, [gate.md](gate.md#proposer-kinds)); `task_id` is the run's, when the registration names it (`taskId`) |
 | `approvals` | each person: `{sub, iss, person, via, role, at}` (below); empty when policy cleared it |
 
-A decoded payload (a tier-2 change one person cleared through Tower):
+A decoded payload (a tier-2 change one person cleared through a portal):
 
 ```json
 {
@@ -424,20 +424,20 @@ A decoded payload (a tier-2 change one person cleared through Tower):
   "exp": 1793708100,
   "nonce": "q0bUo8m1V3m6l2b0kJ8m3A",
   "clearance": {"id": "ch-5f0c2a9e1d3b7a41", "cleared_by": "people", "decided_at": "2026-11-03T12:00:00+00:00"},
-  "subjects": {"kind": "manifest-tree", "repo": "jfillman/gitops-gate-api", "pr": 7,
+  "subjects": {"kind": "manifest-tree", "repo": "example-org/my-app-deploy", "pr": 7,
                "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "base": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
                "tree_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "images": []},
   "objects": [{"apiVersion": "argoproj.io/v1alpha1", "kind": "Rollout", "namespace": "app-gate-api-prod",
                "name": "gate-api", "rendered": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
                "changed": true, "op": "changed"}],
-  "target": {"cluster": "hangar-prod", "env": "prod", "app": "gate-api"},
+  "target": {"cluster": "prod-cluster", "env": "prod", "app": "my-app"},
   "tier": 2,
   "policy": {"ref": "clearance.yaml@9f2c00000000000000000000000000000000e1e1", "version": "baseline-2026-10-31+sha256:3905e6096876f604915034458c354e7c01ca4266dde97b4fcd23efdfe3eee3e5",
              "engine": "kyverno/1.19.0", "verdict": "pass",
-             "bundle": "https://github.com/jfillman/gitops-hangar-prod.git//30-policy@4b1d00000000000000000000000000000000a7a7"},
+             "bundle": "https://github.com/example-org/deploy-prod.git//30-policy@4b1d00000000000000000000000000000000a7a7"},
   "provenance": {"level": "confirmed-human", "check": "not-agent", "proposer": "user:dana", "proposer_kind": "person"},
-  "approvals": [{"sub": "user:erin", "iss": "delegate:hangar-prod/app-backstage-prod/backstage", "person": "user:erin",
-                 "via": "hangar-prod/app-backstage-prod/backstage", "role": "owner", "at": "2026-11-03T12:00:00Z"}]
+  "approvals": [{"sub": "user:erin", "iss": "delegate:prod-cluster/portal/backstage", "person": "user:erin",
+                 "via": "prod-cluster/portal/backstage", "role": "owner", "at": "2026-11-03T12:00:00Z"}]
 }
 ```
 
@@ -448,7 +448,7 @@ that relayed it:
 
 - **A person signed in themselves** (their OIDC ID token at the core): `sub` and `iss` are the token's subject and
   the configured issuer, as signed.
-- **Through a delegate** (Tower's Backstage, naming the person in the on-behalf-of header): `sub` is the person as
+- **Through a delegate** (a portal's backend, naming the person in the on-behalf-of header): `sub` is the person as
   the delegate named them, `iss` is `delegate:<the delegate's principal>`, and `via` names the delegate. The core
   verified the delegate, not the person: the delegate is the issuer of that assertion. When a delegate forwards the
   person's own ID token instead, the approval will carry the IdP's subject and issuer (the token-forwarding work).
@@ -503,7 +503,7 @@ might hold the key in signs ECDSA P-256 with SHA-256 and returns DER (AWS KMS `E
 `EC_SIGN_P256_SHA256`, Azure Key Vault `ES256`, Vault transit `ecdsa-p256`), while Ed25519 support across them is
 uneven. The signature code is the standard library's (`crypto/ecdsa`); there is no custom crypto.
 
-- **The lab**: a PEM file from a Secret the deployment names (`signing.existingSecret`), mounted read-only for the
+- **A PEM file**: a PEM file from a Secret the deployment names (`signing.existingSecret`), mounted read-only for the
   core only. The chart never creates it, the api never mounts it, and it is never logged.
 - **Publication**: at start the core writes the public key to `clearance_signing_keys` and retires the one it used
   before. `GET /v1/keys` (the core and clearance-api) serves the key in use and keys retired in the last 24 hours,
@@ -523,7 +523,7 @@ uneven. The signature code is the standard library's (`crypto/ecdsa`); there is 
 
 **Status: Built** (C-2), **tested against fakes**. The static backend and the whole path (outcome, statement, DSSE,
 Rekor, the record, the bundle, offline verify) run in tests against a fake Rekor and a fake Fulcio. The keyless backend
-has **not** run against a real Fulcio or Rekor: it waits for the Hangar signing PKI and the core's OIDC identity
+has **not** run against a real Fulcio or Rekor: it waits for a signing PKI (a Fulcio and a Rekor) and the core's OIDC identity
 (C-2a, [below](#what-keyless-needs-from-c-2a)). Unverified live: the Fulcio v2 request shape and Rekor v1's `dsse` entry,
 which are written from their published APIs.
 
@@ -607,13 +607,13 @@ relies on. `cosign verify-blob-attestation`-style tools read the same bundle.
 
 `clearance trust-root build` writes the document verifiers read: a Sigstore TrustedRoot (`application/vnd.dev.sigstore.trustedroot+json;version=0.1`)
 with every Fulcio chain (intermediate first, root last) and every Rekor key, each with its `validFor` window. Cosign,
-Glidepath's verify tasks and `clearance attest verify --trust-root` all read it.
+your pipeline's verify steps and `clearance attest verify --trust-root` all read it.
 
 ```sh
 clearance trust-root build \
-  --fulcio hangar-fulcio-hangar-dev-chain.pem,start=2026-11-10T00:00:00Z \
-  --fulcio legacy-hangar-dev-fulcio-root.pem,end=2026-11-10T00:00:00Z \
-  --rekor rekor-hangar-dev.pub,start=2026-11-10T00:00:00Z --rekor rekor-hangar-dev-legacy.pub,end=2026-11-10T00:00:00Z \
+  --fulcio fulcio-chain.pem,start=2026-11-10T00:00:00Z \
+  --fulcio legacy-fulcio-root.pem,end=2026-11-10T00:00:00Z \
+  --rekor rekor.pub,start=2026-11-10T00:00:00Z --rekor rekor-legacy.pub,end=2026-11-10T00:00:00Z \
   --fulcio-uri http://fulcio-server.fulcio-system.svc --rekor-url http://rekor-server.rekor-system.svc --out trusted-root.json
 ```
 
@@ -625,12 +625,12 @@ input is public material.
 
 ### What keyless needs from C-2a
 
-The keyless backend goes live when the Hangar signing platform provides all of these. Nothing here is in this repo.
+The keyless backend goes live when a signing platform provides all of these. Nothing here is in this repo.
 
 | Need | Detail |
 |---|---|
-| **Fulcio** | the URL for `CLEARANCE_ATTEST_FULCIO_URL` (chart `attestation.keyless.fulcioUrl`): the "Hangar Fulcio `<cluster>`" whose CA is ECDSA P-256, signed by the root from the owner's key ceremony. The core calls `POST <url>/api/v2/signingCert`; the Fulcio must serve v2 and issue code-signing certificates |
-| **OIDC issuer** | an issuer Fulcio trusts, configured in its `config.oidc-issuers`: the cluster's Kubernetes service account issuer (or the one that mints the core's token), with a type whose certificate identity is the token's **`sub`** (the core's proof of possession signs `sub`). The core's identity is `clearance-recorder@hangar-dev` (C-2a); verifiers pin it with `--identity` and the issuer with `--issuer` |
+| **Fulcio** | the URL for `CLEARANCE_ATTEST_FULCIO_URL` (chart `attestation.keyless.fulcioUrl`): a Fulcio whose CA is ECDSA P-256, signed by the root from the owner's key ceremony. The core calls `POST <url>/api/v2/signingCert`; the Fulcio must serve v2 and issue code-signing certificates |
+| **OIDC issuer** | an issuer Fulcio trusts, configured in its `config.oidc-issuers`: the cluster's Kubernetes service account issuer (or the one that mints the core's token), with a type whose certificate identity is the token's **`sub`** (the core's proof of possession signs `sub`). The core's identity is `clearance-recorder@<cluster>` (C-2a); verifiers pin it with `--identity` and the issuer with `--issuer` |
 | **OIDC audience** | the audience Fulcio's issuer config expects (`sigstore` by default). Chart `attestation.keyless.audience` sets the projected service account token's audience (mounted at `/var/run/clearance-attest/oidc-token`, 10 minutes, rotated by the kubelet); the core re-reads it per signing |
 | **Rekor** | the URL for `CLEARANCE_ATTEST_REKOR_URL` (chart `attestation.rekorUrl`): a Rekor v1 API (`POST /api/v1/log/entries`, `dsse` entries) |
 | **Trust root** | for verifiers: the Fulcio root and intermediate certificates (PEM, `--trust-root`) and **Rekor's public key** (PEM, `--rekor-key`), or one [TrustedRoot JSON](#trusted-root-c-2a) holding both with their windows (`--trust-root`). They are public and belong in the repo or the cluster's trust bundle, not in the core's config: the core does not verify its own bundles |
@@ -968,8 +968,7 @@ or plain 409 for another tree of a size it already cosigned; 400 for a checkpoin
 403 when no log signature under a trusted key verifies; 404 for an unknown log; 422 for a bad proof. Its signing key is
 a signed-note secret key in a mounted file (`--key-file`); `--logs-file` lists the logs' vkeys, `--state-file` the
 state. The chart is `charts/clearance-witness`; `fullnameOverride` and `persistence.existingClaim` let it adopt an existing
-witness and its state file (see "Adopting an existing witness" in the chart README). For the lab: one witness on hangar-prod, with its own key, run from the
-apron prod profile; the policy on hangar-dev lists it as `witness <name> <its cosignature vkey> https://<host>`.
+witness and its state file (see "Adopting an existing witness" in the chart README). For example: one witness in a separate cluster, with its own key; the policy on the deployment lists it as `witness <name> <its cosignature vkey> https://<host>`.
 
 ### The local anchored checkpoint
 
@@ -977,7 +976,7 @@ apron prod profile; the policy on hangar-dev lists it as `witness <name> <its co
 `clearance chain verify --anchor <count>:<head>` and `evidence.VerifyAgainst` are the only defence against truncation
 while the ledger is off, which is the default. Removing them with the ledger off would remove a protection from a running
 deployment. With the ledger on they are superseded (the witness anchors the chain from outside the database) and still
-work. Retiring them is a decision for a release after the ledger has been on in the lab.
+work. Retiring them is a decision for a release after the ledger has been on in a live deployment.
 
 ### What is not built
 
@@ -1412,7 +1411,7 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
 
 - **Same tables.** The core keeps `clearance_evidence`, `clearance_changes` and `clearance_definitions`, with the
   columns, indexes and jsonb shapes the Python core created (`pg.py` SCHEMA, verbatim, `CREATE ... IF NOT EXISTS`
-  only). So the Go core can take over the live hangar-dev database at cutover without a migration. C-1 adds two
+  only). So the Go core can take over the live database at cutover without a migration. C-1 adds two
   tables of its own, created the same way on the next start: `clearance_tokens` (one row per cleared change: the
   cluster, nonce, key id, validity, revocation, the DSSE envelope and the JWT; indexed for the grant feed by
   `(cluster, expires_at)` and for the refresh by `expires_at`, both where not revoked) and `clearance_signing_keys`

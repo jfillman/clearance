@@ -74,7 +74,7 @@ Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `
   (`ca-bundle.invalid` in the file) from the same value it gives the plugin's `CLEARANCE_WAIT_CA_CONFIGMAP`, and renders the policy
   first: a Job with the CA volume is refused by a policy without it. The agent's validator knows the same shape (`WaitPin.CAConfigMap`).
 - Moving the wait Job's URL (`http://...:8080` to `https://...:8443`) changes the URL the policy pins. For one release the policy may
-  also admit the previous URL (`clearance-core-previous.invalid` in the file; Apron's `clearance.gate.previousURL`), so a wait Job or
+  also admit the previous URL (`clearance-core-previous.invalid` in the file), so a wait Job or
   cached manifest made before the change is not refused where the binding denies. The agent's exception scan accepts the previous URL too when `waitJob.previousURL` is set
   (`--wait-previous-url`), so a held wait Job still on it is not reported as out-of-band, provided its other pinned fields match too:
   a Job made before the move has no CA volume, so while `waitJob.caConfigMap` is set the scan still reports it. With the value

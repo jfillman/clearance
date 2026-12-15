@@ -2,9 +2,7 @@
 
 Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.yml`), tested against `clearance core
 --memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (G-TF-7,
-[below](#provider-identity-and-conformance-g-tf-7)). **Draft** on a real workflow: the lab workflow that uses it (G-TF-4) is
-[`network-lab.yaml` in jfillman/hangar-infra](https://github.com/jfillman/hangar-infra/pull/3), **Unverified** until its
-first real apply is cleared and matched.
+[below](#provider-identity-and-conformance-g-tf-7)). **Draft** on a real workflow: the two-job workflow below (G-TF-4) is **Unverified** until its first real apply is cleared and matched.
 
 Three subcommands of the `clearance` binary put a saved Terraform plan behind the gate
 ([The terraform-plan subject](gate.md#the-terraform-plan-subject-g-tf-1), [Hold, release and
@@ -13,7 +11,7 @@ composite action is the GitHub form.
 
 ```
 terraform plan -out=tfplan
-clearance hold    --plan tfplan --app network --env lab --backend s3 --state-key network/lab/terraform.tfstate
+clearance hold    --plan tfplan --app network --env staging --backend s3 --state-key network/staging/terraform.tfstate
 clearance release --plan tfplan --clearance <id>      # the apply step runs only after this exits 0
 terraform apply -json tfplan > apply.jsonl
 clearance report  --plan tfplan --apply-log apply.jsonl --clearance <id>
@@ -39,11 +37,11 @@ clearance report  --plan tfplan --apply-log apply.jsonl --clearance <id>
 - **Identity** is the workflow's GitHub Actions OIDC token (the job needs `permissions: id-token: write`), as for
   `register`, or `--token-file` for a verifier's bearer token. The core accepts the token for its own repository only.
   **Another job of the same repository may release and report.** A workflow holds the plan in one job (OIDC subject
-  `repo:o/r:ref:refs/heads/main`) and applies it in another, inside a GitHub environment (`repo:o/r:environment:lab`),
+  `repo:o/r:ref:refs/heads/main`) and applies it in another, inside a GitHub environment (`repo:o/r:environment:staging`),
   so the subjects differ. For a terraform-plan change registered by a GitHub Actions workflow, `GET
   /v1/clearances/{id}`, its `/wait` and `POST /v1/clearances/{id}/outcome` accept any principal of the same repository
   (the same `repo:<owner>/<repo>` prefix, matching the change's repository and the caller's own verified `repository`
-  claim) that is still a configured verifier (`CLEARANCE_VERIFIERS`, e.g. `github:repo:jfillman/hangar-infra:*`).
+  claim) that is still a configured verifier (`CLEARANCE_VERIFIERS`, e.g. `github:repo:example-org/infra:*`).
   Every other kind of change keeps the exact-registrant rule. Status: **Built**.
 
 ## `clearance hold`
@@ -82,8 +80,8 @@ applied, re-hashed at that moment. Exit 0 means the outcome was recorded and mat
 ```yaml
 - uses: jfillman/clearance/terraform@<ref>   # a release tag, once one carries this
   id: hold
-  with: { step: hold, url: https://clearance.example.com, plan: tfplan, app: network, env: lab,
-          backend: s3, state-key: network/lab/terraform.tfstate, args: "--check ci=pass" }
+  with: { step: hold, url: https://clearance.example.com, plan: tfplan, app: network, env: staging,
+          backend: s3, state-key: network/staging/terraform.tfstate, args: "--check ci=pass" }
 - uses: jfillman/clearance/terraform@<ref>
   with: { step: release, url: https://clearance.example.com, plan: tfplan, clearance: "${{ steps.hold.outputs.clearance }}" }
 - run: terraform apply -json tfplan > apply.jsonl
@@ -100,7 +98,7 @@ A holding exit (3) is not a failure of the `hold` step, and `release` then refus
 ## Provider identity and conformance (G-TF-7)
 
 Status: **Built**; the suite passes in CI (`TestTerraformConformance`, `go test ./cmd/clearance`). **Unverified** with a
-real `terraform` and the lab's real principal: the test drives the CLI against a fake workspace.
+real `terraform` and a real CI principal: the test drives the CLI against a fake workspace.
 
 The conformance suite ([provider-protocol.md](provider-protocol.md)) runs `hold`, `release` and `report` in process
 against an in-memory core and a fake target: the plan is held for a person (nothing applied), released once they clear
@@ -115,28 +113,29 @@ outcome names the core, `clearance`, as before. The change's own records (regist
 `digest-mismatch` exception are the core's findings and keep the core's name.
 
 ```json
-{"name": "terraform-ci", "version": "0.1.0", "principals": ["repo:jfillman/hangar-infra:*"],
+{"name": "terraform-ci", "version": "0.1.0", "principals": ["repo:example-org/infra:*"],
  "kinds": ["deploy.outcome"]}
 ```
 
 The same principal must be in `CLEARANCE_VERIFIERS` (it registers the changes). A provider entry also lets that principal
 write the kinds it names through `POST /v1/records`; `kinds` narrows it, and the core refuses a record a provider may not
-write. The lab's entry is the manager's to add (hangar-dev's `CLEARANCE_PROVIDERS`): nothing here changes a cluster.
+write. Add the entry to your core's `CLEARANCE_PROVIDERS`: nothing in this package changes a cluster.
 
-**Not in this package.** Packet rendering of a terraform-plan subject (C-5). That the lab workflow's records carry
-`terraform-ci` is **Unverified** until the manager adds the entry and the lab applies once more.
+**Not in this package.** Packet rendering of a terraform-plan subject (C-5). That a real workflow's records carry
+`terraform-ci` is **Unverified** until the entry is added and a real workflow applies once more.
 
-## The lab workflow (G-TF-4, Draft)
+## A two-job workflow (G-TF-4, Draft)
+<a id="the-lab-workflow-g-tf-4-draft"></a>
 
-`jfillman/hangar-infra` runs `network/lab` through this gate: a pull request plans and comments; a merge saves the plan
-and holds it (`--no-wait`) in a job with a read-only role, and an `apply` job in the GitHub environment `lab` (the
+A repository such as `example-org/infra` runs a `network/staging` root through this gate: a pull request plans and comments; a merge saves the plan
+and holds it (`--no-wait`) in a job with a read-only role, and an `apply` job in the GitHub environment `staging` (the
 Clearance App is its deployment protection rule) runs `release`, `terraform apply -json tfplan > apply.jsonl` and `report` (`apply-log: apply.jsonl`, run `if: always()` once release passed, so a failed apply is reported too). Both
 enforcement paths are exercised (GitHub will not start the job until Clearance clears; `release` stops a different plan
-file), and the apply role's trust policy names `repo:jfillman/hangar-infra:environment:lab`, so only that job holds
-credentials that can change the lab. Two things a workflow must do that the steps above do not show: the hold has to
+file), and the apply role's trust policy names `repo:example-org/infra:environment:staging`, so only that job holds
+credentials that can change staging. Two things a workflow must do that the steps above do not show: the hold has to
 run in a job *before* the environment job (the App looks up the registered change when the deployment is requested), and
 `terraform show -json` is run by the workflow and passed as `json` so `hold` need not run inside an initialized
-directory. The repository needs `autopilot.githubWorkflows: ["repo:jfillman/hangar-infra:*"]` in the cluster's config.
+directory. The repository needs `autopilot.githubWorkflows: ["repo:example-org/infra:*"]` in the cluster's config.
 
 ## Exception detection (G-TF-5, Built; a stage of observe-aws since O-4)
 
@@ -208,7 +207,7 @@ outcome list and for de-duplication.
 
 **Schedule.** Run it more often than `--window`: every 30 to 60 minutes for untraced applies (with the default window,
 a missed run or two is covered, and a version already filed is skipped), and every few hours or nightly for drift
-(`--only drift`; a plan is slow and reads a lot). A scheduled GitHub Actions workflow in the hangar-infra repo
+(`--only drift`; a plan is slow and reads a lot). A scheduled GitHub Actions workflow in the infrastructure repository
 (G-TF-4's repo) is the intended home: `on: schedule`, OIDC to AWS and to Clearance, `observe-aws --stage drift --config
 observe.json`; it is not written yet. Status: **Built**, tested against a fake plan exit code and fake S3 and
 CloudTrail answers (`go test ./providers/observe-aws/...`, including the SigV4 published test vector);
