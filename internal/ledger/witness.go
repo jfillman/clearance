@@ -155,20 +155,27 @@ func (w *Witness) add(body []byte) (sig []byte, status int, msg string) {
 	if len(parsed.Hash) != 32 {
 		return nil, http.StatusBadRequest, "the root hash is not 32 bytes"
 	}
+	if parsed.Size == 0 && !bytes.Equal(parsed.Hash, rfc6962.DefaultHasher.EmptyRoot()) {
+		// Only one tree has size 0; a size-0 checkpoint with any other root describes no tree.
+		return nil, http.StatusBadRequest, "a size-0 checkpoint must carry the empty tree's root"
+	}
 	root := base64.StdEncoding.EncodeToString(parsed.Hash)
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	have := w.state[parsed.Origin]
+	// seen is whether this witness has cosigned anything for the log. With nothing seen, its size is 0 but it holds
+	// no root: the first checkpoint it sees (an empty log's included) is accepted and stored, never compared.
+	have, seen := w.state[parsed.Origin]
 	switch {
 	case old > parsed.Size:
 		return nil, http.StatusBadRequest, "old size is larger than the checkpoint's"
 	case old != have.Size:
 		// The client's idea of this witness's state is wrong; tell it the size so it can send the right proof.
 		return nil, http.StatusConflict, fmt.Sprintf("size:%d", have.Size)
-	case parsed.Size == have.Size && root != have.Root:
+	case seen && parsed.Size == have.Size && root != have.Root:
 		return nil, http.StatusConflict, "a different tree of the size this witness already cosigned"
 	case parsed.Size > have.Size && have.Size > 0:
+		// From size 0 there is nothing to prove: the empty tree is a prefix of every tree.
 		oldRoot, err := base64.StdEncoding.DecodeString(have.Root)
 		if err != nil {
 			return nil, http.StatusInternalServerError, "the witness state is damaged"
@@ -185,15 +192,14 @@ func (w *Witness) add(body []byte) (sig []byte, status int, msg string) {
 	if !ok {
 		return nil, http.StatusInternalServerError, "signing failed"
 	}
-	if parsed.Size != have.Size || have.Root == "" {
-		next := w.state[parsed.Origin]
+	if !seen || parsed.Size != have.Size {
 		w.state[parsed.Origin] = witnessed{Size: parsed.Size, Root: root}
 		if err := w.save(); err != nil {
 			// Never cosign what could not be remembered: a witness that forgets can be rolled back.
-			if next.Root == "" && next.Size == 0 {
-				delete(w.state, parsed.Origin)
+			if seen {
+				w.state[parsed.Origin] = have
 			} else {
-				w.state[parsed.Origin] = next
+				delete(w.state, parsed.Origin)
 			}
 			return nil, http.StatusInternalServerError, "the witness could not record its state"
 		}

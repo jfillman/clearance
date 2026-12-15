@@ -241,3 +241,56 @@ func TestWitnessDoesNotCosignWhatItCannotRemember(t *testing.T) {
 		t.Errorf("fork after restart: %d %q", rec.Code, rec.Body)
 	}
 }
+
+// A witness with no state for a log accepts the first checkpoint it sees, an empty log's included: its own empty
+// state is not a cosigned tree of size 0, so an empty log is not a fork of it. Once a checkpoint is stored, another
+// root of that size is still a fork.
+func TestWitnessAcceptsAnEmptyLogFirst(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state.json")
+	r := newWRig(t, state)
+	empty := r.cp(0, rfc6962.DefaultHasher.EmptyRoot())
+	rec := r.do("POST", "/add-checkpoint", "old 0\n\n"+empty)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), "— w ") {
+		t.Fatalf("fresh witness, empty log: %d %q", rec.Code, rec.Body)
+	}
+	// Idempotent, and remembered across a restart.
+	if rec = r.do("POST", "/add-checkpoint", "old 0\n\n"+empty); rec.Code != 200 {
+		t.Fatalf("empty log again: %d %q", rec.Code, rec.Body)
+	}
+	w2, err := ledger.NewWitness(r.ws, []note.Verifier{r.log.vkey}, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	w2.ServeHTTP(rec, httptest.NewRequest("POST", "/", strings.NewReader("old 0\n\n"+empty)))
+	if rec.Code != 200 {
+		t.Fatalf("empty log after a restart: %d %q", rec.Code, rec.Body)
+	}
+	// A size-0 checkpoint whose root is not the empty tree's describes no tree: refused, never stored.
+	bogus, _ := treeOf(3)
+	if rec = r.do("POST", "/add-checkpoint", "old 0\n\n"+r.cp(0, bogus)); rec.Code != http.StatusBadRequest {
+		t.Errorf("size 0 with a non-empty root: %d %q", rec.Code, rec.Body)
+	}
+	fresh := newWRig(t, "")
+	if rec = fresh.do("POST", "/add-checkpoint", "old 0\n\n"+fresh.cp(0, bogus)); rec.Code != http.StatusBadRequest {
+		t.Errorf("fresh witness, size 0 with a non-empty root: %d %q", rec.Code, rec.Body)
+	}
+	if rec = fresh.do("POST", "/add-checkpoint", "old 0\n\n"+fresh.cp(0, rfc6962.DefaultHasher.EmptyRoot())); rec.Code != 200 {
+		t.Errorf("a refused size-0 checkpoint was remembered: %d %q", rec.Code, rec.Body)
+	}
+	// Growth from the empty log needs no proof: the empty tree is a prefix of every tree.
+	rootA, _ := treeOf(3)
+	if rec = r.do("POST", "/add-checkpoint", "old 0\n\n"+r.cp(3, rootA)); rec.Code != 200 || r.w.Size(origin) != 3 {
+		t.Fatalf("growth from empty: %d %q size %d", rec.Code, rec.Body, r.w.Size(origin))
+	}
+	// A stored size-N root A, then size-N root B: still a fork.
+	rootB, _ := treeOf(4)
+	rec = r.do("POST", "/add-checkpoint", "old 3\n\n"+r.cp(3, rootB))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "different tree") {
+		t.Errorf("fork at a stored size: %d %q", rec.Code, rec.Body)
+	}
+	// And the empty log can no longer be cosigned: that would be a truncation.
+	if rec = r.do("POST", "/add-checkpoint", "old 0\n\n"+empty); rec.Code != http.StatusConflict {
+		t.Errorf("truncation to empty: %d %q", rec.Code, rec.Body)
+	}
+}

@@ -662,7 +662,9 @@ row; only a party outside the database catches a chain that was rebuilt consiste
   `old <size>`, the consistency proof and the checkpoint, collects the countersignatures the policy asks for, and
   **refuses to publish a checkpoint a witness rejected**: nothing is published and the ledger says why. A checkpoint of a
   log that was truncated (a witness already cosigned more), rewritten (the same size, another root) or forked (an
-  inconsistent proof) is rejected however the log signed it.
+  inconsistent proof) is rejected however the log signed it. A witness with no state for the log accepts the first
+  checkpoint it is sent, an empty log's (size 0) included, and remembers it; a size-0 checkpoint must carry the empty
+  tree's root.
 - **The assurance state** of a record, beside it and never hashed (`clearance_evidence.assurance`), moves from
   `recorded-not-checkpointed` to `checkpointed` when its hash is under a witnessed checkpoint. The checkpoint is stored
   in `clearance_ledger_checkpoints` first, in a short transaction of its own; the ledger then marks the rows under it in
