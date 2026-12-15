@@ -192,6 +192,23 @@ Secrets as `*_FILE`; everything else is the environment (the chart renders these
 | `CLEARANCE_SLACK_FORWARD_AUTH_TIME` | `true` | send the link's proven sign-in time |
 | `CLEARANCE_SLACK_RELINK_AFTER`, `_ALERT_INTERVAL`, `_RECONCILE_INTERVAL`, `_STUCK_ATTESTATION_AFTER`, `_TIER3_OUTSIDE_AFTER`, `_MIN_POST_INTERVAL` | 720h, 120s, 60s, 30m, 15m, 1.1s | Go durations |
 
+### Trust and extra volumes
+
+`slack.tls.caConfigMap` (with `slack.tls.caKey`, default `ca.crt`) sets `CLEARANCE_CA_FILE`: the CA that signed the core's and the api's certificates, trusted for slack's calls to the core and the api only (`docs/tls.md`). To give slack a file for some other purpose, use `slack.extraVolumes` and `slack.extraVolumeMounts`: they are rendered after the chart's own volumes and mounts, as `core.extraVolumes` and `api.extraVolumes` are, and by themselves change no trust. For example, a CA bundle for an https JWKS fetch, which only that fetch reads:
+
+```yaml
+slack:
+  extraVolumes:
+    - name: jwks-ca
+      configMap: {name: idp-ca}
+  extraVolumeMounts:
+    - {name: jwks-ca, mountPath: /etc/idp-ca, readOnly: true}
+  extraEnv:
+    - {name: SSL_CERT_FILE, value: /etc/idp-ca/ca.crt}
+```
+
+The difference: `tls.caConfigMap` is the trust for the calls to the core and the api, and nothing else reads it; the extra volumes add a file only for the setting you point at it. Note that `SSL_CERT_FILE` replaces the system roots for the whole process, so a bundle set this way must also hold the roots slack needs for Slack's own endpoints.
+
 Slash commands: `/clearance link`, `status`, `dm on|off` (direct messages about changes waiting on you), `unlink`.
 
 ## Operating it
