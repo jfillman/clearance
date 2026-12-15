@@ -383,6 +383,22 @@ runs and no stored change is rewritten:
   Application again. After upgrading, hard-refresh every protected Application (`argocd app get <app> --hard-refresh`,
   or Refresh, Hard Refresh in the UI) so each one registers under its own id.
 
+## 0.71.0: an app held during the upgrade keeps its old wait Job
+
+From 0.71.0 the Argo CD plugin names its PreSync wait Job per Application, `clearance-awaiting-approval-<10 hex>`,
+instead of `clearance-awaiting-approval`. An Application that is held while you upgrade keeps the Job it already has:
+the new Job is created beside it, and the old one can stay until its deadline, `CLEARANCE_WAIT_TIMEOUT` plus 5 minutes
+after it started (24 hours and 5 minutes by default).
+
+0.71.0 and 0.72.0 still recognise the old name, so the out-of-band scan does not report that Job. 0.73.0 does not.
+Before you upgrade to 0.73.0, let the old wait Jobs end, then delete any that remain: Argo CD removes a wait Job that
+succeeds, but a failed one stays.
+
+```sh
+kubectl get jobs --all-namespaces --field-selector metadata.name=clearance-awaiting-approval
+kubectl delete job clearance-awaiting-approval --namespace <namespace>
+```
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

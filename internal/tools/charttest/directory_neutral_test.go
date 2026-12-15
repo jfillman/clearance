@@ -154,6 +154,32 @@ func TestBackstageNewValuesRenderTheSameEnv(t *testing.T) {
 	}
 }
 
+// Each deprecated value alone carries the deprecation comment, also beside directory.backstage.url; the chart's defaults do not.
+func TestEachOldBackstageValueIsMarkedDeprecated(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  string
+		want bool
+	}{
+		"only the new url":       {"", false},
+		"the old default values": {"backstage.tokenAudience=backstage,backstage.tokenExpirationSeconds=3600", false},
+		"the old audience":       {"backstage.tokenAudience=other", true},
+		"the old token's life":   {"backstage.tokenExpirationSeconds=1200", true},
+		"the old url as well":    {"backstage.url=https://old.example.com", true},
+	} {
+		args := []string{"--set", "database.existingSecret=db,directory.backstage.url=https://new.example.com"}
+		if tc.set != "" {
+			args = append(args, "--set", tc.set)
+		}
+		text, err := helm(t, args...)
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", name, err, text)
+		}
+		if got := strings.Contains(text, backstageDeprecation); got != tc.want {
+			t.Errorf("%s: deprecation comment = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
 // Both names set: the directory.backstage value wins, and the render still carries the deprecation comment.
 func TestBackstageNewValuesWin(t *testing.T) {
 	text, err := helm(t, "-f", "testdata/backstage-old-values.yaml", "--set", "directory.backstage.url=https://new.example.com",

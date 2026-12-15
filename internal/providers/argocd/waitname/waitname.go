@@ -15,8 +15,8 @@ import (
 const (
 	// Prefix starts every wait Job's name; the observe-k8s rule job-controller-wait-job accepts it too.
 	Prefix = "clearance-awaiting-approval-"
-	// Legacy is the one fixed name the plugin gave the wait Job before it carried a hash. Is accepts it for one release,
-	// so a wait Job still running during the upgrade is not reported as out-of-band; remove it in the release after.
+	// Legacy is the one fixed name the plugin gave the wait Job before 0.71.0, when it got a hash. Is accepts it in 0.71.0
+	// and 0.72.0, so a wait Job still running during the upgrade is not reported as out-of-band; it is removed in 0.73.0.
 	Legacy = "clearance-awaiting-approval"
 	// hashLen is how many hex characters of the hash the name carries: 38 characters in all, well under 63.
 	hashLen = 10

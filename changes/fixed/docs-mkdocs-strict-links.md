@@ -1,1 +1,0 @@
-- The docs build with `mkdocs build --strict` again: the links to `policy.schema.json` (core) and `clearance-yaml.schema.json` (gate) pointed outside `docs/`, and now point at the files on `main`.

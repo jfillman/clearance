@@ -13,6 +13,87 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-15
+
+### Added
+
+- Neutral group directory settings: `CLEARANCE_DIRECTORY_KIND` (`backstage`, `file`, or unset: taken from the settings
+  that are set) and, for the `backstage` kind, `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE` and
+  `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE` in the core and the api; in the clearance chart `directory.kind`,
+  `directory.backstage.url`, `directory.backstage.tokenFile` (a token file you mount instead of the projected one) and
+  `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([docs/directory.md](docs/directory.md#kinds-and-settings)). An install that sets
+  only the old names renders and runs as before.
+
+### Changed
+
+- Docs: clearance-api, core, evidence, index, install, cli, slack, tls, terraform-gate and the observe-k8s, observe-pipeline and observe-aws pages and the audit-flag runbook now read for a reader with no Hangar cluster: neutral example names, no environment-specific rollout detail, and plain kubectl, openssl and node steps instead of a platform tool. The default on-behalf-of header is stated as `X-Clearance-On-Behalf-Of`. No behaviour changes.
+
+- The name guard (`internal/tools/namecheck`) now covers the docs: every file under `docs/` and `README.md` has a
+  per-file line count in `allow-docs.txt`, which may only shrink, like `allow.txt` for the code. Either list fails when
+  a count is higher than the file's real count or names a file that is gone. CI prints both totals.
+
+- Docs: `docs/gate.md` and `docs/provenance-app.md` are reworded for a reader outside the platform the product was built
+  in: neutral example names, no platform-specific wiring, every rule unchanged. Headings that named a host, a platform or
+  a deployment date were renamed in both files, so links from outside the repository to those headings' old anchors no
+  longer reach the section.
+
+- The agent-definition schema is now Clearance's own, `schemas/agent-definition.schema.json` (still published as the
+  release asset `agent-definition.schema.json`, now with an `$id` under the product's schema base). It accepts profile
+  sections it does not know: the profile names the sections the core reads (`tierCeiling`, `tools`, `repos`, `models`,
+  `network`, `compute`, `limits`, `apis`), and any other profile key must be an object, which the core passes through
+  unread (`RawProfile`) for a policy bundle to read. Every definition the previous schema accepted parses and tiers as
+  before. A platform that wants its own sections checked validates its definitions against a stricter schema of its
+  own; the previous byte-for-byte comparison with another project's schema is gone.
+
+- The core's README, NOTICE and docs/index.md call Clearance "part of the Hangar platform family" and no longer say where it runs or what deploys it; Go and chart comments describe the behaviour instead of a lab. The `catalog.read` tool description in `core.json` now reads "Search a service catalog". `core.json` is part of the core policy version (the digest over the core rules and tools that every decision records as `policy.version`), so that version changes with this release; the rules and tiers are unchanged.
+
+- The Argo CD plugin's old wait Job name, `clearance-awaiting-approval`, is still recognised in this release, so an
+  upgrade straight from 0.70.0 does not report a running wait Job as out-of-band. Recognition of it is removed in 0.73.0
+  ([docs/upgrade.md](docs/upgrade.md#0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job)).
+
+### Deprecated
+
+- `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`), replaced by `CLEARANCE_DIRECTORY_URL` and
+  `CLEARANCE_DIRECTORY_TOKEN_FILE`, and the clearance chart's `backstage.url`, `backstage.tokenAudience` and
+  `backstage.tokenExpirationSeconds` (`D-backstage-values`), replaced by `directory.backstage.url`,
+  `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds`. The new name
+  wins when both are set; the old names log one warning at start (the env) or carry a comment in the render (the chart
+  values). Earliest removal: 0.74.0, and not before 2027-03-16 ([docs/deprecations.md](docs/deprecations.md)).
+
+### Fixed
+
+- The gate no longer treats an empty owner group as a group a person can be in: a change with no owner group is refused
+  `DG-NO-OWNER` by construction, whatever the person's group set holds. Comment fixes only elsewhere.
+
+- `docs/install.md` now lists the `ledger.*` values and has an "Install a witness" section (keys, the `clearance-witness`
+  chart, the witness policy, the egress rule). The ledger runbook in `docs/core.md` no longer says a witness outage shows
+  in `ledger:` log lines: it shows in the transparency-log library's lines, and `/readyz`, `clearance_ledger_state` and
+  `ClearanceLedgerStalled` are the signals to watch.
+
+- The docs build with `mkdocs build --strict` again: the links to `policy.schema.json` (core) and `clearance-yaml.schema.json` (gate) pointed outside `docs/`, and now point at the files on `main`.
+
+- `GET /v1/evidence` and its counts for one session or one task no longer scan the whole evidence chain, and neither does
+  the lookup of who opened each task, which is part of every read by a person who is not an auditor. On a chain of
+  millions of records these reads passed the statement timeout and answered 503 `read failed`. The core builds three small
+  partial indexes in the background after it starts (`clearance_evidence_session`, `clearance_evidence_task`,
+  `clearance_evidence_session_open`); until they are valid, the reads are as slow as before.
+
+- Test and CI flakes: `tools/fuzz-all.sh` no longer fails a fuzz target whose run ends on `-fuzztime` with only the
+  Go fuzzer's own "context deadline exceeded" (a race in the fuzz coordinator at the end of a time-limited run; a
+  saved input or any other failure still fails the job); the plugin's outage-at-the-boundary test reads the render's
+  deadline and starts the core call at it instead of racing a render against its deadline; the per-event latency bound
+  is checked without the race detector, in its own CI step that must pass; and the admission-policy harness waits up
+  to 180 s for the API server, starts it once more on failure and prints the tail of its logs.
+
+- clearance-witness: a witness with no saved state now accepts the first checkpoint it is sent, including an empty
+  log's (size 0). Before, it refused an empty log's checkpoint as a different tree of the same size, so a fresh
+  install with no records reported the ledger `witness-rejected` (`holding: true`, `ClearanceLedgerStalled`
+  pending) until the first record. A different root at a size the witness has stored is still refused.
+
+- The core chart's NOTES no longer say there is no group directory when a directory file is configured
+  (`directory.groups`, `directory.apps` or `directory.existingConfigMap`); the note now appears only when neither
+  `backstage.url` nor a directory file is set.
+
 ## [0.71.0] - 2026-12-15
 
 ### Added

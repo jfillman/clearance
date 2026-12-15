@@ -20,8 +20,9 @@ NOTE: the api uses the core's database credentials (opened read-only). Prefer a 
 {{- if not (or (include "clearance.backstage" . | fromYaml).url (include "clearance.directoryOn" .)) }}
 NOTE: no directory.backstage.url and no directory file, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
 {{- end }}
-{{- if .Values.backstage.url }}
-DEPRECATED: backstage.url and backstage.tokenAudience are now directory.backstage.url and directory.backstage.tokenAudience.
+{{- if include "clearance.backstageDeprecated" . }}
+DEPRECATED: backstage.url, backstage.tokenAudience and backstage.tokenExpirationSeconds are now directory.backstage.url,
+            directory.backstage.tokenAudience and directory.backstage.tokenExpirationSeconds.
             The old names still work until their removal (docs/deprecations.md, D-backstage-values).
 {{- end }}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}

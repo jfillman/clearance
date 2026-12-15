@@ -490,7 +490,7 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_DIRECTORY_KIND
   value: {{ . | quote }}
 {{- end }}
-{{- if .Values.backstage.url }}
+{{- if include "clearance.backstageDeprecated" . }}
 # DEPRECATED (D-backstage-values): backstage.url and backstage.tokenAudience; use directory.backstage.url and directory.backstage.tokenAudience
 {{- end }}
 {{- $bs := include "clearance.backstage" . | fromYaml }}
@@ -542,6 +542,12 @@ tokenAudience: {{ $n.tokenAudience | default $old.tokenAudience | quote }}
 tokenExpirationSeconds: {{ int ($n.tokenExpirationSeconds | default $old.tokenExpirationSeconds | default 3600) }}
 project: {{ if and $url (not $n.tokenFile) }}true{{ else }}false{{ end }}
 neutral: {{ if $neutral }}true{{ else }}false{{ end }}
+{{- end -}}
+
+{{/* Non-empty when any deprecated backstage.* value is set: the url, or a token setting that is not the chart's default. */}}
+{{- define "clearance.backstageDeprecated" -}}
+{{- $old := .Values.backstage | default dict -}}
+{{- if or $old.url (ne ($old.tokenAudience | default "backstage") "backstage") (ne (int ($old.tokenExpirationSeconds | default 3600)) 3600) -}}true{{- end -}}
 {{- end -}}
 
 {{/* The file group directory: on when directory.groups, directory.apps or directory.existingConfigMap is set. It replaces
