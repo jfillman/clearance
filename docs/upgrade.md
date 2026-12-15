@@ -390,8 +390,14 @@ instead of `clearance-awaiting-approval`. An Application that is held while you 
 the new Job is created beside it, and the old one can stay until its deadline, `CLEARANCE_WAIT_TIMEOUT` plus 5 minutes
 after it started (24 hours and 5 minutes by default).
 
-0.71.0 and 0.72.0 still recognise the old name, so the out-of-band scan does not report that Job. 0.73.0 does not:
-when you upgrade to it from 0.70.0 or older, first let the old wait Jobs end.
+0.71.0 and 0.72.0 still recognise the old name, so the out-of-band scan does not report that Job. 0.73.0 does not.
+Before you upgrade to 0.73.0, let the old wait Jobs end, then delete any that remain: Argo CD removes a wait Job that
+succeeds, but a failed one stays.
+
+```sh
+kubectl get jobs --all-namespaces --field-selector metadata.name=clearance-awaiting-approval
+kubectl delete job clearance-awaiting-approval --namespace <namespace>
+```
 
 ## Adding a migration
 
