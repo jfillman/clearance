@@ -678,6 +678,7 @@ from its release PR and `<app>` its name:
    passes, and the statement's `predicate.release.id` is the same release id.
 5. The live Rollout (`kubectl -n <ns> get rollout -o jsonpath='{.metadata.annotations}'`) carries
    `clearance.hangar.io/release` (needs the CMP of this change) and `clearance.hangar.io/grant` equal to the change id.
+   (Illustrative: the annotation keys shown are the legacy default names until a product domain is set, see product-domain.md.)
 
 ### Card changes this pass recommends
 
