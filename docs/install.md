@@ -412,3 +412,5 @@ the head they saw and fork it. So:
   session read-only. Give them a read-only role.
 - High availability is the database's (CNPG instances) and the api's (replicas), not the core's: the core restarts
   in seconds, and callers fail closed meanwhile.
+
+This line names the Hangar platform, to show the guard failing.
