@@ -24,6 +24,9 @@ HERE = Path(__file__).resolve().parent
 ARGO = "system:serviceaccount:argocd-apps:argocd-application-controller"
 AGENT = "system:serviceaccount:clearance-system:clearance-argocd-agent"
 OTHER = "system:serviceaccount:default:somebody-else"
+KCM = "system:kube-controller-manager"
+HPA = "system:serviceaccount:kube-system:horizontal-pod-autoscaler"
+PERSON = "alice@example.com"
 # the cluster's own controllers that delete a grant besides the agent (clearance-grant-writer admits their DELETE only)
 NSC = "system:serviceaccount:kube-system:namespace-controller"
 GC = "system:serviceaccount:kube-system:generic-garbage-collector"
@@ -109,6 +112,16 @@ def deploy(name, rendered, ns="prot"):
             "metadata": {"name": name, "namespace": ns, "annotations": {"clearance.hangar.io/rendered": rendered}},
             "spec": {"selector": {"matchLabels": {"a": "b"}},
                      "template": {"metadata": {"labels": {"a": "b"}}, "spec": {"containers": [{"name": "c", "image": "busybox"}]}}}}
+
+
+def endpoints(name, ns="prot"):
+    return {"apiVersion": "v1", "kind": "Endpoints", "metadata": {"name": name, "namespace": ns},
+            "subsets": [{"addresses": [{"ip": "10.1.2.3"}], "ports": [{"port": 80}]}]}
+
+
+def endpointslice(name, ns="prot"):
+    return {"apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice", "metadata": {"name": name, "namespace": ns},
+            "addressType": "IPv4", "endpoints": [{"addresses": ["10.1.2.3"]}], "ports": [{"port": 80}]}
 
 
 WAIT_IMAGE = "registry.invalid/clearance-wait@sha256:" + "0" * 64
@@ -211,7 +224,7 @@ def platform_policies(deny, *sets):
             d["spec"]["validationActions"] = ["Deny", "Audit"] if deny else ["Warn", "Audit"]
             if "paramRef" in d["spec"]:
                 d["spec"]["paramRef"]["parameterNotFoundAction"] = "Deny" if deny else "Allow"
-    assert len(docs) == 4, len(docs)
+    assert len(docs) == 6, len(docs)
     return docs
 
 
@@ -473,8 +486,9 @@ def run(deny):
         check("not matched: a cluster-scoped Namespace labelled protected (scope: Namespaced)", True,
               sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace",
                  "metadata": {"name": "prot2", "labels": {"clearance.hangar.io/protected": "true"}}}, ARGO))
-        check("not matched: the scale subresource as Argo", True,
-              sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":2}}'], who=ARGO))
+        check("refuse: the scale subresource as Argo (clearance-argocd-limits)", False,
+              sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":2}}'], who=ARGO),
+              "subresource in a protected namespace")
 
         print(f"-- the injected PreSync wait Job, exactly as the CMP builds it ({mode})")
         check("admit: the Job exactly as the CMP builds it, no stamp, no grant entry", True,
@@ -839,7 +853,7 @@ def run_bypass(deny):
         other_ns_argo = "system:serviceaccount:other-ns:argocd-application-controller"
         same_ns_sa = "system:serviceaccount:argocd-apps:some-other-sa"
         other_ns_agent = "system:serviceaccount:other-ns:clearance-argocd-agent"
-        for who in (ARGO, AGENT, OTHER, other_ns_argo, same_ns_sa, other_ns_agent):
+        for who in (ARGO, AGENT, OTHER, other_ns_argo, same_ns_sa, other_ns_agent, KCM, HPA, PERSON):
             need(["create", "clusterrolebinding", "t-" + who.replace(":", "-"), "--clusterrole=cluster-admin", "--user=" + who])
         need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
         need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "open"}})
@@ -860,6 +874,15 @@ def run_bypass(deny):
               '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
         need(["create", "-f", "-"], cm("app-cm", H1), ARGO)
         need(["create", "-f", "-"], deploy("web", H2), ARGO)
+        need(["create", "-f", "-"], deploy("free-web", H2, ns="open"), ARGO)
+        # clearance-argocd-limits has no param: wait until it answers (an Endpoints write as Argo is refused or warned about)
+        for _ in range(60):
+            ok, out = k.kubectl(["create", "--dry-run=server", "-f", "-"], endpoints("limits-probe"), ARGO)
+            if "clearance-argocd-limits" in out:  # refused (Deny) or warned about (Warn)
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("clearance-argocd-limits never took effect: " + out)
 
         print(f"-- who is matched: other identities, the same names in another namespace ({mode})")
         check("not matched: a service account in Argo's namespace with another name writes an unstamped object", True,
@@ -876,7 +899,9 @@ def run_bypass(deny):
         sh(["delete", "clearancegrant", "by-argo", "-n", "prot", "--ignore-not-found"], who=AGENT)
         check("refuse: Argo's controller cannot write status.valid on the grant", False,
               sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
-                  '{"status":{"valid":true}}'], who=ARGO), "only the Clearance grant-sync agent")
+                  '{"status":{"valid":true}}'], who=ARGO),
+              # refused by clearance-grant-writer and by clearance-argocd-limits (a subresource); Deny shows whichever answers first
+              "ValidatingAdmissionPolicy 'clearance-")
         check("refuse: Argo's controller cannot edit the grant's objects (add a key it wants admitted)", False,
               sh(["patch", "clearancegrant", "g1", "-n", "prot", "--type=merge", "-p",
                   json.dumps({"spec": {"objects": {"/ConfigMap/sneak": {"rendered": H3, "changed": True}}}})], who=ARGO),
@@ -1020,14 +1045,17 @@ def run_bypass(deny):
               "clearance-protected-writes" if deny else None)
 
         print(f"-- subresources and dry-run ({mode})")
-        check("not matched: the status subresource of a Deployment as Argo (matchCondition: main resource only)", True,
+        # clearance-argocd-limits: any subresource write by Argo's controller in a protected namespace is refused.
+        check("refuse: the status subresource of a Deployment as Argo", False,
               sh(["patch", "deployment", "web", "-n", "prot", "--subresource=status", "--type=merge", "-p",
-                  '{"status":{"observedGeneration":1}}'], who=ARGO),
-              gap="a subresource write by Argo's controller is not matched: status and scale are not stamped. The main resource stays "
-                  "gated, and spec cannot be changed through them for Deployments (scale reaches spec.replicas only) (tracked by the architect (M-88))")
-        check("not matched: the scale subresource changes spec.replicas of a listed Deployment with no stamp change", True,
+                  '{"status":{"observedGeneration":1}}'], who=ARGO), "deployments/status subresource in a protected namespace")
+        check("refuse: the scale subresource cannot change spec.replicas of a listed Deployment as Argo", False,
               sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":3}}'], who=ARGO),
-              gap="spec.replicas is writable through /scale by Argo's controller with no grant check (by design: the gate is on the main resource) (tracked by the architect (M-88))")
+              "deployments/scale subresource in a protected namespace")
+        check("admit: an HPA's scale write (the horizontal-pod-autoscaler controller is not Argo)", True,
+              sh(["patch", "deployment", "web", "-n", "prot", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":2}}'], who=HPA))
+        check("not matched: Argo's scale write in an unprotected namespace", True,
+              sh(["patch", "deployment", "free-web", "-n", "open", "--subresource=scale", "--type=merge", "-p", '{"spec":{"replicas":2}}'], who=ARGO))
         check("dry-run: a create of an unlisted object by Argo is refused like a real one", False,
               sh(["create", "--dry-run=server", "-f", "-"], cm("dry-unlisted", H1), ARGO), "does not list /ConfigMap/dry-unlisted")
         check("dry-run: an update of a listed object at a wrong hash is refused", False,
@@ -1044,12 +1072,29 @@ def run_bypass(deny):
               sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Event", "metadata": {"name": "ev1", "namespace": "prot"},
                  "involvedObject": {"kind": "ConfigMap", "name": "app-cm", "namespace": "prot"}, "reason": "x", "message": "m",
                  "type": "Normal"}, ARGO))
-        check("excluded: an Endpoints object in the protected namespace written by Argo without a stamp", True,
-              sh(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Endpoints", "metadata": {"name": "ep1", "namespace": "prot"},
-                 "subsets": [{"addresses": [{"ip": "10.1.2.3"}], "ports": [{"port": 80}]}]}, ARGO),
-              gap="Endpoints, EndpointSlices, Events and Leases are excluded from the policy so the control plane keeps working; "
-                  "Argo's controller can write them in a protected namespace with no stamp or grant entry (an Endpoints object can steer a "
-                  "selector-less Service) (tracked by the architect (M-88))")
+        # Endpoints and EndpointSlices are excluded from the protected-writes policy for the control plane; clearance-argocd-limits
+        # refuses them to Argo's controller (an Endpoints object can steer a selector-less Service).
+        check("refuse: an Endpoints object in the protected namespace written by Argo", False,
+              sh(["create", "-f", "-"], endpoints("ep1"), ARGO), "may not write endpoints in a protected namespace")
+        check("refuse: an EndpointSlice in the protected namespace written by Argo", False,
+              sh(["create", "-f", "-"], endpointslice("es1"), ARGO), "may not write endpointslices in a protected namespace")
+        need(["apply", "-f", "-"], endpoints("ep-kcm"), KCM)
+        need(["apply", "-f", "-"], endpointslice("es-kcm"), KCM)
+        check("refuse: an update of an Endpoints object by Argo", False,
+              sh(["label", "endpoints", "ep-kcm", "-n", "prot", "x=y", "--overwrite"], who=ARGO), "may not write endpoints")
+        check("refuse: a delete of an EndpointSlice by Argo", False,
+              sh(["delete", "endpointslice", "es-kcm", "-n", "prot", "--dry-run=server"], who=ARGO), "may not write endpointslices")
+        check("admit: the kube-controller-manager creates Endpoints in the protected namespace", True,
+              sh(["create", "-f", "-"], endpoints("ep-kcm2"), KCM))
+        check("admit: the kube-controller-manager updates Endpoints in the protected namespace", True,
+              sh(["apply", "-f", "-"], dict(endpoints("ep-kcm"), subsets=[{"addresses": [{"ip": "10.1.2.4"}], "ports": [{"port": 80}]}]), KCM))
+        check("admit: the kube-controller-manager creates an EndpointSlice in the protected namespace", True,
+              sh(["create", "-f", "-"], endpointslice("es-kcm2"), KCM))
+        check("admit: the kube-controller-manager updates an EndpointSlice in the protected namespace", True,
+              sh(["label", "endpointslice", "es-kcm", "-n", "prot", "x=y", "--overwrite"], who=KCM))
+        check("admit: the kube-controller-manager deletes an EndpointSlice in the protected namespace", True,
+              sh(["delete", "endpointslice", "es-kcm2", "-n", "prot"], who=KCM))
+        check("not matched: Argo writes Endpoints in an unprotected namespace", True, sh(["create", "-f", "-"], endpoints("ep-open", ns="open"), ARGO))
         check("excluded: a Lease in the protected namespace written by Argo without a stamp", True,
               sh(["create", "-f", "-"], {"apiVersion": "coordination.k8s.io/v1", "kind": "Lease", "metadata": {"name": "l1", "namespace": "prot"},
                  "spec": {"holderIdentity": "x"}}, ARGO))
@@ -1060,10 +1105,30 @@ def run_bypass(deny):
               sh(["label", "namespace", "open", "clearance.hangar.io/protected=false"]))
         check("not matched: Argo writes an unstamped object in a namespace labelled protected=false", True,
               sh(["create", "-f", "-"], cm("free2", None, ns="open"), ARGO))
-        check("not matched: Argo (cluster-admin) removes the protected label from its own namespace (Namespace is cluster-scoped)", True,
-              sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=ARGO),
-              gap="anyone who can patch the Namespace, Argo's controller included, lifts the gate by removing the label; the policy cannot "
-                  "see a cluster-scoped write. RBAC on namespaces is the control (docs/install-openshift.md); the agent re-applies its label (tracked by the architect (M-88))")
+        # clearance-argocd-limits: Argo's controller cannot take the label off (it is the gate's namespace selector).
+        check("refuse: Argo (cluster-admin) removes the protected label from its namespace", False,
+              sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=ARGO), "may not remove clearance.hangar.io/protected=true")
+        sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])  # Warn lets it land: put it back
+        check("refuse: Argo sets the protected label to another value", False,
+              sh(["label", "namespace", "prot", "clearance.hangar.io/protected=false", "--overwrite"], who=ARGO),
+              "may not remove clearance.hangar.io/protected=true")
+        sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
+        check("refuse: Argo replaces the Namespace with no labels at all", False,
+              sh(["replace", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot"}}, ARGO),
+              "may not remove clearance.hangar.io/protected=true")
+        sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
+        for sub in ("status", "finalize"):  # a PUT to either subresource carries the labels too
+            ns = json.loads(sh(["get", "namespace", "prot", "-o", "json"])[1])
+            ns["metadata"]["labels"].pop("clearance.hangar.io/protected", None)
+            check(f"refuse: Argo drops the protected label through namespaces/{sub}", False,
+                  sh(["replace", "--subresource=" + sub, "-f", "-"], ns, ARGO), "may not remove clearance.hangar.io/protected=true")
+            sh(["label", "namespace", "prot", "clearance.hangar.io/protected=true", "--overwrite"])
+        check("admit: Argo updates the protected Namespace and keeps the label", True,
+              sh(["label", "namespace", "prot", "example.com/team=a", "--overwrite"], who=ARGO))
+        check("admit: a person with RBAC on Namespaces removes the protected label by hand", True,
+              sh(["label", "namespace", "prot", "clearance.hangar.io/protected-"], who=PERSON))
+        check("admit: after that, Argo's write of the same Namespace without the label", True,
+              sh(["replace", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"example.com/team": "a"}}}, ARGO))
         # admission reads namespace labels from an informer cache: wait until a dry-run create is admitted with no warning
         deadline = time.time() + 30
         while True:

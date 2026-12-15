@@ -471,7 +471,7 @@ installer that renders the policy itself is unchanged, and `providers/argocd/crd
 chart template, so there is one source. Warn until `gate.enforce`.
 
 **The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
-`clearance-protected-writes` and `clearance-grant-writer` and their two bindings when `admission.enabled` is true (default
+`clearance-protected-writes`, `clearance-argocd-limits` and `clearance-grant-writer` and their three bindings when `admission.enabled` is true (default
 false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
 (`<namespace>/<name>`, the only identity that may write a protected namespace; required, the render fails naming it when
 missing; OpenShift GitOps' is typically `openshift-gitops/openshift-gitops-argocd-application-controller`), the agent's own
@@ -501,6 +501,26 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   the grant to list the object's key at exactly that stamp. `auditAnnotations` carries `grant: <name>`. **One**
   binding, `paramRef` by selector `clearance.hangar.io/active=true` with no namespace: the grant is read from the
   object's own namespace, and the agent keeps exactly one active per namespace.
+- **`clearance-argocd-limits`** (no param, so it matches nobody but Argo CD's application controller and never touches
+  the control plane) closes what the protected-writes policy cannot see. In a namespace labelled
+  `clearance.hangar.io/protected=true` it refuses the controller's write to **any subresource** (`/scale` would change
+  `spec.replicas` with no stamp, `/status` is not stamped either), and its **CREATE, UPDATE or DELETE of Endpoints or
+  EndpointSlices**. Those two are excluded from the protected-writes policy because the controller-manager writes them
+  and a Deny binding with no grant would refuse it; an Endpoints object kept in Git can steer a selector-less Service
+  to any address, so **Endpoints and EndpointSlices managed from Git are refused in a protected namespace** (use a
+  Service selector, or an `ExternalName` Service, or keep them outside the protected namespace). The controller-manager,
+  an HPA's `scale` write and people are not matched. Cluster-scoped, it refuses the controller's **UPDATE of a Namespace (or of its `status` or `finalize`
+  subresource, which carry the labels too) that carries `clearance.hangar.io/protected=true` and would no longer**: the label is the gate's namespace selector, so
+  removing it would lift the gate. It finds the protected namespace through `namespaceObject` and the old Namespace,
+  not a `namespaceSelector`, because a selector on a Namespace UPDATE is matched against the new labels. Its binding
+  follows `gate.enforce` like the others (Warn or Deny, always Audit).
+- **Unprotecting a namespace.** A person with RBAC on Namespaces removes the label by hand,
+  `kubectl label namespace <ns> clearance.hangar.io/protected-` (with a product domain, the same legacy label key: it is
+  not migrated yet), and only then is the Git change that drops the label merged. If the application self-heals, pause self-heal (or
+  auto-sync) on it first, or Argo CD puts the label back before the change merges; turn it on again after the sync. Until the person acts, Argo CD's sync
+  of that change is refused and the application shows the refusal, which is the intended signal. The person's change
+  is an ordinary API write, so the cluster's audit log records who made it. Once the label is gone, Argo's write of the
+  Namespace without it is admitted.
 - **`clearance-grant-writer`** admits CREATE and UPDATE (and `/status`) of a ClearanceGrant only from
   `system:serviceaccount:clearance-system:clearance-argocd-agent`. It matches DELETE too: the agent, and two of the
   cluster's own controllers, `system:serviceaccount:kube-system:namespace-controller` (it deletes the grants with their
@@ -519,10 +539,12 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   control plane writes on its own and Argo never applies (`clearancegrants`, events, endpoints, endpointslices,
   leases); and Deny with no grant freezes the namespace's controllers (a ReplicaSet cannot create Pods) until a grant
   is active. That is the fail-closed outcome the design wants, but it is why Warn uses `Allow`.
-- **Envtest** (`providers/argocd/crd/test_admission.py`, CI `admission-policy`, 189 checks over both modes): admit (listed
+- **Envtest** (`providers/argocd/crd/test_admission.py`, CI `admission-policy`, over both modes): admit (listed
   ConfigMap and Deployment, an update; a carried tree's hash, below); refuse (unlisted, wrong hash on create and update, no stamp, `generateName`
   with no name, expired grant, grant with no status, two active grants, no active grant); not matched (another
-  writer, another service account, an unprotected namespace, a labelled Namespace object, the `scale` subresource);
+  writer, another service account, an unprotected namespace, a labelled Namespace object); `clearance-argocd-limits`
+  (Argo's `scale` and `status` writes, Endpoints and EndpointSlices, and removal of the protected label refused; the
+  controller-manager's Endpoints and EndpointSlice writes, an HPA's `scale`, and a person's removal of the label admitted);
   grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
 - **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled

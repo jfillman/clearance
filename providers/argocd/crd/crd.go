@@ -6,7 +6,9 @@
 // and Policy turns an installer's rendered legacy policy file into the product domain's pair of policies, which run
 // BESIDE the legacy ones through steps 1 and 2 and alone from step 3:
 //
-//   - names: clearance-protected-writes.D and clearance-grant-writer.D (the legacy policies keep theirs);
+//   - names: clearance-protected-writes.D, clearance-argocd-limits.D and clearance-grant-writer.D (the legacy policies
+//     keep theirs); clearance-argocd-limits has no param and reads only the legacy protected label, so its copy is the
+//     same policy under the domain's name;
 //   - the parameter is D's ClearanceGrant, selected by D/active; the stamp read is D/rendered; D's grants are the ones
 //     the protected-writes policy excludes and only the agent writes;
 //   - steps 1 and 2: a match condition limits the policy to objects that carry D/rendered (the legacy policy, still
@@ -43,6 +45,7 @@ var (
 const (
 	ProtectedWrites = "clearance-protected-writes"
 	GrantWriter     = "clearance-grant-writer"
+	ArgoCDLimits    = "clearance-argocd-limits"
 )
 
 // PolicyName is a legacy policy's (or binding's) name under the product domain.
@@ -63,7 +66,7 @@ func CRD(n product.Names) []byte {
 }
 
 var (
-	nameLineRx  = regexp.MustCompile(`(?m)^(\s*(?:name|policyName): )(clearance-protected-writes|clearance-grant-writer)\s*$`)
+	nameLineRx  = regexp.MustCompile(`(?m)^(\s*(?:name|policyName): )(clearance-protected-writes|clearance-argocd-limits|clearance-grant-writer)\s*$`)
 	paramKindRx = regexp.MustCompile(`paramKind: \{apiVersion: ` + regexp.QuoteMeta(product.LegacyDomain) + `/`)
 	groupRx     = regexp.MustCompile(`apiGroups: \["` + regexp.QuoteMeta(product.LegacyDomain) + `"\]`)
 	activeRx    = regexp.MustCompile(`matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/active: "true"\}`)
@@ -94,8 +97,8 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		rx   *regexp.Regexp
 		n    int
 		what string
-	}{{nameLineRx, 6, "policy and binding names"}, {paramKindRx, 1, "paramKind"}, {groupRx, 2, "grant API groups"},
-		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 2, "matchConditions"}} {
+	}{{nameLineRx, 9, "policy and binding names"}, {paramKindRx, 1, "paramKind"}, {groupRx, 2, "grant API groups"},
+		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 3, "matchConditions"}} {
 		if err := need(c.rx, c.n, c.what); err != nil {
 			return nil, err
 		}

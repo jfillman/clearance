@@ -68,7 +68,7 @@ def main():
     legacy_policies = load_policies(deny=True)
     # The installer's render, as text (the command reads the file's own layout): Deny, both fields flipped.
     text = (HERE / "admission.yaml").read_text()
-    assert text.count("validationActions: [Warn, Audit]") == 3 and text.count("    parameterNotFoundAction: Allow") == 1
+    assert text.count("validationActions: [Warn, Audit]") == 4 and text.count("    parameterNotFoundAction: Allow") == 1
     text = text.replace("validationActions: [Warn, Audit]", "validationActions: [Deny, Audit]").replace(
         "    parameterNotFoundAction: Allow", "    parameterNotFoundAction: Deny")
     legacy_file = work / "admission-deny.yaml"

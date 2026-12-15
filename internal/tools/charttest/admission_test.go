@@ -54,6 +54,7 @@ func policyThenBinding(t *testing.T, stream string) string {
 	}
 	p, b := "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"
 	return pick(p, "clearance-protected-writes") + "---\n" + pick(b, "clearance-protected-writes") + "---\n" +
+		pick(p, "clearance-argocd-limits") + "---\n" + pick(b, "clearance-argocd-limits") + "---\n" +
 		pick(p, "clearance-grant-writer") + "---\n" + pick(b, "clearance-grant-writer")
 }
 
@@ -74,8 +75,8 @@ func TestAdmissionPolicyFileIsTheChartsRender(t *testing.T) {
 			"regenerate it with UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender")
 	}
 	// A render that matched because both sides were empty proves nothing.
-	if strings.Count(want, "kind: ValidatingAdmissionPolicy\n") != 2 || strings.Count(want, "kind: ValidatingAdmissionPolicyBinding\n") != 2 {
-		t.Fatal("the render is not two policies and two bindings")
+	if strings.Count(want, "kind: ValidatingAdmissionPolicy\n") != 3 || strings.Count(want, "kind: ValidatingAdmissionPolicyBinding\n") != 3 {
+		t.Fatal("the render is not three policies and three bindings")
 	}
 }
 
@@ -140,8 +141,8 @@ func TestAdmissionNeedsTheControllerIdentity(t *testing.T) {
 // With no CA ConfigMap and no previous URL the policy carries neither, and still parses.
 func TestAdmissionWithoutTheOptionalPins(t *testing.T) {
 	out := admissionRender(t, "--set", "waitJob.caConfigMap=", "--set", "waitJob.previousURL=")
-	if len(decodeDocs(t, out)) != 4 {
-		t.Fatal("not four documents")
+	if len(decodeDocs(t, out)) != 6 {
+		t.Fatal("not six documents")
 	}
 	for _, w := range []string{"clearance-ca", "ca-bundle", "previous"} {
 		if strings.Contains(out, w+"'") || strings.Contains(out, "'"+w) {
@@ -209,6 +210,60 @@ func TestAdmissionWaitJobPlatformIDs(t *testing.T) {
 		off, err := helmAgent(t, args...)
 		if err != nil || strings.Contains(off, "--wait-pod-ids") {
 			t.Errorf("%s: the default render passes --wait-pod-ids: %v", f, err)
+		}
+	}
+}
+
+// CF-24: clearance-argocd-limits, with no param and the same binding action as the gate, is rendered beside the gate's
+// policies, named with the product-domain suffix when one is set, and always reads the legacy protected label.
+func TestAdmissionArgoCDLimits(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+	}{{"clearance-argocd-limits", nil},
+		{"clearance-argocd-limits.clearance.example", []string{"--set", "productDomain=clearance.example", "--set", "domainMigration.step=3"}}} {
+		for _, deny := range []bool{false, true} {
+			args := c.args
+			action := "Warn"
+			if deny {
+				args = append(append([]string{}, args...), "--set", "gate.enforce=true", "--set", "grantExpiry.enabled=true", "--set", "grantExpiry.enforce=true")
+				action = "Deny"
+			}
+			docs := decodeDocs(t, admissionRender(t, args...))
+			p, b := docs["ValidatingAdmissionPolicy/<nil>/"+c.name], docs["ValidatingAdmissionPolicyBinding/<nil>/"+c.name]
+			if p == nil || b == nil {
+				t.Fatalf("%s (%s): the policy or its binding is not rendered", c.name, action)
+			}
+			if get(p, "spec", "paramKind") != nil || get(b, "spec", "paramRef") != nil {
+				t.Errorf("%s: the policy must take no param", c.name)
+			}
+			if get(b, "spec", "policyName") != c.name || fmt.Sprint(get(b, "spec", "validationActions")) != "["+action+" Audit]" {
+				t.Errorf("%s (%s): binding %v %v", c.name, action, get(b, "spec", "policyName"), get(b, "spec", "validationActions"))
+			}
+			if get(p, "spec", "failurePolicy") != "Fail" || get(p, "spec", "matchConstraints", "namespaceSelector") != nil {
+				t.Errorf("%s: want failurePolicy Fail and no namespaceSelector (a Namespace UPDATE is matched on its new labels)", c.name)
+			}
+			conds, _ := get(p, "spec", "matchConditions").([]any)
+			if len(conds) != 1 {
+				t.Fatalf("%s: %d match conditions, want 1 (the user)", c.name, len(conds))
+			}
+			user, _ := get(conds[0], "expression").(string)
+			if !strings.Contains(user, "'system:serviceaccount:argocd-apps:argocd-application-controller'") || !strings.HasPrefix(user, "has(request.userInfo)") {
+				t.Errorf("%s: the user condition is %q", c.name, user)
+			}
+			vars := fmt.Sprint(get(p, "spec", "variables"))
+			if !strings.Contains(vars, "'clearance.hangar.io/protected'") || strings.Count(vars, "variables.label in ") != 3 || strings.Contains(vars, "clearance.example") {
+				t.Errorf("%s: the variables do not read the legacy protected label: %s", c.name, vars)
+			}
+			rules := fmt.Sprint(get(p, "spec", "matchConstraints", "resourceRules"))
+			for _, w := range []string{"*/*", "endpoints", "endpointslices", "namespaces"} {
+				if !strings.Contains(rules, w) {
+					t.Errorf("%s: the rules lack %s: %s", c.name, w, rules)
+				}
+			}
+			if vs, _ := get(p, "spec", "validations").([]any); len(vs) != 3 {
+				t.Errorf("%s: %d validations, want 3", c.name, len(vs))
+			}
 		}
 	}
 }

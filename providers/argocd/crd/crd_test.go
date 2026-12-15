@@ -1,6 +1,7 @@
 package crd
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -55,16 +56,19 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 		}
 		s := string(out)
 		d := docs(t, out)
-		if len(d) != 4 {
+		if len(d) != 6 {
 			t.Fatalf("step %d: %d documents", step, len(d))
 		}
 		names := []string{}
 		for _, x := range d {
 			names = append(names, get(x, "metadata", "name").(string))
 		}
-		want := "clearance-protected-writes.clearance.example clearance-protected-writes.clearance.example clearance-grant-writer.clearance.example clearance-grant-writer.clearance.example"
+		want := "clearance-protected-writes.clearance.example clearance-protected-writes.clearance.example " +
+			"clearance-argocd-limits.clearance.example clearance-argocd-limits.clearance.example " +
+			"clearance-grant-writer.clearance.example clearance-grant-writer.clearance.example"
 		if strings.Join(names, " ") != want || get(d[1], "spec", "policyName") != "clearance-protected-writes.clearance.example" ||
-			get(d[3], "spec", "policyName") != "clearance-grant-writer.clearance.example" {
+			get(d[3], "spec", "policyName") != "clearance-argocd-limits.clearance.example" ||
+			get(d[5], "spec", "policyName") != "clearance-grant-writer.clearance.example" {
 			t.Fatalf("step %d names: %v", step, names)
 		}
 		if get(d[0], "spec", "paramKind", "apiVersion") != "clearance.example/v1" ||
@@ -83,6 +87,11 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 			if c.(map[string]any)["name"] == "product-domain-stamp" {
 				deferred = true
 			}
+		}
+		// CF-24: the Argo CD limits policy has no param and no stamp: its copy is unchanged but for its name.
+		if lc := get(d[2], "spec", "matchConditions").([]any); len(lc) != 1 || get(d[2], "spec", "paramKind") != nil ||
+			!strings.Contains(fmt.Sprint(get(d[2], "spec", "variables")), "'clearance.hangar.io/protected'") {
+			t.Fatalf("step %d: the limits policy changed beyond its name: %v", step, lc)
 		}
 		nf := get(d[1], "spec", "paramRef", "parameterNotFoundAction")
 		if step <= 2 && (!deferred || nf != "Allow") {
