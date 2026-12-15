@@ -720,7 +720,11 @@ waits, but new evidence is not under a witnessed checkpoint.
 
 - **Confirm.** Read the `ledger` block of the core's `/readyz` (port-forward to the pod): `state`, `detail` (a stalled
   detail names the last failure to add records or to record a checkpoint), `chain` and `witnessed`, and each witness's
-  last answer under `witnesses`. The core log has the same, in lines starting `ledger:`.
+  last answer under `witnesses`. The primary signals are `/readyz` and the metrics (`clearance_ledger_state`,
+  `clearance_ledger_pending_records`), not the log: during a witness outage the core logs no `ledger:` line for it. What
+  appears is the transparency-log library's own lines, such as `publishCheckpoint: newCP: witness policy was not satisfied`
+  followed by `failed to post to witness at "<url>": ... context deadline exceeded`, repeated each round. The `ledger:`
+  lines (`ledger: checkpoint witnessed`) return when it recovers.
 - **Usual causes.**
   - *A witness down or unreachable* (`witness-unavailable`; the witness shows `unavailable` with `request failed` or
     `HTTP 5xx`): its pod, its network path (NetworkPolicy egress from the core), its TLS. Checkpoints resume when it
@@ -1101,7 +1105,7 @@ Built (v0.29.0). A deployment's policy is a **policy bundle**: a JSON file (`api
 the core and clearance-api load from configuration (`CLEARANCE_BUNDLES`) and name, with its version, in every
 decision. Nothing about any deployment is compiled into Clearance: the core's source carries no platform's names
 (`internal/boundary` checks every string literal and identifier of the Go core and every line of its embedded
-data). The format is published as a JSON Schema, [`schemas/policy.schema.json`](../schemas/policy.schema.json) (`$id`
+data). The format is published as a JSON Schema, [`schemas/policy.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/policy.schema.json) (`$id`
 `https://clearance.hangarplatform.dev/schemas/policy/v1.json`, a placeholder until the product domain is set), with a
 minimal worked bundle in [`docs/examples/policy-bundle.json`](examples/policy-bundle.json). The schema follows
 `decide.ParsePolicyBundle` (an unknown key is an error at every level) and states each shape the loader checks; what it
