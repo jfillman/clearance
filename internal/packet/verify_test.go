@@ -62,7 +62,8 @@ func labAttestation(t testing.TB, id string) (json.RawMessage, string) {
 		t.Fatal(err)
 	}
 	signer := &attest.Keyless{Fulcio: f.URL(), Rekor: rk, TokenFile: attesttest.WriteToken(tt, attIssuer, attIdentity)}
-	const tree, commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "1111111111111111111111111111111111111111"
+	// The digests the lab chain records for its change (manifestSubject('b')): the verifier checks the statement names them.
+	tree, commit := hexOf('b'), hexOf('a')[:40]
 	st := attest.Statement{Type: attest.StatementType, PredicateType: attest.PredicateType,
 		Subject: []attest.Subject{{Name: "manifest-tree:o/r/app/prod", Digest: map[string]string{"sha256": tree}},
 			{Name: "commit:o/r", Digest: map[string]string{"gitCommit": commit}}},
