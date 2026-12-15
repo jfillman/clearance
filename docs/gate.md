@@ -2172,7 +2172,7 @@ repo-server (`plugin.yaml`; an Application opts in with `spec.source.plugin.name
 | The change is | The plugin | Argo CD shows |
 | --- | --- | --- |
 | `cleared` | emits every object stamped with `clearance.hangar.io/rendered` (the object's hash, bare hex), `clearance.hangar.io/tree` (the tree root) and `clearance.hangar.io/grant` (the change id) | a normal sync |
-| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval`, carrying the change id | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
+| `holding` | emits the objects stamped `rendered` and `tree` (no `grant`) **plus a PreSync Job**, `clearance-awaiting-approval-<h>`, carrying the change id (`<h>` is the first 10 hex characters of the SHA-256 of the Application's app, environment and cluster: the hook's delete policy is `BeforeHookCreation`, so with one shared name two Applications in one namespace deleted each other's wait Job; releases up to 0.70 named it `clearance-awaiting-approval` for every Application) | the sync waits at "PreSync: clearance awaiting approval" until a person clears it; the next render, now cleared, adds the grant annotation |
 | `denied` (tier 3 policy, a person), `expired`, `superseded`, `exception`, `degraded`; or the core unreachable with no cleared allow-and-record entry (an outage hold); or a render that fails | exits 1 with the reason on stderr | `ComparisonError` on the Application; nothing syncs |
 
 **Error classes and codes (hardening F4, U1).** Every failure is one of four classes with a stable code, and its
@@ -3756,7 +3756,7 @@ regenerates it). Nothing below mutates hangar-prod beyond what Argo CD itself do
    release-name fix (parity item 1); until then the plugin registers the tree itself and the sync **holds** (step 3's
    shape): that outcome is the finding.
 3. **Held for people (tier 2).** Merge a change that edits replicas. The Application syncs: PreSync Job
-   `clearance-awaiting-approval` runs (`kubectl -n app-gate-api-prod get job,pod`), history reads
+   `clearance-awaiting-approval-<10 hex>` runs (`kubectl -n app-gate-api-prod get job,pod`), history reads
    "PreSync: clearance awaiting approval"; clear the change in Tower (or `POST /v1/clearances/<id>/clear` as a
    delegate); the Job exits 0, the sync proceeds, the next render adds `grant`.
 4. **Tier 3 denial is a ComparisonError.** Open a change that puts a Secret reference or RBAC object into the

@@ -3,6 +3,8 @@ package agent
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 var testPin = WaitPin{Image: "ghcr.io/jfillman/clearance-wait@sha256:abc", URL: "http://clearance.hangar-dev.local",
@@ -36,7 +38,7 @@ func waitObject(t *testing.T, mutate func(spec map[string]any, o *ObjectDetail))
 	if err := json.Unmarshal([]byte(liveWaitSpec), &spec); err != nil {
 		t.Fatal(err)
 	}
-	o := ObjectDetail{Object: Object{APIVersion: "batch/v1", Kind: "Job", Namespace: "app-gate-api-prod", Name: WaitJobName,
+	o := ObjectDetail{Object: Object{APIVersion: "batch/v1", Kind: "Job", Namespace: "app-gate-api-prod", Name: waitname.For("gate-api", "prod", "example-cluster"),
 		Labels:      map[string]string{"clearance.hangar.io/injected": "wait"},
 		Annotations: map[string]string{"argocd.argoproj.io/hook": "PreSync"}}}
 	if mutate != nil {
@@ -61,10 +63,25 @@ func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	}
 }
 
+// A wait Job still running under the old fixed name during the upgrade is the gate's, not out-of-band (one release).
+func TestIsWaitJobAcceptsTheOldNameForOneRelease(t *testing.T) {
+	o := waitObject(t, func(_ map[string]any, o *ObjectDetail) { o.Name = waitname.Legacy })
+	if !isWaitJob(o, testPin) {
+		t.Fatal("the old name clearance-awaiting-approval must be accepted for one release")
+	}
+	if !IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, testPin) {
+		t.Fatal("grant-expiry's replay must accept it too")
+	}
+}
+
 func TestIsWaitJobRefusesAnythingElse(t *testing.T) {
 	type m = map[string]any
 	cases := map[string]func(s m, o *ObjectDetail){
 		"another name":       func(_ m, o *ObjectDetail) { o.Name = "something-else" },
+		"a non-hex suffix":   func(_ m, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-x" },
+		"a 9-character hash": func(_ m, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-012345678" },
+		"an 11-char hash":    func(_ m, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-0123456789a" },
+		"upper-case hex":     func(_ m, o *ObjectDetail) { o.Name = "clearance-awaiting-approval-ABCDEF0123" },
 		"another kind":       func(_ m, o *ObjectDetail) { o.Kind = "CronJob" },
 		"no injected label":  func(_ m, o *ObjectDetail) { delete(o.Labels, "clearance.hangar.io/injected") },
 		"not a PreSync hook": func(_ m, o *ObjectDetail) { o.Annotations["argocd.argoproj.io/hook"] = "PostSync" },

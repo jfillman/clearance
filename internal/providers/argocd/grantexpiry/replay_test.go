@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 // The cases of providers/argocd/crd/test_admission.py (the admission policy against a real kube-apiserver, Deny mode),
@@ -44,7 +46,7 @@ func waitJob(mutate func(job, pod, ctr map[string]any)) map[string]any {
 	if mutate != nil {
 		mutate(job, pod, ctr)
 	}
-	return map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": agent.WaitJobName, "namespace": "prot",
+	return map[string]any{"apiVersion": "batch/v1", "kind": "Job", "metadata": map[string]any{"name": waitname.For("app", "prod", "example-cluster"), "namespace": "prot",
 		"labels": map[string]any{"clearance.hangar.io/injected": "wait"}, "annotations": map[string]any{"argocd.argoproj.io/hook": "PreSync"}},
 		"spec": job}
 }
@@ -264,7 +266,7 @@ func TestWaitJobOnThePreviousImage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return Object{APIVersion: "batch/v1", Kind: "Job", Name: agent.WaitJobName,
+		return Object{APIVersion: "batch/v1", Kind: "Job", Name: waitname.For("app", "prod", "example-cluster"),
 			Labels:      map[string]string{"clearance.hangar.io/injected": "wait"},
 			Annotations: map[string]string{"argocd.argoproj.io/hook": "PreSync"}, Spec: spec}
 	}

@@ -17,6 +17,8 @@ import (
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/token"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 // stamped is a live object as Argo CD's client-side apply leaves it: the rendered content plus the tracking id and
@@ -361,7 +363,7 @@ func TestScanSkipsOnlyTheRealWaitJob(t *testing.T) {
 	w := newWorld(t)
 	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
 	job := func(ns string, spec []byte) agent.ObjectDetail {
-		return agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Namespace: ns, Name: agent.WaitJobName, UID: "u-" + string(rune('a'+len(spec)%26)),
+		return agent.ObjectDetail{Object: agent.Object{APIVersion: "batch/v1", Kind: "Job", Namespace: ns, Name: waitname.For("app", "prod", "example-cluster"), UID: "u-" + string(rune('a'+len(spec)%26)),
 			Manager: "argocd-controller", Labels: map[string]string{"clearance.hangar.io/injected": "wait"},
 			Annotations: map[string]string{"argocd.argoproj.io/hook": "PreSync"}}, Spec: spec}
 	}
