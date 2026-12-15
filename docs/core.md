@@ -720,7 +720,11 @@ waits, but new evidence is not under a witnessed checkpoint.
 
 - **Confirm.** Read the `ledger` block of the core's `/readyz` (port-forward to the pod): `state`, `detail` (a stalled
   detail names the last failure to add records or to record a checkpoint), `chain` and `witnessed`, and each witness's
-  last answer under `witnesses`. The core log has the same, in lines starting `ledger:`.
+  last answer under `witnesses`. The primary signals are `/readyz` and the metrics (`clearance_ledger_state`,
+  `clearance_ledger_pending_records`), not the log: during a witness outage the core logs no `ledger:` line for it. What
+  appears is the transparency-log library's own lines, such as `publishCheckpoint: newCP: witness policy was not satisfied`
+  followed by `failed to post to witness at "<url>": ... context deadline exceeded`, repeated each round. The `ledger:`
+  lines (`ledger: checkpoint witnessed`) return when it recovers.
 - **Usual causes.**
   - *A witness down or unreachable* (`witness-unavailable`; the witness shows `unavailable` with `request failed` or
     `HTTP 5xx`): its pod, its network path (NetworkPolicy egress from the core), its TLS. Checkpoints resume when it
