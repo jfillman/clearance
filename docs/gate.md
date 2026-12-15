@@ -510,7 +510,8 @@ moves them to `<domain>` in three steps, with the two CRDs and both sets of poli
   follows `gate.enforce` like the others (Warn or Deny, always Audit).
 - **Unprotecting a namespace.** A person with RBAC on Namespaces removes the label by hand,
   `kubectl label namespace <ns> clearance.hangar.io/protected-` (with a product domain, the same legacy label key: it is
-  not migrated yet), and only then is the Git change that drops the label merged. Until the person acts, Argo CD's sync
+  not migrated yet), and only then is the Git change that drops the label merged. If the application self-heals, pause self-heal (or
+  auto-sync) on it first, or Argo CD puts the label back before the change merges; turn it on again after the sync. Until the person acts, Argo CD's sync
   of that change is refused and the application shows the refusal, which is the intended signal. The person's change
   is an ordinary API write, so the cluster's audit log records who made it. Once the label is gone, Argo's write of the
   Namespace without it is admitted.

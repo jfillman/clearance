@@ -291,7 +291,8 @@ spec:
         variables.label in namespaceObject.metadata.labels && namespaceObject.metadata.labels[variables.label] == 'true'
     - name: unprotects
       expression: >-
-        has(request.resource) && has(request.resource.resource) && request.resource.resource == 'namespaces' &&
+        has(request.resource) && has(request.resource.group) && request.resource.group == '' &&
+        has(request.resource.resource) && request.resource.resource == 'namespaces' &&
         oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.labels) &&
         variables.label in oldObject.metadata.labels && oldObject.metadata.labels[variables.label] == 'true' &&
         !(object != null && has(object.metadata) && has(object.metadata.labels) &&
@@ -301,7 +302,9 @@ spec:
       messageExpression: >-
         'Argo CD may not write the ' + request.resource.resource + '/' + request.subResource +
         ' subresource in a protected namespace: it is not checked against the grant'
-    - expression: "!variables.protected || !(request.resource.resource in ['endpoints', 'endpointslices'])"
+    - expression: >-
+        !variables.protected ||
+        !(request.resource.group + '/' + request.resource.resource in ['/endpoints', 'discovery.k8s.io/endpointslices'])
       messageExpression: >-
         'Argo CD may not write ' + request.resource.resource + ' in a protected namespace: they are not checked against the grant'
     - expression: "!variables.unprotects"
