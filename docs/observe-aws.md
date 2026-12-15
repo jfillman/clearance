@@ -136,7 +136,7 @@ blind), and the pipeline's own flip is cleared with it. The live W5 gate saw a r
 
 **Where the data events come from.** The main trail (`trail.name`, the organization trail, read with the trail role in the
 management account) carries the management events and `trail-enabled`. A data bucket's events may be recorded by that trail or by
-a trail the observed account owns (hangar-infra's `observe-data`), read with the observed-account role: each bucket needs one
+a trail the observed account owns (an `observe-data` trail, say), read with the observed-account role: each bucket needs one
 logging trail with log file validation on that records it. `trail.dataTrail` names the account trail expected (empty: any).
 A trail that records a bucket and is not logging, or has validation off, fails `event-selectors` with the trail named (for
 example "data trail observe-data is not logging"), so a `StopLogging` on it shows on the next health record; with `dataTrail`
@@ -162,8 +162,7 @@ RBAC, no Secret. Two projected service-account tokens are its whole credential: 
  "kinds": ["observation", "assessment", "resolution", "observation.health", "observation.verification", "deploy.exception"]}
 ```
 
-and give it the auditor role on clearance-api (outcomes). Terraform for the AWS side is in
-[hangar-infra](https://github.com/jfillman/hangar-infra) `observe/`.
+and give it the auditor role on clearance-api (outcomes). The Terraform for the AWS side (trail, buckets, roles, the Config aggregator) is yours to write; the roles and permissions it needs are listed in this page.
 
 ### The rule set
 
@@ -186,12 +185,11 @@ The trail and the Config aggregator must deliver into an account production admi
 account in the organization, with no production principal able to modify the bucket policy, the trail or the aggregator). The
 collector reads that account with a read-only role; Clearance monitors it too (the trail, its selectors, its digests). A trail
 delivered into an account the administrators control proves nothing against them: the same people who change the system can
-change its record. In the Hangar lab, the organization trail `organization` already delivers to the management account's
-bucket; the lab's own setup reuses it.
+change its record. Where an organization trail already delivers to such an account's bucket, reuse it.
 
 ### Onboarding
 
-A cross-account role for the lab account (this build). StackSets for many accounts, and a Marketplace-managed deployment, are
+A cross-account role for one account (this build). StackSets for many accounts, and a Marketplace-managed deployment, are
 the open question (section 14, #16): the Terraform here is one account's worth and would become the StackSet template.
 
 ## Not done in this build

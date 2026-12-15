@@ -3,11 +3,10 @@
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
 (`oci://ghcr.io/jfillman/charts/clearance`) are built and published by the release workflow from the first tag after
 R-2 (v0.27.0). The chart's install test passes on a fresh kind cluster in CI (`.github/workflows/chart.yaml`), and
-the release workflow reruns it on the published chart and image. hangar-dev runs this chart (0.29.0, Apron's
-`components.clearance`, R-7) since the cutover of 2026-11-03 (R-4).
+the release workflow reruns it on the published chart and image.
 
 Clearance installs on any Kubernetes cluster (1.27 or newer). It needs a Postgres database and nothing else: no
-Airframe, no Glidepath, no Autopilot, no Backstage. Those are integrations you can turn on with values.
+Autopilot, no Backstage, no other platform. Those are integrations you can turn on with values.
 
 Want to see it work first? [The ten-minute quickstart](quickstart-kind.md) installs this chart and the Argo CD plugin on a
 throwaway kind cluster and walks one change from held to cleared.
@@ -191,7 +190,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.viasExtra` | `CLEARANCE_VIAS_EXTRA` | Surface names a write may claim beside `cli`, `web`, `slack`, `api` (the deployment's portal). |
 | `gate.delegatePersonAllowed` | `CLEARANCE_DELEGATE_PERSON_ALLOWED` | Globs (`user:<login>`) a person named by a delegate must match (empty: any). |
 | `gate.unknownClusterScopedTier` | `CLEARANCE_UNKNOWN_CLUSTER_TIER` | Tier (2 or 3) of a changed cluster-scoped object whose kind no table names. Default 2; set 3 on a platform that is mostly cluster-scoped configuration (OpenShift). |
-| `gate.trustedRegistries` | `CLEARANCE_TRUSTED_REGISTRIES` | Image prefixes, each ending in `/`, a tier-1 image bump may come from; others are tier 2. Empty: any registry (the product default; Hangar sets its own in Apron). |
+| `gate.trustedRegistries` | `CLEARANCE_TRUSTED_REGISTRIES` | Image prefixes, each ending in `/`, a tier-1 image bump may come from; others are tier 2. Empty: any registry (the product default). |
 | `gate.unboundTree` | `CLEARANCE_GATE_UNBOUND_TREE` | `flag` or `refuse`: a manifest-tree registration whose `treeDigest` is a placeholder (64 copies of one digit, or sha256 of nothing) is flagged `tree:unbound` and binds to its commit only, or refused `DG-UNBOUND`. Empty: `flag` (the default for one release, then `refuse` is planned; [gate.md](gate.md#the-manifest-tree-digest-built)). |
 | `agents.configMap` | `CLEARANCE_AGENTS_DIR` | A ConfigMap of bundled agent definitions, mounted at `/etc/clearance/agents`. |
 

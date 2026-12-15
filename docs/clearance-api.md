@@ -1,7 +1,7 @@
 # clearance-api: Clearance's read API
 
-Status: **Built and deployed** in Go (R-2b, `clearance api`, `internal/api`): the `clearance-api` Deployment on
-hangar-dev runs it since the cutover of 2026-11-03. The Python `api.py` it replaced left the repository in v0.30.0
+Status: **Built and deployed** in Go (R-2b, `clearance api`, `internal/api`): the `clearance-api` Deployment runs it
+(cutover 2026-11-03). The Python `api.py` it replaced left the repository in v0.30.0
 (the runtime's reads moved to Autopilot's gateway API). This page's first section is the Go API; the sections after it
 are the design as built in Python (v0.13.0 to v0.25.0), kept for the record and because every route the Go API kept
 has the same path, parameters, answer and status codes.
@@ -35,7 +35,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 - Every query parameter is checked against the route's list: an unknown or a repeated one is 400 (api.py ignored
   them). `limit` is capped at 200 (not refused); `since`/`until` must look like ISO times.
 - Every route but `/healthz`, `/readyz`, `/v1/keys`, `/v1/ledger/keys`, `/v1/ledger/vkeys` and `/v1/contract` needs a bearer token (`internal/authn.FromEnv`: TokenReview,
-  people's OIDC, the Tower cluster's foreign workloads). Roles exactly as api.py (Who sees what, below).
+  people's OIDC, foreign workloads of another cluster, by public issuer). Roles exactly as api.py (Who sees what, below).
 - Server timeouts: read-header 5 s, read 10 s, write 30 s, idle 120 s, a 25 s deadline on every handler, 64 KiB of
   headers (the explainer's `args` are capped at 16 KiB).
 - One access-log line per request: method, path, status, bytes, duration, principal. Never the query (the
@@ -82,7 +82,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 
 Built. Three reads over the observation kinds ([evidence.md](evidence.md#observations-clearanceevidencev11-o-1)).
 Since O-5 (owner decision 2026-11-12) **any signed-in person** may read them (an OIDC user on
-`CLEARANCE_OIDC_ALLOWED_USERS`, or a delegate such as Tower's Backstage proxy acting for one), and an auditor still may.
+`CLEARANCE_OIDC_ALLOWED_USERS`, or a delegate such as a portal's backend acting for one), and an auditor still may.
 An observation is about an account or a cluster, not an agent or an app, so a person reads the whole scope rather than
 the per-person evidence scope. A person is refused (403) only when the caller is not a person or a delegate acting for
 one; no token, or a user the allowlist refuses, is 401. Resolving an observation stays admin-only: `POST
@@ -154,7 +154,7 @@ Indexes (the core's schema): `clearance_evidence_observed` on `((record->>'scope
 ### The coverage Map and the target registry
 
 The Map answers "what should be protected, who guards and watches it, and does the evidence agree": the **declared**
-registry joined with the **observed** records, so Tower makes one call however many gates and targets there are.
+registry joined with the **observed** records, so a portal makes one call however many gates and targets there are.
 
 **The registry** is declared, never inferred from records. Each source that publishes (a cluster's gitops render, an
 account's bootstrap) sends the whole set of targets it declares with `PUT /v1/targets/{source}` on the core
@@ -164,13 +164,13 @@ the core validates it strictly, stores it per source (`clearance_targets`) and r
 filter; a target id two sources declare is a `conflicts` entry and the first source's by name is kept):
 
 ```json
-{"items": [{"source": "hangar-prod", "id": "gate-api-prod", "name": "gate-api", "kind": "k8s-namespace",
-            "group": "hangar-prod", "env": "prod", "app": "gate-api", "owner": "group:default/team-gate",
-            "registry": "flight", "scope": "hangar-prod",
-            "gates": [{"type": "glidepath", "instance": "gate-api-cicd", "mode": "enforce"},
+{"items": [{"source": "prod-cluster", "id": "my-app-prod", "name": "my-app", "kind": "k8s-namespace",
+            "group": "prod-cluster", "env": "prod", "app": "my-app", "owner": "group:default/team-a",
+            "registry": "catalog", "scope": "prod-cluster",
+            "gates": [{"type": "ci-gate", "instance": "my-app-cicd", "mode": "enforce"},
                       {"type": "g-argo", "instance": "argo-gate", "mode": "flag"}],
             "observers": [{"provider": "observe-k8s", "source": "k8s-audit-webhook"}]}],
- "sources": [{"source": "hangar-prod", "digest": "9f2c...", "targets": 25, "updated_at": "2026-11-13T09:00:00Z"}],
+ "sources": [{"source": "prod-cluster", "digest": "9f2c...", "targets": 25, "updated_at": "2026-11-13T09:00:00Z"}],
  "conflicts": [], "invalid": []}
 ```
 
@@ -180,7 +180,7 @@ finds an observer's feed by that name, so a source no record carries stays blind
 item's detail) then name the sources the scope does report.
 
 A gate's `instance` is the name its records carry: the registered provider's name (`provider.name`), or, for a gate that
-registers changes (the clearance-gate check, Glidepath), the verifier principal that registered them. A target's `scope`
+registers changes (a CI gate check), the verifier principal that registered them. A target's `scope`
 is the coverage scope its observations arrive under (what `GET /v1/coverage?scope=` and `GET /v1/observations/health?scope=`
 take), and its `app` and `env` attribute the deployment gate's records to it.
 
@@ -197,11 +197,11 @@ account, `expand=<g>[,<g>]` adds an edge to each target of those groups, `target
                   "coverage": {"authorized-and-verified": 380, "out-of-band-detected": 2, "...": 0},
                   "lanes": {"requested": 120, "tiered": 120, "decided": 118, "applied": 110, "applied_matched": 109,
                             "observed": 530, "verified": 498}}],
-  "groups": [{"id": "group:hangar-prod", "group": "hangar-prod", "targets": 12, "kinds": {"k8s-namespace": 12},
+  "groups": [{"id": "group:prod-cluster", "group": "prod-cluster", "targets": 12, "kinds": {"k8s-namespace": 12},
               "status": "down", "mix": {"enforce": 20, "flag": 3, "silent": 0}, "no_gate": 0, "holding": 3,
               "coverage": {"authorized-and-verified": 380, "observed-not-attributed": 4, "unassessed": 0, "...": 0},
               "verified_pct": 97.1, "observers": {"healthy": 12}}],
-  "targets": [{"id": "gate-api-prod", "source": "hangar-prod", "name": "gate-api", "...": "the declared fields",
+  "targets": [{"id": "my-app-prod", "source": "prod-cluster", "name": "my-app", "...": "the declared fields",
                "status": "attention", "coverage": {"...": 0}, "verified_pct": 97.1,
                "lanes": {"...": 0}, "holding": 1,
                "gates": [{"type": "g-argo", "instance": "argo-gate", "mode": "flag", "attributed": true, "silent": false,
@@ -210,9 +210,9 @@ account, `expand=<g>[,<g>]` adds an edge to each target of those groups, `target
                               "last_ts": "2026-11-13T11:59:30Z", "stale": false, "failed_checks": []}]}],
   "observers": [{"id": "observer:observe-k8s/k8s-audit-webhook", "provider": "observe-k8s", "source": "k8s-audit-webhook",
                  "targets": 12, "states": {"healthy": 12}, "status": "ok"}]},
- "edges": [{"from": "gate:g-argo", "to": "group:hangar-prod", "kind": "guards", "targets": 12, "volume": 412,
+ "edges": [{"from": "gate:g-argo", "to": "group:prod-cluster", "kind": "guards", "targets": 12, "volume": 412,
             "refused": 9, "holding": 3, "status": "attention"},
-           {"from": "observer:observe-k8s/k8s-audit-webhook", "to": "group:hangar-prod", "kind": "watches", "targets": 12,
+           {"from": "observer:observe-k8s/k8s-audit-webhook", "to": "group:prod-cluster", "kind": "watches", "targets": 12,
             "volume": 0, "refused": 0, "holding": 0, "status": "ok"}],
  "attention": [{"kind": "blind-observer", "severity": "down", "title": "...", "detail": "...", "count": 1,
                 "targets": ["acct-prod"]}],
@@ -305,7 +305,7 @@ counts, so it holds on any machine); `TestMapStaysUnderABudgetOnALargeChain` hol
   cluster's cleared changes whose token is live now, each with `token`, newest first, paged by `updated_at` like
   the list. Any other list carries no tokens. `cluster` alone filters the list.
 - **Feed readers** (`CLEARANCE_API_FEED_READERS`, `<principal glob>=<cluster>` pairs; chart `api.feedReaders`) are a
-  role of their own: a grant-sync agent on a protected cluster (on Hangar, `hangar-prod/<ns>/<sa>` through the
+  role of their own: a grant-sync agent on a protected cluster (for example `prod-cluster/<ns>/<sa>` through the
   foreign-cluster issuer). A feed reader may read only the feed of its own clusters and the changes on them, one at
   a time; any other route or cluster is 403.
 - clearance-api never holds the signing key: tokens are signed and refreshed by the core and read here from
@@ -319,8 +319,7 @@ counts, so it holds on any machine); `TestMapStaysUnderABudgetOnALargeChain` hol
 | listEvents | `GET /v1/events` | **left for the gateway (R-3)**: trigger history |
 | listRuntimes | `GET /v1/runtimes` | **left for the gateway (R-3)**: the runtime catalog is Autopilot's |
 
-Nothing was dropped. Of the Backstage plugins' reads (backstage `plugins/clearance`, `plugins/clearance-react`,
-`plugins/autopilot` on main), the Go API serves `/v1/evidence`, `/v1/evidence/counts`, `/v1/evidence/verify`,
+Nothing was dropped. Of the reads a Backstage portal's Clearance and Autopilot plugins make, the Go API serves `/v1/evidence`, `/v1/evidence/counts`, `/v1/evidence/verify`,
 `/v1/policy`, `/v1/policy/explain`, `/v1/receipts`, `/v1/clearances`, `/v1/clearances/{id}`, `/v1/clearances/counts`;
 `/v1/agents`, `/v1/agents/{name}`, `/v1/sessions`, `/v1/sessions/{id}`, `/v1/sessions/{id}/result`, `/v1/events`,
 `/v1/human/requests` and `/v1/runtimes` move to the gateway's read API with R-3. The Clearance backend's proxy forwards
@@ -354,7 +353,7 @@ feed above is a list of tokens, each verifiable on its own; nothing in it lets a
 path in between trimmed or replayed. This route serves one document the core signed for the cluster:
 
 ```json
-{"cluster": "hangar-prod", "seq": 41, "key_id": "<kid>", "issued_at": "...", "expires_at": "...",
+{"cluster": "prod-cluster", "seq": 41, "key_id": "<kid>", "issued_at": "...", "expires_at": "...",
  "feed": {"payloadType": "application/vnd.clearance.grant-feed.v1+json", "payload": "<base64>", "signatures": [...]},
  "tokens": [{"change_id": "ch-...", "nonce": "...", "key_id": "...", "issued_at": "...", "expires_at": "...",
              "dsse": {...}, "jwt": "..."}]}
@@ -398,11 +397,11 @@ gateway, never by the App), the receipts of pull requests that installation chec
   10 s write deadline on every event (a reader that stops reading is dropped, never buffered for), a comment every
   15 s, and the server ends a stream after 10 minutes. The access log line is written when the stream ends.
 - The Backstage proxy does not forward it (the contract marks it `x-clearance-stream`; the proxy buffers answers);
-  Tower moving from polling to the stream is a follow-up.
+  a portal moving from polling to the stream is a follow-up.
 
 ### Reads for the person CLI
 
-Built for `clearance` / `clr` ([cli.md](cli.md)); the Tower and Slack surfaces can use them too. Both are reads, as visible as
+Built for `clearance` / `clr` ([cli.md](cli.md)); a portal and the Slack surface can use them too. Both are reads, as visible as
 the caller's own view; neither returns a secret.
 
 **`GET /v1/whoami`** (any authenticated caller): who the token is and what the api resolves it to, from the same
@@ -456,17 +455,17 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 - **A person's own records** are found from the chain, not the gateway's `clearance_sessions` (which moves to the
   gateway's database): a record in a session is the person's when the first `session.open` record of its task names
   them. Every session spawned under a run shares its task and its principal, so this is the session row's
-  principal; on the 612-record hangar-dev chain it gives exactly api.py's answers (Verifying, below).
+  principal; on a 612-record live chain it gives exactly api.py's answers (Verifying, below).
 - **Outcome records** (`outcomes`): the Go core writes two records per allowed call, the decision and then the
   outcome the provider reports (`outcome_of`), which copies the decision's tool, agent, rule and app. Counts default
   to `outcomes=exclude`, one per decision or event, and say so in the answer (`"outcomes": "exclude"`); `include`
   counts both, `only` the outcomes. The list defaults to `include` (every record; `exclude` and `only` filter).
   v0-draft rows have no outcomes, so every count over them is unchanged.
-- **Counts take every list filter** (`task`, `session`, `principal`, `rule` too). api.py ignored them, so Tower's
+- **Counts take every list filter** (`task`, `session`, `principal`, `rule` too). api.py ignored them, so a portal's
   Evidence page total with a rule filter counted every rule; now it counts what the list shows.
 - **Strict queries**: an unknown or repeated parameter is 400; `since`/`until` on evidence must be ISO times; `/v1/clearances` and `/v1/clearances/counts` both refuse an unknown `state` or a non-ISO `since` (api.py counted them as nothing).
   Comparison is still as text against the record's `ts`, as api.py, so a `ts` with no fraction sorts after every
-  fraction of its own second (Tower's `toISOString` is second-granular here).
+  fraction of its own second (a JavaScript `toISOString` is second-granular here).
 - **Receipts by repo** escape LIKE's `_` and `%` (api.py matched `a_b` as any character).
 - **A change whose `requirement.outsideGroups` is JSON null** is scoped as having none (api.py's COALESCE did not
   catch a JSON null, and the query failed for a person).
@@ -486,7 +485,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
 | `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers (C-1) |
 | `CLEARANCE_ADMINS` | none | principal globs (`user:<login>`), the core's own list: `GET /v1/whoami` reports `admin` from it (the chart sets it for both) |
-| `CLEARANCE_DELEGATES` | none | principal globs that may name a person in the on-behalf-of header (`CLEARANCE_ON_BEHALF_OF_HEADER`; Hangar sets `X-Hangar-On-Behalf-Of`) |
+| `CLEARANCE_DELEGATES` | none | principal globs that may name a person in the on-behalf-of header (`CLEARANCE_ON_BEHALF_OF_HEADER`; default `X-Clearance-On-Behalf-Of`) |
 | `CLEARANCE_AGENTS_DIR` | none | the bundled definitions; cluster pins come from `clearance_definitions` |
 | `CLEARANCE_API_DEFINITIONS_INTERVAL` | 30 | seconds between re-reads of the stored definitions |
 | `CLEARANCE_API_POOL` | 5 | Postgres connections per replica (1 to 50) |
@@ -521,7 +520,7 @@ the `request` reference) and `clearance_attestations_seq` (`record_seq DESC`, be
 in the core's schema (`CREATE INDEX IF NOT EXISTS`), and this package's queries repeat the predicate as written; this
 package adds none of its own (the core owns the schema). The stream reads the primary key's range above its cursor; the signed feed is one row
 of `clearance_feeds` by its primary key. The list is paged by `seq DESC` on the primary key and every filter is
-applied on the way; at the lab's size that is well inside the statement timeout. Before the chain is large, the
+applied on the way; at a small chain's size that is well inside the statement timeout. Before the chain is large, the
 core's schema should gain (a migration, not done here):
 
 - `clearance_evidence ((record->>'task_id'), seq) WHERE record->>'tool' = 'session.open'`: a person's own tasks
@@ -535,7 +534,7 @@ core's schema should gain (a migration, not done here):
 
 ### Change history and attestations
 
-Built for the Tower change detail and Attestations boards. All reads; every one is as visible as the change.
+Built for a portal's change detail and attestation views. All reads; every one is as visible as the change.
 
 - `GET /v1/clearances/{id}/records[?limit&after]`: the change's `deploy.*` records (request, clear, answer, revoke,
   outcome, attestation, exception, ...) in chain order, found by the record's `change.id`. Each item is `{seq, hash,
@@ -581,25 +580,25 @@ been asked shows `verification: null`.
 `tools/api-golden/golden_py.py` (at v0.29.0 and before; it imported the Python package) loaded a chain dump into a
 scratch database (`clr_golden`, with a sessions table as the gateway wrote it), asked Python api.py a list of
 requests as an auditor, a person, a delegate and a person with no records, and wrote the answers; `CLEARANCE_API_GOLDEN=<answers.json> go test ./internal/api -run Golden` serves
-the same database through the Go API and compares every answer. On the 612-record hangar-dev dump (2026-11-03):
+the same database through the Go API and compares every answer. On a 612-record dump of a live chain (2026-11-03):
 368 answers (evidence pages and filters, counts by every key, single records, verify, receipts and verdicts by repo
 and PR, the policy, the gate policy, six dry runs), all identical.
 
 ## Why
 
 Clearance today serves agents (MCP at `/mcp`) and two narrow routes (`POST /v1/provenance` for the agent gates,
-`/v1/human/*` for the human inbox). Tower needs far more: sessions and runs, budgets, the evidence chain, receipts,
+`/v1/human/*` for the human inbox). A portal needs far more: sessions and runs, budgets, the evidence chain, receipts,
 agent definitions, the inbox as a feed. Serving those reads from the gateway is wrong for two reasons:
 
 1. **The gateway is single-writer.** Every gateway operation holds one lock (`SerializedGateway.lock`), and only
-   one process may hold Postgres's writer lock (`pg.LOCK_KEY`). Reads from a busy Tower page would queue behind
+   one process may hold Postgres's writer lock (`pg.LOCK_KEY`). Reads from a busy portal page would queue behind
    agents' tool calls, and the gateway cannot scale out.
-2. **The people API has no feed.** Tower's notification poller asks once per catalog user per minute because there
+2. **The people API has no feed.** A portal's notification poller asks once per catalog user per minute because there
    is no "what's new for anyone I can notify" call.
 
 ## Shape
 
-- **Same package, separate process.** `clearance api` (a new entry point; on Hangar, `autopilot-gateway api`)
+- **Same package, separate process.** `clearance api` (a new entry point; Autopilot's gateway also starts it as `autopilot-gateway api`)
   serves HTTP only: no MCP, no tool handlers, no run backend, no model proxy.
 - **Its own Deployment**, `clearance-api`, two or more replicas, behind its own Service and route
   (`clearance-api.<domain>`).
@@ -638,19 +637,18 @@ All list endpoints are cursor-paginated (`limit`, max 200; `after`), newest firs
 | `GET /v1/contract` | the API contract (below) |
 | `GET /healthz` | liveness; `GET /readyz` checks the database |
 
-Later (phase 3): `GET /v1/stream`, server-sent events of new evidence records and inbox changes (the same shape as
-glidepath-api's `/v1/events`), so Tower stops polling. (`/v1/events` is the trigger bridge's history, above.)
+Later (phase 3): `GET /v1/stream`, server-sent events of new evidence records and inbox changes (the same shape as a CI API's event feed), so a portal stops polling. (`/v1/events` is the trigger bridge's history, above.)
 
 Never returned: tool arguments (only their digest is stored), artifact contents, tokens, model prompts.
 
 ## Person controls: the write path (v0.17.0)
 
 Decided 2026-10-31: people write through the **delegate model**, the same one the human inbox uses. A person
-calls the gateway with their own sign-in, or Tower's backend calls as itself and names them in
-`X-Hangar-On-Behalf-Of`. Clearance decides who may act: the agent's owner group (the definition's `owner`, resolved
+calls the gateway with their own sign-in, or a portal's backend calls as itself and names them in
+the on-behalf-of header (`X-Clearance-On-Behalf-Of` by default). Clearance decides who may act: the agent's owner group (the definition's `owner`, resolved
 by the catalog directory), a platform admin (`CLEARANCE_ADMINS`, principal globs), and for a session, the person whose
 session it is. Every control is an evidence record naming the person and the delegate. These are gateway routes
-(`clearance.hangar-dev.local`), not clearance-api's: the read API never writes.
+(on the gateway's host), not clearance-api's: the read API never writes.
 
 | Route | Does | Record |
 |---|---|---|
@@ -755,18 +753,18 @@ by policy, 2 and 3 wait for the owner group (and an outside group), on the same 
 ## Who sees what
 
 Callers authenticate exactly as at the gateway: service-account tokens (TokenReview), people's OIDC ID tokens, and
-foreign workloads by public issuer (Tower). Roles are principal globs in config:
+foreign workloads by public issuer. Roles are principal globs in config:
 
 | Role | Config | May |
 |---|---|---|
 | person | any authenticated `user:*` | their own sessions and evidence; sessions and evidence of agents whose `owner` group they are in (the deployment's Directory, as the inbox uses); evidence records that target an app they own (below); the inbox as today |
-| `delegate` | `CLEARANCE_DELEGATES` (Tower) | everything a person may, for the person named in `X-Hangar-On-Behalf-Of` |
+| `delegate` | `CLEARANCE_DELEGATES` (a portal's backend) | everything a person may, for the person named in the on-behalf-of header (`X-Clearance-On-Behalf-Of` by default) |
 | `notifier` | `CLEARANCE_API_NOTIFIERS` (clearance-slack) | every change of the gate as a list, the change counts and the stream's clearance events, whole scope; no change by id, no token, no evidence record |
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
-A machine principal may hold more than one machine role (Tower's backend is a `notifier` and an `observer`). Each
+A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
 route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`; a route that admits none
 of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
 not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
@@ -778,12 +776,12 @@ sessions through a filter.
 
 **App owners see what agents did to their app** (decided 2026-10-30). A person who owns an app in the catalog (the
 Component's `spec.owner`, directly or through a group) sees every evidence record whose target is that app: its
-repos (`<app>`, `gitops-<app>`), its Argo CD Applications, its Glidepath app. Records only, not the rest of the
+repos (`<app>`, `gitops-<app>`), its Argo CD Applications, its CI app. Records only, not the rest of the
 session that made them, so another team's agent's work elsewhere stays theirs. The gateway records `app` on every
-record whose call names an application (the pack's `app_of`: on Hangar `glidepath.*`, `airframe.*` and
+record whose call names an application (the pack's `app_of`: in a deployment that wires such tools, `glidepath.*`, `airframe.*` and
 `xr.request` by their `app` argument, `repo.*` by the repo, `<app>` or `gitops-<app>`; `argo.*` names an Argo CD
 Application, not an app, so none yet). Records are hashed into the chain, so older ones cannot be backfilled: app
-visibility starts with the release that records `app` (v0.13.0); the owner and team rules cover the rest. Tower's per-app tabs use it for an
+visibility starts with the release that records `app` (v0.13.0); the owner and team rules cover the rest. A portal's per-app tabs can use it for an
 "Agent activity" view (`GET /v1/evidence?app=<app>`). Reads are not themselves recorded as evidence (they change nothing); they are logged
 and counted.
 
@@ -798,9 +796,9 @@ answers with their schemas (`components.schemas`, reflected from the Go types), 
 asked. `/v1/stream` answers `text/event-stream` and is marked `x-clearance-stream: true`. `GET /v1/contract` serves
 the same document with `x-clearance-core` and `x-clearance-gateway` when the deployment names them. The pre-C-10
 shape (`api`, `version`, `notes`, `operations`, `responses`, `schemas`; v0.27.0 to v0.30.x) is gone: a reader of it
-moves to `paths` (the Backstage backend reads both). `/v1` changes are additive only; a breaking change is `/v2`.
+moves to `paths` (a Backstage backend may read both). `/v1` changes are additive only; a breaking change is `/v2`.
 
-## Hangar deployment (apron `55-autopilot/clearance`)
+## Deployment shape
 
 - `api.yaml`: the `clearance-api` Deployment (same image, `api` command, read-only root fs, no projected tokens
   except the catalog one for the Directory), Service, PodDisruptionBudget.
@@ -811,11 +809,11 @@ moves to `paths` (the Backstage backend reads both). `/v1` changes are additive 
 ## Phases
 
 1. **Read API v1:** agents, sessions, tasks, evidence (with verify), the inbox feed, the contract; deployed;
-   Tower's Agent requests poller switches to the feed (one call per minute, not one per user).
-2. **Tower's Clearance plugin:** sessions and run trees, an evidence explorer, agent definitions, gate verdicts on
+   a portal's agent-requests poller switches to the feed (one call per minute, not one per user).
+2. **A portal's Clearance plugin:** sessions and run trees, an evidence explorer, agent definitions, gate verdicts on
    a PR, on the API.
 3. **Event history** (v0.15.0, done): `/v1/events`, what the trigger bridge received and did, kept 30 days; Gateway.record_event writes it from the bridge (autopilot event_bridge.py). Not evidence: not in the chain.
-4. **Stream:** `/v1/stream` (SSE); Tower subscribes instead of polling.
+4. **Stream:** `/v1/stream` (SSE); a portal subscribes instead of polling.
 
 ## Decided (2026-10-30)
 
@@ -825,7 +823,7 @@ moves to `paths` (the Backstage backend reads both). `/v1` changes are additive 
   `clearance_reader` role) with guardrails: `statement_timeout` 5 s, a pool of 5 connections per replica, page size
   at most 200, and indexes for the hot filters (`session`, `task_id`, `tool`, `ts`, `app`). Moving to a
   replica is configuration: CloudNativePG publishes `<cluster>-ro`; add one instance and point the DSN at it.
-  Trigger: API p95 over 300 ms, or the gateway's write latency rising while Tower is busy (both on Prometheus).
+  Trigger: API p95 over 300 ms, or the gateway's write latency rising while a portal is busy (both on Prometheus).
 
 
 ### Reading a heap profile
