@@ -25,11 +25,11 @@ Read the ADRs here before changing anything one covers. If a change reverses a d
 
 | Number | Title | Status | Date |
 | --- | --- | --- | --- |
-| [0001](0001-changelog-entries-are-files.md) | Changelog entries are one file per change | Accepted | 2026-12-14 |
-| [0002](0002-release-tags-and-release-lines.md) | Release tags and release lines | Accepted | 2026-12-14 |
-| [0003](0003-deprecation-policy.md) | Deprecation policy | Accepted | 2026-12-14 |
-| [0004](0004-permanent-identifiers-on-the-product-domain.md) | Permanent identifiers move to the `clearancehq.dev` domain | Accepted (implementation pending) | 2026-12-14 |
-| [0005](0005-upgrade-order-and-compatibility-table.md) | Upgrade order and the compatibility table | Accepted | 2026-12-14 |
-| [0006](0006-the-gate-fails-closed.md) | The gate fails closed | Accepted | 2026-12-14 |
-| [0007](0007-semantic-versioning-while-0x.md) | Semantic versioning while the version is 0.x | Accepted | 2026-12-14 |
-| [0008](0008-the-product-boundary.md) | The product boundary | Accepted | 2026-12-14 |
+| [0001](0001-changelog-entries-are-files.md) | Changelog entries are one file per change | Accepted | 2026-12-15 |
+| [0002](0002-release-tags-and-release-lines.md) | Release tags and release lines | Accepted | 2026-12-15 |
+| [0003](0003-deprecation-policy.md) | Deprecation policy | Accepted | 2026-12-15 |
+| [0004](0004-permanent-identifiers-on-the-product-domain.md) | Permanent identifiers move to the `clearancehq.dev` domain | Accepted (implementation pending) | 2026-12-15 |
+| [0005](0005-upgrade-order-and-compatibility-table.md) | Upgrade order and the compatibility table | Accepted | 2026-12-15 |
+| [0006](0006-the-gate-fails-closed.md) | The gate fails closed | Accepted | 2026-12-15 |
+| [0007](0007-semantic-versioning-while-0x.md) | Semantic versioning while the version is 0.x | Accepted | 2026-12-15 |
+| [0008](0008-the-product-boundary.md) | The product boundary | Accepted | 2026-12-15 |

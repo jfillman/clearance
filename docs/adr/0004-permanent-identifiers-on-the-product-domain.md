@@ -6,7 +6,7 @@ Accepted (implementation pending). The decision is made; the cutover that sets t
 
 ## Date
 
-2026-12-14
+2026-12-15
 
 ## Context
 
