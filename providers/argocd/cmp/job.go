@@ -3,13 +3,12 @@ package main
 import (
 	"fmt"
 	"strings"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
-// WaitJobName is what Argo CD's UI and history show for the hook: "clearance-awaiting-approval".
 // WaitCAVolume is the name of the wait Job's optional CA volume and mount.
 const WaitCAVolume = "clearance-ca"
-
-const WaitJobName = "clearance-awaiting-approval"
 
 // PodIDsEnv is the setting that decides the wait Job's user and group IDs, the same two values as the charts'
 // podSecurity.ids. fixed (the default) pins uid and gid 65532. platform omits runAsUser, runAsGroup and fsGroup so the
@@ -20,7 +19,9 @@ const (
 	PodIDsPlatform = "platform"
 )
 
-// WaitJob is the PreSync hook injected while a change is held for people (providers/argocd/wait). It polls the
+// WaitJob is the PreSync hook injected while a change is held for people (providers/argocd/wait). Argo CD's UI and
+// history show it as clearance-awaiting-approval-<10 hex> (waitname.For): the hash is of the Application's app,
+// environment and cluster, so two Applications in one namespace each keep their own wait Job. It polls the
 // core until the change is cleared (exit 0) or denied, expired or timed out (non-zero), so the sync reads
 // "PreSync: clearance awaiting approval" until a person clears it. The pod sets no serviceAccountName (it runs as the
 // destination namespace's default account and only mounts the projected token, audience clearance): the admission
@@ -82,7 +83,7 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 	return map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",
 		"metadata": map[string]any{
-			"name": WaitJobName, "namespace": cfg.Destination, "labels": labels,
+			"name": waitname.For(cfg.App, cfg.Env, cfg.Cluster), "namespace": cfg.Destination, "labels": labels,
 			"annotations": map[string]any{
 				"argocd.argoproj.io/hook":               "PreSync",
 				"argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded",

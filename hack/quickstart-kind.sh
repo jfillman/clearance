@@ -294,7 +294,12 @@ wait_for() { # SECONDS DESCRIPTION COMMAND...: poll until the command succeeds
     sleep 3
   done
 }
-held() { [ "$(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.operationState.message}' 2> /dev/null)" = "waiting for completion of hook batch/Job/clearance-awaiting-approval" ]; }
+# The wait Job is clearance-awaiting-approval-<10 hex> (the hash is of the Application's app, environment and cluster);
+# releases up to 0.70 named it clearance-awaiting-approval, and CLEARANCE_VERSION may pick one of those.
+held() { case "$(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.operationState.message}' 2> /dev/null)" in
+  "waiting for completion of hook batch/Job/clearance-awaiting-approval" | \
+    "waiting for completion of hook batch/Job/clearance-awaiting-approval-"*) return 0 ;; *) return 1 ;; esac; }
+wait_job() { k -n "$app_ns" get job -o name | grep -E '/clearance-awaiting-approval(-[0-9a-f]{10})?$' | head -1; }
 
 synced() { [ "$(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.sync.status}/{.status.health.status}' 2> /dev/null)" = Synced/Healthy ]; }
 held_or_synced() { held || synced; }
@@ -304,13 +309,15 @@ wait_for 240 "the sync to wait for approval" held_or_synced
 if ! held && synced; then
   echo "$app is already cleared (an earlier run did it): nothing to hold. 'hack/quickstart-kind.sh cleanup' and a new run shows the hold again."
 else
-  change="$(k -n "$app_ns" get job clearance-awaiting-approval -o yaml | sed -n 's#^ *clearance[.a-z]*/change: *##p' | head -1)"
+  job="$(wait_job)"
+  [ -n "$job" ] || die "no wait Job in $app_ns"
+  change="$(k -n "$app_ns" get "$job" -o yaml | sed -n 's#^ *clearance[.a-z]*/change: *##p' | head -1)"
   [ -n "$change" ] || die "the wait Job names no change"
   echo "Application $app: $(k -n "$ns_argo" get app "$app" -o jsonpath='sync={.status.sync.status} health={.status.health.status}')"
   echo "operation:        $(k -n "$ns_argo" get app "$app" -o jsonpath='{.status.operationState.message}')"
   echo "change:           $change"
-  wait_for 90 "the wait Job to report the hold" sh -c "kubectl --context $ctx -n $app_ns logs job/clearance-awaiting-approval | grep -q holding"
-  k -n "$app_ns" logs job/clearance-awaiting-approval | tail -1
+  wait_for 90 "the wait Job to report the hold" sh -c "kubectl --context $ctx -n $app_ns logs $job | grep -q holding"
+  k -n "$app_ns" logs "$job" | tail -1
   if k -n "$app_ns" get deploy "$app-ui" > /dev/null 2>&1; then die "the workload exists although the change is not cleared"; fi
   echo "workloads in $app_ns: $(k -n "$app_ns" get deploy -o name 2> /dev/null | wc -l | tr -d ' ') (nothing was applied)"
 

@@ -56,7 +56,8 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    `spec.source.plugin.name: clearance` and says it is the `prod` environment. Nothing else about it changes.
 6. **Held.** The plugin renders the Application, hashes the tree and registers it with the core. A tree nobody has
    cleared in a protected environment holds for a person: Argo CD's operation says
-   `waiting for completion of hook batch/Job/clearance-awaiting-approval`, the Application stays `OutOfSync` and
+   `waiting for completion of hook batch/Job/clearance-awaiting-approval-<10 hex>` (the hash is of the Application's
+   app, environment and cluster, so each Application in a namespace has its own wait Job), the Application stays `OutOfSync` and
    `Missing`, and **no workload exists** in its namespace.
 7. **Cleared.** `alice@example.test` approves the change (`POST /v1/clearances/<id>/clear`, with her token). The wait
    Job ends, the next render carries the grant, and the Application becomes `Synced` and `Healthy`. The Deployment

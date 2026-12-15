@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/jfillman/clearance/client"
+
+	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
 // OS-3: record-only mode. A tier-2 change renders, no wait Job is in the output, and the core was asked to record it
@@ -21,7 +23,7 @@ func TestRecordOnlyRendersATier2ChangeWithNoWaitJobAndSaysItWouldHold(t *testing
 		t.Fatalf("%d objects: the 6 of the tree and no wait Job", len(objs))
 	}
 	for _, obj := range objs {
-		if md, _ := obj["metadata"].(map[string]any); obj["kind"] == "Job" && md["name"] == WaitJobName {
+		if md, _ := obj["metadata"].(map[string]any); obj["kind"] == "Job" && isWaitName(md["name"]) {
 			t.Errorf("a wait Job is in the output: %v", keyOf(obj))
 		}
 		if a := ann(obj); a[AnnGrant] != nil {
@@ -121,3 +123,5 @@ func TestParseGlobEngine(t *testing.T) {
 		}
 	}
 }
+
+func isWaitName(v any) bool { s, _ := v.(string); return waitname.Is(s) }
