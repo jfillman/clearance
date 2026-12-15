@@ -1,6 +1,9 @@
 package charttest
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -51,5 +54,52 @@ func TestDirectoryExistingConfigMap(t *testing.T) {
 	}
 	if !ok {
 		t.Error("the core does not mount my-dir")
+	}
+}
+
+// The NOTES warn that the gate has no group directory only when neither backstage.url nor a directory file is set (#404).
+// helm template does not print NOTES, so a copy of the chart gets NOTES.txt as a define and a probe template that includes it.
+func TestNotesGroupDirectoryWarning(t *testing.T) {
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	dir := filepath.Join(t.TempDir(), "clearance")
+	if out, err := exec.Command("cp", "-R", chartDir, dir).CombinedOutput(); err != nil {
+		t.Fatalf("cp: %v\n%s", err, out)
+	}
+	notes, err := os.ReadFile(filepath.Join(dir, "templates", "NOTES.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "templates", "NOTES.txt")); err != nil {
+		t.Fatal(err)
+	}
+	def := "{{ define \"probe.notes\" }}" + string(notes) + "{{ end }}"
+	probe := "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: probe}\ndata:\n  notes: {{ include \"probe.notes\" . | quote }}\n"
+	if err := os.WriteFile(filepath.Join(dir, "templates", "_probe.tpl"), []byte(def), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "templates", "zz-probe.yaml"), []byte(probe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const warn = "has no group directory"
+	for name, tc := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"none":              {[]string{"-f", valuesFile("minimal-values.yaml")}, true},
+		"file directory":    {[]string{"-f", valuesFile("directory-values.yaml")}, false},
+		"existingConfigMap": {[]string{"-f", valuesFile("minimal-values.yaml"), "--set", "directory.existingConfigMap=my-dir"}, false},
+		"backstage url":     {[]string{"-f", valuesFile("minimal-values.yaml"), "--set", "backstage.url=https://backstage.example.com"}, false},
+	} {
+		args := append([]string{"template", "t", dir, "--namespace", "clearance", "--show-only", "templates/zz-probe.yaml"}, tc.args...)
+		out, err := exec.Command(bin, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: helm template: %v\n%s", name, err, out)
+		}
+		if got := strings.Contains(string(out), warn); got != tc.want {
+			t.Errorf("%s: NOTES warn = %v, want %v", name, got, tc.want)
+		}
 	}
 }
