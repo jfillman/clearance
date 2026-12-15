@@ -17,7 +17,7 @@ const (
 	HoldingApprovals = "approvals"
 )
 
-// HoldingEvery is how often the core's expiry loop refreshes the holding counts (RefreshHolding).
+// HoldingEvery is how often the core's holdingLoop refreshes the holding counts (RefreshHolding).
 const HoldingEvery = 30 * time.Second
 
 // holdingCounts is the cache clearance_gate_holding is written from: a scrape reads it and never the store.
@@ -26,7 +26,7 @@ type holdingCounts struct {
 }
 
 // RefreshHolding reads the changes in holding from the store and caches how many wait for the evidence ledger and how
-// many for approvals (a change with no owner group counts as approvals). The core's expiry loop calls it every HoldingEvery; on an error the cache keeps the last counts.
+// many for approvals (a change with no owner group counts as approvals). The core's holdingLoop calls it every HoldingEvery; on an error the cache keeps the last counts.
 func (s *Service) RefreshHolding(ctx context.Context) error {
 	held, err := loadAll(s.Store.ChangesHolding(ctx))
 	if err != nil {
