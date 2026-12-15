@@ -27,9 +27,11 @@ func doctorDirectory(_ context.Context, args []string, stdout, stderr io.Writer)
 		return 2
 	}
 	if *path == "" {
-		if os.Getenv("BACKSTAGE_URL") != "" {
-			fmt.Fprintln(stdout, "directory: Backstage (BACKSTAGE_URL); no file to check")
-			return 0
+		for _, v := range []string{"CLEARANCE_DIRECTORY_URL", "BACKSTAGE_URL"} {
+			if os.Getenv(v) != "" {
+				fmt.Fprintf(stdout, "directory: Backstage (%s); no file to check\n", v)
+				return 0
+			}
 		}
 		fmt.Fprintln(stderr, "doctor directory: no file: set CLEARANCE_DIRECTORY_FILE or pass --file")
 		return 2

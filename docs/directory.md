@@ -2,13 +2,48 @@
 
 Status: Built. The live check on a test cluster is pending.
 
-The file schema (`clearance.directory/v1`), the settings (`CLEARANCE_DIRECTORY_FILE`, `CLEARANCE_DIRECTORY_POLL_SECONDS`) and the chart
-values (`directory.*`) are public contract.
+The file schema (`clearance.directory/v1`), the settings (`CLEARANCE_DIRECTORY_*`) and the chart values (`directory.*`) are public
+contract.
 
 The gate decides who may clear a tier 2 or tier 3 change from three lookups: a person's groups, an app's owner group, and the
-apps a person owns. Backstage serves them when `backstage.url` is set. An install with no Backstage serves them from one file.
+apps a person owns. The group directory serves them. It is one of two kinds: `backstage`, a Backstage catalog, or `file`, one
+YAML file for an install with no Backstage. With neither, nobody is in any group and no person can clear a tier-2 or tier-3
+change; the core and the api log this at start.
 The gate's approver rules are the same either way: the owner (or outside) group, never the proposer or a source author, never
 twice.
+
+## Kinds and settings
+
+| Setting | Chart value | Meaning |
+|---|---|---|
+| `CLEARANCE_DIRECTORY_KIND` | `directory.kind` | `backstage`, `file`, or empty: the kind is taken from the settings that are set (none: no directory). A kind whose settings are missing, or the settings of both kinds, refuses to start (and to render). |
+| `CLEARANCE_DIRECTORY_URL` | `directory.backstage.url` | The `backstage` kind: the catalog's base URL (http or https, no credentials, query or fragment). A person's groups are their User entity's `memberOf` relations; an app's owner is its Component's `spec.owner`. |
+| `CLEARANCE_DIRECTORY_TOKEN_FILE` | `directory.backstage.tokenFile` | The bearer token sent to the catalog, re-read on every call and never logged. Default `/var/run/clearance/backstage-token`: the chart projects a service-account token there. With the chart value set, the chart projects none and you mount the file (`core.extraVolumes`, `api.extraVolumes`). |
+| `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE` | `directory.backstage.tokenAudience` | The audience of the projected token (chart default `backstage`). The core and the api log it at start; they do not check it. |
+| `CLEARANCE_DIRECTORY_FILE` | `directory.groups`, `directory.apps`, `directory.existingConfigMap` | The `file` kind: the file below. |
+| `CLEARANCE_DIRECTORY_POLL_SECONDS` | `directory.pollSeconds` | How often the file is re-read (default 10, up to 3600). |
+
+`directory.backstage.tokenExpirationSeconds` (default 3600) is the projected token's life. The old chart value `backstage.tokenExpirationSeconds` still works as a deprecated alias (`D-backstage-values`); the new value wins when both are set.
+
+### Deprecated names
+
+The names the `backstage` kind had before still work, as aliases, until their removal ([deprecations.md](deprecations.md)). The
+new name wins when both are set. With only the old names set, the core, the api and the chart's render are as before, apart from
+the deprecation notices.
+
+| Deprecated | Use instead | Id |
+|---|---|---|
+| `BACKSTAGE_URL` | `CLEARANCE_DIRECTORY_URL` | `D-backstage-env` |
+| `BACKSTAGE_TOKEN_FILE` | `CLEARANCE_DIRECTORY_TOKEN_FILE` | `D-backstage-env` |
+| chart `backstage.url` | `directory.backstage.url` | `D-backstage-values` |
+| chart `backstage.tokenAudience` | `directory.backstage.tokenAudience` | `D-backstage-values` |
+| chart `backstage.tokenExpirationSeconds` | `directory.backstage.tokenExpirationSeconds` | `D-backstage-values` |
+
+A process that reads `BACKSTAGE_URL` or `BACKSTAGE_TOKEN_FILE` logs one warning at start naming the replacement and the removal
+date, and counts the use in `clearance_deprecated_use_total{item="D-backstage-env"}`. A render on `backstage.url` carries a
+`# DEPRECATED (D-backstage-values)` comment in the core's and the api's env, and the install notes say so. With only the old
+values the chart still renders `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE`; with the new ones it renders the `CLEARANCE_DIRECTORY_*`
+names.
 
 ## The file
 
@@ -37,16 +72,14 @@ Parsing is strict. These are errors, each named in the message: an unknown field
 listed twice, an app owned by a group that is not defined, an app with no owner, a repeated key, an anchor or alias, a second
 document, and a file over 1 MiB.
 
-## Settings
+## File settings
 
-| Setting | Meaning |
-|---|---|
-| `CLEARANCE_DIRECTORY_FILE` | The file. The core and the API both read it. The core refuses to start when it and `BACKSTAGE_URL` are both set, or when the file is invalid. |
-| `CLEARANCE_DIRECTORY_POLL_SECONDS` | How often the file is re-read (default 10, up to 3600). |
+The core and the API both read `CLEARANCE_DIRECTORY_FILE`. The core refuses to start when it and a catalog URL
+(`CLEARANCE_DIRECTORY_URL` or `BACKSTAGE_URL`) are both set, or when the file is invalid.
 
 Chart values: `directory.groups` and `directory.apps` are rendered into a ConfigMap and mounted at `/etc/clearance/directory`; or
 `directory.existingConfigMap` mounts a ConfigMap you manage (for example from GitOps) that holds the file as `directory.yaml`.
-`directory.pollSeconds` sets the interval (empty is the default; a number must be over 0). Setting `groups`, `apps` or `existingConfigMap` with `backstage.url` is a render error; `pollSeconds` alone is not.
+`directory.pollSeconds` sets the interval (empty is the default; a number must be over 0). Setting `groups`, `apps` or `existingConfigMap` with `directory.backstage.url` or `backstage.url` is a render error; `pollSeconds` alone is not.
 
 ## Changes are evidence
 

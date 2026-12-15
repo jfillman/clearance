@@ -80,6 +80,12 @@ Three words. They say what a release will not change under you.
   `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
 - The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
 - The CLI commands and flags documented in [cli.md](cli.md).
+- The group directory settings of the core and the api ([directory.md](directory.md#kinds-and-settings)):
+  `CLEARANCE_DIRECTORY_KIND` (`backstage`, `file` or unset), `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`,
+  `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE`, `CLEARANCE_DIRECTORY_FILE` and `CLEARANCE_DIRECTORY_POLL_SECONDS`, and the
+  clearance chart's `directory.kind`, `directory.backstage.url`, `directory.backstage.tokenFile` and
+  `directory.backstage.tokenAudience`. `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the chart's `backstage.url` and
+  `backstage.tokenAudience` are their deprecated aliases (below).
 - The two actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
@@ -254,7 +260,11 @@ working.
 
 Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
 `argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade.md#chart-value-renames)). The binaries deprecate nothing.
+([upgrade.md](upgrade.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
+`BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
+`CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
+(`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is
+in [deprecations.md](deprecations.md).
 
 ## Names that depend on the product domain
 

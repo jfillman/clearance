@@ -29,3 +29,23 @@ func TestDoctorDirectory(t *testing.T) {
 		t.Fatalf("bad: %d %s", code, out)
 	}
 }
+
+// SEP-3: with no file, either name of the catalog URL is a Backstage directory; the new name is reported first.
+func TestDoctorDirectoryBackstageNames(t *testing.T) {
+	t.Setenv("CLEARANCE_DIRECTORY_FILE", "")
+	for _, c := range []struct {
+		set  map[string]string
+		want string
+	}{
+		{map[string]string{"BACKSTAGE_URL": "http://catalog.example.com"}, "directory: Backstage (BACKSTAGE_URL); no file to check"},
+		{map[string]string{"CLEARANCE_DIRECTORY_URL": "http://catalog.example.com"}, "directory: Backstage (CLEARANCE_DIRECTORY_URL); no file to check"},
+		{map[string]string{"CLEARANCE_DIRECTORY_URL": "http://a.example.com", "BACKSTAGE_URL": "http://b.example.com"}, "(CLEARANCE_DIRECTORY_URL)"},
+	} {
+		t.Setenv("BACKSTAGE_URL", c.set["BACKSTAGE_URL"])
+		t.Setenv("CLEARANCE_DIRECTORY_URL", c.set["CLEARANCE_DIRECTORY_URL"])
+		var out, errb bytes.Buffer
+		if code := cli.Main(context.Background(), []string{"doctor", "directory"}, &out, &errb); code != 0 || !strings.Contains(out.String(), c.want) {
+			t.Errorf("%v: %d %q %q", c.set, code, out.String(), errb.String())
+		}
+	}
+}

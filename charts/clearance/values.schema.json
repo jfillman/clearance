@@ -71,8 +71,36 @@
     },
     "directory": {
       "type": "object",
-      "description": "The group directory from a file (docs/directory.md): groups, apps and existingConfigMap are alternatives to backstage.url.",
+      "description": "The group directory (docs/directory.md): kind, the backstage kind's settings, or the file kind's groups, apps and existingConfigMap.",
       "properties": {
+        "kind": {
+          "description": "backstage, file, or empty: the kind is taken from the settings that are set (none: no directory).",
+          "type": "string",
+          "enum": ["", "backstage", "file"]
+        },
+        "backstage": {
+          "type": "object",
+          "description": "The backstage kind. Each setting here wins over its deprecated alias under backstage.",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "tokenFile": {
+              "description": "Empty: a projected service-account token. Set: a token file you mount yourself; none is projected.",
+              "type": "string"
+            },
+            "tokenAudience": {
+              "description": "The projected token's audience. Empty: backstage.tokenAudience (default backstage).",
+              "type": "string"
+            },
+            "tokenExpirationSeconds": {
+              "description": "The projected token's life in seconds. Unset (0): backstage.tokenExpirationSeconds (default 3600).",
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
+        },
         "groups": {
           "type": "object",
           "additionalProperties": {

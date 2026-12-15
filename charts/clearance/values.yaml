@@ -365,11 +365,26 @@ token:
 agents:
   configMap: ""
 
-# The group directory from a file, for an install with no Backstage (docs/directory.md). groups maps a group name to its
-# members (user:<login>); apps maps an app to its owner group. Rendered into a ConfigMap mounted at /etc/clearance/directory
-# (CLEARANCE_DIRECTORY_FILE) in the core and the api, re-read without a restart. Or existingConfigMap: a ConfigMap you manage
-# (for example from GitOps) with the file as directory.yaml. Setting it with backstage.url is an error.
+# The group directory: who is in which group, and which group owns each app (docs/directory.md). Without one, nobody is in
+# any group, so no person can clear a tier-2/3 change. Two kinds: backstage (a Backstage catalog) or file (groups and apps
+# below). Setting both is an error.
 directory:
+  # CLEARANCE_DIRECTORY_KIND: backstage, file, or empty: the kind is taken from the settings that are set (none: no directory).
+  kind: ""
+  # The backstage kind. The core and the api read a person's groups and an app's owner from the catalog at url
+  # (CLEARANCE_DIRECTORY_URL), sending a projected service-account token for tokenAudience (empty: backstage), mounted at
+  # /var/run/clearance/backstage-token, with tokenExpirationSeconds (unset: backstage.tokenExpirationSeconds, 3600). tokenFile set: the token is read from
+  # that file instead (CLEARANCE_DIRECTORY_TOKEN_FILE), which you mount (core.extraVolumes, api.extraVolumes), and none is
+  # projected. These replace backstage.url and backstage.tokenAudience, which still work (deprecated, D-backstage-values).
+  backstage:
+    url: ""
+    tokenFile: ""
+    tokenAudience: ""
+    # The projected token's life in seconds. Unset: backstage.tokenExpirationSeconds (deprecated alias, default 3600).
+    tokenExpirationSeconds: 0
+  # The file kind: groups maps a group name to its members (user:<login>); apps maps an app to its owner group. Rendered
+  # into a ConfigMap mounted at /etc/clearance/directory (CLEARANCE_DIRECTORY_FILE) in the core and the api, re-read without
+  # a restart. Or existingConfigMap: a ConfigMap you manage (for example from GitOps) with the file as directory.yaml.
   groups: {}
   #  team-web:
   #    members: [user:alice, user:bob]
@@ -465,9 +480,9 @@ githubApp:
   # CLEARANCE_GITHUB_API (empty: https://api.github.com)
   api: ""
 
-# A Backstage catalog: the gate's group directory and app owners. Empty url and no `directory` below: nobody is in any
-# group, so no person can clear a tier-2/3 change. With the file directory set instead, it supplies the groups. The core and the api send a projected service-account token for tokenAudience,
-# mounted at /var/run/clearance/backstage-token (BACKSTAGE_TOKEN_FILE).
+# Deprecated (D-backstage-values, docs/deprecations.md): url, tokenAudience and tokenExpirationSeconds are aliases of
+# directory.backstage.url, .tokenAudience and .tokenExpirationSeconds, which win when set. With only these set, the render
+# is as before (BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE, the projected token's life).
 backstage:
   url: ""
   tokenAudience: backstage

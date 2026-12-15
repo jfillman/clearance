@@ -1710,8 +1710,8 @@ without an owner gets its app's Component `spec.owner` (`.../by-name/component/d
 
 | Variable | Meaning |
 | --- | --- |
-| `BACKSTAGE_URL` | Tower's Backstage (http or https). Unset: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
-| `BACKSTAGE_TOKEN_FILE` | the bearer token, re-read on every call (default `/var/run/clearance/backstage-token`, a projected service-account token for the `backstage` audience). Never logged |
+| `CLEARANCE_DIRECTORY_URL` (deprecated alias `BACKSTAGE_URL`) | a Backstage catalog (http or https), the `backstage` kind of [group directory](directory.md). Unset, with no directory file: no directory and no owner lookup, so nobody is in any group and **no person can clear a tier-2 or tier-3 change**; the core logs this at startup |
+| `CLEARANCE_DIRECTORY_TOKEN_FILE` (deprecated alias `BACKSTAGE_TOKEN_FILE`) | the bearer token, re-read on every call (default `/var/run/clearance/backstage-token`, a projected service-account token for the `backstage` audience). Never logged |
 
 It fails closed for clearing: Backstage down, refusing, slow (10 s deadline per call), redirecting, answering more
 than 1 MiB or answering something that is not an entity is no groups and no owner, cached for the TTL like any
