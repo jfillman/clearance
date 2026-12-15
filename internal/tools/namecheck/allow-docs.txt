@@ -1,0 +1,34 @@
+# SEP-1: the docs (every file under docs/, and README.md) allowed to name Hangar (hangar.io, hangarplatform,
+# "Hangar "), with the number of lines each may hold. Only ever shrink it: a doc that is reworded lowers its count
+# in the same PR; a new mention is reworded, not added here.
+README.md 2
+docs/change-description.md 1
+docs/clearance-api.md 3
+docs/consumers.md 2
+docs/core.md 7
+docs/evidence.md 1
+docs/gate.md 74
+docs/grc-push.md 1
+docs/index.md 4
+docs/install-argocd-plugin.md 5
+docs/install.md 1
+docs/observe-aws.md 1
+docs/observe-k8s-runbook.md 1
+docs/observe-k8s.md 1
+docs/product-domain.md 15
+docs/provenance-app.md 12
+docs/spikes/g-argo-1/celcost/cost_test.go 3
+docs/spikes/g-argo-1/cmp/main.go 5
+docs/spikes/g-argo-1/down.sh 7
+docs/spikes/g-argo-1/manifests/00-namespaces.yaml 3
+docs/spikes/g-argo-1/manifests/20-grant-crd.yaml 3
+docs/spikes/g-argo-1/manifests/30-vap.yaml 8
+docs/spikes/g-argo-1/manifests/31-kyverno.yaml 8
+docs/spikes/g-argo-1/manifests/32-mutating.yaml 4
+docs/spikes/g-argo-1/prod-plan.md 4
+docs/spikes/g-argo-1/prod/00-namespace.yaml 11
+docs/spikes/g-argo-1/prod/30-vap.yaml 8
+docs/spikes/g-argo-1/prod/31-kyverno.yaml 8
+docs/spikes/g-argo-1/prod/run-prod-c.sh 1
+docs/spikes/g-argo-1/run-c.sh 3
+docs/upgrade.md 4
