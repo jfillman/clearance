@@ -60,6 +60,7 @@ type Event struct {
 	AdmissionAudit bool
 	ErrorCode      string // AWS errorCode
 	Kind           string // Kubernetes kind; AWS: the service (the event source without ".amazonaws.com")
+<<<<<<< Updated upstream
 	// KindGuessed: Kubernetes only. The event's object did not say its kind (a patch, a status update, a Metadata-level
 	// event) and the resource is not one the pipeline knows, so Kind is the resource name made singular, a guess that
 	// cannot know the kind's capitals. Rules match such an event by its resource (see kindIs).
@@ -71,6 +72,14 @@ type Event struct {
 	Subresource string
 	ResourceID  string // AWS: the resource the request names
 	Region      string
+=======
+	Group          string // Kubernetes API group of the resource (objectRef.apiGroup; empty for the core group)
+	Namespace      string
+	Name           string
+	Subresource    string
+	ResourceID     string // AWS: the resource the request names
+	Region         string
+>>>>>>> Stashed changes
 
 	// The actor, as the source verified it (Subject, Type, Issuer, SourceIdentity) and as the actor reported it
 	// (SessionName, UserAgent, the claims in the user agent).

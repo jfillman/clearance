@@ -781,6 +781,7 @@ func TestAdmissionAuditIsNotAChangeExempt(t *testing.T) {
 		t.Fatalf("an Audit-mode hit is recorded: %v %v", d, err)
 	}
 }
+<<<<<<< Updated upstream
 
 // A monitoring exemption never swallows an Audit-mode hit: the same write is routine noise without the annotation and is
 // assessed (as monitoring-protection) with it.
@@ -801,3 +802,5 @@ func TestAdmissionAuditIsNotMonitoringExempt(t *testing.T) {
 		t.Fatalf("an Audit-mode hit is recorded: %v %v %q", d, err, rule)
 	}
 }
+=======
+>>>>>>> Stashed changes

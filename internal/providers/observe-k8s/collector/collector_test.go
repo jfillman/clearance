@@ -508,6 +508,7 @@ func TestAdmissionAuditOnAnAllowedRequestIsKept(t *testing.T) {
 		t.Fatalf("admission_audit %q", got)
 	}
 }
+<<<<<<< Updated upstream
 
 // The cap on admission_audit is in bytes and never ends inside a multi-byte character: the value stays valid UTF-8.
 func TestAdmissionAuditCutKeepsValidUTF8(t *testing.T) {
@@ -555,3 +556,5 @@ func TestGuessedKindObservationNamesTheGroup(t *testing.T) {
 		t.Fatalf("observation %v", obs)
 	}
 }
+=======
+>>>>>>> Stashed changes
