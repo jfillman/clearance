@@ -1,14 +1,15 @@
 // Package profile is agent definitions: durable, schema-validated, loaded from git-managed YAML. Ported from
-// profile.py and schemas/agent-definition.schema.json (embedded here byte for byte; a drift test compares it with
-// the Python copy).
+// profile.py; the schema is Clearance's, schemas/agent-definition.schema.json.
 //
 // Clearance needs the parser to tier a definition change (review, the gate's definition releases) and to check a
-// PR's provenance scope; after R-3 the definitions and their schema are Autopilot's.
+// PR's provenance scope. The schema names the profile sections the core reads (tierCeiling, tools, repos, models,
+// network, compute, limits, apis); any other profile key is a section a platform adds for its own policy, which must
+// be an object and which the core passes through unread (RawProfile). A platform may validate its definitions against
+// a stricter schema of its own.
 package profile
 
 import (
 	"bytes"
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"github.com/jfillman/clearance/internal/vocab"
@@ -28,15 +29,17 @@ import (
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/pyyaml"
+	"github.com/jfillman/clearance/schemas"
 )
 
-//go:embed agent-definition.schema.json
-var schemaJSON []byte
+// schemaJSON is the agent-definition schema (schemas.AgentDefinitionV1).
+var schemaJSON = schemas.AgentDefinitionV1
 
-// SchemaJSON is the embedded agent-definition schema, byte-identical to Autopilot's (src/autopilot/engine/schemas).
+// SchemaJSON is the agent-definition schema, schemas/agent-definition.schema.json.
 func SchemaJSON() []byte { return bytes.Clone(schemaJSON) }
 
-const schemaURL = "https://clearance.local/agent-definition.schema.json"
+// schemaURL is the schema's $id.
+var schemaURL = schemas.SchemaID("agent-definition", 1)
 
 var compiled = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemaJSON))
@@ -150,10 +153,11 @@ type AgentDefinition struct {
 	// Instructions is what a run starts with (runtime.instructions); HasInstructions says whether it is set.
 	Instructions    string
 	HasInstructions bool
-	// Owner is the owning team (a Backstage group ref); HasOwner says whether the document names one.
+	// Owner is the owning team (a group ref); HasOwner says whether the document names one.
 	Owner    string
 	HasOwner bool
-	// RawProfile is the profile as written: a pack reads its own sections from it (profile.<pack>.apps).
+	// RawProfile is the profile as written: a policy bundle reads its own sections from it (a section the schema does
+	// not name is passed through here unread).
 	RawProfile  map[string]any
 	Description string
 	// Raw is the whole document.

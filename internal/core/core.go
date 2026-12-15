@@ -53,14 +53,19 @@
 //	                              hmacKeyFile, environment} (docs/terraform-gate.md). Unset: the route answers 404
 //	CLEARANCE_GITHUB_APP_COMMENTS off | agent-failures
 //	CLEARANCE_GITHUB_API          the GitHub API base (default https://api.github.com)
-//	BACKSTAGE_URL                 the portal's Backstage (http/https): the gate's group directory (a person's memberOf
-//	                              groups) and app owners (a Component's spec.owner). Unset: neither, so nobody is in
-//	                              any group and no person can clear a tier-2/3 change
-//	BACKSTAGE_TOKEN_FILE          the bearer token for Backstage, re-read on every call (default
-//	                              /var/run/clearance/backstage-token: a projected token for the backstage audience)
-//	CLEARANCE_DIRECTORY_FILE      a group directory file (clearance.directory/v1, docs/directory.md): the same lookups
-//	                              as Backstage from one YAML file, for an install with no Backstage. Setting it with
-//	                              BACKSTAGE_URL, or naming an invalid file, refuses to start. The file is re-read
+//	CLEARANCE_DIRECTORY_KIND      the group directory's kind: backstage, file, or unset (taken from the settings that
+//	                              are set; none: no directory, so nobody is in any group and no person can clear a
+//	                              tier-2/3 change). Read by internal/directory/settings, as the api reads it
+//	CLEARANCE_DIRECTORY_URL       the backstage kind: a Backstage catalog (http/https), the gate's group directory (a
+//	                              person's memberOf groups) and app owners (a Component's spec.owner). Deprecated
+//	                              alias BACKSTAGE_URL (D-backstage-env); this one wins when both are set
+//	CLEARANCE_DIRECTORY_TOKEN_FILE  the bearer token for the catalog, re-read on every call (default
+//	                              /var/run/clearance/backstage-token: a projected token for the backstage audience).
+//	                              Deprecated alias BACKSTAGE_TOKEN_FILE
+//	CLEARANCE_DIRECTORY_TOKEN_AUDIENCE  the audience that token was issued for: logged at start, not checked
+//	CLEARANCE_DIRECTORY_FILE      the file kind: a group directory file (clearance.directory/v1, docs/directory.md):
+//	                              the same lookups from one YAML file, for an install with no Backstage. Setting it with
+//	                              a catalog URL, or naming an invalid file, refuses to start. The file is re-read
 //	                              without a restart: a valid new file is recorded (directory.load, with its hash);
 //	                              an invalid one is refused, the last good one stays in force, and /readyz says so
 //	CLEARANCE_DIRECTORY_POLL_SECONDS  how often the file is re-read (default 10)
@@ -106,7 +111,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -119,8 +123,10 @@ import (
 	"github.com/jfillman/clearance/internal/bundles"
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/directory/backstage"
 	dirfile "github.com/jfillman/clearance/internal/directory/file"
+	dirsettings "github.com/jfillman/clearance/internal/directory/settings"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/githubapp"
@@ -175,7 +181,8 @@ type Config struct {
 	// DevRecords is server.Options.DevRecords (GET /v1/dev/records): `clearance core --memory --insecure-dev-auth`.
 	// Build refuses it without Memory.
 	DevRecords bool
-	// BackstageURL is the Backstage catalog that serves the gate's Directory and Owners ("": neither).
+	// BackstageURL is the backstage kind's catalog (CLEARANCE_DIRECTORY_URL or BACKSTAGE_URL), the gate's Directory and
+	// Owners ("": neither).
 	BackstageURL string
 	// BackstageTokenFile is read on every Backstage call (default backstage.DefaultTokenFile).
 	BackstageTokenFile string
@@ -186,6 +193,11 @@ type Config struct {
 	DirectoryFile string
 	// DirectoryEvery is how often the file is re-read (CLEARANCE_DIRECTORY_POLL_SECONDS; <= 0: 10 s).
 	DirectoryEvery time.Duration
+	// DirectoryTokenAudience is CLEARANCE_DIRECTORY_TOKEN_AUDIENCE, the audience BackstageTokenFile's token was issued
+	// for: logged at start, not checked.
+	DirectoryTokenAudience string
+	// Deprecated is the deprecation ids of the deprecated settings FromEnv read (deprecation.Use, once at start).
+	Deprecated []string
 	// Mode is the deployment preset (C-21): ModeStandard (the default, "") or ModeHostedRecorder. See checkMode.
 	Mode string
 	// Signer signs clearance tokens (nil: none are issued); TokenTTL and TokenIssuer are gate.Tokens'.
@@ -360,20 +372,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.HCPRunTask, err = hcprun.ReadConfig(get("CLEARANCE_HCP_RUN_TASK_CONFIG_FILE", "")); err != nil {
 		return cfg, err
 	}
-	cfg.BackstageURL = get("BACKSTAGE_URL", "")
-	cfg.BackstageTokenFile = get("BACKSTAGE_TOKEN_FILE", backstage.DefaultTokenFile)
-	if cfg.BackstageURL != "" {
-		u, err := url.Parse(cfg.BackstageURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
-			u.RawQuery != "" || u.Fragment != "" {
-			return cfg, errors.New("BACKSTAGE_URL must be an http(s) URL with a host and no credentials, query or fragment")
-		}
+	ds, err := dirsettings.FromEnv(func(k string) string { return get(k, "") })
+	if err != nil {
+		return cfg, err
 	}
-	cfg.DirectoryFile = get("CLEARANCE_DIRECTORY_FILE", "")
+	cfg.BackstageURL, cfg.BackstageTokenFile, cfg.DirectoryFile = ds.URL, ds.TokenFile, ds.File
+	cfg.DirectoryTokenAudience, cfg.Deprecated = ds.TokenAudience, ds.Deprecated
 	if cfg.DirectoryFile != "" {
-		if cfg.BackstageURL != "" {
-			return cfg, errors.New("CLEARANCE_DIRECTORY_FILE and BACKSTAGE_URL are both set: name one group directory")
-		}
 		if _, err := dirfile.Check(cfg.DirectoryFile); err != nil {
 			return cfg, fmt.Errorf("CLEARANCE_DIRECTORY_FILE: %w", err)
 		}
@@ -766,7 +771,17 @@ func (c *Core) wire(ctx context.Context) error {
 		c.log.WarnContext(ctx, "gate: no CLEARANCE_SIGNING_KEY_FILE, so no clearance tokens: a gate provider that "+
 			"admits on a token (the Argo CD grant sync) admits nothing")
 	}
+	if len(cfg.Deprecated) > 0 {
+		// One warning per process for each deprecated setting in use (docs/deprecations.md), in the core's log.
+		deprecation.Default.SetLogger(c.log)
+		for _, id := range cfg.Deprecated {
+			deprecation.Use(id)
+		}
+	}
 	if cfg.BackstageURL != "" {
+		if cfg.DirectoryTokenAudience != "" {
+			c.log.InfoContext(ctx, "gate: group directory: backstage", "token_audience", cfg.DirectoryTokenAudience)
+		}
 		tokenFile := cfg.BackstageTokenFile
 		if tokenFile == "" {
 			tokenFile = backstage.DefaultTokenFile
@@ -791,7 +806,7 @@ func (c *Core) wire(ctx context.Context) error {
 		c.Directory = ld
 		g.Directory, g.Owners = ld.Dir, ld.Dir
 	} else {
-		c.log.WarnContext(ctx, "gate: no BACKSTAGE_URL and no CLEARANCE_DIRECTORY_FILE, so no group directory and no app owners: "+
+		c.log.WarnContext(ctx, "gate: no CLEARANCE_DIRECTORY_URL (or BACKSTAGE_URL) and no CLEARANCE_DIRECTORY_FILE, so no group directory and no app owners: "+
 			"nobody is in any group and no person can clear a tier-2 or tier-3 change")
 	}
 	if !cfg.Gate.Off && len(cfg.Gate.Protected) == 0 {

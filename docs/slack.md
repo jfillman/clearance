@@ -2,7 +2,7 @@
 
 Using Clearance from Slack: a small Go service, `clearance-slack`, that tells people what is waiting on them and lets a
 person whose Slack account is linked to their sign-in **clear** (up to tier 2 by default) and **deny** from the message.
-It is a surface on Clearance, never a dependency: Tower, the [CLI](cli.md) and the web page work whether or not it runs, and
+It is a surface on Clearance, never a dependency: a portal, the [CLI](cli.md) and the web page work whether or not it runs, and
 nothing is decided in Slack. Slack outage, a stopped service or a revoked token leaves every hold exactly where it was.
 
 ## What it does
@@ -73,18 +73,17 @@ clear is never made from Slack, and break-glass is not configurable.
 ## Setting it up (the owner's steps)
 
 Nothing here is done by the service or the chart; the secrets are yours to create and are never generated or stored by Clearance.
-A deployment that renders its own manifests can do steps 4 and 5 for you (below); for Hangar, Apron's
-[docs/clearance-slack.md](https://github.com/jfillman/apron/blob/main/docs/clearance-slack.md) is the whole walkthrough from `cluster.yaml`.
+A deployment that renders its own manifests can do steps 4 and 5 for you (below).
 
 1. **Create the Slack app** from the manifest below (Slack: *Create New App > From a manifest*). Replace `<publicUrl>`. Install it to the workspace.
    Invite the bot to each channel it posts in (or add the `chat:write.public` scope).
-2. **Create the Slack tokens and put them in Infisical**: the **bot token** (`xoxb-`, *OAuth & Permissions*) and, for Socket Mode,
+2. **Create the Slack tokens and put them in your secret store**: the **bot token** (`xoxb-`, *OAuth & Permissions*) and, for Socket Mode,
    an **app-level token** (`xapp-`, scope `connections:write`, *Basic Information*). For the Events transport the **signing secret** (*Basic Information*) instead of the app token.
-   Sign in with Slack needs the app's **client id** (a chart value) and **client secret** (Infisical).
-3. **Register the IdP client** the link page signs people in with: at people-dex a static client with the redirect URI
-   `<publicUrl>/link/idp` (public client, PKCE; if you make it confidential, put its secret in Infisical and set `slack.idpClientSecret: true`).
+   Sign in with Slack needs the app's **client id** (a chart value) and **client secret** (secret store).
+3. **Register the IdP client** the link page signs people in with: at your IdP (a Dex static client, say) a client with the redirect URI
+   `<publicUrl>/link/idp` (public client, PKCE; if you make it confidential, put its secret in your secret store and set `slack.idpClientSecret: true`).
    The issuer, user claim and allowlist are the chart's `oidc.*`, the same the core trusts. Slack's redirect URL is `<publicUrl>/link/slack` (in the manifest).
-   `<publicUrl>` must be **https** and reachable from people's browsers (Slack accepts no other redirect for Sign in with Slack; this is a hard Slack requirement, also in a lab).
+   `<publicUrl>` must be **https** and reachable from people's browsers (Slack accepts no other redirect for Sign in with Slack; this is a hard Slack requirement, also in a test setup).
 4. **A database role** for the service: its own role and database (or schema) on the cluster's Postgres, with no grant on the
    evidence tables; it creates its three `clearance_slack_*` tables on start. Its DSN is a Postgres URI
    (`postgresql://<role>:<password>@<host>:5432/<database>`) and **can come from the deployment**: a role whose password the
@@ -106,7 +105,7 @@ A deployment that renders its own manifests can do steps 4 and 5 for you (below)
    second fence, `gate.delegatePersonAllowed` (globs of the people a delegate may name).
 9. **Try it**: `/clearance link` in Slack, then open a tier 2 change you did not propose.
 
-| Secret (Infisical) | Key in the Secret | Used for |
+| Secret (secret store) | Key in the Secret | Used for |
 |---|---|---|
 | Slack bot token (`xoxb-`) | `bot-token` | post, update, DM, open forms, permalinks |
 | Slack app-level token (`xapp-`, `connections:write`) | `app-token` | Socket Mode (default transport) |
@@ -180,7 +179,7 @@ Secrets as `*_FILE`; everything else is the environment (the chart renders these
 | `CLEARANCE_SLACK_TRANSPORT` | `socket` | `socket` or `events` |
 | `CLEARANCE_SLACK_LISTEN` | `:8080` | the link pages, `/healthz`, and on `events` `/slack/events`, `/slack/interactive`, `/slack/command` |
 | `CLEARANCE_SLACK_PUBLIC_URL` | required | https (loopback http allowed) |
-| `CLEARANCE_SLACK_BOT_TOKEN_FILE`, `_APP_TOKEN_FILE`, `_SIGNING_SECRET_FILE`, `_CLIENT_SECRET_FILE`, `_IDP_CLIENT_SECRET_FILE`, `_DSN_FILE` | | the secrets (the bare names, without `_FILE`, work for a lab) |
+| `CLEARANCE_SLACK_BOT_TOKEN_FILE`, `_APP_TOKEN_FILE`, `_SIGNING_SECRET_FILE`, `_CLIENT_SECRET_FILE`, `_IDP_CLIENT_SECRET_FILE`, `_DSN_FILE` | | the secrets (the bare names, without `_FILE`, work for local testing) |
 | `CLEARANCE_SLACK_CLIENT_ID`, `CLEARANCE_SLACK_IDP_CLIENT_ID` | required | Sign in with Slack, the IdP client |
 | `CLEARANCE_OIDC_ISSUER`, `_USER_CLAIM`, `_ALLOWED_USERS`, `_JWKS_URL` | issuer and allowlist required | the people IdP, as the core reads them |
 | `CLEARANCE_API_URL`, `CLEARANCE_URL` | required | clearance-api (reads), the core (writes) |
@@ -216,7 +215,7 @@ Slash commands: `/clearance link`, `status`, `dm on|off` (direct messages about 
 - One replica (one Socket Mode connection, one stream cursor); a restart resumes from the saved cursor and reconciles.
 - Posts are paced to one a second per channel and honor Slack's `Retry-After`; at most 60 new messages start per pass, the rest on the next.
 - A message deleted in Slack stops being tracked; a change that ends has its message updated (no buttons, how it ended) and a reply.
-- Rotate the Slack bot or app token: change it in Infisical; those files are read on use, no restart (the other secrets, at the next start).
+- Rotate the Slack bot or app token: change it in your secret store; those files are read on use, no restart (the other secrets, at the next start).
 - "Link your account" for someone who has linked: they are in another workspace than the link, or the link was removed (deactivation, `unlink`).
 - Everything the service logs is JSON on stderr; tokens, codes and the websocket ticket are never logged.
 

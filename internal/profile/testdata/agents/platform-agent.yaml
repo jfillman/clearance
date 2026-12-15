@@ -1,0 +1,22 @@
+name: platform-agent
+description: "Reads an app's pipeline runs and deployment status, and proposes a change as a pull request."
+owner: group:default/platform
+kind: event
+identity: { type: workload, serviceAccount: autopilot-runs/platform-agent }
+profile:
+  tierCeiling: T1
+  tools: [catalog.read, glidepath.runs.list, glidepath.run.get, repo.pr.open]
+  repos: { allow: ["jfillman/example-app"], denyPaths: ["secrets/**"], fieldAllow: ["/env"], fieldDeny: ["/image"] }
+  apis: { allow: [example-api] }
+  glidepath: { apps: ["example-app", "example-*"] }
+  airframe: { apps: ["example-app"], proposeFlight: true }
+  models: [claude-sonnet-5]
+  network: clearance+model
+  compute: medium
+  limits: { ttlMinutes: 20, toolCalls: 60, githubCalls: 40, openPrs: 1, modelTokens: 400000, children: 0 }
+runtime:
+  image: ghcr.io/jfillman/agent-runtime@sha256:e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3
+  framework: generic
+  instructions: "Find out why the run failed."
+triggers:
+  - { type: event, source: glidepath, bindingKey: "example-app.pipelinerun.finished", match: { subject.content.outcome: failure }, maxPerHour: 4 }

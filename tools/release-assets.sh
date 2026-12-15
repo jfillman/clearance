@@ -13,7 +13,6 @@ files=(
   contract/clearance-core.json
   contract/clearance-api.json
   contract/sync.schema.json
-  internal/profile/agent-definition.schema.json # beta
 )
 for f in "$root"/schemas/*.schema.json; do files+=("${f#"$root"/}"); done
 

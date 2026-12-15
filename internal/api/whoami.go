@@ -31,7 +31,7 @@ type WhoAmI struct {
 	// Auditor is whether the principal is an auditor (CLEARANCE_API_AUDITORS).
 	Auditor bool `json:"auditor"`
 	// Groups are the person's groups, Apps the apps they own (directly or through a group) and Agents the agent
-	// definitions their groups own. Empty without a catalog (BACKSTAGE_URL).
+	// definitions their groups own. Empty without a group directory (docs/directory.md).
 	Groups []string `json:"groups"`
 	Apps   []string `json:"apps"`
 	Agents []string `json:"agents"`

@@ -1,14 +1,11 @@
 # Operator runbook: kube-apiserver audit flags for the collector
 
-For the owner of a cluster that the [Kubernetes audit collector](observe-k8s.md) watches (hangar-prod; hangar-dev as the
-lab). **On Hangar neither cluster has any audit flag set today.** The API server flags, the policy file and the webhook
-kubeconfig are files on the control-plane node; apron renders the collector, not these. Do hangar-dev first.
+For the owner of a cluster that the [Kubernetes audit collector](observe-k8s.md) watches. The API server flags, the
+policy file and the webhook kubeconfig are files on the control-plane node; the collector's chart does not render them.
+Try a non-production cluster first.
 
-**On an Apron cluster use `hack/observe-audit.sh` in apron**: it does sections 1 to 4 and checks each one, and it puts
-the manifest back if the API server does not return. Hangar's two clusters have a wrapper each in hangar
-`tools/observe-audit/`. The rest of this page is what that script does, for a cluster it does not cover.
-
-The script's flow was tested on a throwaway kiac cluster on Kubernetes 1.36: real collector, delivery, refusals, no
+The flow below (sections 1 to 4, with a check after each, and putting the manifest back if the API server does not
+return) was run by script on a throwaway Kubernetes 1.36 cluster: real collector, delivery, refusals, no
 Secret value in the queue, rollback. The flag names were checked against the `kube-apiserver` 1.36.5 and 1.37.0
 binaries. The kubeadm section below is the v1beta4 form (Kubernetes 1.31 and later) and has not been run.
 
@@ -43,7 +40,7 @@ openssl x509 -req -sha256 -in collector.csr -CA audit-client-ca.crt -CAkey audit
 ```
 
 `-sha256` is required: LibreSSL (macOS's `openssl`) otherwise signs with SHA-1, and the node's OpenSSL refuses that
-certificate. One CA signing both is fine for a lab; a separate server CA is better (the script makes two). Copy the CA
+certificate. One CA signing both is fine for a test cluster; a separate server CA is better (the script makes two). Copy the CA
 that signed `collector.crt` to `collector-ca.crt`; section 3 uses that name. Create the collector's Secret yourself:
 
 ```sh
@@ -164,11 +161,10 @@ nodes:
             - {name: audit, hostPath: /etc/kubernetes/audit, mountPath: /etc/kubernetes/audit, readOnly: true, pathType: DirectoryOrCreate}
 ```
 
-For an existing cluster, do step 4 inside the control-plane node. On Hangar, hangar-dev's node is a kiac VM
-(`container exec -i kiac-hangar-dev-control-plane`) and hangar-prod's is a kind container under podman on another machine
-(`ssh laptop /opt/podman/bin/podman exec -i hangar-prod-control-plane`). The node's kubelet restarts the API server. A
-recreated cluster loses the edit: run the script again, or put it in the cluster config on kind (kiac cannot pass
-API-server flags at create time).
+For an existing cluster, do step 4 inside the control-plane node (`ssh` to it, or `docker exec -it <cluster>-control-plane
+sh` for a kind node). The node's kubelet restarts the API server. A recreated cluster loses the edit: repeat the steps,
+or put them in the cluster config (kind's config above; a provisioner that cannot pass API-server flags at create time
+needs the edit made on the node afterwards).
 
 ## 5. Verify, in this order
 

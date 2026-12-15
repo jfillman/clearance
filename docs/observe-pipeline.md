@@ -64,7 +64,7 @@ that count is Scope.
   was refused for who the caller is. Only when the caller is a *controller* (a service account or system identity acting as itself: the same
   test as for status writes). Never counted out: a refusal by a person, a `kubectl` client, an impersonation or a federated agent; a
   refusal of a monitoring kind; a 401, a 403 or an admission denial; any other code (a 5xx stays visible: a webhook that fails closed
-  answers 500). Observed on hangar-dev: the deployment controller's `update deployments/status` (409), a redis secret-init Job's
+  answers 500). Observed on a live cluster: the deployment controller's `update deployments/status` (409), a redis secret-init Job's
   `create secrets` (AlreadyExists), kube-controller-manager's `create serviceaccounts/token`, the platform Argo CD's `patch roles`.
 - *A kube-system controller managing the objects it created* (`scope.controller_children`). A ReplicaSet controller creating the Pods of a
   ReplicaSet, a Deployment controller its ReplicaSets, a Job controller its Pods, a CronJob controller its Jobs, a StatefulSet or DaemonSet

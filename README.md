@@ -52,7 +52,7 @@ cleared by policy, chain verify, the image size and the core's idle memory).
 | Piece | Where | What it does |
 |---|---|---|
 | The decision service | `internal/decide`, `internal/scope`, `internal/docscope`, `POST /access/v1/evaluation` | An AuthZEN-shaped evaluation for `tool.call`, `model.call`, `session.open` and `session.spawn`: the shared tier vocabulary (T0 to T3, tripwires), path, repo and field scope, the narrow-only rule, CEL deny rules with ids, an explicit order and fix hints (core rules plus a deployment's [policy bundles](#policy-bundles)); anything that fails to evaluate denies (R000). A pure function: the caller's request carries the state it reads, and the answer carries the spend the gateway applies |
-| Agent definitions as a subject | `internal/profile`, `internal/definitions`, `internal/review` | Validates a definition against the agent-definition schema (Autopilot's, embedded byte for byte), decides each cluster pin, and tiers a definition change (`POST /v1/definitions/review`) |
+| Agent definitions as a subject | `internal/profile`, `internal/definitions`, `internal/review` | Validates a definition against the agent-definition schema (`schemas/agent-definition.schema.json`; a platform's own profile sections pass through unread), decides each cluster pin, and tiers a definition change (`POST /v1/definitions/review`) |
 | The evidence record and the recorder | `internal/evidence`, `internal/store`, `schemas/evidence.schema.json` | One record per decision, outcome and provider record, in the clearance.evidence/v1 shape ([docs/evidence.md](docs/evidence.md)), hash-chained; Postgres with one writer (an advisory lock), verified from genesis on start; `clearance chain verify` offline |
 | The evidence packet (C-5) | `internal/packet`, `clearance packet` | A date range and scope to canonical JSON, CSV and a PDF: the coverage statement (every coverage and assurance state, degraded windows, per-scope observation health, never a clean list on a blind window), control assertions that rest on verified fields only (SOC 2 CC8.1 and CC7.1 first, as signed OSCAL), changes with Argo CD and Terraform subjects side by side, human-cleared changes, exceptions in seven classes, and the records, inclusion proofs and checkpoint an offline verifier needs ([docs/packet.md](docs/packet.md)) |
 | The offline packet verifier (C-4) | `internal/verify`, `clearance verify`, `clearance-verify` | Checks a packet with no call to Clearance: record hashes recomputed and the altered line named, the checkpoint's signatures and witness countersignatures against keys you supply (keys taken from the packet are labelled self-vouched), an inclusion proof for every record, the counted figures recounted, each attestation's Sigstore signature and Rekor proof, and a local note of checkpoints seen that catches a fork; a packet without a witnessed checkpoint reports NOT CHECKPOINTED, never a pass. Installable alone, with no core or database in its dependencies ([docs/verify.md](docs/verify.md)) |
@@ -88,9 +88,8 @@ tools/fuzz-all.sh 10s
 cd clients/python && pip install -e '.[test]' && CLEARANCE_BIN=... pytest -q   # the Python client, against a real core
 ```
 
-No cluster is needed. `internal/profile`'s schema check compares with Autopilot's copy when `CLEARANCE_AGENT_SCHEMA`
-names it and skips without it. CI does not set it: Autopilot's own CI compares its schema with the copy each Clearance
-release publishes as an asset.
+No cluster is needed. The agent-definition schema lives in `schemas/agent-definition.schema.json`, and `internal/profile` validates
+definitions against it; nothing outside this repository is read.
 
 ## Releases
 

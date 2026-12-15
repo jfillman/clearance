@@ -7,15 +7,15 @@ a protected environment. A denial carries a stable rule id and a fix hint, so an
 deterministic gate instead of guessing, and every decision and outcome is one record in a hash-chained evidence chain.
 
 It is part of the [Hangar](https://hangarplatform.dev) platform family. Autopilot, the family's agent gateway and
-runtime, is its native consumer, but Clearance installs alone: the core knows nothing about Airframe, Glidepath,
-Autopilot or any other platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
+runtime, is its native consumer, but Clearance installs alone: the core knows nothing about Autopilot or any other
+platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
 
 ## Two boundaries
 
 | Boundary | Question | State |
 |---|---|---|
 | **Runtime** | May this agent make this call, now, with this budget, and what happened? | Built and deployed: the decision service (tiers and tripwires, path and field scope, narrow-only limits, CEL policy rules, policy bundles), the hash-chained evidence record, PR provenance for the agent gates. The gateway that asks and enforces (the MCP surface, sessions and the run tree, budgets, tool dispatch, the model proxy, the human inbox, person controls) is Autopilot's. |
-| **Deployment** | May this change land in a protected environment, and can we prove it did so under policy? | Core built ([the deployment gate](gate.md)): changes tiered 0 to 3 from the rendered diff, cleared by policy or by named people, a 7-day TTL, a new head supersedes, `deploy.*` records. Fed by Glidepath's `clearance-gate-` check (advisory on Hangar) and by `clearance register`; answered to GitHub Actions deployments by the App's protection rule. Not built: admission (the pulled grant and the Kyverno policy), outcome records from the Argo CD and Terraform providers. |
+| **Deployment** | May this change land in a protected environment, and can we prove it did so under policy? | Core built ([the deployment gate](gate.md)): changes tiered 0 to 3 from the rendered diff, cleared by policy or by named people, a 7-day TTL, a new head supersedes, `deploy.*` records. Fed by a CI provider's gate check (an integration, advisory until you make it required) and by `clearance register`; answered to GitHub Actions deployments by the App's protection rule. Not built: admission (the pulled grant and the Kyverno policy), outcome records from the Argo CD and Terraform providers. |
 
 ## What is where
 
@@ -48,16 +48,15 @@ where each module went.
 
 ## On GitHub
 
-The [provenance App](provenance-app.md) is built and live on Hangar as Hangar's registered App (the manifest's neutral default name is `CLEARANCE_ORG Clearance`): Clearance's own GitHub
+The [provenance App](provenance-app.md) is built (the manifest's neutral default name is `CLEARANCE_ORG Clearance`): Clearance's own GitHub
 App posting its own check runs (`Clearance / agent-identity`, `Clearance / agent-scope`, phase 1, v0.21.0), answering
 GitHub Actions deployments from the deployment gate as a custom deployment protection rule (phase 2a, v0.22.0), with
-`clearance register` as the CI step that registers what a workflow deploys (phase 2b, v0.23.0). On Hangar it runs
-beside Glidepath's `agent-gates-` check until their verdicts agree.
+`clearance register` as the CI step that registers what a workflow deploys (phase 2b, v0.23.0). Where another CI provider already posts an equivalent check, the two can run side by side until their verdicts agree.
 
 ## Where it shows up
 
-In Hangar's portal: the **Clearance** pages (evidence, policy) and the **Autopilot** pages (runs, agents, new agent),
-and in Tower's Agent and Clearance tabs per app. Design: the Hangar repo's `docs/autopilot/`.
+Clearance has its own [web page](web.md) and [CLI](cli.md). In the Hangar portal it appears as the **Clearance** pages
+(evidence, policy) beside the **Autopilot** pages (runs, agents, new agent).
 
 ## Releases
 

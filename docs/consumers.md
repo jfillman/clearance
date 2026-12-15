@@ -39,8 +39,8 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
 | Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, and `providers/argocd/crd` (embedded installer YAML); `contract/clearance-core.json`, `contract/clearance-api.json`, `contract/sync.schema.json` and `schemas/*.schema.json` are published as release assets, and the Go packages of `contract` and `schemas` are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
 | Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
-| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
-| Agent-definition schema | Release asset `agent-definition.schema.json` | `sha256sum -c SHA256SUMS` | Beta |
+| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind, policy, clearance-yaml, agent-definition) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
+| Agent-definition schema | Release asset `agent-definition.schema.json`, from the `schemas/` directory: Clearance's schema for an agent definition. Its profile names the sections the core reads; any other profile key must be an object and the core passes it through unread, so a platform may add its own sections and check them with a stricter schema of its own | `sha256sum -c SHA256SUMS` | Beta |
 | `compat.json` (the compatibility table `clearance upgrade check` reads) | Release asset `compat.json` | `sha256sum -c SHA256SUMS` | Beta |
 | Decision-replay corpus | Release asset `golden-corpus.jsonl`: decisions recorded from the reference engine with the Hangar policy pack, for consumers that check their own decision path against the core's. It will leave this list when that pack moves out of the core. | `sha256sum -c SHA256SUMS` | Beta |
 | Gate subject corpus | Release asset `golden-subjects.jsonl`: change requests and the classification the Go core's gate gave each, recorded from the core by the gate's subject-corpus test. Each line names the gate policy it was recorded under in `baseline` (`lab`, `stamps`, `registries` or `tf-tier2`); a replay must use the same policy, which is defined by `corpusBaseline` in the gate package's subject_corpus_test.go at the same tag. | `sha256sum -c SHA256SUMS` | Beta |
@@ -80,6 +80,12 @@ Three words. They say what a release will not change under you.
   `schemas/statement.schema.json` and `schemas/change-description.schema.json`.
 - The images' names and tag scheme (`ghcr.io/<owner>/<image>:vX.Y.Z`), except the GRC test double, which is Internal.
 - The CLI commands and flags documented in [cli.md](cli.md).
+- The group directory settings of the core and the api ([directory.md](directory.md#kinds-and-settings)):
+  `CLEARANCE_DIRECTORY_KIND` (`backstage`, `file` or unset), `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE`,
+  `CLEARANCE_DIRECTORY_TOKEN_AUDIENCE`, `CLEARANCE_DIRECTORY_FILE` and `CLEARANCE_DIRECTORY_POLL_SECONDS`, and the
+  clearance chart's `directory.kind`, `directory.backstage.url`, `directory.backstage.tokenFile` and
+  `directory.backstage.tokenAudience`. `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the chart's `backstage.url` and
+  `backstage.tokenAudience` are their deprecated aliases (below).
 - The two actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
@@ -254,7 +260,11 @@ working.
 
 Deprecated now: the `clearance-observe-k8s` chart value `rules.argoControllerSubject` (0.69.0; replaced by
 `argocd.applicationControllerServiceAccount`). As a renamed chart value it is read until the next major chart version
-([upgrade.md](upgrade.md#chart-value-renames)). The binaries deprecate nothing.
+([upgrade.md](upgrade.md#chart-value-renames)). The group directory's Backstage names (0.72.0): the core's and the api's
+`BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (`D-backstage-env`, replaced by `CLEARANCE_DIRECTORY_URL` and
+`CLEARANCE_DIRECTORY_TOKEN_FILE`) and the clearance chart's `backstage.url` and `backstage.tokenAudience`
+(`D-backstage-values`, replaced by `directory.backstage.url` and `directory.backstage.tokenAudience`); the earliest removal is
+in [deprecations.md](deprecations.md).
 
 ## Names that depend on the product domain
 
