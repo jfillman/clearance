@@ -2773,7 +2773,7 @@ differences remain, none in this repository to close:
    objects need the full list (G-ARGO-2/3/6: the grant feed or a `GET` for the tree's objects).
 
 Not built: `release.id` on the registration (the request has no such field until C-10's release work lands; the plugin
-could read it from the Rollout's release-id label), an OCI chart (the chart is a git repository), a private
+could read it from the Rollout's release-id annotation), an OCI chart (the chart is a git repository), a private
 chart repository's credential, and `--include-crds` and cluster capabilities (`KUBE_VERSION`, `--api-versions`) on
 the render, which Argo CD's own Helm passes and the Tekton task does not. The chart parameters keep these
 limits; generic mode, below ("Rendering any source"), has all four.
