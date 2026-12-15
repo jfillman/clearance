@@ -2,7 +2,6 @@
 # the test fixtures, with the number of lines each may hold. The legacy defaults (internal/product) and the
 # references that predate the guard. Only ever shrink it: a new Hangar name goes through internal/product.
 NOTICE 1
-README.md 2
 brand/clearance-slack-icon.svg 1
 charts/clearance-argocd-agent/files/clearancegrant-crd.yaml 4
 charts/clearance-argocd-agent/templates/deployment.yaml 1
