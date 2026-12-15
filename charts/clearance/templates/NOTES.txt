@@ -17,8 +17,13 @@ WARNING: networkPolicy.core.from is empty, so no pod can reach the core.
 NOTE: the api uses the core's database credentials (opened read-only). Prefer a read-only role:
       database.reader.existingSecret.
 {{- end }}
-{{- if not .Values.backstage.url }}
-NOTE: no backstage.url, so the gate has no group directory: no person can clear a tier-2 or tier-3 change.
+{{- if not (include "clearance.backstage" . | fromYaml).url }}
+NOTE: no directory.backstage.url, so the gate has no Backstage group directory: unless directory.groups/apps or
+      directory.existingConfigMap is set, no person can clear a tier-2 or tier-3 change.
+{{- end }}
+{{- if .Values.backstage.url }}
+DEPRECATED: backstage.url and backstage.tokenAudience are now directory.backstage.url and directory.backstage.tokenAudience.
+            The old names still work until their removal (docs/deprecations.md, D-backstage-values).
 {{- end }}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml }}
 {{- if or (kindIs "string" .Values.ledger.key) .Values.ledger.existingSecret }}

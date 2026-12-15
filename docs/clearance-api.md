@@ -428,8 +428,8 @@ viewer resolution every read uses.
 
 `roles` is every role the principal holds; `role` is the one this read resolved to. For a delegate that names a person,
 `principal` is the delegate, `person` is who the reads are as and `via` names the delegate. `admin` is whether `person`
-matches `CLEARANCE_ADMINS`. `groups`, `apps` and `agents` come from the Directory and catalog (empty without
-`BACKSTAGE_URL`). `issuer` and `expires_at` are the token's `iss` and `exp` when it carried them; no subject claim, no
+matches `CLEARANCE_ADMINS`. `groups`, `apps` and `agents` come from the Directory and catalog (empty without a
+[group directory](directory.md)). `issuer` and `expires_at` are the token's `iss` and `exp` when it carried them; no subject claim, no
 token, no key.
 
 **`GET /v1/clearances?awaiting=me`**: the holding changes the caller may clear now, newest first, with the list's other
@@ -502,7 +502,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_API_ATTEST_REKOR_URL` | none | Rekor's public URL, for "open in Rekor" links (`/v1/attestation-config`). The chart: `api.attest.*`, files in an existing ConfigMap mounted at `/etc/clearance/attest-trust` |
 | `CLEARANCE_CORE_URL` | none | where Clearance's writes go, named in `/v1/contract` as `core` |
 | `CLEARANCE_GATEWAY_URL` | none | where the runtime's writes go, named in `/v1/contract` as `gateway` |
-| `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` | none, `/var/run/clearance/backstage-token` | a person's groups (memberOf) and the apps they own (Components by `spec.owner`, `backstage.Ownership`) |
+| `CLEARANCE_DIRECTORY_URL`, `CLEARANCE_DIRECTORY_TOKEN_FILE` (deprecated aliases `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE`; [directory.md](directory.md)) | none, `/var/run/clearance/backstage-token` | a person's groups (memberOf) and the apps they own (Components by `spec.owner`, `backstage.Ownership`) |
 | `CLEARANCE_LISTEN` | `:$PORT` | listen address; `PORT` defaults to 8080 |
 | `CLEARANCE_TLS_LISTEN`, `CLEARANCE_TLS_CERT_FILE`, `CLEARANCE_TLS_KEY_FILE` | unset | an optional https listener beside the plain one (all three or none); `CLEARANCE_LISTEN=off` drops plain http. [tls.md](tls.md) |
 

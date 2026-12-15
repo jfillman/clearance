@@ -486,9 +486,26 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_CI_ISSUERS
   value: {{ toJson . | quote }}
 {{- end }}
+{{- with .Values.directory.kind }}
+- name: CLEARANCE_DIRECTORY_KIND
+  value: {{ . | quote }}
+{{- end }}
 {{- if .Values.backstage.url }}
+# DEPRECATED (D-backstage-values): backstage.url and backstage.tokenAudience; use directory.backstage.url and directory.backstage.tokenAudience
+{{- end }}
+{{- $bs := include "clearance.backstage" . | fromYaml }}
+{{- if and $bs.url $bs.neutral }}
+- name: CLEARANCE_DIRECTORY_URL
+  value: {{ $bs.url | quote }}
+- name: CLEARANCE_DIRECTORY_TOKEN_FILE
+  value: {{ $bs.tokenFile | quote }}
+{{- if $bs.project }}
+- name: CLEARANCE_DIRECTORY_TOKEN_AUDIENCE
+  value: {{ $bs.tokenAudience | quote }}
+{{- end }}
+{{- else if $bs.url }}
 - name: BACKSTAGE_URL
-  value: {{ .Values.backstage.url | quote }}
+  value: {{ $bs.url | quote }}
 - name: BACKSTAGE_TOKEN_FILE
   value: /var/run/clearance/backstage-token
 {{- end }}
@@ -502,12 +519,37 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 {{- end }}
 {{- end -}}
 
+{{/* The backstage kind of group directory (SEP-3), as YAML: url, tokenFile, tokenAudience, project (a service-account
+     token is projected for it) and neutral (the CLEARANCE_DIRECTORY_* env is rendered: directory.kind or a
+     directory.backstage value is set). Each directory.backstage value wins over its deprecated alias under backstage; with
+     only the aliases set, the render is the one before directory.backstage existed (BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE).
+     It also checks directory.kind against the settings. */}}
+{{- define "clearance.backstage" -}}
+{{- $d := .Values.directory | default dict -}}
+{{- $n := $d.backstage | default dict -}}
+{{- $old := .Values.backstage | default dict -}}
+{{- $url := $n.url | default $old.url -}}
+{{- $kind := $d.kind | default "" -}}
+{{- $file := or $d.groups $d.apps $d.existingConfigMap -}}
+{{- if not (has $kind (list "" "backstage" "file")) }}{{ fail (printf "directory.kind is %q: backstage, file or empty" $kind) }}{{ end -}}
+{{- if and (eq $kind "backstage") (not $url) }}{{ fail "directory.kind is backstage: set directory.backstage.url" }}{{ end -}}
+{{- if and (eq $kind "file") (not $file) }}{{ fail "directory.kind is file: set directory.groups/apps or directory.existingConfigMap" }}{{ end -}}
+{{- $neutral := or $kind $n.url $n.tokenFile $n.tokenAudience -}}
+{{- $tokenFile := $n.tokenFile | default "/var/run/clearance/backstage-token" -}}
+url: {{ $url | quote }}
+tokenFile: {{ $tokenFile | quote }}
+tokenAudience: {{ $n.tokenAudience | default $old.tokenAudience | quote }}
+project: {{ if and $url (not $n.tokenFile) }}true{{ else }}false{{ end }}
+neutral: {{ if $neutral }}true{{ else }}false{{ end }}
+{{- end -}}
+
 {{/* The file group directory: on when directory.groups, directory.apps or directory.existingConfigMap is set. It replaces
      Backstage, so both is a render error (the core refuses to start with both). */}}
 {{- define "clearance.directoryOn" -}}
 {{- $d := .Values.directory | default dict -}}
+{{- $bs := include "clearance.backstage" . | fromYaml -}}
 {{- if or $d.groups $d.apps $d.existingConfigMap -}}
-{{- if .Values.backstage.url }}{{ fail "directory and backstage.url are both set: name one group directory" }}{{ end -}}
+{{- if $bs.url }}{{ fail "directory and backstage.url are both set: name one group directory" }}{{ end -}}
 {{- if and $d.existingConfigMap (or $d.groups $d.apps) }}{{ fail "directory.existingConfigMap and directory.groups/apps are both set: name one source" }}{{ end -}}
 true
 {{- end -}}
@@ -582,13 +624,14 @@ true
       {{- end }}
       {{- end }}
 {{- end }}
-{{- if .Values.backstage.url }}
+{{- $bs := include "clearance.backstage" . | fromYaml }}
+{{- if $bs.project }}
 - name: backstage-token
   projected:
     sources:
       - serviceAccountToken:
           path: backstage-token
-          audience: {{ .Values.backstage.tokenAudience | quote }}
+          audience: {{ $bs.tokenAudience | quote }}
           expirationSeconds: {{ .Values.backstage.tokenExpirationSeconds }}
 {{- end }}
 {{- if include "clearance.directoryOn" . }}
@@ -620,7 +663,7 @@ true
   mountPath: /var/run/clearance/sources
   readOnly: true
 {{- end }}
-{{- if .Values.backstage.url }}
+{{- if (include "clearance.backstage" . | fromYaml).project }}
 - name: backstage-token
   mountPath: /var/run/clearance
   readOnly: true

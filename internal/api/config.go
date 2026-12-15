@@ -18,8 +18,10 @@ import (
 	"github.com/jfillman/clearance/internal/attest"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/bundles"
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/directory/backstage"
 	dirfile "github.com/jfillman/clearance/internal/directory/file"
+	dirsettings "github.com/jfillman/clearance/internal/directory/settings"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
@@ -62,8 +64,11 @@ import (
 //	                                    /v1/policy and the explainer
 //	CLEARANCE_GATEWAY_URL               where the runtime's writes go, named in /v1/contract as gateway
 //	CLEARANCE_CORE_URL                  where Clearance's writes go, named in /v1/contract as core
-//	BACKSTAGE_URL, BACKSTAGE_TOKEN_FILE the portal's catalog: a person's groups and the apps they own (unset: none)
-//	CLEARANCE_DIRECTORY_FILE            the group directory file (OS-13), instead of Backstage: the same groups and owned apps
+//	CLEARANCE_DIRECTORY_KIND            the group directory's kind: backstage, file, or unset (taken from what is set)
+//	CLEARANCE_DIRECTORY_URL, _TOKEN_FILE, _TOKEN_AUDIENCE  the backstage kind: a Backstage catalog, a person's groups
+//	                                    and the apps they own (unset: none). Deprecated aliases BACKSTAGE_URL and
+//	                                    BACKSTAGE_TOKEN_FILE (D-backstage-env); the new names win
+//	CLEARANCE_DIRECTORY_FILE            the file kind (OS-13), instead of Backstage: the same groups and owned apps
 //	CLEARANCE_DIRECTORY_POLL_SECONDS    how often it is re-read (default 10)
 //	CLEARANCE_LISTEN                    the listen address (the core's name; default :$PORT, PORT default 8080)
 //
@@ -96,8 +101,12 @@ type Config struct {
 	// own without Backstage. Set with BackstageURL is an error. DirectoryEvery is the re-read interval (<= 0: 10 s).
 	DirectoryFile  string
 	DirectoryEvery time.Duration
-	Auth           authn.Authenticator
-	Attest         *AttestTrust // nil: nothing configured, so nothing is verified here
+	// DirectoryTokenAudience is CLEARANCE_DIRECTORY_TOKEN_AUDIENCE: logged at start, not checked.
+	DirectoryTokenAudience string
+	// Deprecated is the deprecation ids of the deprecated settings FromEnv read (deprecation.Use, once at start).
+	Deprecated []string
+	Auth       authn.Authenticator
+	Attest     *AttestTrust // nil: nothing configured, so nothing is verified here
 }
 
 func list(v string) []string {
@@ -121,8 +130,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{DSN: get("CLEARANCE_API_DSN", ""), AgentsDir: get("CLEARANCE_AGENTS_DIR", ""),
 		Auditors: list(get("CLEARANCE_API_AUDITORS", "")), Notifiers: list(get("CLEARANCE_API_NOTIFIERS", "")),
 		Delegates: list(get("CLEARANCE_DELEGATES", "")), Admins: list(get("CLEARANCE_ADMINS", "")), ObservationReaders: list(get("CLEARANCE_API_OBSERVATION_READERS", "")),
-		GatewayURL: get("CLEARANCE_GATEWAY_URL", ""), CoreURL: get("CLEARANCE_CORE_URL", ""),
-		BackstageURL: get("BACKSTAGE_URL", ""), BackstageTokenFile: get("BACKSTAGE_TOKEN_FILE", backstage.DefaultTokenFile)}
+		GatewayURL: get("CLEARANCE_GATEWAY_URL", ""), CoreURL: get("CLEARANCE_CORE_URL", "")}
 	if cfg.DSN == "" {
 		return cfg, errors.New("CLEARANCE_API_DSN is required (the read-only role's DSN)")
 	}
@@ -185,8 +193,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, err
 	}
 	cfg.Vocabulary = &v
-	for k, v := range map[string]string{"BACKSTAGE_URL": cfg.BackstageURL, "CLEARANCE_GATEWAY_URL": cfg.GatewayURL,
-		"CLEARANCE_CORE_URL": cfg.CoreURL} {
+	for k, v := range map[string]string{"CLEARANCE_GATEWAY_URL": cfg.GatewayURL, "CLEARANCE_CORE_URL": cfg.CoreURL} {
 		if v == "" {
 			continue
 		}
@@ -196,11 +203,13 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("%s must be an http(s) URL with a host and no credentials, query or fragment", k)
 		}
 	}
-	cfg.DirectoryFile = get("CLEARANCE_DIRECTORY_FILE", "")
+	ds, err := dirsettings.FromEnv(getenv)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.BackstageURL, cfg.BackstageTokenFile, cfg.DirectoryFile = ds.URL, ds.TokenFile, ds.File
+	cfg.DirectoryTokenAudience, cfg.Deprecated = ds.TokenAudience, ds.Deprecated
 	if cfg.DirectoryFile != "" {
-		if cfg.BackstageURL != "" {
-			return cfg, errors.New("CLEARANCE_DIRECTORY_FILE and BACKSTAGE_URL are both set: name one group directory")
-		}
 		if _, err := dirfile.Check(cfg.DirectoryFile); err != nil {
 			return cfg, fmt.Errorf("CLEARANCE_DIRECTORY_FILE: %w", err)
 		}
@@ -351,7 +360,16 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	access := &Access{Delegates: cfg.Delegates, Notifiers: cfg.Notifiers, Auditors: cfg.Auditors,
 		ObservationReaders: cfg.ObservationReaders, Admins: cfg.Admins, FeedReaders: cfg.FeedReaders, Owners: defs.Owners}
+	if len(cfg.Deprecated) > 0 {
+		deprecation.Default.SetLogger(log)
+		for _, id := range cfg.Deprecated {
+			deprecation.Use(id)
+		}
+	}
 	if cfg.BackstageURL != "" {
+		if cfg.DirectoryTokenAudience != "" {
+			log.Info("api: group directory: backstage", "token_audience", cfg.DirectoryTokenAudience)
+		}
 		cat := backstage.NewCatalog(cfg.BackstageURL, cfg.BackstageTokenFile, 0, log)
 		dir := backstage.NewDirectory(cat, 0, nil)
 		access.Directory, access.Ownership = dir, backstage.NewOwnership(cat, dir, 0, nil)
@@ -364,7 +382,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 		go ld.Run(ctx) // the core records each change; the api only follows it
 		access.Directory, access.Ownership = ld.Dir, ld.Dir
 	} else {
-		log.Warn("api: no BACKSTAGE_URL and no CLEARANCE_DIRECTORY_FILE, so no groups and no app owners: a person sees only their own records")
+		log.Warn("api: no CLEARANCE_DIRECTORY_URL (or BACKSTAGE_URL) and no CLEARANCE_DIRECTORY_FILE, so no groups and no app owners: a person sees only their own records")
 	}
 	gp := gate.DefaultPolicy().View()
 	srv, err := New(Options{Store: st, Auth: cfg.Auth, Access: access, Engine: eng, GatePolicy: &gp,

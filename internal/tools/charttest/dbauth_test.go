@@ -98,7 +98,7 @@ func TestDefaultRenderIsByteIdenticalToTheLastRelease(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
-			got = withoutStatusService(t, got)
+			got = withoutBackstageDeprecation(withoutStatusService(t, got))
 			if got != old {
 				t.Fatalf("the default render of %s-values.yaml changed (%d bytes, was %d)", name, len(got), len(old))
 			}

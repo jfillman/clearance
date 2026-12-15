@@ -21,3 +21,5 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 
 | Id | Deprecated | Replacement | Deprecated in | Earliest removal |
 | --- | --- | --- | --- | --- |
+| `D-backstage-env` | The environment variables `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (the core and the api) | `CLEARANCE_DIRECTORY_URL` and `CLEARANCE_DIRECTORY_TOKEN_FILE` ([directory.md](directory.md)); the new name wins when both are set | v0.71.0 | v0.73.0, and not before 2027-03-15 |
+| `D-backstage-values` | The clearance chart values `backstage.url` and `backstage.tokenAudience` | `directory.backstage.url` and `directory.backstage.tokenAudience` ([directory.md](directory.md)); the new value wins when both are set | v0.71.0 | v0.73.0, and not before 2027-03-15 |
