@@ -525,8 +525,9 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   deleted, or the Namespace is dropped from Git and pruned. If the application self-heals and the Namespace in Git carries the label, pause
   self-heal (or auto-sync) first, as above. Without that step Argo CD's delete of the Namespace is refused in Deny: an Application being
   deleted with its resources **stays stuck deleting**, with the refusal in its conditions, and its other resources may already be
-  gone; a prune fails the sync. To release it, remove the label and refresh the Application: Argo CD tries the delete again and it is
-  admitted. If the agent labelled the namespace (its `protected-by` label is `optin`), opt the Application out first and wait for
+  gone; a prune fails the sync. To release it, remove the label first. For an Application being deleted, then refresh it: Argo CD tries
+  the delete again and it is admitted. For a refused prune a refresh is not enough, since it starts no sync: run a new sync with prune
+  (`argocd app sync <app> --prune`). If the agent labelled the namespace (its `protected-by` label is `optin`), opt the Application out first and wait for
   the agent to take the label off: while the Application still asks for protection, the agent puts a label removed by hand back. In
   Warn the delete goes through with a warning and an audit entry. A person's own delete of the Namespace is never matched.
 - **`clearance-grant-writer`** admits CREATE and UPDATE (and `/status`) of a ClearanceGrant only from
