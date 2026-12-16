@@ -179,7 +179,8 @@ def endpointslice(name, ns="prot"):
 
 WAIT_IMAGE = "registry.invalid/clearance-wait@sha256:" + "0" * 64
 CORE_URL = "http://clearance-core.invalid:8080"
-# The one-release previous core URL and the CA ConfigMap that admission.yaml pins (placeholders, like the two above).
+# The one-release previous wait image and core URL and the CA ConfigMap that admission.yaml pins (placeholders, like the two above).
+PREV_IMAGE = "registry.invalid/clearance-wait@sha256:" + "1" * 64
 PREV_URL = "http://clearance-core-previous.invalid:8080"
 CA_CONFIGMAP = "ca-bundle.invalid"
 
@@ -352,6 +353,79 @@ def run_status(deny):
             check("refuse: the labelled Job with " + what, False, sh(["create", "-f", "-"], wait_job(f"wait-sbad{i}", **kw), ARGO),
                   # the policy's own refusal, in both modes: a CEL error or any other denial carries a different message
                   "no clearance.hangar.io/rendered annotation")
+    return results
+
+
+def run_previous_image(deny):
+    """waitJob.previousImage: the exemption accepts exactly waitJob.image and waitJob.previousImage. With no previous image the old
+    image is refused, and a previous image without waitJob.image opens no exemption. One API server, the three renders in turn."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def need(args, doc=None, who=None):
+            ok, out = k.kubectl(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        def exempt(**kw):
+            """(whether Argo's create of the Job passes the policy, output): True admitted without a warning, False refused by the
+            policy's own message (a warning in Warn), None anything else. A server-side dry run: admission runs, nothing is kept."""
+            ok, out = k.kubectl(["create", "--dry-run=server", "-f", "-"], wait_job("wait-img", **kw), ARGO)
+            if ok and "Warning: Validation failed" not in out:
+                return True, out
+            if ok != deny and "no clearance.hangar.io/rendered annotation" in out:
+                return False, out
+            return None, out
+
+        def check(name, want, **kw):
+            got, out = exempt(**kw)
+            results.append(got is want)
+            print(("PASS " if got is want else "FAIL ") + f"[{mode}/previous-image] {name}" + ("" if got is want else f"\n     exempt={got} out={out[:400]}"))
+
+        def render(what, marker, *sets):
+            """Applies a render and waits until the API server uses it: marker is (image, the answer that only this render gives)."""
+            print(f"-- the wait Job's image with {what} ({mode})")
+            need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": platform_policies(deny, *sets)})
+            for _ in range(60):
+                if exempt(image=marker[0])[0] is marker[1]:
+                    break
+                time.sleep(1)
+            time.sleep(2)
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT):
+            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+
+        third = "registry.invalid/clearance-wait@sha256:" + "2" * 64
+        render("waitJob.previousImage set", (third, False), "--set", "waitJob.previousImage=" + PREV_IMAGE)
+        check("admit: the current image", True)
+        check("admit: the previous image", True, image=PREV_IMAGE)
+        check("admit: the previous image on the previous core URL", True, image=PREV_IMAGE, env=[
+            {"name": "CLEARANCE_URL", "value": PREV_URL}, {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}])
+        for what, kw in [("a third image", dict(image=third)),
+                         ("the previous image's repository by tag", dict(image="registry.invalid/clearance-wait:v1")),
+                         ("the previous image cut short", dict(image=PREV_IMAGE[:-1])),
+                         ("the previous image's digest on another registry", dict(image=PREV_IMAGE.replace("registry.invalid", "other.invalid"))),
+                         ("the previous image and a command", dict(image=PREV_IMAGE, command=["sh"])),
+                         ("the previous image and another core URL", dict(image=PREV_IMAGE, env=[
+                             {"name": "CLEARANCE_URL", "value": "http://elsewhere.invalid"},
+                             {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}])),
+                         ("the previous image and no label", dict(image=PREV_IMAGE, label=None))]:
+            check("refuse: " + what, False, **kw)
+
+        render("waitJob.previousImage empty", (PREV_IMAGE, False), "--set", "waitJob.previousImage=")
+        check("admit: the current image", True)
+        check("refuse: the old image", False, image=PREV_IMAGE)
+
+        render("waitJob.image empty and waitJob.previousImage set", (WAIT_IMAGE, False),
+               "--set", "waitJob.image=", "--set", "waitJob.previousImage=" + PREV_IMAGE)
+        check("refuse: the current image", False)
+        check("refuse: the previous image", False, image=PREV_IMAGE)
     return results
 
 
@@ -642,6 +716,8 @@ def run(deny):
         check("admit: the Job on the previous core URL (one release)", True, sh(["create", "-f", "-"], wait_job(
             "wait-prev", env=[{"name": "CLEARANCE_URL", "value": PREV_URL},
                               {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}]), ARGO))
+        check("admit: the Job on the previous wait image (one release)", True,
+              sh(["create", "-f", "-"], wait_job("wait-previmg", image=PREV_IMAGE), ARGO))
         check("admit: the previous URL with the CA", True, sh(["create", "-f", "-"], wait_job(
             "wait-prev-ca", ca=CA_CONFIGMAP, env=[{"name": "CLEARANCE_URL", "value": PREV_URL},
                                                    {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}]), ARGO))
@@ -1274,7 +1350,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 
