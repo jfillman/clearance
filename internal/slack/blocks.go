@@ -108,8 +108,23 @@ func approvers(c *gate.Change) string {
 	return strings.Join(p, ", ")
 }
 
+// ledgerWaitText is what a change that waits only for the evidence ledger says.
+const ledgerWaitText = "Approvals are complete; waiting for the evidence ledger to checkpoint"
+
+// waitsOnLedger says whether a holding change needs no person: its approvals are complete and the core clears it once the
+// evidence ledger can checkpoint again (evidence_wait). An approval set aside while it waited reopens a seat, and then the
+// change waits on people whatever evidence_wait says.
+func waitsOnLedger(c *gate.Change) bool {
+	if c.State != gate.StateHolding || c.EvidenceWait == nil {
+		return false
+	}
+	req := c.RequirementObj()
+	return req == nil || req.Satisfied(c.Approvals)
+}
+
 // RenderChange is the thread root of a change: what it is, why this tier, who must clear it and who has, and the
-// buttons that fit the tier policy. A change that is no longer holding shows how it ended and no buttons. Nothing
+// buttons that fit the tier policy. A change that is no longer holding shows how it ended and no buttons; one that waits only for the evidence
+// ledger says so and asks nobody to clear it (Deny stays: it is still holding). Nothing
 // secret-bearing is shown: only what the api's redacted view of a change carries (ids, tier reasons, groups, people).
 func RenderChange(c *gate.Change, o RenderOpts) (string, []any) {
 	title := fmt.Sprintf("%s / %s", c.App, c.Env)
@@ -127,7 +142,8 @@ func RenderChange(c *gate.Change, o RenderOpts) (string, []any) {
 	add("Change", "`"+mrkdwn(c.ID)+"`")
 	add("Proposer", mrkdwn(c.Proposer))
 	add("Target", mrkdwn(c.Target))
-	if c.Requirement != nil {
+	onLedger := waitsOnLedger(c)
+	if c.Requirement != nil && !onLedger {
 		add("Needs", mrkdwn(c.Requirement.Words()))
 	}
 	add("Approved by", approvers(c))
@@ -140,6 +156,12 @@ func RenderChange(c *gate.Change, o RenderOpts) (string, []any) {
 	case gate.StateHolding:
 		var acts []any
 		switch {
+		case onLedger:
+			why := ledgerWaitText
+			if c.EvidenceWait.Reason != "" {
+				why += " (" + mrkdwn(clip(c.EvidenceWait.Reason, 600)) + ")"
+			}
+			b = append(b, section(why+". It clears by itself; nobody needs to clear it."))
 		case c.Tier <= o.ClearMaxTier:
 			acts = append(acts, button(ActClear, "Clear", c.ID, "primary"))
 		default:
@@ -179,7 +201,8 @@ func Digest(text string, blocks []any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// RenderAlert is a message about something that is not a change: an exception, break-glass, coverage, attestations.
+// RenderAlert is a message about something that is not a change: an exception, break-glass, coverage, attestations, the
+// evidence ledger.
 // resolveSeq, when positive, adds the Resolve button (exceptions a person may resolve).
 func RenderAlert(title string, lines []string, resolveSeq int64) (string, []any) {
 	b := []any{section("*" + mrkdwn(title) + "*")}

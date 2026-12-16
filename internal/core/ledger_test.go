@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 // ledgerFiles writes a throwaway log key and a witness policy naming url; the keys are made here, not real.
@@ -155,5 +157,51 @@ func TestMetricsWriteTheLedgerOnlyWhenItIsOn(t *testing.T) {
 		if !strings.Contains(m, want) {
 			t.Errorf("ledger on: no %q in\n%s", want, m)
 		}
+	}
+}
+
+// The core records the ledger's move into an unhealthy state in its own chain (ledger.state), and /readyz is as before.
+func TestTheCoreRecordsTheLedgersState(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler()) // a witness that does not know the log
+	defer srv.Close()
+	lcfg, err := ledger.FromEnv(env(ledgerFiles(t, srv.URL, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lcfg.Log.CheckpointInterval, lcfg.Log.BatchAge = 200*time.Millisecond, 20*time.Millisecond
+	c, err := Build(context.Background(), Config{Memory: true, Auth: DevAuthenticator(), Ledger: lcfg, Version: "test"}, nil,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx := context.Background()
+	if err := c.Store.Atomic(ctx, func(tx store.Tx) error {
+		_, err := tx.Append(ctx, store.Event{"tool": "t"}, evidence.Core("test"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var found []map[string]any
+	for end := time.Now().Add(30 * time.Second); len(found) == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("no ledger.state record; %+v", c.Ledger.Status(ctx))
+		}
+		c.Ledger.Step(ctx)
+		recs, err := c.Store.Records(ctx, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range recs {
+			if a, ok := r[evidence.AuditField].(map[string]any); ok && a["action"] == ledger.ActionState {
+				found = append(found, a)
+			}
+		}
+	}
+	if d := found[0]["detail"].(map[string]any); len(found) != 1 || d["to"] != ledger.StateWitnessRejected || d["tier3_wait"] != "true" {
+		t.Fatalf("%v", found)
+	}
+	if l := readyz(t, c)["ledger"].(map[string]any); l["state"] != ledger.StateWitnessRejected {
+		t.Fatalf("%v", l)
 	}
 }

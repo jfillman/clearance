@@ -74,7 +74,9 @@ type Config struct {
 
 	AlertInterval, ReconcileInterval time.Duration
 	StuckAttestAfter                 time.Duration
-	Tier3OutsideAfter                time.Duration
+	// LedgerReminderEvery is how often an evidence ledger that stays unhealthy is said again (0: never again).
+	LedgerReminderEvery time.Duration
+	Tier3OutsideAfter   time.Duration
 	// MinPostInterval is the least time between two posts to one channel (Slack allows about one a second).
 	MinPostInterval time.Duration
 
@@ -94,7 +96,7 @@ type Routes struct {
 	Default string `yaml:"default"`
 	// Security takes break-glass, monitoring-protection exceptions and blind or degraded coverage, always.
 	Security string `yaml:"security"`
-	// Ops takes stuck attestations and the service's own problems.
+	// Ops takes stuck attestations, the evidence ledger's trouble and the service's own problems.
 	Ops string `yaml:"ops"`
 }
 
@@ -181,7 +183,8 @@ func ConfigFromEnv(env func(string) string) (Config, error) {
 		RelinkAfter:   dur("CLEARANCE_SLACK_RELINK_AFTER", 30*24*time.Hour),
 		AlertInterval: dur("CLEARANCE_SLACK_ALERT_INTERVAL", 120*time.Second), ReconcileInterval: dur("CLEARANCE_SLACK_RECONCILE_INTERVAL", 60*time.Second),
 		StuckAttestAfter: dur("CLEARANCE_SLACK_STUCK_ATTESTATION_AFTER", 30*time.Minute), Tier3OutsideAfter: dur("CLEARANCE_SLACK_TIER3_OUTSIDE_AFTER", 15*time.Minute),
-		MinPostInterval: dur("CLEARANCE_SLACK_MIN_POST_INTERVAL", 1100*time.Millisecond), ReplayWindow: 5 * time.Minute,
+		LedgerReminderEvery: dur("CLEARANCE_SLACK_LEDGER_REMINDER", 6*time.Hour),
+		MinPostInterval:     dur("CLEARANCE_SLACK_MIN_POST_INTERVAL", 1100*time.Millisecond), ReplayWindow: 5 * time.Minute,
 	}
 	if v := get("CLEARANCE_SLACK_CLEAR_MAX_TIER", ""); v != "" {
 		n, err := strconv.Atoi(v)

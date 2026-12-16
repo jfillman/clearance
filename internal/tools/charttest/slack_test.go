@@ -171,3 +171,15 @@ func TestSlackRefusals(t *testing.T) {
 		t.Errorf("events transport env: %v", e)
 	}
 }
+
+// slack.ledgerReminderEvery is the service's CLEARANCE_SLACK_LEDGER_REMINDER; unset, the service's own default (6h) applies.
+func TestSlackLedgerReminder(t *testing.T) {
+	const name = "CLEARANCE_SLACK_LEDGER_REMINDER"
+	if v, has := env(container(t, find(render(t, "-f", valuesFile("slack-values.yaml")), "Deployment", "t-clearance-slack")))[name]; has {
+		t.Errorf("%s=%q without a value", name, v)
+	}
+	objs := render(t, "-f", valuesFile("slack-values.yaml"), "--set-string", "slack.ledgerReminderEvery=2h")
+	if got := env(container(t, find(objs, "Deployment", "t-clearance-slack")))[name]; got != "2h" {
+		t.Errorf("%s=%q, want 2h", name, got)
+	}
+}

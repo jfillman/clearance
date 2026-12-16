@@ -13,6 +13,8 @@ nothing is decided in Slack. Slack outage, a stopped service or a revoked token 
 | Exceptions and break-glass | `deploy.exception` goes to the app's channel with a **Resolve** button for the kinds a person resolves (`out-of-band`, `drift`, `untraced-apply`, `digest-mismatch`); `monitoring-protection`, `attempted-refused` and every `breakglass.open` and `breakglass.close` go to the security channel as well. |
 | Coverage | A scope that turns degraded or blind, and the recovery. The state is each source's `now` at the end of the window (the worst a source was an hour ago is not what is true now); a scope no source reported on is blind. |
 | Attestations | The signed attestation of an applied change is stuck when it is still missing after `stuckAttestationAfter` (30 minutes): said once, with the count, and again when caught up. |
+| The evidence ledger | When the core's `GET /readyz` says the ledger is `stalled`, `witness-unavailable` or `witness-rejected`, the `ops` channel is told once: the state, its detail, the records pending and, when the core says so, that tier 3 changes are waiting. While it stays unhealthy (a move to another unhealthy state included) it is told again every `ledgerReminderEvery` (6 hours) with the state of that moment, and once on recovery with how long it lasted. A failed read of `/readyz` is logged and is not ledger news. With no `ops` route nothing is posted. What to do: [Ledger alerts](core.md#ledger-alerts). |
+| A hold waits on the ledger | A tier 3 change whose approvals are complete but whose evidence cannot be checkpointed (`evidence_wait`) says "Approvals are complete; waiting for the evidence ledger to checkpoint" with the reason. It offers no clear and messages no further people: the core clears it when the ledger recovers. Deny stays. |
 | Actions | **Clear** and **Deny...** on a change, **Resolve...** on an exception, each through a form; the person is named from the identity link, the write carries `X-Clearance-Via: slack` and the message's permalink. |
 
 ## Guardrails (what Slack can and cannot do)
@@ -165,7 +167,7 @@ apps: { web: C0WEB }             # an app -> where its exceptions go
 scopes: { acct-prod: C0PROD }    # a coverage scope -> where its coverage alerts go
 default: C0DEFAULT               # a group with no entry
 security: C0SECURITY             # break-glass, monitoring-protection, blind or degraded coverage: always
-ops: C0OPS                       # stuck attestations (security when empty)
+ops: C0OPS                       # stuck attestations (security when empty) and the evidence ledger's trouble (not posted when empty)
 ```
 
 No file: nothing is posted to a channel and people are told by DM only. A misspelled key is an error at start.
@@ -182,7 +184,7 @@ Secrets as `*_FILE`; everything else is the environment (the chart renders these
 | `CLEARANCE_SLACK_BOT_TOKEN_FILE`, `_APP_TOKEN_FILE`, `_SIGNING_SECRET_FILE`, `_CLIENT_SECRET_FILE`, `_IDP_CLIENT_SECRET_FILE`, `_DSN_FILE` | | the secrets (the bare names, without `_FILE`, work for local testing) |
 | `CLEARANCE_SLACK_CLIENT_ID`, `CLEARANCE_SLACK_IDP_CLIENT_ID` | required | Sign in with Slack, the IdP client |
 | `CLEARANCE_OIDC_ISSUER`, `_USER_CLAIM`, `_ALLOWED_USERS`, `_JWKS_URL` | issuer and allowlist required | the people IdP, as the core reads them |
-| `CLEARANCE_API_URL`, `CLEARANCE_URL` | required | clearance-api (reads), the core (writes) |
+| `CLEARANCE_API_URL`, `CLEARANCE_URL` | required | clearance-api (reads), the core (writes, and `/readyz` for the ledger) |
 | `CLEARANCE_SLACK_SA_TOKEN_FILE` | `/var/run/secrets/tokens/clearance` | projected token, audience `CLEARANCE_AUDIENCE`, read on every call |
 | `CLEARANCE_ON_BEHALF_OF_HEADER` | `X-Clearance-On-Behalf-Of` | the deployment's name for it |
 | `CLEARANCE_SLACK_ROUTES_FILE` | none | the routes above |
@@ -190,6 +192,7 @@ Secrets as `*_FILE`; everything else is the environment (the chart renders these
 | `CLEARANCE_SLACK_CLEAR_MAX_TIER` | `2` | 0 to 2 |
 | `CLEARANCE_SLACK_FORWARD_AUTH_TIME` | `true` | send the link's proven sign-in time |
 | `CLEARANCE_SLACK_RELINK_AFTER`, `_ALERT_INTERVAL`, `_RECONCILE_INTERVAL`, `_STUCK_ATTESTATION_AFTER`, `_TIER3_OUTSIDE_AFTER`, `_MIN_POST_INTERVAL` | 720h, 120s, 60s, 30m, 15m, 1.1s | Go durations |
+| `CLEARANCE_SLACK_LEDGER_REMINDER` | `6h` | how often an unhealthy evidence ledger is said again (chart `slack.ledgerReminderEvery`; `0s`: never again until it recovers) |
 
 ### Trust and extra volumes
 

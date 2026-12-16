@@ -313,6 +313,9 @@ Clearance decided. It is written through the sync entries route ([sync.md](sync.
 sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept it in this release. `TestAChainVerifiesAcrossTheAuditEventKind` extends the fixture chain with audit.event records and
 verifies it whole against this schema.
 
+The core writes the kind itself for two events, with itself as `provider` and no `source`: `chain.suspect.cleared` and
+`ledger.state` ([core.md](core.md#the-state-in-the-evidence-chain)).
+
 ## The sync.stream.register and sync.accepted records (C-25)
 
 The core's own records of a mirrored stream ([sync.md](sync.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
