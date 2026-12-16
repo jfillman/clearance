@@ -11,6 +11,9 @@ name: record-load
 # Table growth is reported without a target. A missed target fails the run, and so does a harness error, a write that
 # failed, a record missing from the chain or a ledger that did not become current, at any size.
 on:
+  # TEMPORARY: the reduced run on this branch. Removed before review.
+  push:
+    branches: [sc-4-load-harness]
   schedule:
     - cron: "23 4 * * 6"
   workflow_dispatch:
@@ -55,13 +58,18 @@ jobs:
         env:
           RECORDLOAD_DSN: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
           RATES: ${{ inputs.rates || '1,10,50,100' }}
-          DURATION: ${{ inputs.duration || '20m' }}
-          BACKLOG: ${{ inputs.backlog || '1000000' }}
+          DURATION: ${{ inputs.duration || '2m' }}
+          BACKLOG: ${{ inputs.backlog || '100000' }}
           # The weekly run must be full-size: a reduced one evaluates no target, so it could never fail on one.
           REQUIRE_FULL: ${{ github.event_name == 'schedule' }}
         run: |
           "$RUNNER_TEMP/recordload" --out "$RUNNER_TEMP/record-load" --rates "$RATES" --duration "$DURATION" --backlog "$BACKLOG" \
             --target-p99 "$TARGET_P99" --target-drain "$TARGET_DRAIN" --require-full="$REQUIRE_FULL"
+      - name: TEMPORARY, the same without a DSN (a docker PostgreSQL)
+        if: always()
+        run: |
+          "$RUNNER_TEMP/recordload" --out "$RUNNER_TEMP/record-load-docker" --rates 5 --duration 45s --backlog 1000 --checkpoint-interval 5s
+          docker ps -a
       - if: always()
         run: cat "$RUNNER_TEMP/record-load/report.md" >> "$GITHUB_STEP_SUMMARY"
       - if: always()
