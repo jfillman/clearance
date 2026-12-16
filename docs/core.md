@@ -1620,8 +1620,11 @@ regenerated with `go generate ./internal/server`. The release version is the `VE
 `internal/profile`) is Clearance's and is published with each release. Its profile names the sections the core reads
 (`tierCeiling`, `tools`, `repos`, `models`, `network`, `compute`, `limits`, `apis`); any other profile key is a section a
 platform adds for its own policy, which must be an object and which the core passes through unread (`RawProfile`, where
-a policy bundle may read it). A platform that wants its sections checked validates its definitions against a stricter
-schema of its own.
+a policy bundle may read it). Its triggers work the same way: `manual`, `interval`, `alert` and `event` are closed (a
+field one does not name is refused), and any other lower-case word is a trigger type a platform adds, whose other fields
+are free and which the core passes through unread. A definition review compares such a trigger whole, so any change to it
+is a change in authority ([clearance-api.md](clearance-api.md#reviewing-a-definition-and-its-release-v0200)). A platform
+that wants its sections or triggers checked validates its definitions against a stricter schema of its own.
 
 ### The boundary (`internal/boundary`)
 

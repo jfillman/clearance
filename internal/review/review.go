@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -426,6 +427,15 @@ func Classify(old, new map[string]any, reg Registry) (int, []Change) {
 			add("triggers", fmt.Sprintf("%s maxPerHour %s -> %s", k, str(a), str(b)), w)
 		}
 	}
+	// A trigger of a type Clearance does not know is unread, so nothing about it can be called narrower: a changed one
+	// is the old one removed and the new one added, which is tier 2 whatever field changed (maxPerHour included).
+	ou, nu := unknownTriggers(old), unknownTriggers(new)
+	for _, k := range extra(nu, ou) {
+		add("triggers", "added "+k, 2)
+	}
+	for _, k := range extra(ou, nu) {
+		add("triggers", "removed "+k, 1)
+	}
 	if len(changes) == 0 {
 		add("definition", "no change in authority", 0)
 	}
@@ -489,7 +499,16 @@ func scopeFields() []string {
 	return f
 }
 
-// triggerKey is review._trigger_key: every field but maxPerHour, sorted, "k=v" joined by "|".
+// knownTriggers are the trigger types the agent-definition schema names and closes. Any other type is a platform's own.
+var knownTriggers = map[string]bool{"manual": true, "interval": true, "alert": true, "event": true}
+
+func knownTrigger(t map[string]any) bool {
+	s, ok := t["type"].(string)
+	return ok && knownTriggers[s]
+}
+
+// triggerKey is review._trigger_key: every field but maxPerHour, sorted, "k=v" joined by "|". It is for the known
+// types only: two triggers with free fields can share a key (see unknownTriggers).
 func triggerKey(t map[string]any) string {
 	keys := make([]string, 0, len(t))
 	for k := range t {
@@ -505,20 +524,55 @@ func triggerKey(t map[string]any) string {
 	return strings.Join(parts, "|")
 }
 
-func triggers(doc map[string]any) map[string]map[string]any {
-	raw := get(doc, "triggers")
-	var list []any
-	if raw == nil {
-		list = []any{map[string]any{"type": "manual"}}
-	} else {
-		list = listOf(raw)
+func triggerList(doc map[string]any) []any {
+	if raw := get(doc, "triggers"); raw != nil {
+		return listOf(raw)
 	}
+	return []any{map[string]any{"type": "manual"}}
+}
+
+// triggers are the triggers of a known type, by triggerKey.
+func triggers(doc map[string]any) map[string]map[string]any {
 	out := map[string]map[string]any{}
-	for _, t := range list {
-		if m, ok := t.(map[string]any); ok {
+	for _, t := range triggerList(doc) {
+		if m, ok := t.(map[string]any); ok && knownTrigger(m) {
 			out[triggerKey(m)] = m
 		}
 	}
+	return out
+}
+
+// unknownTriggers counts the triggers of a type Clearance does not know by their whole canonical JSON, so nested
+// values, a number's kind (1 is not 1.0) and every digit of an integer count, and so does a repeated trigger. The
+// order of the list does not, as for the known types. Two float literals that are the same float64 are the same value.
+func unknownTriggers(doc map[string]any) map[string]int {
+	out := map[string]int{}
+	for _, t := range triggerList(doc) {
+		if m, ok := t.(map[string]any); ok && !knownTrigger(m) {
+			out[canonicalTrigger(m)]++
+		}
+	}
+	return out
+}
+
+func canonicalTrigger(t map[string]any) string {
+	b, err := canon.Canonical(t)
+	if err != nil {
+		// No canonical form (nested too deep, say). Go's syntax for the value is as exact, and sorts keys too.
+		return fmt.Sprintf("%#v", t)
+	}
+	return string(b)
+}
+
+// extra are the keys a holds more of than b, each once per extra one, sorted.
+func extra(a, b map[string]int) []string {
+	var out []string
+	for k, n := range a {
+		for range n - b[k] {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 

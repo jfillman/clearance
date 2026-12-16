@@ -934,6 +934,25 @@ func TestTheGateTiersADefinitionRelease(t *testing.T) {
 	}
 }
 
+// A release that changes a trigger of a type Clearance does not know waits for people, whatever field changed.
+func TestAReleaseThatChangesAnUnknownTriggerIsHeld(t *testing.T) {
+	f := newGate(t)
+	f.svc.Config.ImageAllow = []string{"ghcr.io/jfillman/autopilot-agent-runtime@*"}
+	with := func(maxPerHour string) map[string]any {
+		d := defDoc(t)
+		d["triggers"] = append(d["triggers"].([]any), map[string]any{"type": "answer", "maxPerHour": json.Number(maxPerHour)})
+		return d
+	}
+	out := f.register(t, "ci", release(with("4"), with("3"), nil))
+	if out.Tier != 2 || out.State != "holding" {
+		t.Fatal(out)
+	}
+	if want := []gate.Reason{{"agent gate-triage: triggers", `added {"maxPerHour":3,"type":"answer"}`, 2},
+		{"agent gate-triage: triggers", `removed {"maxPerHour":4,"type":"answer"}`, 1}}; !reflect.DeepEqual(out.Reasons, want) {
+		t.Fatal(out.Reasons)
+	}
+}
+
 func TestAMalformedDefinitionReleaseIsRefused(t *testing.T) {
 	var bc *gate.BadChange
 	if _, err := gate.ParseRequest(release(nil, nil, nil)); !errors.As(err, &bc) {

@@ -386,9 +386,31 @@
                 "maximum": 600
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "description": "A trigger type a platform adds: any lower-case word but the types named above, with any other fields. Clearance passes it through unread, and any change to it counts as a change in authority.",
+            "properties": {
+              "type": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,40}$",
+                "not": {
+                  "enum": [
+                    "manual",
+                    "interval",
+                    "alert",
+                    "event"
+                  ]
+                }
+              }
+            }
           }
         ]
-      }
+      },
+      "description": "What starts the agent. The types named here (manual, interval, alert, event) are closed: a field one does not name is refused."
     }
   }
 }

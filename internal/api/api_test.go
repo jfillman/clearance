@@ -1047,6 +1047,28 @@ func TestTheAPIWithoutAGatePolicyAnswers404(t *testing.T) {
 	}, noGatePolicy)
 }
 
+// A trigger of a type Clearance does not know comes back as it was written, beside the known ones.
+func TestTheAPIReturnsAnUnknownTriggerUnchanged(t *testing.T) {
+	const triggers = `[{"type":"manual"},{"keepFor":"72h","maxRounds":10,"type":"answer"},` +
+		`{"maxPerHour":4,"nested":{"list":[1,1.0,9007199254740993,"<&>"]},"type":"reply"}]`
+	pinned := map[string]any{}
+	for k, v := range loadAgents(t)["triage-agent"].Raw {
+		pinned[k] = v
+	}
+	pinned["name"], pinned["triggers"] = "answerer", json.RawMessage(triggers)
+	src := definitions.Source{Kind: "cluster", XR: definitions.Str("answerer")}
+	raw, err := json.Marshal(definitions.Row{Name: "answerer", State: "loaded", Source: src.View(), Doc: pinned})
+	if err != nil {
+		t.Fatal(err)
+	}
+	each(t, world{defs: []store.Definition{{Name: "answerer", State: "loaded", Record: raw}}}, func(t *testing.T, h *harness) {
+		w := h.do("GET", "/v1/definitions", "audit", "")
+		if w.status != 200 || !bytes.Contains(w.body, []byte(`"triggers":`+triggers)) {
+			t.Fatalf("%d: want the triggers %s in %s", w.status, triggers, w.body)
+		}
+	})
+}
+
 // test_definitions.py test_the_api_shows_source_and_rejected, on /v1/definitions.
 func TestTheAPIShowsSourceAndRejected(t *testing.T) {
 	doc := loadAgents(t)["triage-agent"].Raw
