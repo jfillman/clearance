@@ -1119,7 +1119,7 @@ loader still refuses at load. A bundle holds:
 | `name`, `version`, `description` | The bundle's identity. Decisions name it as `clearance-core+<name>`, and `policy.bundles` lists `{name, version, digest, sources}`. |
 | `tools` | The tools its rules govern (name, tier, required args, GitHub cost, target, propose-only, writes files, reads repo, receipt). The gateway's tool registry names the same tools; the core needs them to tier and type-check. |
 | `pr_tools` | Tools whose receipt is a pull request (provenance looks them up by PR). |
-| `profile_sections` | Definition profile sections whose `apps` list scopes an agent (a definition review reads them). |
+| `profile_sections` | Definition profile sections whose `apps` list scopes an agent (a definition review reads that list; a change to any other field of the section, or one that leaves it with no app listed, is tier 2). |
 | `sources` | Documents read at load, each `{name, version_pointer, compatible}`: the version at `version_pointer` must be one of `compatible`, or the load fails. Where each is read from is the deployment's `CLEARANCE_BUNDLE_SOURCES`. |
 | `vars` | `ctx.<name>` variables, `{name, type: bool or int, expr}`, CEL over the call, in order. |
 | `arg_checks` | `{when, checks}`: for a call `when` selects, each check that is true is one bad argument (R008). |
@@ -1620,9 +1620,11 @@ regenerated with `go generate ./internal/server`. The release version is the `VE
 `internal/profile`) is Clearance's and is published with each release. Its profile names the sections the core reads
 (`tierCeiling`, `tools`, `repos`, `models`, `network`, `compute`, `limits`, `apis`); any other profile key is a section a
 platform adds for its own policy, which must be an object and which the core passes through unread (`RawProfile`, where
-a policy bundle may read it). Its triggers work the same way: `manual`, `interval`, `alert` and `event` are closed (a
-field one does not name is refused), and any other lower-case word is a trigger type a platform adds, whose other fields
-are free and which the core passes through unread. A definition review compares such a trigger whole, so any change to it
+a policy bundle may read it). Unread is not unreviewed: adding, changing or removing such a section is tier 2 in a
+definition review and waits for a person at the gate. Its triggers work much the same way: `manual`, `interval`, `alert`
+and `event` are closed (a field one does not name is refused), and any other lower-case word is a trigger type a
+platform adds, whose other fields are free and which the core passes through unread. A definition review compares such a
+trigger whole, so any change to it
 is a change in authority ([clearance-api.md](clearance-api.md#reviewing-a-definition-and-its-release-v0200)). A platform
 that wants its sections or triggers checked validates its definitions against a stricter schema of its own.
 

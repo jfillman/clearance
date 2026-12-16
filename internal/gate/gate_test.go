@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -950,6 +951,46 @@ func TestAReleaseThatChangesAnUnknownTriggerIsHeld(t *testing.T) {
 	if want := []gate.Reason{{"agent gate-triage: triggers", `added {"maxPerHour":3,"type":"answer"}`, 2},
 		{"agent gate-triage: triggers", `removed {"maxPerHour":4,"type":"answer"}`, 1}}; !reflect.DeepEqual(out.Reasons, want) {
 		t.Fatal(out.Reasons)
+	}
+}
+
+// A release that changes a profile section Clearance does not read waits for people, a removal included.
+func TestAReleaseThatChangesAnUnreadSectionIsHeld(t *testing.T) {
+	f := newGate(t)
+	f.svc.Config.ImageAllow = []string{"ghcr.io/jfillman/autopilot-agent-runtime@*"}
+	with := func(section string, v any) map[string]any {
+		d := defDoc(t)
+		if v != nil {
+			d["profile"].(map[string]any)[section] = v
+		}
+		return d
+	}
+	five, four := map[string]any{"cap": json.Number("5")}, map[string]any{"cap": json.Number("4")}
+	const whole, field = "; Clearance does not read this section", "; Clearance does not read this field of the section airframe"
+	for i, c := range []struct {
+		section  string
+		old, new any
+		reason   gate.Reason
+	}{
+		{"billing", nil, five, gate.Reason{"agent gate-triage: profile.billing", "added" + whole, 2}},
+		{"billing", five, four, gate.Reason{"agent gate-triage: profile.billing", "changed" + whole, 2}},
+		{"billing", five, nil, gate.Reason{"agent gate-triage: profile.billing", "removed" + whole, 2}},
+		{"airframe", five, four, gate.Reason{"agent gate-triage: profile.airframe.cap", "changed" + field, 2}},
+	} {
+		out := f.register(t, "ci", release(with(c.section, c.old), with(c.section, c.new),
+			map[string]any{"head": strings.Repeat(strconv.Itoa(i+1), 40), "pr": 50 + i}))
+		if out.Tier != 2 || out.State != "holding" || !reflect.DeepEqual(out.Reasons, []gate.Reason{c.reason}) {
+			t.Errorf("%v to %v: tier %d, %s, %v", c.old, c.new, out.Tier, out.State, out.Reasons)
+		}
+	}
+	// The section's apps list is read, but removing the section may lift a limit, so that waits too.
+	apps := map[string]any{"apps": strs([]string{"gate-api"})}
+	if out := f.register(t, "ci", release(with("airframe", apps), with("airframe", nil), map[string]any{"head": strings.Repeat("8", 40), "pr": 59})); out.Tier != 2 || out.State != "holding" {
+		t.Error("a bundle's section removed", out.Tier, out.State, out.Reasons)
+	}
+	out := f.register(t, "ci", release(with("billing", five), with("billing", five), map[string]any{"head": strings.Repeat("9", 40), "pr": 60}))
+	if out.Tier != 0 || out.State != "cleared" {
+		t.Error("unchanged", out)
 	}
 }
 

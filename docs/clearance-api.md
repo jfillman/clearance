@@ -736,10 +736,23 @@ recorded):
   agent removed); **2** spends more or runs more (larger limits, a new trigger or higher cap, a new model or runtime
   image, larger compute, a new read tool); **3** touches more (a higher ceiling, a new writing tool, a new repo, app
   or API, wider network, fewer denied paths, sidecars, a different identity or owner, a new agent with a writing
-  tool). Each reason names the field and the change. A trigger of a type Clearance does not know (any but `manual`,
-  `interval`, `alert` and `event`) is unread, so no change to it can be called narrower: adding one or changing any of
-  its fields, a lower `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added;
-  removing one is tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
+  tool). Each reason names the field and the change. Triggers are compared whole, as canonical JSON: for the types
+  Clearance knows (`manual`, `interval`, `alert` and `event`), every field but `maxPerHour`, whose own rule is that a
+  higher cap, or none, is tier **2** and a lower one tier **1**. Their reasons show the fields as short text, or the
+  trigger's JSON where an added and a removed one would read the same. A trigger of a type Clearance does not know (any
+  other) is unread, so no change to it can be called narrower: adding one or changing any of its fields, a lower
+  `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added; removing one is
+  tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
+
+  A profile section Clearance does not read (any key the agent-definition schema does not name) is compared whole too:
+  adding, changing or removing one is tier **2**, with a reason such as `profile.<section>`: "changed; Clearance does
+  not read this section". Removing one is tier 2 too, since the section may have been a restriction. Sections are
+  compared as canonical JSON, so the order of keys is not a change. For a section a policy bundle names in
+  [`profile_sections`](core.md#policy-bundles), the `apps` list is read: a new app is tier **3**, and one fewer is
+  tier **1** while the list still names an app. Removing the section, emptying the list or dropping the `apps` key is
+  tier **2**, and so is a change between a missing `apps` and an empty one, since the bundle may read any of them as no
+  limit. A change to any other field of the section is tier **2**; an `apps` that is not a list of strings is such a
+  field.
 
 Answer: `{ok, problems: [{rule, path, message, hint}], tier, changes: [{field, change, tier}]}` (no tier when not ok).
 
