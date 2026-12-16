@@ -52,6 +52,14 @@ jobs:
           set -euo pipefail
           go test -count=1 -v -run '^TestPerEventPathUnderOneMillisecond$' ./internal/observe/pipeline | tee "$RUNNER_TEMP/per-event.log"
           grep -E '^--- PASS: TestPerEventPathUnderOneMillisecond ' "$RUNNER_TEMP/per-event.log"
+      # A change row stored by 0.73.0 is redacted on read through a real Postgres (jsonb rewrites the row's text). The test skips
+      # without a database, so its PASS line is required here.
+      - run: |
+          set -euo pipefail
+          go test -count=1 -v -run '^TestAChangeRowStoredBy073IsRedactedOnReadInPostgres$' ./internal/api | tee "$RUNNER_TEMP/row073.log"
+          grep -E '^--- PASS: TestAChangeRowStoredBy073IsRedactedOnReadInPostgres ' "$RUNNER_TEMP/row073.log"
+        env:
+          CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
       # SEP-1: the name guard's totals, for the weekly meter (the line "namecheck: total code=N lines in F files, docs=...").
       - run: go test -count=1 -run TestNoNewHangarNames -v ./internal/tools/namecheck
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers

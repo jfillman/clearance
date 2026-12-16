@@ -662,8 +662,12 @@ func (s *PG) Changes(ctx context.Context, f ChangeFilter, v *Viewer, limit int, 
 			b.add("(c.record->>'updated_at' < " + tsArg + " OR (c.record->>'updated_at' = " + tsArg + " AND c.id < " + idArg + "))")
 		}
 	}
-	return s.raws(ctx, "SELECT c.record::text FROM clearance_changes c WHERE "+b.sql()+
+	rs, err := s.raws(ctx, "SELECT c.record::text FROM clearance_changes c WHERE "+b.sql()+
 		" ORDER BY c.record->>'updated_at' DESC, c.id DESC LIMIT "+b.arg(limit), b.args)
+	for i := range rs {
+		rs[i] = redactChangeRaw(rs[i])
+	}
+	return rs, err
 }
 
 func (s *PG) Change(ctx context.Context, id string) (json.RawMessage, error) {
@@ -671,7 +675,7 @@ func (s *PG) Change(ctx context.Context, id string) (json.RawMessage, error) {
 	if err != nil || len(rs) == 0 {
 		return nil, err
 	}
-	return rs[0], nil
+	return redactChangeRaw(rs[0]), nil
 }
 
 // changeCountCol is api.py change_counts' column per `by`.
@@ -789,7 +793,7 @@ func (s *PG) DeploysAfter(ctx context.Context, after int64, limit int) ([]Deploy
 		}
 		d.Summary = json.RawMessage(summary)
 		if change != nil {
-			d.Change = json.RawMessage(*change)
+			d.Change = redactChangeRaw(json.RawMessage(*change))
 		}
 		out = append(out, d)
 	}
@@ -976,7 +980,7 @@ func (s *PG) Attestations(ctx context.Context, f AttestationFilter, v *Viewer, l
 		if err != nil {
 			return nil, fmt.Errorf("pg: %w", err)
 		}
-		out = append(out, AttestationRow{Attestation: a, Change: json.RawMessage(text)})
+		out = append(out, AttestationRow{Attestation: a, Change: redactChangeRaw(json.RawMessage(text))})
 	}
 	return out, rows.Err()
 }

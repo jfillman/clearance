@@ -610,7 +610,7 @@ func (m *memStore) Changes(_ context.Context, f ChangeFilter, v *Viewer, limit i
 			break
 		}
 		if after == "" || beforeCursor(views[i].UpdatedAt, views[i].ID, after) {
-			out = append(out, rows[i].Record)
+			out = append(out, redactChangeRaw(rows[i].Record))
 		}
 	}
 	return out, m.fail
@@ -619,7 +619,7 @@ func (m *memStore) Changes(_ context.Context, f ChangeFilter, v *Viewer, limit i
 func (m *memStore) Change(_ context.Context, id string) (json.RawMessage, error) {
 	for _, c := range m.changes {
 		if c.ID == id {
-			return c.Record, m.fail
+			return redactChangeRaw(c.Record), m.fail
 		}
 	}
 	return nil, m.fail
@@ -770,7 +770,7 @@ func (m *memStore) DeploysAfter(_ context.Context, after int64, limit int) ([]De
 		id, _ := str(ch["id"])
 		for _, c := range m.changes {
 			if c.ID == id {
-				d.Change = c.Record
+				d.Change = redactChangeRaw(c.Record)
 			}
 		}
 		out = append(out, d)
@@ -872,7 +872,7 @@ func (m *memStore) Attestations(_ context.Context, f AttestationFilter, v *Viewe
 			}
 			a := a
 			a.Bundle = nil
-			out = append(out, AttestationRow{Attestation: a, Change: c.Record})
+			out = append(out, AttestationRow{Attestation: a, Change: redactChangeRaw(c.Record)})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Attestation.RecordSeq > out[j].Attestation.RecordSeq })
