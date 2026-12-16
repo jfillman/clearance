@@ -17,6 +17,7 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/argosrc"
+	"github.com/jfillman/clearance/internal/gate/render"
 )
 
 // Core is the part of the Clearance client the plugin uses.
@@ -351,8 +352,16 @@ func registration(cfg Config, tree *Tree) (*client.ChangeRequest, error) {
 	}
 	objs := make([]client.ObjectChange, 0, len(tree.Keys))
 	for _, k := range tree.Keys {
-		objs = append(objs, client.ObjectChange{APIVersion: k[0], Kind: k[1], Namespace: k[2], Name: k[3], Op: "added",
-			Fields: []string{}, Images: []string{}, Digest: tree.Hashes[k]})
+		oc := client.ObjectChange{APIVersion: k[0], Kind: k[1], Namespace: k[2], Name: k[3], Op: "added",
+			Fields: []string{}, Images: []string{}, Digest: tree.Hashes[k]}
+		// An added InferenceService carries the model it is being changed to (there is no "before" to show): the
+		// reason reads "model is <value> (<field>)". Every other kind is sent as before.
+		if k[1] == "InferenceService" && strings.HasPrefix(k[0], "serving.kserve.io/") {
+			for _, v := range render.AddedModelValues(tree.Set[k].Value) {
+				oc.Values = append(oc.Values, client.FieldValue{Field: v.Field, From: v.From, To: v.To})
+			}
+		}
+		objs = append(objs, oc)
 	}
 	paths := []string{cfg.SourcePath}
 	if cfg.SourcePath == "" {

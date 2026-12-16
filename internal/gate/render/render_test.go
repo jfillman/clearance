@@ -169,3 +169,22 @@ func TestModelValuesOfAnInferenceService(t *testing.T) {
 		t.Fatal("not a model field")
 	}
 }
+
+func TestAddedModelValuesHaveOnlyTheNewSide(t *testing.T) {
+	doc := map[string]any{"spec": map[string]any{"predictor": map[string]any{"minReplicas": "2", "model": map[string]any{
+		"storageUri": "s3://m/a", "runtime": "vllm", "modelFormat": map[string]any{"name": "pytorch"}}}}}
+	got := AddedModelValues(doc)
+	want := []FieldValue{{"/spec/predictor/model/modelFormat/name", "", "pytorch"},
+		{"/spec/predictor/model/runtime", "", "vllm"}, {"/spec/predictor/model/storageUri", "", "s3://m/a"}}
+	if len(got) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if got := AddedModelValues(map[string]any{"spec": map[string]any{"storageUri": 1.0}}); len(got) != 0 {
+		t.Errorf("a non-string value: %+v", got)
+	}
+}

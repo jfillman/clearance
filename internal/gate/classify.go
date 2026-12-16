@@ -159,10 +159,23 @@ func IsInferenceService(ch ObjectChange) bool {
 // modelReasons are the extra tier-2 reasons of an updated InferenceService whose model changed, one per changed model
 // field, worded for the approver: "model changed from X to Y" when the verifier sent the values.
 func modelReasons(ch ObjectChange) []Reason {
-	if ch.Op != "changed" || !IsInferenceService(ch) {
+	if !IsInferenceService(ch) {
 		return nil
 	}
 	var out []Reason
+	if ch.Op == "added" {
+		// An added object has no before: the verifier sends the values it is being changed to (the Argo CD plugin),
+		// and the reason says what the model is.
+		for _, v := range ch.Values {
+			if render.IsModelField(v.Field) && v.To != "" {
+				out = append(out, Reason{fmt.Sprintf("%s: model is %s (%s)", ch.Subject(), showValue(v.To), v.Field), "model-change", 2})
+			}
+		}
+		return out
+	}
+	if ch.Op != "changed" {
+		return nil
+	}
 	for _, f := range ch.Fields {
 		if !render.IsModelField(f) {
 			continue

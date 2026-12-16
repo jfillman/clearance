@@ -285,6 +285,33 @@ func ModelValues(old, nw any, pointers []string) []FieldValue {
 	return out
 }
 
+// AddedModelValues are the model fields of an object that has no before render (the Argo CD plugin registers its
+// tree as added objects): each string under a model field, with an empty From and the value as To, in pointer order.
+// The bounds of ModelValues apply.
+func AddedModelValues(doc any) []FieldValue {
+	var pointers []string
+	var walk func(v any, path string)
+	walk = func(v any, path string) {
+		switch t := v.(type) {
+		case map[string]any:
+			for k, x := range t {
+				walk(x, path+"/"+escape(k))
+			}
+		case []any:
+			for i, x := range t {
+				walk(x, path+"/"+strconv.Itoa(i))
+			}
+		case string:
+			if IsModelField(path) {
+				pointers = append(pointers, path)
+			}
+		}
+	}
+	walk(doc, "")
+	sort.Strings(pointers)
+	return ModelValues(nil, doc, pointers)
+}
+
 func cut(s string) string {
 	if len(s) > MaxValueLen {
 		return s[:MaxValueLen]

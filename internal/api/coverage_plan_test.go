@@ -95,6 +95,8 @@ type planNode struct {
 	Removed   float64    `json:"Rows Removed by Filter"`
 	Heap      float64    `json:"Heap Fetches"`
 	IdxRemove float64    `json:"Rows Removed by Index Recheck"`
+	Hit       float64    `json:"Shared Hit Blocks"`
+	Read      float64    `json:"Shared Read Blocks"`
 }
 
 func (n planNode) walk(fn func(planNode)) {
@@ -121,6 +123,36 @@ func explain(t *testing.T, conn *pgx.Conn, sql string, args []any, analyze bool)
 		t.Fatalf("EXPLAIN output: %v: %s", err, out)
 	}
 	return top[0].Plan
+}
+
+// preparedBlocks runs sql as a prepared statement under a plan_cache_mode and returns the blocks it read and its plan.
+func preparedBlocks(t *testing.T, conn *pgx.Conn, mode, sql string, args []any) (float64, planNode) {
+	t.Helper()
+	tx, err := conn.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(bg) //nolint:errcheck // always rolled back
+	if _, err := tx.Exec(bg, "SET LOCAL plan_cache_mode = "+mode); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(bg, "PREPARE page AS "+sql); err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Exec(bg, "DEALLOCATE page") //nolint:errcheck // the next call prepares it again
+	lits := make([]string, len(args))
+	for i, a := range args {
+		lits[i] = "'" + strings.ReplaceAll(fmt.Sprint(a), "'", "''") + "'"
+	}
+	var out []byte
+	if err := tx.QueryRow(bg, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE page("+strings.Join(lits, ", ")+")").Scan(&out); err != nil {
+		t.Fatalf("EXPLAIN EXECUTE: %v\n%s", err, sql)
+	}
+	var top []struct{ Plan planNode }
+	if err := json.Unmarshal(out, &top); err != nil || len(top) != 1 {
+		t.Fatalf("EXPLAIN output: %v: %s", err, out)
+	}
+	return top[0].Plan.Hit + top[0].Plan.Read, top[0].Plan
 }
 
 func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
@@ -172,6 +204,8 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		want[k] = "clearance_evidence_obs_page"
 	}
 	want[evidence.KindHealth] = "clearance_evidence_health_page"
+	// Above a seq floor, the index of the kind alone, (scope, seq), holds the same range as obs_page and is the smaller one.
+	want[evidence.KindVerification] = "clearance_evidence_verification"
 
 	seen := map[string]int{}
 	for _, pg := range rd.pages {
@@ -204,6 +238,38 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		}
 		if noScan(p) != "" {
 			t.Errorf("the audit-gap read: %s", noScan(p))
+		}
+	}
+
+	// A window's last page (the last hour's, its cursor just above the records before it) stops at the floor, with a plan
+	// for its values and with the generic plan a reused prepared statement gets. Without the floor it walked the scope's
+	// history to the first record.
+	hour := to.Add(-time.Hour)
+	floor, err := rd.SeqFloor(bg, hour)
+	if err != nil || floor == 0 {
+		t.Fatalf("SeqFloor: %v, %v", floor, err)
+	}
+	for _, tool := range evidence.ObservedKinds {
+		f := EvidenceFilter{Scope: scope, Tools: []string{tool}, Outcomes: OutcomesInclude, Slim: true, Since: evidence.ISO(hour)}
+		if tool == evidence.KindObservation || tool == evidence.KindHealth || tool == evidence.KindAuditGap {
+			f.Until = evidence.ISO(to)
+		}
+		cursor := floor + 100
+		old, oldArgs := evidenceSQL(f, v, collectPage, &cursor)
+		f.SeqFloor = &floor
+		sql, args := evidenceSQL(f, v, collectPage, &cursor)
+		for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+			before, _ := preparedBlocks(t, conn, mode, old, oldArgs)
+			blocks, p := preparedBlocks(t, conn, mode, sql, args)
+			t.Logf("last page of %s, %s: %.0f blocks (%.0f without the floor)", tool, mode, blocks, before)
+			if blocks > 300 {
+				t.Errorf("last page of %s, %s: read %.0f blocks: it walks past the floor", tool, mode, blocks)
+			}
+			p.walk(func(n planNode) {
+				if strings.Contains(n.Type, "Sort") || n.Type == "Seq Scan" || n.Index == "clearance_evidence_obs_ts" {
+					t.Errorf("last page of %s, %s: %s %s", tool, mode, n.Type, n.Index)
+				}
+			})
 		}
 	}
 
