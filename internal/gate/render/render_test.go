@@ -235,6 +235,17 @@ var redactCases = []struct {
 	{"a https://u:pw15@h/x?sig=s15 b s3://v:pw16@k/y\nhttps://w:pw17@z/q", "a https://REDACTED@h/x?sig=REDACTED b s3://REDACTED@k/y\nhttps://REDACTED@z/q", []string{"pw15", "s15", "pw16", "pw17"}}, // several URLs, a newline
 	{"https://u:pw18@h/m\nnote a@b", "https://REDACTED@h/m\nnote a@b", []string{"pw18"}},                                                                                                             // text after a newline is not the URL
 	{"https://REDACTED@h/m?sig=REDACTED", "https://REDACTED@h/m?sig=REDACTED", nil},
+	{"a://?@b://pw28@", "a://REDACTED@b://REDACTED@", []string{"pw28"}}, // found by the fuzz test
+	{"a://?://#pw29@", "a://REDACTED@", []string{"pw29"}},               // and this one: it takes two passes
+	// A URL in a query value: what follows it is still the outer URL's query.
+	{"https://h/get?url=https://store/m&sig=s19", "https://h/get?url=REDACTED&sig=REDACTED", []string{"s19", "store"}},
+	{"https://h?url=https://store/m&sig=s20", "https://h?url=REDACTED&sig=REDACTED", []string{"s20"}},
+	{"https://h/m?a=1&sig=ab://s21", "https://h/m?a=REDACTED&sig=REDACTED", []string{"s21"}},
+	{"https://h/m?https://u:pw22@k/x&sig=s22", "https://h/m?REDACTED&sig=REDACTED", []string{"pw22", "s22"}},
+	{"https://h/m?https://k/x?sig=s23", "https://h/m?REDACTED", []string{"s23"}},
+	{"https://h/m?sig=s24,https://u:pw24@k/x", "https://h/m?sig=REDACTED", []string{"s24", "pw24"}},
+	{"https://u:pw25@proxy/https://v:pw26@h/m?sig=s26", "https://REDACTED@proxy/https://REDACTED@h/m?sig=REDACTED", []string{"pw25", "pw26", "s26"}}, // a URL in a path
+	{"https://h/m?a=1#https://u:pw27@k/x?sig=s27", "https://h/m?a=REDACTED#https://REDACTED@k/x?sig=REDACTED", []string{"pw27", "s27"}},              // and in a fragment
 }
 
 func TestRedactURL(t *testing.T) {
@@ -252,6 +263,19 @@ func TestRedactURL(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Whatever the value, redacting twice is redacting once: the client, the core and the API each redact it.
+func FuzzRedactURLIsIdempotent(f *testing.F) {
+	for _, c := range redactCases {
+		f.Add(c.in)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		once := RedactURL(v)
+		if twice := RedactURL(once); twice != once {
+			t.Errorf("%q: %q then %q", v, once, twice)
+		}
+	})
 }
 
 // A value is cut after it is redacted: a long password or query is not kept, whatever the cut would have taken.
