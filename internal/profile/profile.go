@@ -4,8 +4,9 @@
 // Clearance needs the parser to tier a definition change (review, the gate's definition releases) and to check a
 // PR's provenance scope. The schema names the profile sections the core reads (tierCeiling, tools, repos, models,
 // network, compute, limits, apis); any other profile key is a section a platform adds for its own policy, which must
-// be an object and which the core passes through unread (RawProfile). A platform may validate its definitions against
-// a stricter schema of its own.
+// be an object and which the core passes through unread (RawProfile). The same holds for a trigger whose type is not
+// manual, interval, alert or event: it is passed through unread (Triggers). A platform may validate its definitions
+// against a stricter schema of its own.
 package profile
 
 import (
@@ -149,7 +150,7 @@ type AgentDefinition struct {
 	Image                    string   // "" when the definition names no runtime image
 	Framework, Sandbox       string
 	Sidecars                 []map[string]any
-	Triggers                 []map[string]any
+	Triggers                 []map[string]any // as written; a type the schema does not name is passed through unread
 	// Instructions is what a run starts with (runtime.instructions); HasInstructions says whether it is set.
 	Instructions    string
 	HasInstructions bool

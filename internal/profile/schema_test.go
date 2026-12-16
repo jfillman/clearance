@@ -226,3 +226,84 @@ func TestTheSectionsTheCoreReadsStayClosed(t *testing.T) {
 		}
 	}
 }
+
+// A trigger whose type the schema does not name is a platform's own: it passes, and the core hands it on as written.
+func TestATriggerTypeTheSchemaDoesNotNameIsPassedThrough(t *testing.T) {
+	d, err := profile.DecodeYAML([]byte(`
+triggers:
+  - {type: manual}
+  - {type: answer, keepFor: 72h, maxRounds: 10}
+  - {type: on-reply, nested: {list: [1, 1.0, 9007199254740993, null, true]}, maxPerHour: 100000}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := doc(t)
+	def["triggers"] = d["triggers"]
+	got, err := profile.Parse(def)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(got.Triggers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"manual"},{"keepFor":"72h","maxRounds":10,"type":"answer"},` +
+		`{"maxPerHour":100000,"nested":{"list":[1,1.0,9007199254740993,null,true]},"type":"on-reply"}]`
+	if string(raw) != want {
+		t.Fatalf("\n got %s\nwant %s", raw, want)
+	}
+	for _, typ := range []any{"Answer", "ANSWER", "answer me", "an_swer", "9lives", "", "manual ", json.Number("1"), true, nil, []any{"answer"}} {
+		def := doc(t)
+		def["triggers"] = []any{map[string]any{"type": typ, "keepFor": "72h"}}
+		if _, err := profile.Parse(def); err == nil || !strings.Contains(err.Error(), "triggers/0") {
+			t.Errorf("type %#v: err %v, want it refused", typ, err)
+		}
+	}
+	for _, trig := range []any{map[string]any{"keepFor": "72h"}, "answer", nil} {
+		def := doc(t)
+		def["triggers"] = []any{trig}
+		if _, err := profile.Parse(def); err == nil || !strings.Contains(err.Error(), "triggers/0") {
+			t.Errorf("trigger %#v: err %v, want it refused", trig, err)
+		}
+	}
+}
+
+// The trigger types the core knows stay closed: each is accepted as it should be written, and refused with a field
+// misspelled, or one it does not name.
+func TestTheKnownTriggerTypesStayClosed(t *testing.T) {
+	parse := func(trig map[string]any) error {
+		def := doc(t)
+		def["triggers"] = []any{trig}
+		_, err := profile.Parse(def)
+		return err
+	}
+	for name, c := range map[string]struct {
+		good       map[string]any
+		from, typo string
+	}{
+		"manual":   {map[string]any{"type": "manual"}, "", "evry"},
+		"interval": {map[string]any{"type": "interval", "every": "24h"}, "every", "evry"},
+		"alert":    {map[string]any{"type": "alert", "match": map[string]any{"alertname": "X"}}, "match", "matches"},
+		"rabbitmq": {map[string]any{"type": "event", "source": "rabbitmq", "exchange": "x", "bindingKey": "k",
+			"maxPerHour": json.Number("4")}, "maxPerHour", "maxPerHuor"},
+		"glidepath": {map[string]any{"type": "event", "source": "glidepath", "bindingKey": "k",
+			"maxPerHour": json.Number("4")}, "maxPerHour", "maxPerHuor"},
+	} {
+		if err := parse(c.good); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		bad := clone(t, c.good)
+		bad[c.typo] = "24h"
+		if v, ok := bad[c.from]; ok {
+			bad[c.typo] = v
+			delete(bad, c.from)
+		}
+		if err := parse(bad); err == nil || !strings.Contains(err.Error(), "triggers/0") {
+			t.Errorf("%s: %v: err %v, want it refused", name, bad, err)
+		}
+	}
+	if err := parse(map[string]any{"type": "event", "source": "other", "bindingKey": "k"}); err == nil {
+		t.Error("an event source the schema does not name was accepted")
+	}
+}

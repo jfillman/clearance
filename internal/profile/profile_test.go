@@ -163,8 +163,8 @@ func TestSchemaRejects(t *testing.T) {
 		"trigger": {func(d map[string]any) {
 			d["triggers"] = []any{map[string]any{"type": "event", "source": "glidepath", "bindingKey": "Bad Key"}}
 		}, "coding-agent: triggers/0/bindingKey: 'Bad Key' does not match '^[a-z0-9*#][a-z0-9*#.-]*$'"},
-		"trigger type": {func(d map[string]any) { d["triggers"] = []any{map[string]any{"type": "bogus"}} },
-			"coding-agent: triggers/0: {'type': 'bogus'} is not valid under any of the given schemas"},
+		"trigger type": {func(d map[string]any) { d["triggers"] = []any{map[string]any{"type": "Bogus"}} },
+			"coding-agent: triggers/0: {'type': 'Bogus'} is not valid under any of the given schemas"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := doc(t)
