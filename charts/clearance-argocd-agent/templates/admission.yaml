@@ -2,7 +2,7 @@
 {{- include "agent.admission.guards" . -}}
 {{- /* the legacy group is the one grantAPI names (values.yaml); the policy names no domain of its own */ -}}
 {{- $legacy := (split "/" .Values.grantAPI)._0 -}}
-{{- $domain := .Values.productDomain -}}
+{{- $domain := include "agent.domain" . -}}
 {{- $g := default $legacy $domain -}}
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}
 {{- $argoUser := include "agent.argocdUser" . -}}

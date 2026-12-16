@@ -51,7 +51,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if not (regexMatch "^[A-Za-z0-9._:/@=,+-]*$" (toString $v)) -}}{{ fail (printf "%s has a character the admission policy will not embed in an expression (allowed: letters, digits and . _ : / @ = , + -)" $k) }}{{- end -}}
 {{- end -}}
 {{- if and .Values.waitJob.image (not (or .Values.waitJob.url .Values.coreURL)) -}}{{ fail "admission.enabled with waitJob.image needs waitJob.url or coreURL: the policy pins the wait Job's CLEARANCE_URL" }}{{- end -}}
-{{- if and .Values.productDomain (ne (int .Values.domainMigration.step) 3) -}}
+{{- if and (include "agent.domain" .) (ne (int .Values.domainMigration.step) 3) -}}
 {{- fail "admission.enabled with productDomain renders the domain's policy alone, which is step 3 of the migration (domainMigration.step: 3). For steps 1 and 2 the policies run beside the legacy ones: render them with `clearance product-domain policy` (docs/product-domain.md)" -}}
 {{- end -}}
 {{- end -}}
@@ -131,14 +131,22 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "agent.gateRuleFile" -}}{{ toYaml .Values.gateRule }}{{- end -}}
 
 {{- /* N-7 (docs/product-domain.md): the product domain and the migration step. agent.domain is "" with no migration
-(productDomain empty or the legacy domain itself), so every product-domain template renders nothing. */ -}}
+(productDomain empty or the legacy domain itself), so every product-domain template renders nothing. The legacy domain is
+the group of the CRD the chart ships (agent.shippedGroup), and the one grantAPI names. */ -}}
+{{- define "agent.shippedGroup" -}}{{ (.Files.Get "files/clearancegrant-crd.yaml" | fromYaml).spec.group }}{{- end -}}
 {{- define "agent.legacyGroup" -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
 {{- define "agent.domain" -}}
 {{- $d := toString (.Values.productDomain | default "") -}}
-{{- if and $d (ne $d (include "agent.legacyGroup" .)) -}}
+{{- if and $d (ne $d (include "agent.legacyGroup" .)) (ne $d (include "agent.shippedGroup" .)) -}}
 {{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
 {{- $d -}}
 {{- end -}}
+{{- end -}}
+{{- /* What --product-domain is given: the domain, or the legacy domain set by name, which the programs take as no migration
+and no longer warn about. "" when productDomain is unset. */ -}}
+{{- define "agent.domainFlag" -}}
+{{- $d := toString (.Values.productDomain | default "") -}}
+{{- if eq $d (include "agent.shippedGroup" .) -}}{{ $d }}{{- else -}}{{ include "agent.domain" . }}{{- end -}}
 {{- end -}}
 {{- define "agent.domainStep" -}}
 {{- $s := int (.Values.domainMigration.step | default 1) -}}

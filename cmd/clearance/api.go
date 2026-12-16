@@ -10,6 +10,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/api"
 	"github.com/jfillman/clearance/internal/cli"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 func init() {
@@ -34,6 +35,9 @@ func apiCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 		cfg.Listen = *listen
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
+	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.ChartLine(product.LegacyDomain)); w != "" {
+		log.Warn("api: " + w)
+	}
 	if err := api.Run(ctx, cfg, log, nil); err != nil {
 		fmt.Fprintln(stderr, "api:", err)
 		return 1

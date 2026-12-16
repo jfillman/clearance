@@ -3,11 +3,13 @@
 Clearance still carries the names of the platform it was built in: the ClearanceGrant API group and the gate's label and
 annotation prefix `clearance.hangar.io`, and the change-attestation predicate type
 `https://clearance.hangarplatform.dev/change-attestation/v1`. The owner decided (N-Q2, 2026-11-28) that Clearance gets a
-domain of its own, used for the API group, the predicate type and the SDK's reserved first-party kind prefix. The
-domain itself is not chosen yet.
+domain of its own, used for the API group, the predicate type and the SDK's reserved first-party kind prefix. That
+domain is `clearancehq.dev` ([ADR 0004](adr/0004-permanent-identifiers-on-the-product-domain.md)), and it becomes the default
+in the next minor release. **An existing install sets the legacy domain by name before then**
+([what to set](#before-the-default-changes)).
 
 This page is the setting that carries that domain, how every name is derived from it, the three-step migration of a
-running install, and the cutover that remains once the domain is chosen.
+running install, and the cutover that remains.
 
 **Status: Built** (the setting, the dual-group machinery, both-accepting verifiers, the guard), tested with the example
 domain `clearance.example`. **The cutover is not done**: every install, Hangar's included, runs on the legacy names until
@@ -22,11 +24,26 @@ it sets a domain.
 | The core and api chart (`charts/clearance`) | `productDomain` | `""` |
 | The agent chart (`charts/clearance-argocd-agent`) | `productDomain`, `domainMigration.step` | `""`, `1` |
 | The Argo CD plugin sidecar | `CLEARANCE_PRODUCT_DOMAIN`, `CLEARANCE_DOMAIN_STEP` ([install-argocd-plugin.md](install-argocd-plugin.md)) | unset |
+| The Kubernetes observer chart (`charts/clearance-observe-k8s`) | `productDomain` | `""` |
 | The CLIs (`clearance verify`, `clearance attest verify`) | `--product-domain` (default `$CLEARANCE_PRODUCT_DOMAIN`) | unset |
 
-Unset everywhere, nothing changes: every render of every chart is byte-identical to the release before N-7, and the
-code takes exactly the paths it took. `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` (the legacy group itself) also
-means no migration.
+Unset everywhere, the names are the legacy ones and there is no migration. Set to the legacy group by name
+(`productDomain: clearance.hangar.io`, or `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io`), the setting means exactly what unset
+means today, at every `domainMigration.step`: the charts render the same objects, apart from the setting itself.
+
+### Before the default changes
+
+In the next minor release an unset domain means `clearancehq.dev`. Until then every program that reads the setting logs one
+warning at start when it is unset, with the line that keeps today's names: the core, the api, the Argo CD agent, the
+grant-expiry webhook, observe-k8s, and the Argo CD plugin (on its stderr, each time Argo CD runs it). The charts' install
+notes say the same. On an install that has not started the migration, set the legacy group by name in each of these places:
+
+- `productDomain` on the clearance chart, the agent chart (it also sets the webhook) and the observe-k8s chart;
+- `CLEARANCE_PRODUCT_DOMAIN` on the Argo CD plugin sidecar, which no chart sets.
+
+The observe-aws and witness charts have no such setting. An install that has started the migration has its domain set
+already, except where a step says to leave it empty: set the legacy group there. The steps and the lines are in
+[upgrade.md](upgrade.md#0740-name-the-product-domain-before-the-next-minor-release).
 
 ### How each name is derived
 
@@ -161,17 +178,20 @@ These keys keep the legacy prefix at every step, and are follow-ups:
 - the namespace labels the policies select on and the agent writes (`clearance.hangar.io/protected`, `/environment`,
   `/protected-by`);
 - the Application opt-in annotations tenants write (`clearance.hangar.io/protect`, `/switched`);
-- the wait Job's `clearance.hangar.io/injected` label;
+- the wait Job's `/injected` label;
 - the grant-expiry webhook's name (the audit annotation's prefix) and the chart's pod annotation
   `clearance.hangar.io/gate-rule-checksum`;
 - observe-k8s: `productDomain` moves its grant API (at `grantAPI`'s version) and its annotation names to `D` and `D/...`; an annotation
-  name set in `rules.annotations` is used as written. Like the agent chart, leave `productDomain` empty at step 1 and set it at
-  step 2, before step 3 removes the legacy grants;
+  name set in `rules.annotations` is used as written. At step 1 leave `productDomain` empty, or set to the legacy group by
+  name, and set it to `D` at step 2, before step 3 removes the legacy grants;
+- observe-k8s's own annotations, which do not follow `productDomain`: `observe-k8s.clearance.hangar.io/beat` (the heartbeat),
+  `/body-stripped` and `/body-dropped-oversize` (what its receiver did to an audit event's body);
 - the published schemas' `$id` (`https://clearance.hangarplatform.dev/schemas/...`): SDK-1's schema base.
 
-## The cutover (when the owner picks the domain)
+## The cutover
 
-1. **Decide `D`** (Strip Board Y-55). The decision is permanent.
+1. **Decide `D`.** Done: `clearancehq.dev` ([ADR 0004](adr/0004-permanent-identifiers-on-the-product-domain.md)). The decision
+   is permanent.
 2. **Clearance release.** Set `product.DefaultDomain = "D"`. Point SDK-1's schema base and `FirstPartyPrefix` at it
    (above). Shrink `internal/tools/namecheck/allow.txt`. Release notes: verifiers accept both predicate types.
 3. **Core and api.** Set `productDomain: D` on the clearance chart. New attestations carry `https://D/change-attestation/v1`.

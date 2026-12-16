@@ -1,6 +1,11 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/product"
@@ -92,5 +97,37 @@ func TestTheCacheKeysFollowTheMigration(t *testing.T) {
 	c.Product = legacy
 	if renderKey(c) != none || lkgHash(c, "c") != lkgNone {
 		t.Error("no migration changed the keys")
+	}
+}
+
+// The plugin, run as Argo CD runs it, warns once on stderr when no product domain is set, with the line that keeps
+// today's names; with one set, the legacy domain by name included, it does not. The run fails after its settings are read
+// (exit 1, not 2): the source is empty and no core answers.
+func TestThePluginWarnsOnceWhenNoProductDomainIsSet(t *testing.T) {
+	for domain, want := range map[string]int{"": 1, "clearance.hangar.io": 0, "clearance.example": 0} {
+		c := exec.Command(os.Args[0], "-test.run=^$")
+		c.Dir = t.TempDir()
+		c.Env = []string{"CMP_TEST_MAIN=1", "PATH=" + os.Getenv("PATH"), "HOME=" + c.Dir}
+		m := baseEnv()
+		m["CLEARANCE_URL"], m["CLEARANCE_CMP_CACHE_DIR"], m["CLEARANCE_PRODUCT_DOMAIN"] = "http://127.0.0.1:1", t.TempDir(), domain
+		delete(m, "PARAM_CHARTREPO") // no chart: nothing is fetched
+		delete(m, "PARAM_CHARTREVISION")
+		for k, v := range m {
+			c.Env = append(c.Env, k+"="+v)
+		}
+		var stderr bytes.Buffer
+		c.Stderr = &stderr
+		err := c.Run()
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+			t.Fatalf("domain %q: %v, want exit 1\n%s", domain, err, stderr.String())
+		}
+		if got := strings.Count(stderr.String(), "the product domain is not set"); got != want {
+			t.Errorf("domain %q: %d warning(s), want %d\n%s", domain, got, want, stderr.String())
+		}
+		if want == 1 && !strings.Contains(stderr.String(), "clearance-cmp: WARNING the product domain is not set") ||
+			want == 1 && !strings.Contains(stderr.String(), "set CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io before") {
+			t.Errorf("the warning does not give the line:\n%s", stderr.String())
+		}
 	}
 }
