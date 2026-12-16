@@ -446,7 +446,19 @@ ledger on, a `clearance-witness` and PostgreSQL on one machine. The `record-load
 In every rate the witness is stopped for the middle third. A full-size run is 20 minutes per rate and a backlog of
 1,000,000 records; a missed target fails it. A smaller run reports its numbers and says that the targets were not evaluated.
 
-No full-size run has been made yet: its numbers go here.
+**Measured at reduced sizes only**, on one GitHub-hosted runner (4 logical cores, 16 GiB, shared by the load, the core, the witness and
+PostgreSQL 17) on one day, 2026-12-16: 2 minutes per rate. The targets were not evaluated, and no full-size run has been made yet.
+
+| Records/s | Written | Errors | p50 | p99 |
+|---|---|---|---|---|
+| 1 | 120 of 120 | none | 3.6 ms | 78.3 ms |
+| 10 | 1,200 of 1,200 | none | 3.0 ms | 4.5 ms |
+| 50 | 6,000 of 6,000 | none | 2.5 ms | 4.2 ms |
+| 100 | 12,000 of 12,000 | none | 2.3 ms | 4.6 ms |
+
+The evidence table and its indexes grew by 435 MiB for 100,000 records of about 1 KB, about 4.3 GiB per million if growth stays linear.
+That was measured right after the records were marked checkpointed and before any VACUUM, so it includes dead rows. At 1 record/s the p99
+is the second slowest of 120 writes. The drain time is left for the full-size run.
 ## Upgrade
 
 ```shell
