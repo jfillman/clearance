@@ -14,13 +14,29 @@ import (
 // bytes); a row that does change keeps its key order and every other byte, only the value strings are replaced. The
 // stored row is not touched.
 func redactChangeJSON(raw []byte) []byte {
-	// Cheap skip, for every row of a page: a row with no values, or neither "@" nor "?" (the JSON text of "&" is not looked at: the scan below reads the strings) has nothing to redact.
-	if !bytes.Contains(raw, []byte(`"values"`)) || (bytes.IndexByte(raw, '@') < 0 && bytes.IndexByte(raw, '?') < 0) {
+	// Cheap skip, for every row of a page: a row with neither values nor a model-change reason, or with neither "@" nor
+	// "?" (the JSON text of "&" is not looked at: the scan below reads the strings), has nothing to redact.
+	hasReason := bytes.Contains(raw, []byte(`model-change`))
+	if (!hasReason && !bytes.Contains(raw, []byte(`"values"`))) || (bytes.IndexByte(raw, '@') < 0 && bytes.IndexByte(raw, '?') < 0) {
 		return raw
+	}
+	var modelReason []bool // reasons[i].rule is model-change
+	if hasReason {
+		var rs struct {
+			Reasons []struct {
+				Rule string `json:"rule"`
+			} `json:"reasons"`
+		}
+		if json.Unmarshal(raw, &rs) == nil {
+			for _, r := range rs.Reasons {
+				modelReason = append(modelReason, r.Rule == "model-change")
+			}
+		}
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	type frame struct {
 		arr    bool
+		n      int // an array's elements begun
 		key    string
 		isKey  bool // an object frame that expects a key next
 		hasKey bool
@@ -42,6 +58,9 @@ func redactChangeJSON(raw []byte) []byte {
 		case json.Delim:
 			switch t {
 			case '{', '[':
+				if n := len(stack); n > 0 && stack[n-1].arr {
+					stack[n-1].n++
+				}
 				stack = append(stack, frame{arr: t == '[', isKey: t == '{'})
 			default:
 				stack = stack[:len(stack)-1]
@@ -55,6 +74,18 @@ func redactChangeJSON(raw []byte) []byte {
 			if n > 0 && !stack[n-1].arr && stack[n-1].isKey {
 				stack[n-1].key, stack[n-1].isKey = t, false // a key
 				continue
+			}
+			// a string value: reasons[].subject of a model-change reason
+			if n == 3 && !stack[0].arr && stack[0].key == "reasons" && stack[1].arr && !stack[2].arr && stack[2].key == "subject" {
+				if i := stack[1].n - 1; i >= 0 && i < len(modelReason) && modelReason[i] {
+					if red := render.RedactQuoted(t); red != t {
+						q := bytes.IndexByte(raw[prev:end], '"')
+						enc, _ := json.Marshal(red)
+						out = append(out, raw[last:prev+q]...)
+						out = append(out, enc...)
+						last = end
+					}
+				}
 			}
 			// a string value: objects[].values[].from or .to
 			if n == 5 && !stack[0].arr && stack[0].key == "objects" && stack[1].arr && !stack[2].arr && stack[2].key == "values" &&

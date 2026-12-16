@@ -1866,7 +1866,7 @@ class: a capacity change is `availability` (the class table above) and an exposu
   `model-change`, worded `InferenceService ns/name: model changed from "X" to "Y" (/spec/predictor/model/storageUri)`.
   `clearance register` reads the old and new values from the two rendered trees and sends them as `objects[].values`
   (an optional list of `{field, from, to}`, at most 8, each value at most 512 bytes; only string values; the schema
-  is `schemas/change-request.schema.json`). In every URL of a value, the login (`user:pass@`, up to the last `@` before the first `/`) is replaced by `REDACTED@` and every query value by `REDACTED` (`?sig=REDACTED`; a query key with no `=` and a fragment stay visible), by `clearance register`, the plugin and the core, so the stored change, the reason and every read hold neither; when only the hidden part differs the reason says so. A
+  is `schemas/change-request.schema.json`). In every URL of a value, the login (`user:pass@`, up to the last `@` before the first `/`) is replaced by `REDACTED@` and every query value by `REDACTED` (`?sig=REDACTED`; a query key with no `=` and a fragment stay visible), by `clearance register`, the plugin and the core, so the stored change, the reason and every read hold neither; when only the hidden part differs the reason says so. A model-change reason stored by an earlier release is shown the same way when read. A
   change registered without values says only that the field changed (`model changed (/spec/predictor/model/storageUri)`).
 - An **added** `InferenceService` has no before, so its reason names the model it is being changed to: `InferenceService
   ns/name: model is "s3://models/llama/v2" (/spec/predictor/model/storageUri)`. The Argo CD plugin registers its rendered

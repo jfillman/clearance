@@ -72,3 +72,31 @@ func TestRedactChangeJSONHidesAQueryEvenWhenJSONEscapesTheAmpersand(t *testing.T
 		t.Fatalf("%s", got)
 	}
 }
+
+// A stored model-change reason shows no signed link or password tail, whether or not the row has values, and whichever
+// order the row's keys are in; a row that needs no change comes back as it is.
+func TestRedactChangeJSONHidesTheAddressInAModelChangeReason(t *testing.T) {
+	subj := `InferenceService ns/llm: model changed from \"s3://m/v1\" to \"https://REDACTED@ss@host/m?sig=abc123\" (/spec/predictor/model/storageUri)`
+	for name, row := range map[string]string{
+		"go order": `{"id":"c","reasons":[{"subject":"x \"https://u:p@h/?a=1\"","rule":"images:new","tier":2},{"subject":"` + subj + `","rule":"model-change","tier":2}],"state":"holding"}`,
+		"pg order": `{"id": "c", "state": "holding", "reasons": [{"rule": "images:new", "tier": 2, "subject": "x \"https://u:p@h/?a=1\""}, {"rule": "model-change", "tier": 2, "subject": "` + subj + `"}]}`,
+	} {
+		got := string(redactChangeJSON([]byte(row)))
+		if strings.Contains(got, "abc123") || strings.Contains(got, "ss@") {
+			t.Errorf("%s: %s", name, got)
+		}
+		if !strings.Contains(got, `https://u:p@h/?a=1`) {
+			t.Errorf("%s: another rule's reason was changed: %s", name, got)
+		}
+		if !strings.Contains(got, `to \"https://REDACTED@host/m?sig=REDACTED\" (/spec`) {
+			t.Errorf("%s: %s", name, got)
+		}
+		if again := string(redactChangeJSON([]byte(got))); again != got {
+			t.Errorf("%s is not stable: %s", name, again)
+		}
+	}
+	same := `{"id":"c","reasons":[{"subject":"m: model is \"https://REDACTED@h/m?sig=REDACTED\" (/f)","rule":"model-change","tier":2}]}`
+	if got := string(redactChangeJSON([]byte(same))); got != same {
+		t.Errorf("a reason of the current core changed: %s", got)
+	}
+}

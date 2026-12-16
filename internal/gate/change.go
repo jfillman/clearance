@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jfillman/clearance/internal/gate/render"
 	"strings"
 	"time"
 
@@ -273,6 +274,13 @@ func FromRecord(raw []byte) (*Change, error) {
 	for i := range c.Objects {
 		for j, v := range c.Objects[i].Values {
 			c.Objects[i].Values[j].From, c.Objects[i].Values[j].To = redactURL(v.From), redactURL(v.To)
+		}
+	}
+	// The same for the address a model-change reason quotes: 0.64.0 to 0.73.0 hid only the login there, up to its first
+	// "@", and not a signed link.
+	for i, r := range c.Reasons {
+		if r.Rule == "model-change" {
+			c.Reasons[i].Subject = render.RedactQuoted(r.Subject)
 		}
 	}
 	return c.View(), nil

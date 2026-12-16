@@ -372,6 +372,35 @@ func redactURLs(v string) string {
 	}
 }
 
+// RedactQuoted redacts the Go-quoted strings of s (what strconv.Quote wrote) and nothing else: each is unquoted,
+// RedactURL'd and quoted again, so a reason's sentence keeps its words and a query cannot run on into the closing
+// quote. A quoted part that does not parse stays as it is, and so does a sentence with nothing to redact (the same
+// bytes): redacting a redacted reason changes nothing.
+func RedactQuoted(s string) string {
+	if !strings.Contains(s, `"`) {
+		return s
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == '"' {
+			if q, err := strconv.QuotedPrefix(s[i:]); err == nil {
+				if v, err := strconv.Unquote(q); err == nil {
+					if red := RedactURL(v); red != v {
+						out.WriteString(strconv.Quote(red))
+					} else {
+						out.WriteString(q)
+					}
+					i += len(q)
+					continue
+				}
+			}
+		}
+		out.WriteByte(s[i])
+		i++
+	}
+	return out.String()
+}
+
 // redactURLBody redacts b, what follows "scheme://" up to whitespace, and says how much of b it read: the rest (a
 // fragment, or the next URL of the value) is for the caller to look through.
 func redactURLBody(b string) (string, int) {
