@@ -25,17 +25,20 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 	defer conn.Close(bg)
 	from := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	to := from.Add(time.Hour)
-	seq := int64(0)
+	seq, about := int64(0), int64(-1) // about: the seq the next records are about (-1: the one before each)
 	add := func(scope, kind string, ts, written time.Duration) {
 		t.Helper()
-		extra := `{}`
+		extra, of := `{}`, about
+		if of < 0 {
+			of = seq - 1
+		}
 		switch kind {
 		case evidence.KindHealth:
 			extra = `{"health": {"state": "healthy", "interval_seconds": 60, "checks": []}}`
 		case evidence.KindAuditGap:
 			extra = `{"gap": {"state": "degraded", "reason": "health-reported"}}`
 		case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
-			extra = fmt.Sprintf(`{"about": {"seq": %d}, "coverage": "authorized-and-verified", "resolution": {"state": "resolved"}}`, seq-1)
+			extra = fmt.Sprintf(`{"about": {"seq": %d}, "coverage": "authorized-and-verified", "resolution": {"state": "resolved"}}`, of)
 		}
 		if _, err := conn.Exec(bg, `INSERT INTO clearance_evidence (seq, hash, prev_hash, record, written_at)
 			VALUES ($1::bigint, md5($1::text) || md5($1::text), md5(($1::bigint - 1)::text) || md5(($1::bigint - 1)::text),
@@ -68,6 +71,9 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 	add("quiet", evidence.KindHealth, 2*m, 2*m)
 	add("quiet", evidence.KindAuditGap, 3*m, 3*m)
 
+	resolvedLater := seq
+	add("later", evidence.KindObservation, 4*m, 4*m)
+
 	// Around the window's end: after the last record of it by written_at, a later seq with an earlier written_at, so the
 	// record with the last written_at before the margin's end is not the last of the window by seq.
 	for i, k := range evidence.ObservedKinds {
@@ -78,6 +84,11 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 	lastInWindow := seq - 1
 	add("busy", evidence.KindObservation, 5*time.Hour, 5*time.Hour)
 	add("busy", evidence.KindObservation, 4*time.Hour, 6*time.Hour)
+	// Long after the margin: what is said of an observation in the window still counts.
+	about = resolvedLater
+	for _, k := range []string{evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification} {
+		add("later", k, 7*time.Hour, 7*time.Hour)
+	}
 	rd := openReader(t, dsn)
 	aud := &Viewer{Role: RoleAuditor}
 	seqs, err := rd.SeqBounds(bg, from, to)
@@ -129,6 +140,24 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 		}
 		if gaps := len(got.Blind.Gaps); scope == "quiet" && gaps != 1 {
 			t.Errorf("quiet: %d audit gaps, want 1", gaps)
+		}
+	}
+
+	// An observation in the window, assessed, resolved and verified hours after it and the margin: those reads have no end,
+	// so the ceiling must not bound them.
+	late, err := h.srv.statement(bg, aud, "later", from, to, to.Add(12*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if late.Cleared.Count != 1 || len(late.Cleared.Items) != 1 || late.Seen.Count != 0 {
+		t.Errorf("assessed after the margin: %d cleared, %d not; want 1 and 0", late.Cleared.Count, late.Seen.Count)
+	}
+	for _, it := range append(late.Cleared.Items, late.Seen.Items...) {
+		if it.Resolution == nil || *it.Resolution != "resolved" {
+			t.Errorf("resolved after the margin: the observation shows as unresolved")
+		}
+		if it.VerifiedBy != "later" {
+			t.Errorf("verified after the margin: verified by %q, want later", it.VerifiedBy)
 		}
 	}
 
