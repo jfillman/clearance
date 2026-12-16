@@ -51,3 +51,11 @@ updates:
     groups:
       python:
         patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /tools/docs
+    schedule:
+      interval: weekly
+    groups:
+      docs:
+        patterns: ["*"]

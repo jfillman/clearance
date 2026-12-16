@@ -434,6 +434,13 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
 	want, have := decodeDocs(t, string(golden)), withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, got)))
+	// The one deliberate difference: the grant-expiry webhook configuration no longer carries the version label
+	// (TestGrantExpiryWebhookConfigIndependentOfAppVersion). Nothing else of it may differ.
+	if l, ok := get(want["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "metadata", "labels").(obj); ok {
+		delete(l, "app.kubernetes.io/version")
+	} else {
+		t.Fatal("the golden's grant-expiry webhook configuration has no labels")
+	}
 	for _, k := range []string{"ValidatingAdmissionPolicy/<nil>/clearance-protected-writes", "Deployment/<nil>/clearance-argocd-agent"} {
 		if want[k] == nil || have[k] == nil {
 			t.Fatalf("%s is missing from a render (golden %d documents, got %d)", k, len(want), len(have))

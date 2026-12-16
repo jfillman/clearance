@@ -186,9 +186,50 @@ func Render(frags []Fragment) string {
 	return b.String()
 }
 
+// patchSections are the sections a patch release may have: fixes with no new surface (ADR 0007).
+var patchSections = map[string]bool{"Fixed": true, "Security": true}
+
+// minorRx is X.Y.0, pre-releases of it (X.Y.0rc1) included.
+var minorRx = regexp.MustCompile(`^[0-9]+\.[0-9]+\.0([^0-9]|$)`)
+
+// CheckBump is the reason version cannot carry a release section with these headings, or nil. A patch release
+// (X.Y.Z with Z above 0) is what an operator applies without reading, so it holds only Fixed and Security entries;
+// anything else makes the release a minor (docs/adr/0007-semantic-versioning-while-0x.md).
+func CheckBump(version string, headings []string) error {
+	if !versionRx.MatchString(version) {
+		return fmt.Errorf("version %q is not X.Y.Z", version)
+	}
+	if minorRx.MatchString(version) {
+		return nil
+	}
+	var bad []string
+	for _, h := range headings {
+		if !patchSections[h] {
+			bad = append(bad, h)
+		}
+	}
+	if len(bad) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s is a patch release but has %s entries: a patch holds only Fixed and Security, so release the next minor instead (docs/adr/0007-semantic-versioning-while-0x.md)",
+		version, strings.Join(bad, ", "))
+}
+
+// Headings are the section headings (`### Added`) in a release's section body, in order.
+func Headings(body string) []string {
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		if h, ok := strings.CutPrefix(l, "### "); ok {
+			out = append(out, strings.TrimSpace(h))
+		}
+	}
+	return out
+}
+
 // Assemble returns changelog with a `## [version] - date` section built from frags, placed under an empty
 // `## [Unreleased]`. It refuses when there are no fragments, when [Unreleased] holds entries, when the version already
-// has a section, or when the version or date is malformed.
+// has a section, when the version or date is malformed, or when the version is a patch and the entries need a minor
+// (CheckBump).
 func Assemble(changelog, version, date string, frags []Fragment) (string, error) {
 	if !versionRx.MatchString(version) {
 		return "", fmt.Errorf("version %q is not X.Y.Z", version)
@@ -208,6 +249,9 @@ func Assemble(changelog, version, date string, frags []Fragment) (string, error)
 	}
 	if regexp.MustCompile(`(?m)^## \[` + regexp.QuoteMeta(version) + `\]`).MatchString(changelog) {
 		return "", fmt.Errorf("%s already has a section for %s", ChangelogPath, version)
+	}
+	if err := CheckBump(version, Headings(Render(frags))); err != nil {
+		return "", err
 	}
 	lines := strings.Split(changelog, "\n")
 	for i, line := range lines {

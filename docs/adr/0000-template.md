@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed, Accepted, Accepted (implementation pending), Superseded by [NNNN](NNNN-title.md), or Deprecated.
+Proposed, Accepted, Accepted (implementation pending), Superseded by NNNN (link the newer record by its file name), or Deprecated.
 
 ## Date
 

@@ -179,6 +179,7 @@ func TestAssembleRefuses(t *testing.T) {
 		{"existing empty undated heading", strings.Replace(sampleChangelog, "## [1.0.0] - 2026-01-01", "## [1.1.0]\n\n## [1.0.0] - 2026-01-01", 1), "1.1.0", "2026-02-02", one, "already has a section"},
 		{"bad version", sampleChangelog, "v1.1.0", "2026-02-02", one, "not X.Y.Z"},
 		{"bad date", sampleChangelog, "1.1.0", "2 Feb 2026", one, "not YYYY-MM-DD"},
+		{"added entry in a patch", sampleChangelog, "1.0.1", "2026-02-02", one, "release the next minor instead"},
 		{"no Unreleased", "# Changelog\n", "1.1.0", "2026-02-02", one, "no ## [Unreleased]"},
 	}
 	for _, c := range cases {
@@ -186,5 +187,62 @@ func TestAssembleRefuses(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+func TestAPatchReleaseHoldsOnlyFixes(t *testing.T) {
+	cases := []struct {
+		version  string
+		headings []string
+		ok       bool
+	}{
+		{"0.73.1", []string{"Fixed", "Security"}, true},
+		{"0.73.1", []string{"Added", "Fixed"}, false},
+		{"0.73.1", []string{"Changed"}, false},
+		{"0.73.1", []string{"Breaking"}, false},
+		{"0.73.1", []string{"Deprecated"}, false},
+		{"0.73.1", []string{"Removed"}, false},
+		{"0.73.10", []string{"Added"}, false},
+		{"0.74.0", []string{"Breaking", "Added", "Changed", "Deprecated", "Removed", "Fixed"}, true},
+		{"0.74.0rc1", []string{"Added"}, true},
+		{"0.73.1rc1", []string{"Added"}, false},
+		{"0.73", nil, false},
+	}
+	for _, c := range cases {
+		if err := CheckBump(c.version, c.headings); (err == nil) != c.ok {
+			t.Errorf("CheckBump(%s, %v) = %v, want ok %v", c.version, c.headings, err, c.ok)
+		}
+	}
+}
+
+func TestAssembleAllowsFixesInAPatch(t *testing.T) {
+	fixed, _ := sectionByDir("fixed")
+	got, err := Assemble(sampleChangelog, "1.0.1", "2026-02-02", []Fragment{{Path: "changes/fixed/a.md", Section: fixed, Body: "- One."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notes, ok := Notes(got, "1.0.1"); !ok || notes != "### Fixed\n\n- One." {
+		t.Errorf("notes = %q, %v", notes, ok)
+	}
+}
+
+// The version this branch carries is the right kind for what its changelog section holds. A release PR edited by hand
+// is caught here, before the tag. Released sections are not rechecked: some from before ADR 0007 do not follow it.
+func TestThisVersionsSectionFitsItsNumber(t *testing.T) {
+	v, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(root, ChangelogPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := strings.TrimSpace(string(v))
+	notes, ok := Notes(string(b), version)
+	if !ok {
+		t.Fatalf("CHANGELOG.md has no section for VERSION %s", version)
+	}
+	if err := CheckBump(version, Headings(notes)); err != nil {
+		t.Error(err)
 	}
 }
