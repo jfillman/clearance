@@ -1119,7 +1119,7 @@ loader still refuses at load. A bundle holds:
 | `name`, `version`, `description` | The bundle's identity. Decisions name it as `clearance-core+<name>`, and `policy.bundles` lists `{name, version, digest, sources}`. |
 | `tools` | The tools its rules govern (name, tier, required args, GitHub cost, target, propose-only, writes files, reads repo, receipt). The gateway's tool registry names the same tools; the core needs them to tier and type-check. |
 | `pr_tools` | Tools whose receipt is a pull request (provenance looks them up by PR). |
-| `profile_sections` | Definition profile sections whose `apps` list scopes an agent (a definition review reads that list; a change to any other field of the section is tier 2). |
+| `profile_sections` | Definition profile sections whose `apps` list scopes an agent (a definition review reads that list; a change to any other field of the section, or one that leaves it with no app listed, is tier 2). |
 | `sources` | Documents read at load, each `{name, version_pointer, compatible}`: the version at `version_pointer` must be one of `compatible`, or the load fails. Where each is read from is the deployment's `CLEARANCE_BUNDLE_SOURCES`. |
 | `vars` | `ctx.<name>` variables, `{name, type: bool or int, expr}`, CEL over the call, in order. |
 | `arg_checks` | `{when, checks}`: for a call `when` selects, each check that is true is one bad argument (R008). |

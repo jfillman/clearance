@@ -418,6 +418,9 @@ func Classify(old, new map[string]any, reg Registry) (int, []Change) {
 	for _, k := range extra(ou, nu) {
 		add("triggers", "removed "+k, 1)
 	}
+	for _, c := range missingLimits(old, new) {
+		add(c.Field, c.Change, c.Tier)
+	}
 	for _, c := range unreadChanges(unreadSections(old), unreadSections(new)) {
 		add(c.Field, c.Change, c.Tier)
 	}
@@ -516,6 +519,47 @@ func unreadSections(doc map[string]any) map[unread]string {
 			if f != "apps" || !stringList(x) {
 				out[unread{k, true, f}] = canonical(x)
 			}
+		}
+	}
+	return out
+}
+
+// missingLimits are the changes that leave a section a policy bundle names with no app listed, or turn one way of listing
+// none into another, all tier 2: the bundle decides what a missing section, a missing apps and an empty one mean, and any
+// of them may be no limit at all. Adding or removing one app of a list that stays non-empty is scopeSets' business.
+func missingLimits(old, new map[string]any) []Change {
+	const listed, why = "listed", "; a policy bundle may read that as no limit"
+	apps := func(section any) string {
+		s, ok := section.(map[string]any)
+		if !ok {
+			return "missing"
+		}
+		v, ok := s["apps"]
+		if !ok {
+			return "missing"
+		}
+		if l, ok := v.([]any); ok && len(l) == 0 {
+			return "empty"
+		}
+		return listed // or not a list of strings: then any change to it is in unreadChanges too
+	}
+	op, _ := get(old, "profile").(map[string]any)
+	np, _ := get(new, "profile").(map[string]any)
+	var out []Change
+	for _, k := range vocab.Get().ProfileSections {
+		if readSections[k] {
+			continue
+		}
+		ov, had := op[k]
+		nv, has := np[k]
+		was, is := apps(ov), apps(nv)
+		switch {
+		case had && !has:
+			out = append(out, Change{"profile." + k, "section removed" + why, 2})
+		case !had && has && is == "missing":
+			out = append(out, Change{"profile." + k, "section added with no apps" + why, 2})
+		case was != is && is != listed:
+			out = append(out, Change{"profile." + k + ".apps", was + " -> " + is + why, 2})
 		}
 	}
 	return out

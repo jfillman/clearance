@@ -88,7 +88,6 @@ func TestASectionABundleNamesKeepsItsAppsRuleAndHidesNothingElse(t *testing.T) {
 		{"an app removed", `{"airframe": {"apps": ["a", "b"]}}`, `{"airframe": {"apps": ["a"]}}`, []review.Change{{Field: "profile.airframe.apps", Change: "removed b", Tier: 1}}},
 		{"the apps reordered", `{"airframe": {"apps": ["a", "b"]}}`, `{"airframe": {"apps": ["b", "a"]}}`, []review.Change{{Field: "definition", Change: noChange, Tier: 0}}},
 		{"added with only apps", `{}`, `{"airframe": {"apps": ["a"]}}`, []review.Change{{Field: "profile.airframe.apps", Change: "added a", Tier: 3}}},
-		{"removed with only apps", `{"airframe": {"apps": ["a"]}}`, `{}`, []review.Change{{Field: "profile.airframe.apps", Change: "removed a", Tier: 1}}},
 		{"another field unchanged", `{"airframe": {"apps": ["a"], "x": {"b": 1, "c": 2}}}`, `{"airframe": {"x": {"c": 2, "b": 1}, "apps": ["a"]}}`,
 			[]review.Change{{Field: "definition", Change: noChange, Tier: 0}}},
 		{"another field added", `{"airframe": {"apps": ["a"]}}`, `{"airframe": {"apps": ["a"], "proposeFlight": true}}`,
@@ -98,7 +97,8 @@ func TestASectionABundleNamesKeepsItsAppsRuleAndHidesNothingElse(t *testing.T) {
 		{"another field removed", `{"airframe": {"apps": ["a"], "proposeFlight": false}}`, `{"airframe": {"apps": ["a"]}}`,
 			[]review.Change{{Field: "profile.airframe.proposeFlight", Change: "removed" + unreadField, Tier: 2}}},
 		{"removed with another field", `{"airframe": {"apps": ["a"], "proposeFlight": false}}`, `{}`, []review.Change{
-			{Field: "profile.airframe.apps", Change: "removed a", Tier: 1}, {Field: "profile.airframe.proposeFlight", Change: "removed" + unreadField, Tier: 2}}},
+			{Field: "profile.airframe.apps", Change: "removed a", Tier: 1}, {Field: "profile.airframe", Change: "section removed; a policy bundle may read that as no limit", Tier: 2},
+			{Field: "profile.airframe.proposeFlight", Change: "removed" + unreadField, Tier: 2}}},
 		{"apps no longer a list", `{"airframe": {"apps": []}}`, `{"airframe": {"apps": "*"}}`,
 			[]review.Change{{Field: "profile.airframe.apps", Change: "added" + unreadField, Tier: 2}}},
 		{"an app that is not a string", `{"airframe": {"apps": ["1"]}}`, `{"airframe": {"apps": [1]}}`,
@@ -114,6 +114,50 @@ func TestASectionABundleNamesKeepsItsAppsRuleAndHidesNothingElse(t *testing.T) {
 			}
 			if tier, got := classify(withSections(t, c.old), withSections(t, c.new)); tier != want || !reflect.DeepEqual(got, c.want) {
 				t.Fatalf("tier %d, want %d\n got %v\nwant %v", tier, want, got, c.want)
+			}
+		})
+	}
+}
+
+// A section a bundle names may be read as no limit when it, its apps list or every app in the list is gone, so each of
+// those waits for a person, and so does turning one of them into another. Narrowing a list that stays non-empty does not.
+func TestABundleSectionLeftWithNoAppsIsAChangeInAuthority(t *testing.T) {
+	const why = "; a policy bundle may read that as no limit"
+	removed := func(app string) review.Change {
+		return review.Change{Field: "profile.airframe.apps", Change: "removed " + app, Tier: 1}
+	}
+	section := func(change string) review.Change {
+		return review.Change{Field: "profile.airframe", Change: change + why, Tier: 2}
+	}
+	apps := func(change string) review.Change {
+		return review.Change{Field: "profile.airframe.apps", Change: change + why, Tier: 2}
+	}
+	const one, two, empty, missing, none = `{"airframe": {"apps": ["a"]}}`, `{"airframe": {"apps": ["a", "b"]}}`,
+		`{"airframe": {"apps": []}}`, `{"airframe": {}}`, `{}`
+	for _, c := range []struct {
+		name, old, new string
+		tier           int
+		want           []review.Change
+	}{
+		{"the section removed", one, none, 2, []review.Change{removed("a"), section("section removed")}},
+		{"the list emptied", one, empty, 2, []review.Change{removed("a"), apps("listed -> empty")}},
+		{"the apps key dropped", one, missing, 2, []review.Change{removed("a"), apps("listed -> missing")}},
+		{"a missing apps key to an empty list", missing, empty, 2, []review.Change{apps("missing -> empty")}},
+		{"an empty list to a missing apps key", empty, missing, 2, []review.Change{apps("empty -> missing")}},
+		{"a section with an empty list removed", empty, none, 2, []review.Change{section("section removed")}},
+		{"an empty section removed", missing, none, 2, []review.Change{section("section removed")}},
+		{"a section added with an empty list", none, empty, 2, []review.Change{apps("missing -> empty")}},
+		{"an empty section added", none, missing, 2, []review.Change{section("section added with no apps")}},
+		{"one app fewer", two, one, 1, []review.Change{removed("b")}},
+		{"one app more", one, two, 3, []review.Change{{Field: "profile.airframe.apps", Change: "added b", Tier: 3}}},
+		{"an app added to an empty list", empty, one, 3, []review.Change{{Field: "profile.airframe.apps", Change: "added a", Tier: 3}}},
+		{"an app added where the apps key was missing", missing, one, 3, []review.Change{{Field: "profile.airframe.apps", Change: "added a", Tier: 3}}},
+		{"an empty list unchanged", empty, empty, 0, []review.Change{{Field: "definition", Change: noChange, Tier: 0}}},
+		{"a missing apps key unchanged", missing, missing, 0, []review.Change{{Field: "definition", Change: noChange, Tier: 0}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if tier, got := classify(withSections(t, c.old), withSections(t, c.new)); tier != c.tier || !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("tier %d, want %d\n got %v\nwant %v", tier, c.tier, got, c.want)
 			}
 		})
 	}

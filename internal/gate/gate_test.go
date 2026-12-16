@@ -983,6 +983,11 @@ func TestAReleaseThatChangesAnUnreadSectionIsHeld(t *testing.T) {
 			t.Errorf("%v to %v: tier %d, %s, %v", c.old, c.new, out.Tier, out.State, out.Reasons)
 		}
 	}
+	// The section's apps list is read, but removing the section may lift a limit, so that waits too.
+	apps := map[string]any{"apps": strs([]string{"gate-api"})}
+	if out := f.register(t, "ci", release(with("airframe", apps), with("airframe", nil), map[string]any{"head": strings.Repeat("8", 40), "pr": 59})); out.Tier != 2 || out.State != "holding" {
+		t.Error("a bundle's section removed", out.Tier, out.State, out.Reasons)
+	}
 	out := f.register(t, "ci", release(with("billing", five), with("billing", five), map[string]any{"head": strings.Repeat("9", 40), "pr": 60}))
 	if out.Tier != 0 || out.State != "cleared" {
 		t.Error("unchanged", out)

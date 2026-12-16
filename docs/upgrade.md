@@ -402,7 +402,7 @@ kubectl delete job clearance-awaiting-approval --namespace <namespace>
 ## 0.73.0: more agent-definition edits wait for a person
 
 From 0.73.0 a definition review (`POST /v1/definitions/review`) and the gate count some edits to an agent definition as
-tier 2 that they used to report as tier 0, "no change in authority"
+tier 2 that they used to report as tier 0, "no change in authority", or as tier 1
 ([clearance-api.md](clearance-api.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
 an edit until a person clears it, where it used to clear it by policy:
 
@@ -411,10 +411,13 @@ an edit until a person clears it, where it used to clear it by policy:
 - A repeated trigger of a known type: adding one more, or raising the `maxPerHour` of any of them. Only the last of
   several that differ in `maxPerHour` alone used to count.
 - A profile section Clearance does not read (a key the agent-definition schema does not name) added, changed or removed.
-- For a section a policy bundle names in `profile_sections`, a change to any field but its `apps` list, which keeps its
-  own rule.
+- For a section a policy bundle names in `profile_sections`, a change to any field but `apps`; and removing the section,
+  emptying its `apps` list, dropping the `apps` key, or changing a missing `apps` to an empty list or back. Removing the
+  last app used to be tier 1, which policy also cleared. Removing one app from a list that still names others stays
+  tier 1, and adding one stays tier 3.
 
-If your pipeline or a tool edits such sections, expect each of those releases to wait for a person. Reordering the keys
+A person's own edit to such a section waits too, at the agent's release, until it is cleared. If your pipeline or a tool
+edits such sections, expect each of those releases to wait for a person. Reordering the keys
 of a section is not a change.
 
 Nothing is stored differently and no definition is refused that was accepted before. A change already cleared stays

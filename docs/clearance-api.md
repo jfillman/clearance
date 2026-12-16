@@ -748,8 +748,11 @@ recorded):
   adding, changing or removing one is tier **2**, with a reason such as `profile.<section>`: "changed; Clearance does
   not read this section". Removing one is tier 2 too, since the section may have been a restriction. Sections are
   compared as canonical JSON, so the order of keys is not a change. For a section a policy bundle names in
-  [`profile_sections`](core.md#policy-bundles), the `apps` list is read (a new app is tier 3, one fewer is tier 1) and a
-  change to any other field of it is tier **2**; an `apps` that is not a list of strings is such a field.
+  [`profile_sections`](core.md#policy-bundles), the `apps` list is read: a new app is tier **3**, and one fewer is
+  tier **1** while the list still names an app. Removing the section, emptying the list or dropping the `apps` key is
+  tier **2**, and so is a change between a missing `apps` and an empty one, since the bundle may read any of them as no
+  limit. A change to any other field of the section is tier **2**; an `apps` that is not a list of strings is such a
+  field.
 
 Answer: `{ok, problems: [{rule, path, message, hint}], tier, changes: [{field, change, tier}]}` (no tier when not ok).
 
