@@ -266,16 +266,15 @@ func TestGateActivityBeforeItsIndexExists(t *testing.T) {
 	if n := after - before; n > 10000 {
 		t.Errorf("GateActivity read %d records of 60000 with no gate index: it must start at the window", n)
 	}
-	// A window after the last record written has no gate activity, and the statement does not look: no record written at
-	// or after from means none has a ts at or after it (a record's ts is stamped when it is written; a backdated one
-	// is the caveat in docs/clearance-api.md, and the gate index, once built, would find it).
+	// A window more than the clock-skew limit after the last record written has no gate activity, and the statement does
+	// not look: no record written since 24 hours before from means none has a ts at or after it.
 	rdr, err = pg.OpenReader(bg, dsn, pg.Options{MaxConns: 2, Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second)
 	before = read()
-	rows, cut, err := (&PG{R: rdr}).GateActivity(bg, &Viewer{Role: RoleAuditor}, "2026-11-10T13:00:00Z", "2026-11-10T14:00:00Z")
+	rows, cut, err := (&PG{R: rdr}).GateActivity(bg, &Viewer{Role: RoleAuditor}, "2026-11-11T13:00:00Z", "2026-11-11T14:00:00Z")
 	if err != nil || len(rows) != 0 || cut {
 		t.Fatalf("a window after the last write: %d rows, cut %v, %v", len(rows), cut, err)
 	}

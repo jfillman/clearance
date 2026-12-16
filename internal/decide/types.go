@@ -24,6 +24,10 @@ const (
 	ResourceAgent = "agent"
 )
 
+// MaxClockSkewLimit is the furthest any deployment may let an evaluation's context.now be from the core's clock
+// (core.MaxClockSkewLimit). A decision record's ts is that now, so no kept one is further than this from its write.
+const MaxClockSkewLimit = 24 * time.Hour
+
 // EvaluationRequest is an AuthZEN 1.0 Access Evaluation request. Context carries every piece of state the decision
 // reads, so the engine holds none.
 type EvaluationRequest struct {
