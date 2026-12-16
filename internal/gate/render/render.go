@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/pycompat"
@@ -323,43 +325,70 @@ func cut(s string) string {
 	return s
 }
 
-var urlScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
+var urlScheme = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://`)
 
 // RedactURL hides what in a URL gives access: a login ("user:pass@" becomes "REDACTED@") and the value of every query
-// parameter (a signed storage link is a credential like a password). The login is everything up to the LAST "@" of the
-// authority, which ends at the first "/", "?" or "#", so an unencoded "@" in a password leaves no tail visible, and an
-// "@" in the path stays. The query keeps its keys: "?sig=abc&se=1" becomes "?sig=REDACTED&se=REDACTED" (a key with no
-// "=" is kept as it is); a fragment is kept. A value that is not a URL with a scheme is returned as it is. The
-// redaction is idempotent: a redacted value redacts to itself.
+// parameter (a signed storage link is a credential like a password). Every "scheme://" in the value is a URL, wherever
+// it sits (after a space, after a comma, one of several); it ends at the next scheme, at whitespace or at the end, and
+// the text around it is kept. In a URL the authority is what comes before its first "/": the login is everything in
+// it up to the LAST "@", so an unencoded "@", "?" or "#" in a password leaves no tail visible, and an "@" in the path
+// stays. The rule is deliberately wide: "https://host?email=a@b" has no "/" before its "@", so it is shown as
+// "https://REDACTED@b" and loses its host; hiding too much is the safe side. The query (after the first "?" that the
+// authority did not take, before a "#") keeps its keys: "?sig=abc&se=1" becomes "?sig=REDACTED&se=REDACTED"; a key with
+// no "=" is kept as it is, and so is a fragment. A value with no scheme is returned as it is. The redaction is
+// idempotent: a redacted value redacts to itself.
 func RedactURL(v string) string {
-	m := urlScheme.FindString(v)
-	if m == "" {
+	ms := urlScheme.FindAllStringIndex(v, -1)
+	if ms == nil {
 		return v
 	}
-	rest := v[len(m):]
-	end := strings.IndexAny(rest, "/?#")
-	if end < 0 {
-		end = len(rest)
-	}
-	authority := rest[:end]
-	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
-		authority = "REDACTED@" + authority[at+1:]
-	}
-	tail := rest[end:]
-	if q := strings.IndexByte(tail, '?'); q >= 0 {
-		query, frag := tail[q+1:], ""
-		if h := strings.IndexByte(query, '#'); h >= 0 {
-			query, frag = query[:h], query[h:]
+	var out strings.Builder
+	prev := 0
+	for i, m := range ms {
+		limit := len(v)
+		if i+1 < len(ms) {
+			limit = ms[i+1][0]
 		}
-		parts := strings.Split(query, "&")
+		end := m[1]
+		for end < limit {
+			r, n := utf8.DecodeRuneInString(v[end:])
+			if unicode.IsSpace(r) {
+				break
+			}
+			end += n
+		}
+		out.WriteString(v[prev:m[1]])
+		out.WriteString(redactURLBody(v[m[1]:end]))
+		prev = end
+	}
+	out.WriteString(v[prev:])
+	return out.String()
+}
+
+// redactURLBody is what follows "scheme://" in a URL, see RedactURL.
+func redactURLBody(b string) string {
+	authority, tail := b, ""
+	if sl := strings.IndexByte(b, '/'); sl >= 0 {
+		authority, tail = b[:sl], b[sl:]
+	}
+	login := ""
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		login, authority = "REDACTED@", authority[at+1:]
+	}
+	rest, frag := authority+tail, ""
+	if h := strings.IndexByte(rest, '#'); h >= 0 {
+		rest, frag = rest[:h], rest[h:]
+	}
+	if q := strings.IndexByte(rest, '?'); q >= 0 {
+		parts := strings.Split(rest[q+1:], "&")
 		for i, p := range parts {
 			if eq := strings.IndexByte(p, '='); eq >= 0 {
 				parts[i] = p[:eq+1] + "REDACTED"
 			}
 		}
-		tail = tail[:q+1] + strings.Join(parts, "&") + frag
+		rest = rest[:q+1] + strings.Join(parts, "&")
 	}
-	return m + authority + tail
+	return login + rest + frag
 }
 
 // stringAt is the string at a JSON pointer, if there is one.
