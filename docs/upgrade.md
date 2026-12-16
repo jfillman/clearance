@@ -399,6 +399,21 @@ kubectl get jobs --all-namespaces --field-selector metadata.name=clearance-await
 kubectl delete job clearance-awaiting-approval --namespace <namespace>
 ```
 
+## 0.73.0: more agent-definition edits wait for a person
+
+From 0.73.0 a definition review (`POST /v1/definitions/review`) and the gate count some edits to an agent definition as
+tier 2 that they used to report as tier 0, "no change in authority"
+([clearance-api.md](clearance-api.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
+an edit until a person clears it, where it used to clear it by policy:
+
+- A RabbitMQ `event` trigger replaced by a different one whose fields read the same once joined as text, such as the
+  binding key `k|brokerRef=b` replaced by the binding key `k` with the `brokerRef` `b`.
+- A repeated trigger of a known type: adding one more, or raising the `maxPerHour` of any of them. Only the last of
+  several that differ in `maxPerHour` alone used to count.
+
+Nothing is stored differently and no definition is refused that was accepted before. A change already cleared stays
+cleared.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

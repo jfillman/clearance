@@ -4,10 +4,13 @@
 package review
 
 import (
+	"cmp"
 	"fmt"
 	"github.com/jfillman/clearance/internal/vocab"
+	"maps"
 	"math/big"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -403,29 +406,8 @@ func Classify(old, new map[string]any, reg Registry) (int, []Change) {
 	if !pycompat.Equal(get(old, "runtime", "framework"), get(new, "runtime", "framework")) {
 		add("runtime.framework", str(get(old, "runtime", "framework"))+" -> "+str(get(new, "runtime", "framework")), 0)
 	}
-	ot2, nt2 := triggers(old), triggers(new)
-	for _, k := range keysMinus(nt2, ot2) {
-		add("triggers", "added "+k, 2)
-	}
-	for _, k := range keysMinus(ot2, nt2) {
-		add("triggers", "removed "+k, 1)
-	}
-	var both []string
-	for k := range nt2 {
-		if _, ok := ot2[k]; ok {
-			both = append(both, k)
-		}
-	}
-	sort.Strings(both)
-	for _, k := range both {
-		a, b := ot2[k]["maxPerHour"], nt2[k]["maxPerHour"]
-		if !pycompat.Equal(a, b) {
-			w := 1
-			if b == nil || numOr0(b).Cmp(numOr0(a)) > 0 {
-				w = 2
-			}
-			add("triggers", fmt.Sprintf("%s maxPerHour %s -> %s", k, str(a), str(b)), w)
-		}
+	for _, c := range knownTriggerChanges(triggers(old), triggers(new)) {
+		add("triggers", c.Change, c.Tier)
 	}
 	// A trigger of a type Clearance does not know is unread, so nothing about it can be called narrower: a changed one
 	// is the old one removed and the new one added, which is tier 2 whatever field changed (maxPerHour included).
@@ -507,8 +489,8 @@ func knownTrigger(t map[string]any) bool {
 	return ok && knownTriggers[s]
 }
 
-// triggerKey is review._trigger_key: every field but maxPerHour, sorted, "k=v" joined by "|". It is for the known
-// types only: two triggers with free fields can share a key (see unknownTriggers).
+// triggerKey is review._trigger_key: every field but maxPerHour, sorted, "k=v" joined by "|". It is only the text a
+// reason shows for a trigger of a known type: two different triggers can share one, so nothing is compared by it.
 func triggerKey(t map[string]any) string {
 	keys := make([]string, 0, len(t))
 	for k := range t {
@@ -531,14 +513,76 @@ func triggerList(doc map[string]any) []any {
 	return []any{map[string]any{"type": "manual"}}
 }
 
-// triggers are the triggers of a known type, by triggerKey.
-func triggers(doc map[string]any) map[string]map[string]any {
-	out := map[string]map[string]any{}
+// sameTriggers are the triggers of a known type that differ in maxPerHour at most: the text a reason shows for them
+// (triggerKey) and each one's maxPerHour (nil when it has none).
+type sameTriggers struct {
+	text string
+	caps []any
+}
+
+// triggers are the triggers of a known type, by the canonical JSON of every field but maxPerHour.
+func triggers(doc map[string]any) map[string]sameTriggers {
+	out := map[string]sameTriggers{}
 	for _, t := range triggerList(doc) {
-		if m, ok := t.(map[string]any); ok && knownTrigger(m) {
-			out[triggerKey(m)] = m
+		m, ok := t.(map[string]any)
+		if !ok || !knownTrigger(m) {
+			continue
+		}
+		rest := maps.Clone(m)
+		delete(rest, "maxPerHour")
+		id := canonical(rest)
+		out[id] = sameTriggers{triggerKey(m), append(out[id].caps, m["maxPerHour"])}
+	}
+	return out
+}
+
+// knownTriggerChanges are the changes between two definitions' triggers of a known type: those added (tier 2), those
+// removed (tier 1), then each changed maxPerHour (higher or none is tier 2, lower is tier 1). Repeated triggers are
+// paired by cap, the equal ones first and then from the highest down; one left over was added or removed.
+func knownTriggerChanges(old, new map[string]sameTriggers) []Change {
+	ids := map[string]string{}
+	for _, side := range []map[string]sameTriggers{old, new} {
+		for id, t := range side {
+			ids[id] = t.text
 		}
 	}
+	order := slices.SortedFunc(maps.Keys(ids), func(a, b string) int {
+		return cmp.Or(strings.Compare(ids[a], ids[b]), strings.Compare(a, b))
+	})
+	var added, removed, capped []Change
+	for _, id := range order {
+		text := ids[id]
+		was, is := unmatched(old[id].caps, new[id].caps), unmatched(new[id].caps, old[id].caps)
+		n := min(len(was), len(is))
+		for i := range n {
+			w := 1
+			if is[i] == nil || numOr0(is[i]).Cmp(numOr0(was[i])) > 0 {
+				w = 2
+			}
+			capped = append(capped, Change{"triggers", fmt.Sprintf("%s maxPerHour %s -> %s", text, pycompat.Str(was[i]), pycompat.Str(is[i])), w})
+		}
+		for range is[n:] {
+			added = append(added, Change{"triggers", "added " + text, 2})
+		}
+		for range was[n:] {
+			removed = append(removed, Change{"triggers", "removed " + text, 1})
+		}
+	}
+	return slices.Concat(added, removed, capped)
+}
+
+// unmatched are the caps of a left when each equal one of b is taken away once, the highest first.
+func unmatched(a, b []any) []any {
+	b = slices.Clone(b)
+	var out []any
+	for _, x := range a {
+		if i := slices.IndexFunc(b, func(y any) bool { return pycompat.Equal(x, y) }); i >= 0 {
+			b = slices.Delete(b, i, i+1)
+		} else {
+			out = append(out, x)
+		}
+	}
+	slices.SortStableFunc(out, func(x, y any) int { return numOr0(y).Cmp(numOr0(x)) })
 	return out
 }
 
@@ -549,17 +593,18 @@ func unknownTriggers(doc map[string]any) map[string]int {
 	out := map[string]int{}
 	for _, t := range triggerList(doc) {
 		if m, ok := t.(map[string]any); ok && !knownTrigger(m) {
-			out[canonicalTrigger(m)]++
+			out[canonical(m)]++
 		}
 	}
 	return out
 }
 
-func canonicalTrigger(t map[string]any) string {
-	b, err := canon.Canonical(t)
+// canonical is v's canonical JSON, for comparing only.
+func canonical(v any) string {
+	b, err := canon.Canonical(v)
 	if err != nil {
 		// No canonical form (nested too deep, say). Go's syntax for the value is as exact, and sorts keys too.
-		return fmt.Sprintf("%#v", t)
+		return fmt.Sprintf("%#v", v)
 	}
 	return string(b)
 }
@@ -569,17 +614,6 @@ func extra(a, b map[string]int) []string {
 	var out []string
 	for k, n := range a {
 		for range n - b[k] {
-			out = append(out, k)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func keysMinus(a, b map[string]map[string]any) []string {
-	var out []string
-	for k := range a {
-		if _, ok := b[k]; !ok {
 			out = append(out, k)
 		}
 	}

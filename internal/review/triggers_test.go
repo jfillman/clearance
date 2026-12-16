@@ -130,3 +130,95 @@ func TestAnUnknownTriggerWithNoCanonicalFormIsStillCompared(t *testing.T) {
 		t.Fatal(tier)
 	}
 }
+
+// Two different triggers of a known type can share a triggerKey too. It is only the text a reason shows, so such a pair
+// is a change in authority like any other.
+func TestKnownTriggersThatShareATriggerKeyAreAChange(t *testing.T) {
+	a := `{"type": "event", "source": "rabbitmq", "exchange": "x", "bindingKey": "k|brokerRef=b", "maxPerHour": 4}`
+	b := `{"type": "event", "source": "rabbitmq", "exchange": "x", "bindingKey": "k", "brokerRef": "b", "maxPerHour": 4}`
+	text := "bindingKey=k|brokerRef=b|exchange=x|source=rabbitmq|type=event"
+	for _, x := range []string{a, b} {
+		if k := review.TriggerKey(decode(t, x)); k != text {
+			t.Fatalf("the pair shows nothing: the key of %s is %q", x, k)
+		}
+	}
+	for _, c := range [][2]string{{a, b}, {b, a}} {
+		tier, ch := classify(withTriggers(t, c[0]), withTriggers(t, c[1]))
+		if want := []review.Change{{Field: "triggers", Change: "added " + text, Tier: 2},
+			{Field: "triggers", Change: "removed " + text, Tier: 1}}; tier != 2 || !reflect.DeepEqual(ch, want) {
+			t.Errorf("%s to %s: tier %d, want 2\n got %v\nwant %v", c[0], c[1], tier, ch, want)
+		}
+		// Both at once are two triggers, so adding or dropping either is seen, and their order is not a change.
+		if tier, ch := classify(withTriggers(t, c[0]), withTriggers(t, a, b)); tier != 2 || len(ch) != 1 {
+			t.Errorf("a second one added beside %s: tier %d, want 2: %v", c[0], tier, ch)
+		}
+		if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, c[0])); tier != 1 || len(ch) != 1 {
+			t.Errorf("the other dropped beside %s: tier %d, want 1: %v", c[0], tier, ch)
+		}
+	}
+	if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, b, a)); tier != 0 {
+		t.Error(tier, ch)
+	}
+	// The cap of each is its own: a higher one is not hidden by a lower one on the other.
+	higher, lower := strings.Replace(a, ": 4", ": 5", 1), strings.Replace(b, ": 4", ": 3", 1)
+	if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, higher, lower)); tier != 2 || len(ch) != 2 {
+		t.Error(tier, ch)
+	}
+}
+
+// An alert's match written to read like more than one key is a change too.
+func TestAnAlertMatchThatReadsLikeAnotherIsAChange(t *testing.T) {
+	alert := func(match string) string { return `{"type": "alert", "match": ` + match + `}` }
+	for _, c := range [][2]string{
+		{`{"a": "1|b=2"}`, `{"a": "1", "b": "2"}`},
+		{`{"a": "1', 'b': '2"}`, `{"a": "1", "b": "2"}`},
+		{`{"a": "1|type=alert"}`, `{"a": "1"}`},
+	} {
+		for _, p := range [][2]string{{c[0], c[1]}, {c[1], c[0]}} {
+			if tier, ch := classify(withTriggers(t, alert(p[0])), withTriggers(t, alert(p[1]))); tier != 2 || len(ch) != 2 {
+				t.Errorf("%s to %s: tier %d, want 2: %v", p[0], p[1], tier, ch)
+			}
+		}
+	}
+	if tier, ch := classify(withTriggers(t, alert(`{"a": "1", "b": "2"}`)), withTriggers(t, alert(`{"b": "2", "a": "1"}`))); tier != 0 {
+		t.Error("keys in another order", tier, ch)
+	}
+}
+
+// A repeated trigger of a known type counts: one entry never stands for another with a different cap.
+func TestARepeatedKnownTriggerDoesNotHideAChange(t *testing.T) {
+	at := func(caps ...string) []string {
+		var out []string
+		for _, c := range caps {
+			if c == "none" {
+				out = append(out, strings.Replace(event, `, "maxPerHour": 4`, "", 1))
+			} else {
+				out = append(out, strings.Replace(event, ": 4", ": "+c, 1))
+			}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name     string
+		old, new []string
+		tier     int
+		changes  int
+	}{
+		{"unchanged", at("4", "600"), at("4", "600"), 0, 1},
+		{"reordered", at("4", "600"), at("600", "4"), 0, 1},
+		{"a higher one added before it", at("4"), at("600", "4"), 2, 1},
+		{"an equal one added", at("4"), at("4", "4"), 2, 1},
+		{"one with no cap added before it", at("4"), at("none", "4"), 2, 1},
+		{"the higher one removed", at("600", "4"), at("4"), 1, 1},
+		{"the first one's cap raised", at("4", "10"), at("5", "10"), 2, 1},
+		{"the first one's cap lowered", at("4", "10"), at("3", "10"), 1, 1},
+		{"the first one's cap removed", at("4", "10"), at("none", "10"), 2, 1},
+		{"both replaced by a lower one", at("600", "4"), at("5"), 1, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if tier, ch := classify(withTriggers(t, c.old...), withTriggers(t, c.new...)); tier != c.tier || len(ch) != c.changes {
+				t.Fatalf("tier %d, want %d, with %d reasons: %v", tier, c.tier, c.changes, ch)
+			}
+		})
+	}
+}

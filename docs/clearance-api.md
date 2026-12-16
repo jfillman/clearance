@@ -736,10 +736,12 @@ recorded):
   agent removed); **2** spends more or runs more (larger limits, a new trigger or higher cap, a new model or runtime
   image, larger compute, a new read tool); **3** touches more (a higher ceiling, a new writing tool, a new repo, app
   or API, wider network, fewer denied paths, sidecars, a different identity or owner, a new agent with a writing
-  tool). Each reason names the field and the change. A trigger of a type Clearance does not know (any but `manual`,
-  `interval`, `alert` and `event`) is unread, so no change to it can be called narrower: adding one or changing any of
-  its fields, a lower `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added;
-  removing one is tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
+  tool). Each reason names the field and the change. Triggers are compared whole, as canonical JSON: for the types
+  Clearance knows (`manual`, `interval`, `alert` and `event`), every field but `maxPerHour`, whose own rule is that a
+  higher cap, or none, is tier **2** and a lower one tier **1**. A trigger of a type Clearance does not know (any
+  other) is unread, so no change to it can be called narrower: adding one or changing any of its fields, a lower
+  `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added; removing one is
+  tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
 
 Answer: `{ok, problems: [{rule, path, message, hint}], tier, changes: [{field, change, tier}]}` (no tier when not ok).
 
