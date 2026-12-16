@@ -394,12 +394,12 @@ func TestAdmissionPinsThePreviousWaitImage(t *testing.T) {
 	}
 	// Empty: the one image, and no empty string for a container with no image to match.
 	off := exempt("--set", "waitJob.image="+cur, "--set", "waitJob.previousImage=")
-	if !strings.Contains(off, has+"variables.waitctr.image == '"+cur+"' && ") || strings.Count(off, "variables.waitctr.image") != 2 {
+	if !strings.Contains(off, has+"variables.waitctr.image == '"+cur+"' && ") || strings.Contains(off, "variables.waitctr.image in ") {
 		t.Errorf("an empty previousImage is not the single pinned image:\n%s", off)
 	}
 	// No waitJob.image is no exemption, whatever previousImage is: the expression starts with a false conjunct.
 	none := exempt("--set", "waitJob.image=", "--set", "waitJob.previousImage="+prev)
-	if !strings.HasPrefix(none, "'' != '' && ") {
+	if !strings.HasPrefix(none, "'' != '' && ") || strings.Contains(none, prev) {
 		t.Errorf("previousImage without image opens an exemption:\n%s", none)
 	}
 	for _, bad := range []string{"registry.example.test/wait'x", "registry.example.test/wait x", `registry.example.test/wait\\x`} {
