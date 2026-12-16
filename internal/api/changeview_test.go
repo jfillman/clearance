@@ -1,0 +1,58 @@
+package api
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/store"
+)
+
+const oldRowValues = `{"id":"c-old","app":"gate-api","objects":[{"kind":"InferenceService","name":"llm","op":"added","fields":[],` +
+	`"values":[{"field":"/spec/predictor/model/storageUri","from":"s3://u:oldpw@a/x","to":"https://user:pw123456@host/m"}]}],` +
+	`"reasons":[{"subject":"x user:keep@y","rule":"r","tier":2}],"state":"holding","tier":2}`
+
+func TestRedactChangeJSONOnlyTouchesValueStrings(t *testing.T) {
+	got := string(redactChangeJSON([]byte(oldRowValues)))
+	want := strings.NewReplacer("s3://u:oldpw@a", "s3://REDACTED@a", "https://user:pw123456@host", "https://REDACTED@host").Replace(oldRowValues)
+	if got != want {
+		t.Fatalf("\n got %s\nwant %s", got, want)
+	}
+	// A row with nothing to redact is the same bytes: no values, values without credentials, an "@" elsewhere.
+	for _, row := range []string{
+		`{"id":"c","objects":[{"kind":"Deployment","name":"a@b"}],"state":"holding"}`,
+		`{"id":"c","objects":[{"values":[{"field":"/spec/storageUri","from":"s3://a/x","to":"s3://b/x"}]}],"reasons":[{"subject":"u@h"}]}`,
+		`{ "id" : "c", "objects" : [ { "values" : [ ] } ] , "x":"a@b"}`,
+		`not json "values" @`,
+	} {
+		if got := string(redactChangeJSON([]byte(row))); got != row {
+			t.Errorf("changed %q to %q", row, got)
+		}
+	}
+	// Postgres' own text form (spaces after ":" and ",").
+	pg := `{"id": "c", "objects": [{"values": [{"to": "https://u:p@h/m", "from": "", "field": "/storageUri"}]}]}`
+	if got := string(redactChangeJSON([]byte(pg))); got != strings.Replace(pg, "u:p@", "REDACTED@", 1) {
+		t.Errorf("pg form: %s", got)
+	}
+}
+
+// The list and the single change of the API show no credentials of a row stored before the fix, and a row with no
+// values is returned as it was stored.
+func TestTheAPIShowsAnOldChangeRowRedacted(t *testing.T) {
+	plain := change("c-1", "gate-api", "holding", "group:default/team-gate", 2, "2026-11-01T10:00:00Z", nil)
+	old := store.Change{ID: "c-old", App: "gate-api", Env: "prod", State: "holding", Repo: "jfillman/gitops-gate-api", PR: 8,
+		Head: strings.Repeat("2", 40), ExpiresAt: plain.ExpiresAt, Record: []byte(oldRowValues)}
+	each(t, world{changes: []store.Change{plain, old}}, func(t *testing.T, h *harness) {
+		for _, path := range []string{"/v1/clearances", "/v1/clearances/c-old"} {
+			body := string(h.get(path, "audit").body)
+			if strings.Contains(body, "pw123456") || strings.Contains(body, "oldpw") {
+				t.Errorf("%s shows credentials: %s", path, body)
+			}
+			if !strings.Contains(body, "REDACTED@host") {
+				t.Errorf("%s lacks the redacted value: %s", path, body)
+			}
+		}
+		if body := string(h.get("/v1/clearances/c-1", "audit").body); !strings.Contains(body, `"id"`) {
+			t.Errorf("c-1: %s", body)
+		}
+	})
+}
