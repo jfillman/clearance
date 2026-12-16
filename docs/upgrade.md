@@ -436,6 +436,13 @@ until someone does. If the agent labelled the namespace, opt the Application out
 The command and the order are in [gate.md](gate.md), "Unprotecting a namespace" and "Retiring a protected namespace". An Application already being deleted during the upgrade is held to the
 same rule. An installer that renders the policy itself from `providers/argocd/crd/admission.yaml` gets the rule when it takes the new file.
 
+## 0.73.0: the old wait Job name is no longer recognised
+
+0.73.0 no longer recognises a wait Job with the fixed name `clearance-awaiting-approval`, which releases before 0.71.0 used. One that is
+still there is reported as out-of-band. Before you upgrade, look for such Jobs and delete them as described in
+[0.71.0](#0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job). If you upgrade from 0.70.0 or older with Applications held, go to
+0.72.0 first and let the old Jobs end.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

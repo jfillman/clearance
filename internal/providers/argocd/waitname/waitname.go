@@ -15,9 +15,6 @@ import (
 const (
 	// Prefix starts every wait Job's name; the observe-k8s rule job-controller-wait-job accepts it too.
 	Prefix = "clearance-awaiting-approval-"
-	// Legacy is the one fixed name the plugin gave the wait Job before 0.71.0, when it got a hash. Is accepts it in 0.71.0
-	// and 0.72.0, so a wait Job still running during the upgrade is not reported as out-of-band; it is removed in 0.73.0.
-	Legacy = "clearance-awaiting-approval"
 	// hashLen is how many hex characters of the hash the name carries: 38 characters in all, well under 63.
 	hashLen = 10
 )
@@ -30,11 +27,9 @@ func For(app, env, cluster string) string {
 	return Prefix + hex.EncodeToString(sum[:])[:hashLen]
 }
 
-// Is reports whether name is a wait Job's name: Prefix followed by exactly 10 lower-case hex characters, or Legacy.
+// Is reports whether name is a wait Job's name: Prefix followed by exactly 10 lower-case hex characters. The fixed name of
+// releases before 0.71.0, without the hash, is not one.
 func Is(name string) bool {
-	if name == Legacy {
-		return true
-	}
 	if len(name) != len(Prefix)+hashLen || name[:len(Prefix)] != Prefix {
 		return false
 	}

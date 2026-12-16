@@ -63,14 +63,15 @@ func TestIsWaitJobAcceptsTheInjectedJob(t *testing.T) {
 	}
 }
 
-// A wait Job still running under the old fixed name during the upgrade is the gate's, not out-of-band (one release).
-func TestIsWaitJobAcceptsTheOldNameForOneRelease(t *testing.T) {
-	o := waitObject(t, func(_ map[string]any, o *ObjectDetail) { o.Name = waitname.Legacy })
-	if !isWaitJob(o, testPin) {
-		t.Fatal("the old name clearance-awaiting-approval must be accepted for one release")
+// The fixed name of releases before 0.71.0 was recognised up to 0.72.0, for a wait Job still running during the upgrade. It is out-of-band
+// now, for the scan and for grant-expiry's replay.
+func TestIsWaitJobRefusesTheOldFixedName(t *testing.T) {
+	o := waitObject(t, func(_ map[string]any, o *ObjectDetail) { o.Name = "clearance-awaiting-approval" })
+	if isWaitJob(o, testPin) {
+		t.Fatal("the scan still accepts the old name")
 	}
-	if !IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, testPin) {
-		t.Fatal("grant-expiry's replay must accept it too")
+	if IsWaitJob(o.APIVersion, o.Kind, o.Name, o.Labels, o.Annotations, o.Spec, testPin) {
+		t.Fatal("grant-expiry's replay still accepts the old name")
 	}
 }
 

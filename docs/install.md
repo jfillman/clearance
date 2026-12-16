@@ -129,7 +129,7 @@ One replica only. The names below are examples.
    `ledger: checkpoint witnessed`. With `core.alerts.enabled`, `ClearanceLedgerStalled` fires if the witness stays away:
    [Ledger alerts](core.md#ledger-alerts).
 
-Both charts' images are tagged `v` + the chart's appVersion (for example `v0.72.0`) unless you set `image.tag`.
+Both charts' images are tagged `v` + the chart's appVersion (for example `v0.73.0`) unless you set `image.tag`.
 
 ## OpenShift
 
