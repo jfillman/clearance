@@ -897,3 +897,6 @@ func (m *memStore) AttestationsOf(_ context.Context, ids []string) (map[string]s
 	}
 	return out, m.fail
 }
+
+// SeqFloor is 0: the records in memory have no written_at, and a page here walks nothing on disk.
+func (m *memStore) SeqFloor(context.Context, time.Time) (int64, error) { return 0, m.fail }
