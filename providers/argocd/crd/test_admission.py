@@ -1197,6 +1197,28 @@ def run_bypass(deny):
         time.sleep(2)
         check("refuse: once the label is back the gate holds again", False, sh(["create", "-f", "-"], cm("after-relabel", H3), ARGO),
               "does not list /ConfigMap/after-relabel")
+        # The same rule on DELETE: deleted and created again without the label, the namespace would be out of the gate. Each case
+        # has its own namespace, because an admitted delete leaves it Terminating (no namespace controller runs here). The phase
+        # is read back, so an admitted delete is one that landed and a refused one is one that did not.
+        def retire(name, want, ns, labels, who, unlabel_first=False):
+            need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns, "labels": labels}})
+            if unlabel_first:
+                check(f"refuse: Argo deletes the Namespace {ns} while it still has the label (dry-run)", False,
+                      sh(["delete", "namespace", ns, "--dry-run=server"], who=ARGO), "or delete a namespace that carries it")
+                check(f"admit: a person removes the protected label of {ns}", True,
+                      sh(["label", "namespace", ns, "clearance.hangar.io/protected-"], who=PERSON))
+            check(name, want, sh(["delete", "namespace", ns, "--wait=false"], who=who), None if want else "or delete a namespace that carries it")
+            phase = "Active" if deny and not want else "Terminating"  # Warn lets a refused delete land
+            ok, out = sh(["get", "namespace", ns, "-o", "jsonpath={.status.phase}"])
+            results.append(ok and out == phase)
+            print(("PASS " if ok and out == phase else "FAIL ") + f"[{mode}/bypass] the Namespace {ns} is then {phase}: {out[:200]}")
+
+        protected = {"clearance.hangar.io/protected": "true"}
+        retire("refuse: Argo (cluster-admin) deletes a protected Namespace", False, "del-argo", protected, ARGO)
+        retire("admit: Argo deletes an unprotected Namespace", True, "del-open", {}, ARGO)
+        retire("admit: Argo deletes a Namespace labelled protected=false", True, "del-false", {"clearance.hangar.io/protected": "false"}, ARGO)
+        retire("admit: a person deletes a protected Namespace", True, "del-person", protected, PERSON)
+        retire("admit: Argo deletes the Namespace once a person has removed the label", True, "del-retired", protected, ARGO, unlabel_first=True)
 
         print(f"-- the grant itself: expired, unlabelled, deleted, a different stamp ({mode})")
         sh(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",

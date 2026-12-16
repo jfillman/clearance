@@ -33,7 +33,8 @@
 #                               lists the object (<group>/<kind>/<name>) at exactly that hash, in its own objects or in one entry of its `carried`
 #                               trees (the other live cleared trees; see docs/gate.md).
 #   clearance-argocd-limits     no param: Argo CD's application-controller may not write a subresource, Endpoints or
-#                               EndpointSlices in a protected namespace, nor take the protected label off a namespace.
+#                               EndpointSlices in a protected namespace, nor take the protected label off a namespace,
+#                               nor delete a namespace that carries it.
 #   clearance-grant-writer      only the grant-sync agent's service account writes a ClearanceGrant or its status; it and
 #                               the cluster's namespace and garbage-collector controllers alone delete one.
 #
@@ -300,8 +301,10 @@ spec:
 #   - a CREATE, UPDATE or DELETE of Endpoints or EndpointSlices, which the gate excludes for the control plane and
 #     which steer a selector-less Service;
 # and, cluster-scoped, an UPDATE of a Namespace that carries the protected label set to "true" and would no longer: the
-# label is the gate's namespace selector, so removing it lifts the gate. A person with RBAC on Namespaces removes it by
-# hand first (docs/gate.md); Argo's later write of the Namespace without the label is then admitted.
+# label is the gate's namespace selector, so removing it lifts the gate. A DELETE of such a Namespace is refused by the
+# same rule: deleted and created again without the label, it would be out of the gate too. A person with RBAC on
+# Namespaces removes the label by hand first (docs/gate.md); Argo's later write of the Namespace without the label, or its
+# delete, is then admitted.
 # namespaceObject (not a namespaceSelector) finds the protected namespace: for a Namespace UPDATE the API server matches
 # a selector against the NEW labels, which no longer carry the label. So every write the rules name by Argo's controller
 # is evaluated, and only those in a protected namespace (or that unprotect one) are refused.
@@ -320,6 +323,8 @@ spec:
       - {apiGroups: ["discovery.k8s.io"], apiVersions: ["*"], operations: [CREATE, UPDATE, DELETE], resources: [endpointslices]}
       # The main resource and its status and finalize subresources: a PUT to either carries the labels too.
       - {apiGroups: [""], apiVersions: ["*"], operations: [UPDATE], resources: [namespaces, namespaces/status, namespaces/finalize]}
+      # DELETE on the main resource only: the API serves no delete on either subresource, and none of a collection of Namespaces.
+      - {apiGroups: [""], apiVersions: ["*"], operations: [DELETE], resources: [namespaces]}
   matchConditions:
     - name: argocd-application-controller
       expression: >-
@@ -333,6 +338,7 @@ spec:
       expression: >-
         namespaceObject != null && has(namespaceObject.metadata) && has(namespaceObject.metadata.labels) &&
         variables.label in namespaceObject.metadata.labels && namespaceObject.metadata.labels[variables.label] == 'true'
+    # The label was "true" and is not on the new object, or there is no new object: object is null on a DELETE.
     - name: unprotects
       expression: >-
         has(request.resource) && has(request.resource.group) && request.resource.group == '' &&
@@ -353,7 +359,7 @@ spec:
         'Argo CD may not write ' + request.resource.resource + ' in a protected namespace: they are not checked against the grant'
     - expression: "!variables.unprotects"
       messageExpression: >-
-        'Argo CD may not remove ' + variables.label + '=true from a namespace: a person with RBAC on Namespaces removes it first (docs/gate.md)'
+        'Argo CD may not remove ' + variables.label + '=true from a namespace, or delete a namespace that carries it: a person with RBAC on Namespaces removes the label first (docs/gate.md)'
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
