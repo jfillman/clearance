@@ -26,6 +26,13 @@ app.kubernetes.io/part-of: clearance
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
+{{- /* The labels without anything derived from the app version, for the one object an Argo CD upgrade must not patch:
+       the ValidatingWebhookConfiguration. A label change alone is a write to a live admission webhook. */ -}}
+{{- define "agent.ge.labelsStable" -}}
+{{ include "agent.ge.selector" . }}
+app.kubernetes.io/part-of: clearance
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end -}}
 {{- define "agent.ge.mode" -}}{{ if .Values.grantExpiry.enforce }}enforce{{ else }}audit{{ end }}{{- end -}}
 {{- /* Argo CD's application controller as the API server names it: argocd.applicationControllerServiceAccount
        (<namespace>/<name>) when set, else the default account in argocd.namespace. */ -}}

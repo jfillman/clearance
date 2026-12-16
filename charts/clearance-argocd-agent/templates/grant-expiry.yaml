@@ -243,7 +243,7 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
   name: {{ $name }}
-  labels: {{- include "agent.ge.labels" . | nindent 4 }}
+  labels: {{- include "agent.ge.labelsStable" . | nindent 4 }}
   annotations:
     argocd.argoproj.io/sync-wave: {{ $ge.syncWaves.webhook | quote }}
     {{- if $cm.enabled }}
