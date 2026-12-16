@@ -87,7 +87,15 @@ func (b *q) evidenceFilter(f EvidenceFilter) {
 	if len(f.Coverage) > 0 {
 		b.add("e.record->>'coverage' = ANY(" + b.arg(f.Coverage) + ")")
 	}
-	if f.Since != "" {
+	switch {
+	case f.Since != "" && f.SeqFloor != nil:
+		// The appended '' keeps clearance_evidence_obs_ts (scope, ts) out of the plan. The planner has no usable estimate of
+		// record->>'ts', takes a window for one row, and so read the whole window off that index and sorted it, again for
+		// every page. With seq bounded below, the page is a short backward range of the (scope, tool, seq) index instead.
+		// Until stays plain: on a window that ended long ago it is tested on the index tuple, before the record is fetched.
+		b.add("e.seq >= " + b.arg(*f.SeqFloor))
+		b.add("(e.record->>'ts') || '' >= " + b.arg(f.Since))
+	case f.Since != "":
 		b.add("e.record->>'ts' >= " + b.arg(f.Since))
 	}
 	if f.Until != "" {
@@ -178,6 +186,37 @@ func parseStored(text, assurance string) (Record, error) {
 	m["assurance"] = assurance
 	return m, nil
 }
+
+// seqFloorMargin is how far written_at may be from a coverage record's ts, or out of order with seq, before SeqFloor
+// could lose the record. The core stamps ts on all six kinds (evidence.ObservedKinds) from its own clock as it writes
+// them, never from the collector's, so no caller's clock matters, only the difference between the core's clock and the
+// database's. written_at is the database's now(), the start of the transaction: it can be a little earlier than ts, and a
+// step of the database's clock can put it out of order with seq. An hour is far past either, and costs each read at most
+// the records of one more hour.
+const seqFloorMargin = time.Hour
+
+// SeqFloor is the seq of the last record written more than seqFloorMargin before since, 0 (the chain's first) when
+// there is none. It is the record before the margin, not
+// the first one inside it: where the margin holds few records, two of them out of order would make the first one's seq
+// higher than a record the window wants. One probe of clearance_evidence_written.
+func (s *PG) SeqFloor(ctx context.Context, since time.Time) (int64, error) {
+	rows, done, err := s.R.Query(ctx, seqFloorSQL, since.Add(-seqFloorMargin))
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+	defer rows.Close()
+	if !rows.Next() {
+		return 0, rows.Err()
+	}
+	var n int64
+	if err := rows.Scan(&n); err != nil {
+		return 0, fmt.Errorf("pg: %w", err)
+	}
+	return n, rows.Err()
+}
+
+const seqFloorSQL = "SELECT seq FROM clearance_evidence WHERE written_at < $1 ORDER BY written_at DESC, seq DESC LIMIT 1"
 
 func (s *PG) Evidence(ctx context.Context, f EvidenceFilter, v *Viewer, limit int, after *int64) ([]Record, error) {
 	sql, args := evidenceSQL(f, v, limit, after)
