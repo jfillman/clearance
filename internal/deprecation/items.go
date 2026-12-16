@@ -22,4 +22,13 @@ var items = []Item{
 		DeprecatedOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
 		RemoveAfter:  time.Date(2027, 3, 16, 0, 0, 0, 0, time.UTC),
 	},
+	{
+		// A rule of the clearance-observe-k8s chart: the rule keeps accepting the name until removal; the binaries never see it.
+		ID:           "D-wait-job-fixed-name",
+		What:         "the wait Job's fixed name clearance-awaiting-approval in the observe-k8s rule job-controller-wait-job",
+		Replacement:  "the per-Application name clearance-awaiting-approval-<suffix>, in use since v0.71.0",
+		DeprecatedIn: "v0.74.0",
+		DeprecatedOn: time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
+		RemoveAfter:  time.Date(2027, 3, 16, 0, 0, 0, 0, time.UTC),
+	},
 }
