@@ -811,7 +811,7 @@ slack:
   extraVolumes: []
   extraVolumeMounts: []
   # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m, 6h). ledgerReminderEvery: how often the ops channel is told again that
-  # the evidence ledger is still unhealthy ("0s": only once, then the recovery).
+  # the evidence ledger is still unhealthy ("0s": no reminders).
   relinkAfter: ""
   alertInterval: ""
   reconcileInterval: ""

@@ -326,14 +326,21 @@ func (n *Notifier) alertAttestations(ctx context.Context) error {
 
 const ledgerKey = "ledger.unhealthy"
 
-// ledgerTrouble is what the store keeps while the ledger is unhealthy: when this service first said so and when it last did.
+// ledgerRejected is the state of a ledger whose checkpoint a witness refused.
+const ledgerRejected = "witness-rejected"
+
+// ledgerTrouble is what the store keeps while the ledger is unhealthy: when this service first said so, when it last did,
+// and the state it said then.
 type ledgerTrouble struct {
+	State string    `json:"state"`
 	Since time.Time `json:"since"`
 	Said  time.Time `json:"said"`
 }
 
 // alertLedger tells the ops channel when the core's evidence ledger cannot checkpoint: once when it becomes unhealthy, every
-// LedgerReminderEvery while it stays so (whichever unhealthy state it is in by then), and once when it recovers. It reads
+// LedgerReminderEvery while it stays so (whichever unhealthy state it is in by then), and once when it recovers. A move to
+// witness-rejected, which can mean tampering, is said at once and restarts the reminder's clock; other moves between
+// unhealthy states are the same trouble. It reads
 // the state from GET /readyz, not from the chain, so it works when the core cannot write a record. A failed read changes
 // nothing: it is this service's problem, not the ledger's.
 func (n *Notifier) alertLedger(ctx context.Context) error {
@@ -379,16 +386,19 @@ func (n *Notifier) alertLedger(ctx context.Context) error {
 	if raw == "" {
 		was.Since = now
 	} else {
-		if n.Cfg.LedgerReminderEvery <= 0 || now.Sub(was.Said) < n.Cfg.LedgerReminderEvery {
+		rejected := st.State == ledgerRejected && was.State != ledgerRejected
+		if !rejected && (n.Cfg.LedgerReminderEvery <= 0 || now.Sub(was.Said) < n.Cfg.LedgerReminderEvery) {
 			return nil
 		}
-		title = "Evidence ledger still unhealthy: " + st.State
+		if !rejected {
+			title = "Evidence ledger still unhealthy: " + st.State
+		}
 		lines = append(lines, "It has been unhealthy for about "+roughly(now.Sub(was.Since))+".")
 	}
 	if n.tell(ctx, ops, title, lines, 0) {
 		return nil
 	}
-	was.Said = now
+	was.Said, was.State = now, st.State
 	b, err := json.Marshal(was)
 	if err != nil {
 		return err

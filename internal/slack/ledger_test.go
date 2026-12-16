@@ -105,6 +105,52 @@ func TestTheLedgersTroubleIsSaidOnceRemindedAndRecovered(t *testing.T) {
 	poll("turned on again", false)
 }
 
+// A move to witness-rejected from another unhealthy state is said at once, across a restart too, and restarts the
+// reminder's clock; it is said once, and moves to the other unhealthy states are not said.
+func TestAMoveToWitnessRejectedIsSaidAtOnce(t *testing.T) {
+	r := newRig(t, testRoutes)
+	n := r.svc.Notifier
+	start := r.now
+	poll := func(after time.Duration, state string, want ...string) {
+		t.Helper()
+		r.now = start.Add(after)
+		r.slack.reset()
+		r.clr.setLedger(0, ledgerBlock(state, "x", 12, 9, true))
+		if err := n.alertLedger(bg); err != nil {
+			t.Fatal(err)
+		}
+		if got := texts(r.slack, "C_OPS"); strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("%s after %s: %q, want %q", state, after, got, want)
+		}
+	}
+	restart := func() {
+		n = &Notifier{Cfg: n.Cfg, Routes: n.Routes, Store: r.store, Slack: n.Slack, Clear: n.Clear, Log: n.Log, Now: n.Now}
+	}
+	const rejected = "Evidence ledger unhealthy: witness-rejected"
+	poll(0, "witness-unavailable", "Evidence ledger unhealthy: witness-unavailable")
+	poll(time.Hour, "stalled")
+	restart()
+	r.slack.failNext["chat.postMessage"] = 503
+	r.clr.setLedger(0, ledgerBlock("witness-rejected", "x", 12, 9, true))
+	if err := n.alertLedger(bg); err != nil { // Slack is down: the next poll says it
+		t.Fatal(err)
+	}
+	poll(2*time.Hour, "witness-rejected", rejected)
+	restart()
+	poll(3*time.Hour, "witness-rejected")
+	poll(4*time.Hour, "stalled")
+	poll(5*time.Hour, "witness-rejected") // it was the last state said: a flap does not repeat it
+	poll(6*time.Hour, "witness-rejected") // the first message's clock no longer counts
+	poll(8*time.Hour, "witness-rejected", "Evidence ledger still unhealthy: witness-rejected")
+	poll(14*time.Hour, "stalled", "Evidence ledger still unhealthy: stalled")
+	poll(15*time.Hour, "witness-rejected", rejected)
+
+	n.Cfg.LedgerReminderEvery = 0 // no reminders: the move is still said
+	poll(16*time.Hour, "current", "Evidence ledger recovered")
+	poll(17*time.Hour, "stalled", "Evidence ledger unhealthy: stalled")
+	poll(18*time.Hour, "witness-rejected", rejected)
+}
+
 func TestTheLedgerAlertNeedsAnOpsRoute(t *testing.T) {
 	r := newRig(t, strings.Replace(testRoutes, "ops: C_OPS\n", "", 1))
 	r.clr.setLedger(0, ledgerBlock("stalled", "x", 2, 1, true))
