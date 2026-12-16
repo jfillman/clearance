@@ -461,7 +461,8 @@ That was measured right after the records were marked checkpointed and before an
 is the second slowest of 120 writes. Extrapolated from this reduced run, a steady 50 records/s is about 18 GiB a day.
 
 The drain time includes up to one checkpoint interval (`CLEARANCE_LEDGER_CHECKPOINT_INTERVAL`, 1 minute by default), because the log
-asks its witnesses once per interval. The drain time of a large backlog is left for the full-size run.
+asks its witnesses once per interval. At 100,000 records it is nearly all interval: 61 s with the default, 11 s with a 10 s interval
+(two reduced runs on 2026-12-16, on different runners). The drain time of a large backlog is left for the full-size run.
 
 ## Upgrade
 
