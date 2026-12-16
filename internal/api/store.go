@@ -42,9 +42,15 @@ type EvidenceFilter struct {
 	// state_change, up to 128 KiB an observation, and correlation), in the database, so they are neither sent nor
 	// parsed. Only coverage reads set it: every other read answers the record whole.
 	Slim bool
-	// SeqFloor, when set, says no record the read wants has a lower seq (Store.SeqFloor of the window's start), so a page
-	// stops there instead of walking the older chain. Only coverage reads set it.
-	SeqFloor *int64
+	// Seq, when set, is Store.SeqBounds of the window, so a page neither walks down to it from the newest record nor on
+	// into the older chain. Its Ceiling applies only with Until. Only coverage reads set it.
+	Seq *SeqBounds
+}
+
+// SeqBounds are the seqs a window's coverage records lie between, both inclusive. A nil Ceiling is no upper bound.
+type SeqBounds struct {
+	Floor   int64
+	Ceiling *int64
 }
 
 // SlimFields are the top-level keys of an observation record that observe.Build does not read.
@@ -117,8 +123,8 @@ type Store interface {
 	// collector itself wrote as healthy (it ends any flip the core held) through the newest, or all of them when the
 	// collector has none. Any order.
 	HealthBefore(ctx context.Context, v *Viewer, scope, before string) ([]Record, error)
-	// SeqFloor is a seq that no coverage record (evidence.ObservedKinds) with ts >= since is below.
-	SeqFloor(ctx context.Context, since time.Time) (int64, error)
+	// SeqBounds are seqs that no coverage record (evidence.ObservedKinds) with since <= ts < until is outside.
+	SeqBounds(ctx context.Context, since, until time.Time) (*SeqBounds, error)
 	// EvidenceOne is one record the viewer may see, or nil.
 	EvidenceOne(ctx context.Context, seq int64, v *Viewer) (Record, error)
 	// Counts is the records the viewer may see matching f, grouped by the record field by (one of CountBy), the
