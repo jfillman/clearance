@@ -13,6 +13,60 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-16
+
+### Changed
+
+- The agent-definition schema accepts trigger types it does not know: a trigger whose `type` is a lower-case word other
+  than `manual`, `interval`, `alert` and `event` may carry any other fields, and the core passes it through unread
+  (`GET /v1/definitions` returns it as written). Any change to such a trigger counts as a change in authority: a
+  definition review tiers adding it, or changing any of its fields (`maxPerHour` included, up or down), as tier 2, and
+  removing it as tier 1. The four known types stay closed, so a misspelled field on one is still refused, and every
+  definition accepted before still parses the same. An unknown type used to be refused: a platform that wants its
+  trigger types checked validates its definitions against a stricter schema of its own.
+
+- A change to a part of an agent definition's profile that Clearance does not read now waits for a person. Adding,
+  changing or removing a profile section the agent-definition schema does not name is tier 2 in a definition review and at
+  the gate, and the reason names the section and says Clearance does not read it; it used to be tier 0, "no change in
+  authority", and cleared by policy. This holds whoever made the edit: a person's edit to a section Clearance cannot read
+  waits at the agent release for a clearance. For a section a policy bundle names in `profile_sections`, a change to any
+  field but `apps` is tier 2, and so is removing the section, emptying its `apps` list, dropping the `apps` key, or
+  changing a missing `apps` to an empty list or back, since the bundle may read those as no limit. Removing one app from a
+  list that still names others stays tier 1, and adding one stays tier 3. Reordering keys is not a change, and a
+  definition with no such section tiers as before
+  ([docs/upgrade.md](docs/upgrade.md#0730-more-agent-definition-edits-wait-for-a-person)).
+
+### Removed
+
+- A PreSync wait Job with the fixed name `clearance-awaiting-approval`, which releases before 0.71.0 used, is no longer
+  recognised: the out-of-band scan reports one that is still there. 0.71.0 and 0.72.0 accepted it for the upgrade. Delete
+  any that remain before you upgrade
+  ([docs/upgrade.md](docs/upgrade.md#0730-the-old-wait-job-name-is-no-longer-recognised)).
+
+### Fixed
+
+- Docs: `model_version` on a run's records (`session.open`, `run.launch`, `run.finish`, `run.delete`) is the definition's
+  first model as the gateway recorded it, not proof of the model the run used. The run's `model.call` outcomes name the
+  model that answered ([docs/evidence.md](docs/evidence.md#the-flight-recorder-fields-revision-3-ap-c1-ap-c2)). No
+  behaviour changes.
+
+- A definition review and the gate no longer miss a changed trigger of a known type. Triggers were compared by their fields
+  joined as text, so two different ones could read the same: an `event` trigger with the binding key `k|brokerRef=b`
+  replaced by one with the binding key `k` and the `brokerRef` `b` was tier 0, "no change in authority". They are now
+  compared as canonical JSON, every field but `maxPerHour`, and that edit is tier 2 and waits for a person; its reasons
+  show the JSON of both triggers, so a reader can tell them apart. `maxPerHour`
+  keeps its rule (higher is tier 2, lower is tier 1). A repeated trigger now counts as well: of several that differ in
+  `maxPerHour` alone only the last was read, so one with a higher cap listed before it was not seen
+  ([docs/upgrade.md](docs/upgrade.md#0730-more-agent-definition-edits-wait-for-a-person)).
+
+### Security
+
+- The admission policy `clearance-argocd-limits` now refuses the Argo CD application controller's delete of a Namespace
+  labelled `clearance.hangar.io/protected=true` (a warning while `gate.enforce` is false). It is the same rule as for the
+  label, which the controller already may not remove: a namespace deleted and created again without the label would be
+  out of the gate. To retire a protected namespace, a person removes the label first; otherwise the Argo CD Application
+  stays stuck deleting ([docs/upgrade.md](docs/upgrade.md#0730-argo-cd-may-not-delete-a-protected-namespace)).
+
 ## [0.72.0] - 2026-12-15
 
 ### Added

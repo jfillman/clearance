@@ -30,7 +30,7 @@ func TestForIsPerApplicationAndStable(t *testing.T) {
 
 func TestIs(t *testing.T) {
 	for name, want := range map[string]bool{
-		"clearance-awaiting-approval":             true, // the old name, accepted for one release
+		"clearance-awaiting-approval":             false, // the fixed name of releases before 0.71.0
 		"clearance-awaiting-approval-0123456789":  true,
 		"clearance-awaiting-approval-abcdef0123":  true,
 		"clearance-awaiting-approval-x":           false,
