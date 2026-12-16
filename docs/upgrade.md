@@ -399,6 +399,19 @@ kubectl get jobs --all-namespaces --field-selector metadata.name=clearance-await
 kubectl delete job clearance-awaiting-approval --namespace <namespace>
 ```
 
+## 0.73.0: Argo CD may not delete a protected namespace
+
+From 0.73.0 the admission policy `clearance-argocd-limits` refuses the Argo CD application controller's delete of a Namespace
+that carries the protected label. It is the same rule as for the label, which the controller may not remove: a namespace
+deleted and created again without the label would be out of the gate. With `gate.enforce: false` the delete goes through with a
+warning and an audit entry. Nobody else's delete is affected, and neither is a namespace without the label.
+
+You are affected if an Application that Argo CD deletes with its resources, or prunes, has a protected Namespace among them.
+Before you delete such an Application, a person removes the label; otherwise the Application stays stuck deleting
+until someone does. If the agent labelled the namespace, opt the Application out instead, or the agent puts the label back.
+The command and the order are in [gate.md](gate.md), "Unprotecting a namespace" and "Retiring a protected namespace". An Application already being deleted during the upgrade is held to the
+same rule. An installer that renders the policy itself from `providers/argocd/crd/admission.yaml` gets the rule when it takes the new file.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

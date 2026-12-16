@@ -261,6 +261,10 @@ func TestAdmissionArgoCDLimits(t *testing.T) {
 					t.Errorf("%s: the rules lack %s: %s", c.name, w, rules)
 				}
 			}
+			// A Namespace's delete is matched on the main resource only: the API serves none on its subresources.
+			if !strings.Contains(rules, "operations:[DELETE] resources:[namespaces]]") {
+				t.Errorf("%s: the rules do not match the DELETE of a Namespace: %s", c.name, rules)
+			}
 			if vs, _ := get(p, "spec", "validations").([]any); len(vs) != 3 {
 				t.Errorf("%s: %d validations, want 3", c.name, len(vs))
 			}
