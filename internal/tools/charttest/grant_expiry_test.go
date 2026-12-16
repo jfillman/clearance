@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"os/exec"
 	"reflect"
 	"slices"
 	"strconv"
@@ -474,5 +475,40 @@ func TestTheAlerts(t *testing.T) {
 	}
 	if get(pm, "spec", "podMetricsEndpoints", 0, "port") != "probe" {
 		t.Error("the PodMonitor scrapes the probe port's /metrics")
+	}
+}
+
+// The grant-expiry ValidatingWebhookConfiguration must render identically for two app versions: a label that follows the
+// version makes every upgrade patch a live admission webhook, which monitoring rightly reports as a change.
+func TestGrantExpiryWebhookConfigIndependentOfAppVersion(t *testing.T) {
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	render := func(appVersion string) map[string]obj {
+		dir := t.TempDir()
+		if out, err := exec.Command(bin, "package", agentChartDir, "--version", "1.0.0", "--app-version", appVersion,
+			"-d", dir).CombinedOutput(); err != nil {
+			t.Fatalf("helm package: %v\n%s", err, out)
+		}
+		out, err := exec.Command(bin, "template", "t", dir+"/clearance-argocd-agent-1.0.0.tgz", "--namespace", "clearance-system",
+			"-f", "testdata/argocd-agent-values.yaml", "--set", "grantExpiry.enabled=true").CombinedOutput()
+		if err != nil {
+			t.Fatalf("helm template: %v\n%s", err, out)
+		}
+		return decodeDocs(t, string(out))
+	}
+	a, b := render("1.2.3"), render("4.5.6")
+	const key = "ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"
+	if a[key] == nil || b[key] == nil {
+		t.Fatalf("no %s in the render", key)
+	}
+	if !reflect.DeepEqual(a[key], b[key]) {
+		t.Errorf("the webhook configuration differs between app versions:\n%v\n%v", a[key], b[key])
+	}
+	// Not vacuous: the other objects still carry the version.
+	const dep = "Deployment/<nil>/clearance-grant-expiry"
+	if reflect.DeepEqual(get(a[dep], "metadata", "labels"), get(b[dep], "metadata", "labels")) {
+		t.Errorf("the Deployment's labels did not change with the app version: the test proves nothing")
 	}
 }
