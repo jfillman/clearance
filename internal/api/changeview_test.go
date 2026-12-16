@@ -56,3 +56,19 @@ func TestTheAPIShowsAnOldChangeRowRedacted(t *testing.T) {
 		}
 	})
 }
+
+func TestRedactChangeJSONHidesAQueryEvenWhenJSONEscapesTheAmpersand(t *testing.T) {
+	row := `{"id":"c","objects":[{"values":[{"field":"/storageUri","from":"https://h/m?sig=aaa\u0026se=bbb","to":"https://h/m"}]}]}`
+	got := string(redactChangeJSON([]byte(row)))
+	if strings.Contains(got, "aaa") || strings.Contains(got, "bbb") || !strings.Contains(got, "sig=REDACTED") {
+		t.Fatalf("%s", got)
+	}
+	if again := string(redactChangeJSON([]byte(got))); again != got {
+		t.Fatalf("not stable: %s", again)
+	}
+	// An unencoded "@" in a password leaves no tail.
+	pw := `{"objects":[{"values":[{"to":"s3://u:p@ss@h/x"}]}]}`
+	if got := string(redactChangeJSON([]byte(pw))); got != `{"objects":[{"values":[{"to":"s3://REDACTED@h/x"}]}]}` {
+		t.Fatalf("%s", got)
+	}
+}

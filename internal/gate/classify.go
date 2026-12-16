@@ -182,6 +182,11 @@ func modelReasons(ch ObjectChange) []Reason {
 		subject := ch.Subject() + ": model changed (" + f + ")"
 		for _, v := range ch.Values {
 			if v.Field == f {
+				if redactURL(v.From) == redactURL(v.To) {
+					// Only what is hidden (a login, a query value) differs: the field changed, and the reason says so.
+					subject = fmt.Sprintf("%s: model changed, only the hidden part of the address differs (%s)", ch.Subject(), f)
+					break
+				}
 				subject = fmt.Sprintf("%s: model changed from %s to %s (%s)", ch.Subject(), showValue(v.From), showValue(v.To), f)
 				break
 			}
@@ -196,10 +201,10 @@ func showValue(v string) string {
 	if v == "" {
 		return "(none)"
 	}
-	return strconv.Quote(redactUserinfo(v))
+	return strconv.Quote(redactURL(v))
 }
 
-func redactUserinfo(v string) string { return render.RedactUserinfo(v) }
+func redactURL(v string) string { return render.RedactURL(v) }
 
 func allMetadata(fields []string) bool {
 	for _, f := range fields {

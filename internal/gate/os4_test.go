@@ -299,3 +299,44 @@ func TestChangeStoredBeforeTheFixRegistersAgainAndIsRedactedOnRead(t *testing.T)
 		t.Fatalf("a read shows the credentials: %s", b)
 	}
 }
+
+// A change whose only difference is a login or a signed query still holds, with the field named and no "X to X".
+func TestModelChangeOfOnlyTheHiddenPartStillHolds(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService([]string{"/spec/predictor/model/storageUri"}, []any{map[string]any{"field": "/spec/predictor/model/storageUri",
+		"from": "https://host/m?sig=REDACTED", "to": "https://host/m?sig=REDACTED"}})
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+	var got []string
+	for _, r := range c.Reasons {
+		if r.Rule == "model-change" {
+			got = append(got, r.Subject)
+		}
+	}
+	if c.Tier != 2 || len(got) != 1 || !strings.Contains(got[0], "only the hidden part of the address differs (/spec/predictor/model/storageUri)") ||
+		strings.Contains(got[0], "changed from") {
+		t.Fatalf("tier %d reasons %q", c.Tier, got)
+	}
+}
+
+// The client redacts, then the core does: the second pass changes nothing.
+func TestRedactionByTheClientAndThenTheCoreIsStable(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "to": "https://REDACTED@host/m?sig=REDACTED"}})
+	o["op"] = "added"
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+	if v := c.Objects[0].Values; len(v) != 1 || v[0].To != "https://REDACTED@host/m?sig=REDACTED" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// A signed query sent to the core is not stored or read back.
+func TestModelValueQueryIsNotStored(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "to": "https://host/m?sig=topsecretsig&se=2030"}})
+	o["op"] = "added"
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+	row, _ := f.st.Change(f.ctx, c.ID)
+	if strings.Contains(string(row.Record), "topsecretsig") || !strings.Contains(string(row.Record), "sig=REDACTED") || !strings.Contains(string(row.Record), "se=REDACTED") {
+		t.Fatalf("%s", row.Record)
+	}
+}

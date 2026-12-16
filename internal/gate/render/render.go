@@ -313,21 +313,54 @@ func AddedModelValues(doc any) []FieldValue {
 	return ModelValues(nil, doc, pointers)
 }
 
-// cut redacts a URL's credentials first, then bounds the value: the cut can then not take away the "@" the redaction
+// cut redacts a URL's login and query first, then bounds the value: the cut can then not take away the "@" the redaction
 // needs, and what is cut off is never the password.
 func cut(s string) string {
-	s = RedactUserinfo(s)
+	s = RedactURL(s)
 	if len(s) > MaxValueLen {
 		return s[:MaxValueLen]
 	}
 	return s
 }
 
-var userinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s]*@`)
+var urlScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*://`)
 
-// RedactUserinfo replaces a URL's credentials ("user:pass@") with "REDACTED@". A value with no "@" after the scheme
-// is returned as it is.
-func RedactUserinfo(v string) string { return userinfo.ReplaceAllString(v, "${1}REDACTED@") }
+// RedactURL hides what in a URL gives access: a login ("user:pass@" becomes "REDACTED@") and the value of every query
+// parameter (a signed storage link is a credential like a password). The login is everything up to the LAST "@" of the
+// authority, which ends at the first "/", "?" or "#", so an unencoded "@" in a password leaves no tail visible, and an
+// "@" in the path stays. The query keeps its keys: "?sig=abc&se=1" becomes "?sig=REDACTED&se=REDACTED" (a key with no
+// "=" is kept as it is); a fragment is kept. A value that is not a URL with a scheme is returned as it is. The
+// redaction is idempotent: a redacted value redacts to itself.
+func RedactURL(v string) string {
+	m := urlScheme.FindString(v)
+	if m == "" {
+		return v
+	}
+	rest := v[len(m):]
+	end := strings.IndexAny(rest, "/?#")
+	if end < 0 {
+		end = len(rest)
+	}
+	authority := rest[:end]
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		authority = "REDACTED@" + authority[at+1:]
+	}
+	tail := rest[end:]
+	if q := strings.IndexByte(tail, '?'); q >= 0 {
+		query, frag := tail[q+1:], ""
+		if h := strings.IndexByte(query, '#'); h >= 0 {
+			query, frag = query[:h], query[h:]
+		}
+		parts := strings.Split(query, "&")
+		for i, p := range parts {
+			if eq := strings.IndexByte(p, '='); eq >= 0 {
+				parts[i] = p[:eq+1] + "REDACTED"
+			}
+		}
+		tail = tail[:q+1] + strings.Join(parts, "&") + frag
+	}
+	return m + authority + tail
+}
 
 // stringAt is the string at a JSON pointer, if there is one.
 func stringAt(doc any, ptr string) (string, bool) {

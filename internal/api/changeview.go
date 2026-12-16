@@ -9,13 +9,13 @@ import (
 )
 
 // redactChangeJSON is a stored change row as it is shown. A row stored before the core redacted objects[].values may
-// hold a URL's credentials (user:pass@) in a value; they are replaced by REDACTED@ here, at the one place the API
+// hold a URL's login or signed query in a value; render.RedactURL hides them here, at the one place the API
 // reads a change row as text. A row with no values, or whose values need no change, is returned as it is (the same
 // bytes); a row that does change keeps its key order and every other byte, only the value strings are replaced. The
 // stored row is not touched.
 func redactChangeJSON(raw []byte) []byte {
-	// Cheap skip, for every row of a page: a row with no values or no "@" has nothing to redact.
-	if !bytes.Contains(raw, []byte(`"values"`)) || bytes.IndexByte(raw, '@') < 0 {
+	// Cheap skip, for every row of a page: a row with no values, or neither "@" nor "?" (the JSON text of "&" is not looked at: the scan below reads the strings) has nothing to redact.
+	if !bytes.Contains(raw, []byte(`"values"`)) || (bytes.IndexByte(raw, '@') < 0 && bytes.IndexByte(raw, '?') < 0) {
 		return raw
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -59,7 +59,7 @@ func redactChangeJSON(raw []byte) []byte {
 			// a string value: objects[].values[].from or .to
 			if n == 5 && !stack[0].arr && stack[0].key == "objects" && stack[1].arr && !stack[2].arr && stack[2].key == "values" &&
 				stack[3].arr && !stack[4].arr && (stack[4].key == "from" || stack[4].key == "to") {
-				if red := render.RedactUserinfo(t); red != t {
+				if red := render.RedactURL(t); red != t {
 					q := bytes.IndexByte(raw[prev:end], '"') // after the ":" and any space that precede the value
 					enc, _ := json.Marshal(red)
 					out = append(out, raw[last:prev+q]...)

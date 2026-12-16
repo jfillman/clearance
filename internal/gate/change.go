@@ -272,7 +272,7 @@ func FromRecord(raw []byte) (*Change, error) {
 	// itself is not rewritten here.
 	for i := range c.Objects {
 		for j, v := range c.Objects[i].Values {
-			c.Objects[i].Values[j].From, c.Objects[i].Values[j].To = redactUserinfo(v.From), redactUserinfo(v.To)
+			c.Objects[i].Values[j].From, c.Objects[i].Values[j].To = redactURL(v.From), redactURL(v.To)
 		}
 	}
 	return c.View(), nil

@@ -201,7 +201,43 @@ func TestModelValuesRedactBeforeTheCut(t *testing.T) {
 		t.Fatalf("%+v", added)
 	}
 	// A value already cut by an older client has no "@" left: the core cannot know it held a password.
-	if got := RedactUserinfo("https://user:ppppp"); got != "https://user:ppppp" {
+	if got := RedactURL("https://user:ppppp"); got != "https://user:ppppp" {
 		t.Fatalf("%q", got)
+	}
+}
+
+func TestRedactURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"s3://models/llama/v1":                        "s3://models/llama/v1",
+		"pytorch":                                     "pytorch",
+		"https://user:pw@host/m":                      "https://REDACTED@host/m",
+		"s3://user:p@ss@host/x":                       "s3://REDACTED@host/x", // an unencoded "@" in the password: up to the last one
+		"https://host/path/a@b/c":                     "https://host/path/a@b/c",
+		"https://host/m?sig=abc&se=2026-01-01":        "https://host/m?sig=REDACTED&se=REDACTED",
+		"https://host/m?sig=abc&flag&empty=&x=1#frag": "https://host/m?sig=REDACTED&flag&empty=REDACTED&x=REDACTED#frag",
+		"https://host?sig=abc":                        "https://host?sig=REDACTED",
+		"https://u:p@host/m?sig=a@b&se=c":             "https://REDACTED@host/m?sig=REDACTED&se=REDACTED",
+		"https://host/m?next=/a/b#x?y=z":              "https://host/m?next=REDACTED#x?y=z",
+		"https://host/m?a=b=c":                        "https://host/m?a=REDACTED",
+		"HTTPS://u:p@Host/m":                          "HTTPS://REDACTED@Host/m",
+		"https://host/m?":                             "https://host/m?",
+		"https://u:p@host":                            "https://REDACTED@host",
+	} {
+		got := RedactURL(in)
+		if got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+		if again := RedactURL(got); again != got {
+			t.Errorf("%q is not idempotent: %q then %q", in, got, again)
+		}
+	}
+}
+
+func TestModelValuesKeepAFieldWhoseOnlyDifferenceIsHidden(t *testing.T) {
+	old := map[string]any{"storageUri": "https://host/m?sig=one"}
+	nw := map[string]any{"storageUri": "https://host/m?sig=two"}
+	got := ModelValues(old, nw, DiffPointers(old, nw, ""))
+	if len(got) != 1 || got[0].From != got[0].To || strings.Contains(got[0].To, "one") || strings.Contains(got[0].To, "two") {
+		t.Fatalf("%+v", got)
 	}
 }

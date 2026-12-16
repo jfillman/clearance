@@ -1,7 +1,11 @@
-- Change records: the old and new model values of an `InferenceService` (`objects[].values`) were stored, and returned
-  when a change is read, exactly as the verifier sent them, so a URL's credentials (`user:pass@`) in a `storageUri`
-  were kept even though the reason already hid them. `clearance register` has sent these values since 0.64.0. The core
-  now replaces a URL's credentials with `REDACTED@` when it reads a request, `clearance register` and the Argo CD
-  plugin do so before sending (and before a value is cut to 512 bytes), and a change stored earlier is shown redacted
-  when read, by the core and by the API's change list and change views; stored rows are not rewritten. If a password was used in such an address, change it: rows stored before
-  this release still hold it.
+- Change records: the old and new model values of an `InferenceService` (`objects[].values`, sent by `clearance register` since
+  0.64.0 and by the Argo CD plugin since 0.73.0) were stored as the client sent them, and returned by the API and the
+  gate as stored. A login in a model address (`user:pass@`) or a signed query (`?sig=...`) was therefore readable by
+  everyone allowed to read the change, in 0.64.0 to 0.73.0, although the reason already hid the login. Now
+  `clearance register`, the plugin and the core replace the login (up to its last `@`) with `REDACTED@` and every
+  query value with `REDACTED`, keeping the keys, before a value is cut to 512 bytes; the core does it again on a
+  request, and the gate and the API do it on every read, so a change stored earlier is shown redacted. The database
+  rows written before this release still hold the value: the API no longer returns it, but the database does. Upgrade
+  `clearance register` and the plugin as well as the core: the core cannot repair a value an older client already
+  cut. A field whose only difference is hidden still holds at the same tier, and its reason says that only the hidden
+  part of the address differs. Change any password or signed link that was used in a model address.
