@@ -458,7 +458,11 @@ PostgreSQL 17) on one day, 2026-12-16: 2 minutes per rate. The targets were not 
 
 The evidence table and its indexes grew by 435 MiB for 100,000 records of about 1 KB, about 4.3 GiB per million if growth stays linear.
 That was measured right after the records were marked checkpointed and before any VACUUM, so it includes dead rows. At 1 record/s the p99
-is the second slowest of 120 writes. The drain time is left for the full-size run.
+is the second slowest of 120 writes. Extrapolated from this reduced run, a steady 50 records/s is about 18 GiB a day.
+
+The drain time includes up to one checkpoint interval (`CLEARANCE_LEDGER_CHECKPOINT_INTERVAL`, 1 minute by default), because the log
+asks its witnesses once per interval. The drain time of a large backlog is left for the full-size run.
+
 ## Upgrade
 
 ```shell

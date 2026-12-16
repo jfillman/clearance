@@ -608,8 +608,8 @@ func (h *harness) runDrain(ctx context.Context, before map[string][3]int64, rep 
 	}); err != nil {
 		return err
 	}
-	// The core asks the witness for the first time one checkpoint interval after its start. Until it has asked and got no
-	// answer the drain would time that interval, not the catch-up after an outage.
+	// Wait until the core has asked and got no answer, so the drain starts in an outage the ledger knows of. That is just
+	// after a refused ask, and the next one is a checkpoint interval away: the drain time includes up to one interval.
 	if err := h.watch.until(ctx, "the ledger to say "+ledger.StateWitnessUnavailable, 250*time.Millisecond, 2*h.o.interval+time.Minute, func() (bool, string, error) {
 		m, err := h.watch.scrape(ctx)
 		if err == nil {

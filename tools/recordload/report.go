@@ -258,6 +258,7 @@ func (r *report) markdown() string {
 		p("| witness started to every record marked checkpointed (s) | %.1f |", d.MarkedSeconds)
 		p("| seeding the backlog through the store (s) | %.1f |", d.SeedSeconds)
 		p("| core start on that chain, to ready (s) | %.1f |", d.CoreStartSeconds)
+		p("\nThe time to current includes up to one checkpoint interval (%.0f s): the log asks its witnesses once per interval.", r.CheckpointSeconds)
 		p("\nLedger state: %s", timelineText(d.Timeline))
 	} else {
 		p("No result.")
