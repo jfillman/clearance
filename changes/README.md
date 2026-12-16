@@ -26,5 +26,7 @@ branch merges.
 - `go run ./tools/changelog` checks these files and prints the section the next release will get.
 - The release PR runs `go run ./tools/changelog -release X.Y.Z`, which writes `## [X.Y.Z] - <today, UTC>` into
   `CHANGELOG.md` and deletes the files it used. This README stays.
+  It refuses a patch version (`X.Y.Z` with `Z` above 0) unless every entry is in `fixed` or `security`: anything else
+  makes the next release a minor ([ADR 0007](../docs/adr/0007-semantic-versioning-while-0x.md)).
 - CI (`go test ./internal/release/`) fails when a file here is malformed or when `CHANGELOG.md` has entries under
   `## [Unreleased]`; the release workflow refuses a tag while entries are still waiting here.
