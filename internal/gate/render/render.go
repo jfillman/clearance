@@ -324,6 +324,9 @@ func cut(s string) string {
 	return s
 }
 
+// maxRedactLen is the longest value RedactURL reads for URLs, eight times what a value is cut to.
+const maxRedactLen = 8 * MaxValueLen
+
 var urlScheme = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://`)
 
 // RedactURL hides what in a URL gives access: a login ("user:pass@" becomes "REDACTED@") and the value of every query
@@ -338,7 +341,13 @@ var urlScheme = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://`)
 // belongs to the outer URL. It keeps its keys: "?sig=abc&se=1" becomes "?sig=REDACTED&se=REDACTED". A parameter with no
 // "=" is kept as it is, unless it holds a URL, and so is a fragment, but for a URL in it. A value with no scheme is
 // returned as it is. The redaction is idempotent: a redacted value redacts to itself.
+//
+// A value that holds a URL and is longer than maxRedactLen is hidden whole: no model address is that long, the work grows
+// with the square of the length, and the value may come from a manifest anybody wrote.
 func RedactURL(v string) string {
+	if len(v) > maxRedactLen && urlScheme.MatchString(v) {
+		return "REDACTED"
+	}
 	// Until nothing changes: hiding a query value can take away the "/" that kept an "@" after it out of the login. One
 	// or two passes in practice; a value that still changes after ten is hidden whole.
 	for range 10 {

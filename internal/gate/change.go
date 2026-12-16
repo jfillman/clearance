@@ -3,10 +3,10 @@ package gate
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/jfillman/clearance/internal/gate/render"
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/gate/render"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 

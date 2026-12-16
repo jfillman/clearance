@@ -312,7 +312,7 @@ func TestModelChangeOfOnlyTheHiddenPartStillHolds(t *testing.T) {
 			got = append(got, r.Subject)
 		}
 	}
-	if c.Tier != 2 || len(got) != 1 || !strings.Contains(got[0], "only the hidden part of the address differs (/spec/predictor/model/storageUri)") ||
+	if c.Tier != 2 || len(got) != 1 || !strings.Contains(got[0], "only a part of the address that is not shown differs (/spec/predictor/model/storageUri)") ||
 		strings.Contains(got[0], "changed from") {
 		t.Fatalf("tier %d reasons %q", c.Tier, got)
 	}

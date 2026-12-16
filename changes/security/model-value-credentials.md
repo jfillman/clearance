@@ -13,5 +13,5 @@
   quote the first reasons of a change), terminal output and CI logs of `clearance` commands that printed a change, and
   anything else that read a change through the API before this release. Upgrade `clearance register` and the plugin as
   well as the core: the core cannot repair a value an older client already cut. A field whose only difference is hidden
-  still holds at the same tier, and its reason says that only the hidden part of the address differs. Change any
-  password or signed link that was used in a model address.
+  still holds at the same tier, and its reason says that only a part of the address that is not shown differs. A value
+  over 4096 bytes that holds a URL is shown as `REDACTED`. Change any password or signed link that was used in a model address.

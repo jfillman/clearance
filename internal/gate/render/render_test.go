@@ -293,6 +293,21 @@ func TestRedactionComesBeforeTheCutForEveryShape(t *testing.T) {
 	}
 }
 
+// The work grows with the square of a value's length, and the value may come from any manifest: a long one is hidden whole.
+func TestAVeryLongValueWithAURLIsHiddenWhole(t *testing.T) {
+	for _, in := range []string{
+		strings.Repeat("a://", 250_000),
+		"https://u:" + strings.Repeat("p", maxRedactLen) + "@h/m",
+	} {
+		if got := RedactURL(in); got != "REDACTED" {
+			t.Errorf("%d bytes: got %d bytes", len(in), len(got))
+		}
+	}
+	if long := strings.Repeat("a", maxRedactLen+1); RedactURL(long) != long {
+		t.Error("a long value with no URL changed")
+	}
+}
+
 func TestModelValuesKeepAFieldWhoseOnlyDifferenceIsHidden(t *testing.T) {
 	old := map[string]any{"storageUri": "https://host/m?sig=one"}
 	nw := map[string]any{"storageUri": "https://host/m?sig=two"}

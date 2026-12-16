@@ -183,8 +183,9 @@ func modelReasons(ch ObjectChange) []Reason {
 		for _, v := range ch.Values {
 			if v.Field == f {
 				if redactURL(v.From) == redactURL(v.To) {
-					// Only what is hidden (a login, a query value) differs: the field changed, and the reason says so.
-					subject = fmt.Sprintf("%s: model changed, only the hidden part of the address differs (%s)", ch.Subject(), f)
+					// What differs is hidden (a login, a query value) or past the cut at MaxValueLen: the field changed, and the
+					// reason says so without claiming which.
+					subject = fmt.Sprintf("%s: model changed, only a part of the address that is not shown differs (%s)", ch.Subject(), f)
 					break
 				}
 				subject = fmt.Sprintf("%s: model changed from %s to %s (%s)", ch.Subject(), showValue(v.From), showValue(v.To), f)
