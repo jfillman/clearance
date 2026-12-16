@@ -743,6 +743,13 @@ recorded):
   `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added; removing one is
   tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
 
+  A profile section Clearance does not read (any key the agent-definition schema does not name) is compared whole too:
+  adding, changing or removing one is tier **2**, with a reason such as `profile.<section>`: "changed; Clearance does
+  not read this section". Removing one is tier 2 too, since the section may have been a restriction. Sections are
+  compared as canonical JSON, so the order of keys is not a change. For a section a policy bundle names in
+  [`profile_sections`](core.md#policy-bundles), the `apps` list is read (a new app is tier 3, one fewer is tier 1) and a
+  change to any other field of it is tier **2**; an `apps` that is not a list of strings is such a field.
+
 Answer: `{ok, problems: [{rule, path, message, hint}], tier, changes: [{field, change, tier}]}` (no tier when not ok).
 
 **The runtime catalog** (`runtimes.py`): the deployment hands Clearance the agent images it offers, each `{name, image (by

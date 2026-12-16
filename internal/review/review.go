@@ -418,6 +418,9 @@ func Classify(old, new map[string]any, reg Registry) (int, []Change) {
 	for _, k := range extra(ou, nu) {
 		add("triggers", "removed "+k, 1)
 	}
+	for _, c := range unreadChanges(unreadSections(old), unreadSections(new)) {
+		add(c.Field, c.Change, c.Tier)
+	}
 	if len(changes) == 0 {
 		add("definition", "no change in authority", 0)
 	}
@@ -479,6 +482,77 @@ func scopeFields() []string {
 		f = append(f, "profile."+k+".apps")
 	}
 	return f
+}
+
+// readSections are the profile keys the agent-definition schema names, each compared above. A test holds the two equal,
+// and a key missing here is compared whole, so one added to the schema only is never passed over.
+var readSections = map[string]bool{"tierCeiling": true, "tools": true, "repos": true, "models": true, "network": true,
+	"compute": true, "limits": true, "apis": true}
+
+// unread names a part of a profile Clearance does not read: a whole section, or one field of a section whose apps list
+// it does read (field holds the field's name then, which may be empty).
+type unread struct {
+	section string
+	isField bool
+	field   string
+}
+
+// unreadSections are the parts of a profile Clearance does not read, as canonical JSON. A key the schema does not name
+// is a platform's own section, unread whole, unless a policy bundle names it in profile_sections: then its apps list is
+// read (scopeSets) and every other field is not. An apps that is not a list of strings is one of those other fields.
+func unreadSections(doc map[string]any) map[unread]string {
+	out := map[unread]string{}
+	p, _ := get(doc, "profile").(map[string]any)
+	for k, v := range p {
+		if readSections[k] {
+			continue
+		}
+		section, ok := v.(map[string]any)
+		if !ok || !slices.Contains(vocab.Get().ProfileSections, k) {
+			out[unread{section: k}] = canonical(v)
+			continue
+		}
+		for f, x := range section {
+			if f != "apps" || !stringList(x) {
+				out[unread{k, true, f}] = canonical(x)
+			}
+		}
+	}
+	return out
+}
+
+func stringList(v any) bool {
+	l, ok := v.([]any)
+	return ok && !slices.ContainsFunc(l, func(x any) bool { _, s := x.(string); return !s })
+}
+
+// unreadChanges are the differences between two profiles' unread parts, all tier 2: nobody here can say what a part
+// meant, so a person does. A removed one counts as much as an added one, since it may have been a restriction.
+func unreadChanges(old, new map[unread]string) []Change {
+	parts := maps.Clone(old)
+	maps.Copy(parts, new)
+	var out []Change
+	for _, u := range slices.SortedFunc(maps.Keys(parts), func(a, b unread) int {
+		return cmp.Or(strings.Compare(a.section, b.section), strings.Compare(a.field, b.field), strings.Compare(old[a], old[b]))
+	}) {
+		was, had := old[u]
+		is, has := new[u]
+		how := "changed"
+		switch {
+		case had && has && was == is:
+			continue
+		case !had:
+			how = "added"
+		case !has:
+			how = "removed"
+		}
+		c := Change{"profile." + u.section, how + "; Clearance does not read this section", 2}
+		if u.isField {
+			c = Change{"profile." + u.section + "." + u.field, how + "; Clearance does not read this field of the section " + u.section, 2}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // knownTriggers are the trigger types the agent-definition schema names and closes. Any other type is a platform's own.

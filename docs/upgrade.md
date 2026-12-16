@@ -410,6 +410,12 @@ an edit until a person clears it, where it used to clear it by policy:
   binding key `k|brokerRef=b` replaced by the binding key `k` with the `brokerRef` `b`.
 - A repeated trigger of a known type: adding one more, or raising the `maxPerHour` of any of them. Only the last of
   several that differ in `maxPerHour` alone used to count.
+- A profile section Clearance does not read (a key the agent-definition schema does not name) added, changed or removed.
+- For a section a policy bundle names in `profile_sections`, a change to any field but its `apps` list, which keeps its
+  own rule.
+
+If your pipeline or a tool edits such sections, expect each of those releases to wait for a person. Reordering the keys
+of a section is not a change.
 
 Nothing is stored differently and no definition is refused that was accepted before. A change already cleared stays
 cleared.
