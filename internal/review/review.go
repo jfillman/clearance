@@ -564,7 +564,8 @@ func knownTrigger(t map[string]any) bool {
 }
 
 // triggerKey is review._trigger_key: every field but maxPerHour, sorted, "k=v" joined by "|". It is only the text a
-// reason shows for a trigger of a known type: two different triggers can share one, so nothing is compared by it.
+// reason shows for a trigger of a known type: two different triggers can share one, so nothing is compared by it, and
+// knownTriggerChanges shows their JSON instead when an added and a removed one do.
 func triggerKey(t map[string]any) string {
 	keys := make([]string, 0, len(t))
 	for k := range t {
@@ -588,10 +589,20 @@ func triggerList(doc map[string]any) []any {
 }
 
 // sameTriggers are the triggers of a known type that differ in maxPerHour at most: the text a reason shows for them
-// (triggerKey) and each one's maxPerHour (nil when it has none).
+// (triggerKey), their fields but maxPerHour, and each one's maxPerHour (nil when it has none).
 type sameTriggers struct {
-	text string
-	caps []any
+	text   string
+	fields map[string]any
+	caps   []any
+}
+
+// json is the canonical JSON of the one of them with this maxPerHour.
+func (s sameTriggers) json(maxPerHour any) string {
+	t := maps.Clone(s.fields)
+	if maxPerHour != nil {
+		t["maxPerHour"] = maxPerHour
+	}
+	return canonical(t)
 }
 
 // triggers are the triggers of a known type, by the canonical JSON of every field but maxPerHour.
@@ -605,14 +616,15 @@ func triggers(doc map[string]any) map[string]sameTriggers {
 		rest := maps.Clone(m)
 		delete(rest, "maxPerHour")
 		id := canonical(rest)
-		out[id] = sameTriggers{triggerKey(m), append(out[id].caps, m["maxPerHour"])}
+		out[id] = sameTriggers{triggerKey(m), rest, append(out[id].caps, m["maxPerHour"])}
 	}
 	return out
 }
 
 // knownTriggerChanges are the changes between two definitions' triggers of a known type: those added (tier 2), those
 // removed (tier 1), then each changed maxPerHour (higher or none is tier 2, lower is tier 1). Repeated triggers are
-// paired by cap, the equal ones first and then from the highest down; one left over was added or removed.
+// paired by cap, the equal ones first and then from the highest down; one left over was added or removed. Where an added
+// and a removed one would show the same text, both show their canonical JSON, so a reader can tell them apart.
 func knownTriggerChanges(old, new map[string]sameTriggers) []Change {
 	ids := map[string]string{}
 	for _, side := range []map[string]sameTriggers{old, new} {
@@ -623,7 +635,9 @@ func knownTriggerChanges(old, new map[string]sameTriggers) []Change {
 	order := slices.SortedFunc(maps.Keys(ids), func(a, b string) int {
 		return cmp.Or(strings.Compare(ids[a], ids[b]), strings.Compare(a, b))
 	})
-	var added, removed, capped []Change
+	type one struct{ text, json string }
+	var added, removed []one
+	var capped []Change
 	for _, id := range order {
 		text := ids[id]
 		was, is := unmatched(old[id].caps, new[id].caps), unmatched(new[id].caps, old[id].caps)
@@ -635,14 +649,25 @@ func knownTriggerChanges(old, new map[string]sameTriggers) []Change {
 			}
 			capped = append(capped, Change{"triggers", fmt.Sprintf("%s maxPerHour %s -> %s", text, pycompat.Str(was[i]), pycompat.Str(is[i])), w})
 		}
-		for range is[n:] {
-			added = append(added, Change{"triggers", "added " + text, 2})
+		for _, c := range is[n:] {
+			added = append(added, one{text, new[id].json(c)})
 		}
-		for range was[n:] {
-			removed = append(removed, Change{"triggers", "removed " + text, 1})
+		for _, c := range was[n:] {
+			removed = append(removed, one{text, old[id].json(c)})
 		}
 	}
-	return slices.Concat(added, removed, capped)
+	changes := func(how string, tier int, these, others []one) []Change {
+		var out []Change
+		for _, t := range these {
+			show := t.text
+			if slices.ContainsFunc(others, func(o one) bool { return o.text == t.text }) {
+				show = t.json
+			}
+			out = append(out, Change{"triggers", how + " " + show, tier})
+		}
+		return out
+	}
+	return slices.Concat(changes("added", 2, added, removed), changes("removed", 1, removed, added), capped)
 }
 
 // unmatched are the caps of a left when each equal one of b is taken away once, the highest first.

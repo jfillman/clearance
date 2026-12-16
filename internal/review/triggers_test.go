@@ -132,10 +132,14 @@ func TestAnUnknownTriggerWithNoCanonicalFormIsStillCompared(t *testing.T) {
 }
 
 // Two different triggers of a known type can share a triggerKey too. It is only the text a reason shows, so such a pair
-// is a change in authority like any other.
+// is a change in authority like any other, and its reasons show the JSON of each, which differs.
 func TestKnownTriggersThatShareATriggerKeyAreAChange(t *testing.T) {
 	a := `{"type": "event", "source": "rabbitmq", "exchange": "x", "bindingKey": "k|brokerRef=b", "maxPerHour": 4}`
 	b := `{"type": "event", "source": "rabbitmq", "exchange": "x", "bindingKey": "k", "brokerRef": "b", "maxPerHour": 4}`
+	json := map[string]string{
+		a: `{"bindingKey":"k|brokerRef=b","exchange":"x","maxPerHour":4,"source":"rabbitmq","type":"event"}`,
+		b: `{"bindingKey":"k","brokerRef":"b","exchange":"x","maxPerHour":4,"source":"rabbitmq","type":"event"}`,
+	}
 	text := "bindingKey=k|brokerRef=b|exchange=x|source=rabbitmq|type=event"
 	for _, x := range []string{a, b} {
 		if k := review.TriggerKey(decode(t, x)); k != text {
@@ -144,20 +148,27 @@ func TestKnownTriggersThatShareATriggerKeyAreAChange(t *testing.T) {
 	}
 	for _, c := range [][2]string{{a, b}, {b, a}} {
 		tier, ch := classify(withTriggers(t, c[0]), withTriggers(t, c[1]))
-		if want := []review.Change{{Field: "triggers", Change: "added " + text, Tier: 2},
-			{Field: "triggers", Change: "removed " + text, Tier: 1}}; tier != 2 || !reflect.DeepEqual(ch, want) {
+		if want := []review.Change{{Field: "triggers", Change: "added " + json[c[1]], Tier: 2},
+			{Field: "triggers", Change: "removed " + json[c[0]], Tier: 1}}; tier != 2 || !reflect.DeepEqual(ch, want) {
 			t.Errorf("%s to %s: tier %d, want 2\n got %v\nwant %v", c[0], c[1], tier, ch, want)
 		}
-		// Both at once are two triggers, so adding or dropping either is seen, and their order is not a change.
-		if tier, ch := classify(withTriggers(t, c[0]), withTriggers(t, a, b)); tier != 2 || len(ch) != 1 {
+		// Both at once are two triggers, so adding or dropping either is seen, and their order is not a change. One
+		// reason alone has no twin to be told from, so it keeps the text.
+		if tier, ch := classify(withTriggers(t, c[0]), withTriggers(t, a, b)); tier != 2 || len(ch) != 1 || ch[0].Change != "added "+text {
 			t.Errorf("a second one added beside %s: tier %d, want 2: %v", c[0], tier, ch)
 		}
-		if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, c[0])); tier != 1 || len(ch) != 1 {
+		if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, c[0])); tier != 1 || len(ch) != 1 || ch[0].Change != "removed "+text {
 			t.Errorf("the other dropped beside %s: tier %d, want 1: %v", c[0], tier, ch)
 		}
 	}
 	if tier, ch := classify(withTriggers(t, a, b), withTriggers(t, b, a)); tier != 0 {
 		t.Error(tier, ch)
+	}
+	// An added and a removed trigger whose texts differ keep them.
+	other := strings.Replace(b, `"k"`, `"j"`, 1)
+	if _, ch := classify(withTriggers(t, a), withTriggers(t, other)); !reflect.DeepEqual(ch, []review.Change{
+		{Field: "triggers", Change: "added " + strings.Replace(text, "=k|", "=j|", 1), Tier: 2}, {Field: "triggers", Change: "removed " + text, Tier: 1}}) {
+		t.Error(ch)
 	}
 	// The cap of each is its own: a higher one is not hidden by a lower one on the other.
 	higher, lower := strings.Replace(a, ": 4", ": 5", 1), strings.Replace(b, ": 4", ": 3", 1)

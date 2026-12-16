@@ -738,7 +738,8 @@ recorded):
   or API, wider network, fewer denied paths, sidecars, a different identity or owner, a new agent with a writing
   tool). Each reason names the field and the change. Triggers are compared whole, as canonical JSON: for the types
   Clearance knows (`manual`, `interval`, `alert` and `event`), every field but `maxPerHour`, whose own rule is that a
-  higher cap, or none, is tier **2** and a lower one tier **1**. A trigger of a type Clearance does not know (any
+  higher cap, or none, is tier **2** and a lower one tier **1**. Their reasons show the fields as short text, or the
+  trigger's JSON where an added and a removed one would read the same. A trigger of a type Clearance does not know (any
   other) is unread, so no change to it can be called narrower: adding one or changing any of its fields, a lower
   `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added; removing one is
   tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
