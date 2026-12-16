@@ -1580,7 +1580,8 @@ clearance-slack's own identity-provider key sets (their sign-in flows), which ke
 background after it starts, with `CREATE INDEX CONCURRENTLY` (`MapIndexes` in `internal/store/pg/indexes.go`):
 `clearance_evidence_obs_page` (observations, assessments, resolutions, verifications and audit gaps),
 `clearance_evidence_health_page` (health pages), and `clearance_evidence_health_src` and `clearance_evidence_health_ok`
-(the look-back). Until an index is valid the read keeps the older, slower plan: **coverage reads are slow until the
+(the look-back). Until an index is valid the read is slower (without
+`clearance_evidence_obs_page` a page reads every record written in the window): **coverage reads are slow until the
 indexes are valid**, which on a chain of millions of records can be many minutes after an upgrade. The core logs each
 build's start, finish and duration. To check them:
 

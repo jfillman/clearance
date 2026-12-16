@@ -383,7 +383,8 @@ func openReader(t *testing.T, dsn string) *PG {
 	return &PG{R: rd}
 }
 
-// insertRaw writes stored rows as they are (the schema first): v0-draft fixtures and the live chain dump.
+// insertRaw writes stored rows as they are (the schema first): v0-draft fixtures and the live chain dump. Each is written
+// at its own ts, as the core writes a record.
 func insertRaw(t testing.TB, dsn string, rows []map[string]any) {
 	t.Helper()
 	conn, err := pgx.Connect(bg, dsn)
@@ -399,8 +400,14 @@ func insertRaw(t testing.TB, dsn string, rows []map[string]any) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := conn.Exec(bg, "INSERT INTO clearance_evidence (seq, hash, prev_hash, record) VALUES ($1, $2, $3, $4::jsonb)",
-			r["seq"].(json.Number).String(), r["hash"], r["prev_hash"], string(text)); err != nil {
+		written := time.Now()
+		if ts, ok := r["ts"].(string); ok {
+			if at, err := time.Parse(time.RFC3339, ts); err == nil {
+				written = at
+			}
+		}
+		if _, err := conn.Exec(bg, "INSERT INTO clearance_evidence (seq, hash, prev_hash, record, written_at) VALUES ($1, $2, $3, $4::jsonb, $5)",
+			r["seq"].(json.Number).String(), r["hash"], r["prev_hash"], string(text), written); err != nil {
 			t.Fatal(err)
 		}
 	}
