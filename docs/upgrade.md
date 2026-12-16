@@ -443,6 +443,19 @@ still there is reported as out-of-band. Before you upgrade, look for such Jobs a
 [0.71.0](#0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job). If you upgrade from 0.70.0 or older with Applications held, go to
 0.72.0 first and let the old Jobs end.
 
+## 0.74.0: a change of an agent's first model waits for a person
+
+A launcher runs an agent on the first model its definition lists. From 0.74.0 a definition review (`POST /v1/definitions/review`) and the
+gate count any edit that changes which model is first as tier 2, the same as adding a model
+([clearance-api.md](clearance-api.md#reviewing-a-definition-and-its-release-v0200)). The gate holds a release with such
+an edit until a person clears it. Two edits used to clear by policy:
+
+- Reordering `profile.models` so that another model is first, which was tier 0, "no change in authority".
+- Removing the first model so that the next one takes its place, which was tier 1.
+
+A reorder that keeps the first model is still no change. Removing a model that is not the first, or every model, is still
+tier 1. A change already cleared stays cleared.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
