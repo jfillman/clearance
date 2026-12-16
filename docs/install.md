@@ -430,6 +430,23 @@ seconds and peak RSS from `/usr/bin/time`. The figures above are from one Apple 
 17.12 on the same machine over loopback, the machine shared with other work (load average 9 to 13), which is why the runs spread. A network hop to the database, slower disks or a
 cold cache will make them worse; run the script against your own database to size yours.
 
+## Sizing: writes and the ledger's catch-up
+
+`tools/recordload` measures what one core takes in through `POST /v1/records`, and how fast the
+[evidence ledger](core.md#the-evidence-ledger-c-3) is `current` again after its witness was away. It runs a core with the
+ledger on, a `clearance-witness` and PostgreSQL on one machine. The `record-load` workflow runs it weekly. The targets it is held to:
+
+| Target | Evaluated |
+|---|---|
+| 50 records/s for 20 minutes with a p99 write latency under 250 ms and no error | in a full-size run |
+| With the witness back, a backlog of 1,000,000 records not yet under a witnessed checkpoint is `current` in under 15 minutes | in a full-size run |
+| 100 records/s for 20 minutes without an error | in a full-size run; its latency is reported, without a target |
+| Table and index growth per million records | reported, without a target |
+
+In every rate the witness is stopped for the middle third. A full-size run is 20 minutes per rate and a backlog of
+1,000,000 records; a missed target fails it. A smaller run reports its numbers and says that the targets were not evaluated.
+
+No full-size run has been made yet: its numbers go here.
 ## Upgrade
 
 ```shell
