@@ -175,6 +175,7 @@ func (w *watcher) current(ctx context.Context, want int64, timeout time.Duration
 // sampler records the ledger's state once a second until stopped.
 type sampler struct {
 	mu         sync.Mutex
+	start      time.Time
 	timeline   []stateAt
 	maxPending int64
 	err        error
@@ -184,8 +185,7 @@ type sampler struct {
 
 func (w *watcher) sample(ctx context.Context) *sampler {
 	ctx, cancel := context.WithCancel(ctx)
-	s := &sampler{cancel: cancel, done: make(chan struct{})}
-	start := time.Now()
+	s := &sampler{start: time.Now(), cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		t := time.NewTicker(time.Second)
@@ -200,7 +200,7 @@ func (w *watcher) sample(ctx context.Context) *sampler {
 			if ctx.Err() != nil {
 				return
 			}
-			s.add(time.Since(start), state, pending, err)
+			s.add(time.Since(s.start), state, pending, err)
 			select {
 			case <-ctx.Done():
 				return
@@ -211,6 +211,7 @@ func (w *watcher) sample(ctx context.Context) *sampler {
 	return s
 }
 
+// add records one sample; the harness adds the moment it saw current itself, which the next sample may come too late for.
 func (s *sampler) add(at time.Duration, state string, pending int64, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

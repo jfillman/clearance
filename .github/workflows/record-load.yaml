@@ -68,7 +68,7 @@ jobs:
       - name: TEMPORARY, the same without a DSN (a docker PostgreSQL)
         if: always()
         run: |
-          "$RUNNER_TEMP/recordload" --out "$RUNNER_TEMP/record-load-docker" --rates 5 --duration 45s --backlog 1000 --checkpoint-interval 5s
+          "$RUNNER_TEMP/recordload" --out "$RUNNER_TEMP/record-load/docker" --rates 5 --duration 45s --backlog 1000 --checkpoint-interval 5s
           docker ps -a
       - if: always()
         run: cat "$RUNNER_TEMP/record-load/report.md" >> "$GITHUB_STEP_SUMMARY"

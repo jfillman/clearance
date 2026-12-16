@@ -529,6 +529,7 @@ func (h *harness) runRate(ctx context.Context, rate int, rep *report) error {
 		var current time.Time
 		if current, _, runErr = h.settled(ctx); runErr == nil {
 			res.SettleSeconds = current.Sub(ended).Seconds()
+			smp.add(current.Sub(smp.start), ledger.StateCurrent, 0, nil)
 		}
 	}
 	var sampleErr error
@@ -578,8 +579,8 @@ func (h *harness) outage(ctx context.Context) error {
 	return nil
 }
 
-// runDrain is the backlog phase. The drain starts from what a long witness outage leaves: the core up, every record in the
-// ledger's own log, and none of the backlog under a witnessed checkpoint.
+// runDrain is the backlog phase. The drain starts from what a long witness outage leaves: the core up and refused by the
+// witness's address, every record in the ledger's own log, and none of the backlog under a witnessed checkpoint.
 func (h *harness) runDrain(ctx context.Context, before map[string][3]int64, rep *report) error {
 	if err := h.witness.stop(30 * time.Second); err != nil {
 		return err
@@ -607,14 +608,18 @@ func (h *harness) runDrain(ctx context.Context, before map[string][3]int64, rep 
 	}); err != nil {
 		return err
 	}
-	m, err := h.watch.scrape(ctx)
-	if err != nil {
+	// The core asks the witness for the first time one checkpoint interval after its start. Until it has asked and got no
+	// answer the drain would time that interval, not the catch-up after an outage.
+	if err := h.watch.until(ctx, "the ledger to say "+ledger.StateWitnessUnavailable, 250*time.Millisecond, 2*h.o.interval+time.Minute, func() (bool, string, error) {
+		m, err := h.watch.scrape(ctx)
+		if err == nil {
+			d.StateBefore, d.PendingBefore, err = m.ledgerState()
+		}
+		return d.StateBefore == ledger.StateWitnessUnavailable, d.StateBefore, err
+	}); err != nil {
 		return err
 	}
-	if d.StateBefore, d.PendingBefore, err = m.ledgerState(); err != nil {
-		return err
-	}
-	if d.StateBefore == ledger.StateCurrent || d.PendingBefore < h.o.backlog {
+	if d.PendingBefore < h.o.backlog {
 		return fmt.Errorf("the ledger is %s with %d records pending before the witness starts: there is no backlog of %d to drain", d.StateBefore, d.PendingBefore, h.o.backlog)
 	}
 	logf("starting the witness: %s, %d records pending", d.StateBefore, d.PendingBefore)
@@ -625,11 +630,12 @@ func (h *harness) runDrain(ctx context.Context, before map[string][3]int64, rep 
 	if err == nil {
 		current, marked, err = h.settled(ctx)
 	}
-	var sampleErr error
-	d.Timeline, _, sampleErr = smp.stop()
 	if !current.IsZero() {
+		smp.add(current.Sub(smp.start), ledger.StateCurrent, 0, nil)
 		d.Seconds = current.Sub(t).Seconds()
 	}
+	var sampleErr error
+	d.Timeline, _, sampleErr = smp.stop()
 	rep.Drain = d
 	if err := errors.Join(err, sampleErr); err != nil {
 		return err
