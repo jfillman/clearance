@@ -149,7 +149,7 @@ statement reads the newest resolution record about an observation. The same rout
 lists those too, under the exception's cluster or workspace scope.
 
 Indexes (the core's schema): `clearance_evidence_observed` on `((record->>'scope'), seq)` for the five kinds (and `clearance_evidence_verification` for `observation.verification`), and
-`clearance_evidence_event` on provider, kind and `source.event_id` behind the core's de-duplication; `clearance_evidence_written` on `written_at` (the Map's lower bound: a record's `ts` is never before the time it was written).
+`clearance_evidence_event` on provider, kind and `source.event_id` behind the core's de-duplication; `clearance_evidence_written` on `written_at` (the Map's lower bound, 24 hours before the window: a runtime decision's `ts` is its evaluation's `context.now`, which may be ahead of the time it was written by the core's clock-skew setting, at most 24 hours).
 
 ### The coverage Map and the target registry
 
@@ -258,7 +258,7 @@ record) and `boundary`, takes `scope=<scope>` (one observed scope's records, rea
 (`bucket`, its epoch-aligned start) and a key, in time order, at most 10000 items.
 
 **Budget.** The Map is five fixed statements: `GateActivity` over the window's gate records (preceded by one index probe for the first seq written
-in the window), `ScopeCoverage` over the declared scopes' observations and assessments in the window, `HealthBeforeScopes` for their health, and
+since 24 hours before the window), `ScopeCoverage` over the declared scopes' observations and assessments in the window, `HealthBeforeScopes` for their health, and
 `Holding` for the changes holding. The four aggregates run at once (it waits for the slowest, not their sum, each under the store's
 `statement_timeout`). They hold four reader connections, and the pool defaults to five, so **at most one Map reads at a time**
 (`MaxConcurrentMapReads`): another waits for its turn within its own request's deadline, and the other endpoints keep a connection.
@@ -273,7 +273,7 @@ and `clearance_evidence_health_ok`, each predicate repeated word for word in `ma
 core, the deploy gate's only writer, must neither be down for that nor have its writes blocked. So the core starts and serves at once, then builds
 the eight in the background (only in the process that holds the writer lock), one at a time, with `CREATE INDEX CONCURRENTLY IF NOT EXISTS` on its own
 connection with no statement timeout (`pg.Store.BuildIndexes`; it logs each index's start, finish and duration). **Until an index exists the Map is
-slower:** the gate read is bounded to the records written since the window began (as it was before these indexes; a window with no record written in it is answered empty without a scan, which would miss only a gate record whose `ts` is later than its write, as a provider-reported one could be), but the observation and health
+slower:** the gate read is bounded to the records written since 24 hours before the window began (the most a gate record's `ts` can be ahead of its write; with no record written since then the answer is empty without a scan), but the observation and health
 reads walk the scope's records (seconds on a chain of tens of thousands, and a 503 `read failed` once a statement passes the 5 s `statement_timeout`).
 An interrupted build leaves an `INVALID` index that `IF NOT EXISTS` would skip for ever. At start the core finds an index of these names with
 `pg_index.indisvalid = false`; if another backend is still building it (a killed core's connection is noticed late) it waits for that build, so the work

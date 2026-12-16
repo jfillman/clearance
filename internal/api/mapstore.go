@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
 )
@@ -51,7 +52,7 @@ const gateTools = "('deploy.request', 'deploy.clear', 'deploy.deny', 'deploy.exp
 // wrote with a `policy` that is not an outcome. With clearance_evidence_gate built, the statement reads only the
 // records on that partial index (the gate predicate below, spelled as the index spells it), by ts range. Before it is
 // built, the statement reads the chain from the first record written at or after from, as it did before the index
-// existed: the cost is the window's records, not the whole chain.
+// existed, less the clock-skew limit: the cost is the records of the window and of one day more, not the whole chain.
 func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]GateRow, bool, error) {
 	b := &q{}
 	with := b.evidenceScope(v)
@@ -60,17 +61,18 @@ func (s *PG) GateActivity(ctx context.Context, v *Viewer, from, to string) ([]Ga
 	if err != nil {
 		return nil, false, fmt.Errorf("api: gate activity from %q", from)
 	}
-	// Bounded below by the first record written at or after from (clearance_evidence_written, which exists from the
-	// first start of any version): a record's ts is stamped when it is written, so none with ts >= from was written
-	// long before from. This is what keeps the statement off the older chain until clearance_evidence_gate is built.
+	// Bounded below by the first record written at or after from less decide.MaxClockSkewLimit (clearance_evidence_written,
+	// which exists from the first start of any version). A runtime decision's ts is its evaluation's context.now, which
+	// may be ahead of the core's clock by the clock-skew setting, so a record can be written before from with a ts after
+	// it. The limit, not the setting: the record may have been written under an earlier, larger one. This is what keeps the statement off the older chain until clearance_evidence_gate is built.
 	// The first seq is read on its own so that the statement carries it as a plain number: as a subselect the planner
 	// guesses a third of the chain and walks it with a table scan.
-	lo, found, err := s.firstSeqWrittenAt(ctx, fromT)
+	lo, found, err := s.firstSeqWrittenAt(ctx, fromT.Add(-decide.MaxClockSkewLimit))
 	if err != nil {
 		return nil, false, err
 	}
 	if !found {
-		return nil, false, nil // nothing was written in the window, so nothing in it has gate activity
+		return nil, false, nil // nothing was written since, so nothing in the window has gate activity
 	}
 	b.add("e.seq >= " + b.arg(lo))
 	b.add("e.record->>'ts' >= " + b.arg(from))

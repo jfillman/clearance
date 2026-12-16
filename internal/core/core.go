@@ -505,7 +505,7 @@ func ParseTokenTTL(v string, every time.Duration) (time.Duration, error) {
 }
 
 // MaxClockSkewLimit is the largest clock-skew bound a deployment may set.
-const MaxClockSkewLimit = 24 * time.Hour
+const MaxClockSkewLimit = decide.MaxClockSkewLimit
 
 // ErrSkewOffNeedsMemory refuses a core with the clock-skew check off on a durable store.
 var ErrSkewOffNeedsMemory = errors.New("the clock-skew check may be off (0) only with --memory: a decision " +
