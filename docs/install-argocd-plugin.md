@@ -203,6 +203,11 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   it, switch the Application's source to the plugin by hand, as in [Gating one Application](#gating-one-application).
 - **Run `doctor`** in the sidecar (`oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp --
   clearance-cmp doctor`).
+- **A Role for `inferenceservices`.** Syncing a KServe `InferenceService` needs the controller's service account to be
+  allowed to write it in the target namespace. A user-defined instance has no such right by default, and the sync fails with
+  `inferenceservices.serving.kserve.io is forbidden` (seen in a live check). Add a Role and RoleBinding with the
+  `serving.kserve.io` group, resource `inferenceservices`, verbs `get`, `list`, `watch`, `create`, `update`, `patch` and
+  `delete`, bound to the controller; the YAML is in [install-openshift.md](install-openshift.md#5-the-plugin-on-openshift-gitops).
 
 The PreSync wait Job the plugin creates for a held change runs as UID and GID 65532 by default. On `restricted-v2` set
 `CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart: the Job then sets no UID, GID

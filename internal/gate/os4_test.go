@@ -156,6 +156,29 @@ func TestStorageURIChangeReasonNamesOldAndNew(t *testing.T) {
 	}
 }
 
+func TestAddedInferenceServiceReasonSaysWhatTheModelIs(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "from": "", "to": "s3://models/llama/v2"}})
+	o["op"] = "added"
+	c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+	var got []string
+	for _, r := range c.Reasons {
+		if r.Rule == "model-change" {
+			got = append(got, r.Subject)
+		}
+	}
+	if len(got) != 1 || !strings.Contains(got[0], `model is "s3://models/llama/v2" (/spec/predictor/model/storageUri)`) || strings.Contains(got[0], "changed") {
+		t.Fatalf("reasons %q", got)
+	}
+	// With no values an added InferenceService keeps only its kind reason.
+	o2 := inferenceService(nil, nil)
+	o2["op"] = "added"
+	c = f.register(t, "ci", change(map[string]any{"objects": objs(o2)}))
+	if hasRule(c, "model-change") {
+		t.Fatalf("a model reason without values: %v", c.Reasons)
+	}
+}
+
 func TestRuntimeAndFormatChangesAreModelChangesWithoutValues(t *testing.T) {
 	f := newGate(t)
 	c := f.register(t, "ci", change(map[string]any{"objects": objs(inferenceService(

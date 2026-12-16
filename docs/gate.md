@@ -1867,8 +1867,13 @@ class: a capacity change is `availability` (the class table above) and an exposu
   `clearance register` reads the old and new values from the two rendered trees and sends them as `objects[].values`
   (an optional list of `{field, from, to}`, at most 8, each value at most 512 bytes; only string values; the schema
   is `schemas/change-request.schema.json`). A URL's credentials (`user:pass@`) are replaced by `REDACTED@` in the reason. A
-  change registered without values names the field only (`model changed (/spec/predictor/model/storageUri)`). The Argo CD plugin
-  registers the rendered tree as added objects and sends no values, so there the reason names the field only.
+  change registered without values says only that the field changed (`model changed (/spec/predictor/model/storageUri)`).
+- An **added** `InferenceService` has no before, so its reason names the model it is being changed to: `InferenceService
+  ns/name: model is "s3://models/llama/v2" (/spec/predictor/model/storageUri)`. The Argo CD plugin registers its rendered
+  tree as added objects with no base render, so on that path every `InferenceService` is added: the plugin sends, as
+  `objects[].values`, each model field's new value (`from` empty), and the reason shows the new model only, never the old
+  one. `clearance register` shows old and new, because it diffs the two rendered trees. Every other kind is tiered as
+  before, and the plugin's values are not a new trust source: the core classifies the object as it always did.
 
 **Unknown cluster-scoped kinds.** A changed object with no namespace whose kind no table names (not a tier-3 kind, not a kind
 in `opclass.json`) is tier 2 by default, as before. `CLEARANCE_UNKNOWN_CLUSTER_TIER=3` (chart value

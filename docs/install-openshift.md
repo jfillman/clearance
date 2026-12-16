@@ -242,6 +242,28 @@ or repo-server volumes, append these instead (`oc edit`, or `oc patch --type jso
 `argocd.applicationControllerServiceAccount` in the agent values to that instance's, and patch that instance's own `ArgoCD`
 resource. The agent chart also prints this patch after install when `notes.openshiftGitops` is set (the preset sets it).
 
+A user-defined, namespace-scoped Argo CD instance, and a cluster-scoped one whose controller was narrowed, cannot create
+KServe `InferenceService` objects until its controller's service account has a Role for them in each namespace the
+Application deploys them to (seen in a live check: the sync failed with `inferenceservices.serving.kserve.io is
+forbidden`). Bind the controller (`<namespace>/<instance>-argocd-application-controller`) to a Role like this one:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: clearance-gitops-inferenceservices, namespace: redhat-ods-applications}
+rules:
+  - apiGroups: ["serving.kserve.io"]
+    resources: ["inferenceservices"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: clearance-gitops-inferenceservices, namespace: redhat-ods-applications}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: clearance-gitops-inferenceservices}
+subjects:
+  - {kind: ServiceAccount, name: openshift-gitops-argocd-application-controller, namespace: openshift-gitops}
+```
+
 ## 6. Protect the Applications
 
 **Read.** An Application opts in with the annotation `<prefix>protect: "true"` (exactly that value) on an Application of a
