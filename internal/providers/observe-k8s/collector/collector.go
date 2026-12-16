@@ -73,6 +73,9 @@ type Config struct {
 	// Latency is how far behind the source this reader is by design (CloudWatch, Log Analytics): a watch change waits
 	// this much longer for its audit event. Webhook: 0.
 	Latency time.Duration
+	// MetricsLabelLimit is how many distinct object kinds, and how many actors, get their own series in
+	// clearance_observe_exceptions_total; later ones count as other. Default DefaultMetricsLabelLimit.
+	MetricsLabelLimit int
 
 	Watches []WatchSpec
 	WatchNS []string // namespaces the namespaced watches cover
@@ -105,6 +108,9 @@ func (c *Config) defaults() {
 	}
 	if c.MaxHeld <= 0 {
 		c.MaxHeld = 1000
+	}
+	if c.MetricsLabelLimit <= 0 {
+		c.MetricsLabelLimit = DefaultMetricsLabelLimit
 	}
 	if c.Log == nil {
 		c.Log = slog.New(slog.NewTextHandler(discard{}, nil))
@@ -184,6 +190,8 @@ type Collector struct {
 	cache *Cache
 	gaps  *Gaps
 
+	metrics *metrics
+
 	commitMu  sync.Mutex // serializes meta + cursor writes (the processor's and the health loop's)
 	mu        sync.Mutex
 	meta      meta
@@ -219,7 +227,8 @@ func New(cfg Config, d Deps) (*Collector, error) {
 		return nil, errors.New("collector: a cluster, a queue, a pipeline and a core are required")
 	}
 	c := &Collector{cfg: cfg, d: d, pipe: d.Pipeline, cache: NewCache(d.Pipeline.CanonicalHash),
-		gaps: NewGaps(cfg.GapGrace + cfg.Latency), seqs: map[string]int64{}, watchOK: map[string]time.Time{}, appSynced: map[string]bool{}}
+		gaps: NewGaps(cfg.GapGrace + cfg.Latency), seqs: map[string]int64{}, watchOK: map[string]time.Time{}, appSynced: map[string]bool{},
+		metrics: newMetrics(cfg.MetricsLabelLimit)}
 	if m := d.Queue.Meta(); len(m) > 0 {
 		if err := json.Unmarshal(m, &c.meta); err != nil {
 			return nil, fmt.Errorf("collector: the queue's meta: %w", err)
@@ -400,6 +409,7 @@ func (c *Collector) ProcessOnce(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	c.metrics.committed(b.delta)
 	c.inflight = nil
 	return int(b.delta.Events), nil
 }
@@ -645,6 +655,7 @@ func (c *Collector) Flush(ctx context.Context) error {
 	var errs []error
 	for _, x := range excs {
 		c.cfg.Log.Info("exception", "id", x.ID, "kind", x.Kind, "actor", x.Actor, "resources", x.Resources, "severity", x.Severity, "resolution", x.Resolution)
+		c.metrics.exception(x)
 		if len(x.Events) == 0 {
 			continue
 		}

@@ -364,9 +364,17 @@ type Store struct {
 
 	// mark is MarkCheckpointed's cursor (internal/store/pg/ledger.go).
 	mark markCursor
+
+	written store.Written // the records appended since Open, by kind and source
 }
 
-var _ store.Store = (*Store)(nil)
+var (
+	_ store.Store          = (*Store)(nil)
+	_ store.WrittenCounter = (*Store)(nil)
+)
+
+// Written counts the records this store appended and committed (store.WrittenCounter).
+func (s *Store) Written() *store.Written { return &s.written }
 
 // Open opens the writer: takes the lock (store.ErrWriterLocked if another writer has it), migrates (the versioned list, after the version guard), verifies
 // the chain from genesis and reads its head. It then reads the chain-suspect markers (CF-7): an uncleared one opens the store in
@@ -619,6 +627,7 @@ func (s *Store) atomic(ctx context.Context, fn func(t *tx) error) (err error) {
 	s.headMu.Lock()
 	s.committed = t.head
 	s.headMu.Unlock()
+	s.written.Add(t.written)
 	return nil
 }
 
@@ -680,6 +689,8 @@ type tx struct {
 	// ctx is Atomic's own: detached from the caller's cancellation and bounded by WriteTimeout. Every statement of the
 	// transaction runs on it, whatever context the caller passes, so a hung statement still ends at the bound.
 	ctx context.Context
+	// written is the labels of the records appended so far: counted only if the transaction commits.
+	written []store.WrittenKey
 }
 
 func (t *tx) lock() error {
@@ -716,6 +727,7 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 		return nil, fmt.Errorf("%w: %v", ErrRoundTrip, err)
 	}
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: hash}
+	t.written = append(t.written, store.WrittenKeyOf(rec, w))
 	return rec, nil
 }
 

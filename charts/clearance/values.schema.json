@@ -594,6 +594,30 @@
     "core": {
       "type": "object",
       "properties": {
+        "alerts": {
+          "type": "object",
+          "properties": {
+            "exceptionSurge": {
+              "type": "object",
+              "description": "ClearanceExceptionSurge: off by default; needs core.alerts.enabled and 7 days of Prometheus retention.",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "factor": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100
+                },
+                "minPerHour": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
         "metricsListen": {
           "type": "string",
           "pattern": "^$|:[0-9]{1,5}$",

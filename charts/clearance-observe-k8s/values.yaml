@@ -227,6 +227,17 @@ rules:
   # Node names whose kubelets may mint pod tokens without an exception. A node not listed stays visible as out-of-band.
   kubeletNodes: []
 
+# CLEARANCE_OBSERVE_METRICS_LISTEN: host:port of a separate listener for /metrics (events received and filtered by rule,
+# exceptions by kind and actor, the queue's size and age; docs/observe-k8s.md, "Metrics"); "" is off.
+# Unauthenticated, and the actor label names service accounts and people: set it to ":PORT" (all interfaces) only together
+# with networkPolicy.metricsFrom naming who may scrape. Set, the container declares that port (metrics); with
+# networkPolicy.enabled and no metricsFrom the policy blocks it, so nothing can reach it.
+metricsListen: ""
+metrics:
+  # How many object kinds, and how many actors, get their own series in clearance_observe_exceptions_total (1 to 100): the
+  # first that many seen since the start; later ones count as "other".
+  labelLimit: 20
+
 healthInterval: 1m
 gapGrace: 3m
 # A write that names a grant the collector does not know yet (a grant is cleared a moment before Argo CD stamps and applies
@@ -265,6 +276,9 @@ networkPolicy:
   clearanceCIDRs: []
   clearancePorts: [80, 443]
   clearancePeers: []
+  # NetworkPolicyPeers allowed to scrape /metrics on the port of metricsListen (your Prometheus's pods or namespace).
+  # Empty: no rule is added, so with metricsListen set nothing may reach that port.
+  metricsFrom: []
 
 resources:
   requests: {cpu: 50m, memory: 64Mi}

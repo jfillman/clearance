@@ -48,9 +48,17 @@ type Store struct {
 	closed  bool
 
 	syncNoteRows atomic.Int64 // note rows SyncNotes returned (SyncNoteRowsRead)
+
+	written store.Written // the records appended since New, by kind and source
 }
 
-var _ store.Store = (*Store)(nil)
+var (
+	_ store.Store          = (*Store)(nil)
+	_ store.WrittenCounter = (*Store)(nil)
+)
+
+// Written counts the records this store appended and committed (store.WrittenCounter).
+func (s *Store) Written() *store.Written { return &s.written }
 
 // ErrClosed is returned after Close.
 var ErrClosed = errors.New("memory: store closed")
@@ -116,6 +124,7 @@ func (s *Store) Atomic(ctx context.Context, fn func(tx store.Tx) error) (err err
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.records = append(s.records, t.records...)
+	s.written.Add(t.written)
 	s.head = t.head
 	for id, c := range t.changes {
 		s.changes[id] = c
@@ -171,6 +180,7 @@ type tx struct {
 	done    bool
 	head    evidence.Checkpoint
 	records [][]byte
+	written []store.WrittenKey // the labels of records, counted only if the transaction commits
 	changes map[string]store.Change
 	defs    *[]store.Definition
 	targets map[string]store.TargetSet
@@ -205,6 +215,7 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 		return nil, err
 	}
 	t.records = append(t.records, full)
+	t.written = append(t.written, store.WrittenKeyOf(rec, w))
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: rec["hash"].(string)}
 	return rec, nil
 }

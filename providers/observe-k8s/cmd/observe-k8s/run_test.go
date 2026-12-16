@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,7 +186,7 @@ func runEnv(t *testing.T) {
 		"OBSERVE_LISTEN", "OBSERVE_HEALTH_LISTEN", "OBSERVE_TLS_CERT", "OBSERVE_TLS_KEY", "OBSERVE_CLIENT_CA", "OBSERVE_ALLOWED_CLIENT",
 		"OBSERVE_SOURCE", "OBSERVE_RECEIVER_FORMAT", "OBSERVE_READER", "OBSERVE_READER_FILE", "POD_NAMESPACE", "POD_SERVICE_ACCOUNT",
 		"OBSERVE_HEARTBEAT_CONFIGMAP", "OBSERVE_CANARY_SECRET", "OBSERVE_POLICY_CONFIGMAP", "OBSERVE_WATCH", "OBSERVE_WATCH_NAMESPACES",
-		"CLEARANCE_GRANT_API", "CLEARANCE_CA_FILE", "KUBERNETES_SERVICE_PORT"} {
+		"CLEARANCE_GRANT_API", "CLEARANCE_CA_FILE", "CLEARANCE_OBSERVE_METRICS_LISTEN", "KUBERNETES_SERVICE_PORT"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
@@ -250,6 +251,9 @@ func TestRunFlagAndConfigRefusals(t *testing.T) {
 		"rules file missing":     {append(good(), "--rules", filepath.Join(t.TempDir(), "absent")), "no such file"},
 		"rules do not parse":     {append(good(), "--rules", badRules), "the rule set"},
 		"grant api has no slash": {good("--grant-api", "clearance"), "--grant-api is <group>/<version>"},
+		"metrics listen no port": {good("--metrics-listen", "nonsense"), "is not host:port"},
+		"label limit zero":       {good("--metrics-label-limit", "0"), "is not from 1 to 100"},
+		"label limit too high":   {good("--metrics-label-limit", "101"), "is not from 1 to 100"},
 		// every earlier check passed: the first thing run needs from the cluster is its in-cluster identity
 		"not in a cluster": {good(), "not in a cluster"},
 	} {
@@ -257,6 +261,37 @@ func TestRunFlagAndConfigRefusals(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
+	}
+}
+
+// The metrics listener opens only when asked, on its own port, and closes with the collector.
+func TestServeMetricsOnlyWhenAsked(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	errc := make(chan error, 1)
+	if addr, err := serveMetrics(ctx, "", h, errc); addr != nil || err != nil {
+		t.Fatalf("unset: listening on %v (%v)", addr, err)
+	}
+	addr, err := serveMetrics(ctx, "127.0.0.1:0", h, errc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://" + addr.String() + "/metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "ok" {
+		t.Fatalf("%q", b)
+	}
+	if _, err := serveMetrics(ctx, addr.String(), h, errc); err == nil {
+		t.Fatal("a port in use was accepted")
+	}
+	stop()
+	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+		t.Fatal(err)
 	}
 }
 

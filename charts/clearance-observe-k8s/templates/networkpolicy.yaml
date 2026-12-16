@@ -17,6 +17,13 @@ spec:
       ports:
         - {port: {{ .Values.webhook.port }}, protocol: TCP}
         - {port: 8080, protocol: TCP}
+    {{- if and .Values.metricsListen .Values.networkPolicy.metricsFrom }}
+    # Prometheus scrapes /metrics: the named peers, that port only (metricsListen, networkPolicy.metricsFrom).
+    - from:
+        {{- toYaml .Values.networkPolicy.metricsFrom | nindent 8 }}
+      ports:
+        - {port: {{ include "observe.metricsPort" . }}, protocol: TCP}
+    {{- end }}
   egress:
     - to: [{namespaceSelector: {}}]
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}, {port: 5353, protocol: UDP}, {port: 5353, protocol: TCP}]

@@ -14,7 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 // ledgerFiles writes a throwaway log key and a witness policy naming url; the keys are made here, not real.
@@ -132,6 +134,16 @@ func TestMetricsWriteTheLedgerOnlyWhenItIsOn(t *testing.T) {
 	m := scrape(off)
 	if strings.Contains(m, "clearance_ledger_") {
 		t.Fatalf("ledger off, but ledger series are written:\n%s", m)
+	}
+	// The store's counter is on the listener too.
+	if err := off.Store.Atomic(context.Background(), func(tx store.Tx) error {
+		_, err := tx.Append(context.Background(), store.Event{"tool": "targets.load"}, evidence.Core("test"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := `clearance_records_written_total{kind="targets.load",source="core"} 1` + "\n"; !strings.Contains(scrape(off), want) {
+		t.Fatalf("no %q in\n%s", want, scrape(off))
 	}
 	if !strings.Contains(m, `clearance_gate_holding{reason="evidence-wait"} 0`+"\n") || !strings.Contains(m, `clearance_gate_holding{reason="approvals"} 0`+"\n") {
 		t.Fatalf("no gate holding series:\n%s", m)

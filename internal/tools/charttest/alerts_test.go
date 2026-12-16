@@ -117,13 +117,68 @@ func TestCoreAlertsRefused(t *testing.T) {
 	}
 }
 
+// The exception surge alert is its own opt-in inside the opt-in: no group without it, its thresholds from the values, and
+// refused without core.alerts.enabled or with a threshold that could never be met.
+func TestCoreExceptionSurgeAlert(t *testing.T) {
+	on := []string{"--set", "core.alerts.exceptionSurge.enabled=true"}
+	surge := func(args ...string) any {
+		rule := find(render(t, alertArgs(args...)...), "PrometheusRule", "t-clearance-core")
+		for _, g := range get(rule, "spec", "groups").([]any) {
+			if get(g, "name") == "clearance-ingest" {
+				return get(g, "rules", 0)
+			}
+		}
+		return nil
+	}
+	if r := surge(); r != nil {
+		t.Fatalf("rendered with exceptionSurge.enabled unset: %v", r)
+	}
+	r := surge(on...)
+	if r == nil || get(r, "alert") != "ClearanceExceptionSurge" || get(r, "labels", "severity") != "warning" || get(r, "for") != "30m" {
+		t.Fatalf("the surge rule: %v", r)
+	}
+	expr := get(r, "expr").(string)
+	for _, want := range []string{"[1h])) > 50)", "> 10 * ", "[7d])) / 168", `{namespace="clearance", app_kubernetes_io_instance="t", kind="deploy.exception"}`} {
+		if !strings.Contains(expr, want) {
+			t.Errorf("no %q in %s", want, expr)
+		}
+	}
+	expr = get(surge(append(on, "--set-json", "core.alerts.exceptionSurge.factor=2.5", "--set", "core.alerts.exceptionSurge.minPerHour=200")...), "expr").(string)
+	if !strings.Contains(expr, "[1h])) > 200)") || !strings.Contains(expr, "> 2.5 * ") {
+		t.Errorf("the thresholds are not the values': %s", expr)
+	}
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"alerts off":  {append([]string{"-f", valuesFile("full-values.yaml"), "--set", "core.metricsListen=:9090"}, on...), "needs core.alerts.enabled"},
+		"factor 0":    {alertArgs(append(on, "--set", "core.alerts.exceptionSurge.factor=0")...), "factor"},
+		"factor 168":  {alertArgs(append(on, "--set", "core.alerts.exceptionSurge.factor=168")...), "factor"},
+		"unknown key": {alertArgs(append(on, "--set", "core.alerts.exceptionSurge.minPerDay=1")...), "minPerDay"},
+	} {
+		if out, err := helm(t, tc.args...); err == nil || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: %v %q; want a refusal mentioning %q", name, err, out, tc.want)
+		}
+	}
+}
+
+// The surge rule through promtool, against seven days of history.
+func TestCoreExceptionSurgePromtool(t *testing.T) {
+	promtoolTest(t, "testdata/core-alerts-surge-promtool.yaml", "--set", "core.alerts.exceptionSurge.enabled=true")
+}
+
 // The rendered rules, run through promtool's rule unit tests: each alert fires and does not fire. Skipped without promtool.
 func TestCoreAlertRulesPromtool(t *testing.T) {
+	promtoolTest(t, "testdata/core-alerts-promtool.yaml")
+}
+
+func promtoolTest(t *testing.T, testsFile string, args ...string) {
+	t.Helper()
 	bin, err := exec.LookPath("promtool")
 	if err != nil {
 		t.Skip("promtool is not on PATH")
 	}
-	rule := find(render(t, alertArgs()...), "PrometheusRule", "t-clearance-core")
+	rule := find(render(t, alertArgs(args...)...), "PrometheusRule", "t-clearance-core")
 	if rule == nil {
 		t.Fatal("no PrometheusRule")
 	}
@@ -135,7 +190,7 @@ func TestCoreAlertRulesPromtool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "rules.yaml"), b, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tests, err := os.ReadFile("testdata/core-alerts-promtool.yaml")
+	tests, err := os.ReadFile(testsFile)
 	if err != nil {
 		t.Fatal(err)
 	}

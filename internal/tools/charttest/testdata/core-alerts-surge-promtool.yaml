@@ -1,0 +1,57 @@
+# promtool test rules for ClearanceExceptionSurge (core.alerts.exceptionSurge, the default factor 10 and minPerHour 50). One
+# sample every 6 minutes: 1680 of them are the 7 days (168h) of history the rule compares with.
+rule_files:
+  - rules.yaml
+evaluation_interval: 6m
+tests:
+  - name: more than a tenfold rise above the floor fires once it has held for 30m, summed over senders
+    interval: 6m
+    input_series:
+      # 10 an hour for 168h, then 120 an hour, 60 of them from each of two senders.
+      - series: 'clearance_records_written_total{pod="a",namespace="clearance",app_kubernetes_io_instance="t",kind="deploy.exception",source="argocd-agent"}'
+        values: '0+1x1680 1686+6x40'
+      - series: 'clearance_records_written_total{pod="a",namespace="clearance",app_kubernetes_io_instance="t",kind="deploy.exception",source="terraform-detector"}'
+        values: '0x1680 6+6x40'
+      # Another kind, always far above both thresholds: not counted.
+      - series: 'clearance_records_written_total{pod="a",namespace="clearance",app_kubernetes_io_instance="t",kind="observation",source="observe-k8s"}'
+        values: '0+1000x1721'
+    alert_rule_test:
+      - eval_time: 167h
+        alertname: ClearanceExceptionSurge
+        exp_alerts: []
+      - eval_time: 169h
+        alertname: ClearanceExceptionSurge
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: ClearanceExceptionSurge
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: clearance, app_kubernetes_io_instance: t}
+            exp_annotations:
+              summary: "Clearance is recording far more deployment exceptions than usual"
+              description: "About 120 deploy.exception records were written in the last hour: more than 10 times the hourly average of the last 7 days, and more than 50 an hour. See which sender writes them with sum by (source) (increase(clearance_records_written_total{kind='deploy.exception'}[1h])), then read its newest exceptions; docs/core.md, Exception surge."
+  - name: the same rise below the floor does not fire
+    interval: 6m
+    input_series:
+      # 1 an hour, then 40 an hour.
+      - series: 'clearance_records_written_total{pod="a",namespace="clearance",app_kubernetes_io_instance="t",kind="deploy.exception",source="argocd-agent"}'
+        values: '0+0.1x1680 172+4x40'
+    alert_rule_test:
+      - eval_time: 170h
+        alertname: ClearanceExceptionSurge
+        exp_alerts: []
+  - name: a steady high rate does not fire, nor does a new pod that carries it on, nor another release's surge
+    interval: 6m
+    input_series:
+      - series: 'clearance_records_written_total{pod="a",namespace="clearance",app_kubernetes_io_instance="t",kind="deploy.exception",source="argocd-agent"}'
+        values: '0+10x1680 stale'
+      - series: 'clearance_records_written_total{pod="b",namespace="clearance",app_kubernetes_io_instance="t",kind="deploy.exception",source="argocd-agent"}'
+        values: '_x1680 0+10x40'
+      - series: 'clearance_records_written_total{pod="x",namespace="clearance",app_kubernetes_io_instance="other",kind="deploy.exception",source="argocd-agent"}'
+        values: '0x1680 100+100x40'
+    alert_rule_test:
+      - eval_time: 168h
+        alertname: ClearanceExceptionSurge
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: ClearanceExceptionSurge
+        exp_alerts: []

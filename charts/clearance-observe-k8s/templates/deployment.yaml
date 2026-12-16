@@ -61,6 +61,10 @@ spec:
             {{- if .Values.heartbeat.canarySecret.enabled }}
             - --canary-secret={{ .Values.heartbeat.canarySecret.name }}
             {{- end }}
+            {{- if .Values.metricsListen }}
+            - --metrics-listen={{ .Values.metricsListen }}
+            - --metrics-label-limit={{ int (.Values.metrics | default dict).labelLimit | default 20 }}
+            {{- end }}
             {{- with .Values.auditPolicyMirror }}
             - --policy-configmap={{ . }}
             {{- end }}
@@ -79,6 +83,9 @@ spec:
           ports:
             - {name: audit, containerPort: {{ .Values.webhook.port }}}
             - {name: health, containerPort: 8080}
+            {{- if .Values.metricsListen }}
+            - {name: metrics, containerPort: {{ include "observe.metricsPort" . }}}
+            {{- end }}
           readinessProbe:
             httpGet: {path: /readyz, port: health}
           livenessProbe:

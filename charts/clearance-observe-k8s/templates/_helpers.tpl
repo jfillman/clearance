@@ -109,3 +109,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- join "\n" $parts -}}
 {{- end -}}
+
+{{/* The port of metricsListen, as a decimal number: the value ends in ":<port>" with a numeric port from 1 to 65535 (a named port
+cannot be declared as a containerPort or a NetworkPolicy port) that is not one the pod already listens on. */}}
+{{- define "observe.metricsPort" -}}
+{{- $v := toString .Values.metricsListen -}}
+{{- if not (regexMatch ":[0-9]{1,5}$" $v) }}{{ fail (printf "metricsListen %q must end in a numeric port such as :9102 (a named port cannot be declared on the container or the NetworkPolicy)" $v) }}{{ end -}}
+{{- $p := regexFind "[0-9]+$" $v | atoi -}}
+{{- if or (lt $p 1) (gt $p 65535) }}{{ fail (printf "metricsListen %q: the port must be from 1 to 65535" $v) }}{{ end -}}
+{{- if or (eq $p 8080) (eq $p (int .Values.webhook.port)) }}{{ fail (printf "metricsListen %q: the port is already the pod's health port (8080) or webhook.port (%d)" $v (int .Values.webhook.port)) }}{{ end -}}
+{{- $p -}}
+{{- end -}}
