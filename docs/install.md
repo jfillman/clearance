@@ -105,7 +105,7 @@ One replica only. The names below are examples.
    ```
 
    The Service is `<release>-clearance-witness` on port 8080, so `witness-clearance-witness.clearance-witness.svc:8080`
-   here. The witness's state volume is a claim, not scratch space: keep it. [Chart README](../charts/clearance-witness/README.md).
+   here. The witness's state volume is a claim, not scratch space: keep it. [Chart README](https://github.com/jfillman/clearance/blob/main/charts/clearance-witness/README.md).
 
 4. Point the core at it and upgrade the `clearance` release. The vkey is the witness's public key from step 1:
 

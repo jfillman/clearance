@@ -31,7 +31,8 @@ From 1.0 the version follows semantic versioning and a breaking change to a stab
 
 - The next version is read off `changes/`: `go run ./tools/changelog` prints the section the next release gets
   (`tools/changelog/main.go`, `changes/README.md`).
-- Tooling does not enforce the added/changed rule: no check for it exists in `tools/changelog`, `internal/release`
-  or the workflows (as of this record), so review holds it. Releases before this record do not all follow it (0.69.1, for example,
-  has `Added` and `Changed` sections).
+- The patch rule is enforced (`CheckBump` in `internal/release/fragments.go`): `go run ./tools/changelog -release X.Y.Z`
+  refuses a patch version when an entry is anything but `fixed` or `security`, and `go test ./internal/release/` checks
+  the changelog section of the version in `VERSION`, so a release PR edited by hand fails CI. Releases before this
+  record do not all follow the rule (0.69.1, for example, has `Added` and `Changed` sections) and are not rechecked.
 - Patch release lines (ADR 0002) carry fixes only, cherry-picked from `main`.
