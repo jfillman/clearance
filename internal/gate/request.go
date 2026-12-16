@@ -516,6 +516,9 @@ func parseValues(v any) ([]FieldValue, bool) {
 			}
 			*dst = str
 		}
+		// Whatever the client sent, no URL credential is kept: the stored change, its description and every output
+		// that carries the objects hold the redacted value, as the reason does.
+		fv.From, fv.To = redactUserinfo(fv.From), redactUserinfo(fv.To)
 		if !strings.HasPrefix(fv.Field, "/") {
 			return nil, false
 		}

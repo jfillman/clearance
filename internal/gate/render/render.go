@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -312,12 +313,21 @@ func AddedModelValues(doc any) []FieldValue {
 	return ModelValues(nil, doc, pointers)
 }
 
+// cut redacts a URL's credentials first, then bounds the value: the cut can then not take away the "@" the redaction
+// needs, and what is cut off is never the password.
 func cut(s string) string {
+	s = RedactUserinfo(s)
 	if len(s) > MaxValueLen {
 		return s[:MaxValueLen]
 	}
 	return s
 }
+
+var userinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s]*@`)
+
+// RedactUserinfo replaces a URL's credentials ("user:pass@") with "REDACTED@". A value with no "@" after the scheme
+// is returned as it is.
+func RedactUserinfo(v string) string { return userinfo.ReplaceAllString(v, "${1}REDACTED@") }
 
 // stringAt is the string at a JSON pointer, if there is one.
 func stringAt(doc any, ptr string) (string, bool) {

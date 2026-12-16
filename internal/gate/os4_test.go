@@ -1,6 +1,7 @@
 package gate_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -217,5 +218,84 @@ func TestUnknownClusterScopedKindTier(t *testing.T) {
 	c = f.register(t, "ci", change(map[string]any{"objects": objs(obj("Widget", "w", "changed", []string{"/spec/x"}, nil, "example.com/v1"))}))
 	if c.Tier != 2 {
 		t.Fatalf("namespaced unknown kind: tier %d, want 2", c.Tier)
+	}
+}
+
+// A URL's credentials sent in objects[].values are not kept: not in the stored row, not in a read of the change, not in
+// the reason, whatever the client sent and for changed and added objects alike.
+func TestModelValueCredentialsAreNotStored(t *testing.T) {
+	const pw = "hunter2secret"
+	raw := "https://user:" + pw + "@models.example/llama/v2"
+	for _, op := range []string{"changed", "added"} {
+		t.Run(op, func(t *testing.T) {
+			f := newGate(t)
+			from := "s3://models/llama/v1"
+			if op == "added" {
+				from = ""
+			}
+			o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "from": from, "to": raw}})
+			o["op"] = op
+			if op == "changed" {
+				o["fields"] = []string{"/spec/predictor/model/storageUri"}
+			}
+			c := f.register(t, "ci", change(map[string]any{"objects": objs(o)}))
+			row, err := f.st.Change(f.ctx, c.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shown, _ := json.Marshal(c)
+			read, _ := json.Marshal(f.get(t, c.ID))
+			for name, b := range map[string][]byte{"stored row": row.Record, "registered view": shown, "read view": read} {
+				if strings.Contains(string(b), pw) {
+					t.Errorf("%s holds the credentials: %s", name, b)
+				}
+				if !strings.Contains(string(b), "https://REDACTED@models.example/llama/v2") {
+					t.Errorf("%s lacks the redacted value: %s", name, b)
+				}
+			}
+			for _, r := range f.records(t, "") {
+				if b, _ := json.Marshal(r); strings.Contains(string(b), pw) {
+					t.Errorf("a record holds the credentials: %s", b)
+				}
+			}
+		})
+	}
+}
+
+// A refused request does not echo a value in its error.
+func TestRefusedValueDoesNotEchoCredentials(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "to": "https://u:pw123456@h/" + strings.Repeat("x", 600)}})
+	o["op"] = "added"
+	_, err := f.svc.Register(f.ctx, principals["ci"], change(map[string]any{"objects": objs(o)}))
+	if err == nil || strings.Contains(err.Error(), "pw123456") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// A change stored before the fix, with a raw value in its row, is the same change when registered again (its id does
+// not take the values), and a read of it shows no credentials.
+func TestChangeStoredBeforeTheFixRegistersAgainAndIsRedactedOnRead(t *testing.T) {
+	f := newGate(t)
+	o := inferenceService(nil, []any{map[string]any{"field": "/spec/predictor/model/storageUri", "from": "", "to": "https://u:pw123456@h/m"}})
+	o["op"] = "added"
+	body := change(map[string]any{"objects": objs(o)})
+	first := f.register(t, "ci", body)
+	row, _ := f.st.Change(f.ctx, first.ID)
+	old := strings.ReplaceAll(string(row.Record), "https://REDACTED@h/m", "https://u:pw123456@h/m")
+	if old == string(row.Record) {
+		t.Fatal("the row holds no value to make raw")
+	}
+	var c gate.Change
+	if err := json.Unmarshal([]byte(old), &c); err != nil {
+		t.Fatal(err)
+	}
+	f.seed(t, &c)
+	again := f.register(t, "ci", body)
+	if again.ID != first.ID {
+		t.Fatalf("registered again as %s, not %s", again.ID, first.ID)
+	}
+	if b, _ := json.Marshal(f.get(t, first.ID)); strings.Contains(string(b), "pw123456") {
+		t.Fatalf("a read shows the credentials: %s", b)
 	}
 }

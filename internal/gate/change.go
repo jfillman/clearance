@@ -268,6 +268,13 @@ func FromRecord(raw []byte) (*Change, error) {
 	if err := json.Unmarshal(raw, &c); err != nil {
 		return nil, fmt.Errorf("gate: change record: %w", err)
 	}
+	// A row stored before the core redacted model values may hold a URL's credentials: they are not shown. The row
+	// itself is not rewritten here.
+	for i := range c.Objects {
+		for j, v := range c.Objects[i].Values {
+			c.Objects[i].Values[j].From, c.Objects[i].Values[j].To = redactUserinfo(v.From), redactUserinfo(v.To)
+		}
+	}
 	return c.View(), nil
 }
 

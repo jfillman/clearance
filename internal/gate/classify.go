@@ -2,7 +2,6 @@ package gate
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -200,9 +199,7 @@ func showValue(v string) string {
 	return strconv.Quote(redactUserinfo(v))
 }
 
-var userinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s]*@`)
-
-func redactUserinfo(v string) string { return userinfo.ReplaceAllString(v, "${1}REDACTED@") }
+func redactUserinfo(v string) string { return render.RedactUserinfo(v) }
 
 func allMetadata(fields []string) bool {
 	for _, f := range fields {

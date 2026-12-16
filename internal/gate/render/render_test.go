@@ -188,3 +188,20 @@ func TestAddedModelValuesHaveOnlyTheNewSide(t *testing.T) {
 		t.Errorf("a non-string value: %+v", got)
 	}
 }
+
+// The redaction comes before the cut: a cut cannot remove the "@" the pattern needs, and a long password is not kept.
+func TestModelValuesRedactBeforeTheCut(t *testing.T) {
+	long := "https://user:" + strings.Repeat("p", 600) + "@models.example/m"
+	got := ModelValues(map[string]any{"storageUri": "s3://a"}, map[string]any{"storageUri": long}, []string{"/storageUri"})
+	if len(got) != 1 || got[0].To != "https://REDACTED@models.example/m" {
+		t.Fatalf("%+v", got)
+	}
+	added := AddedModelValues(map[string]any{"spec": map[string]any{"storageUri": "https://u:" + strings.Repeat("q", 520) + "@h/m"}})
+	if len(added) != 1 || strings.Contains(added[0].To, "qq") || added[0].To != "https://REDACTED@h/m" {
+		t.Fatalf("%+v", added)
+	}
+	// A value already cut by an older client has no "@" left: the core cannot know it held a password.
+	if got := RedactUserinfo("https://user:ppppp"); got != "https://user:ppppp" {
+		t.Fatalf("%q", got)
+	}
+}
