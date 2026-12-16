@@ -46,7 +46,7 @@ schema are allowed and are claimed unless the writer verified them.
 
 | Group | Fields | Notes |
 | --- | --- | --- |
-| Identities | `provider`, `principal`, `agent`, `session`, `parent`, `task_id`, `initiator`, `surface`, `model_version` | `provider` {name, version[, conformance]} is required (`conformance` from the provider's registration, C-1); `initiator` {sub, iss} optional; `surface` {via, ref} optional (revision 7, G4, claimed: [the surface of a person's write](#the-surface-of-a-persons-write-revision-7-g4)); `model_version` optional (revision 3, AP-C1): a run's pinned model version on its records, the answering model on a `model.call` outcome |
+| Identities | `provider`, `principal`, `agent`, `session`, `parent`, `task_id`, `initiator`, `surface`, `model_version` | `provider` {name, version[, conformance]} is required (`conformance` from the provider's registration, C-1); `initiator` {sub, iss} optional; `surface` {via, ref} optional (revision 7, G4, claimed: [the surface of a person's write](#the-surface-of-a-persons-write-revision-7-g4)); `model_version` optional (revision 3, AP-C1): on a run's records the model its definition lists first, on a `model.call` outcome the model that answered ([which to read](#the-flight-recorder-fields-revision-3-ap-c1-ap-c2)) |
 | Source | `subject`, `tool`, `args_sha256`, `change`, `source` | `subject` required (null when there is none); `tool` is the operation or event type; arguments are never stored, only their digest |
 | Target | `boundary`, `target`, `app`, `destination` | `boundary` is `runtime` or `deployment`; `destination` {cluster, environment, application} optional |
 | Provenance | `provenance` | optional {level, signals[{name, tag}]} |
@@ -176,7 +176,7 @@ claimed: the core sees neither the model provider's answer nor the run's clock, 
 
 | Field | On | Set by the Autopilot gateway from |
 | --- | --- | --- |
-| `model_version` | `session.open`, `run.launch`, `run.finish`, `run.delete` (provider records) | the run's pinned model: its definition's first model through the deployment's model route (`MODEL_ROUTES` alias to upstream model) |
+| `model_version` | `session.open`, `run.launch`, `run.finish`, `run.delete` (provider records) | its definition's first model through the deployment's model route (`MODEL_ROUTES` alias to upstream model), as the gateway recorded it. It does not prove which model the run used: the run's `model.call` outcomes name the model that answered |
 | `model_version` | a `model.call` outcome | the model that answered, as the provider named it in its answer (`model` in the Messages API response), else the route's upstream model |
 | `preflight` | a run's records, as `model_version` | the definition's Preflight result: `pass` or `fail` once A-6 scores definitions, `not-run` until then, with `definition` (its name) and `cases` |
 | `usage` | a `model.call` outcome | the provider's usage block (input, output, cache write, cache read tokens, every one present, 0 when absent) and `charged_tokens`, the call's weighted charge: `ceil(input + output + 1.25 * cache_creation + 0.1 * cache_read)` (Autopilot `modelproxy.USAGE_WEIGHTS`). The session's `model_tokens` budget counts it up to its limit; a call that overruns the budget trips the session's breaker, and the record keeps the whole charge, so a run's sum equals its budget used unless it overran |
