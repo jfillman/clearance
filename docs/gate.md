@@ -508,7 +508,10 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   Service selector, or an `ExternalName` Service, or keep them outside the protected namespace). The controller-manager,
   an HPA's `scale` write and people are not matched. Cluster-scoped, it refuses the controller's **UPDATE of a Namespace (or of its `status` or `finalize`
   subresource, which carry the labels too) that carries `clearance.hangar.io/protected=true` and would no longer**: the label is the gate's namespace selector, so
-  removing it would lift the gate. It finds the protected namespace through `namespaceObject` and the old Namespace,
+  removing it would lift the gate. The same rule covers the controller's **DELETE of a Namespace that carries the label**: deleted and
+  created again without it, the namespace would be out of the gate too. (The API serves no DELETE on `status` or `finalize`, so
+  only the Namespace itself is matched.) It covers the Namespace object, not what is in it: Argo CD's delete of an ordinary
+  object in a protected namespace is not refused. It finds the protected namespace through `namespaceObject` and the old Namespace,
   not a `namespaceSelector`, because a selector on a Namespace UPDATE is matched against the new labels. Its binding
   follows `gate.enforce` like the others (Warn or Deny, always Audit).
 - **Unprotecting a namespace.** A person with RBAC on Namespaces removes the label by hand,
@@ -518,6 +521,15 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   of that change is refused and the application shows the refusal, which is the intended signal. The person's change
   is an ordinary API write, so the cluster's audit log records who made it. Once the label is gone, Argo's write of the
   Namespace without it is admitted.
+- **Retiring a protected namespace.** The same order: a person removes the label first (the command above), then the Application is
+  deleted, or the Namespace is dropped from Git and pruned. If the application self-heals and the Namespace in Git carries the label, pause
+  self-heal (or auto-sync) first, as above. Without that step Argo CD's delete of the Namespace is refused in Deny: an Application being
+  deleted with its resources **stays stuck deleting**, with the refusal in its conditions, and its other resources may already be
+  gone; a prune fails the sync. To release it, remove the label first. For an Application being deleted, then refresh it: Argo CD tries
+  the delete again and it is admitted. For a refused prune a refresh is not enough, since it starts no sync: run a new sync with prune
+  (`argocd app sync <app> --prune`). If the agent labelled the namespace (its `protected-by` label is `optin`), opt the Application out first and wait for
+  the agent to take the label off: while the Application still asks for protection, the agent puts a label removed by hand back. In
+  Warn the delete goes through with a warning and an audit entry. A person's own delete of the Namespace is never matched.
 - **`clearance-grant-writer`** admits CREATE and UPDATE (and `/status`) of a ClearanceGrant only from
   `system:serviceaccount:clearance-system:clearance-argocd-agent`. It matches DELETE too: the agent, and two of the
   cluster's own controllers, `system:serviceaccount:kube-system:namespace-controller` (it deletes the grants with their
@@ -540,8 +552,9 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   ConfigMap and Deployment, an update; a carried tree's hash, below); refuse (unlisted, wrong hash on create and update, no stamp, `generateName`
   with no name, expired grant, grant with no status, two active grants, no active grant); not matched (another
   writer, another service account, an unprotected namespace, a labelled Namespace object); `clearance-argocd-limits`
-  (Argo's `scale` and `status` writes, Endpoints and EndpointSlices, and removal of the protected label refused; the
-  controller-manager's Endpoints and EndpointSlice writes, an HPA's `scale`, and a person's removal of the label admitted);
+  (Argo's `scale` and `status` writes, Endpoints and EndpointSlices, removal of the protected label and deletion of a Namespace that carries it refused; the
+  controller-manager's Endpoints and EndpointSlice writes, an HPA's `scale`, a person's removal of the label or deletion of the
+  Namespace, and Argo's deletion of a Namespace without the label admitted);
   grant writes (agent only, status included, the CRD's schema); the audit annotation in the API server's audit log; no
   CEL error in any response.
 - **The injected wait Job (G-ARGO-4).** The CMP adds an unstamped PreSync Job labelled
