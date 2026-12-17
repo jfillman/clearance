@@ -733,8 +733,8 @@ recorded):
   globs).
 - **classify** `old` to `doc`: tier **0** no change in authority (instructions, framework label); **1** narrows only
   (fewer tools, lower ceiling, smaller limits, fewer repos, apps, models or triggers, smaller network or compute, the
-  agent removed); **2** spends more or runs more (larger limits, a new trigger or higher cap, a new model or runtime
-  image, larger compute, a new read tool); **3** touches more (a higher ceiling, a new writing tool, a new repo, app
+  agent removed); **2** spends more or runs more (larger limits, a new trigger or higher cap, a new model, first model
+  or runtime image, larger compute, a new read tool); **3** touches more (a higher ceiling, a new writing tool, a new repo, app
   or API, wider network, fewer denied paths, sidecars, a different identity or owner, a new agent with a writing
   tool). Each reason names the field and the change. Triggers are compared whole, as canonical JSON: for the types
   Clearance knows (`manual`, `interval`, `alert` and `event`), every field but `maxPerHour`, whose own rule is that a
@@ -743,6 +743,12 @@ recorded):
   other) is unread, so no change to it can be called narrower: adding one or changing any of its fields, a lower
   `maxPerHour` included, is tier **2**, reported as the old trigger removed and the new one added; removing one is
   tier **1**. The order of the list does not matter; a repeated trigger counts as one more.
+
+  The order of `models` matters for the first one only, since a launcher runs the agent on the first model its definition
+  lists. When the first model changes, the review adds a tier **2** reason that names both: `profile.models`: "first model changed from
+  `<old>` to `<new>`". This holds for a reorder, for a model added in front, and for the first model removed so that the
+  next one takes its place. Reordering the rest is no change, and removing a model that is not the first stays tier
+  **1**. Removing every model is tier 1 too: the agent can then call none.
 
   A profile section Clearance does not read (any key the agent-definition schema does not name) is compared whole too:
   adding, changing or removing one is tier **2**, with a reason such as `profile.<section>`: "changed; Clearance does

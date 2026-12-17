@@ -18,14 +18,14 @@ tests:
       - eval_time: 26m
         alertname: ClearanceObserveAuditDetailMissing
         exp_alerts:
-          - exp_labels: {severity: warning, object_namespace: shop}
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, object_namespace: shop}
             exp_annotations:
               summary: "The audit policy does not record what changes in namespace shop"
               description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
       - eval_time: 69m
         alertname: ClearanceObserveAuditDetailMissing
         exp_alerts:
-          - exp_labels: {severity: warning, object_namespace: shop}
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, object_namespace: shop}
             exp_annotations:
               summary: "The audit policy does not record what changes in namespace shop"
               description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
@@ -49,21 +49,21 @@ tests:
       - eval_time: 16m
         alertname: ClearanceObserveAuditDetailMissing
         exp_alerts:
-          - exp_labels: {severity: warning, object_namespace: shop}
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, object_namespace: shop}
             exp_annotations:
               summary: "The audit policy does not record what changes in namespace shop"
               description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
       - eval_time: 42m
         alertname: ClearanceObserveAuditDetailMissing
         exp_alerts:
-          - exp_labels: {severity: warning, object_namespace: shop}
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, object_namespace: shop}
             exp_annotations:
               summary: "The audit policy does not record what changes in namespace shop"
               description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
       - eval_time: 45m
         alertname: ClearanceObserveAuditDetailMissing
         exp_alerts:
-          - exp_labels: {severity: warning, object_namespace: shop}
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, object_namespace: shop}
             exp_annotations:
               summary: "The audit policy does not record what changes in namespace shop"
               description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."

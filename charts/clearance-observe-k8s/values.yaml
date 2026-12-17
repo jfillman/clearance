@@ -249,7 +249,7 @@ alerts:
   labels: {}
   # ClearanceObserveExceptionSurge (warning): the exceptions of the last hour for one actor and exception type
   # (clearance_observe_exceptions_total, summed over pods) are above factor times that series' hourly average of the last 7 days
-  # and above minPerHour, for 30m. An actor with no history has a low average, so only minPerHour holds it back; it needs 7 days
+  # and above minPerHour, for 30m. An actor with no history has a low average, so at first only minPerHour holds it back; it needs 7 days
   # of Prometheus retention to mean anything (docs/observe-k8s.md, "Exception surge").
   exceptionSurge:
     enabled: false

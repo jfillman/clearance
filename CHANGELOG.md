@@ -13,6 +13,68 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-17
+
+### Added
+
+- Metrics for what is written to the evidence chain, and for what the Kubernetes audit collector takes in and drops (Beta).
+  The core's metrics listener gains `clearance_records_written_total{kind,source}`: records appended, by record kind and by the
+  registered provider that wrote them (`core` for the core's own); a de-duplicated repeat is not counted. `observe-k8s` gains
+  an opt-in, unauthenticated `/metrics` listener (`--metrics-listen`, `CLEARANCE_OBSERVE_METRICS_LISTEN`; chart
+  `metricsListen` and `networkPolicy.metricsFrom`; off by default) with events received, events filtered by rule, exceptions by
+  exception, object kind and actor (the first `metrics.labelLimit` kinds and actors, default 20, get their own series and the
+  rest count as `other`), and the queue's size and oldest event. An optional warning in the core chart,
+  `ClearanceExceptionSurge` (`core.alerts.exceptionSurge.enabled`, default `false`, with `.factor` and `.minPerHour`), fires
+  when the `deploy.exception` records of the last hour are far above the average of the last 7 days; it needs 7 days of
+  Prometheus retention. With the new values unset, both charts render as before. See
+  [core.md](docs/core.md#exception-surge), [observe-k8s.md](docs/observe-k8s.md#metrics) and the runbook entry on
+  [finding a noisy actor](docs/observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write).
+
+- The evidence ledger reports its own trouble without Prometheus. The core appends an `audit.event` record with `action`
+  `ledger.state` when the ledger becomes `stalled`, `witness-unavailable` or `witness-rejected`, moves between those, or
+  recovers (at most one a minute; nothing for `current` and `checkpointing`)
+  ([core.md](docs/core.md#the-state-in-the-evidence-chain)). clearance-slack reads the core's `/readyz` and tells the `ops`
+  channel once when the ledger becomes unhealthy, at once when it moves to `witness-rejected`, every `slack.ledgerReminderEvery` (new chart value, default `6h`,
+  `CLEARANCE_SLACK_LEDGER_REMINDER`) while it stays so, and once when it recovers. Its message for a tier 3 change with
+  `evidence_wait` now says that approvals are complete and the change waits for the ledger, and asks nobody to clear it;
+  [consumers.md](docs/consumers.md#a-hold-that-waits-on-the-evidence-ledger) says other consumers must read that field.
+
+### Changed
+
+- An edit to an agent definition that changes which model is listed first now waits for a person. A launcher runs
+  the agent on the first model its definition lists, so the change is tier 2 in a definition review and at the gate, the same as adding a model,
+  and the reason names the old and the new first model. Reordering the list used to be tier 0, "no change in authority",
+  and removing the first model so that the next one takes its place used to be tier 1; policy cleared both. A reorder that
+  keeps the first model is still no change, and removing a model that is not the first, or every model, is still tier 1
+  ([docs/upgrade.md](docs/upgrade.md#0740-a-change-of-an-agents-first-model-waits-for-a-person)).
+
+- **Set the product domain before the next minor release.** Its default becomes `clearancehq.dev` there; nothing changes its
+  names in this release. An install that never set it keeps today's names with `productDomain: clearance.hangar.io` on the
+  clearance, clearance-argocd-agent and clearance-observe-k8s charts, and `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` on
+  the Argo CD plugin sidecar. Until it is set, the core, the api, the Argo CD agent, the grant-expiry webhook, observe-k8s
+  and the plugin each log one warning at start with the line to add, and the charts' install notes say the same
+  ([docs/upgrade.md](docs/upgrade.md#0740-name-the-product-domain-before-the-next-minor-release)).
+
+### Deprecated
+
+- The wait Job's old fixed name `clearance-awaiting-approval` in the `job-controller-wait-job` rule of the
+  `clearance-observe-k8s` chart (`D-wait-job-fixed-name`). Each Application's wait Job has had its own name,
+  `clearance-awaiting-approval-<suffix>`, since 0.71.0, and the rule accepts both. Earliest removal: 0.76.0, and not
+  before 2027-03-16 ([deprecations](docs/deprecations.md)).
+
+### Fixed
+
+- The clearance-argocd-agent chart takes the legacy product domain set by name as it takes an unset one. With
+  `admission.enabled` it refused to render unless `domainMigration.step` was 3, and at step 3 it renamed the admission policies.
+
+- Chart `clearance-argocd-agent`: the admission policy's exemption for the wait Job now accepts `waitJob.previousImage` as
+  well as `waitJob.image`, as the grant-expiry webhook and the agent's exception scan already did. A wait Job rendered
+  before an upgrade changed the image got a warning from the policy, and was refused with `gate.enforce: true`. Every other
+  condition of the exemption is unchanged; with `waitJob.previousImage` empty the policy renders as before, and with
+  `waitJob.image` empty there is still no exemption. With `admission.enabled`, a character in `waitJob.previousImage` that
+  the policy will not embed in an expression now fails the render, as for the other `waitJob` values. An installer that
+  renders the policy itself from `providers/argocd/crd/admission.yaml` finds a placeholder for the previous image there.
+
 ## [0.73.1] - 2026-12-16
 
 ### Fixed
