@@ -44,15 +44,16 @@ spec:
   groups:
     - name: clearance-observe
       rules:
-        # Summed over pods and object kinds, per (exception, actor), on both sides of the comparison so the two
+        # Summed over pods and object kinds, per collector, exception and actor (the namespace and instance labels stay on the alert, so
+        # that two collectors in surge for one actor are two alerts, not one), on both sides of the comparison so the two
         # sides match one to one. increase() takes a counter reset (a restarted pod) into account per series before the sum, and
         # the sum drops the pod label, so a new pod does not start a new history. 168 is the hours in 7 days.
         - alert: ClearanceObserveExceptionSurge
-          expr: (sum by (exception, actor) (increase({{ $found }}[1h])) > {{ $surge.minPerHour }}) > {{ $surge.factor }} * sum by (exception, actor) (increase({{ $found }}[7d])) / 168
+          expr: (sum by (namespace, app_kubernetes_io_instance, exception, actor) (increase({{ $found }}[1h])) > {{ $surge.minPerHour }}) > {{ $surge.factor }} * sum by (namespace, app_kubernetes_io_instance, exception, actor) (increase({{ $found }}[7d])) / 168
           for: 30m
           labels: {severity: warning}
           annotations:
             summary: "The Kubernetes collector is finding far more {{`{{ $labels.exception }}`}} exceptions than usual from {{`{{ $labels.actor }}`}}"
-            description: "About {{ $count }} exceptions of type {{`{{ $labels.exception }}`}} from {{`{{ $labels.actor }}`}} in the last hour: more than {{ $surge.factor }} times that actor's hourly average of the last 7 days, and more than {{ $surge.minPerHour }} an hour (an actor with no history has a low average, so only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
+            description: "About {{ $count }} exceptions of type {{`{{ $labels.exception }}`}} from {{`{{ $labels.actor }}`}} in the last hour: more than {{ $surge.factor }} times that actor's hourly average of the last 7 days, and more than {{ $surge.minPerHour }} an hour (an actor with no history has a low average, so at first only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
 {{- end }}
 {{- end }}

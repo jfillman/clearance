@@ -335,16 +335,17 @@ policy blocks the scrape (the render does not fail; the chart's NOTES say so): n
 `alerts.labels` go on the `PodMonitor` and the rule (the operator's selectors).
 
 **`ClearanceObserveExceptionSurge`** (warning, Beta) is a `PrometheusRule` the chart adds with `alerts.exceptionSurge.enabled`
-(default `false`; it needs `alerts.enabled`, and the chart refuses otherwise). For one actor and exception type (`sum by (exception, actor)` of
-`clearance_observe_exceptions_total`, over pods and kinds), it fires when the last hour has for 30 minutes been above
+(default `false`; it needs `alerts.enabled`, and the chart refuses otherwise). For one actor and exception type (`clearance_observe_exceptions_total`
+summed over pods and kinds), it fires when the last hour has for 30 minutes been above
 `alerts.exceptionSurge.factor` (default 10, above 0 and at most 100) times that series' hourly average of the last 7 days and
 above `alerts.exceptionSurge.minPerHour` (default 50). The summary names the actor; the description has the query for what else
 it writes and points to [the runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write). The rule selects the series of
-this release (its namespace and `app_kubernetes_io_instance`), so two collectors in one namespace stay apart.
+this release (its namespace and `app_kubernetes_io_instance`), and the alert carries those two labels, so two collectors stay apart.
 
-- **A new actor has no history**, so its average is low and only `minPerHour` holds it back: an actor that starts writing more
-  than that an hour fires, which is the point for a controller nobody has seen. The same holds for any series with less than 7
-  days of metrics or Prometheus retention.
+- **A new actor has no history**, so its average is low and at first only `minPerHour` holds it back: an actor that starts writing
+  more than that an hour fires, which is the point for a controller nobody has seen. Its own writes then raise the average: at a
+  steady rate the alert ends after 168 / `factor` hours (about 17 at the default 10). The same holds for any series with less than
+  7 days of metrics or Prometheus retention.
 - **Restarts do not reset the history of a name.** The sum is over pods and `increase()` takes a counter reset into account, so
   replicas and a restarted pod count together. The collector's counters start with the process and the first
   `metrics.labelLimit` actors seen get their own series: after a restart a different actor can be the one under `other`, and an

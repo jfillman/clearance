@@ -16,8 +16,7 @@ func observeAlertArgs(extra ...string) []string {
 	return append([]string{"--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "alerts.exceptionSurge.enabled=true"}, extra...)
 }
 
-// SC-6: with the alert values unset the chart renders what it did before: no PrometheusRule, and nothing else changed by
-// alerts.enabled alone (it only checks metricsListen).
+// SC-6: with the alert values unset, or set to false, the chart renders what it did before: no PodMonitor and no PrometheusRule.
 func TestObserveAlertsOffByDefault(t *testing.T) {
 	text, err := helmObserve(t)
 	if err != nil {
@@ -120,8 +119,8 @@ func TestObserveExceptionSurgeRenders(t *testing.T) {
 	expr := get(r, "expr").(string)
 	sel := `clearance_observe_exceptions_total{namespace="clearance-system", app_kubernetes_io_instance="t"}`
 	// The same grouping on both sides: they match one to one.
-	if strings.Count(expr, "sum by (exception, actor) (increase("+sel) != 2 {
-		t.Errorf("sum by (exception, actor) on both sides: %s", expr)
+	if strings.Count(expr, "sum by (namespace, app_kubernetes_io_instance, exception, actor) (increase("+sel) != 2 {
+		t.Errorf("the same sum by, with the collector's labels, on both sides: %s", expr)
 	}
 	for _, want := range []string{"[1h])) > 50) > 10 * ", "[7d])) / 168"} {
 		if !strings.Contains(expr, want) {
