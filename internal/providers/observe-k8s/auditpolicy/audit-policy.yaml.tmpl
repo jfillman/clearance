@@ -8,7 +8,7 @@
 #   2. Reads, the control plane's own loops, events, endpoints and leases are dropped: they are most of the volume and
 #      none of them changes what runs.
 #   3. Status writes are recorded at Metadata (the collector needs to know they happened, not their bodies).
-#   4. A write to desired state in a governed namespace, and a write to a cluster-scoped governed kind (RBAC,
+#   4. A write to desired state in a protected namespace, and a write to a cluster-scoped governed kind (RBAC,
 #      admission configuration, CRDs, Argo CD applications), is recorded at RequestResponse: the body is the diff.
 #   5. Every other write is recorded at Metadata. Everything else is dropped.
 apiVersion: audit.k8s.io/v1
@@ -67,7 +67,7 @@ rules:
         resources: ["*/status"]
 {{- end }}
 
-  # --- 4. Desired state in governed namespaces, and governed cluster-scoped kinds: with bodies ---
+  # --- 4. Desired state in protected namespaces, and governed cluster-scoped kinds: with bodies ---
 {{- if .ProtectedNamespaces }}
   - level: RequestResponse
     verbs: [create, update, patch, delete, deletecollection]

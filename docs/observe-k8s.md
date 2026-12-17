@@ -317,6 +317,7 @@ The names and label names are a contract (Beta, [consumers.md](consumers.md)). C
 | `clearance_observe_events_received_total` | counter | | Audit events taken in: written to the durable queue, from the webhook or a managed cluster's export. The collector's own heartbeat writes are among them. |
 | `clearance_observe_events_filtered_total` | counter | `rule`: the noise rule's name in the rule set, or `monitoring-exempt:<name>` for a named monitoring exemption | Events dropped as noise, counted when their batch is committed. A rule appears with its first event. The same counts are in the health record's `noise-filtered` check, which is durable; these restart with the process. |
 | `clearance_observe_exceptions_total` | counter | `exception`: `out-of-band`, `attempted-refused`, `monitoring-protection`, `drift` or `break-glass`. `kind`: the object's kind. `actor`: who wrote it, as the API server names them | Exceptions, counted when the pipeline closes them (every 20 minutes, and at shutdown), so one change of many events, or an apply and its revert, counts once. An exception over several kinds counts under its most severe event's. A change with no audit event (an audit gap) has no actor and is not counted here. |
+| `clearance_observe_undetailed_writes_total` | counter | `namespace`: each name in `--detail-namespaces` (the protected namespaces and the Argo CD namespace), and no other; there from the start at 0 | Writes the audit policy recorded without their content (below `Request`), so [the policy](#the-audit-policy) misses the namespace. Counted when their batch is committed, noise included. Not counted: a subresource write (status, scale), a Secret, a refused or dry-run write, and a write the pipeline counts as out of scope. The event's own `level` decides. A GKE log entry has none, so it is judged by whether it has a body, and a delete there is not counted. No series without `--detail-namespaces`. |
 | `clearance_observe_queue_bytes` | gauge | | The durable queue's size on disk. It includes handled events until their segment (16 MiB) is full, so up to 16 MiB with nothing waiting is normal. |
 | `clearance_observe_queue_oldest_seconds` | gauge | | The age of the oldest event not yet handled, 0 when there is none. It grows while the core cannot be reached. |
 
@@ -465,33 +466,37 @@ what is assessed, as for any source. The input's field names above are from the 
 
 ## The audit policy
 
-`observe-k8s policy render --namespaces shop,payments,argocd,kube-system` writes it (the template, `internal/providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
+`observe-k8s policy render --namespaces shop,payments,argocd` writes it (the template, `internal/providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
 is the documentation). First match wins:
 
 1. Secrets and `serviceaccounts/token` at `Metadata` (reads of Secrets dropped); token and access reviews dropped.
 2. **Dropped:** every read; the control-plane loops (scheduler, `system:apiserver`, kube-proxy, the endpoint
    controllers, the `system:nodes` group); events, endpoints, endpoint slices, leases; health and discovery URLs.
 3. Status writes at `Metadata`.
-4. **With bodies (`RequestResponse`):** writes (create, update, patch, delete, deletecollection) in the governed
-   namespaces (`--namespaces`), and to cluster-scoped governed kinds: RBAC (cluster roles and bindings), admission configuration, CRDs,
+4. **With bodies (`RequestResponse`):** writes (create, update, patch, delete, deletecollection) in the
+   namespaces it was rendered with (`--namespaces`), and to cluster-scoped governed kinds: RBAC (cluster roles and bindings), admission configuration, CRDs,
    Argo CD applications, namespaces.
 5. Every other write at `Metadata`; everything else dropped.
 
-**Render it with every namespace the rule set governs, not only the protected ones.** With the chart's rules those are
-`protectedNamespaces`, the Argo CD namespace and `rules.extraGovernedNamespaces` (default `kube-system`, whose writes then
-carry bodies too, so expect more audit volume); with `rules.override`, the namespaces under its `scope.governed`. Namespaces
-that are only watched (`watch.extraNamespaces`, `rules.platformGitops.namespaces`) need not be in it.
+**Render it with the protected namespaces and the Argo CD namespace**, and any other namespace that holds Argo CD Applications.
 
-A governed namespace the policy leaves out is recorded at `Metadata`: who wrote, when and to which object is known, and what
-changed is not. The observation has no after-state, and a rule that reads the object (a label, an annotation such as the
-grant's, an owner reference) may have nothing to read, so a routine controller can be reported as out-of-band.
+A namespace the policy leaves out is recorded at `Metadata`: who wrote, when and to which object is known, and what changed
+is not. The observation has no after-state, and a rule that reads the object (a label, an annotation such as the grant's, an
+owner reference) may have nothing to read, so a routine controller can be reported as out-of-band. That is how the other
+governed namespaces, `rules.extraGovernedNamespaces` (default `kube-system`), are recorded unless you render them too.
+Rendering them is your choice: it gives their writes a before and after, and it costs audit volume (`kube-system` is busy).
 
-So **adding a governed namespace is two steps**: the chart's values, and the API server's audit policy (render it again with
+The collector counts what arrives without its content in the protected namespaces and the Argo CD namespace
+(`--detail-namespaces`, `CLEARANCE_OBSERVE_DETAIL_NAMESPACES`, set by the chart; empty: nothing is judged) as
+`clearance_observe_undetailed_writes_total` ([Metrics](#metrics)). The list holds exact names: an entry with a glob character is
+skipped, and the collector logs that at start.
+
+So **adding a protected namespace is two steps**: the chart's values, and the API server's audit policy (render it again with
 the whole list, and replace the file on every control-plane node and the mirror,
 [runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). To hold a policy file to the list, in CI for example:
 
 ```sh
-observe-k8s policy check --namespaces shop,payments,argocd,kube-system audit-policy.yaml
+observe-k8s policy check --namespaces shop,payments,argocd audit-policy.yaml
 ```
 
 It exits non-zero and prints each namespace whose writes are not recorded at `Request` or `RequestResponse`. It tries a

@@ -315,16 +315,16 @@ func copyTimes(m map[string]time.Time) map[string]time.Time {
 	return o
 }
 
-// mirrorOK reads the audit policy mirror (a ConfigMap the operator keeps equal to the policy on the nodes) and runs the
-// Secret check on it. It says nothing about the policy file on a node, which a pod cannot read.
-func (c *Collector) mirrorOK(ctx context.Context) (bool, string) {
+// policyMirror reads the audit policy mirror: a ConfigMap the operator keeps equal to the policy on the nodes. It says
+// nothing about the policy file on a node, which a pod cannot read.
+func (c *Collector) policyMirror(ctx context.Context) ([]byte, error) {
 	ns, name, ok := strings.Cut(c.cfg.PolicyCM, "/")
 	if !ok {
-		return false, "the policy ConfigMap is namespace/name"
+		return nil, errors.New("the policy ConfigMap is namespace/name")
 	}
 	cm, err := c.d.Kube.Get(ctx, "/api/v1/namespaces/"+ns+"/configmaps/"+name)
 	if err != nil {
-		return false, "the policy mirror " + c.cfg.PolicyCM + " is not readable: " + err.Error()
+		return nil, fmt.Errorf("the policy mirror %s is not readable: %w", c.cfg.PolicyCM, err)
 	}
 	data, _ := cm["data"].(map[string]any)
 	var raw string
@@ -334,9 +334,18 @@ func (c *Collector) mirrorOK(ctx context.Context) (bool, string) {
 		}
 	}
 	if raw == "" {
-		return false, "the policy mirror has no audit-policy.yaml"
+		return nil, errors.New("the policy mirror has no audit-policy.yaml")
 	}
-	vs, err := c.d.Policy([]byte(raw))
+	return []byte(raw), nil
+}
+
+// mirrorOK runs the Secret check on the audit policy mirror.
+func (c *Collector) mirrorOK(ctx context.Context) (bool, string) {
+	raw, err := c.policyMirror(ctx)
+	if err != nil {
+		return false, err.Error()
+	}
+	vs, err := c.d.Policy(raw)
 	if err != nil {
 		return false, "the policy mirror does not parse: " + err.Error()
 	}

@@ -668,7 +668,49 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	}
 }
 
-// OS-10: the old chart's defaults, set as values, give the old chart's render (the rule order and the Deployment's rules
+// dropDetailFlag takes --detail-namespaces, which must be there once with this value, out of a render of the observe-k8s chart:
+// what is left is compared with a golden file older than the flag, so the flag is the only change an install sees.
+func dropDetailFlag(t *testing.T, docs map[string]obj, value string) {
+	t.Helper()
+	ctr, _ := get(docs["Deployment/<nil>/clearance-observe-k8s"], "spec", "template", "spec", "containers", 0).(obj)
+	args, _ := ctr["args"].([]any)
+	var rest []any
+	for _, a := range args {
+		if a != "--detail-namespaces="+value {
+			rest = append(rest, a)
+		}
+	}
+	if len(args)-len(rest) != 1 {
+		t.Fatalf("want --detail-namespaces=%s once in %v", value, args)
+	}
+	ctr["args"] = rest
+}
+
+// The audit policy must record the protected namespaces and the Argo CD namespace with their content, each named once;
+// the namespaces that are only watched or also governed are not judged, and the flag does not depend on the watches.
+func TestObserveK8sDetailNamespaces(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--set", "watch.extraNamespaces={logging}", "--set", "rules.extraGovernedNamespaces={kube-system,orders}",
+			"--set", "rules.platformGitops.namespaces={platform-gitops}"}, "app-gate-api-prod,argocd-apps"},
+		{[]string{"--set", "protectedNamespaces={shop,payments}", "--set", "argocd.namespace=argocd", "--set", "watch.enabled=false"}, "shop,payments,argocd"},
+		{[]string{"--set", "protectedNamespaces={argocd,shop}", "--set", "argocd.namespace=argocd"}, "argocd,shop"},
+	} {
+		var got []string
+		for _, a := range toStrings(get(container(t, find(renderObserve(t, c.args...), "Deployment", "clearance-observe-k8s")), "args")) {
+			if v, ok := strings.CutPrefix(a, "--detail-namespaces="); ok {
+				got = append(got, v)
+			}
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%v: %q, want %q", c.args, got, c.want)
+		}
+	}
+}
+
+// OS-10: the old chart's defaults, set as values, give the old chart's render but for --detail-namespaces (the rule order and the Deployment's rules
 // checksum included): a deployment that sets them sees no change. The second case has a map-form extraNoise entry after the
 // text-form ones: the rule file gains no blank or whitespace-only line, and its text is the old chart's byte for byte.
 func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
@@ -688,6 +730,7 @@ func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
 			// Compared as decoded documents (helm releases differ in how they space a render), with the rule set's text compared as
 			// bytes and the Deployment's checksum/rules, which is the hash of that text, included in the documents.
 			wantDocs, haveDocs := decodeDocs(t, string(golden)), decodeDocs(t, got)
+			dropDetailFlag(t, haveDocs, "app-gate-api-prod,argocd-apps")
 			if len(wantDocs) < 10 || !reflect.DeepEqual(wantDocs, haveDocs) {
 				t.Errorf("the render differs from the old chart's (%d and %d documents)", len(wantDocs), len(haveDocs))
 			}

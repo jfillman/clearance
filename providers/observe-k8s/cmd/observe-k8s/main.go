@@ -109,7 +109,7 @@ func policy(args []string, out io.Writer) error {
 	switch args[0] {
 	case "render":
 		fs := flag.NewFlagSet("policy render", flag.ContinueOnError)
-		nss := fs.String("namespaces", "", "the namespaces whose desired-state writes are recorded with bodies: every one the rule set governs, the Argo CD namespace included, comma-separated")
+		nss := fs.String("namespaces", "", "the namespaces whose desired-state writes are recorded with bodies: the protected namespaces and the Argo CD namespace, comma-separated")
 		groups := fs.String("status-groups", "", "API groups whose status writes drop to Metadata (default: the audit policy's built-in list)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -262,6 +262,7 @@ func run(args []string) error {
 		policyCM  = fs.String("policy-configmap", env("OBSERVE_POLICY_CONFIGMAP", ""), "namespace/name of a ConfigMap mirroring the live audit policy, to hold to the Secret rule (empty: none)")
 		watches   = fs.String("watch", env("OBSERVE_WATCH", ""), "resources to watch, items separated by semicolons: group/version/resource=Kind, with a trailing ,cluster for a cluster-scoped resource (v1/configmaps=ConfigMap;rbac.authorization.k8s.io/v1/clusterroles=ClusterRole,cluster)")
 		watchNS   = fs.String("watch-namespaces", env("OBSERVE_WATCH_NAMESPACES", ""), "the namespaces the namespaced watches cover, comma-separated")
+		detailNS  = fs.String("detail-namespaces", env("CLEARANCE_OBSERVE_DETAIL_NAMESPACES", ""), "the namespaces the audit policy must record with their content (the protected ones and the Argo CD namespace), comma-separated exact names: writes there that arrive without it are counted; empty: none is judged")
 		grantAPI  = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the ClearanceGrant CRD's group/version")
 		grantsOn  = fs.Bool("grants-enabled", true, "the cluster has the gate, so the ClearanceGrant CRD exists and its grants are listed (false: no gate on this cluster, no grant is listed, only break-glass windows are read)")
 		healthEv  = fs.Duration("health-interval", time.Minute, "the health record's interval")
@@ -342,7 +343,7 @@ func run(args []string) error {
 
 	cfg := collector.Config{Cluster: *cluster, Source: *source, Webhook: *reader == "", CompletenessClaimed: *complete,
 		Namespace: *namespace, ServiceAccount: *saName, HeartbeatCM: *hbCM, CanarySecret: *canary, PolicyCM: *policyCM,
-		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), Log: log,
+		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), DetailNS: list(*detailNS), Log: log,
 		MetricsLabelLimit: *labelMax}
 	cfg.Watches, err = parseWatches(*watches)
 	if err != nil {
@@ -356,7 +357,7 @@ func run(args []string) error {
 		if src, found = readers.ByName(*reader); !found {
 			return fmt.Errorf("--reader is eks, gke or aks")
 		}
-		cfg.Source, cfg.Latency = src.Name, src.Latency
+		cfg.Source, cfg.Latency, cfg.LevelInferred = src.Name, src.Latency, src.InfersLevel
 		if *latency > 0 {
 			cfg.Latency = *latency
 		}
@@ -383,6 +384,13 @@ func run(args []string) error {
 				return nil, err
 			}
 			return auditpolicy.Check(p), nil
+		},
+		PolicyDetail: func(raw []byte, namespaces []string) ([]string, error) {
+			p, err := auditpolicy.Parse(raw)
+			if err != nil {
+				return nil, err
+			}
+			return auditpolicy.Undetailed(p, namespaces), nil
 		}}
 	var rcv *receiver.Receiver
 	if *reader == "" {

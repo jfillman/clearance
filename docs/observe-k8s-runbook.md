@@ -54,14 +54,14 @@ expire; the collector reads them at start (restart it after replacing the Secret
 ## 2. The policy
 
 ```sh
-observe-k8s policy render --namespaces app-gate-api-prod,argocd,kube-system > audit-policy.yaml
-observe-k8s policy check --namespaces app-gate-api-prod,argocd,kube-system audit-policy.yaml
+observe-k8s policy render --namespaces app-gate-api-prod,argocd > audit-policy.yaml
+observe-k8s policy check --namespaces app-gate-api-prod,argocd audit-policy.yaml
 # must say: ok ... never records a Secret body, and: ok ... records writes with their content in ...
 ```
 
 (The binary is in the image, or `go run ./providers/observe-k8s/cmd/observe-k8s policy render ...` from a checkout of the
-release tag.) List every governed namespace: the chart's `protectedNamespaces`, the Argo CD
-namespace and `rules.extraGovernedNamespaces` (default `kube-system`); see [The audit policy](observe-k8s.md#the-audit-policy). **Never apply a policy `policy check` fails.**
+release tag.) List the chart's `protectedNamespaces` and every namespace that holds Argo CD Applications. Other
+governed namespaces (`kube-system`) are optional: [The audit policy](observe-k8s.md#the-audit-policy) says what they cost and give. **Never apply a policy `policy check` fails.**
 
 Keep a mirror the collector can read and hold to the Secret rule (set the chart's `auditPolicyMirror` to it):
 
@@ -189,7 +189,7 @@ acknowledged is lost; its queue drains.
 
 ## 7. Changing the policy later
 
-Render with every governed namespace, `policy check --namespaces` with the same list, copy to the node, restart the API server (it reads the file at start), update the mirror
+Render with the same list as in [section 2](#2-the-policy) (a new protected namespace added), `policy check --namespaces` with that list, copy to the node, restart the API server (it reads the file at start), update the mirror
 ConfigMap (an alert fires: expected), and watch the health record return to healthy. A policy that records Secrets above
 Metadata is caught by the collector within a heartbeat (`secrets-metadata-only` degrades the feed; bodies are cut and
 never stored), but fix it at once.
