@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -82,6 +85,182 @@ func TestTheProductDomainRenders(t *testing.T) {
 		}
 		if _, err := helmAgent(t, args...); err == nil {
 			t.Errorf("%v rendered", bad)
+		}
+	}
+}
+
+// dropDomainSetting removes the setting itself from a render: the --product-domain flag and the CLEARANCE_PRODUCT_DOMAIN
+// variable. It returns how many it removed.
+func dropDomainSetting(v any) (any, int) {
+	n := 0
+	switch x := v.(type) {
+	case map[string]any:
+		for k, val := range x {
+			nv, c := dropDomainSetting(val)
+			x[k], n = nv, n+c
+		}
+		return x, n
+	case []any:
+		out := make([]any, 0, len(x))
+		for _, val := range x {
+			if s, ok := val.(string); ok && strings.HasPrefix(s, "--product-domain=") {
+				n++
+				continue
+			}
+			if get(val, "name") == "CLEARANCE_PRODUCT_DOMAIN" {
+				n++
+				continue
+			}
+			nv, c := dropDomainSetting(val)
+			out, n = append(out, nv), n+c
+		}
+		return out, n
+	}
+	return v, 0
+}
+
+// The legacy domain set by name renders what an unset domain does, for every chart and every file in its ci/, apart from
+// the setting itself, which the programs get so that they do not warn. Files that set another domain are left out, and a
+// chart with no productDomain must hold no trace of one.
+func TestTheLegacyDomainByNameRendersAsUnset(t *testing.T) {
+	const legacy = "clearance.hangar.io"
+	for _, c := range allCharts {
+		files, err := filepath.Glob(filepath.Join("../../../charts", c.name, "ci", "*.yaml"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: no ci values files", c.name)
+		}
+		values, err := os.ReadFile(filepath.Join("../../../charts", c.name, "values.yaml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(values), "\nproductDomain:") {
+			if c.name != "clearance-observe-aws" && c.name != "clearance-witness" {
+				t.Errorf("%s has no productDomain", c.name)
+			}
+			out, err := exec.Command("grep", "-rlE", "productDomain|product-domain|PRODUCT_DOMAIN", filepath.Join("../../../charts", c.name)).Output()
+			if len(out) > 0 {
+				t.Errorf("%s has no productDomain value and names one (%v):\n%s", c.name, err, out)
+			}
+			continue
+		}
+		compared := 0
+		for _, f := range files {
+			name := c.name + " " + filepath.Base(f)
+			args := []string{"-f", f}
+			switch base := filepath.Base(f); {
+			case base == "overlay-openshift.yaml": // layered as CI layers them
+				args = []string{"-f", filepath.Join(filepath.Dir(f), "verify-values.yaml"), "-f", f}
+			case strings.HasPrefix(base, "overlay-"):
+				args = []string{"-f", filepath.Join(filepath.Dir(f), "minimal-values.yaml"), "-f", f}
+			}
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains("\n"+string(b), "\nproductDomain:") {
+				if !strings.Contains(string(b), "\nproductDomain: clearance.example\n") {
+					t.Errorf("%s sets a domain this test does not know", name)
+				}
+				continue
+			}
+			unset, err := helmChart(t, c.name, c.namespace, args...)
+			if err != nil {
+				t.Errorf("%s: %v\n%s", name, err, unset)
+				continue
+			}
+			named, err := helmChart(t, c.name, c.namespace, append(args, "--set", "productDomain="+legacy)...)
+			if err != nil {
+				t.Errorf("%s with the legacy domain by name: %v\n%s", name, err, named)
+				continue
+			}
+			want, got := decodeAll(t, unset), decodeAll(t, named)
+			settings := 0
+			for i := range want {
+				if _, n := dropDomainSetting(want[i]); n != 0 {
+					t.Errorf("%s: an unset domain renders the setting", name)
+				}
+			}
+			for i := range got {
+				_, n := dropDomainSetting(got[i])
+				settings += n
+			}
+			if settings == 0 {
+				t.Errorf("%s: the legacy domain by name does not reach the program, which would warn that none is set", name)
+			}
+			if len(want) == 0 || !reflect.DeepEqual(want, got) {
+				t.Errorf("%s: the legacy domain by name does not render as an unset one", name)
+			}
+			compared++
+		}
+		if compared == 0 {
+			t.Errorf("%s: nothing was compared", c.name)
+		}
+	}
+}
+
+// The same at every migration step, with the admission policy on, and when grantAPI names another group: the legacy
+// domain is never a migration.
+func TestTheLegacyDomainByNameIsNoMigration(t *testing.T) {
+	for _, extra := range [][]string{{"--set", "domainMigration.step=1"}, {"--set", "domainMigration.step=2"}, {"--set", "domainMigration.step=3"},
+		{"--set", "grantAPI=grants.example/v1"}} {
+		args := append([]string{"-f", agentChartDir + "/ci/admission-values.yaml", "--set", "grantExpiry.enabled=true"}, extra...)
+		want, got := renderAgent(t, args...), renderAgent(t, append(args, "--set", "productDomain=clearance.hangar.io")...)
+		for i := range got {
+			dropDomainSetting(got[i])
+		}
+		if len(want) == 0 || !reflect.DeepEqual(want, got) {
+			t.Errorf("%v: the legacy domain by name does not render as an unset one", extra)
+		}
+	}
+}
+
+// The install notes of each chart that reads the product domain warn when none is set and say what to set, and are silent
+// when one is. helm template does not print NOTES, so a copy of the chart renders them into a ConfigMap.
+func TestNotesWarnWhenNoProductDomainIsSet(t *testing.T) {
+	bin, err := exec.LookPath("helm")
+	if err != nil {
+		t.Skip("helm is not on PATH")
+	}
+	for chart, want := range map[string][]string{
+		"clearance":              {"set productDomain to the legacy domain", "docs/upgrade.md"},
+		"clearance-argocd-agent": {"\n  productDomain: clearance.hangar.io\n", "\n  CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io\n", "docs/upgrade.md"},
+		"clearance-observe-k8s":  {"\n  productDomain: clearance.hangar.io\n", "docs/upgrade.md"},
+	} {
+		dir := filepath.Join(t.TempDir(), chart)
+		if out, err := exec.Command("cp", "-R", filepath.Join("../../../charts", chart), dir).CombinedOutput(); err != nil {
+			t.Fatalf("cp: %v\n%s", err, out)
+		}
+		notes := filepath.Join(dir, "templates", "NOTES.txt")
+		body, err := os.ReadFile(notes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(notes); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range map[string]string{
+			"_probe.tpl":    "{{ define \"probe.notes\" }}" + string(body) + "{{ end }}",
+			"zz-probe.yaml": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: probe}\ndata:\n  notes: {{ include \"probe.notes\" . | quote }}\n",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, "templates", name), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for domain, warns := range map[string]bool{"": true, "clearance.hangar.io": false, "clearance.example": false} {
+			out, err := exec.Command(bin, "template", "t", dir, "--namespace", "clearance-system", "--show-only", "templates/zz-probe.yaml",
+				"-f", filepath.Join(dir, "ci", "minimal-values.yaml"), "--set", "productDomain="+domain).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v\n%s", chart, err, out)
+			}
+			text, _ := get(decodeAll(t, string(out))[0], "data", "notes").(string)
+			if got := strings.Count(text, "WARNING: productDomain is not set. Its default becomes clearancehq.dev"); got != map[bool]int{true: 1}[warns] {
+				t.Errorf("%s with domain %q: %d warning(s)\n%s", chart, domain, got, text)
+			}
+			for _, w := range want {
+				if warns && !strings.Contains(text, w) {
+					t.Errorf("%s: the notes lack %q:\n%s", chart, w, text)
+				}
+			}
 		}
 	}
 }

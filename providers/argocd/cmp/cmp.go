@@ -18,6 +18,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/argosrc"
 	"github.com/jfillman/clearance/internal/gate/render"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 // Core is the part of the Clearance client the plugin uses.
@@ -414,6 +415,9 @@ func main() {
 	cfg, err := ParseConfig(os.Getenv)
 	if err != nil {
 		fail(classifyConfig(err), 2)
+	}
+	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.EnvLine(product.LegacyDomain)); w != "" {
+		fmt.Fprintln(ps, "clearance-cmp: WARNING", w)
 	}
 	SetNetns(cfg.Netns)
 	SetFSSandbox(cfg.FSSandbox, cfg.TokenFile)

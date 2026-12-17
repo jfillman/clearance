@@ -140,8 +140,10 @@ spec:
             - --argocd-user={{ include "agent.ge.argocdUser" . }}
             - --skew={{ $ge.skew }}
             - --grant-api={{ .Values.grantAPI }}
-            {{- with include "agent.domain" . }}
+            {{- with include "agent.domainFlag" . }}
             - --product-domain={{ . }}
+            {{- end }}
+            {{- if include "agent.domain" . }}
             - --domain-step={{ include "agent.domainStep" $ }}
             {{- end }}
             - --max-cache-age={{ $ge.maxCacheAge }}

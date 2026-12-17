@@ -15,6 +15,11 @@ func TestMain(m *testing.M) {
 	if os.Getenv("CMP_TEST_STDERR_SIGNAL") == "1" { // a plugin run killed mid-run (stderr_test.go)
 		stderrSignalChild()
 	}
+	if os.Getenv("CMP_TEST_MAIN") == "1" { // the plugin itself, as Argo CD runs it (domain_test.go)
+		os.Args = os.Args[:1]
+		main()
+		os.Exit(0)
+	}
 	switch os.Getenv("CMP_TEST_HOG") {
 	case "memory": // a step that keeps allocating: the Go runtime fails at the data-segment bound
 		var keep [][]byte

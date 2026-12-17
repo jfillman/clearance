@@ -42,7 +42,8 @@ tls:
   caKey: ca.crt
 # The product domain (N-7, docs/product-domain.md). Empty: the legacy names, and nothing below changes. Set: the
 # ClearanceGrant group (grantAPI) and the gate's annotation names (rules.annotations) are <productDomain>/..., except an
-# annotation name set below, which is used as written. Set the same value on the other charts.
+# annotation name set below, which is used as written. Set the same value on the other charts. The default changes in the
+# next minor release: an existing install sets the group grantAPI names here first (docs/upgrade.md), which is the same as empty.
 productDomain: ""
 # The ClearanceGrant CRD's group/version (G-ARGO-2): the legacy group, as on the Argo CD agent chart. With productDomain set the
 # collector reads <productDomain> at this version instead (leave productDomain empty until migration step 2).

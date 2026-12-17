@@ -114,6 +114,9 @@ func run() error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", "grant-expiry", "version", version)
+	if w := product.UnsetWarning(*domain, product.ChartLine(product.LegacyDomain)); w != "" {
+		log.Warn(w)
+	}
 	var kube *agent.API
 	if *kubeAPI == "" {
 		if kube, err = agent.InCluster(grants, ""); err != nil {

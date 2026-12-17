@@ -11,6 +11,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/core"
+	"github.com/jfillman/clearance/internal/product"
 )
 
 func init() {
@@ -72,6 +73,9 @@ func coreCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 		log.Warn("INSECURE: --insecure-dev-auth: every bearer token is accepted as the principal it names")
 		cfg.Auth = core.DevAuthenticator()
 		cfg.DevRecords = true // GET /v1/dev/records: other packages' tests read what the core recorded
+	}
+	if w := product.UnsetWarning(getenv(product.EnvDomain), product.ChartLine(product.LegacyDomain)); w != "" {
+		log.Warn("core: " + w)
 	}
 	cfg.Version = buildVersion()
 	if err := core.Run(ctx, cfg, log, nil); err != nil {

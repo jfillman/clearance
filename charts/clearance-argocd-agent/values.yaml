@@ -84,8 +84,10 @@ protectedNamespaces: []
 grantAPI: clearance.hangar.io/v1
 
 # The product domain (N-7, docs/product-domain.md): the API group and the label and annotation prefix the gate moves to
-# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes. Set
-# (a lower-case DNS name, e.g. clearance.example), the chart installs the ClearanceGrant CRD under that group beside the
+# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes; the
+# default changes in the next minor release, so an existing install names its legacy group here first (docs/upgrade.md),
+# which renders the same objects as empty. Set to another domain (a lower-case DNS name, e.g. clearance.example), the
+# chart installs the ClearanceGrant CRD under that group beside the
 # legacy one (kept on uninstall), the agent writes every grant to both groups from the signed feed and reads a stamp
 # under either prefix, and the grant-expiry webhook follows. Set the same domain on the core, the CMP sidecar and the
 # collector (CLEARANCE_PRODUCT_DOMAIN), and render the domain's admission policies with `clearance product-domain policy`.

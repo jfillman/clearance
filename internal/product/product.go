@@ -39,6 +39,10 @@ const (
 // "The cutover") sets it to the owner's domain in the release that makes the new names the default.
 const DefaultDomain = ""
 
+// NextDefaultDomain is what DefaultDomain becomes in the next minor release (docs/adr/0004). Only UnsetWarning names it
+// until then: no name is derived from it.
+const NextDefaultDomain = "clearancehq.dev"
+
 // The settings, as every component reads them from its environment (the charts set both from productDomain and
 // domainMigration.step).
 const (
@@ -197,6 +201,25 @@ func FromGetenv(getenv func(string) string) (Migration, error) {
 		d = DefaultDomain
 	}
 	return NewMigration(d, getenv(EnvStep))
+}
+
+// ChartLine is the Helm values line that names domain as the product domain, as UnsetWarning takes it.
+func ChartLine(domain string) string { return "productDomain: " + domain }
+
+// EnvLine is the environment setting that names domain as the product domain, as UnsetWarning takes it.
+func EnvLine(domain string) string { return EnvDomain + "=" + domain }
+
+// UnsetWarning is the warning a program that reads the product domain logs once at start when domain, the setting as it
+// was read, is empty: an install that relies on the default changes its names when the default does. line is the setting
+// that keeps today's names, as the program's operator writes it (ChartLine or EnvLine). "" when the domain is set, the
+// legacy one by name included.
+func UnsetWarning(domain, line string) string {
+	if strings.TrimSpace(domain) != "" {
+		return ""
+	}
+	return "the product domain is not set (productDomain in the chart, " + EnvDomain + " in the environment): its default becomes " +
+		NextDefaultDomain + " in the next minor release, which changes the names this install uses. To keep today's names, set " +
+		line + " before that upgrade (docs/upgrade.md)"
 }
 
 // Active reports whether a product domain other than the legacy one is set.

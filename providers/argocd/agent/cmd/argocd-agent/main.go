@@ -133,6 +133,9 @@ func run() error {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	if w := product.UnsetWarning(*domain, product.ChartLine(product.LegacyDomain)); w != "" {
+		log.Warn(w)
+	}
 	legacyKube, err := agent.InCluster(grants, *argoNS)
 	if err != nil {
 		return err

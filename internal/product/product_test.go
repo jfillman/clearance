@@ -101,3 +101,25 @@ func TestSchemaBaseFollowsTheDomain(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestUnsetWarning(t *testing.T) {
+	for _, d := range []string{"", "  "} {
+		w := UnsetWarning(d, ChartLine(LegacyDomain))
+		for _, want := range []string{"productDomain", EnvDomain, NextDefaultDomain, "set productDomain: clearance.hangar.io before"} {
+			if !strings.Contains(w, want) {
+				t.Errorf("%q: the warning lacks %q: %s", d, want, w)
+			}
+		}
+	}
+	if w := UnsetWarning("", EnvLine(LegacyDomain)); !strings.Contains(w, "set CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io before") {
+		t.Errorf("the environment line: %s", w)
+	}
+	for _, d := range []string{LegacyDomain, "clearance.example"} {
+		if w := UnsetWarning(d, ChartLine(LegacyDomain)); w != "" {
+			t.Errorf("%q is set, and warned: %s", d, w)
+		}
+	}
+	if _, err := New(NextDefaultDomain); err != nil {
+		t.Errorf("the announced default is not a product domain: %v", err)
+	}
+}

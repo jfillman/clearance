@@ -351,6 +351,43 @@ func TestMainDispatchAndExitCodes(t *testing.T) {
 	}
 }
 
+// With no product domain set the collector warns once at start, with the line that keeps today's names (the group of
+// --grant-api); with one set, the legacy domain by name included, it does not. run stops at its in-cluster identity.
+func TestRunWarnsOnceWhenNoProductDomainIsSet(t *testing.T) {
+	runEnv(t)
+	rules := rulesFile(t)
+	stderrOf := func(domain string, extra ...string) string {
+		t.Setenv("CLEARANCE_PRODUCT_DOMAIN", domain)
+		old := os.Stderr
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = w
+		runErr := run(append([]string{"--cluster", "c1", "--core-url", "http://core.invalid", "--rules", rules, "--namespace", "obs",
+			"--allowed-client", "kube-apiserver", "--data-dir", t.TempDir()}, extra...))
+		os.Stderr = old
+		w.Close()
+		b, _ := io.ReadAll(r)
+		if runErr == nil || !strings.Contains(runErr.Error(), "not in a cluster") {
+			t.Fatalf("run stopped with %v, want \"not in a cluster\"", runErr)
+		}
+		return string(b)
+	}
+	for group, args := range map[string][]string{"clearance.hangar.io": nil, "clearance.example": {"--grant-api", "clearance.example/v1"}} {
+		out := stderrOf("", args...)
+		if strings.Count(out, "the product domain is not set") != 1 || !strings.Contains(out, "set productDomain: "+group+" before") ||
+			!strings.Contains(out, `"level":"WARN"`) {
+			t.Errorf("unset, grants in %s: want one warning with the line to add:\n%s", group, out)
+		}
+	}
+	for _, d := range []string{"clearance.hangar.io", "clearance.example"} {
+		if out := stderrOf(d); strings.Contains(out, "the product domain is not set") {
+			t.Errorf("%s set, and warned:\n%s", d, out)
+		}
+	}
+}
+
 // ---- pollLoop --------------------------------------------------------------------------------------------------
 
 type syncBuf struct {
