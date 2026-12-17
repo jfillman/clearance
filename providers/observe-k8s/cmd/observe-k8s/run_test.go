@@ -3,20 +3,29 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/collector"
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/readers"
 )
@@ -186,7 +195,7 @@ func runEnv(t *testing.T) {
 		"OBSERVE_LISTEN", "OBSERVE_HEALTH_LISTEN", "OBSERVE_TLS_CERT", "OBSERVE_TLS_KEY", "OBSERVE_CLIENT_CA", "OBSERVE_ALLOWED_CLIENT",
 		"OBSERVE_SOURCE", "OBSERVE_RECEIVER_FORMAT", "OBSERVE_READER", "OBSERVE_READER_FILE", "POD_NAMESPACE", "POD_SERVICE_ACCOUNT",
 		"OBSERVE_HEARTBEAT_CONFIGMAP", "OBSERVE_CANARY_SECRET", "OBSERVE_POLICY_CONFIGMAP", "OBSERVE_WATCH", "OBSERVE_WATCH_NAMESPACES",
-		"CLEARANCE_GRANT_API", "CLEARANCE_CA_FILE", "CLEARANCE_OBSERVE_METRICS_LISTEN", "KUBERNETES_SERVICE_PORT"} {
+		"CLEARANCE_GRANT_API", "CLEARANCE_CA_FILE", "CLEARANCE_OBSERVE_METRICS_LISTEN", "CLEARANCE_OBSERVE_DETAIL_NAMESPACES", "KUBERNETES_SERVICE_PORT"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
@@ -420,6 +429,141 @@ func TestRunWarnsOnceWhenNoProductDomainIsSet(t *testing.T) {
 		if out := stderrOf(d); strings.Contains(out, "the product domain is not set") {
 			t.Errorf("%s set, and warned:\n%s", d, out)
 		}
+	}
+}
+
+// ---- run: started --------------------------------------------------------------------------------------------
+
+// startRun starts run itself against a fake core and a fake API server, which answers get for the path of the policy mirror
+// and an empty object for the rest. It returns a scrape of /metrics and the log; the collector stops with the test.
+func startRun(t *testing.T, mirror func(log string) string, extra ...string) (scrape, log func() string) {
+	t.Helper()
+	runEnv(t)
+	dir := t.TempDir()
+	file := func(name string, b []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	tok := file("token", []byte("t"))
+	stderr, err := os.Create(filepath.Join(dir, "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	log = func() string { b, _ := os.ReadFile(stderr.Name()); return string(b) }
+
+	var seq atomic.Int64
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"seq":%d,"hash":"h"}`, seq.Add(1))
+	}))
+	t.Cleanup(core.Close)
+	kube := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path != "/api/v1/namespaces/kube-system/configmaps/audit-policy" {
+			_, _ = io.WriteString(w, "{}")
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"audit-policy.yaml": mirror(log())}})
+	}))
+	t.Cleanup(kube.Close)
+	pair := kube.TLS.Certificates[0]
+	key, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crt := file("tls.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: pair.Certificate[0]}))
+	old, oldErr := inCluster, os.Stderr
+	inCluster = func(g agent.GrantAPI, argoNS string) (*agent.API, *collector.API, error) {
+		return &agent.API{Base: kube.URL, TokenFile: tok, Client: kube.Client(), Grants: g, ArgoNS: argoNS},
+			&collector.API{Base: kube.URL, TokenFile: tok, Client: kube.Client()}, nil
+	}
+	os.Stderr = stderr
+
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	args := append([]string{"--cluster", "prod-1", "--core-url", core.URL, "--token-file", tok, "--rules", rulesFile(t), "--namespace", "obs",
+		"--allowed-client", "kube-apiserver", "--data-dir", filepath.Join(dir, "data"), "--tls-cert", crt, "--client-ca", crt,
+		"--tls-key", file("tls.key", pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
+		"--listen", "127.0.0.1:0", "--health-listen", "127.0.0.1:0", "--metrics-listen", "127.0.0.1:0"}, extra...)
+	go func() { done <- runUntil(ctx, args) }()
+	t.Cleanup(func() {
+		stop()
+		if err := <-done; err != nil {
+			t.Errorf("run: %v", err)
+		}
+		inCluster, os.Stderr = old, oldErr
+		stderr.Close()
+	})
+
+	addr := regexp.MustCompile(`"msg":"metrics serving[^}]*"addr":"([^"]+)"`)
+	var at []string
+	eventually(t, "the metrics listener", func() bool { at = addr.FindStringSubmatch(log()); return at != nil })
+	return func() string {
+		resp, err := http.Get("http://" + at[1] + "/metrics")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}, log
+}
+
+func policyText(nss string) string {
+	var b bytes.Buffer
+	if err := policy([]string{"render", "--namespaces", nss}, &b); err != nil {
+		panic(err)
+	}
+	return b.String()
+}
+
+// --detail-namespaces reaches the collector, and the policy mirror is judged before the metrics are served. Without the flag
+// (an empty one is what an unset variable gives) there is no such series.
+func TestRunJudgesTheDetailNamespaces(t *testing.T) {
+	var firstRead atomic.Pointer[string] // the log when the mirror was first asked for
+	scrape, _ := startRun(t, func(log string) string { firstRead.CompareAndSwap(nil, &log); return policyText("shop") },
+		"--detail-namespaces", "shop,payments", "--policy-configmap", "kube-system/audit-policy")
+	m := scrape()
+	for _, want := range []string{`clearance_observe_audit_detail_missing{object_namespace="shop"} 0`,
+		`clearance_observe_audit_detail_missing{object_namespace="payments"} 1`, `clearance_observe_undetailed_writes_total{object_namespace="shop"} 0`} {
+		if !strings.Contains(m, want+"\n") {
+			t.Errorf("no %s in\n%s", want, m)
+		}
+	}
+	if l := firstRead.Load(); l == nil || strings.Contains(*l, "metrics serving") {
+		t.Error("the mirror was first read after the metrics were served")
+	}
+}
+
+func TestRunWithoutDetailNamespacesHasNoSuchSeries(t *testing.T) {
+	scrape, _ := startRun(t, func(string) string { return policyText("shop") }, "--policy-configmap", "kube-system/audit-policy")
+	if m := scrape(); !strings.Contains(m, "clearance_observe_events_received_total") || strings.Contains(m, "object_namespace") {
+		t.Errorf("want the other metrics and no detail series:\n%s", m)
+	}
+}
+
+// With the GKE reader the level is made up from the bodies: a patch with none counts, and a delete with none does not.
+func TestRunTellsTheCollectorThatGKEHasNoLevel(t *testing.T) {
+	var lines string
+	for i, verb := range []string{"delete", "patch"} {
+		lines += fmt.Sprintf(`{"insertId":"g-%d","timestamp":"2026-11-09T10:00:00Z","protoPayload":{"serviceName":"k8s.io","methodName":"io.k8s.apps.v1.deployments.%s",`+
+			`"resourceName":"apps/v1/namespaces/shop/deployments/web","authenticationInfo":{"principalEmail":"dana@example.com"},"status":{}}}`+"\n", i, verb)
+	}
+	export := filepath.Join(t.TempDir(), "gke.jsonl")
+	if err := os.WriteFile(export, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	scrape, _ := startRun(t, func(string) string { return "" }, "--detail-namespaces", "shop", "--reader", "gke", "--reader-file", export, "--poll-interval", "20ms")
+	var m string
+	eventually(t, "the two events", func() bool {
+		m = scrape()
+		return strings.Contains(m, "clearance_observe_events_received_total 2\n") && !strings.Contains(m, `undetailed_writes_total{object_namespace="shop"} 0`)
+	})
+	if !strings.Contains(m, `clearance_observe_undetailed_writes_total{object_namespace="shop"} 1`+"\n") {
+		t.Errorf("want the patch only:\n%s", m)
 	}
 }
 

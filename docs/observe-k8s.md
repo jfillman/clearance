@@ -365,6 +365,8 @@ the 15 minutes again, if the new pod is scraped within 5 minutes. Like the surge
 - **What to do.** Render the policy with the namespace in it and replace it on the API server and in the mirror
   ([runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). It can stay for up to an hour after the last such write.
 - **Set `auditPolicyMirror`** and a missing namespace is found before anyone writes there. Without it the alert needs a write.
+- **If the mirror cannot be read at a restart**, a gap known only from the mirror shows 0 until the next good read, so a firing alert
+  can clear and come back. The log says that the mirror has not answered.
 - **The log says it too**, with no metrics at all: one warning per namespace when the gap opens (why, and the command to render the
   policy), again after a restart if it is still open, and one line when it is over.
 - The health record does not change: the writes were seen, so the feed is neither degraded nor blind.

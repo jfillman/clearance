@@ -61,7 +61,8 @@ spec:
         {{- end }}
         {{- if $detail.enabled }}
         # last_over_time carries a pod's last answer over the minutes between it and its replacement (the Deployment recreates), and max
-        # drops the pod label: a restart neither resolves the alert nor starts the 15 minutes again.
+        # drops the pod label: a restart neither resolves the alert nor starts the 15 minutes again. Keep it: a plain max by has no
+        # series while no pod is scraped, which resolves the alert.
         - alert: ClearanceObserveAuditDetailMissing
           expr: max by (object_namespace) (last_over_time(clearance_observe_audit_detail_missing{{ $sel }}[5m])) == 1
           for: 15m

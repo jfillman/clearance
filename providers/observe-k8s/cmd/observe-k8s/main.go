@@ -233,7 +233,26 @@ func newCore(coreURL, caFile string, tok client.TokenSource) (*agent.HTTPCore, e
 
 // ---- run --------------------------------------------------------------------------------------------------------
 
+// inCluster is the pod's identity on its own cluster, for the gate's objects and for the collector's own. A test puts another
+// API server here: run is otherwise the same.
+var inCluster = func(grants agent.GrantAPI, argoNS string) (*agent.API, *collector.API, error) {
+	a, err := agent.InCluster(grants, argoNS)
+	if err != nil {
+		return nil, nil, err
+	}
+	k, err := collector.InCluster()
+	return a, k, err
+}
+
+// run is the collector until a signal stops it.
 func run(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runUntil(ctx, args)
+}
+
+// runUntil is the collector until ctx ends.
+func runUntil(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	var (
 		cluster   = fs.String("cluster", env("CLEARANCE_CLUSTER", ""), "the cluster's name: the scope of every record (the Argo CD agent's cluster name)")
@@ -322,11 +341,7 @@ func run(args []string) error {
 	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.ChartLine(grants.Group)); w != "" {
 		log.Warn(w)
 	}
-	argoKube, err := agent.InCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
-	if err != nil {
-		return err
-	}
-	kube, err := collector.InCluster()
+	argoKube, kube, err := inCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
 	if err != nil {
 		return err
 	}
@@ -411,7 +426,7 @@ func run(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	errc := make(chan error, 3)
 	if rcv != nil {
