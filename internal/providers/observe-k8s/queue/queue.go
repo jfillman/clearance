@@ -79,6 +79,7 @@ type Queue struct {
 	segs []*segment
 	act  *os.File // the active (last) segment
 	next uint64   // the sequence number the next appended entry gets
+	base uint64   // next when the queue was opened
 	cur  uint64   // the cursor: everything below it is handled
 	meta json.RawMessage
 	size int64 // bytes of unacknowledged segments (segment files on disk)
@@ -150,6 +151,7 @@ func Open(dir string, opt Options) (*Queue, error) {
 	if q.cur > q.next {
 		return nil, fmt.Errorf("queue: cursor %d is past the end %d", q.cur, q.next)
 	}
+	q.base = q.next
 	if err := q.openActive(); err != nil {
 		return nil, err
 	}
@@ -480,6 +482,7 @@ func (q *Queue) Meta() json.RawMessage {
 
 // Stats are the queue's depth.
 type Stats struct {
+	Appended  uint64        // entries appended since the queue was opened
 	Pending   uint64        // entries appended and not yet handled
 	Bytes     int64         // bytes on disk
 	OldestAge time.Duration // the age of the oldest unhandled entry (0: empty)
@@ -489,7 +492,7 @@ type Stats struct {
 func (q *Queue) Stats() Stats {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	s := Stats{Pending: q.next - q.cur, Bytes: q.size}
+	s := Stats{Appended: q.next - q.base, Pending: q.next - q.cur, Bytes: q.size}
 	if s.Pending > 0 && !q.head.IsZero() {
 		s.OldestAge = q.opt.Now().Sub(q.head)
 	}

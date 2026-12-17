@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -120,6 +121,51 @@ func TestMetricsListenWithoutANumericPortIsRefused(t *testing.T) {
 	for _, p := range get(container(t, find(objs, "Deployment", "t-clearance-core")), "ports").([]any) {
 		if get(p, "name") == "metrics" && get(p, "containerPort") != 2000 {
 			t.Errorf("containerPort %v, want 2000 (decimal)", get(p, "containerPort"))
+		}
+	}
+}
+
+// The observe-k8s chart's opt-in /metrics listener: no argument, port or rule when unset; the port but no rule without
+// peers; a rule for that port only, from the named peers, with them.
+func TestObserveK8sMetricsPortAndNetworkPolicy(t *testing.T) {
+	const name = "clearance-observe-k8s"
+	look := func(args ...string) (flags, ports string, rules []any) {
+		objs := renderObserve(t, args...)
+		c := container(t, find(objs, "Deployment", name))
+		for _, a := range toStrings(get(c, "args")) {
+			if strings.HasPrefix(a, "--metrics") {
+				flags += a + " "
+			}
+		}
+		for _, p := range get(c, "ports").([]any) {
+			ports += fmt.Sprintf("%v:%v ", get(p, "name"), get(p, "containerPort"))
+		}
+		return flags, ports, get(find(objs, "NetworkPolicy", name), "spec", "ingress").([]any)
+	}
+	peer := []string{"--set", "networkPolicy.metricsFrom[0].namespaceSelector.matchLabels.team=monitoring"}
+	if flags, ports, rules := look(peer...); flags != "" || ports != "audit:8443 health:8080 " || len(rules) != 1 {
+		t.Errorf("unset: %q %q %v", flags, ports, rules)
+	}
+	set := []string{"--set", "metricsListen=:9102"}
+	if flags, ports, rules := look(set...); flags != "--metrics-listen=:9102 --metrics-label-limit=20 " || ports != "audit:8443 health:8080 metrics:9102 " || len(rules) != 1 {
+		t.Errorf("set without peers: %q %q %v", flags, ports, rules)
+	}
+	flags, _, rules := look(append(append(set, peer...), "--set", "metrics.labelLimit=5")...)
+	if !strings.Contains(flags, "--metrics-label-limit=5 ") || len(rules) != 2 {
+		t.Fatalf("set with peers: %q %v", flags, rules)
+	}
+	if ps := get(rules[1], "ports").([]any); len(ps) != 1 || get(ps[0], "port") != 9102 ||
+		get(rules[1], "from", 0, "namespaceSelector", "matchLabels", "team") != "monitoring" || len(get(rules[1], "from").([]any)) != 1 {
+		t.Errorf("the metrics rule: %v", rules[1])
+	}
+	for _, bad := range []string{"metricsListen=:http", "metricsListen=9102", "metricsListen=:0", "metricsListen=:70000", "metricsListen=:8080", "metricsListen=:8443"} {
+		if out, err := helmObserve(t, "--set-string", bad); err == nil || !strings.Contains(out, "metricsListen") {
+			t.Errorf("%s: %v %q; want a refusal naming metricsListen", bad, err, out)
+		}
+	}
+	for _, bad := range []string{"0", "101"} {
+		if out, err := helmObserve(t, "--set", "metrics.labelLimit="+bad); err == nil || !strings.Contains(out, "labelLimit") {
+			t.Errorf("labelLimit %s: %v %q; want a refusal", bad, err, out)
 		}
 	}
 }

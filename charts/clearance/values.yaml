@@ -598,6 +598,14 @@ core:
     # ClearanceChainVerificationStale: no clean background pass for this long. One unit (50h, 3000m), longer than
     # core.verifyInterval (24h when unset); the chart refuses otherwise.
     verifiedStaleAfter: 50h
+    # ClearanceExceptionSurge (warning), off by default: the deploy.exception records of the last hour (every sender together,
+    # clearance_records_written_total) are above factor times the hourly average of the last 7 days and above minPerHour, for
+    # 30m. It needs 7 days of Prometheus retention to mean anything (docs/core.md, Exception surge).
+    exceptionSurge:
+      enabled: false
+      # Above 0 and at most 100 (the surge is part of its own average, so a much larger factor could never be reached).
+      factor: 10
+      minPerHour: 50
   resources:
     # Sized for the start from genesis (the first start, or no checkpoint) and the background verification every
     # core.verifyInterval, each a sequential pass that re-hashes the chain: half a core verifies a

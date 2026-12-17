@@ -1,3 +1,5 @@
+{{- $surge := .Values.core.alerts.exceptionSurge | default dict }}
+{{- if and $surge.enabled (not .Values.core.alerts.enabled) }}{{ fail "core.alerts.exceptionSurge.enabled needs core.alerts.enabled: the alert is a rule of the same PrometheusRule" }}{{ end }}
 {{- if .Values.core.alerts.enabled }}
 {{- /* FS-8: opt-in alerts on the chain's health. They read the core's own gauges (FS-5), which the core serves on
        core.metricsListen (FS-7), so a consumer turns the alerts on instead of copying the metric names. */}}
@@ -95,4 +97,18 @@ spec:
           annotations:
             summary: "The Clearance evidence ledger keeps failing to store or mark its checkpoints"
             description: "For 10 minutes the core has failed to {{`{{ if eq $labels.reason \"store\" }}store witnessed checkpoints{{ else }}mark the records under the stored checkpoint{{ end }}`}} (reason {{`{{ $labels.reason }}`}}). Usually the database: statement timeouts, the database down or overloaded. Read the core log (ledger: recording a checkpoint failed, or marking records checkpointed failed) and the ledger block of /readyz; docs/core.md, Ledger alerts."
+    {{- if $surge.enabled }}
+    {{- $written := printf "clearance_records_written_total{namespace=%q, app_kubernetes_io_instance=%q, kind=\"deploy.exception\"}" .Release.Namespace .Release.Name }}
+    # What is written to the chain. Summed over pods and senders: after a rollout the new pod's counter has no 7 days of
+    # its own, and a rule per pod would read its first hours as a surge. 168 is the hours in 7 days.
+    - name: clearance-ingest
+      rules:
+        - alert: ClearanceExceptionSurge
+          expr: (sum by (namespace, app_kubernetes_io_instance) (increase({{ $written }}[1h])) > {{ $surge.minPerHour }}) > {{ $surge.factor }} * sum by (namespace, app_kubernetes_io_instance) (increase({{ $written }}[7d])) / 168
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "Clearance is recording far more deployment exceptions than usual"
+            description: "About {{ $pending }} deploy.exception records were written in the last hour: more than {{ $surge.factor }} times the hourly average of the last 7 days, and more than {{ $surge.minPerHour }} an hour. See which sender writes them with sum by (source) (increase(clearance_records_written_total{kind='deploy.exception'}[1h])), then read its newest exceptions; docs/core.md, Exception surge."
+    {{- end }}
 {{- end }}

@@ -45,7 +45,9 @@ type Exception struct {
 	Events      []string `json:"events"`
 	// Landed is the events that took effect: succeeded, and neither a refused attempt nor a break-glass window. Not part of
 	// the exception's JSON: it says which observations the collector resolves.
-	Landed     []string   `json:"-"`
+	Landed []string `json:"-"`
+	// ObjectKind is the kind of the object the worst of its events wrote (Kind is the exception's own). Not part of the JSON.
+	ObjectKind string     `json:"-"`
 	Reverted   bool       `json:"reverted"`
 	Resolution string     `json:"resolution"` // still-live, or reverted (an apply and its revert: observe.ResolutionStates)
 	Cause      string     `json:"cause,omitempty"`
@@ -272,6 +274,9 @@ func buildException(t *Transaction, as []*Assessment, reverted bool) *Exception 
 	ex := &Exception{Kind: exceptionKind(worst.Outcome), Scope: t.Scope, Transaction: t.ID, Actor: worst.Actor,
 		Coverage: worst.Coverage, Tier: worst.Tier, Severity: worst.Severity, Reverted: reverted, Resolution: "still-live",
 		RuleSet: worst.RuleSet}
+	if worst.ev != nil {
+		ex.ObjectKind = worst.ev.Kind
+	}
 	if reverted {
 		ex.Resolution, ex.Cause = "reverted", "unattributed"
 	}

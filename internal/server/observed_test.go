@@ -200,6 +200,25 @@ func TestTheProvidersEventsAreDeDuplicated(t *testing.T) {
 	if n := len(f.records()); n != 5 {
 		t.Fatalf("%d records", n)
 	}
+	// clearance_records_written_total counts what was written: each repeat above is not in it.
+	var m strings.Builder
+	if err := f.core.Store.(store.WrittenCounter).Written().WriteMetrics(&m); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`{kind="observation",source="fake-trail"} 3`, `{kind="run.launch",source="autopilot-gateway"} 2`} {
+		if !strings.Contains(m.String(), "clearance_records_written_total"+want+"\n") {
+			t.Errorf("no %s in\n%s", want, m.String())
+		}
+	}
+}
+
+// Every kind a provider may post is its own value of the metric's kind label.
+func TestEveryRecordKindIsAKindOfTheMetric(t *testing.T) {
+	for _, k := range server.RecordKinds {
+		if got := store.WrittenKeyOf(store.Record{"tool": k, "boundary": "deployment"}, evidence.Writer{}).Kind; got != k {
+			t.Errorf("%s is counted as %s", k, got)
+		}
+	}
 }
 
 func TestAnObservationCarriesNoSecretBody(t *testing.T) {

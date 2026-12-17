@@ -191,3 +191,40 @@ Render, `policy check`, copy to the node, restart the API server (it reads the f
 ConfigMap (an alert fires: expected), and watch the health record return to healthy. A policy that records Secrets above
 Metadata is caught by the collector within a heartbeat (`secrets-metadata-only` degrades the feed; bodies are cut and
 never stored), but fix it at once.
+
+## 8. Which actor is noisy, and the rule to write
+
+A controller that keeps writing to governed objects makes one exception after another, and the ones that matter drown in
+them. With the metrics listener on ([Metrics](observe-k8s.md#metrics)):
+
+1. **Find the actor.** The top rows name who writes what, and why it is an exception:
+
+   ```
+   topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[24h])))
+   ```
+
+   If `other` is at the top, the noisy actor came after the first 20: raise `metrics.labelLimit`, or restart the collector so
+   that the actors writing now are the first it sees. Exceptions are counted every 20 minutes, so wait at least that long.
+2. **Look at what it writes** before silencing anything: list its exceptions (`GET /v1/exceptions`) and read the diffs. An
+   actor you do not know, a person, or a controller changing desired state is a finding, not noise. `attempted-refused` is never
+   noise (no rule drops a refused attempt), and `monitoring-protection` is not either.
+3. **Write the narrowest rule** for a routine writer, under `rules.extraNoise`: one exact identity and the exact shape it
+   writes. For a controller that keeps patching the status annotation of Services in one namespace:
+
+   ```yaml
+   rules:
+     extraNoise:
+       - name: example-operator-services
+         provider: kubernetes
+         why: example-operator re-writes its own annotation on the Services it manages
+         identity: {subject: "system:serviceaccount:example-system:example-operator"}
+         shape: {kinds: [Service], verbs: [patch], namespaces: [example-system]}
+   ```
+
+   The loader refuses a rule with no exact identity, or a shape wider than it allows ([the rule
+   format](observe-pipeline.md)). The values are part of the pod's annotations, so the change restarts the collector.
+4. **Confirm.** `increase(clearance_observe_events_filtered_total{rule="example-operator-services"}[1h])` moves and the
+   actor's exceptions stop. A rule that filters far more than the exceptions it replaced is too wide: narrow it.
+
+`clearance_observe_queue_oldest_seconds` above a few minutes is not noise: the collector is not getting its records to the core.
+Read its log and the core's `/readyz`.

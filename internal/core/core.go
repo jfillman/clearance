@@ -704,6 +704,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 		return nil, err
 	}
 	live := &liveMetrics{} // a nil pointer in an interface field would not be a nil interface
+	if wc, ok := c.Store.(store.WrittenCounter); ok {
+		live.written = wc.Written()
+	}
 	if c.Gate != nil {
 		live.gate = c.Gate
 	}

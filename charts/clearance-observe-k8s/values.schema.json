@@ -90,10 +90,32 @@
         }
       }
     },
+    "metricsListen": {
+      "type": "string",
+      "pattern": "^$|:[0-9]{1,5}$",
+      "description": "host:port for /metrics, with a numeric port (1 to 65535, checked at render); \"\" is off."
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "labelLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many object kinds, and how many actors, get their own series in clearance_observe_exceptions_total; later ones count as other."
+        }
+      },
+      "additionalProperties": false
+    },
     "networkPolicy": {
       "type": "object",
       "description": "The pod's NetworkPolicy (values.yaml). With the core in this cluster, clearanceCIDRs must cover the core's and the api's pod addresses and clearancePorts are their container ports: a Service ClusterIP never matches a NetworkPolicy.",
       "properties": {
+        "metricsFrom": {
+          "type": "array",
+          "items": {"type": "object"},
+          "description": "NetworkPolicy peers allowed to scrape /metrics on the port of metricsListen. Empty: no rule is added."
+        },
         "clearancePeers": {
           "type": "array",
           "items": {

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -248,6 +249,8 @@ func run(args []string) error {
 		argoIdx   = fs.Duration("argo-index-timeout", 5*time.Minute, "how long a platform Argo CD controller's write waits for the Application index to sync before it is decided as it stands (negative: never wait)")
 		complete  = fs.Bool("completeness-claimed", true, "each observation claims its feed delivered everything (the core checks the claim against health)")
 		caFile    = fs.String("ca-file", env("CLEARANCE_CA_FILE", ""), "a PEM file of extra root certificates for an https core (a private in-cluster CA); empty: the system roots")
+		metrics   = fs.String("metrics-listen", env("CLEARANCE_OBSERVE_METRICS_LISTEN", ""), "host:port of a plain HTTP listener for /metrics (event and exception counts, with the names of the actors that cause exceptions; unauthenticated); empty: none")
+		labelMax  = fs.Int("metrics-label-limit", collector.DefaultMetricsLabelLimit, "how many object kinds, and how many actors, get their own series in clearance_observe_exceptions_total (1 to 100); later ones count as other")
 		showVer   = fs.Bool("version", false, "print the version")
 	)
 	if err := fs.Parse(args); err != nil {
@@ -267,6 +270,14 @@ func run(args []string) error {
 		if v == "" {
 			return fmt.Errorf("--%s is required", k)
 		}
+	}
+	if *metrics != "" {
+		if _, _, err := net.SplitHostPort(*metrics); err != nil {
+			return fmt.Errorf("--metrics-listen %q is not host:port", *metrics)
+		}
+	}
+	if *labelMax < 1 || *labelMax > 100 {
+		return fmt.Errorf("--metrics-label-limit %d is not from 1 to 100", *labelMax)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	rulesB, err := os.ReadFile(*rulesFile)
@@ -309,7 +320,8 @@ func run(args []string) error {
 
 	cfg := collector.Config{Cluster: *cluster, Source: *source, Webhook: *reader == "", CompletenessClaimed: *complete,
 		Namespace: *namespace, ServiceAccount: *saName, HeartbeatCM: *hbCM, CanarySecret: *canary, PolicyCM: *policyCM,
-		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), Log: log}
+		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), Log: log,
+		MetricsLabelLimit: *labelMax}
 	cfg.Watches, err = parseWatches(*watches)
 	if err != nil {
 		return err
@@ -395,6 +407,11 @@ func run(args []string) error {
 	hsrv := &http.Server{Addr: *health, Handler: hmux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { errc <- hsrv.ListenAndServe() }()
 	go func() { <-ctx.Done(); _ = hsrv.Close() }()
+	if addr, err := serveMetrics(ctx, *metrics, c.MetricsHandler(), errc); err != nil {
+		return err
+	} else if addr != nil {
+		log.Info("metrics serving (unauthenticated)", "addr", addr.String())
+	}
 
 	done := make(chan struct{})
 	go func() { c.Run(ctx); close(done) }()
@@ -418,6 +435,23 @@ func run(args []string) error {
 	}
 	<-done
 	return nil
+}
+
+// serveMetrics serves h on its own listener until ctx ends, and returns the address; addr "" opens nothing (nil, nil).
+// A failure to serve is sent on errc.
+func serveMetrics(ctx context.Context, addr string, h http.Handler, errc chan<- error) (net.Addr, error) {
+	if addr == "" {
+		return nil, nil
+	}
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, fmt.Errorf("--metrics-listen: %w", err)
+	}
+	srv := &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
+		MaxHeaderBytes: 64 << 10}
+	go func() { errc <- srv.Serve(ln) }()
+	go func() { <-ctx.Done(); _ = srv.Close() }()
+	return ln.Addr(), nil
 }
 
 func pollLoop(ctx context.Context, log *slog.Logger, src readers.Source, f readers.Fetcher, q *queue.Queue, cur readers.Cursors, every time.Duration) {

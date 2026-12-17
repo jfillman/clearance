@@ -302,6 +302,7 @@ or free text).
 | `clearance_chain_verified_timestamp_seconds` | gauge | | When that pass ended, Unix seconds (0 before the first; kept in memory, so 0 again after a restart). |
 | `clearance_chain_suspect` | gauge | | 1 in chain-suspect (writes refused), else 0. |
 | `clearance_deprecated_use_total` | counter | `item` (a deprecation id from [deprecations.md](deprecations.md)) | Uses of a deprecated item; no series until one is used. |
+| `clearance_records_written_total` | counter | `kind`: the record kind (a closed list: the kinds `POST /v1/records` takes and the core's own; every record of a tool call, whatever its tool, is `tool.call`). `source`: the name of the provider that wrote the record, as registered in `CLEARANCE_PROVIDERS`, or `core` for the core's own records | Records appended to the evidence chain since the core started, counted once their transaction commits. A repeat the core de-duplicates writes nothing and is not counted. `source` is never read from a request, and a series appears with its first record. |
 | `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
 | `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |
 | `clearance_ledger_last_witnessed_timestamp_seconds` | gauge | | When the last witnessed checkpoint was stored, Unix seconds. Read from the store at start, so it survives a restart; 0 when there is none. |
@@ -311,7 +312,30 @@ or free text).
 
 The `clearance_ledger_*` series are written only while the ledger is on; with it off there are none. A scrape never
 makes the core unready and never reads the database. The chart's opt-in alerts on these series are under
-[Ledger alerts](#ledger-alerts) and in [The store](#the-store-internalstore).
+[Exception surge](#exception-surge), [Ledger alerts](#ledger-alerts) and in [The store](#the-store-internalstore).
+
+Which provider fills the chain, and with what: `sum by (source, kind) (rate(clearance_records_written_total[1h]))`.
+
+### Exception surge
+
+**`ClearanceExceptionSurge`** (warning, Beta), in the `clearance-ingest` group of the core's `PrometheusRule`. It renders only with
+chart `core.alerts.exceptionSurge.enabled` (default `false`; it needs `core.alerts.enabled`). It fires when the
+`deploy.exception` records of the last hour, from every sender together, have for 30 minutes been both above
+`core.alerts.exceptionSurge.factor` (default 10) times the hourly average of the last 7 days and above
+`core.alerts.exceptionSurge.minPerHour` (default 50). The value in the description is the last hour's count.
+
+- **It needs 7 days of Prometheus retention to mean anything.** With less (a shorter retention, or metrics turned on less
+  than 7 days ago) the average is too low, and any hour above `minPerHour` can fire it.
+- **It clears by itself if the surge goes on**: the surge is part of the 7 days it is compared with, so a rate that stays
+  high for most of a day becomes the new normal.
+- **It counts `deploy.exception` records only.** The Kubernetes audit collector reports what it finds as `observation` and
+  `assessment` records, so a noisy controller it sees does not move this alert: watch
+  `clearance_observe_exceptions_total` ([observe-k8s.md](observe-k8s.md#metrics)).
+- **What to do.** Find the sender with
+  `sum by (source) (increase(clearance_records_written_total{kind="deploy.exception"}[1h]))`, then read its newest exceptions
+  (`GET /v1/exceptions?tool=deploy.exception`): many objects with one actor is usually a controller writing to objects
+  a grant covers, and many applications at once is usually a sender's own configuration. Either way the records are evidence:
+  fix the cause, do not delete them.
 
 ## Fresh sign-in and the surface (G3, G4)
 

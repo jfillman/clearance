@@ -64,6 +64,7 @@ func Run(t *testing.T, open Opener) {
 		{"Packets", testPackets},
 		{"Breakglass", testBreakglass},
 		{"TreePeople", testTreePeople},
+		{"Written", testWritten},
 		{"Concurrent", testConcurrent},
 		{"CancelledContext", testCancelled},
 		{"CancelDuringWrite", testCancelDuringWrite},
@@ -74,6 +75,49 @@ func Run(t *testing.T, open Opener) {
 }
 
 var bg = context.Background()
+
+// testWritten: a record is counted under its kind and the provider that wrote it once its transaction commits, and a
+// transaction that fails counts nothing.
+func testWritten(t *testing.T, open Opener) {
+	s := open(t, nil)
+	defer s.Close()
+	prov := evidence.Writer{Provider: evidence.Provider{Name: "observe-k8s", Version: "1"}}
+	add := func(fail error, w evidence.Writer, evs ...store.Event) {
+		t.Helper()
+		err := s.Atomic(bg, func(tx store.Tx) error {
+			for _, ev := range evs {
+				if _, err := tx.Append(bg, ev, w); err != nil {
+					return err
+				}
+			}
+			return fail
+		})
+		if !errors.Is(err, fail) {
+			t.Fatal(err)
+		}
+	}
+	exc := store.Event{"tool": "deploy.exception", "boundary": "deployment", "source": map[string]any{"name": "from-the-body"}}
+	add(nil, prov, exc, exc)
+	add(nil, Writer, store.Event{"tool": "session.open"}, store.Event{"tool": "a-tool-name-a-caller-chose"})
+	add(nil, Writer, store.Event{"tool": "deploy.exception"}) // a decision on a call naming a tool so: not an exception
+	add(errors.New("rolled back"), prov, exc)
+	var b strings.Builder
+	if err := s.(store.WrittenCounter).Written().WriteMetrics(&b); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(b.String()), "\n") {
+		if !strings.HasPrefix(l, "#") {
+			got = append(got, l)
+		}
+	}
+	want := []string{`clearance_records_written_total{kind="deploy.exception",source="observe-k8s"} 2`,
+		`clearance_records_written_total{kind="session.open",source="core"} 1`,
+		`clearance_records_written_total{kind="tool.call",source="core"} 2`}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
 
 func appendOne(t *testing.T, s store.Store, ev store.Event) store.Record {
 	t.Helper()

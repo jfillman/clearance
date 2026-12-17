@@ -299,6 +299,32 @@ and a not-attributed `audit-gap` assessment, and the feed is degraded for 15 min
 `observation.audit-gap` record when a health record goes from healthy to degraded). A change while the collector was
 restarting is not seen on the stream; the reconciler is the backstop for that.
 
+## Metrics
+
+With `--metrics-listen` (`CLEARANCE_OBSERVE_METRICS_LISTEN`, chart `metricsListen`) set to a `host:port`, the collector serves
+`/metrics` in the Prometheus text format on its own plain HTTP listener, and nothing else there. **Unset (the default): no
+listener.** A value that is not `host:port`, or a port in use, stops the collector at start.
+
+**The listener is unauthenticated, and the `actor` label names service accounts and people**, so the network is the control:
+set it to `:PORT` only together with a NetworkPolicy that names who may scrape (chart `networkPolicy.enabled` and
+`networkPolicy.metricsFrom`; with no `metricsFrom` the policy blocks the port). The chart declares the container port as
+`metrics`; point your Prometheus at the pod.
+
+The names and label names are a contract (Beta, [consumers.md](consumers.md)). Counters start at 0 with the process.
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `clearance_observe_events_received_total` | counter | | Audit events taken in: written to the durable queue, from the webhook or a managed cluster's export. The collector's own heartbeat writes are among them. |
+| `clearance_observe_events_filtered_total` | counter | `rule`: the noise rule's name in the rule set, or `monitoring-exempt:<name>` for a named monitoring exemption | Events dropped as noise, counted when their batch is committed. A rule appears with its first event. The same counts are in the health record's `noise-filtered` check, which is durable; these restart with the process. |
+| `clearance_observe_exceptions_total` | counter | `exception`: `out-of-band`, `attempted-refused`, `monitoring-protection`, `drift` or `break-glass`. `kind`: the object's kind. `actor`: who wrote it, as the API server names them | Exceptions, counted when the pipeline closes them (every 20 minutes, and at shutdown), so one change of many events, or an apply and its revert, counts once. An exception over several kinds counts under its most severe event's. A change with no audit event (an audit gap) has no actor and is not counted here. |
+| `clearance_observe_queue_bytes` | gauge | | The durable queue's size on disk. It includes handled events until their segment (16 MiB) is full, so up to 16 MiB with nothing waiting is normal. |
+| `clearance_observe_queue_oldest_seconds` | gauge | | The age of the oldest event not yet handled, 0 when there is none. It grows while the core cannot be reached. |
+
+**`kind` and `actor` are capped.** The first `metrics.labelLimit` (default 20, `--metrics-label-limit`) distinct values of each
+since the start get their own series; later ones count under `other`. A restart starts the choice again.
+
+[The runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write) uses them to find a noisy actor.
+
 ## Managed clusters (fixture-tested only)
 
 `internal/providers/observe-k8s/readers`: EKS (CloudWatch Logs, the `kube-apiserver-audit` stream, the message is the audit event),
@@ -485,7 +511,8 @@ From `charts/clearance-observe-k8s` (the values are documented in the chart's `v
   RoleBinding per protected namespace and the Argo CD namespace (list and watch on the namespaced watched kinds), a Role
   on the heartbeat ConfigMap and the canary Secret (`patch` by name), and, if `auditPolicyMirror` is set, `get` on that one
   ConfigMap. **No `get`, `list` or `watch` on Secrets anywhere.**
-- **NetworkPolicy:** ingress on 8443 and 8080 from the control-plane CIDRs only; egress to DNS, the API server and the
+- **NetworkPolicy:** ingress on 8443 and 8080 from the control-plane CIDRs only (and on the metrics port from
+  `networkPolicy.metricsFrom`, when both are set); egress to DNS, the API server and the
   core. A core in the same cluster is reached by its pod addresses and container ports, never its Service ClusterIP: use
   `networkPolicy.clearancePeers` or the pod CIDR ([install.md](install.md#the-other-charts-egress-to-the-core)).
 - **A TLS Secret** (`webhook.tlsSecret`: `tls.crt`, `tls.key`, `ca.crt`) the owner creates; the chart creates no key. The
