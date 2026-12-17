@@ -40,7 +40,7 @@ func TestDefaultRendersAreUnchangedByTheCAFileValues(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
-			want, have := decodeDocs(t, string(golden)), decodeDocs(t, got)
+			want, have := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, got))
 			if len(want) < 4 || len(have) < 4 || want[c.deployment] == nil || have[c.deployment] == nil {
 				t.Fatalf("a render is empty or not the chart's: golden %d documents, got %d (%s)", len(want), len(have), c.deployment)
 			}
@@ -58,7 +58,7 @@ func TestDefaultRendersAreUnchangedByTheCAFileValues(t *testing.T) {
 			}
 			// An empty value is the same as unset.
 			off, err := c.helm(t, "--set", c.prefix+".caConfigMap=")
-			if err != nil || !reflect.DeepEqual(decodeDocs(t, off), have) {
+			if err != nil || !reflect.DeepEqual(withoutDomainSetting(decodeDocs(t, off)), have) {
 				t.Fatalf("an empty caConfigMap renders differently from the default: %v", err)
 			}
 		})
@@ -122,7 +122,7 @@ func TestAMissingOrEmptyCAMapStillRenders(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the map missing: %v\n%s", err, text)
 			}
-			want, have := decodeDocs(t, string(golden)), decodeDocs(t, text)
+			want, have := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, text))
 			if want[c.deployment] == nil || !reflect.DeepEqual(want[c.deployment], have[c.deployment]) {
 				t.Error("with the map missing the Deployment differs from main's")
 			}

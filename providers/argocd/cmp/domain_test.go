@@ -100,34 +100,44 @@ func TestTheCacheKeysFollowTheMigration(t *testing.T) {
 	}
 }
 
-// The plugin, run as Argo CD runs it, warns once on stderr when no product domain is set, with the line that keeps
-// today's names; with one set, the legacy domain by name included, it does not. The run fails after its settings are read
-// (exit 1, not 2): the source is empty and no core answers.
-func TestThePluginWarnsOnceWhenNoProductDomainIsSet(t *testing.T) {
-	for domain, want := range map[string]int{"": 1, "clearance.hangar.io": 0, "clearance.example": 0} {
+// SEP-5: the plugin, run as Argo CD runs it for a render, refuses the render when the sidecar names no product domain: exit
+// 2, a config fault first on stderr, with the lines to add. It takes no default and serves nothing in its place. The
+// sidecar itself stays up (Argo CD runs the plugin once per render), so the next render, once the line is added, goes on:
+// with a domain named, the legacy one included, the run gets past its settings and fails only for want of a core (exit 1).
+func TestThePluginRefusesEachRenderWhenNoProductDomainIsNamed(t *testing.T) {
+	for domain, want := range map[string]int{"": 2, " ": 2, "clearance.hangar.io": 1, "clearance.example": 1} {
 		c := exec.Command(os.Args[0], "-test.run=^$")
 		c.Dir = t.TempDir()
 		c.Env = []string{"CMP_TEST_MAIN=1", "PATH=" + os.Getenv("PATH"), "HOME=" + c.Dir}
 		m := baseEnv()
 		m["CLEARANCE_URL"], m["CLEARANCE_CMP_CACHE_DIR"], m["CLEARANCE_PRODUCT_DOMAIN"] = "http://127.0.0.1:1", t.TempDir(), domain
+		m[LKGEnv] = "on"             // a last-known-good render is never served for a refused one
 		delete(m, "PARAM_CHARTREPO") // no chart: nothing is fetched
 		delete(m, "PARAM_CHARTREVISION")
 		for k, v := range m {
 			c.Env = append(c.Env, k+"="+v)
 		}
-		var stderr bytes.Buffer
-		c.Stderr = &stderr
+		var stdout, stderr bytes.Buffer
+		c.Stdout, c.Stderr = &stdout, &stderr
 		err := c.Run()
 		var ee *exec.ExitError
-		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
-			t.Fatalf("domain %q: %v, want exit 1\n%s", domain, err, stderr.String())
+		if !errors.As(err, &ee) || ee.ExitCode() != want {
+			t.Fatalf("domain %q: %v, want exit %d\n%s", domain, err, want, stderr.String())
 		}
-		if got := strings.Count(stderr.String(), "the product domain is not set"); got != want {
-			t.Errorf("domain %q: %d warning(s), want %d\n%s", domain, got, want, stderr.String())
+		refused := strings.Contains(stderr.String(), "no product domain is named")
+		if refused != (want == 2) {
+			t.Errorf("domain %q: refused %v\n%s", domain, refused, stderr.String())
 		}
-		if want == 1 && !strings.Contains(stderr.String(), "clearance-cmp: WARNING the product domain is not set") ||
-			want == 1 && !strings.Contains(stderr.String(), "set CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io before") {
-			t.Errorf("the warning does not give the line:\n%s", stderr.String())
+		if want != 2 {
+			continue
+		}
+		if !strings.HasPrefix(stderr.String(), "clearance-cmp: "+CodeFaultConfig) || stdout.Len() != 0 {
+			t.Errorf("domain %q: not a config fault first, or something rendered:\n%s\n%s", domain, stderr.String(), stdout.String())
+		}
+		for _, line := range []string{"CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev and CLEARANCE_DOMAIN_STEP=3", "CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io"} {
+			if !strings.Contains(stderr.String(), line) {
+				t.Errorf("domain %q: the refusal lacks %q:\n%s", domain, line, stderr.String())
+			}
 		}
 	}
 }

@@ -1,5 +1,7 @@
 # auth.workload.mode=jwks: callers' tokens are verified locally against the cluster's own issuer keys, so the chart renders
 # no ClusterRoleBinding (render tests, helm lint and kubeconform).
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 auth:

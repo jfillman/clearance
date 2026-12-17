@@ -271,6 +271,12 @@ func run(args []string) error {
 			return fmt.Errorf("--%s is required", k)
 		}
 	}
+	// SEP-5: the collector takes its names from --grant-api and the rule set, which the chart derives from productDomain,
+	// so the domain is read only to stop here when none is named and --grant-api is the legacy group: no default is taken.
+	// An install that keeps its own ClearanceGrant group needs none.
+	if g, _, _ := strings.Cut(*grantAPI, "/"); !product.Named(os.Getenv(product.EnvDomain)) && g == product.LegacyDomain {
+		return errors.New(product.Unnamed(product.EnvLine) + ". An install that keeps its own ClearanceGrant group names it with --grant-api instead")
+	}
 	if *metrics != "" {
 		if _, _, err := net.SplitHostPort(*metrics); err != nil {
 			return fmt.Errorf("--metrics-listen %q is not host:port", *metrics)
@@ -294,11 +300,6 @@ func run(args []string) error {
 		return errors.New("--grant-api is <group>/<version>")
 	}
 	grants.Group, grants.Version = g, v
-	// The collector takes its names from --grant-api and the rule set, which the chart derives from productDomain, so the
-	// domain is read only to warn. Unset, today's names are those of --grant-api's group.
-	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.ChartLine(grants.Group)); w != "" {
-		log.Warn(w)
-	}
 	argoKube, err := agent.InCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
 	if err != nil {
 		return err

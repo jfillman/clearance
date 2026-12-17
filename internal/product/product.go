@@ -3,18 +3,19 @@
 // attestation, and the reverse-DNS prefix reserved for first-party subject kinds. Every one of them is derived from a
 // single setting, the product domain.
 //
-// The default is the legacy names, so nothing changes until a cutover sets a domain: the API group and key prefix
-// clearance.hangar.io, the predicate type https://clearance.hangarplatform.dev/change-attestation/v1 and the kind
-// prefix dev.clearance. (a placeholder SDK-1 uses). With a domain D set (the chart's productDomain, the environment's
-// CLEARANCE_PRODUCT_DOMAIN):
+// The legacy names (LegacyDomain, LegacyPredicateType, LegacyKindPrefix: the API group and key prefix, the predicate
+// type, and the kind prefix SDK-1 used as a placeholder) are what an install keeps by naming LegacyDomain. With a domain
+// D set (the chart's productDomain, the environment's CLEARANCE_PRODUCT_DOMAIN):
 //
 //	API group             D                                  (clearancegrants.D)
 //	label and annotation  D/<name>                           (D/rendered, D/active, ...)
 //	predicate type        https://D/change-attestation/v1
 //	first-party kinds     reverse(D) + "."                   (clearance.example -> example.clearance.)
 //
-// The rename of a running install is a migration in three steps (Step, docs/product-domain.md). DefaultDomain is what
-// the owner's decision (N-Q2) will set once the domain is chosen; until then it is empty, the legacy names.
+// DefaultDomain (clearancehq.dev) decides the published schema ids, the SDK's first-party kind prefix and what the
+// command line accepts. No running service takes its names from it: every program that reads the product domain, and
+// every chart that sets it, stops when none is named (Unnamed), because a default would rename an existing install.
+// The rename of a running install is a migration in three steps (Step, docs/product-domain.md).
 package product
 
 import (
@@ -25,8 +26,8 @@ import (
 	"strings"
 )
 
-// The legacy names: what every install runs on until its product domain is set. They stay accepted (read) through
-// the migration window, and the predicate type is accepted by verifiers for ever, because packets already signed
+// The legacy names: what an install runs on when it names LegacyDomain, as every install did before the default changed.
+// They stay accepted (read) through the migration window, and the predicate type is accepted by verifiers for ever, because packets already signed
 // carry it.
 const (
 	LegacyDomain        = "clearance.hangar.io"
@@ -35,13 +36,10 @@ const (
 	LegacySchemaBase    = "https://clearance.hangarplatform.dev/schemas/"
 )
 
-// DefaultDomain is the product domain compiled in. Empty: the legacy names. The cutover (docs/product-domain.md,
-// "The cutover") sets it to the owner's domain in the release that makes the new names the default.
-const DefaultDomain = ""
-
-// NextDefaultDomain is what DefaultDomain becomes in the next minor release (docs/adr/0004). Only UnsetWarning names it
-// until then: no name is derived from it.
-const NextDefaultDomain = "clearancehq.dev"
+// DefaultDomain is the product domain compiled in (docs/adr/0004): the published schema ids, the SDK's first-party
+// kind prefix and the predicate type the command line accepts beside the legacy one come from it. It is also the domain
+// Unnamed tells a new install to name.
+const DefaultDomain = "clearancehq.dev"
 
 // The settings, as every component reads them from its environment (the charts set both from productDomain and
 // domainMigration.step).
@@ -191,7 +189,8 @@ func NewMigration(domain, step string) (Migration, error) {
 }
 
 // FromEnv reads CLEARANCE_PRODUCT_DOMAIN (unset or empty: DefaultDomain; LegacyDomain forces the legacy names) and
-// CLEARANCE_DOMAIN_STEP (default 1) from the process environment.
+// CLEARANCE_DOMAIN_STEP (default 1) from the process environment. The services stop before they read it when the
+// domain is unset (Unnamed), so the default reaches only the command line.
 func FromEnv() (Migration, error) { return FromGetenv(os.Getenv) }
 
 // FromGetenv is FromEnv over getenv.
@@ -203,23 +202,30 @@ func FromGetenv(getenv func(string) string) (Migration, error) {
 	return NewMigration(d, getenv(EnvStep))
 }
 
-// ChartLine is the Helm values line that names domain as the product domain, as UnsetWarning takes it.
+// ChartLine is the Helm values line that names domain as the product domain, as Unnamed takes it.
 func ChartLine(domain string) string { return "productDomain: " + domain }
 
-// EnvLine is the environment setting that names domain as the product domain, as UnsetWarning takes it.
+// EnvLine is the environment setting that names domain as the product domain, as Unnamed takes it.
 func EnvLine(domain string) string { return EnvDomain + "=" + domain }
 
-// UnsetWarning is the warning a program that reads the product domain logs once at start when domain, the setting as it
-// was read, is empty: an install that relies on the default changes its names when the default does. line is the setting
-// that keeps today's names, as the program's operator writes it (ChartLine or EnvLine). "" when the domain is set, the
-// legacy one by name included.
-func UnsetWarning(domain, line string) string {
-	if strings.TrimSpace(domain) != "" {
-		return ""
+// EnvStepLine is the environment setting that names the migration step s, for Unnamed's extra lines.
+func EnvStepLine(s Step) string { return EnvStep + "=" + strconv.Itoa(int(s)) }
+
+// Named reports whether a product domain was given: an empty or blank setting is none.
+func Named(domain string) bool { return strings.TrimSpace(domain) != "" }
+
+// Unnamed is the error a program that reads the product domain stops with when none is named (Named is false). It
+// gives both answers, as the operator writes them (line is ChartLine or EnvLine): the line a new install adds,
+// DefaultDomain, with extra beside it (a program that migrates in steps takes only the new names at step 3), and the
+// line that keeps an existing install's names, LegacyDomain. No default is taken in its place: an install that relied
+// on one would change its names on upgrade.
+func Unnamed(line func(string) string, extra ...string) string {
+	n := line(DefaultDomain)
+	for _, e := range extra {
+		n += " and " + e
 	}
-	return "the product domain is not set (productDomain in the chart, " + EnvDomain + " in the environment): its default becomes " +
-		NextDefaultDomain + " in the next minor release, which changes the names this install uses. To keep today's names, set " +
-		line + " before that upgrade (docs/upgrade.md)"
+	return "no product domain is named (" + EnvDomain + ", or productDomain in the charts). A new install sets " + n +
+		"; an existing install keeps its names with " + line(LegacyDomain) + " (docs/upgrade.md)"
 }
 
 // Active reports whether a product domain other than the legacy one is set.

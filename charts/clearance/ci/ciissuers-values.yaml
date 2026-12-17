@@ -1,5 +1,7 @@
 # Trusted CI issuers beyond GitHub Actions (render tests, helm lint and kubeconform). Off in the default render, which must
 # stay byte-identical. Example names only.
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 ciIssuers:

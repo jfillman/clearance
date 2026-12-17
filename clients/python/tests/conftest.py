@@ -48,7 +48,7 @@ class Core:
         self.url = f"http://127.0.0.1:{self.port}"
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLEARANCE_")}
         env.update(CLEARANCE_PROVIDERS=json.dumps(PROVIDERS), CLEARANCE_VERIFIERS="app-*-cicd/pipeline-runner",
-                   CLEARANCE_ADMINS="user:admin")
+                   CLEARANCE_ADMINS="user:admin", CLEARANCE_PRODUCT_DOMAIN="clearancehq.dev")
         self.proc = subprocess.Popen(
             [binary, "core", "--memory", "--insecure-dev-auth", "--listen", f"127.0.0.1:{self.port}"],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)

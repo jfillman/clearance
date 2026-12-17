@@ -73,7 +73,7 @@
     },
     "productDomain": {
       "type": "string",
-      "description": "The product domain (N-7): a lower-case DNS name of two or more labels, at most 200 characters. Empty: the legacy names.",
+      "description": "The product domain (N-7): a lower-case DNS name of two or more labels, at most 200 characters. Required (the chart refuses to render while it is empty) unless grantAPI names a group of the install's own.",
       "maxLength": 200,
       "pattern": "^$|^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$"
     },

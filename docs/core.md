@@ -1161,7 +1161,7 @@ the core and clearance-api load from configuration (`CLEARANCE_BUNDLES`) and nam
 decision. Nothing about any deployment is compiled into Clearance: the core's source carries no platform's names
 (`internal/boundary` checks every string literal and identifier of the Go core and every line of its embedded
 data). The format is published as a JSON Schema, [`schemas/policy.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/policy.schema.json) (`$id`
-`https://clearance.hangarplatform.dev/schemas/policy/v1.json`, a placeholder until the product domain is set), with a
+`https://clearancehq.dev/schemas/policy/v1.json`, under the product domain since 0.75.0), with a
 minimal worked bundle in [`docs/examples/policy-bundle.json`](examples/policy-bundle.json). The schema follows
 `decide.ParsePolicyBundle` (an unknown key is an error at every level) and states each shape the loader checks; what it
 cannot state (a name used twice, a document naming a source the bundle does not list, CEL that does not compile) the

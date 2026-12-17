@@ -1,0 +1,14 @@
+{{- /* SEP-5 (docs/product-domain.md): the chart renders nothing without a product domain, so Helm and Argo CD stop before
+they touch an object. The core and the api take their names from it (the predicate type the core signs with, the one the
+api accepts beside the legacy type); a default would change them on an install that relied on it. Rendered from
+clearance.sharedEnv as CLEARANCE_PRODUCT_DOMAIN. */ -}}
+{{- define "clearance.legacyDomain" -}}clearance.hangar.io{{- end -}}
+{{- define "clearance.productDomain" -}}
+{{- $d := trim (toString (.Values.productDomain | default "")) -}}
+{{- if not $d -}}
+{{- fail (printf "\n\nproductDomain is not set. The core and the api take their names from it, and no default is taken in its place (docs/product-domain.md).\nAdd one line to this chart's values:\n  a new install:        productDomain: clearancehq.dev\n  an existing install:  productDomain: %s   (keeps the names it has today; docs/upgrade.md)\nSet the same value on the clearance-argocd-agent and clearance-observe-k8s charts." (include "clearance.legacyDomain" .)) -}}
+{{- end -}}
+{{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
+{{- $d -}}
+{{- end -}}
+{{- $_ := include "clearance.productDomain" . -}}

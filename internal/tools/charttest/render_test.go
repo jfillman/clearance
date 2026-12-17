@@ -34,7 +34,7 @@ func helm(t *testing.T, args ...string) (string, error) {
 		t.Skip("helm is not on PATH")
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, append([]string{"template", "t", chartDir, "--namespace", "clearance"}, args...)...)
+	cmd := exec.Command(bin, withLegacyDomain(append([]string{"template", "t", chartDir, "--namespace", "clearance"}, args...))...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return errb.String(), err

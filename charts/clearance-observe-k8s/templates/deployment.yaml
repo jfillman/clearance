@@ -77,7 +77,7 @@ spec:
               valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
             - name: POD_SERVICE_ACCOUNT
               valueFrom: {fieldRef: {fieldPath: spec.serviceAccountName}}
-            {{- with .Values.productDomain }}
+            {{- with trim (toString (.Values.productDomain | default "")) }}
             - {name: CLEARANCE_PRODUCT_DOMAIN, value: {{ . | quote }}}
             {{- end }}
             {{- if (.Values.tls | default dict).caConfigMap }}

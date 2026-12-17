@@ -316,7 +316,7 @@ func TestTheTokenSecretPolicyNamesDoNotCollide(t *testing.T) {
 			t.Skip("helm is not on PATH")
 		}
 		var out, errb bytes.Buffer
-		cmd := exec.Command(bin, "template", release, chartDir, "--namespace", ns, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.denyTokenSecrets=true")
+		cmd := exec.Command(bin, withLegacyDomain([]string{"template", release, chartDir, "--namespace", ns, "-f", valuesFile("minted-values.yaml"), "--set", "ledger.key.denyTokenSecrets=true"})...)
 		cmd.Stdout, cmd.Stderr = &out, &errb
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("%v\n%s", err, errb.String())

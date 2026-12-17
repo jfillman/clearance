@@ -186,7 +186,7 @@ func TestTheSchemaRefusesAPeerWithNoSelectorOrAnIPBlock(t *testing.T) {
 // runHelm runs helm with args and returns stdout, or stderr when it fails.
 func runHelm(bin string, args ...string) (string, error) {
 	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command(bin, withLegacyDomain(args)...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return errb.String(), err

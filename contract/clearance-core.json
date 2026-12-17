@@ -9584,7 +9584,7 @@
     }
   },
   "x-clearance-published-schemas": {
-    "DescribeDescription": "https://clearance.hangarplatform.dev/schemas/change-description/v1.json"
+    "DescribeDescription": "https://clearancehq.dev/schemas/change-description/v1.json"
   },
   "x-clearance-record-kinds": [
     "session.open",

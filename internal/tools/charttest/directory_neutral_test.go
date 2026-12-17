@@ -52,6 +52,10 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d deprecation comments, want 2 (the core and the api)", n)
 	}
+	stripped, n = dropDomainEnvText(stripped) // the legacy domain by name: the setting itself, which the golden predates
+	if n != 2 {
+		t.Errorf("%d product-domain settings, want 2 (the core and the api)", n)
+	}
 	// The golden is Helm v3.21.3's text (the chart workflow's helm): byte for byte under it. Another helm (the go workflow
 	// runs the CMP image's) formats the same manifests differently, so there the decoded documents are compared.
 	same := func(render string) bool { return render == string(golden) }

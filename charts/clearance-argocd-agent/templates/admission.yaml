@@ -1,7 +1,7 @@
 {{- if .Values.admission.enabled -}}
 {{- include "agent.admission.guards" . -}}
 {{- /* the legacy group is the one grantAPI names (values.yaml); the policy names no domain of its own */ -}}
-{{- $legacy := (split "/" .Values.grantAPI)._0 -}}
+{{- $legacy := (include "agent.legacyGroup" .) -}}
 {{- $domain := include "agent.domain" . -}}
 {{- $g := default $legacy $domain -}}
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}

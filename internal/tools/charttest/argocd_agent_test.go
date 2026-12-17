@@ -26,8 +26,8 @@ func helmAgent(t *testing.T, args ...string) (string, error) {
 		t.Skip("helm is not on PATH")
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, append([]string{"template", "t", agentChartDir, "--namespace", "clearance-system",
-		"-f", "testdata/argocd-agent-values.yaml"}, args...)...)
+	cmd := exec.Command(bin, withLegacyDomain(append([]string{"template", "t", agentChartDir, "--namespace", "clearance-system",
+		"-f", "testdata/argocd-agent-values.yaml"}, args...))...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return errb.String(), err
@@ -95,7 +95,7 @@ func TestTheAgentChartRendersAsBeforeUnlessTheOptInIsOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
-	want, have := decodeDocs(t, string(golden)), decodeDocs(t, got)
+	want, have := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, got))
 	if len(want) < 8 || len(have) < 8 {
 		t.Fatalf("a render is empty or not the chart's: golden %d documents, got %d", len(want), len(have))
 	}
@@ -118,7 +118,7 @@ func TestTheAgentChartRendersAsBeforeUnlessTheOptInIsOn(t *testing.T) {
 	}
 	// Explicitly off is the same as unset.
 	off, err := helmAgent(t, "--set", "optIn.enabled=false")
-	if err != nil || !reflect.DeepEqual(decodeDocs(t, off), have) {
+	if err != nil || !reflect.DeepEqual(withoutDomainSetting(decodeDocs(t, off)), have) {
 		t.Fatalf("optIn.enabled=false renders differently from the default: %v", err)
 	}
 	// The comparison can see a difference: with the opt-in on the render is not main's.
@@ -492,7 +492,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
-	want, have := decodeDocs(t, string(golden)), withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, got))))
+	want, have := decodeDocs(t, string(golden)), withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, got)))))
 	// The one deliberate difference: the grant-expiry webhook configuration no longer carries the version label
 	// (TestGrantExpiryWebhookConfigIndependentOfAppVersion). Nothing else of it may differ.
 	if l, ok := get(want["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "metadata", "labels").(obj); ok {
@@ -524,7 +524,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		t.Error("waitJob.statusURL is empty but the render mentions it")
 	}
 	// Explicitly empty is the same as unset.
-	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, off)))), have) {
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(withoutDomainSetting(decodeDocs(t, off))))), have) {
 		t.Error("waitJob.statusURL= differs from unset")
 	}
 }

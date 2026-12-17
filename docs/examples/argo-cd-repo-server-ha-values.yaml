@@ -37,6 +37,10 @@ repoServer:
       env:
         - {name: CLEARANCE_URL, value: "https://clearance.example.test"}
         - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+        # The product domain: required, every render is refused without it (docs/product-domain.md). A new install takes
+        # these two; an existing one names the legacy domain instead (docs/upgrade.md).
+        - {name: CLEARANCE_PRODUCT_DOMAIN, value: clearancehq.dev}
+        - {name: CLEARANCE_DOMAIN_STEP, value: "3"}
         - {name: CLEARANCE_CHART_REPOS, value: "https://git.example.test/platform/charts.git"}
         - {name: CLEARANCE_WAIT_IMAGE, value: "ghcr.io/jfillman/clearance-wait@sha256:<digest>"}
         - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}

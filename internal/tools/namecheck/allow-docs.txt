@@ -2,15 +2,14 @@
 # "Hangar "), with the number of lines each may hold. Only ever shrink it: a doc that is reworded lowers its count
 # in the same PR; a new mention is reworded, not added here.
 README.md 2
-docs/change-description.md 1
 docs/consumers.md 2
-docs/core.md 3
+docs/core.md 2
 docs/evidence.md 1
-docs/gate.md 62
+docs/gate.md 61
 docs/grc-push.md 1
 docs/index.md 2
-docs/install-argocd-plugin.md 5
-docs/product-domain.md 15
+docs/install-argocd-plugin.md 4
+docs/product-domain.md 14
 docs/spikes/g-argo-1/celcost/cost_test.go 3
 docs/spikes/g-argo-1/cmp/main.go 5
 docs/spikes/g-argo-1/down.sh 7

@@ -138,10 +138,12 @@ vocabulary:
 # of a foreign cluster's tokens.
 audience: clearance
 
-# The product domain (N-7, docs/product-domain.md). EMPTY (the default): the legacy names. Set (a lower-case DNS name),
-# the core signs change attestations with https://<productDomain>/change-attestation/v1 and the api's verifier accepts it
-# beside the legacy type, which every verifier always accepts. Set the same value on the agent chart's productDomain.
-# The default changes in the next minor release: an existing install sets the legacy domain by name first (docs/upgrade.md).
+# The product domain (N-7, docs/product-domain.md). REQUIRED: the chart refuses to render while it is empty, and takes no
+# default. A new install sets productDomain: clearancehq.dev. An existing install sets the legacy domain by name, which
+# keeps the names it has (the line is in docs/upgrade.md and in the render's error). The core signs change attestations
+# with https://<productDomain>/change-attestation/v1 (the legacy type with the legacy domain), and the api's verifier
+# accepts it beside the legacy type, which every verifier always accepts. Set the same value on the agent and observe-k8s
+# charts.
 productDomain: ""
 
 # -- The deployment gate and definitions --------------------------------------------------------------------------

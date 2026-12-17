@@ -1,0 +1,4 @@
+# SEP-5: the legacy domain by name, what an existing install sets to keep its names. The render tests add this file last to
+# every render of the three charts that read productDomain (withLegacyDomain), so each asserts what it did when no domain
+# was set. A test's own --set productDomain=... still wins (--set beats every -f).
+productDomain: clearance.hangar.io

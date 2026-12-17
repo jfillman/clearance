@@ -1,4 +1,6 @@
 # clearance-slack on: the smallest values that enable it (render tests and kubeconform).
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 oidc:

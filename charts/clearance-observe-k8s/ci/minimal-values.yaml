@@ -1,3 +1,5 @@
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 cluster: hangar-prod
 coreURL: http://clearance.hangar-dev.local
 protectedNamespaces: [app-gate-api-prod]

@@ -7,6 +7,12 @@
 # (values-openshift-gitops.yaml is charts/clearance-argocd-agent/values-openshift-gitops.yaml: platform-assigned IDs, the
 # default instance's namespace and controller, and the notes that print the ArgoCD patch.) Placeholders: replace each one.
 
+# The product domain and the migration step (docs/product-domain.md): required, the chart refuses to render without them.
+# A new install takes these two; an existing install names the legacy domain instead (docs/upgrade.md).
+productDomain: clearancehq.dev
+domainMigration:
+  step: 3
+
 # The protected cluster's name, exactly as the core's providers[].protection names it.
 cluster: ocp-example
 # The environment of a protected namespace that carries no environment label.
