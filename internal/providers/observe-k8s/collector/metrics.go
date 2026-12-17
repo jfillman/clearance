@@ -18,6 +18,14 @@ const DefaultMetricsLabelLimit = 20
 // MetricsOther is the label value of every kind or actor first seen after the limit was reached.
 const MetricsOther = "other"
 
+// The names of the audit detail's two metrics, and their label. Not `namespace`: the scraper adds that one, the collector
+// pod's, and would rename ours.
+const (
+	metricUndetailed    = "clearance_observe_undetailed_writes_total"
+	metricDetailMissing = "clearance_observe_audit_detail_missing"
+	labelObjectNS       = "object_namespace"
+)
+
 // maxLabel is the longest label value, in bytes: an actor is a name the cluster's authenticator chose.
 const maxLabel = 253
 
@@ -31,20 +39,29 @@ type metrics struct {
 	exceptions map[exceptionLabels]int64
 	kinds      map[string]bool // the values that have their own series
 	actors     map[string]bool
+	undetailed map[string]int64 // by Config.DetailNS: every one from the start, and no other
 }
 
 type exceptionLabels struct{ exception, kind, actor string }
 
-func newMetrics(limit int) *metrics {
-	return &metrics{limit: limit, filtered: map[string]int64{}, exceptions: map[exceptionLabels]int64{}, kinds: map[string]bool{}, actors: map[string]bool{}}
+func newMetrics(limit int, detailNS []string) *metrics {
+	m := &metrics{limit: limit, filtered: map[string]int64{}, exceptions: map[exceptionLabels]int64{}, kinds: map[string]bool{}, actors: map[string]bool{},
+		undetailed: map[string]int64{}}
+	for _, ns := range detailNS {
+		m.undetailed[ns] = 0
+	}
+	return m
 }
 
-// committed counts a batch's filtered events, once the batch is committed (so a retried batch counts once).
-func (m *metrics) committed(d Counters) {
+// committed counts a batch's filtered events and undetailed writes, once the batch is committed (so a retried batch counts once).
+func (m *metrics) committed(d Counters, undetailed map[string]int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for rule, n := range d.Filtered {
 		m.filtered[rule] += int64(n)
+	}
+	for ns, n := range undetailed {
+		m.undetailed[ns] += int64(n)
 	}
 }
 
@@ -76,6 +93,8 @@ var labelEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`)
 //	clearance_observe_events_received_total                      counter  audit events written to the durable queue
 //	clearance_observe_events_filtered_total{rule}                counter  events a noise rule dropped
 //	clearance_observe_exceptions_total{exception,kind,actor}     counter  exceptions the pipeline closed (Flush)
+//	clearance_observe_undetailed_writes_total{object_namespace}  counter  writes in a Config.DetailNS namespace recorded without their content
+//	clearance_observe_audit_detail_missing{object_namespace}     gauge    1 while the policy mirror misses the namespace or an undetailed write arrived within DetailHold
 //	clearance_observe_queue_bytes                                gauge    the queue's bytes on disk
 //	clearance_observe_queue_oldest_seconds                       gauge    the age of the oldest event not yet handled
 func (c *Collector) WriteMetrics(w io.Writer) error {
@@ -84,6 +103,10 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 	fmt.Fprintf(&b, "# HELP clearance_observe_events_received_total Audit events written to the durable queue since the collector started.\n"+
 		"# TYPE clearance_observe_events_received_total counter\nclearance_observe_events_received_total %d\n", st.Appended)
 	esc := labelEscaper.Replace
+	gap := map[string]int{}
+	for _, g := range c.DetailGaps(c.cfg.Now()) {
+		gap[g.Namespace] = 1
+	}
 	m := c.metrics
 	m.mu.Lock()
 	filtered, exceptions := make([]string, 0, len(m.filtered)), make([]string, 0, len(m.exceptions))
@@ -94,13 +117,26 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 		exceptions = append(exceptions, fmt.Sprintf("clearance_observe_exceptions_total{exception=\"%s\",kind=\"%s\",actor=\"%s\"} %d\n",
 			esc(l.exception), esc(l.kind), esc(l.actor), n))
 	}
+	undetailed, missing := make([]string, 0, len(m.undetailed)), make([]string, 0, len(m.undetailed))
+	for ns, n := range m.undetailed {
+		undetailed = append(undetailed, fmt.Sprintf("%s{%s=\"%s\"} %d\n", metricUndetailed, labelObjectNS, esc(ns), n))
+		missing = append(missing, fmt.Sprintf("%s{%s=\"%s\"} %d\n", metricDetailMissing, labelObjectNS, esc(ns), gap[ns]))
+	}
 	m.mu.Unlock()
 	sort.Strings(filtered)
 	sort.Strings(exceptions)
+	sort.Strings(undetailed)
+	sort.Strings(missing)
 	b.WriteString("# HELP clearance_observe_events_filtered_total Audit events dropped as noise since the collector started, by the rule that dropped them.\n" +
 		"# TYPE clearance_observe_events_filtered_total counter\n" + strings.Join(filtered, ""))
 	b.WriteString("# HELP clearance_observe_exceptions_total Exceptions found since the collector started, by exception kind, object kind and actor.\n" +
 		"# TYPE clearance_observe_exceptions_total counter\n" + strings.Join(exceptions, ""))
+	if len(undetailed) > 0 { // no namespace is judged: no series, and no zero that reads as "none found"
+		b.WriteString("# HELP " + metricUndetailed + " Writes in a namespace of --detail-namespaces that the audit policy recorded without their content, since the collector started.\n" +
+			"# TYPE " + metricUndetailed + " counter\n" + strings.Join(undetailed, ""))
+		b.WriteString("# HELP " + metricDetailMissing + " 1 while the policy mirror misses the namespace, or a write there arrived without its content in the last hour; else 0.\n" +
+			"# TYPE " + metricDetailMissing + " gauge\n" + strings.Join(missing, ""))
+	}
 	fmt.Fprintf(&b, "# HELP clearance_observe_queue_bytes Bytes the durable queue holds on disk.\n"+
 		"# TYPE clearance_observe_queue_bytes gauge\nclearance_observe_queue_bytes %d\n"+
 		"# HELP clearance_observe_queue_oldest_seconds Age of the oldest audit event not yet handled (0: none).\n"+

@@ -1,14 +1,17 @@
 {{- /* SC-6: opt-in monitoring of what the collector finds. alerts.enabled renders a PodMonitor that scrapes the collector's metrics port
        (it needs the Prometheus Operator's CRDs, and metricsListen: without it the collector serves no /metrics, so the render is
-       refused); alerts.exceptionSurge.enabled adds a PrometheusRule with ClearanceObserveExceptionSurge. With both unset nothing here
-       renders and no CRD is needed. */}}
+       refused); alerts.exceptionSurge.enabled and alerts.auditDetail.enabled (SC-7) each add their alert to one PrometheusRule. With all
+       unset nothing here renders and no CRD is needed. */}}
 {{- $alerts := .Values.alerts | default dict }}
 {{- $surge := $alerts.exceptionSurge | default dict }}
+{{- $detail := $alerts.auditDetail | default dict }}
 {{- if and $surge.enabled (not $alerts.enabled) }}{{ fail "alerts.exceptionSurge.enabled needs alerts.enabled: the alert is a rule of the same PrometheusRule" }}{{ end }}
+{{- if and $detail.enabled (not $alerts.enabled) }}{{ fail "alerts.auditDetail.enabled needs alerts.enabled: without the PodMonitor there is nothing to alert on" }}{{ end }}
 {{- if $alerts.enabled }}
 {{- if not .Values.metricsListen }}{{ fail "alerts.enabled needs metricsListen (e.g. \":9102\"): without it the collector serves no /metrics and there is nothing to scrape" }}{{ end }}
 {{- /* The PodMonitor adds the namespace and, through podTargetLabels, the instance label to every target: the rule reads only this release's series. */}}
-{{- $found := printf "clearance_observe_exceptions_total{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name }}
+{{- $sel := printf "{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name }}
+{{- $found := printf "clearance_observe_exceptions_total%s" $sel }}
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -27,7 +30,7 @@ spec:
     - port: metrics
       path: /metrics
       interval: 30s
-{{- if $surge.enabled }}
+{{- if or $surge.enabled $detail.enabled }}
 ---
 {{- /* A Prometheus template, kept from Helm in a raw string, with its quotes escaped for the YAML double-quoted string it goes in. */}}
 {{- $count := `{{ printf \"%.0f\" $value }}` }}
@@ -44,6 +47,7 @@ spec:
   groups:
     - name: clearance-observe
       rules:
+        {{- if $surge.enabled }}
         # Summed over pods and object kinds, per collector, exception and actor (the namespace and instance labels stay on the alert, so
         # that two collectors in surge for one actor are two alerts, not one), on both sides of the comparison so the two
         # sides match one to one. increase() takes a counter reset (a restarted pod) into account per series before the sum, and
@@ -55,5 +59,18 @@ spec:
           annotations:
             summary: "The Kubernetes collector is finding far more {{`{{ $labels.exception }}`}} exceptions than usual from {{`{{ $labels.actor }}`}}"
             description: "About {{ $count }} exceptions of type {{`{{ $labels.exception }}`}} from {{`{{ $labels.actor }}`}} in the last hour: more than {{ $surge.factor }} times that actor's hourly average of the last 7 days, and more than {{ $surge.minPerHour }} an hour (an actor with no history has a low average, so at first only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
+        {{- end }}
+        {{- if $detail.enabled }}
+        # last_over_time carries a pod's last answer over the minutes between it and its replacement (the Deployment recreates), and max
+        # drops the pod label and keeps the collector's (two collectors are two alerts): a restart neither resolves the alert nor starts the 15 minutes again. Keep it: a plain max by has no
+        # series while no pod is scraped, which resolves the alert.
+        - alert: ClearanceObserveAuditDetailMissing
+          expr: max by (namespace, app_kubernetes_io_instance, object_namespace) (last_over_time(clearance_observe_audit_detail_missing{{ $sel }}[5m])) == 1
+          for: 15m
+          labels: {severity: warning}
+          annotations:
+            summary: "The audit policy does not record what changes in namespace {{`{{ $labels.object_namespace }}`}}"
+            description: "Writes in namespace {{`{{ $labels.object_namespace }}`}} are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+        {{- end }}
 {{- end }}
 {{- end }}

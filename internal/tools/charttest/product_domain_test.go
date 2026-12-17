@@ -287,7 +287,7 @@ func canonical(t *testing.T, render string) string {
 	t.Helper()
 	var each []string
 	for _, d := range decodeAll(t, render) {
-		v, _ := dropDomainSetting(d)
+		v, _ := dropDomainSetting(withoutLaterChanges(d))
 		b, err := json.Marshal(v)
 		if err != nil {
 			t.Fatal(err)
@@ -297,6 +297,26 @@ func canonical(t *testing.T, render string) string {
 	sort.Strings(each)
 	sum := sha256.Sum256([]byte(strings.Join(each, "\n")))
 	return hex.EncodeToString(sum[:])
+}
+
+// withoutLaterChanges takes out of a rendered document what other changes added to the charts after the previous release,
+// so the comparison below holds only this change to it. Each entry names the change; the list is emptied when the
+// recorded release moves on. SC-7: the collector's --detail-namespaces flag.
+func withoutLaterChanges(d obj) obj {
+	if d["kind"] != "Deployment" || get(d, "metadata", "name") != "clearance-observe-k8s" {
+		return d
+	}
+	d = deepCopy(d).(obj)
+	ctr, _ := get(d, "spec", "template", "spec", "containers", 0).(obj)
+	args, _ := ctr["args"].([]any)
+	var rest []any
+	for _, a := range args {
+		if s, _ := a.(string); !strings.HasPrefix(s, "--detail-namespaces=") {
+			rest = append(rest, a)
+		}
+	}
+	ctr["args"] = rest
+	return d
 }
 
 // SEP-5 Done-when: with the legacy domain named, and with a custom grantAPI alone, each chart renders the objects the
@@ -364,6 +384,9 @@ func TestTheLegacyDomainAndACustomGrantAPIRenderThePreviousRelease(t *testing.T)
 					stored.Renders[key] = canonical(t, out.String())
 				}
 				want, have := decodeDocs(t, out.String()), withoutDomainSetting(decodeDocs(t, got))
+				for k := range have {
+					have[k] = withoutLaterChanges(have[k])
+				}
 				for k, w := range want {
 					if !reflect.DeepEqual(w, have[k]) {
 						t.Errorf("%s: %s differs from the previous release's", key, k)

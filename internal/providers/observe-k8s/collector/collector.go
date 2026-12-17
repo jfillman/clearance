@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -76,6 +77,12 @@ type Config struct {
 	// MetricsLabelLimit is how many distinct object kinds, and how many actors, get their own series in
 	// clearance_observe_exceptions_total; later ones count as other. Default DefaultMetricsLabelLimit.
 	MetricsLabelLimit int
+	// DetailNS are the namespaces the audit policy must record with their content (the protected ones and Argo CD's): the
+	// writes there that arrive without it are counted. Exact names; one with a glob character is skipped. Empty: none is judged.
+	DetailNS []string
+	// LevelInferred: the source's events carry no audit level of their own; the reader made it up from the bodies (the GKE
+	// reader). A delete with no body is then not proof of a Metadata rule.
+	LevelInferred bool
 
 	Watches []WatchSpec
 	WatchNS []string // namespaces the namespaced watches cover
@@ -135,6 +142,8 @@ type Deps struct {
 	Delivery func() (lastBatch time.Time)
 	// Policy checks a mirror of the live audit policy (auditpolicy parse and check); nil: no such check.
 	Policy func(raw []byte) (violations []string, err error)
+	// PolicyDetail names the namespaces that mirror records without their content (auditpolicy.Undetailed); nil: not judged.
+	PolicyDetail func(raw []byte, namespaces []string) (missing []string, err error)
 }
 
 // Counters are the pipeline's per-rule counts the packet prints ("filtered: N events under rule X") and the
@@ -160,6 +169,9 @@ type meta struct {
 	// Held are the events waiting out the grant settle window. They are past the queue's cursor, so they are kept here,
 	// committed with it: a restart decides them when they fall due, and none is lost.
 	Held []heldEvent `json:"held,omitempty"`
+	// Undetailed is when the last undetailed write in each of Config.DetailNS reached the queue. It is committed with the
+	// cursor, so a restart neither forgets one nor makes it younger.
+	Undetailed map[string]time.Time `json:"undetailed,omitempty"`
 }
 
 // heldEvent is an audit event whose write names a grant the lookups did not know when it arrived.
@@ -192,6 +204,8 @@ type Collector struct {
 
 	metrics *metrics
 
+	detailTimeout time.Duration
+
 	commitMu  sync.Mutex // serializes meta + cursor writes (the processor's and the health loop's)
 	mu        sync.Mutex
 	meta      meta
@@ -210,6 +224,7 @@ type Collector struct {
 	appSynced map[string]bool // the Application watches (resource/namespace) that have listed at least once
 	idxLate   int             // writes decided at the timeout with the Application index still not synced
 	lastLate  time.Time
+	detail    detailState // the audit detail: the mirror's last answer, and what is logged
 	held      []heldEvent // events waiting out the settle window; the committed copy is meta.Held
 }
 
@@ -226,9 +241,21 @@ func New(cfg Config, d Deps) (*Collector, error) {
 	if cfg.Cluster == "" || d.Queue == nil || d.Pipeline == nil || d.Core == nil {
 		return nil, errors.New("collector: a cluster, a queue, a pipeline and a core are required")
 	}
+	seen := map[string]bool{}
+	cfg.DetailNS = slices.DeleteFunc(slices.Clone(cfg.DetailNS), func(ns string) bool {
+		if seen[ns] {
+			return true
+		}
+		seen[ns] = true
+		pattern := strings.ContainsAny(ns, "*?[]")
+		if pattern {
+			cfg.Log.Warn("a detail namespace is an exact name, not a pattern; skipped: whether its writes are recorded with their content is not judged", "namespace", ns)
+		}
+		return pattern
+	})
 	c := &Collector{cfg: cfg, d: d, pipe: d.Pipeline, cache: NewCache(d.Pipeline.CanonicalHash),
 		gaps: NewGaps(cfg.GapGrace + cfg.Latency), seqs: map[string]int64{}, watchOK: map[string]time.Time{}, appSynced: map[string]bool{},
-		metrics: newMetrics(cfg.MetricsLabelLimit)}
+		metrics: newMetrics(cfg.MetricsLabelLimit, cfg.DetailNS), detailTimeout: detailTimeout}
 	if m := d.Queue.Meta(); len(m) > 0 {
 		if err := json.Unmarshal(m, &c.meta); err != nil {
 			return nil, fmt.Errorf("collector: the queue's meta: %w", err)
@@ -264,11 +291,15 @@ type auditEvent struct {
 		Username string `json:"username"`
 	} `json:"user"`
 	ObjectRef struct {
+		APIGroup    string `json:"apiGroup"` // empty: core
 		Resource    string `json:"resource"`
 		Subresource string `json:"subresource"`
 		Namespace   string `json:"namespace"`
 		Name        string `json:"name"`
 	} `json:"objectRef"`
+	ResponseStatus struct {
+		Code int `json:"code"`
+	} `json:"responseStatus"`
 	Annotations    map[string]string `json:"annotations"`
 	ResponseObject struct {
 		Kind     string `json:"kind"`
@@ -340,6 +371,9 @@ type batch struct {
 	// and to the committed meta together.
 	newHeld  []heldEvent
 	released map[string]bool
+	// undetailed counts the writes recorded without their content, by namespace; undetailedAt is the last of each.
+	undetailed   map[string]int
+	undetailedAt map[string]time.Time
 }
 
 type item struct {
@@ -360,7 +394,7 @@ func (c *Collector) ProcessOnce(ctx context.Context) (int, error) {
 		if len(es) == 0 && len(due) == 0 {
 			return 0, nil
 		}
-		b := &batch{upTo: c.d.Queue.Cursor(), released: map[string]bool{}}
+		b := &batch{upTo: c.d.Queue.Cursor(), released: map[string]bool{}, undetailed: map[string]int{}, undetailedAt: map[string]time.Time{}}
 		if len(es) > 0 {
 			b.upTo = es[len(es)-1].Seq + 1
 		}
@@ -396,6 +430,7 @@ func (c *Collector) ProcessOnce(ctx context.Context) (int, error) {
 	next.Counters.Filtered, next.Counters.OutOfScope = copyMap(c.meta.Counters.Filtered), copyMap(c.meta.Counters.OutOfScope)
 	merge(&next.Counters, b.delta)
 	next.Held = c.heldAfter(b)
+	next.Undetailed = c.undetailedAfter(b, c.cfg.Now())
 	m, _ := json.Marshal(next)
 	c.mu.Unlock()
 	err := c.d.Queue.Commit(b.upTo, m)
@@ -409,7 +444,7 @@ func (c *Collector) ProcessOnce(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	c.metrics.committed(b.delta)
+	c.metrics.committed(b.delta, b.undetailed)
 	c.inflight = nil
 	return int(b.delta.Events), nil
 }
@@ -473,6 +508,14 @@ func (c *Collector) decide(ev *auditEvent, raw pipeline.RawEvent, at time.Time, 
 		b.delta.Malformed++
 		c.cfg.Log.Warn("an audit event could not be normalized; skipped", "audit_id", ev.AuditID, "err", err)
 		return
+	}
+	if (disp == pipeline.Assessed || disp == pipeline.Filtered) && c.undetailed(ev) {
+		// decided, so a held write counts once; one the pipeline counts out of scope does not
+		ns := ev.ObjectRef.Namespace
+		b.undetailed[ns]++
+		if at.After(b.undetailedAt[ns]) {
+			b.undetailedAt[ns] = at.UTC()
+		}
 	}
 	switch disp {
 	case pipeline.Assessed:

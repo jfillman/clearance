@@ -39,6 +39,38 @@ func TestPolicyRenderThenCheck(t *testing.T) {
 	}
 }
 
+// `policy check --namespaces` fails on a namespace the policy records without its content and names it; a list that names
+// nothing, or a flag after the file (which would not be read), is an error and not a pass.
+func TestPolicyCheckNamespaces(t *testing.T) {
+	var out bytes.Buffer
+	if err := policy([]string{"render", "--namespaces", "shop,argocd"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(file, out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args    []string
+		ok      bool
+		printed string
+	}{
+		{[]string{"--namespaces", "shop,argocd", file}, true, "ok: " + file + " records writes with their content in: shop, argocd\n"},
+		{[]string{"--namespaces", "shop,payments,argocd", file}, false, "FAIL: writes in namespace payments are recorded without their content (below Request)\n"},
+		{[]string{"--namespaces", "", file}, false, ""},
+		{[]string{file, "--namespaces", "payments"}, false, ""},
+	} {
+		var res bytes.Buffer
+		err := policy(append([]string{"check"}, c.args...), &res)
+		if (err == nil) != c.ok || !strings.Contains(res.String(), c.printed) {
+			t.Errorf("%v: %v\n%s", c.args, err, res.String())
+		}
+		if c.printed != "" && !c.ok && (!strings.Contains(err.Error(), "payments") || strings.Contains(res.String(), "namespace shop")) {
+			t.Errorf("%v: only payments is missing: %v\n%s", c.args, err, res.String())
+		}
+	}
+}
+
 // `normalize` turns a recorded export into what `clearance observe replay` reads, and the result runs.
 func TestNormalizeProducesReplayInput(t *testing.T) {
 	var out bytes.Buffer

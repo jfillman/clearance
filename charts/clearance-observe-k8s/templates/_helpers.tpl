@@ -20,6 +20,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- join "," $ns -}}
 {{- end -}}
 
+{{- /* the namespaces the audit policy must record with their content: the protected ones and the Argo CD namespace. Not the other governed
+       or watched ones: the operator chooses whether the policy records those with bodies. */}}
+{{- define "observe.detailNamespaces" -}}
+{{- concat .Values.protectedNamespaces (list (include "observe.argoNS" .)) | uniq | join "," -}}
+{{- end -}}
+
 {{- /* podSecurity.ids: "fixed" (the default) pins uid and gid 65532; "platform" omits runAsUser, runAsGroup and fsGroup so the platform (OpenShift's restricted-v2 SCC)
        assigns them from the namespace's range. Everything else in the contexts is the same in both modes. Renders "true" for fixed, nothing for platform. */}}
 {{- define "observe-k8s.fixedIDs" -}}

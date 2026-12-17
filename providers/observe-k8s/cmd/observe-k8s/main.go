@@ -3,7 +3,8 @@
 //	observe-k8s run [flags]                       the collector: webhook receiver, queue, pipeline, heartbeat, watches, health
 //	observe-k8s run --reader eks|gke|aks ...      the same engine reading a managed cluster's audit export from a file
 //	observe-k8s policy render [--namespaces a,b]  the kube-apiserver audit policy, rendered and checked
-//	observe-k8s policy check <file>               hold a policy to the rule that no Secret body is ever recorded
+//	observe-k8s policy check [--namespaces a,b] <file>  hold a policy to the rule that no Secret body is ever recorded, and
+//	                                              with --namespaces to recording the writes in each with their content
 //	observe-k8s normalize --source eks|gke|aks <file>   a managed source's export as `clearance observe replay` input
 //
 // `run` holds no secret: its identity on the core is the pod's projected service-account token; its TLS key is the
@@ -103,12 +104,12 @@ func main() {
 
 func policy(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("policy render [--namespaces a,b] | policy check <file>")
+		return errors.New("policy render [--namespaces a,b] | policy check [--namespaces a,b] <file>")
 	}
 	switch args[0] {
 	case "render":
 		fs := flag.NewFlagSet("policy render", flag.ContinueOnError)
-		nss := fs.String("namespaces", "", "the protected namespaces whose desired-state writes are recorded with bodies, comma-separated")
+		nss := fs.String("namespaces", "", "the namespaces whose desired-state writes are recorded with bodies: the protected namespaces and the Argo CD namespace, comma-separated")
 		groups := fs.String("status-groups", "", "API groups whose status writes drop to Metadata (default: the audit policy's built-in list)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -120,10 +121,20 @@ func policy(args []string, out io.Writer) error {
 		_, err = out.Write(b)
 		return err
 	case "check":
-		if len(args) != 2 {
-			return errors.New("policy check <file>")
+		fs := flag.NewFlagSet("policy check", flag.ContinueOnError)
+		nsFlag := fs.String("namespaces", "", "also fail unless the policy records writes in each of these namespaces with their content, comma-separated")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
 		}
-		b, err := os.ReadFile(args[1])
+		if fs.NArg() != 1 {
+			return errors.New("policy check [--namespaces a,b] <file> (flags before the file)")
+		}
+		file, nss, given := fs.Arg(0), list(*nsFlag), false
+		fs.Visit(func(f *flag.Flag) { given = given || f.Name == "namespaces" })
+		if given && len(nss) == 0 { // an unset variable in a CI job must not pass for a checked list
+			return errors.New("policy check: --namespaces names no namespace")
+		}
+		b, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
@@ -131,14 +142,25 @@ func policy(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		var errs []error
 		if vs := auditpolicy.Check(p); len(vs) > 0 {
 			for _, v := range vs {
 				fmt.Fprintln(out, "FAIL:", v)
 			}
-			return fmt.Errorf("%s records a Secret body", args[1])
+			errs = append(errs, fmt.Errorf("%s records a Secret body", file))
+		} else {
+			fmt.Fprintf(out, "ok: %s never records a Secret body (%d rules)\n", file, len(p.Rules))
 		}
-		fmt.Fprintf(out, "ok: %s never records a Secret body (%d rules)\n", args[1], len(p.Rules))
-		return nil
+		if missing := auditpolicy.Undetailed(p, nss); len(missing) > 0 {
+			for _, ns := range missing {
+				fmt.Fprintf(out, "FAIL: writes in namespace %s are recorded without their content (below Request)\n", ns)
+			}
+			errs = append(errs, fmt.Errorf("%s records writes without their content in: %s (observe-k8s policy render --namespaces writes a policy that does)",
+				file, strings.Join(missing, ", ")))
+		} else if len(nss) > 0 {
+			fmt.Fprintf(out, "ok: %s records writes with their content in: %s\n", file, strings.Join(nss, ", "))
+		}
+		return errors.Join(errs...)
 	}
 	return fmt.Errorf("policy %q", args[0])
 }
@@ -211,7 +233,26 @@ func newCore(coreURL, caFile string, tok client.TokenSource) (*agent.HTTPCore, e
 
 // ---- run --------------------------------------------------------------------------------------------------------
 
+// inCluster is the pod's identity on its own cluster, for the gate's objects and for the collector's own. A test puts another
+// API server here: run is otherwise the same.
+var inCluster = func(grants agent.GrantAPI, argoNS string) (*agent.API, *collector.API, error) {
+	a, err := agent.InCluster(grants, argoNS)
+	if err != nil {
+		return nil, nil, err
+	}
+	k, err := collector.InCluster()
+	return a, k, err
+}
+
+// run is the collector until a signal stops it.
 func run(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return runUntil(ctx, args)
+}
+
+// runUntil is the collector until ctx ends.
+func runUntil(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	var (
 		cluster   = fs.String("cluster", env("CLEARANCE_CLUSTER", ""), "the cluster's name: the scope of every record (the Argo CD agent's cluster name)")
@@ -240,6 +281,7 @@ func run(args []string) error {
 		policyCM  = fs.String("policy-configmap", env("OBSERVE_POLICY_CONFIGMAP", ""), "namespace/name of a ConfigMap mirroring the live audit policy, to hold to the Secret rule (empty: none)")
 		watches   = fs.String("watch", env("OBSERVE_WATCH", ""), "resources to watch, items separated by semicolons: group/version/resource=Kind, with a trailing ,cluster for a cluster-scoped resource (v1/configmaps=ConfigMap;rbac.authorization.k8s.io/v1/clusterroles=ClusterRole,cluster)")
 		watchNS   = fs.String("watch-namespaces", env("OBSERVE_WATCH_NAMESPACES", ""), "the namespaces the namespaced watches cover, comma-separated")
+		detailNS  = fs.String("detail-namespaces", env("CLEARANCE_OBSERVE_DETAIL_NAMESPACES", ""), "the namespaces the audit policy must record with their content (the protected ones and the Argo CD namespace), comma-separated exact names: writes there that arrive without it are counted and logged; empty: none is judged")
 		grantAPI  = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the ClearanceGrant CRD's group/version")
 		grantsOn  = fs.Bool("grants-enabled", true, "the cluster has the gate, so the ClearanceGrant CRD exists and its grants are listed (false: no gate on this cluster, no grant is listed, only break-glass windows are read)")
 		healthEv  = fs.Duration("health-interval", time.Minute, "the health record's interval")
@@ -300,11 +342,7 @@ func run(args []string) error {
 		return errors.New("--grant-api is <group>/<version>")
 	}
 	grants.Group, grants.Version = g, v
-	argoKube, err := agent.InCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
-	if err != nil {
-		return err
-	}
-	kube, err := collector.InCluster()
+	argoKube, kube, err := inCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
 	if err != nil {
 		return err
 	}
@@ -321,7 +359,7 @@ func run(args []string) error {
 
 	cfg := collector.Config{Cluster: *cluster, Source: *source, Webhook: *reader == "", CompletenessClaimed: *complete,
 		Namespace: *namespace, ServiceAccount: *saName, HeartbeatCM: *hbCM, CanarySecret: *canary, PolicyCM: *policyCM,
-		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), Log: log,
+		HealthInterval: *healthEv, HeartbeatInterval: *beatEv, GapGrace: *gapGrace, GrantSettle: *settle, ArgoIndexTimeout: *argoIdx, WatchNS: list(*watchNS), DetailNS: list(*detailNS), Log: log,
 		MetricsLabelLimit: *labelMax}
 	cfg.Watches, err = parseWatches(*watches)
 	if err != nil {
@@ -335,7 +373,7 @@ func run(args []string) error {
 		if src, found = readers.ByName(*reader); !found {
 			return fmt.Errorf("--reader is eks, gke or aks")
 		}
-		cfg.Source, cfg.Latency = src.Name, src.Latency
+		cfg.Source, cfg.Latency, cfg.LevelInferred = src.Name, src.Latency, src.InfersLevel
 		if *latency > 0 {
 			cfg.Latency = *latency
 		}
@@ -362,6 +400,13 @@ func run(args []string) error {
 				return nil, err
 			}
 			return auditpolicy.Check(p), nil
+		},
+		PolicyDetail: func(raw []byte, namespaces []string) ([]string, error) {
+			p, err := auditpolicy.Parse(raw)
+			if err != nil {
+				return nil, err
+			}
+			return auditpolicy.Undetailed(p, namespaces), nil
 		}}
 	var rcv *receiver.Receiver
 	if *reader == "" {
@@ -382,7 +427,7 @@ func run(args []string) error {
 		return err
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	errc := make(chan error, 3)
 	if rcv != nil {
@@ -408,6 +453,7 @@ func run(args []string) error {
 	hsrv := &http.Server{Addr: *health, Handler: hmux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { errc <- hsrv.ListenAndServe() }()
 	go func() { <-ctx.Done(); _ = hsrv.Close() }()
+	c.JudgeDetail(ctx) // before the metrics are served: a restart must not show an open gap as closed; it waits 5s at most
 	if addr, err := serveMetrics(ctx, *metrics, c.MetricsHandler(), errc); err != nil {
 		return err
 	} else if addr != nil {
