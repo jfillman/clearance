@@ -218,10 +218,18 @@ func TestAnIncompatibleVersionAfterTheStartKeepsTheBundleDegraded(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	// Until the third request, not for a fixed time: by then Watch has read the second answer (the incompatible version)
+	// and still retries. The timeout only bounds a Watch that stopped asking.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	go func() {
+		for ctx.Err() == nil && hits.Load() < 3 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+	}()
 	bundles.Watch(ctx, cfg(t, s.URL+"/v1/contract", 0), e, nil)
-	if hits.Load() < 2 || len(e.Degraded()) != 1 {
+	if hits.Load() < 3 || len(e.Degraded()) != 1 {
 		t.Fatalf("hits %d degraded %d", hits.Load(), len(e.Degraded()))
 	}
 }

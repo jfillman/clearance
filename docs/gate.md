@@ -1685,7 +1685,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `grantExpiry.maxCacheAge` | `10m` | Not Ready (and refusing in enforce) after this long without word from the API server; one unit, above 330 s (a quiet watch's length) |
 | `grantExpiry.syncWaves` | `{certificate: "0", deployment: "1", webhook: "2"}` | Must ascend |
 | `grantExpiry.tls.*` | cert-manager, own CA | As the core's `tls.certManager.*`; or `existingSecret` and `caBundle` |
-| `waitJob.previousImage` | empty | The previous wait image, also accepted by the exception scan and the webhook for one release after `waitJob.image` changes; a held wait Job still on it is not reported as out-of-band. Any other image still is. Empty: only `waitJob.image` |
+| `waitJob.previousImage` | empty | The previous wait image, also accepted by the policy's exemption, the webhook and the agent's exception scan for one release after `waitJob.image` changes; a held wait Job still on it is neither refused nor reported as out-of-band. Any other image still is. Empty: only `waitJob.image`. Ignored while `waitJob.image` is empty |
 | `waitJob.previousURL` | empty | The previous core URL, also accepted by the policy's exemption, the webhook and the agent's exception scan for one release after `waitJob.url` changes; a held wait Job still carrying it is not reported as out-of-band. Any other URL still is. Empty: only `waitJob.url` |
 | `waitJob.statusURL` | empty | The base URL `clearance-wait` reads `/readyz` from: the core's `<core name>-status` Service, `http://<core name>-status.<namespace>.svc:<port>` when the wait runs in the core's cluster. When set, the wait Job may carry `CLEARANCE_STATUS_URL` with exactly this value, in the policy's exemption, the agent's exception scan and the webhook (`--wait-status-url`); a Job with any other status URL is refused. Set the plugin's `CLEARANCE_STATUS_URL` to the same value. Empty: no pin; the policy and the Job are as before |
 | `ha.enabled` | `false` | Two agent replicas behind a leader Lease, a PDB, a spread |
@@ -1695,7 +1695,7 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
 `--probe-listen` (`:8080`: `/healthz`, `/readyz`, `/metrics`), `--tls-cert-file`, `--tls-key-file`, `--max-cache-age`, `--wait-image`,
 `--wait-url`, `--wait-previous-url`, `--wait-previous-image`, `--wait-host-alias`, `--wait-ca-configmap`, `--wait-pod-ids` (set from `podSecurity.ids`), `--shutdown-delay`. `--wait-previous-image`
-(`CLEARANCE_WAIT_PREVIOUS_IMAGE`, empty by default; the agent has it too, from the same `waitJob.previousImage`) is the one image beyond `--wait-image` the webhook's exemption and the agent's exception scan accept. `--wait-previous-url` (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default) is the same for the core URL, on the webhook and the agent, from `waitJob.previousURL`. The agent's new flags: `--leader-elect`,
+(`CLEARANCE_WAIT_PREVIOUS_IMAGE`, empty by default; the agent has it too, from the same `waitJob.previousImage`) is the one image beyond `--wait-image` the webhook's exemption and the agent's exception scan accept; the policy's exemption is rendered with the same two images. `--wait-previous-url` (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default) is the same for the core URL, on the webhook and the agent, from `waitJob.previousURL`. The agent's new flags: `--leader-elect`,
 `--leader-lease`, `--leader-lease-duration`, `--leader-renew-deadline`, `--leader-retry-period`, `--identity` (`POD_NAME`),
 `--status-heartbeat`.
 
@@ -1866,7 +1866,7 @@ class: a capacity change is `availability` (the class table above) and an exposu
   `model-change`, worded `InferenceService ns/name: model changed from "X" to "Y" (/spec/predictor/model/storageUri)`.
   `clearance register` reads the old and new values from the two rendered trees and sends them as `objects[].values`
   (an optional list of `{field, from, to}`, at most 8, each value at most 512 bytes; only string values; the schema
-  is `schemas/change-request.schema.json`). A URL's credentials (`user:pass@`) are replaced by `REDACTED@` in the reason. A
+  is `schemas/change-request.schema.json`). In every URL of a value, the login (`user:pass@`, up to the last `@` before the first `/`) is replaced by `REDACTED@` and every query value by `REDACTED` (`?sig=REDACTED`; a query key with no `=` and a fragment stay visible), by `clearance register`, the plugin and the core, so the stored change, the reason and every read hold neither; when only a part that is not shown differs (hidden, or past the 512 bytes) the reason says so. A model-change reason stored by an earlier release is shown the same way when read. A
   change registered without values says only that the field changed (`model changed (/spec/predictor/model/storageUri)`).
 - An **added** `InferenceService` has no before, so its reason names the model it is being changed to: `InferenceService
   ns/name: model is "s3://models/llama/v2" (/spec/predictor/model/storageUri)`. The Argo CD plugin registers its rendered

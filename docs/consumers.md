@@ -117,6 +117,18 @@ Three words. They say what a release will not change under you.
 Anything this page does not name, such as the images' contents and flags and the schemas other than the three named
 stable, is Beta in the table above; read the table's word as the commitment.
 
+### A hold that waits on the evidence ledger
+
+A change in `holding` with `evidence_wait` needs no person: its approvals are complete, and the core clears it by itself once
+the [evidence ledger](core.md#the-evidence-ledger-c-3) can checkpoint again. A consumer that shows what a hold needs must
+read that field (`GET /v1/clearances` and the change itself carry it): show that the change waits on the ledger, with
+`evidence_wait.reason`, and ask nobody to clear it. A change that shows only its approvals looks finished while it is not. One
+exception: when an approval is set aside while the change waits (`approvals[].set_aside`), the field stays and the
+`requirement` is open again, so that change does need a person; count only the approvals without `set_aside`.
+
+The core's `ledger.state` records ([core.md](core.md#the-state-in-the-evidence-chain)) are the history of the same trouble
+(Beta: `detail` may gain keys in a minor release with a CHANGELOG entry).
+
 ### Check runs and the comment marker
 
 The GitHub App posts two check runs on a pull request's head and at most one comment, from `internal/githubapp/githubapp.go`.

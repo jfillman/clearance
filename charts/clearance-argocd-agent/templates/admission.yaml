@@ -2,12 +2,13 @@
 {{- include "agent.admission.guards" . -}}
 {{- /* the legacy group is the one grantAPI names (values.yaml); the policy names no domain of its own */ -}}
 {{- $legacy := (split "/" .Values.grantAPI)._0 -}}
-{{- $domain := .Values.productDomain -}}
+{{- $domain := include "agent.domain" . -}}
 {{- $g := default $legacy $domain -}}
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}
 {{- $argoUser := include "agent.argocdUser" . -}}
 {{- $agentUser := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
 {{- $img := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.image) -}}
+{{- $prevImg := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.previousImage) -}}
 {{- $url := default .Values.coreURL .Values.waitJob.url -}}
 {{- $prev := .Values.waitJob.previousURL -}}
 {{- $ca := .Values.waitJob.caConfigMap -}}
@@ -106,6 +107,9 @@ spec:
     # CLEARANCE_CA_FILE). Both or neither, after the token's; a Job without them (the CMP before its CA is configured) is
     # still exempt. Any other volume, Secret, hostPath, projected or emptyDir source, path, subPath or writable mount is refused.
     # With waitJob.caConfigMap empty the chart renders the policy without the second volume.
+    # The image is the pinned one or, for ONE release after it changes, the previous one (waitJob.previousImage), so a wait Job
+    # rendered before an upgrade keeps working where the binding denies. Exactly those two; with no previous image the test is the
+    # single == of the pinned one, and with no pinned image there is no exemption, whatever the previous one is.
     # CLEARANCE_URL is the pinned core URL or, for ONE release after the URL changes, the previous one
     # (waitJob.previousURL), so a wait Job or cached manifest
     # made before the change keeps working where the binding denies. Exactly those two URLs; with no previous URL the test is
@@ -160,7 +164,7 @@ spec:
                                        'terminationMessagePolicy', 'terminationMessagePath', 'volumeMounts']) &&
         (!has(variables.waitctr.terminationMessagePath) || variables.waitctr.terminationMessagePath == '/dev/termination-log') &&
         has(variables.waitctr.image) &&
-        variables.waitctr.image == '{{ $img }}' &&
+        variables.waitctr.image {{ if and $img $prevImg }}in ['{{ $img }}', '{{ $prevImg }}']{{ else }}== '{{ $img }}'{{ end }} &&
         has(variables.waitctr.args) && variables.waitctr.args.size() == 4 &&
         variables.waitctr.args[0] == '--change' && variables.waitctr.args[2] == '--timeout' &&
         variables.waitctr.args[1].matches('^[A-Za-z0-9_.-]{1,80}$') && variables.waitctr.args[3].matches('^[0-9hms.]{1,20}$') &&

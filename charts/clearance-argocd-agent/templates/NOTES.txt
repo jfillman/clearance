@@ -24,6 +24,15 @@ The plugin sidecar reads the same three names as the agent (empty settings are l
 
 The wait image Argo CD runs and waitJob.image (what the admission policy pins) must be the same reference.
 
+{{- if not .Values.productDomain }}
+WARNING: productDomain is not set. Its default becomes clearancehq.dev in the next minor release, which changes the names this
+install uses (API group, labels, annotations). To keep today's names, set this in this chart's values before that upgrade:
+  productDomain: {{ include "agent.shippedGroup" . }}
+and this in the plugin sidecar's environment:
+  CLEARANCE_PRODUCT_DOMAIN={{ include "agent.shippedGroup" . }}
+Nothing changes in this release (docs/upgrade.md).
+
+{{- end }}
 {{- if .Values.notes.openshiftGitops }}
 OpenShift GitOps (1.21 or later, Argo CD 3.4): the agent is installed. The plugin that renders and registers each change
 is a repo-server sidecar, and OpenShift GitOps manages the repo-server, so add it through the ArgoCD resource, not the

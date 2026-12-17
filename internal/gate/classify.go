@@ -2,7 +2,6 @@ package gate
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -183,6 +182,12 @@ func modelReasons(ch ObjectChange) []Reason {
 		subject := ch.Subject() + ": model changed (" + f + ")"
 		for _, v := range ch.Values {
 			if v.Field == f {
+				if redactURL(v.From) == redactURL(v.To) {
+					// What differs is hidden (a login, a query value) or past the cut at MaxValueLen: the field changed, and the
+					// reason says so without claiming which.
+					subject = fmt.Sprintf("%s: model changed, only a part of the address that is not shown differs (%s)", ch.Subject(), f)
+					break
+				}
 				subject = fmt.Sprintf("%s: model changed from %s to %s (%s)", ch.Subject(), showValue(v.From), showValue(v.To), f)
 				break
 			}
@@ -197,12 +202,10 @@ func showValue(v string) string {
 	if v == "" {
 		return "(none)"
 	}
-	return strconv.Quote(redactUserinfo(v))
+	return strconv.Quote(redactURL(v))
 }
 
-var userinfo = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://)[^/@\s]*@`)
-
-func redactUserinfo(v string) string { return userinfo.ReplaceAllString(v, "${1}REDACTED@") }
+func redactURL(v string) string { return render.RedactURL(v) }
 
 func allMetadata(fields []string) bool {
 	for _, f := range fields {

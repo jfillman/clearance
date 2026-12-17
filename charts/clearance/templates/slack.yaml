@@ -199,7 +199,7 @@ spec:
             {{- end }}
             - {name: CLEARANCE_SLACK_CLEAR_MAX_TIER, value: {{ $s.clearMaxTier | quote }}}
             - {name: CLEARANCE_SLACK_FORWARD_AUTH_TIME, value: {{ $s.forwardAuthTime | quote }}}
-            {{- range $k, $env := dict "relinkAfter" "CLEARANCE_SLACK_RELINK_AFTER" "alertInterval" "CLEARANCE_SLACK_ALERT_INTERVAL" "reconcileInterval" "CLEARANCE_SLACK_RECONCILE_INTERVAL" "stuckAttestationAfter" "CLEARANCE_SLACK_STUCK_ATTESTATION_AFTER" "tier3OutsideAfter" "CLEARANCE_SLACK_TIER3_OUTSIDE_AFTER" }}
+            {{- range $k, $env := dict "relinkAfter" "CLEARANCE_SLACK_RELINK_AFTER" "alertInterval" "CLEARANCE_SLACK_ALERT_INTERVAL" "reconcileInterval" "CLEARANCE_SLACK_RECONCILE_INTERVAL" "stuckAttestationAfter" "CLEARANCE_SLACK_STUCK_ATTESTATION_AFTER" "tier3OutsideAfter" "CLEARANCE_SLACK_TIER3_OUTSIDE_AFTER" "ledgerReminderEvery" "CLEARANCE_SLACK_LEDGER_REMINDER" }}
             {{- with index $s $k }}
             - {name: {{ $env }}, value: {{ . | quote }}}
             {{- end }}

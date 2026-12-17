@@ -84,8 +84,10 @@ protectedNamespaces: []
 grantAPI: clearance.hangar.io/v1
 
 # The product domain (N-7, docs/product-domain.md): the API group and the label and annotation prefix the gate moves to
-# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes. Set
-# (a lower-case DNS name, e.g. clearance.example), the chart installs the ClearanceGrant CRD under that group beside the
+# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes; the
+# default changes in the next minor release, so an existing install names its legacy group here first (docs/upgrade.md),
+# which renders the same objects as empty. Set to another domain (a lower-case DNS name, e.g. clearance.example), the
+# chart installs the ClearanceGrant CRD under that group beside the
 # legacy one (kept on uninstall), the agent writes every grant to both groups from the signed feed and reads a stamp
 # under either prefix, and the grant-expiry webhook follows. Set the same domain on the core, the CMP sidecar and the
 # collector (CLEARANCE_PRODUCT_DOMAIN), and render the domain's admission policies with `clearance product-domain policy`.
@@ -103,8 +105,9 @@ domainMigration:
 # out-of-band on every held release. url empty: coreURL. hostAlias is ip=host[,host], empty when the waiter has none.
 waitJob:
   image: ""
-  # The previous wait image, also accepted for one release after image changes, so a held wait Job still running it is not
-  # reported as out-of-band. Set it to the admission policy exemption's previous image. Empty: only image is accepted.
+  # The previous wait image, also accepted for one release after image changes, so a wait Job rendered before the change is
+  # neither refused nor reported as out-of-band. Read by all three that exempt the wait Job: the admission policy, the
+  # grant-expiry webhook and the agent's exception scan. Empty: only image is accepted. Ignored while image is empty.
   previousImage: ""
   url: ""
   # The base URL clearance-wait reads the core's /readyz from (CLEARANCE_STATUS_URL), the core's `<core name>-status` Service:

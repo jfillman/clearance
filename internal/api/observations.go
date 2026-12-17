@@ -287,7 +287,7 @@ func (s *Server) coverageAnswer(ctx context.Context, v *Viewer, q map[string]str
 	if len(scopes) > MaxCoverageScopes {
 		scopes, out.Truncated = scopes[:MaxCoverageScopes], true
 	}
-	floor, err := s.opt.Store.SeqFloor(ctx, from) // the window is every scope's: one floor for all
+	seq, err := s.opt.Store.SeqBounds(ctx, from, to) // the window is every scope's: one read for all
 	if err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func (s *Server) coverageAnswer(ctx context.Context, v *Viewer, q map[string]str
 		if err := ctx.Err(); err != nil { // the client left or the deadline passed: no more scopes
 			return nil, err
 		}
-		st, err := s.statementAbove(ctx, v, sc, from, to, now, &floor)
+		st, err := s.statementWithin(ctx, v, sc, from, to, now, seq)
 		if err != nil {
 			return nil, err
 		}
@@ -329,18 +329,19 @@ func (s *Server) scopesIn(ctx context.Context, v *Viewer, from, to time.Time) ([
 // statement is the coverage statement of one scope and window. Health is read bounded: the records in the window, and
 // (Store.HealthBefore) what observe.Build needs of the time before it, not the scope's whole history.
 func (s *Server) statement(ctx context.Context, v *Viewer, scope string, from, to, now time.Time) (observe.Statement, error) {
-	floor, err := s.opt.Store.SeqFloor(ctx, from)
+	seq, err := s.opt.Store.SeqBounds(ctx, from, to)
 	if err != nil {
 		return observe.Statement{}, err
 	}
-	return s.statementAbove(ctx, v, scope, from, to, now, &floor)
+	return s.statementWithin(ctx, v, scope, from, to, now, seq)
 }
 
-// statementAbove is statement with the window's Store.SeqFloor already read. The floor bounds the six paged reads, all of
-// records with ts >= from; HealthBefore reads the time before the window and is not bounded by it.
-func (s *Server) statementAbove(ctx context.Context, v *Viewer, scope string, from, to, now time.Time, floor *int64) (observe.Statement, error) {
+// statementWithin is statement with the window's Store.SeqBounds already read. The floor bounds the six paged reads, all of
+// records with ts >= from, and the ceiling those that end at to (an assessment, a resolution or a verification may come
+// later). HealthBefore reads the time before the window and is not bounded.
+func (s *Server) statementWithin(ctx context.Context, v *Viewer, scope string, from, to, now time.Time, seq *SeqBounds) (observe.Statement, error) {
 	var err error
-	base := EvidenceFilter{Scope: scope, Outcomes: OutcomesInclude, SeqFloor: floor}
+	base := EvidenceFilter{Scope: scope, Outcomes: OutcomesInclude, Seq: seq}
 	input := observe.Input{Scope: scope, Window: observe.Window{From: from, To: to}}
 	read := func(tools []string, since, until string) []Record {
 		if err != nil {

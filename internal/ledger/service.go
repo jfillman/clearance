@@ -48,6 +48,10 @@ type Config struct {
 	StallAfter time.Duration
 	// PollEvery is how often new chain records are added and new checkpoints looked for (default 1s).
 	PollEvery time.Duration
+	// Records is where the service appends a record of each move into, between or out of the unhealthy states (ActionState),
+	// and Version the core version those records name. Nil: none is written.
+	Records Recorder
+	Version string
 }
 
 // WitnessStatus is the last thing a witness did.
@@ -100,6 +104,12 @@ type Service struct {
 
 	// failures counts checkpoint failures by reason, in failureReasons order (clearance_ledger_checkpoint_failures_total).
 	failures [len(failureReasons)]atomic.Int64
+
+	// The state the last ledger.state record (or a healthy round) left, when a record was last tried, and why it failed
+	// (recordState).
+	noted   string
+	notedAt time.Time
+	noteErr string
 
 	closeOnce sync.Once
 }
@@ -287,7 +297,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Step does one round: add the chain's new records to the log, then record the newest witnessed checkpoint.
+// Step does one round: add the chain's new records to the log, then record the newest witnessed checkpoint
+// and, when it moved, the ledger's state.
 func (s *Service) Step(ctx context.Context) {
 	if err := s.feed(ctx); err != nil && ctx.Err() == nil {
 		s.mu.Lock()
@@ -313,6 +324,7 @@ func (s *Service) Step(ctx context.Context) {
 		s.mu.Unlock()
 	}
 	s.drain(ctx)
+	s.recordState(ctx)
 }
 
 // markBatch is how many records one MarkCheckpointed call marks, markBudget how many calls one round makes: a large

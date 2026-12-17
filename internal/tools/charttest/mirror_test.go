@@ -56,6 +56,18 @@ func TestGlobalImageRegistryLeavesNoGHCRReference(t *testing.T) {
 	}
 }
 
+// The wait images the admission policy pins are the mirror's, the previous one too: the Jobs carry the mirrored reference.
+func TestAdmissionPinsMirroredWaitImages(t *testing.T) {
+	ref := func(reg, digit string) string {
+		return reg + "/jfillman/clearance-wait@sha256:" + strings.Repeat(digit, 64)
+	}
+	e := waitExempt(t, decodeDocs(t, mustHelmAgent(t, "-f", admissionValues, "--set", "global.imageRegistry="+mirror,
+		"--set", "waitJob.image="+ref("ghcr.io", "0"), "--set", "waitJob.previousImage="+ref("ghcr.io", "1"))))
+	if want := "variables.waitctr.image in ['" + ref(mirror, "0") + "', '" + ref(mirror, "1") + "'] &&"; !strings.Contains(e, want) {
+		t.Errorf("the exempt expression lacks %q:\n%s", want, e)
+	}
+}
+
 func containsAny(s string, subs []string) bool {
 	for _, x := range subs {
 		if strings.Contains(s, x) {

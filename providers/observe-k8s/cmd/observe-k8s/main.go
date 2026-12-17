@@ -29,6 +29,7 @@ import (
 
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/auditpolicy"
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/collector"
@@ -282,6 +283,11 @@ func run(args []string) error {
 		return errors.New("--grant-api is <group>/<version>")
 	}
 	grants.Group, grants.Version = g, v
+	// The collector takes its names from --grant-api and the rule set, which the chart derives from productDomain, so the
+	// domain is read only to warn. Unset, today's names are those of --grant-api's group.
+	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.ChartLine(grants.Group)); w != "" {
+		log.Warn(w)
+	}
 	argoKube, err := agent.InCluster(grants, argoNamespace(rs.ArgoControllerSubjects()))
 	if err != nil {
 		return err

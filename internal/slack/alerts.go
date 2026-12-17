@@ -2,6 +2,7 @@ package slack
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,8 +16,9 @@ import (
 )
 
 // The alerts that are not about one change: exceptions and break-glass, coverage that turned degraded or blind,
-// attestations that are stuck, and a hold that is about to expire. All of them are transition-based and their last
-// state is kept in the store, so a restart does not repeat them and a steady bad state is said once.
+// attestations that are stuck, an evidence ledger that cannot checkpoint, and a hold that is about to expire. All of them
+// are transition-based and their last state is kept in the store, so a restart does not repeat them and a steady bad state
+// is said once (the ledger's again every LedgerReminderEvery).
 
 // resolvable are the exception kinds a person resolves (the core skips the others).
 var resolvable = []string{"out-of-band", "drift", "untraced-apply", "digest-mismatch"}
@@ -43,7 +45,8 @@ const refusedLogEvery = time.Hour
 // pollAlerts runs each alert poll once. A poll the api refuses (HTTP 403) is logged at error level with the api's
 // message, which says what to configure, once per hour per poll; any other failure is a warning every time.
 func (n *Notifier) pollAlerts(ctx context.Context) {
-	for name, f := range map[string]func(context.Context) error{"exceptions": n.alertExceptions, "coverage": n.alertCoverage, "attestations": n.alertAttestations} {
+	for name, f := range map[string]func(context.Context) error{"exceptions": n.alertExceptions, "coverage": n.alertCoverage, "attestations": n.alertAttestations,
+		"ledger": n.alertLedger} {
 		err := f(ctx)
 		if err == nil || ctx.Err() != nil {
 			continue
@@ -317,6 +320,109 @@ func (n *Notifier) alertAttestations(ctx context.Context) error {
 		return nil // not recorded as said: the next poll says it
 	}
 	return n.Store.SetKV(ctx, attestKey, strconv.FormatInt(stuck, 10))
+}
+
+// -- the evidence ledger ------------------------------------------------------------------------------------------
+
+const ledgerKey = "ledger.unhealthy"
+
+// ledgerRejected is the state of a ledger whose checkpoint a witness refused.
+const ledgerRejected = "witness-rejected"
+
+// ledgerTrouble is what the store keeps while the ledger is unhealthy: when this service first said so, when it last did,
+// and the state it said then.
+type ledgerTrouble struct {
+	State string    `json:"state"`
+	Since time.Time `json:"since"`
+	Said  time.Time `json:"said"`
+}
+
+// alertLedger tells the ops channel when the core's evidence ledger cannot checkpoint: once when it becomes unhealthy, every
+// LedgerReminderEvery while it stays so (whichever unhealthy state it is in by then), and once when it recovers. A move to
+// witness-rejected, which can mean tampering, is said at once and restarts the reminder's clock; other moves between
+// unhealthy states are the same trouble. It reads
+// the state from GET /readyz, not from the chain, so it works when the core cannot write a record. A failed read changes
+// nothing: it is this service's problem, not the ledger's.
+func (n *Notifier) alertLedger(ctx context.Context) error {
+	if n.Routes.Ops == "" {
+		return nil
+	}
+	st, err := n.Clear.Ledger(ctx)
+	if err != nil {
+		return err
+	}
+	raw, _, err := n.Store.KV(ctx, ledgerKey)
+	if err != nil {
+		return err
+	}
+	var was ledgerTrouble
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &was); err != nil {
+			return fmt.Errorf("the stored ledger alert state: %w", err)
+		}
+	}
+	ops := []string{n.Routes.Ops}
+	now := n.now().UTC()
+	if st == nil || ledgerHealthy(st.State) {
+		if raw == "" {
+			return nil
+		}
+		// A ledger that was turned off did not recover: the trouble is forgotten and nothing is said.
+		if st != nil && n.tell(ctx, ops, "Evidence ledger recovered", []string{
+			"The ledger is " + st.State + " again. It was unhealthy for about " + roughly(now.Sub(was.Since)) + "."}, 0) {
+			return nil // not recorded as said: the next poll says it
+		}
+		return n.Store.SetKV(ctx, ledgerKey, "")
+	}
+	title := "Evidence ledger unhealthy: " + st.State
+	var lines []string
+	if st.Detail != "" {
+		lines = append(lines, clip(st.Detail, 600))
+	}
+	lines = append(lines, fmt.Sprintf("%d record(s) are not under a witnessed checkpoint.", max(0, st.Chain-st.Witnessed)))
+	if st.Holding {
+		lines = append(lines, "Tier 3 changes are waiting: one whose approvals are complete clears when the ledger recovers.")
+	}
+	if raw == "" {
+		was.Since = now
+	} else {
+		rejected := st.State == ledgerRejected && was.State != ledgerRejected
+		if !rejected && (n.Cfg.LedgerReminderEvery <= 0 || now.Sub(was.Said) < n.Cfg.LedgerReminderEvery) {
+			return nil
+		}
+		if !rejected {
+			title = "Evidence ledger still unhealthy: " + st.State
+		}
+		lines = append(lines, "It has been unhealthy for about "+roughly(now.Sub(was.Since))+".")
+	}
+	if n.tell(ctx, ops, title, lines, 0) {
+		return nil
+	}
+	was.Said, was.State = now, st.State
+	b, err := json.Marshal(was)
+	if err != nil {
+		return err
+	}
+	return n.Store.SetKV(ctx, ledgerKey, string(b))
+}
+
+// ledgerHealthy: the states a ledger passes through on every checkpoint. A state this does not know is not healthy.
+func ledgerHealthy(state string) bool { return state == "current" || state == "checkpointing" }
+
+// roughly is a duration to the minute, as people read it ("2h5m", "3m", "under a minute"): the polls are minutes apart.
+func roughly(d time.Duration) string {
+	d = d.Round(time.Minute)
+	if d < time.Minute {
+		return "under a minute"
+	}
+	h, m := int(d/time.Hour), int(d%time.Hour/time.Minute)
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%dm", m)
+	case m == 0:
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh%dm", h, m)
 }
 
 // -- an expiring hold --------------------------------------------------------------------------------------------

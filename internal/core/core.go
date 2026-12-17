@@ -818,6 +818,7 @@ func (c *Core) wire(ctx context.Context) error {
 			return errors.New("core: the store cannot hold the evidence ledger's checkpoints")
 		}
 		lc := *cfg.Ledger
+		lc.Records, lc.Version = c.Store, cfg.Version
 		if m := lc.Minted; m != nil {
 			ks := cfg.LedgerKeys
 			if ks == nil {

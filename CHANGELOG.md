@@ -13,6 +13,50 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-16
+
+### Fixed
+
+- Argo CD plugin: the hold for an added `InferenceService` now says which model it is changed to (`model is "<value>"
+  (<field>)`), because the plugin registers the rendered tree as added objects and sent no values. The reason shows the
+  new model only; `clearance register` still shows old and new. Other kinds are tiered as before. Docs: the `gate.md`
+  sentence that said the reason names the field only is corrected, and the Role for `inferenceservices` is added to the
+  OpenShift and Argo CD plugin install pages. Closes #443.
+
+- `GET /v1/coverage` no longer times out on a large evidence chain, for a recent window or one that ended long ago. Each
+  page of a statement's records read the scope's whole window again and sorted it, and the last page walked the scope's
+  history back to the first record. Every page now stays between two bounds on `seq`, taken from `written_at` one hour
+  before and after the window, and reads one index. The answer is unchanged.
+
+- The Map (`GET /v1/map`) no longer leaves out a runtime decision at the start of its window. A decision's `ts` is the
+  caller's `context.now`, which may be ahead of the core's clock by `CLEARANCE_MAX_CLOCK_SKEW` (default 5 minutes), so
+  one written just before the window with a `ts` inside it was not counted.
+
+- The `clearance-grant-expiry` ValidatingWebhookConfiguration (`clearance-argocd-agent` chart, `grantExpiry.enabled`)
+  no longer carries the `app.kubernetes.io/version` label, so an upgrade that changes only the app version no longer
+  makes Argo CD patch a live admission webhook. Every other object keeps its labels. The upgrade to this release itself
+  still patches the object once, as the label is removed.
+
+### Security
+
+- Change records: the old and new model values of an `InferenceService` (`objects[].values`), which `clearance register` has
+  sent since 0.64.0 (the Argo CD plugin sends them from this release on, redacted), were stored as the client sent them and
+  returned by the API and the gate as stored. The reason of a model-change hold quotes the same address and was
+  stored too. In 0.64.0 to 0.73.0 the reason hid a login only up to its first `@` (so the rest of a password that
+  contains `@` stayed readable) and hid no signed link (`?sig=...`); the values hid nothing. Everyone allowed to read the
+  change could read them. Now `clearance register`, the plugin and the core replace, in every URL of a value, the login
+  (up to the last `@` before the first `/`) with `REDACTED@` and every query value with `REDACTED`, keeping the keys (a
+  query key with no `=` and a fragment stay visible; an address with an `@` before any `/` loses its host from the shown
+  value, on purpose), before a value is cut to 512 bytes. The core does it again on a request, and the gate and the API
+  do it on every read, for the values and for the quoted addresses of model-change reasons, so a change stored earlier is
+  shown redacted. The database rows written before this release still hold the original text: the API no longer returns
+  it, but the database does. Copies made outside the database stay as they were: Slack messages posted earlier (they
+  quote the first reasons of a change), terminal output and CI logs of `clearance` commands that printed a change, and
+  anything else that read a change through the API before this release. Upgrade `clearance register` and the plugin as
+  well as the core: the core cannot repair a value an older client already cut. A field whose only difference is hidden
+  still holds at the same tier, and its reason says that only a part of the address that is not shown differs. A value
+  over 4096 bytes that holds a URL is shown as `REDACTED`. Change any password or signed link that was used in a model address.
+
 ## [0.73.0] - 2026-12-16
 
 ### Changed

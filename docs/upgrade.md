@@ -344,7 +344,7 @@ release id is read and part of the plugin's cache and last-known-good keys, so e
 Set the sidecar and the agent alike: the agent reads all three and the plugin reads the release annotation, so a pair that
 disagrees stamps one release id and reads another. (A plugin release stamp on an object wins over the configured annotation, so settings that disagree only affect objects without a stamp; configure both alike all the same.) The chart's NOTES print the sidecar's variables. The plugin's last-known-good
 store is versioned for this change. An entry the previous plugin wrote is served after the upgrade only when the release id
-cannot differ (the plugin looks for the former annotation, `hangar.io/release-id`, as a substring anywhere in the stored stream,
+cannot differ (the plugin looks for the former annotation, the one in the table above, as a substring anywhere in the stored stream,
 so a comment that contains it counts):
 
 | `CLEARANCE_RELEASE_ANNOTATION` | An old entry is served |
@@ -442,6 +442,29 @@ same rule. An installer that renders the policy itself from `providers/argocd/cr
 still there is reported as out-of-band. Before you upgrade, look for such Jobs and delete them as described in
 [0.71.0](#0710-an-app-held-during-the-upgrade-keeps-its-old-wait-job). If you upgrade from 0.70.0 or older with Applications held, go to
 0.72.0 first and let the old Jobs end.
+
+## 0.74.0: name the product domain before the next minor release
+
+Nothing changes its names in 0.74.0. In the next minor release the default of the [product domain](product-domain.md) changes
+from the legacy names to `clearancehq.dev`, so an install that never set it must say that it keeps today's names. Set
+the legacy domain by name, on 0.74.0, **before** you upgrade past it:
+
+| In the values of the clearance, clearance-argocd-agent and clearance-observe-k8s charts | In the Argo CD plugin sidecar's environment (no chart sets it) |
+| --- | --- |
+| `productDomain: clearance.hangar.io` | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` |
+
+- On 0.74.0 the line changes nothing but the setting: the charts render the same objects and the programs do what they do with it
+  unset. The pods it is set on restart once.
+- An install that already set another domain keeps it. If you left observe-k8s or the plugin on the legacy names because you are
+  at step 1 of the migration, give it the legacy domain by name too.
+- If you set `grantAPI` on the observe-k8s chart to another group, set `productDomain` there to that group, not to the legacy
+  one. Its start warning and its install notes print the right line.
+- The observe-aws and witness charts have no such setting.
+- Set it on 0.74.0, not on an older release: with `admission.enabled`, older agent charts refuse the legacy domain by name.
+
+To find what is left, look for `the product domain is not set`: each program logs it once at start, and the plugin writes it
+to its stderr each time Argo CD runs it. The install notes of the three charts say it too. Once every place is set, the line
+is gone.
 
 ## 0.74.0: a change of an agent's first model waits for a person
 

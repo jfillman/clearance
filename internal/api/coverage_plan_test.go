@@ -75,7 +75,7 @@ func seedBusyScope(t *testing.T, dsn, scope string, now time.Time) {
 	        'health', jsonb_build_object('state', CASE WHEN r.ok THEN 'healthy' ELSE 'degraded' END, 'interval_seconds', 60, 'checks', '[]'::jsonb))
 	    ELSE jsonb_build_object('tool', r.kind, 'scope', $1::text, 'source', jsonb_build_object('name', 'k8s', 'event_id', 'e' || r.seq), 'provider', jsonb_build_object('name', 'collector'))
 	    END || jsonb_build_object('seq', r.seq, 'boundary', 'deployment', 'detail', ` + pad + `, 'ts', to_char(r.ts, 'YYYY-MM-DD"T"HH24:MI:SS"Z"')),
-	    r.ts
+	    r.ts AT TIME ZONE 'UTC'
 	  FROM (SELECT row_number() OVER (ORDER BY ts, kind) - 1 AS seq, * FROM rows) r`
 	if _, err := conn.Exec(bg, ins, scope); err != nil {
 		t.Fatal(err)
@@ -204,8 +204,6 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		want[k] = "clearance_evidence_obs_page"
 	}
 	want[evidence.KindHealth] = "clearance_evidence_health_page"
-	// Above a seq floor, the index of the kind alone, (scope, seq), holds the same range as obs_page and is the smaller one.
-	want[evidence.KindVerification] = "clearance_evidence_verification"
 
 	seen := map[string]int{}
 	for _, pg := range rd.pages {
@@ -241,35 +239,35 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		}
 	}
 
-	// A window's last page (the last hour's, its cursor just above the records before it) stops at the floor, with a plan
-	// for its values and with the generic plan a reused prepared statement gets. Without the floor it walked the scope's
-	// history to the first record.
-	hour := to.Add(-time.Hour)
-	floor, err := rd.SeqFloor(bg, hour)
-	if err != nil || floor == 0 {
-		t.Fatalf("SeqFloor: %v, %v", floor, err)
-	}
-	for _, tool := range evidence.ObservedKinds {
-		f := EvidenceFilter{Scope: scope, Tools: []string{tool}, Outcomes: OutcomesInclude, Slim: true, Since: evidence.ISO(hour)}
-		if tool == evidence.KindObservation || tool == evidence.KindHealth || tool == evidence.KindAuditGap {
-			f.Until = evidence.ISO(to)
+	// The first and last page of every kind, of the last hour, the last day and a day that ended three days ago: one scan of
+	// the index of its kind, no Sort, and only the page's own records read, both with a plan for its values and with the
+	// generic plan a reused prepared statement gets.
+	for _, w := range []struct {
+		name     string
+		from, to time.Time
+	}{{"last hour", to.Add(-time.Hour), to}, {"last day", from, to}, {"past day", to.Add(-96 * time.Hour), to.Add(-72 * time.Hour)}} {
+		seq, err := rd.SeqBounds(bg, w.from, w.to)
+		if err != nil || seq.Floor == 0 || (seq.Ceiling != nil) != (w.name == "past day") {
+			t.Fatalf("%s: SeqBounds %+v, %v", w.name, seq, err)
 		}
-		cursor := floor + 100
-		old, oldArgs := evidenceSQL(f, v, collectPage, &cursor)
-		f.SeqFloor = &floor
-		sql, args := evidenceSQL(f, v, collectPage, &cursor)
-		for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
-			before, _ := preparedBlocks(t, conn, mode, old, oldArgs)
-			blocks, p := preparedBlocks(t, conn, mode, sql, args)
-			t.Logf("last page of %s, %s: %.0f blocks (%.0f without the floor)", tool, mode, blocks, before)
-			if blocks > 300 {
-				t.Errorf("last page of %s, %s: read %.0f blocks: it walks past the floor", tool, mode, blocks)
+		last := seq.Floor + 100
+		for _, tool := range evidence.ObservedKinds {
+			f := EvidenceFilter{Scope: scope, Tools: []string{tool}, Outcomes: OutcomesInclude, Slim: true, Since: evidence.ISO(w.from), Seq: seq}
+			if tool == evidence.KindObservation || tool == evidence.KindHealth || tool == evidence.KindAuditGap {
+				f.Until = evidence.ISO(w.to)
 			}
-			p.walk(func(n planNode) {
-				if strings.Contains(n.Type, "Sort") || n.Type == "Seq Scan" || n.Index == "clearance_evidence_obs_ts" {
-					t.Errorf("last page of %s, %s: %s %s", tool, mode, n.Type, n.Index)
+			for _, after := range []*int64{nil, &last} {
+				sql, args := evidenceSQL(f, v, collectPage, after)
+				for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+					blocks, p := preparedBlocks(t, conn, mode, sql, args)
+					name := fmt.Sprintf("%s, %s, after %s, %s", w.name, tool, afterStr(after), mode)
+					t.Logf("%s: %.0f blocks, %.0f rows", name, blocks, p.Rows)
+					checkPage(t, p, name, want[tool], after)
+					if limit := 100 + 8*p.Rows; blocks > limit { // a record is a heap page and its TOAST chunks
+						t.Errorf("%s: read %.0f blocks for %.0f rows", name, blocks, p.Rows)
+					}
 				}
-			})
+			}
 		}
 	}
 

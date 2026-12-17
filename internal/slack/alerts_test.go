@@ -357,7 +357,7 @@ func TestARefusedAlertPollIsLoggedOnceAnHour(t *testing.T) {
 	buf.Reset()
 	n.pollAlerts(bg)
 	n.pollAlerts(bg)
-	if strings.Count(buf.String(), `"msg":"alert poll failed"`) != 6 || len(errorLines()) != 0 {
+	if strings.Count(buf.String(), `"msg":"alert poll failed"`) != 8 || len(errorLines()) != 0 {
 		t.Errorf("an unreachable api: %s", buf.String())
 	}
 }
