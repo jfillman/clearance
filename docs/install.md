@@ -431,6 +431,40 @@ seconds and peak RSS from `/usr/bin/time`. The figures above are from one Apple 
 17.12 on the same machine over loopback, the machine shared with other work (load average 9 to 13), which is why the runs spread. A network hop to the database, slower disks or a
 cold cache will make them worse; run the script against your own database to size yours.
 
+## Sizing: writes and the ledger's catch-up
+
+`tools/recordload` measures what one core takes in through `POST /v1/records`, and how fast the
+[evidence ledger](core.md#the-evidence-ledger-c-3) is `current` again after its witness was away. It runs a core with the
+ledger on, a `clearance-witness` and PostgreSQL on one machine. The `record-load` workflow runs it weekly. The targets it is held to:
+
+| Target | Evaluated |
+|---|---|
+| 50 records/s for 20 minutes with a p99 write latency under 250 ms and no error | in a full-size run |
+| With the witness back, a backlog of 1,000,000 records not yet under a witnessed checkpoint is `current` in under 15 minutes | in a full-size run |
+| 100 records/s for 20 minutes without an error | in a full-size run; its latency is reported, without a target |
+| Table and index growth per million records | reported, without a target |
+
+In every rate the witness is stopped for the middle third. A full-size run is 20 minutes per rate and a backlog of
+1,000,000 records; a missed target fails it. A smaller run reports its numbers and says that the targets were not evaluated.
+
+**Measured at reduced sizes only**, on one GitHub-hosted runner (4 logical cores, 16 GiB, shared by the load, the core, the witness and
+PostgreSQL 17) on one day, 2026-12-16: 2 minutes per rate. The targets were not evaluated, and no full-size run has been made yet.
+
+| Records/s | Written | Errors | p50 | p99 |
+|---|---|---|---|---|
+| 1 | 120 of 120 | none | 3.6 ms | 78.3 ms |
+| 10 | 1,200 of 1,200 | none | 3.0 ms | 4.5 ms |
+| 50 | 6,000 of 6,000 | none | 2.5 ms | 4.2 ms |
+| 100 | 12,000 of 12,000 | none | 2.3 ms | 4.6 ms |
+
+The evidence table and its indexes grew by 435 MiB for 100,000 records of about 1 KB, about 4.3 GiB per million if growth stays linear.
+That was measured right after the records were marked checkpointed and before any VACUUM, so it includes dead rows. At 1 record/s the p99
+is the second slowest of 120 writes. Extrapolated from this reduced run, a steady 50 records/s is about 18 GiB a day.
+
+The drain time includes up to one checkpoint interval (`CLEARANCE_LEDGER_CHECKPOINT_INTERVAL`, 1 minute by default), because the log
+asks its witnesses once per interval. At 100,000 records it is nearly all interval: 61 s with the default, 11 s with a 10 s interval
+(two reduced runs on 2026-12-16, on different runners). The drain time of a large backlog is left for the full-size run.
+
 ## Upgrade
 
 ```shell
