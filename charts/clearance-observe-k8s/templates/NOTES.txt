@@ -8,3 +8,7 @@ collector reads (the ClearanceGrant group, the annotations). To keep today's nam
   productDomain: {{ (split "/" .Values.grantAPI)._0 }}
 Nothing changes in this release (docs/upgrade.md).
 {{- end }}
+{{- if and .Values.alerts.enabled .Values.networkPolicy.enabled (not .Values.networkPolicy.metricsFrom) }}
+WARNING: alerts.enabled and networkPolicy.enabled are set, but networkPolicy.metricsFrom is empty: the NetworkPolicy blocks the
+metrics port, so Prometheus cannot scrape the PodMonitor. Name your Prometheus's pods or namespace in networkPolicy.metricsFrom.
+{{- end }}

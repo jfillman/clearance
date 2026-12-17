@@ -239,6 +239,24 @@ metrics:
   # first that many seen since the start; later ones count as "other".
   labelLimit: 20
 
+# Opt-in monitoring of what the collector finds (Beta), off by default. enabled renders a PodMonitor for the collector's
+# metrics port; exceptionSurge.enabled adds a PrometheusRule. Both need the Prometheus Operator's CRDs, and enabled needs
+# metricsListen (the chart refuses to render it without). Remove your own monitor for the collector first, or each sample is
+# counted twice. With networkPolicy.enabled the scrape is blocked until networkPolicy.metricsFrom names your Prometheus.
+alerts:
+  enabled: false
+  # Labels on the PodMonitor and the PrometheusRule (the operator's podMonitorSelector and ruleSelector).
+  labels: {}
+  # ClearanceObserveExceptionSurge (warning): the exceptions of the last hour for one actor and exception type
+  # (clearance_observe_exceptions_total, summed over pods) are above factor times that series' hourly average of the last 7 days
+  # and above minPerHour, for 30m. An actor with no history has a low average, so only minPerHour holds it back; it needs 7 days
+  # of Prometheus retention to mean anything (docs/observe-k8s.md, "Exception surge").
+  exceptionSurge:
+    enabled: false
+    # Above 0 and at most 100 (the surge is part of its own average, so a much larger factor could never be reached).
+    factor: 10
+    minPerHour: 50
+
 healthInterval: 1m
 gapGrace: 3m
 # A write that names a grant the collector does not know yet (a grant is cleared a moment before Argo CD stamps and applies
