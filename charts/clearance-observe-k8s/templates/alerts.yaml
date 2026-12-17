@@ -24,7 +24,7 @@ spec:
   groups:
     - name: clearance-observe
       rules:
-        # Summed over pods, kinds and the exception type, per (exception, actor), on both sides of the comparison so the two
+        # Summed over pods and object kinds, per (exception, actor), on both sides of the comparison so the two
         # sides match one to one. increase() takes a counter reset (a restarted pod) into account per series before the sum, and
         # the sum drops the pod label, so a new pod does not start a new history. 168 is the hours in 7 days.
         - alert: ClearanceObserveExceptionSurge
