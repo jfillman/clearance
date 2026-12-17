@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -280,19 +281,21 @@ func mustRender(t *testing.T, chart, ns string, args ...string) string {
 // below holds the chart to them without a copy of the previous charts in the repository.
 const previousRenders = "testdata/previous-release-renders.json"
 
-// canonical is the hash of a render's decoded documents, in order, apart from the product-domain setting itself.
+// canonical is the hash of a render's decoded documents, apart from the product-domain setting itself. The documents are
+// sorted first: helm 3 and helm 4 order a render's documents differently, and the hash must not depend on the helm.
 func canonical(t *testing.T, render string) string {
 	t.Helper()
-	docs := decodeAll(t, render)
-	for i := range docs {
-		v, _ := dropDomainSetting(docs[i])
-		docs[i], _ = v.(obj)
+	var each []string
+	for _, d := range decodeAll(t, render) {
+		v, _ := dropDomainSetting(d)
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		each = append(each, string(b))
 	}
-	b, err := json.Marshal(docs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(b)
+	sort.Strings(each)
+	sum := sha256.Sum256([]byte(strings.Join(each, "\n")))
 	return hex.EncodeToString(sum[:])
 }
 
