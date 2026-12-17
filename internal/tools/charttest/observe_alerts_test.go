@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestObserveAlertsOffByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=false", "--set", "alerts.exceptionSurge.enabled=false")
+	got, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=false", "--set", "alerts.exceptionSurge.enabled=false", "--set", "alerts.auditDetail.enabled=false")
 	if err != nil {
 		t.Fatalf("%v\n%s", err, got)
 	}
@@ -155,6 +156,9 @@ func TestObserveAlertsRefused(t *testing.T) {
 		"factor 168":            {observeAlertArgs("--set", "alerts.exceptionSurge.factor=168"), "factor"},
 		"negative floor":        {observeAlertArgs("--set", "alerts.exceptionSurge.minPerHour=-1"), "minPerHour"},
 		"unknown surge key":     {observeAlertArgs("--set", "alerts.exceptionSurge.minPerDay=1"), "minPerDay"},
+		"detail without alerts": {[]string{"--set", "metricsListen=:9102", "--set", "alerts.auditDetail.enabled=true"}, "alerts.auditDetail.enabled needs alerts.enabled"},
+		"detail, no listener":   {[]string{"--set", "alerts.enabled=true", "--set", "alerts.auditDetail.enabled=true"}, "alerts.enabled needs metricsListen"},
+		"unknown detail key":    {observeAlertArgs("--set", "alerts.auditDetail.for=1h"), "for"},
 		"unknown alerts key":    {observeAlertArgs("--set", "alerts.other=1"), "other"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -166,13 +170,78 @@ func TestObserveAlertsRefused(t *testing.T) {
 	}
 }
 
-// The rule through promtool's unit tests. Skipped without promtool; CI installs it (.github/workflows/chart.yaml).
+func detailAlertArgs(extra ...string) []string {
+	return append([]string{"--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "alerts.auditDetail.enabled=true"}, extra...)
+}
+
+// Each alert renders alone and beside the other, in the one group; alerts.labels are on the rule whichever is on.
+func TestObserveAlertsEachAloneAndBoth(t *testing.T) {
+	const surge, missing = "ClearanceObserveExceptionSurge", "ClearanceObserveAuditDetailMissing"
+	for _, c := range []struct {
+		args []string
+		want []string
+	}{
+		{observeAlertArgs(), []string{surge}},
+		{detailAlertArgs(), []string{missing}},
+		{observeAlertArgs("--set", "alerts.auditDetail.enabled=true"), []string{surge, missing}},
+	} {
+		rule := find(renderObserve(t, append(c.args, "--set", "alerts.labels.release=prom")...), "PrometheusRule", observeRule)
+		if rule == nil {
+			t.Fatalf("%v: no PrometheusRule", c.want)
+		}
+		groups := get(rule, "spec", "groups").([]any)
+		var got []string
+		for _, r := range get(groups[0], "rules").([]any) {
+			got = append(got, get(r, "alert").(string))
+		}
+		if len(groups) != 1 || get(groups[0], "name") != "clearance-observe" || !slices.Equal(got, c.want) || get(rule, "metadata", "labels", "release") != "prom" {
+			t.Errorf("%v: %d groups, alerts %v, labels %v", c.want, len(groups), got, get(rule, "metadata", "labels"))
+		}
+	}
+	if rule := find(renderObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=true"), "PrometheusRule", observeRule); rule != nil {
+		t.Error("a PrometheusRule with neither alert on")
+	}
+}
+
+func TestObserveAuditDetailRenders(t *testing.T) {
+	r := get(find(renderObserve(t, detailAlertArgs()...), "PrometheusRule", observeRule), "spec", "groups", 0, "rules", 0)
+	if get(r, "for") != "15m" || get(r, "labels", "severity") != "warning" {
+		t.Errorf("the rule: %v", r)
+	}
+	want := `max by (object_namespace) (last_over_time(clearance_observe_audit_detail_missing{namespace="clearance-system", app_kubernetes_io_instance="t"}[5m])) == 1`
+	if get(r, "expr") != want {
+		t.Errorf("expr %v, want %s", get(r, "expr"), want)
+	}
+	if !strings.Contains(get(r, "annotations", "summary").(string), "{{ $labels.object_namespace }}") {
+		t.Errorf("the summary names the namespace: %v", get(r, "annotations", "summary"))
+	}
+	for _, want := range []string{"what changed is not", "observe-k8s-runbook.md, section 7"} {
+		if !strings.Contains(get(r, "annotations", "description").(string), want) {
+			t.Errorf("the description lacks %q", want)
+		}
+	}
+	runbook, err := os.ReadFile("../../../docs/observe-k8s-runbook.md")
+	if err != nil || !strings.Contains(string(runbook), "\n## 7. Changing the policy later\n") {
+		t.Errorf("the runbook has no such section 7: %v", err)
+	}
+}
+
+// The rules through promtool's unit tests. Skipped without promtool; CI installs it (.github/workflows/chart.yaml).
 func TestObserveExceptionSurgePromtool(t *testing.T) {
+	observePromtool(t, observeAlertArgs(), "testdata/observe-alerts-surge-promtool.yaml")
+}
+
+func TestObserveAuditDetailPromtool(t *testing.T) {
+	observePromtool(t, detailAlertArgs(), "testdata/observe-alerts-detail-promtool.yaml")
+}
+
+func observePromtool(t *testing.T, args []string, cases string) {
+	t.Helper()
 	bin, err := exec.LookPath("promtool")
 	if err != nil {
 		t.Skip("promtool is not on PATH")
 	}
-	rule := find(renderObserve(t, observeAlertArgs()...), "PrometheusRule", observeRule)
+	rule := find(renderObserve(t, args...), "PrometheusRule", observeRule)
 	if rule == nil {
 		t.Fatal("no PrometheusRule")
 	}
@@ -180,7 +249,7 @@ func TestObserveExceptionSurgePromtool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tests, err := os.ReadFile("testdata/observe-alerts-surge-promtool.yaml")
+	tests, err := os.ReadFile(cases)
 	if err != nil {
 		t.Fatal(err)
 	}

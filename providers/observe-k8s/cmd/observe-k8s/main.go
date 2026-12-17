@@ -262,7 +262,7 @@ func run(args []string) error {
 		policyCM  = fs.String("policy-configmap", env("OBSERVE_POLICY_CONFIGMAP", ""), "namespace/name of a ConfigMap mirroring the live audit policy, to hold to the Secret rule (empty: none)")
 		watches   = fs.String("watch", env("OBSERVE_WATCH", ""), "resources to watch, items separated by semicolons: group/version/resource=Kind, with a trailing ,cluster for a cluster-scoped resource (v1/configmaps=ConfigMap;rbac.authorization.k8s.io/v1/clusterroles=ClusterRole,cluster)")
 		watchNS   = fs.String("watch-namespaces", env("OBSERVE_WATCH_NAMESPACES", ""), "the namespaces the namespaced watches cover, comma-separated")
-		detailNS  = fs.String("detail-namespaces", env("CLEARANCE_OBSERVE_DETAIL_NAMESPACES", ""), "the namespaces the audit policy must record with their content (the protected ones and the Argo CD namespace), comma-separated exact names: writes there that arrive without it are counted; empty: none is judged")
+		detailNS  = fs.String("detail-namespaces", env("CLEARANCE_OBSERVE_DETAIL_NAMESPACES", ""), "the namespaces the audit policy must record with their content (the protected ones and the Argo CD namespace), comma-separated exact names: writes there that arrive without it are counted and logged; empty: none is judged")
 		grantAPI  = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the ClearanceGrant CRD's group/version")
 		grantsOn  = fs.Bool("grants-enabled", true, "the cluster has the gate, so the ClearanceGrant CRD exists and its grants are listed (false: no gate on this cluster, no grant is listed, only break-glass windows are read)")
 		healthEv  = fs.Duration("health-interval", time.Minute, "the health record's interval")
@@ -437,6 +437,7 @@ func run(args []string) error {
 	hsrv := &http.Server{Addr: *health, Handler: hmux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { errc <- hsrv.ListenAndServe() }()
 	go func() { <-ctx.Done(); _ = hsrv.Close() }()
+	c.JudgeDetail(ctx) // before the metrics are served: a restart must not show an open gap as closed; it waits 5s at most
 	if addr, err := serveMetrics(ctx, *metrics, c.MetricsHandler(), errc); err != nil {
 		return err
 	} else if addr != nil {

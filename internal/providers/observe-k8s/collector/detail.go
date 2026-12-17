@@ -13,6 +13,9 @@ import (
 // DetailHold is how long one undetailed write keeps its namespace among the DetailGaps.
 const DetailHold = time.Hour
 
+// detailTimeout bounds one read of the policy mirror by JudgeDetail, which the start waits for.
+const detailTimeout = 5 * time.Second
+
 // DetailGap is a namespace of Config.DetailNS whose writes are, or would be, recorded without their content: who and when
 // are known, and what changed is not.
 type DetailGap struct {
@@ -23,42 +26,101 @@ type DetailGap struct {
 	Mirror bool
 }
 
-// DetailGaps is what is known now, by namespace: from the events, which is proof, and from the policy mirror when there is
-// one, which is early. With an error the mirror was not judged, and the gaps are those the events show.
-func (c *Collector) DetailGaps(ctx context.Context, now time.Time) ([]DetailGap, error) {
-	by := map[string]*DetailGap{}
-	at := func(ns string) *DetailGap {
-		if by[ns] == nil {
-			by[ns] = &DetailGap{Namespace: ns}
-		}
-		return by[ns]
+func (g DetailGap) why() string {
+	switch {
+	case g.Mirror && !g.LastWrite.IsZero():
+		return "the policy mirror would not record them, and writes arrived without it"
+	case g.Mirror:
+		return "the policy mirror would not record them"
 	}
+	return "writes arrived without it"
+}
+
+// detailState is what JudgeDetail keeps between its passes. Collector.mu guards mirror; the rest is JudgeDetail's alone.
+type detailState struct {
+	mirror map[string]bool // the namespaces the mirror misses, as of its last good read
+	read   bool            // the mirror was read and judged at least once
+	noted  bool            // that it was not yet is logged
+	open   map[string]bool // the namespaces whose gap is logged
+}
+
+// DetailGaps is what is known now, by namespace: from the events, which is proof, and from the last good read of the policy
+// mirror, which is early. It reads only memory: JudgeDetail is what asks the API.
+func (c *Collector) DetailGaps(now time.Time) []DetailGap {
 	c.mu.Lock()
-	for ns, last := range c.meta.Undetailed {
-		if c.detailNS(ns) && now.Sub(last) < DetailHold {
-			at(ns).LastWrite = last
+	defer c.mu.Unlock()
+	var out []DetailGap
+	for _, ns := range c.cfg.DetailNS {
+		g := DetailGap{Namespace: ns, Mirror: c.detail.mirror[ns]}
+		if last, ok := c.meta.Undetailed[ns]; ok && now.Sub(last) < DetailHold {
+			g.LastWrite = last
 		}
-	}
-	c.mu.Unlock()
-	var err error
-	if c.cfg.PolicyCM != "" && c.d.Kube != nil && c.d.PolicyDetail != nil && len(c.cfg.DetailNS) > 0 {
-		var raw []byte
-		if raw, err = c.policyMirror(ctx); err == nil {
-			var missing []string
-			if missing, err = c.d.PolicyDetail(raw, c.cfg.DetailNS); err != nil {
-				err = fmt.Errorf("the policy mirror does not parse: %w", err)
-			}
-			for _, ns := range missing {
-				at(ns).Mirror = true
-			}
+		if g.Mirror || !g.LastWrite.IsZero() {
+			out = append(out, g)
 		}
-	}
-	out := make([]DetailGap, 0, len(by))
-	for _, g := range by {
-		out = append(out, *g)
 	}
 	slices.SortFunc(out, func(a, b DetailGap) int { return strings.Compare(a.Namespace, b.Namespace) })
-	return out, err
+	return out
+}
+
+// JudgeDetail is one pass over the audit detail: it reads the policy mirror, when there is one, and logs each namespace's gap
+// when it opens and when it closes. It is called once before the metrics are served, so that a restart does not show an open
+// gap as closed, and then on the health interval; one call at a time. A read that fails leaves the last answer as it was: the
+// audit-policy-mirror check reports it, and it must not look like a repair.
+func (c *Collector) JudgeDetail(ctx context.Context) {
+	if len(c.cfg.DetailNS) == 0 {
+		return
+	}
+	log, d := c.cfg.Log, &c.detail
+	if c.cfg.PolicyCM != "" && c.d.Kube != nil && c.d.PolicyDetail != nil {
+		missing, err := c.mirrorMisses(ctx)
+		switch {
+		case err == nil:
+			c.mu.Lock()
+			d.mirror = missing
+			c.mu.Unlock()
+			d.read = true
+		case !d.read && !d.noted:
+			d.noted = true
+			log.Warn("no answer from the audit policy mirror yet: until it is read, only writes that arrive without their content show a namespace the audit policy misses",
+				"mirror", c.cfg.PolicyCM, "err", err)
+		}
+	}
+	open := map[string]bool{}
+	for _, g := range c.DetailGaps(c.cfg.Now()) {
+		open[g.Namespace] = true
+		if !d.open[g.Namespace] {
+			log.Warn("the audit policy does not record this namespace's writes with their content: who and when are recorded, what changed is not",
+				"namespace", g.Namespace, "why", g.why(),
+				"fix", "observe-k8s policy render --namespaces "+strings.Join(c.cfg.DetailNS, ",")+" (add any other namespace the policy already lists), then replace the policy on the API server and its mirror")
+		}
+	}
+	for ns := range d.open {
+		if !open[ns] {
+			log.Info("the audit detail gap is over: the policy mirror, if there is one, covers the namespace, and no write arrived without its content in the last "+
+				DetailHold.String(), "namespace", ns)
+		}
+	}
+	d.open = open
+}
+
+// mirrorMisses reads the policy mirror and names the namespaces it misses.
+func (c *Collector) mirrorMisses(ctx context.Context) (map[string]bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.detailTimeout)
+	defer cancel()
+	raw, err := c.policyMirror(ctx)
+	if err != nil {
+		return nil, err
+	}
+	missing, err := c.d.PolicyDetail(raw, c.cfg.DetailNS)
+	if err != nil {
+		return nil, fmt.Errorf("the policy mirror does not parse: %w", err)
+	}
+	out := map[string]bool{}
+	for _, ns := range missing {
+		out[ns] = true
+	}
+	return out, nil
 }
 
 func (c *Collector) detailNS(ns string) bool { return slices.Contains(c.cfg.DetailNS, ns) }

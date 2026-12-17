@@ -318,6 +318,7 @@ The names and label names are a contract (Beta, [consumers.md](consumers.md)). C
 | `clearance_observe_events_filtered_total` | counter | `rule`: the noise rule's name in the rule set, or `monitoring-exempt:<name>` for a named monitoring exemption | Events dropped as noise, counted when their batch is committed. A rule appears with its first event. The same counts are in the health record's `noise-filtered` check, which is durable; these restart with the process. |
 | `clearance_observe_exceptions_total` | counter | `exception`: `out-of-band`, `attempted-refused`, `monitoring-protection`, `drift` or `break-glass`. `kind`: the object's kind. `actor`: who wrote it, as the API server names them | Exceptions, counted when the pipeline closes them (every 20 minutes, and at shutdown), so one change of many events, or an apply and its revert, counts once. An exception over several kinds counts under its most severe event's. A change with no audit event (an audit gap) has no actor and is not counted here. |
 | `clearance_observe_undetailed_writes_total` | counter | `object_namespace`: the namespace written to, each name in `--detail-namespaces` (the protected namespaces and the Argo CD namespace) and no other; there from the start at 0. It is not called `namespace` because a PodMonitor or ServiceMonitor adds that label for the collector's own pod, and Prometheus would rename this one to `exported_namespace` | Writes the audit policy recorded without their content (below `Request`), so [the policy](#the-audit-policy) misses the namespace. Counted when their batch is committed, noise included. Not counted: a subresource write (status, scale), a Secret, a kind the shipped policy drops (core `events` and `endpoints`, everything in `events.k8s.io`, `endpointslices` in `discovery.k8s.io`, `leases` in `coordination.k8s.io`), a refused or dry-run write, and a write the pipeline counts as out of scope. The event's own `level` decides. A GKE log entry has none, so it is judged by whether it has a body, and a delete there is not counted. No series without `--detail-namespaces`. |
+| `clearance_observe_audit_detail_missing` | gauge | `object_namespace`, as above | 1 while the policy mirror (`--policy-configmap`, chart `auditPolicyMirror`) misses the namespace, or a write counted by the row above arrived in the last hour; else 0. After the policy is fixed it stays 1 for up to an hour after the last such write. The mirror is read at start and every health interval (1 minute), and a read that fails keeps its last answer. **A 0 does not always mean the policy is right:** with no mirror configured, and until the mirror has been read once since the start (the log says so), the gauge follows only the writes that arrive. No series without `--detail-namespaces`. |
 | `clearance_observe_queue_bytes` | gauge | | The durable queue's size on disk. It includes handled events until their segment (16 MiB) is full, so up to 16 MiB with nothing waiting is normal. |
 | `clearance_observe_queue_oldest_seconds` | gauge | | The age of the oldest event not yet handled, 0 when there is none. It grows while the core cannot be reached. |
 
@@ -352,6 +353,21 @@ this release (its namespace and `app_kubernetes_io_instance`), so two collectors
   actor that was named can count there until the next restart, so a surge by `other` is every actor past the limit.
 - **It clears by itself if the surge goes on**: the surge is part of the 7 days it is compared with.
 - Exceptions are counted every 20 minutes, so a rise shows in steps of that size.
+
+### Audit detail
+
+**`ClearanceObserveAuditDetailMissing`** (warning, Beta) is added to the same `PrometheusRule` with `alerts.auditDetail.enabled`
+(default `false`; it needs `alerts.enabled`, not the surge alert). It fires when `clearance_observe_audit_detail_missing` has been 1
+for a namespace for 15 minutes: the API server's audit policy records who writes there and when, and not what changed
+([The audit policy](#the-audit-policy)). The summary names the namespace. A replaced collector pod neither resolves it nor starts
+the 15 minutes again, if the new pod is scraped within 5 minutes. Like the surge it reads only this release's series.
+
+- **What to do.** Render the policy with the namespace in it and replace it on the API server and in the mirror
+  ([runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). It can stay for up to an hour after the last such write.
+- **Set `auditPolicyMirror`** and a missing namespace is found before anyone writes there. Without it the alert needs a write.
+- **The log says it too**, with no metrics at all: one warning per namespace when the gap opens (why, and the command to render the
+  policy), again after a restart if it is still open, and one line when it is over.
+- The health record does not change: the writes were seen, so the feed is neither degraded nor blind.
 
 ## Managed clusters (fixture-tested only)
 
@@ -516,11 +532,13 @@ Rendering them is your choice: it gives their writes a before and after, and it 
 The collector counts what arrives without its content in the protected namespaces and the Argo CD namespace
 (`--detail-namespaces`, `CLEARANCE_OBSERVE_DETAIL_NAMESPACES`, set by the chart; empty: nothing is judged) as
 `clearance_observe_undetailed_writes_total` ([Metrics](#metrics)). The list holds exact names: an entry with a glob character is
-skipped, and the collector logs that at start.
+skipped, and the collector logs that at start. `clearance_observe_audit_detail_missing` is 1 for a namespace with such a gap, and an
+optional alert reads it ([Audit detail](#audit-detail)).
 
 So **adding a protected namespace is two steps**: the chart's values, and the API server's audit policy (render it again with
 the whole list, and replace the file on every control-plane node and the mirror,
-[runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). To hold a policy file to the list, in CI for example:
+[runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). Forget the second and the gauge goes to 1, at once with a mirror and
+at the first write without one, and the alert, if it is on, fires after 15 minutes. To hold a policy file to the list, in CI for example:
 
 ```sh
 observe-k8s policy check --namespaces shop,payments,argocd audit-policy.yaml

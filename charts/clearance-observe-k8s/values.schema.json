@@ -109,7 +109,7 @@
     },
     "alerts": {
       "type": "object",
-      "description": "The opt-in PodMonitor (enabled) and PrometheusRule (exceptionSurge.enabled), see values.yaml: off by default; need the Prometheus Operator's CRDs, and enabled needs metricsListen.",
+      "description": "The opt-in PodMonitor (enabled) and PrometheusRule (exceptionSurge.enabled, auditDetail.enabled), see values.yaml: off by default; need the Prometheus Operator's CRDs, and enabled needs metricsListen.",
       "properties": {
         "enabled": {"type": "boolean"},
         "labels": {"type": "object", "description": "Labels on the PodMonitor and the PrometheusRule."},
@@ -120,6 +120,14 @@
             "enabled": {"type": "boolean"},
             "factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
             "minPerHour": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        },
+        "auditDetail": {
+          "type": "object",
+          "description": "ClearanceObserveAuditDetailMissing: off by default; needs alerts.enabled.",
+          "properties": {
+            "enabled": {"type": "boolean"}
           },
           "additionalProperties": false
         }

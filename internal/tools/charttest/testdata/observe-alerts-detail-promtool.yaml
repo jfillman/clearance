@@ -1,0 +1,94 @@
+# promtool test rules for ClearanceObserveAuditDetailMissing (alerts.auditDetail). One sample a minute. The gauge has the label
+# object_namespace, a pod label from the scrape, and the instance label the PodMonitor adds.
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: a namespace at 1 fires after 15m and not before, by itself, and clears when the gauge does
+    interval: 1m
+    input_series:
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="a"}'
+        values: '0x9 1x60 0x30'
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="payments",pod="a"}'
+        values: '0x100'
+    alert_rule_test:
+      - eval_time: 24m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []
+      - eval_time: 26m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, object_namespace: shop}
+            exp_annotations:
+              summary: "The audit policy does not record what changes in namespace shop"
+              description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+      - eval_time: 69m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, object_namespace: shop}
+            exp_annotations:
+              summary: "The audit policy does not record what changes in namespace shop"
+              description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+      - eval_time: 71m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []
+  - name: a pod replaced while pending does not start the 15m again, and one replaced while firing does not resolve it
+    interval: 1m
+    input_series:
+      # pod a ends at 8m and pod b is first scraped at 12m; pod b ends at 40m and pod c is first scraped at 44m.
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="a"}'
+        values: '1x8 stale'
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="b"}'
+        values: '_x12 1x27 stale'
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="c"}'
+        values: '_x44 1x30'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, object_namespace: shop}
+            exp_annotations:
+              summary: "The audit policy does not record what changes in namespace shop"
+              description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+      - eval_time: 42m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, object_namespace: shop}
+            exp_annotations:
+              summary: "The audit policy does not record what changes in namespace shop"
+              description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+      - eval_time: 45m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, object_namespace: shop}
+            exp_annotations:
+              summary: "The audit policy does not record what changes in namespace shop"
+              description: "Writes in namespace shop are recorded, or by the policy mirror would be, without their content: who wrote and when is recorded, what changed is not, so the evidence has no before and after and a routine controller can be reported as out-of-band. Render the API server's audit policy with the namespace in it: docs/observe-k8s-runbook.md, section 7 (changing the policy later). After the fix the alert clears at most about an hour after the last such write."
+  - name: a gap shorter than 15m does not fire
+    interval: 1m
+    input_series:
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="a"}'
+        values: '0x9 1x10 0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []
+  - name: another instance, and another namespace's collector, are not counted
+    interval: 1m
+    input_series:
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="t",object_namespace="shop",pod="a"}'
+        values: '0x60'
+      - series: 'clearance_observe_audit_detail_missing{namespace="clearance-system",app_kubernetes_io_instance="second",object_namespace="shop",pod="y"}'
+        values: '1x60'
+      - series: 'clearance_observe_audit_detail_missing{namespace="other",app_kubernetes_io_instance="t",object_namespace="shop",pod="x"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ClearanceObserveAuditDetailMissing
+        exp_alerts: []

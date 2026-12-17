@@ -190,7 +190,8 @@ acknowledged is lost; its queue drains.
 ## 7. Changing the policy later
 
 Render with the same list as in [section 2](#2-the-policy) (a new protected namespace added), `policy check --namespaces` with that list, copy to the node, restart the API server (it reads the file at start), update the mirror
-ConfigMap (an alert fires: expected), and watch the health record return to healthy. A policy that records Secrets above
+ConfigMap (an alert fires: expected), and watch the health record return to healthy. After a fix for a missing namespace,
+`clearance_observe_audit_detail_missing` stays 1 for up to an hour after the last write recorded without its content. A policy that records Secrets above
 Metadata is caught by the collector within a heartbeat (`secrets-metadata-only` degrades the feed; bodies are cut and
 never stored), but fix it at once.
 

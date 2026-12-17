@@ -32,7 +32,11 @@ func groupRef(group, resource, ns, name string) map[string]any {
 	return map[string]any{"apiGroup": group, "resource": resource, "namespace": ns, "name": name}
 }
 
-const undetailedShop = `clearance_observe_undetailed_writes_total{object_namespace="shop"} `
+const (
+	undetailedShop = `clearance_observe_undetailed_writes_total{object_namespace="shop"} `
+	missingShop    = `clearance_observe_audit_detail_missing{object_namespace="shop"} `
+	missingPay     = `clearance_observe_audit_detail_missing{object_namespace="payments"} `
+)
 
 // What counts as a write recorded without its content, one event at a time.
 func TestUndetailedWrites(t *testing.T) {
@@ -74,10 +78,7 @@ func TestUndetailedWrites(t *testing.T) {
 				t.Fatal("the event was not handled")
 			}
 			wantLines(t, scrape(t, r.c), undetailedShop+c.want)
-			gaps, err := r.c.DetailGaps(context.Background(), t0)
-			if err != nil || (len(gaps) == 1) != (c.want == "1") {
-				t.Errorf("gaps %+v %v", gaps, err)
-			}
+			wantLines(t, scrape(t, r.c), missingShop+c.want)
 		})
 	}
 }
@@ -137,13 +138,7 @@ func TestLastUndetailedWriteSurvivesARestartAndEndsAfterAnHour(t *testing.T) {
 
 	arrived := t0.Add(10 * time.Minute)
 	r = newRigIn(t, dir, detail("shop"))
-	at := func(d time.Duration) []DetailGap {
-		gaps, err := r.c.DetailGaps(context.Background(), arrived.Add(d))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return gaps
-	}
+	at := func(d time.Duration) []DetailGap { return r.c.DetailGaps(arrived.Add(d)) }
 	if got := at(time.Hour - time.Second); !reflect.DeepEqual(got, []DetailGap{{Namespace: "shop", LastWrite: arrived}}) {
 		t.Fatalf("just inside the hour: %+v", got)
 	}
@@ -164,13 +159,18 @@ func TestLastUndetailedWriteSurvivesARestartAndEndsAfterAnHour(t *testing.T) {
 	}
 }
 
-// Counting changes nothing in the evidence: every record, the health record and its checks included, is byte for byte what a
+// Neither the writes nor a mirror that misses a namespace changes the evidence: every record, the health record and its checks included, is byte for byte what a
 // collector that judges no namespace posts for the same events.
 func TestUndetailedWritesChangeNoRecord(t *testing.T) {
 	evs := []map[string]any{heartbeatEvent(t0, "Metadata"), metaEv(human, "patch", "deployments", "shop", "web", nil),
 		metaEv(human, "delete", "configmaps", "shop", "cfg", nil), metaEv(argo, "patch", "applications", "argocd", "shop", nil)}
+	mirror := func(c *Config, d *Deps) {
+		c.PolicyCM, d.Kube = "kube-system/audit-policy", &policyKube{policy: policyFor(t, "shop")}
+		d.Policy = func([]byte) ([]string, error) { return nil, nil }
+		d.PolicyDetail = func([]byte, []string) ([]string, error) { return []string{"payments"}, nil }
+	}
 	run := func(opts ...rigOpt) (*rig, string) {
-		r := hbRig(t, opts...)
+		r := hbRig(t, append(opts, mirror)...)
 		r.push(evs...)
 		r.drain()
 		state, _ := r.health()
@@ -180,8 +180,8 @@ func TestUndetailedWritesChangeNoRecord(t *testing.T) {
 		return r, state
 	}
 	off, offState := run()
-	on, onState := run(detail("shop", "argocd"))
-	wantLines(t, scrape(t, on.c), undetailedShop+"2")
+	on, onState := run(detail("shop", "argocd", "payments"))
+	wantLines(t, scrape(t, on.c), undetailedShop+"2", missingShop+"1", missingPay+"1")
 	if offState != "healthy" || onState != "healthy" {
 		t.Errorf("the feed is %s without the count and %s with it", offState, onState)
 	}
@@ -200,7 +200,7 @@ func TestDetailNamespacesBoundTheLabel(t *testing.T) {
 		t.Errorf("nothing is configured:\n%s", m)
 	}
 	var log bytes.Buffer
-	nss := []string{"sho*", "pay?ents", "[a]", "argocd"}
+	nss := []string{"sho*", "pay?ents", "[a]", "argocd", "argocd"}
 	r = newRig(t, detail(nss...), func(c *Config, _ *Deps) { c.Log = slog.New(slog.NewTextHandler(&log, nil)) })
 	r.push(ev, metaEv(human, "patch", "deployments", "argocd", "server", nil))
 	r.drain()
@@ -214,48 +214,180 @@ func TestDetailNamespacesBoundTheLabel(t *testing.T) {
 	}
 }
 
+// policyKube serves the audit policy mirror and counts the calls; block makes it answer only when the call is given up.
 type policyKube struct {
 	noKube
 	policy string
 	err    error
+	block  bool
+	gets   int
 }
 
-func (k policyKube) Get(context.Context, string) (map[string]any, error) {
+func (k *policyKube) Get(ctx context.Context, _ string) (map[string]any, error) {
+	k.gets++
+	if k.block {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
 	return map[string]any{"data": map[string]any{"audit-policy.yaml": k.policy}}, k.err
 }
 
-// The mirror is early: it names a namespace before any write, beside what the events show. A mirror that cannot be read is an
-// error, and the events' gaps are still there.
-func TestDetailGapsReadTheMirror(t *testing.T) {
-	policy, err := auditpolicy.Render(auditpolicy.Params{ProtectedNamespaces: []string{"shop"}})
+func policyFor(t *testing.T, nss ...string) string {
+	t.Helper()
+	b, err := auditpolicy.Render(auditpolicy.Params{ProtectedNamespaces: nss})
 	if err != nil {
 		t.Fatal(err)
 	}
-	gaps := func(k policyKube, pushed ...map[string]any) ([]DetailGap, error) {
-		r := newRig(t, detail("shop", "payments"), func(c *Config, d *Deps) {
-			c.PolicyCM, d.Kube = "kube-system/audit-policy", k
-			d.PolicyDetail = func(raw []byte, nss []string) ([]string, error) {
-				p, err := auditpolicy.Parse(raw)
-				if err != nil {
-					return nil, err
-				}
-				return auditpolicy.Undetailed(p, nss), nil
+	return string(b)
+}
+
+// mirrorRig judges shop and payments against k's policy, and logs to the buffer.
+func mirrorRig(t *testing.T, k *policyKube) (*rig, *bytes.Buffer) {
+	var log bytes.Buffer
+	return newRig(t, detail("shop", "payments"), func(c *Config, d *Deps) {
+		c.PolicyCM, d.Kube = "kube-system/audit-policy", k
+		c.Log = slog.New(slog.NewTextHandler(&log, nil))
+		d.PolicyDetail = func(raw []byte, nss []string) ([]string, error) {
+			p, err := auditpolicy.Parse(raw)
+			if err != nil {
+				return nil, err
 			}
-		})
-		r.push(pushed...)
-		r.drain()
-		return r.c.DetailGaps(context.Background(), t0)
-	}
-	if got, err := gaps(policyKube{policy: string(policy)}); err != nil || !reflect.DeepEqual(got, []DetailGap{{Namespace: "payments", Mirror: true}}) {
-		t.Errorf("%+v %v", got, err)
-	}
-	write := metaEv(human, "patch", "deployments", "shop", "web", nil)
-	if got, err := gaps(policyKube{policy: string(policy)}, write); err != nil || !reflect.DeepEqual(got, []DetailGap{{Namespace: "payments", Mirror: true}, {Namespace: "shop", LastWrite: t0}}) {
-		t.Errorf("%+v %v", got, err)
-	}
-	for _, k := range []policyKube{{err: errBoom}, {policy: "kind: Nope"}, {}} {
-		if got, err := gaps(k, write); err == nil || !reflect.DeepEqual(got, []DetailGap{{Namespace: "shop", LastWrite: t0}}) {
-			t.Errorf("%+v: %+v %v", k, got, err)
+			return auditpolicy.Undetailed(p, nss), nil
+		}
+	}), &log
+}
+
+func wantLog(t *testing.T, log *bytes.Buffer, level, text string, n int) {
+	t.Helper()
+	got := 0
+	for _, l := range strings.Split(log.String(), "\n") {
+		if strings.Contains(l, "level="+level) && strings.Contains(l, text) {
+			got++
 		}
 	}
+	if got != n {
+		t.Errorf("%d %s lines with %q, want %d:\n%s", got, level, text, n, log)
+	}
+}
+
+const (
+	gapOpens  = "does not record this namespace's writes"
+	gapCloses = "the audit detail gap is over"
+	noAnswer  = "no answer from the audit policy mirror yet"
+)
+
+// The gauge is 1 from the mirror, from the events and from both, each namespace by itself; the event part ends on the hour with
+// no pass in between, and a scrape asks the API nothing. One line when a gap opens, whatever its reasons become, and one when it
+// closes.
+func TestAuditDetailGauge(t *testing.T) {
+	k := &policyKube{policy: policyFor(t, "shop")}
+	r, log := mirrorRig(t, k)
+	ctx := context.Background()
+	r.c.JudgeDetail(ctx)
+	wantLines(t, scrape(t, r.c), missingShop+"0", missingPay+"1")
+	wantLog(t, log, "WARN", gapOpens, 1)
+	wantLog(t, log, "WARN", `namespace=payments why="the policy mirror would not record them" fix="observe-k8s policy render --namespaces shop,payments (add any other namespace the policy already lists)`, 1)
+
+	for _, ns := range []string{"shop", "payments", "shop"} { // payments: now from both
+		r.push(metaEv(human, "patch", "deployments", ns, "web", nil))
+		r.drain()
+		r.c.JudgeDetail(ctx)
+	}
+	if got, want := r.c.DetailGaps(t0), []DetailGap{{Namespace: "payments", LastWrite: t0, Mirror: true}, {Namespace: "shop", LastWrite: t0}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	wantLog(t, log, "WARN", gapOpens, 2)
+	wantLog(t, log, "WARN", `namespace=shop why="writes arrived without it"`, 1)
+
+	k.policy = policyFor(t, "shop", "payments")
+	r.advance(time.Hour - time.Second)
+	r.c.JudgeDetail(ctx)
+	gets := k.gets
+	wantLines(t, scrape(t, r.c), missingShop+"1", missingPay+"1")
+	r.advance(time.Second)
+	wantLines(t, scrape(t, r.c), missingShop+"0", missingPay+"0")
+	if k.gets != gets || gets == 0 {
+		t.Errorf("a scrape called the API: %d calls, then %d", gets, k.gets)
+	}
+	wantLog(t, log, "INFO", gapCloses, 0)
+	r.c.JudgeDetail(ctx)
+	r.c.JudgeDetail(ctx)
+	wantLog(t, log, "INFO", gapCloses, 2)
+	wantLog(t, log, "WARN", gapOpens, 2)
+
+	// a gap that opens again is said again
+	r.push(metaEv(human, "patch", "deployments", "shop", "web", nil))
+	r.drain()
+	r.c.JudgeDetail(ctx)
+	wantLog(t, log, "WARN", "namespace=shop ", 2)
+}
+
+// A mirror that cannot be read or judged keeps its last answer: 1 stays 1, 0 stays 0, and neither is logged as a change.
+func TestAFailedMirrorReadKeepsTheLastAnswer(t *testing.T) {
+	k := &policyKube{policy: policyFor(t, "shop")}
+	r, log := mirrorRig(t, k)
+	r.c.JudgeDetail(context.Background())
+	for _, bad := range []policyKube{{err: errBoom}, {policy: "kind: Nope"}, {}} {
+		k.policy, k.err = bad.policy, bad.err
+		r.c.JudgeDetail(context.Background())
+		wantLines(t, scrape(t, r.c), missingShop+"0", missingPay+"1")
+	}
+	wantLog(t, log, "INFO", gapCloses, 0)
+	wantLog(t, log, "WARN", gapOpens, 1)
+	wantLog(t, log, "WARN", noAnswer, 0)
+	k.policy, k.err = policyFor(t, "shop", "payments"), nil
+	r.c.JudgeDetail(context.Background())
+	wantLines(t, scrape(t, r.c), missingShop+"0", missingPay+"0")
+	wantLog(t, log, "INFO", gapCloses, 1)
+}
+
+// Before the mirror's first good read the gauge follows the events alone, and the log says once that the mirror has not
+// answered. A read that hangs is given up.
+func TestBeforeTheMirrorIsRead(t *testing.T) {
+	k := &policyKube{block: true}
+	r, log := mirrorRig(t, k)
+	r.c.detailTimeout = 20 * time.Millisecond
+	wantLines(t, scrape(t, r.c), missingShop+"0", missingPay+"0")
+	done := make(chan struct{})
+	go func() { r.c.JudgeDetail(context.Background()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a mirror that does not answer holds the start")
+	}
+	k.block, k.err = false, errBoom
+	r.push(metaEv(human, "patch", "deployments", "shop", "web", nil))
+	r.drain()
+	r.c.JudgeDetail(context.Background())
+	wantLines(t, scrape(t, r.c), missingShop+"1", missingPay+"0")
+	wantLog(t, log, "WARN", noAnswer, 1)
+	k.policy, k.err = policyFor(t, "shop"), nil
+	r.c.JudgeDetail(context.Background())
+	wantLines(t, scrape(t, r.c), missingShop+"1", missingPay+"1")
+	wantLog(t, log, "WARN", noAnswer, 1)
+}
+
+// With no mirror configured the events are all there is, and nothing is said of a mirror.
+func TestNoMirrorFollowsTheEvents(t *testing.T) {
+	k := &policyKube{policy: policyFor(t, "shop")}
+	r, log := mirrorRig(t, k)
+	r.c.cfg.PolicyCM = ""
+	r.push(metaEv(human, "patch", "deployments", "shop", "web", nil))
+	r.drain()
+	r.c.JudgeDetail(context.Background())
+	wantLines(t, scrape(t, r.c), missingShop+"1", missingPay+"0")
+	wantLog(t, log, "WARN", noAnswer, 0)
+	if k.gets != 0 {
+		t.Errorf("%d calls", k.gets)
+	}
+}
+
+// The health pass judges the mirror even when the core refuses the health record.
+func TestHealthJudgesTheDetailFirst(t *testing.T) {
+	r, _ := mirrorRig(t, &policyKube{policy: policyFor(t, "shop")})
+	r.core.fail = errBoom
+	if err := r.c.HealthOnce(context.Background()); !errors.Is(err, errBoom) {
+		t.Fatalf("%v", err)
+	}
+	wantLines(t, scrape(t, r.c), missingPay+"1")
 }

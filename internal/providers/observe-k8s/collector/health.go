@@ -45,6 +45,7 @@ const DeletedHistoryTTL = time.Hour
 // arrived after that operation.
 func (c *Collector) HealthOnce(ctx context.Context) error {
 	now := c.cfg.Now()
+	c.JudgeDetail(ctx) // first: it depends on nothing below, and the record says nothing of it
 	var errs []error
 	if len(c.cfg.Watches) > 0 {
 		errs = append(errs, c.reportGaps(ctx, now))

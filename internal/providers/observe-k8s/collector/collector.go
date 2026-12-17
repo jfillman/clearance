@@ -204,6 +204,8 @@ type Collector struct {
 
 	metrics *metrics
 
+	detailTimeout time.Duration
+
 	commitMu  sync.Mutex // serializes meta + cursor writes (the processor's and the health loop's)
 	mu        sync.Mutex
 	meta      meta
@@ -222,6 +224,7 @@ type Collector struct {
 	appSynced map[string]bool // the Application watches (resource/namespace) that have listed at least once
 	idxLate   int             // writes decided at the timeout with the Application index still not synced
 	lastLate  time.Time
+	detail    detailState // the audit detail: the mirror's last answer, and what is logged
 	held      []heldEvent // events waiting out the settle window; the committed copy is meta.Held
 }
 
@@ -238,7 +241,12 @@ func New(cfg Config, d Deps) (*Collector, error) {
 	if cfg.Cluster == "" || d.Queue == nil || d.Pipeline == nil || d.Core == nil {
 		return nil, errors.New("collector: a cluster, a queue, a pipeline and a core are required")
 	}
+	seen := map[string]bool{}
 	cfg.DetailNS = slices.DeleteFunc(slices.Clone(cfg.DetailNS), func(ns string) bool {
+		if seen[ns] {
+			return true
+		}
+		seen[ns] = true
 		pattern := strings.ContainsAny(ns, "*?[]")
 		if pattern {
 			cfg.Log.Warn("a detail namespace is an exact name, not a pattern; skipped: whether its writes are recorded with their content is not judged", "namespace", ns)
@@ -247,7 +255,7 @@ func New(cfg Config, d Deps) (*Collector, error) {
 	})
 	c := &Collector{cfg: cfg, d: d, pipe: d.Pipeline, cache: NewCache(d.Pipeline.CanonicalHash),
 		gaps: NewGaps(cfg.GapGrace + cfg.Latency), seqs: map[string]int64{}, watchOK: map[string]time.Time{}, appSynced: map[string]bool{},
-		metrics: newMetrics(cfg.MetricsLabelLimit, cfg.DetailNS)}
+		metrics: newMetrics(cfg.MetricsLabelLimit, cfg.DetailNS), detailTimeout: detailTimeout}
 	if m := d.Queue.Meta(); len(m) > 0 {
 		if err := json.Unmarshal(m, &c.meta); err != nil {
 			return nil, fmt.Errorf("collector: the queue's meta: %w", err)
