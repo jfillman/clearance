@@ -322,7 +322,12 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm lint charts/clearance --strict -f charts/clearance/ci/minimal-values.yaml
           helm package charts/clearance --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/clearance-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          # GHCR sometimes drops an upload (it did in 0.74.0); a push of the same package is idempotent, so try three times.
+          for attempt in 1 2 3; do
+            helm push "dist/clearance-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log || true
+            grep -q '^Digest: ' push.log && break
+            if [ "$attempt" -lt 3 ]; then echo "helm push failed (attempt $attempt), retrying"; sleep $((attempt * 20)); fi
+          done
           digest=$(sed -n 's/^Digest: //p' push.log)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -356,7 +361,12 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm lint charts/clearance-observe-k8s --strict -f charts/clearance-observe-k8s/ci/minimal-values.yaml
           helm package charts/clearance-observe-k8s --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/clearance-observe-k8s-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          # GHCR sometimes drops an upload (it did in 0.74.0); a push of the same package is idempotent, so try three times.
+          for attempt in 1 2 3; do
+            helm push "dist/clearance-observe-k8s-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log || true
+            grep -q '^Digest: ' push.log && break
+            if [ "$attempt" -lt 3 ]; then echo "helm push failed (attempt $attempt), retrying"; sleep $((attempt * 20)); fi
+          done
           digest=$(sed -n 's/^Digest: //p' push.log)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -390,7 +400,12 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm lint charts/clearance-argocd-agent --strict -f charts/clearance-argocd-agent/ci/minimal-values.yaml
           helm package charts/clearance-argocd-agent --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/clearance-argocd-agent-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          # GHCR sometimes drops an upload (it did in 0.74.0); a push of the same package is idempotent, so try three times.
+          for attempt in 1 2 3; do
+            helm push "dist/clearance-argocd-agent-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log || true
+            grep -q '^Digest: ' push.log && break
+            if [ "$attempt" -lt 3 ]; then echo "helm push failed (attempt $attempt), retrying"; sleep $((attempt * 20)); fi
+          done
           digest=$(sed -n 's/^Digest: //p' push.log)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -424,7 +439,12 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm lint charts/clearance-observe-aws --strict -f charts/clearance-observe-aws/ci/minimal-values.yaml
           helm package charts/clearance-observe-aws --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/clearance-observe-aws-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          # GHCR sometimes drops an upload (it did in 0.74.0); a push of the same package is idempotent, so try three times.
+          for attempt in 1 2 3; do
+            helm push "dist/clearance-observe-aws-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log || true
+            grep -q '^Digest: ' push.log && break
+            if [ "$attempt" -lt 3 ]; then echo "helm push failed (attempt $attempt), retrying"; sleep $((attempt * 20)); fi
+          done
           digest=$(sed -n 's/^Digest: //p' push.log)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -458,7 +478,12 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm lint charts/clearance-witness --strict -f charts/clearance-witness/ci/minimal-values.yaml
           helm package charts/clearance-witness --version "$VERSION" --app-version "$VERSION" -d dist
-          helm push "dist/clearance-witness-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log
+          # GHCR sometimes drops an upload (it did in 0.74.0); a push of the same package is idempotent, so try three times.
+          for attempt in 1 2 3; do
+            helm push "dist/clearance-witness-${VERSION}.tgz" "oci://ghcr.io/${owner}/charts" 2>&1 | tee push.log || true
+            grep -q '^Digest: ' push.log && break
+            if [ "$attempt" -lt 3 ]; then echo "helm push failed (attempt $attempt), retrying"; sleep $((attempt * 20)); fi
+          done
           digest=$(sed -n 's/^Digest: //p' push.log)
           test -n "$digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
