@@ -59,7 +59,9 @@ def render_vwc(enforce, ca_b64, url):
                           "--set", "argocd.namespace=argocd-apps", "--set", "argocd.projects={tenants}",
                           "--set", "grantExpiry.enabled=true", "--set", f"grantExpiry.enforce={'true' if enforce else 'false'}",
                           "--set", "grantExpiry.tls.certManager.enabled=false", "--set", "grantExpiry.tls.existingSecret=unused",
-                          "--set", f"grantExpiry.tls.caBundle={ca_b64}", "--show-only", "templates/grant-expiry.yaml"],
+                          "--set", f"grantExpiry.tls.caBundle={ca_b64}", "--show-only", "templates/grant-expiry.yaml",
+                          # the grants this test makes are in the legacy group: the install names its existing domain
+                          "-f", str(ROOT / "internal/tools/charttest/testdata/legacy-domain-values.yaml")],
                          check=True, capture_output=True, text=True).stdout
     docs = [d for d in yaml.safe_load_all(out) if d]
     [vwc] = [d for d in docs if d["kind"] == "ValidatingWebhookConfiguration"]
@@ -77,7 +79,9 @@ class Webhook:
         self.p = subprocess.Popen([binary, f"--mode={mode}", f"--argocd-user={ARGO}", f"--listen=127.0.0.1:{self.port}",
                                    f"--probe-listen=127.0.0.1:{self.probe}", f"--tls-cert-file={d / 'tls.crt'}",
                                    f"--tls-key-file={d / 'tls.key'}", f"--kube-api={kube_url}", f"--kube-ca-file={kube_ca}",
-                                   f"--kube-token-file={token_file}", "--shutdown-delay=0s"], stdout=self.log, stderr=self.log)
+                                   f"--kube-token-file={token_file}", "--shutdown-delay=0s",
+                                   # the product domain the grants' group is in (an install must name one)
+                                   "--product-domain=" + grant("", {})["apiVersion"].split("/")[0]], stdout=self.log, stderr=self.log)
         self.mode = mode
 
     def ready(self):

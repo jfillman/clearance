@@ -270,6 +270,8 @@ def platform_policies(deny, *sets):
     root = HERE.parent.parent.parent
     out = subprocess.run(["helm", "template", "t", str(root / "charts/clearance-argocd-agent"), "-n", "clearance-system",
                           "-f", str(root / "internal/tools/charttest/testdata/admission-example-values.yaml"),
+                          # the grants this test makes are in the legacy group: the install names its existing domain
+                          "-f", str(root / "internal/tools/charttest/testdata/legacy-domain-values.yaml"),
                           "--show-only", "templates/admission.yaml", *(sets or ("--set", "podSecurity.ids=platform"))],
                          capture_output=True, text=True, check=True).stdout
     docs = [d for d in yaml.safe_load_all(out) if d]
