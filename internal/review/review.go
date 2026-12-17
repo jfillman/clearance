@@ -348,6 +348,12 @@ func Classify(old, new map[string]any, reg Registry) (int, []Change) {
 	for _, v := range minus(om, nm) {
 		add("profile.models", "removed "+v, 1)
 	}
+	// A launcher runs the agent on the first model listed, so a new first one counts as much as an added one, however it
+	// got there (a reorder, an add in front, the first one removed). With no model on one side there is no such change: the first of
+	// a list that was empty is an added model, and an emptied list only narrows, since every model call is then denied.
+	if was, is := listOf(get(old, "profile", "models")), listOf(get(new, "profile", "models")); len(was) > 0 && len(is) > 0 && !pycompat.Equal(was[0], is[0]) {
+		add("profile.models", "first model changed from "+str(was[0])+" to "+str(is[0]), 2)
+	}
 	if on, ok1 := parseEnum(getOr(old, "clearance", "profile", "network"), networks); ok1 {
 		if nn, ok2 := parseEnum(getOr(new, "clearance", "profile", "network"), networks); ok2 {
 			if nn > on {
