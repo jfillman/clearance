@@ -286,10 +286,10 @@ func stateKey(c *gate.Change) string {
 }
 
 // outsideWaiting says whether the change now waits on the outside requirement: it has one and the owner requirement
-// is filled. Qualifying outsiders are then told by DM.
+// is filled. Qualifying outsiders are then told by DM. One that waits only for the evidence ledger waits on nobody.
 func outsideWaiting(c *gate.Change) bool {
 	req := c.RequirementObj()
-	if req == nil || req.Outside == 0 {
+	if req == nil || req.Outside == 0 || waitsOnLedger(c) {
 		return false
 	}
 	owner := 0
@@ -344,6 +344,9 @@ func (n *Notifier) destinations(ctx context.Context, c *gate.Change, links []Lin
 				add(destination{key: "channel:" + ch, channel: ch})
 			}
 		}
+	}
+	if waitsOnLedger(c) {
+		return out // no person is asked: the messages already sent are kept current (syncChange)
 	}
 	now := n.now()
 	for _, l := range links {
@@ -481,7 +484,9 @@ func threadNote(c *gate.Change, was string) string {
 	case c.State == gate.StateHolding && strconv.Itoa(len(gate.CountedApprovals(c.Approvals))) != prevN:
 		counted := gate.CountedApprovals(c.Approvals)
 		need := ""
-		if c.Requirement != nil {
+		if waitsOnLedger(c) {
+			need = " " + ledgerWaitText + "."
+		} else if c.Requirement != nil {
 			need = " Needs " + c.Requirement.Words() + "."
 		}
 		if was, err := strconv.Atoi(prevN); err == nil && len(counted) < was {

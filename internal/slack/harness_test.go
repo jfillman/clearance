@@ -199,6 +199,8 @@ type fakeClearance struct {
 	countFn   func(since string) map[string]int64
 	coverage  []map[string]any
 	excs      []map[string]any
+	ledger    map[string]any // the ledger block of GET /readyz (nil: the ledger is off)
+	readyz    int            // the status GET /readyz answers (0: 200)
 	// refuse answers 403 with this message on a GET of the path (a route the service's principal lacks a role for)
 	refuse map[string]string
 	// the stream: events to send on each connection, and what each connection asked for
@@ -307,6 +309,16 @@ func (f *fakeClearance) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"by": "attestation", "items": items, "total": 0})
 	case r.Method == "GET" && path == "/v1/coverage":
 		writeJSON(w, 200, map[string]any{"scopes": f.coverage, "truncated": false})
+	case r.Method == "GET" && path == "/readyz":
+		if f.readyz != 0 {
+			writeJSON(w, f.readyz, map[string]any{"ok": false, "error": "store unreachable"})
+			return
+		}
+		out := map[string]any{"ok": true, "head": 9}
+		if f.ledger != nil {
+			out["ledger"] = f.ledger
+		}
+		writeJSON(w, 200, out)
 	case r.Method == "GET" && path == "/v1/exceptions":
 		writeJSON(w, 200, map[string]any{"items": f.excs, "next": nil})
 	case r.Method == "GET" && path == "/v1/stream":
@@ -396,7 +408,7 @@ func newRig(t *testing.T, routes string, mod ...func(*Config)) *rig {
 		APIURL: r.clr.srv.URL, CoreURL: r.clr.srv.URL, SATokenFile: tokFile, OnBehalfOfHeader: "X-Clearance-On-Behalf-Of",
 		RoutesFile: routesFile, WebURL: "https://clearance-web.example/changes/{id}", ClearMaxTier: 2, ForwardAuthTime: true,
 		RelinkAfter: 30 * 24 * time.Hour, AlertInterval: time.Hour, ReconcileInterval: time.Hour,
-		StuckAttestAfter: 30 * time.Minute, Tier3OutsideAfter: 15 * time.Minute, ReplayWindow: 5 * time.Minute}
+		StuckAttestAfter: 30 * time.Minute, Tier3OutsideAfter: 15 * time.Minute, LedgerReminderEvery: 6 * time.Hour, ReplayWindow: 5 * time.Minute}
 	for _, m := range mod {
 		m(&r.cfg)
 	}

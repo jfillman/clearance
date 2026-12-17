@@ -1,0 +1,68 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "*<https://clearance-web.example/changes/c-9|web / prod>*  |  tier 3  |  holding",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Change*\n`c-9`",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Proposer*\nuser:pat",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Target*\nacme/web#7@0123456",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Approved by*\nuser:ann (owner), user:ada (outside)",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Expires*\n<!date^1767607200^{date_short_pretty} {time}|2026-01-05 10:00 UTC>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "Why this tier: `Rollout/web` (kind:Rollout)",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    },
+    {
+      "text": {
+        "text": "Approvals are complete; waiting for the evidence ledger to checkpoint (witness-unavailable: no witness answered the log's last checkpoint request). It clears by itself; nobody needs to clear it.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "action_id": "clr_deny",
+          "style": "danger",
+          "text": {
+            "text": "Deny...",
+            "type": "plain_text"
+          },
+          "type": "button",
+          "value": "c-9"
+        }
+      ],
+      "type": "actions"
+    }
+  ],
+  "text": "Clearance: web / prod, tier 3, holding"
+}

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -37,6 +38,13 @@ func TestConfigFromEnv(t *testing.T) {
 	if c.Transport != TransportSocket || c.ClearMaxTier != 2 || !c.ForwardAuthTime || c.PublicURL != "https://slack.clearance.example" ||
 		c.IdPIssuer != "https://dex.example/dex" || c.APIURL != "http://api:8080" || c.OnBehalfOfHeader != "X-Clearance-On-Behalf-Of" || c.SlackIssuer != "https://slack.com" {
 		t.Errorf("defaults: %+v", c)
+	}
+	if c.LedgerReminderEvery != 6*time.Hour {
+		t.Errorf("the ledger reminder defaults to 6h: %v", c.LedgerReminderEvery)
+	}
+	env["CLEARANCE_SLACK_LEDGER_REMINDER"] = "90m"
+	if c, err = ConfigFromEnv(envOf(env)); err != nil || c.LedgerReminderEvery != 90*time.Minute {
+		t.Errorf("CLEARANCE_SLACK_LEDGER_REMINDER: %v %v", c.LedgerReminderEvery, err)
 	}
 }
 

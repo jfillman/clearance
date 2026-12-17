@@ -706,6 +706,34 @@ does not take the core out of service):
 The same state, the pending count, the outage knob and the checkpoint failures are on the metrics listener
 ([Metrics](#metrics)).
 
+### The state, in the evidence chain
+
+While the ledger is on, the core also records its trouble in the chain, so an install with no Prometheus keeps the history.
+When the ledger moves from a healthy state (`current`, `checkpointing`) to an unhealthy one (`stalled`,
+`witness-unavailable`, `witness-rejected`), between two unhealthy ones, or back to a healthy one, the core appends one
+`audit.event` record (the existing kind; `provider` the core; `ts`, `tool` and `provider` verified, the rest claimed). Moves
+between `current` and `checkpointing` happen on every checkpoint and write nothing. Its `audit` object is: `action`
+`ledger.state`, `actor` `{"type":"service","id":"clearance"}`, `target` `{"type":"evidence-ledger","id":<origin>}`,
+`result` `ok`, `occurred_at`, and `detail`, whose values are all strings:
+
+| `detail` | |
+| --- | --- |
+| `from`, `to` | The states, as in `/readyz`. `from` is the last state recorded, or the healthy one before it; at a start it is `unknown` |
+| `detail` | What `/readyz` says of `to` (empty for a healthy state; cut at 512 bytes) |
+| `pending`, `witnessed` | Chain records not under a witnessed checkpoint, and those that are |
+| `tier3_wait` | `true` or `false`: `CLEARANCE_LEDGER_TIER3_WAIT` |
+
+- **At most one a minute.** A state that flaps inside a minute is recorded by the state the ledger is in when the minute has
+  passed, and not at all if that is the one recorded last.
+- **At a start** the core records the state it finds if it is unhealthy. Records left waiting since a checkpoint older than
+  `CLEARANCE_LEDGER_STALL_AFTER` count as `stalled` from the first second, so a restart can write a `stalled` record and,
+  a checkpoint later, its recovery. A ledger that recovered while the core was down, or that a start finds healthy, gets no
+  recovery record: the state now is `/readyz`'s, not the last record's.
+- **When it cannot be written** (the database down, [chain-suspect](#the-store-internalstore)) the failure is logged and the
+  state of the moment is tried again a minute later. [clearance-slack](slack.md) reads `/readyz` instead, so its message does
+  not depend on the record.
+- The record itself waits for the next checkpoint like any other.
+
 ### Ledger alerts
 
 With chart `core.alerts.enabled` (Beta; it needs `core.metricsListen`), the core's `PrometheusRule` has a

@@ -811,15 +811,17 @@ slack:
   # (for example a CA bundle that SSL_CERT_FILE in extraEnv points at, for an https JWKS fetch). Empty: none.
   extraVolumes: []
   extraVolumeMounts: []
-  # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m).
+  # Go durations ("": the defaults: 30 days, 120s, 60s, 30m, 15m, 6h). ledgerReminderEvery: how often the ops channel is told again that
+  # the evidence ledger is still unhealthy ("0s": no reminders).
   relinkAfter: ""
   alertInterval: ""
   reconcileInterval: ""
   stuckAttestationAfter: ""
   tier3OutsideAfter: ""
+  ledgerReminderEvery: ""
   # Where messages go (channel ids, C...). groups: owner or outside group -> channel; apps: an app -> channel (for
   # exceptions); scopes: a coverage scope -> channel; default: a group with no route; security: break-glass,
-  # monitoring-protection and blind or degraded coverage; ops: stuck attestations.
+  # monitoring-protection and blind or degraded coverage; ops: stuck attestations and the evidence ledger's trouble.
   routes:
     groups: {}
     apps: {}

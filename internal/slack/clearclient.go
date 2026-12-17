@@ -263,6 +263,39 @@ func (c *Client) Coverage(ctx context.Context, from, to time.Time) ([]ScopeState
 	return out.Scopes, out.Truncated, err
 }
 
+// LedgerStatus is the part of the core's GET /readyz ledger block the ledger alert reads.
+type LedgerStatus struct {
+	Enabled   bool   `json:"enabled"`
+	State     string `json:"state"`
+	Detail    string `json:"detail"`
+	Chain     int64  `json:"chain"`
+	Witnessed int64  `json:"witnessed"`
+	Holding   bool   `json:"holding"` // a tier 3 change would wait right now
+}
+
+// Ledger reads the evidence ledger's status from the core's GET /readyz; nil when the core's ledger is off. A core that is
+// not ready (503) is an error: its answer says nothing of the ledger.
+func (c *Client) Ledger(ctx context.Context) (*LedgerStatus, error) {
+	resp, err := c.do(ctx, "GET", c.Core, "/readyz", nil, nil, "", nil, false, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Ledger *LedgerStatus `json:"ledger"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("reading the core's /readyz: %w", err)
+	}
+	if out.Ledger == nil || !out.Ledger.Enabled {
+		return nil, nil
+	}
+	if out.Ledger.State == "" {
+		return nil, errors.New("the core's /readyz has a ledger block with no state")
+	}
+	return out.Ledger, nil
+}
+
 // WriteHeaders are what a person's write from Slack carries: the surface and, when it can be proven, the sign-in
 // time. The on-behalf-of header is added by the call.
 func (c *Client) WriteHeaders(permalink string, l *Link) map[string]string {
