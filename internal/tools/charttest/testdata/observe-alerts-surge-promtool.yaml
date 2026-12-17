@@ -1,0 +1,95 @@
+# promtool test rules for ClearanceObserveExceptionSurge (alerts.exceptionSurge, the default factor 10 and minPerHour 50). One
+# sample every 6 minutes: 1680 of them are the 7 days (168h) of history the rule compares with. The metric has the labels
+# exception, kind and actor, a pod label from the scrape, and the instance label the PodMonitor adds.
+rule_files:
+  - rules.yaml
+evaluation_interval: 6m
+tests:
+  - name: one actor at twelve times its average fires once it has held for 30m, across a restarted pod and two kinds
+    interval: 6m
+    input_series:
+      # example-controller: 10 an hour (5 for each of two kinds) for 168h in pod a, then 120 an hour (60 each) in pod b, whose
+      # counter starts again at 0 when pod a is replaced.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="example-controller",pod="a"}'
+        values: '0+0.5x1680 stale'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="ConfigMap",actor="example-controller",pod="a"}'
+        values: '0+0.5x1680 stale'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="example-controller",pod="b"}'
+        values: '_x1680 0+6x40'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="ConfigMap",actor="example-controller",pod="b"}'
+        values: '_x1680 0+6x40'
+      # Another actor, steady and far above the floor: not part of this one's average, and no alert of its own.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="steady-controller",pod="a"}'
+        values: '0+10x1680 stale'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="steady-controller",pod="b"}'
+        values: '_x1680 0+10x40'
+      # A second collector in the same namespace (another instance), always in surge: not counted.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="second",exception="out-of-band",kind="Service",actor="example-controller",pod="y"}'
+        values: '0x1680 1000+1000x40'
+      # Another namespace's collector, always in surge: not counted.
+      - series: 'clearance_observe_exceptions_total{namespace="other",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="example-controller",pod="x"}'
+        values: '0x1680 1000+1000x40'
+    alert_rule_test:
+      - eval_time: 167h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts: []
+      - eval_time: 169h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, exception: out-of-band, actor: example-controller}
+            exp_annotations:
+              summary: "The Kubernetes collector is finding far more out-of-band exceptions than usual from example-controller"
+              description: "About 120 exceptions of type out-of-band from example-controller in the last hour: more than 10 times that actor's hourly average of the last 7 days, and more than 50 an hour (an actor with no history has a low average, so at first only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
+  - name: the same rise below the floor does not fire
+    interval: 6m
+    input_series:
+      # 1 an hour, then 40 an hour.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="example-controller",pod="a"}'
+        values: '0+0.1x1680 172+4x40'
+    alert_rule_test:
+      - eval_time: 170h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts: []
+  - name: another actor rising does not fire for the steady one, and a steady high rate fires for nobody
+    interval: 6m
+    input_series:
+      # steady-controller: 100 an hour throughout. example-controller: 10 an hour, then 120 an hour. Their sum rises only
+      # twofold, so a rule over all actors together would stay silent; per actor, only example-controller is in surge.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="steady-controller",pod="a"}'
+        values: '0+10x1720'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="example-controller",pod="a"}'
+        values: '0+1x1680 1692+12x40'
+      # A third actor at a steady 60 an hour (above the floor, never above ten times its own average).
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="quiet-controller",pod="a"}'
+        values: '0+6x1720'
+    alert_rule_test:
+      - eval_time: 168h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts: []
+      - eval_time: 170h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, exception: out-of-band, actor: example-controller}
+            exp_annotations:
+              summary: "The Kubernetes collector is finding far more out-of-band exceptions than usual from example-controller"
+              description: "About 120 exceptions of type out-of-band from example-controller in the last hour: more than 10 times that actor's hourly average of the last 7 days, and more than 50 an hour (an actor with no history has a low average, so at first only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
+  - name: an actor with no history is held back only by the floor
+    interval: 6m
+    input_series:
+      # new-controller appears at 168h at 120 an hour; small-controller appears then at 40 an hour. Neither has 7 days of
+      # history, so their average is low: the first is above the floor and fires, the second is below it and does not.
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="new-controller",pod="a"}'
+        values: '_x1680 0+12x40'
+      - series: 'clearance_observe_exceptions_total{namespace="clearance-system",app_kubernetes_io_instance="t",exception="out-of-band",kind="Service",actor="small-controller",pod="a"}'
+        values: '_x1680 0+4x40'
+    alert_rule_test:
+      - eval_time: 170h
+        alertname: ClearanceObserveExceptionSurge
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: clearance-system, app_kubernetes_io_instance: t, exception: out-of-band, actor: new-controller}
+            exp_annotations:
+              summary: "The Kubernetes collector is finding far more out-of-band exceptions than usual from new-controller"
+              description: "About 120 exceptions of type out-of-band from new-controller in the last hour: more than 10 times that actor's hourly average of the last 7 days, and more than 50 an hour (an actor with no history has a low average, so at first only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."

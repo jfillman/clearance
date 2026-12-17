@@ -325,6 +325,34 @@ since the start get their own series; later ones count under `other`. A restart 
 
 [The runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write) uses them to find a noisy actor.
 
+### Exception surge
+
+Chart `alerts.enabled` (default `false`) renders a `PodMonitor` (Beta) that scrapes the collector's own pods: port `metrics`,
+every 30 seconds, with the pod's `app.kubernetes.io/instance` as a target label. It needs the Prometheus Operator's CRDs and
+`metricsListen` (`alerts.enabled` without it fails the render). **If you already have a monitor for the collector, remove it
+when you turn this on, or each sample is counted twice.** With `networkPolicy.enabled` and no `networkPolicy.metricsFrom` the
+policy blocks the scrape (the render does not fail; the chart's NOTES say so): name your Prometheus in `metricsFrom`.
+`alerts.labels` go on the `PodMonitor` and the rule (the operator's selectors).
+
+**`ClearanceObserveExceptionSurge`** (warning, Beta) is a `PrometheusRule` the chart adds with `alerts.exceptionSurge.enabled`
+(default `false`; it needs `alerts.enabled`, and the chart refuses otherwise). For one actor and exception type (`clearance_observe_exceptions_total`
+summed over pods and kinds), it fires when the last hour has for 30 minutes been above
+`alerts.exceptionSurge.factor` (default 10, above 0 and at most 100) times that series' hourly average of the last 7 days and
+above `alerts.exceptionSurge.minPerHour` (default 50). The summary names the actor; the description has the query for what else
+it writes and points to [the runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write). The rule selects the series of
+this release (its namespace and `app_kubernetes_io_instance`), and the alert carries those two labels, so two collectors stay apart.
+
+- **A new actor has no history**, so its average is low and at first only `minPerHour` holds it back: an actor that starts writing
+  more than that an hour fires, which is the point for a controller nobody has seen. Its own writes then raise the average: at a
+  steady rate the alert ends after 168 / `factor` hours (about 17 at the default 10). The same holds for any series with less than
+  7 days of metrics or Prometheus retention.
+- **Restarts do not reset the history of a name.** The sum is over pods and `increase()` takes a counter reset into account, so
+  replicas and a restarted pod count together. The collector's counters start with the process and the first
+  `metrics.labelLimit` actors seen get their own series: after a restart a different actor can be the one under `other`, and an
+  actor that was named can count there until the next restart, so a surge by `other` is every actor past the limit.
+- **It clears by itself if the surge goes on**: the surge is part of the 7 days it is compared with.
+- Exceptions are counted every 20 minutes, so a rise shows in steps of that size.
+
 ## Managed clusters (fixture-tested only)
 
 `internal/providers/observe-k8s/readers`: EKS (CloudWatch Logs, the `kube-apiserver-audit` stream, the message is the audit event),
