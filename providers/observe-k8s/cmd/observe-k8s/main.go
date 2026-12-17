@@ -3,7 +3,8 @@
 //	observe-k8s run [flags]                       the collector: webhook receiver, queue, pipeline, heartbeat, watches, health
 //	observe-k8s run --reader eks|gke|aks ...      the same engine reading a managed cluster's audit export from a file
 //	observe-k8s policy render [--namespaces a,b]  the kube-apiserver audit policy, rendered and checked
-//	observe-k8s policy check <file>               hold a policy to the rule that no Secret body is ever recorded
+//	observe-k8s policy check [--namespaces a,b] <file>  hold a policy to the rule that no Secret body is ever recorded, and
+//	                                              with --namespaces to recording the writes in each with their content
 //	observe-k8s normalize --source eks|gke|aks <file>   a managed source's export as `clearance observe replay` input
 //
 // `run` holds no secret: its identity on the core is the pod's projected service-account token; its TLS key is the
@@ -103,12 +104,12 @@ func main() {
 
 func policy(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("policy render [--namespaces a,b] | policy check <file>")
+		return errors.New("policy render [--namespaces a,b] | policy check [--namespaces a,b] <file>")
 	}
 	switch args[0] {
 	case "render":
 		fs := flag.NewFlagSet("policy render", flag.ContinueOnError)
-		nss := fs.String("namespaces", "", "the protected namespaces whose desired-state writes are recorded with bodies, comma-separated")
+		nss := fs.String("namespaces", "", "the namespaces whose desired-state writes are recorded with bodies: every one the rule set governs, the Argo CD namespace included, comma-separated")
 		groups := fs.String("status-groups", "", "API groups whose status writes drop to Metadata (default: the audit policy's built-in list)")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
@@ -120,10 +121,20 @@ func policy(args []string, out io.Writer) error {
 		_, err = out.Write(b)
 		return err
 	case "check":
-		if len(args) != 2 {
-			return errors.New("policy check <file>")
+		fs := flag.NewFlagSet("policy check", flag.ContinueOnError)
+		nsFlag := fs.String("namespaces", "", "also fail unless the policy records writes in each of these namespaces with their content, comma-separated")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
 		}
-		b, err := os.ReadFile(args[1])
+		if fs.NArg() != 1 {
+			return errors.New("policy check [--namespaces a,b] <file> (flags before the file)")
+		}
+		file, nss, given := fs.Arg(0), list(*nsFlag), false
+		fs.Visit(func(f *flag.Flag) { given = given || f.Name == "namespaces" })
+		if given && len(nss) == 0 { // an unset variable in a CI job must not pass for a checked list
+			return errors.New("policy check: --namespaces names no namespace")
+		}
+		b, err := os.ReadFile(file)
 		if err != nil {
 			return err
 		}
@@ -131,14 +142,25 @@ func policy(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
+		var errs []error
 		if vs := auditpolicy.Check(p); len(vs) > 0 {
 			for _, v := range vs {
 				fmt.Fprintln(out, "FAIL:", v)
 			}
-			return fmt.Errorf("%s records a Secret body", args[1])
+			errs = append(errs, fmt.Errorf("%s records a Secret body", file))
+		} else {
+			fmt.Fprintf(out, "ok: %s never records a Secret body (%d rules)\n", file, len(p.Rules))
 		}
-		fmt.Fprintf(out, "ok: %s never records a Secret body (%d rules)\n", args[1], len(p.Rules))
-		return nil
+		if missing := auditpolicy.Undetailed(p, nss); len(missing) > 0 {
+			for _, ns := range missing {
+				fmt.Fprintf(out, "FAIL: writes in namespace %s are recorded without their content (below Request)\n", ns)
+			}
+			errs = append(errs, fmt.Errorf("%s records writes without their content in: %s (observe-k8s policy render --namespaces writes a policy that does)",
+				file, strings.Join(missing, ", ")))
+		} else if len(nss) > 0 {
+			fmt.Fprintf(out, "ok: %s records writes with their content in: %s\n", file, strings.Join(nss, ", "))
+		}
+		return errors.Join(errs...)
 	}
 	return fmt.Errorf("policy %q", args[0])
 }

@@ -465,17 +465,38 @@ what is assessed, as for any source. The input's field names above are from the 
 
 ## The audit policy
 
-`observe-k8s policy render --namespaces shop,payments` writes it (the template, `internal/providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
+`observe-k8s policy render --namespaces shop,payments,argocd,kube-system` writes it (the template, `internal/providers/observe-k8s/auditpolicy/audit-policy.yaml.tmpl`,
 is the documentation). First match wins:
 
 1. Secrets and `serviceaccounts/token` at `Metadata` (reads of Secrets dropped); token and access reviews dropped.
 2. **Dropped:** every read; the control-plane loops (scheduler, `system:apiserver`, kube-proxy, the endpoint
    controllers, the `system:nodes` group); events, endpoints, endpoint slices, leases; health and discovery URLs.
 3. Status writes at `Metadata`.
-4. **With bodies (`RequestResponse`):** writes (create, update, patch, delete, deletecollection) in the protected
-   namespaces, and to cluster-scoped governed kinds: RBAC (cluster roles and bindings), admission configuration, CRDs,
+4. **With bodies (`RequestResponse`):** writes (create, update, patch, delete, deletecollection) in the governed
+   namespaces (`--namespaces`), and to cluster-scoped governed kinds: RBAC (cluster roles and bindings), admission configuration, CRDs,
    Argo CD applications, namespaces.
 5. Every other write at `Metadata`; everything else dropped.
+
+**Render it with every namespace the rule set governs, not only the protected ones.** With the chart's rules those are
+`protectedNamespaces`, the Argo CD namespace and `rules.extraGovernedNamespaces` (default `kube-system`, whose writes then
+carry bodies too, so expect more audit volume); with `rules.override`, the namespaces under its `scope.governed`. Namespaces
+that are only watched (`watch.extraNamespaces`, `rules.platformGitops.namespaces`) need not be in it.
+
+A governed namespace the policy leaves out is recorded at `Metadata`: who wrote, when and to which object is known, and what
+changed is not. The observation has no after-state, and a rule that reads the object (a label, an annotation such as the
+grant's, an owner reference) may have nothing to read, so a routine controller can be reported as out-of-band.
+
+So **adding a governed namespace is two steps**: the chart's values, and the API server's audit policy (render it again with
+the whole list, and replace the file on every control-plane node and the mirror,
+[runbook](observe-k8s-runbook.md#7-changing-the-policy-later)). To hold a policy file to the list, in CI for example:
+
+```sh
+observe-k8s policy check --namespaces shop,payments,argocd,kube-system audit-policy.yaml
+```
+
+It exits non-zero and prints each namespace whose writes are not recorded at `Request` or `RequestResponse`. It tries a
+create, an update and a patch of a Deployment and of a custom resource, by a service account; a policy that drops only some
+other kind, or one user, passes. It takes names, not patterns. Put the flag before the file.
 
 ## Defaults that left the chart (OS-10, a behaviour change for upgraders)
 
