@@ -327,14 +327,20 @@ since the start get their own series; later ones count under `other`. A restart 
 
 ### Exception surge
 
-**`ClearanceObserveExceptionSurge`** (warning, Beta) is a `PrometheusRule` the chart renders only with `alerts.enabled` and
-`alerts.exceptionSurge.enabled` (both `false` by default; it needs the Prometheus Operator's CRDs and `metricsListen`, and
-`alerts.enabled` without `metricsListen` fails the render). For one actor and exception type (`sum by (exception, actor)` of
+Chart `alerts.enabled` (default `false`) renders a `PodMonitor` (Beta) that scrapes the collector's own pods: port `metrics`,
+every 30 seconds, with the pod's `app.kubernetes.io/instance` as a target label. It needs the Prometheus Operator's CRDs and
+`metricsListen` (`alerts.enabled` without it fails the render). **If you already have a monitor for the collector, remove it
+when you turn this on, or each sample is counted twice.** With `networkPolicy.enabled` and no `networkPolicy.metricsFrom` the
+policy blocks the scrape (the render does not fail; the chart's NOTES say so): name your Prometheus in `metricsFrom`.
+`alerts.labels` go on the `PodMonitor` and the rule (the operator's selectors).
+
+**`ClearanceObserveExceptionSurge`** (warning, Beta) is a `PrometheusRule` the chart adds with `alerts.exceptionSurge.enabled`
+(default `false`; it needs `alerts.enabled`, and the chart refuses otherwise). For one actor and exception type (`sum by (exception, actor)` of
 `clearance_observe_exceptions_total`, over pods and kinds), it fires when the last hour has for 30 minutes been above
 `alerts.exceptionSurge.factor` (default 10, above 0 and at most 100) times that series' hourly average of the last 7 days and
 above `alerts.exceptionSurge.minPerHour` (default 50). The summary names the actor; the description has the query for what else
-it writes and points to [the runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write). `alerts.labels` go on
-the rule (the operator's `ruleSelector`); the rule selects the series of the release's namespace.
+it writes and points to [the runbook](observe-k8s-runbook.md#8-which-actor-is-noisy-and-the-rule-to-write). The rule selects the series of
+this release (its namespace and `app_kubernetes_io_instance`), so two collectors in one namespace stay apart.
 
 - **A new actor has no history**, so its average is low and only `minPerHour` holds it back: an actor that starts writing more
   than that an hour fires, which is the point for a controller nobody has seen. The same holds for any series with less than 7

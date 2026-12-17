@@ -30,17 +30,74 @@ func TestObserveAlertsOffByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, args := range map[string][]string{
-		"explicit false":           {"--set", "metricsListen=:9102", "--set", "alerts.enabled=false", "--set", "alerts.exceptionSurge.enabled=false"},
-		"alerts without the surge": {"--set", "metricsListen=:9102", "--set", "alerts.enabled=true"},
-	} {
-		got, err := helmObserve(t, args...)
-		if err != nil {
-			t.Fatalf("%s: %v\n%s", name, err, got)
+	got, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=false", "--set", "alerts.exceptionSurge.enabled=false")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, got)
+	}
+	if got != base {
+		t.Error("explicit false renders differently from the values unset")
+	}
+}
+
+// alerts.enabled alone renders the PodMonitor, for this collector's pods and its metrics port, and no rule; with the surge also
+// on, the PrometheusRule too. alerts.labels are on both.
+func TestObservePodMonitor(t *testing.T) {
+	objs := renderObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "alerts.labels.release=prom")
+	pm := find(objs, "PodMonitor", observeRule)
+	if pm == nil {
+		t.Fatalf("no PodMonitor: %v", kinds(objs))
+	}
+	if find(objs, "PrometheusRule", observeRule) != nil {
+		t.Error("a PrometheusRule rendered without alerts.exceptionSurge.enabled")
+	}
+	if get(pm, "spec", "podMetricsEndpoints", 0, "port") != "metrics" || get(pm, "spec", "podMetricsEndpoints", 0, "interval") != "30s" ||
+		get(pm, "spec", "podMetricsEndpoints", 0, "path") != "/metrics" {
+		t.Errorf("the endpoint: %v", get(pm, "spec", "podMetricsEndpoints"))
+	}
+	if get(pm, "spec", "podTargetLabels", 0) != "app.kubernetes.io/instance" ||
+		get(pm, "spec", "selector", "matchLabels", "app.kubernetes.io/name") != "clearance-observe-k8s" ||
+		get(pm, "spec", "selector", "matchLabels", "app.kubernetes.io/instance") != "t" {
+		t.Errorf("the PodMonitor selects only this collector's pods: %v", get(pm, "spec"))
+	}
+	// The selector matches the pods' labels, and the container port is named metrics.
+	d := find(objs, "Deployment", observeRule)
+	if d == nil {
+		t.Fatalf("no Deployment: %v", kinds(objs))
+	}
+	labels := get(d, "spec", "template", "metadata", "labels").(obj)
+	for k, v := range get(pm, "spec", "selector", "matchLabels").(obj) {
+		if labels[k] != v {
+			t.Errorf("the pods lack %s=%v: %v", k, v, labels)
 		}
-		if got != base {
-			t.Errorf("%s: the render differs from the one with the alert values unset", name)
-		}
+	}
+	named := false
+	for _, p := range get(container(t, d), "ports").([]any) {
+		named = named || get(p, "name") == "metrics"
+	}
+	if !named {
+		t.Error("the container declares no port named metrics")
+	}
+	if get(pm, "metadata", "labels", "release") != "prom" {
+		t.Errorf("alerts.labels missing on the PodMonitor: %v", get(pm, "metadata", "labels"))
+	}
+	both := renderObserve(t, observeAlertArgs("--set", "alerts.labels.release=prom")...)
+	if find(both, "PodMonitor", observeRule) == nil || get(find(both, "PrometheusRule", observeRule), "metadata", "labels", "release") != "prom" {
+		t.Errorf("with both on: the PodMonitor and the labelled PrometheusRule: %v", kinds(both))
+	}
+	// Nothing renders for a surge alone: it is refused (TestObserveAlertsRefused).
+}
+
+// With the policy on and no metricsFrom the scrape is blocked: the render does not fail and the NOTES say so.
+func TestObserveAlertsNetworkPolicyNote(t *testing.T) {
+	notes, err := os.ReadFile(observeChartDir + "/templates/NOTES.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(notes), "networkPolicy.metricsFrom is empty") {
+		t.Error("NOTES.txt does not warn about a blocked scrape")
+	}
+	if _, err := helmObserve(t, "--set", "metricsListen=:9102", "--set", "alerts.enabled=true", "--set", "networkPolicy.enabled=true"); err != nil {
+		t.Errorf("the render fails: %v", err)
 	}
 }
 
@@ -61,7 +118,7 @@ func TestObserveExceptionSurgeRenders(t *testing.T) {
 		t.Errorf("the rule: %v", r)
 	}
 	expr := get(r, "expr").(string)
-	sel := `clearance_observe_exceptions_total{namespace="clearance-system"}`
+	sel := `clearance_observe_exceptions_total{namespace="clearance-system", app_kubernetes_io_instance="t"}`
 	// The same grouping on both sides: they match one to one.
 	if strings.Count(expr, "sum by (exception, actor) (increase("+sel) != 2 {
 		t.Errorf("sum by (exception, actor) on both sides: %s", expr)

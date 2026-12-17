@@ -239,12 +239,13 @@ metrics:
   # first that many seen since the start; later ones count as "other".
   labelLimit: 20
 
-# Opt-in alert on what the collector finds (Beta), off by default. Needs the Prometheus Operator's CRDs (a PrometheusRule is
-# rendered only with both enabled and exceptionSurge.enabled) and metricsListen: the chart refuses to render alerts.enabled
-# without it. Prometheus must scrape the collector's metrics port (docs/observe-k8s.md, "Metrics").
+# Opt-in monitoring of what the collector finds (Beta), off by default. enabled renders a PodMonitor for the collector's
+# metrics port; exceptionSurge.enabled adds a PrometheusRule. Both need the Prometheus Operator's CRDs, and enabled needs
+# metricsListen (the chart refuses to render it without). Remove your own monitor for the collector first, or each sample is
+# counted twice. With networkPolicy.enabled the scrape is blocked until networkPolicy.metricsFrom names your Prometheus.
 alerts:
   enabled: false
-  # Labels on the PrometheusRule (the operator's ruleSelector).
+  # Labels on the PodMonitor and the PrometheusRule (the operator's podMonitorSelector and ruleSelector).
   labels: {}
   # ClearanceObserveExceptionSurge (warning): the exceptions of the last hour for one actor and exception type
   # (clearance_observe_exceptions_total, summed over pods) are above factor times that series' hourly average of the last 7 days

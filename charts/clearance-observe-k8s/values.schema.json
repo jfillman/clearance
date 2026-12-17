@@ -109,10 +109,10 @@
     },
     "alerts": {
       "type": "object",
-      "description": "The opt-in PrometheusRule (values.yaml): off by default; needs metricsListen and the Prometheus Operator's CRDs.",
+      "description": "The opt-in PodMonitor (enabled) and PrometheusRule (exceptionSurge.enabled), see values.yaml: off by default; need the Prometheus Operator's CRDs, and enabled needs metricsListen.",
       "properties": {
         "enabled": {"type": "boolean"},
-        "labels": {"type": "object"},
+        "labels": {"type": "object", "description": "Labels on the PodMonitor and the PrometheusRule."},
         "exceptionSurge": {
           "type": "object",
           "description": "ClearanceObserveExceptionSurge: off by default; needs alerts.enabled and 7 days of Prometheus retention.",

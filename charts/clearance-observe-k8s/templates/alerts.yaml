@@ -1,14 +1,34 @@
-{{- /* SC-6: an opt-in alert on what the collector finds. It reads clearance_observe_exceptions_total, which the collector serves on
-       metricsListen, so alerts.enabled without it is refused. Nothing here renders (no Prometheus Operator CRD is needed) unless
-       alerts.enabled and alerts.exceptionSurge.enabled are both set. */}}
+{{- /* SC-6: opt-in monitoring of what the collector finds. alerts.enabled renders a PodMonitor that scrapes the collector's metrics port
+       (it needs the Prometheus Operator's CRDs, and metricsListen: without it the collector serves no /metrics, so the render is
+       refused); alerts.exceptionSurge.enabled adds a PrometheusRule with ClearanceObserveExceptionSurge. With both unset nothing here
+       renders and no CRD is needed. */}}
 {{- $alerts := .Values.alerts | default dict }}
 {{- $surge := $alerts.exceptionSurge | default dict }}
 {{- if and $surge.enabled (not $alerts.enabled) }}{{ fail "alerts.exceptionSurge.enabled needs alerts.enabled: the alert is a rule of the same PrometheusRule" }}{{ end }}
 {{- if $alerts.enabled }}
 {{- if not .Values.metricsListen }}{{ fail "alerts.enabled needs metricsListen (e.g. \":9102\"): without it the collector serves no /metrics and there is nothing to scrape" }}{{ end }}
+{{- /* The PodMonitor adds the namespace and, through podTargetLabels, the instance label to every target: the rule reads only this release's series. */}}
+{{- $found := printf "clearance_observe_exceptions_total{namespace=%q, app_kubernetes_io_instance=%q}" .Release.Namespace .Release.Name }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "observe.fullname" . }}
+  labels:
+    {{- include "observe.labels" . | nindent 4 }}
+    {{- with $alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "observe.selector" . | nindent 6 }}
+  podTargetLabels: [app.kubernetes.io/instance]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
 {{- if $surge.enabled }}
-{{- /* The series are this collector's: the namespace label is added to every target by the operator's PodMonitor or ServiceMonitor. */}}
-{{- $found := printf "clearance_observe_exceptions_total{namespace=%q}" .Release.Namespace }}
+---
 {{- /* A Prometheus template, kept from Helm in a raw string, with its quotes escaped for the YAML double-quoted string it goes in. */}}
 {{- $count := `{{ printf \"%.0f\" $value }}` }}
 apiVersion: monitoring.coreos.com/v1
