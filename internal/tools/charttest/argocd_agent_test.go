@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -366,6 +367,49 @@ func TestTheAgentChartPreviousWaitImageIsOptIn(t *testing.T) {
 	}
 }
 
+// waitExempt is the exempt expression of the rendered clearance-protected-writes policy.
+func waitExempt(t *testing.T, docs map[string]obj) string {
+	t.Helper()
+	vars, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec", "variables").([]any)
+	for _, v := range vars {
+		if e, _ := get(v, "expression").(string); get(v, "name") == "exempt" && e != "" {
+			return e
+		}
+	}
+	t.Fatal("the render has no exempt expression")
+	return ""
+}
+
+// The policy's exemption accepts waitJob.image and waitJob.previousImage, as the webhook and the agent do; what the API server
+// answers is proven by the policy's envtest suite (providers/argocd/crd/test_admission.py, run_previous_image).
+func TestAdmissionPinsThePreviousWaitImage(t *testing.T) {
+	const cur, prev = "registry.example.test/wait@sha256:00", "registry.example.test/wait@sha256:11"
+	exempt := func(args ...string) string {
+		return waitExempt(t, decodeDocs(t, mustHelmAgent(t, append([]string{"-f", admissionValues}, args...)...)))
+	}
+	const has = "has(variables.waitctr.image) && "
+	on := exempt("--set", "waitJob.image="+cur, "--set", "waitJob.previousImage="+prev)
+	if !strings.HasPrefix(on, "'"+cur+"' != '' && ") || !strings.Contains(on, has+"variables.waitctr.image in ['"+cur+"', '"+prev+"'] && ") {
+		t.Errorf("the exemption does not accept exactly the two images:\n%s", on)
+	}
+	// Empty: the one image, and no empty string for a container with no image to match.
+	off := exempt("--set", "waitJob.image="+cur, "--set", "waitJob.previousImage=")
+	if !strings.Contains(off, has+"variables.waitctr.image == '"+cur+"' && ") || strings.Contains(off, "variables.waitctr.image in ") {
+		t.Errorf("an empty previousImage is not the single pinned image:\n%s", off)
+	}
+	// No waitJob.image is no exemption, whatever previousImage is: the expression starts with a false conjunct.
+	none := exempt("--set", "waitJob.image=", "--set", "waitJob.previousImage="+prev)
+	if !strings.HasPrefix(none, "'' != '' && ") || strings.Contains(none, prev) {
+		t.Errorf("previousImage without image opens an exemption:\n%s", none)
+	}
+	for _, bad := range []string{"registry.example.test/wait'x", "registry.example.test/wait x", `registry.example.test/wait\\x`} {
+		out, err := helmAgent(t, "-f", admissionValues, "--set", "waitJob.previousImage="+bad)
+		if err == nil || !strings.Contains(out, "waitJob.previousImage has a character") {
+			t.Errorf("waitJob.previousImage=%q: want the guard's refusal, got %v", bad, err)
+		}
+	}
+}
+
 // CF-17: waitJob.previousURL reaches the agent. Unset (or empty) the render has no previous-URL flag on the agent and is
 // byte-identical to the render that never mentions the value; set, the agent gets the flag.
 func TestTheAgentChartPreviousWaitURLIsOptIn(t *testing.T) {
@@ -421,6 +465,21 @@ func withoutArgoCDLimits(docs map[string]obj) map[string]obj {
 	return docs
 }
 
+// withoutPreviousImagePin puts the policy's image test back to the one 0.66.0 rendered: since then the exemption also accepts
+// waitJob.previousImage, which that render's values set (TestAdmissionPinsThePreviousWaitImage covers it).
+func withoutPreviousImagePin(docs map[string]obj) map[string]obj {
+	vars, _ := get(docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"], "spec", "variables").([]any)
+	for _, v := range vars {
+		if o, _ := v.(obj); o != nil && o["name"] == "exempt" {
+			e, _ := o["expression"].(string)
+			o["expression"] = previousImagePin.ReplaceAllString(e, "variables.waitctr.image == '$1' ")
+		}
+	}
+	return docs
+}
+
+var previousImagePin = regexp.MustCompile(`variables\.waitctr\.image in \['([^']+)', 'registry\.invalid/clearance-wait@sha256:1{64}'\] `)
+
 // CF-13: waitJob.statusURL is opt-in. Empty, the agent chart renders what 0.66.0 rendered over the same values (the golden
 // file is that render, made from the 0.66.0 chart: admission on with every optional pin, the grant-expiry webhook on).
 // The comparison is of the decoded documents (Helm's order differs between releases); both sides are non-empty.
@@ -433,7 +492,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		"--set", "waitJob.previousImage=registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111",
 		"--set", "waitJob.hostAlias=10.9.9.9=core.invalid"}
 	got := mustHelmAgent(t, args...)
-	want, have := decodeDocs(t, string(golden)), withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, got)))
+	want, have := decodeDocs(t, string(golden)), withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, got))))
 	// The one deliberate difference: the grant-expiry webhook configuration no longer carries the version label
 	// (TestGrantExpiryWebhookConfigIndependentOfAppVersion). Nothing else of it may differ.
 	if l, ok := get(want["ValidatingWebhookConfiguration/<nil>/clearance-grant-expiry"], "metadata", "labels").(obj); ok {
@@ -465,7 +524,7 @@ func TestWaitJobStatusURLEmptyRendersAsRelease066(t *testing.T) {
 		t.Error("waitJob.statusURL is empty but the render mentions it")
 	}
 	// Explicitly empty is the same as unset.
-	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, off))), have) {
+	if off := mustHelmAgent(t, append(args, "--set", "waitJob.statusURL=")...); !reflect.DeepEqual(withoutPreviousImagePin(withoutArgoCDLimits(withoutAgentPreviousURL(decodeDocs(t, off)))), have) {
 		t.Error("waitJob.statusURL= differs from unset")
 	}
 }
@@ -485,14 +544,7 @@ func TestWaitJobStatusURLIsPinnedByTheAgentTheWebhookAndThePolicy(t *testing.T) 
 			t.Errorf("%s args lack --wait-status-url: %v", k, a)
 		}
 	}
-	p := docs["ValidatingAdmissionPolicy/<nil>/clearance-protected-writes"]
-	var exempt string
-	vars, _ := get(p, "spec", "variables").([]any)
-	for _, v := range vars {
-		if get(v, "name") == "exempt" {
-			exempt, _ = get(v, "expression").(string)
-		}
-	}
+	exempt := waitExempt(t, docs)
 	for _, want := range []string{"variables.waitctr.env.size() in [2, 3]", "variables.waitctr.env[2].name == 'CLEARANCE_STATUS_URL'",
 		"variables.waitctr.env[2].value == '" + url + "'"} {
 		if !strings.Contains(exempt, want) {

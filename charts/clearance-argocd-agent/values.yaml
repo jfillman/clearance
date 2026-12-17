@@ -105,8 +105,9 @@ domainMigration:
 # out-of-band on every held release. url empty: coreURL. hostAlias is ip=host[,host], empty when the waiter has none.
 waitJob:
   image: ""
-  # The previous wait image, also accepted for one release after image changes, so a held wait Job still running it is not
-  # reported as out-of-band. Set it to the admission policy exemption's previous image. Empty: only image is accepted.
+  # The previous wait image, also accepted for one release after image changes, so a wait Job rendered before the change is
+  # neither refused nor reported as out-of-band. Read by all three that exempt the wait Job: the admission policy, the
+  # grant-expiry webhook and the agent's exception scan. Empty: only image is accepted. Ignored while image is empty.
   previousImage: ""
   url: ""
   # The base URL clearance-wait reads the core's /readyz from (CLEARANCE_STATUS_URL), the core's `<core name>-status` Service:

@@ -13,6 +13,7 @@ admission:
   enabled: true
 waitJob:
   image: registry.invalid/clearance-wait@sha256:0000000000000000000000000000000000000000000000000000000000000000
+  previousImage: registry.invalid/clearance-wait@sha256:1111111111111111111111111111111111111111111111111111111111111111
   url: http://clearance-core.invalid:8080
   previousURL: http://clearance-core-previous.invalid:8080
   caConfigMap: ca-bundle.invalid
