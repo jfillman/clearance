@@ -1,6 +1,7 @@
 package auditpolicy
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 )
@@ -16,6 +17,29 @@ func TestUndetailedNamesTheNamespaceLeftOut(t *testing.T) {
 	}
 	if got := Undetailed(render(t), []string{"shop"}); !slices.Equal(got, []string{"shop"}) {
 		t.Errorf("rendered with no namespace, got %v", got)
+	}
+}
+
+// The Go list is the template's own rule: the None rule, for every user and verb, that names the core group's events.
+func TestDroppedIsTheTemplatesRule(t *testing.T) {
+	var found [][]GroupResource
+	for _, r := range render(t, "shop").Rules {
+		if r.Level == None && len(r.Verbs)+len(r.Users)+len(r.UserGroups)+len(r.Namespaces)+len(r.NonResourceURLs) == 0 &&
+			slices.ContainsFunc(r.Resources, func(g GroupResource) bool { return g.Group == "" && slices.Contains(g.Resources, "events") }) {
+			found = append(found, r.Resources)
+		}
+	}
+	if len(found) != 1 || !reflect.DeepEqual(found[0], dropped) {
+		t.Fatalf("the template drops %+v, the list is %+v", found, dropped)
+	}
+	for _, c := range []struct {
+		group, resource string
+		want            bool
+	}{{"", "events", true}, {"events.k8s.io", "events", true}, {"events.k8s.io", "anything", true}, {"coordination.k8s.io", "leases", true},
+		{"example.com", "leases", false}, {"example.com", "events", false}, {"", "leases", false}, {"discovery.k8s.io", "other", false}} {
+		if got := Dropped(c.group, c.resource); got != c.want {
+			t.Errorf("%q %q: %v", c.group, c.resource, got)
+		}
 	}
 }
 

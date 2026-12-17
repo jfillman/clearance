@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/auditpolicy"
 )
 
 // DetailHold is how long one undetailed write keeps its namespace among the DetailGaps.
@@ -62,15 +64,17 @@ func (c *Collector) DetailGaps(ctx context.Context, now time.Time) ([]DetailGap,
 func (c *Collector) detailNS(ns string) bool { return slices.Contains(c.cfg.DetailNS, ns) }
 
 // undetailed: a write that landed in a namespace of Config.DetailNS and was recorded below Request, so without its object.
-// Not one: a subresource write (the audit policy keeps those at Metadata on purpose), a Secret (which must be), a refused write and
-// a dry run (nothing changed). write() takes only the ResponseComplete stage, so a write audited at several stages is one.
+// Not one: a subresource write (the audit policy keeps those at Metadata on purpose), a Secret (which must be), a kind the shipped
+// policy drops (auditpolicy.Dropped: a policy that keeps it at Metadata is no worse), a refused write and a dry run (nothing
+// changed). write() takes only the ResponseComplete stage, so a write audited at several stages is one.
 //
 // The event's own level decides, not its bodies: a delete or a patch recorded at Request may have none. Only an event with
 // no level is judged by them. A source that makes the level up from the bodies (Config.LevelInferred) says nothing about a
 // delete, which is then not counted.
 func (c *Collector) undetailed(ev *auditEvent) bool {
 	ref := ev.ObjectRef
-	if !ev.write() || ref.Resource == "" || ref.Resource == "secrets" || ref.Subresource != "" || !c.detailNS(ref.Namespace) || ev.dryRunAll() {
+	if !ev.write() || ref.Resource == "" || ref.Resource == "secrets" || ref.Subresource != "" || !c.detailNS(ref.Namespace) ||
+		auditpolicy.Dropped(ref.APIGroup, ref.Resource) || ev.dryRunAll() {
 		return false
 	}
 	if code := ev.ResponseStatus.Code; code != 0 && (code < 200 || code > 299) { // as the pipeline reads success

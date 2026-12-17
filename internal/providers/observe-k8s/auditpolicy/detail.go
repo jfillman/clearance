@@ -2,6 +2,23 @@ package auditpolicy
 
 import "slices"
 
+// dropped are the kinds the shipped template records nothing of, whoever writes them: the cluster's own bookkeeping. A test
+// holds the list to the template's rule. No resources: the whole group.
+var dropped = []GroupResource{
+	{Group: "", Resources: []string{"events", "endpoints"}},
+	{Group: "events.k8s.io"},
+	{Group: "discovery.k8s.io", Resources: []string{"endpointslices"}},
+	{Group: "coordination.k8s.io", Resources: []string{"leases"}},
+}
+
+// Dropped: the shipped template drops writes of this resource, by group and resource; a custom resource of the same name in
+// another group is not one.
+func Dropped(group, resource string) bool {
+	return slices.ContainsFunc(dropped, func(gr GroupResource) bool {
+		return gr.Group == group && (len(gr.Resources) == 0 || slices.Contains(gr.Resources, resource))
+	})
+}
+
 // detailProbes are the writes Undetailed tries: a workload, and a custom resource no policy names (so a policy that lists
 // the groups it records with bodies, and not the rest, is found).
 var detailProbes = []struct{ Group, Resource string }{{"apps", "deployments"}, {"example.com", "widgets"}}

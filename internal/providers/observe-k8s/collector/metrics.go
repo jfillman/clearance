@@ -85,7 +85,7 @@ var labelEscaper = strings.NewReplacer(`\`, `\\`, "\n", `\n`, `"`, `\"`)
 //	clearance_observe_events_received_total                      counter  audit events written to the durable queue
 //	clearance_observe_events_filtered_total{rule}                counter  events a noise rule dropped
 //	clearance_observe_exceptions_total{exception,kind,actor}     counter  exceptions the pipeline closed (Flush)
-//	clearance_observe_undetailed_writes_total{namespace}         counter  writes in a Config.DetailNS namespace recorded without their content
+//	clearance_observe_undetailed_writes_total{object_namespace}  counter  writes in a Config.DetailNS namespace recorded without their content
 //	clearance_observe_queue_bytes                                gauge    the queue's bytes on disk
 //	clearance_observe_queue_oldest_seconds                       gauge    the age of the oldest event not yet handled
 func (c *Collector) WriteMetrics(w io.Writer) error {
@@ -106,7 +106,8 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 	}
 	undetailed := make([]string, 0, len(m.undetailed))
 	for ns, n := range m.undetailed {
-		undetailed = append(undetailed, fmt.Sprintf("clearance_observe_undetailed_writes_total{namespace=\"%s\"} %d\n", esc(ns), n))
+		// not `namespace`: the scraper adds that one, the collector pod's, and would rename ours
+		undetailed = append(undetailed, fmt.Sprintf("clearance_observe_undetailed_writes_total{object_namespace=\"%s\"} %d\n", esc(ns), n))
 	}
 	m.mu.Unlock()
 	sort.Strings(filtered)

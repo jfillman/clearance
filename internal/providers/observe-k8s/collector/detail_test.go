@@ -28,7 +28,11 @@ func refOf(resource, ns, name, sub string) map[string]any {
 	return map[string]any{"resource": resource, "namespace": ns, "name": name, "subresource": sub}
 }
 
-const undetailedShop = `clearance_observe_undetailed_writes_total{namespace="shop"} `
+func groupRef(group, resource, ns, name string) map[string]any {
+	return map[string]any{"apiGroup": group, "resource": resource, "namespace": ns, "name": name}
+}
+
+const undetailedShop = `clearance_observe_undetailed_writes_total{object_namespace="shop"} `
 
 // What counts as a write recorded without its content, one event at a time.
 func TestUndetailedWrites(t *testing.T) {
@@ -52,6 +56,11 @@ func TestUndetailedWrites(t *testing.T) {
 		{"a governed namespace not listed", metaEv(person, "patch", "deployments", "payments", "web", nil), "0", false},
 		{"a refused write", metaEv(person, "patch", "deployments", "shop", "web", map[string]any{"responseStatus": map[string]any{"code": 403}}), "0", false},
 		{"a dry run", metaEv(person, "patch", "deployments", "shop", "web", map[string]any{"requestURI": "/apis/apps/v1/namespaces/shop/deployments/web?dryRun=All"}), "0", false},
+		{"a lease", metaEv(person, "update", "leases", "shop", "l", map[string]any{"objectRef": groupRef("coordination.k8s.io", "leases", "shop", "l")}), "0", false},
+		{"a core event", metaEv(person, "create", "events", "shop", "e", nil), "0", false},
+		{"an event in its own group", metaEv(person, "create", "events", "shop", "e", map[string]any{"objectRef": groupRef("events.k8s.io", "events", "shop", "e")}), "0", false},
+		{"a custom resource called leases", metaEv(person, "update", "leases", "shop", "l", map[string]any{"objectRef": groupRef("example.com", "leases", "shop", "l")}), "1", false},
+		{"a custom resource called events", metaEv(person, "create", "events", "shop", "e", map[string]any{"objectRef": groupRef("example.com", "events", "shop", "e")}), "1", false},
 		{"a read", metaEv(person, "get", "deployments", "shop", "web", nil), "0", false},
 		{"an earlier stage", metaEv(person, "patch", "deployments", "shop", "web", map[string]any{"stage": "RequestReceived"}), "0", false},
 		{"out of scope: a controller's own child", metaEv("system:serviceaccount:kube-system:replicaset-controller", "create", "pods", "shop", "web-1", nil), "0", false},
@@ -81,7 +90,7 @@ func TestUndetailedFollowsThePipelinesScope(t *testing.T) {
 	if c := r.c.Counters(); c.Filtered["argo-application-bookkeeping"] != 1 || c.OutOfScope[cluster] != 1 {
 		t.Fatalf("the events are not what this test is about: %+v", c)
 	}
-	wantLines(t, scrape(t, r.c), `clearance_observe_undetailed_writes_total{namespace="orders"} 0`, `clearance_observe_undetailed_writes_total{namespace="argocd"} 1`)
+	wantLines(t, scrape(t, r.c), `clearance_observe_undetailed_writes_total{object_namespace="orders"} 0`, `clearance_observe_undetailed_writes_total{object_namespace="argocd"} 1`)
 }
 
 // One write is one: audited at two stages, posted twice because the core was down, or held before it is decided.
@@ -196,7 +205,7 @@ func TestDetailNamespacesBoundTheLabel(t *testing.T) {
 	r.push(ev, metaEv(human, "patch", "deployments", "argocd", "server", nil))
 	r.drain()
 	m := scrape(t, r.c)
-	wantLines(t, m, `clearance_observe_undetailed_writes_total{namespace="argocd"} 1`)
+	wantLines(t, m, `clearance_observe_undetailed_writes_total{object_namespace="argocd"} 1`)
 	if n := strings.Count(m, "clearance_observe_undetailed_writes_total{"); n != 1 {
 		t.Errorf("%d series, want argocd's only:\n%s", n, m)
 	}
