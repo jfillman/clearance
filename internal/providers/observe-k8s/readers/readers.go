@@ -33,13 +33,15 @@ type Source struct {
 	Latency time.Duration
 	// Parse turns one fetched entry into zero or more audit events (zero: not an audit entry, skipped).
 	Parse func(entry []byte) ([][]byte, error)
+	// InfersLevel: the entries carry no audit level, so Parse makes it up: RequestResponse with a body, Metadata without.
+	InfersLevel bool
 }
 
 // The three sources. Latencies are what the providers document and operators report; each deployment should measure
 // its own and set the collector's --latency to it.
 var (
 	EKS = Source{Name: "k8s-audit-eks", Latency: 2 * time.Minute, Parse: ParseEKS}
-	GKE = Source{Name: "k8s-audit-gke", Latency: 2 * time.Minute, Parse: ParseGKE}
+	GKE = Source{Name: "k8s-audit-gke", Latency: 2 * time.Minute, Parse: ParseGKE, InfersLevel: true}
 	AKS = Source{Name: "k8s-audit-aks", Latency: 5 * time.Minute, Parse: ParseAKS}
 )
 

@@ -68,6 +68,7 @@ spec:
             {{- with .Values.auditPolicyMirror }}
             - --policy-configmap={{ . }}
             {{- end }}
+            - --detail-namespaces={{ include "observe.detailNamespaces" . }}
             {{- if .Values.watch.enabled }}
             - --watch-namespaces={{ include "observe.watchNamespaces" . }}
             - --watch={{ range $i, $w := .Values.watch.resources }}{{ if $i }};{{ end }}{{ if $w.group }}{{ $w.group }}/{{ end }}{{ $w.version }}/{{ $w.resource }}={{ $w.kind }}{{ if not $w.namespaced }},cluster{{ end }}{{ end }}

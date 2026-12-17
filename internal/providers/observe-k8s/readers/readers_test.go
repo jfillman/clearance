@@ -174,6 +174,13 @@ func TestMalformedEntriesAreErrors(t *testing.T) {
 	}
 }
 
+// Only GKE's entries carry no audit level, so only there is the level of a delete made up.
+func TestOnlyGKEInfersTheLevel(t *testing.T) {
+	if EKS.InfersLevel || AKS.InfersLevel || !GKE.InfersLevel {
+		t.Errorf("eks %v, aks %v, gke %v", EKS.InfersLevel, AKS.InfersLevel, GKE.InfersLevel)
+	}
+}
+
 func TestSourceLatenciesAreDeclaredAndDiffer(t *testing.T) {
 	if EKS.Latency <= 0 || GKE.Latency <= 0 || AKS.Latency <= EKS.Latency {
 		t.Fatalf("%v %v %v", EKS.Latency, GKE.Latency, AKS.Latency)

@@ -84,7 +84,8 @@ func Parse(b []byte) (*Policy, error) {
 
 // Params are what the template is rendered with.
 type Params struct {
-	// ProtectedNamespaces are the namespaces whose desired-state writes are recorded with bodies.
+	// ProtectedNamespaces are the namespaces whose desired-state writes are recorded with bodies: the protected
+	// ones and the Argo CD namespace; any other the operator wants the content of.
 	ProtectedNamespaces []string
 	// StatusGroups are the API groups whose status writes drop to Metadata ("" is core). Empty: DefaultStatusGroups.
 	StatusGroups []string
