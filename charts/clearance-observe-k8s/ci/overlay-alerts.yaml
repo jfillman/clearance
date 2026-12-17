@@ -1,6 +1,0 @@
-# The opt-in alert (SC-6): lint and schema-check the PrometheusRule.
-metricsListen: ":9102"
-alerts:
-  enabled: true
-  exceptionSurge:
-    enabled: true
