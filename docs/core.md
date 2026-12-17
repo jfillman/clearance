@@ -330,7 +330,8 @@ chart `core.alerts.exceptionSurge.enabled` (default `false`; it needs `core.aler
   high for most of a day becomes the new normal.
 - **It counts `deploy.exception` records only.** The Kubernetes audit collector reports what it finds as `observation` and
   `assessment` records, so a noisy controller it sees does not move this alert: watch
-  `clearance_observe_exceptions_total` ([observe-k8s.md](observe-k8s.md#metrics)).
+  `clearance_observe_exceptions_total` ([observe-k8s.md](observe-k8s.md#metrics)), or turn on the collector chart's own
+  `ClearanceObserveExceptionSurge` ([observe-k8s.md](observe-k8s.md#exception-surge)).
 - **What to do.** Find the sender with
   `sum by (source) (increase(clearance_records_written_total{kind="deploy.exception"}[1h]))`, then read its newest exceptions
   (`GET /v1/exceptions?tool=deploy.exception`): many objects with one actor is usually a controller writing to objects

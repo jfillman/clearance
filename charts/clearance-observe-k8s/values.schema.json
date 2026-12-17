@@ -107,6 +107,25 @@
       },
       "additionalProperties": false
     },
+    "alerts": {
+      "type": "object",
+      "description": "The opt-in PrometheusRule (values.yaml): off by default; needs metricsListen and the Prometheus Operator's CRDs.",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "labels": {"type": "object"},
+        "exceptionSurge": {
+          "type": "object",
+          "description": "ClearanceObserveExceptionSurge: off by default; needs alerts.enabled and 7 days of Prometheus retention.",
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "factor": {"type": "number", "exclusiveMinimum": 0, "maximum": 100},
+            "minPerHour": {"type": "number", "minimum": 0}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "networkPolicy": {
       "type": "object",
       "description": "The pod's NetworkPolicy (values.yaml). With the core in this cluster, clearanceCIDRs must cover the core's and the api's pod addresses and clearancePorts are their container ports: a Service ClusterIP never matches a NetworkPolicy.",

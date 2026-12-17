@@ -1,0 +1,38 @@
+{{- /* SC-6: an opt-in alert on what the collector finds. It reads clearance_observe_exceptions_total, which the collector serves on
+       metricsListen, so alerts.enabled without it is refused. Nothing here renders (no Prometheus Operator CRD is needed) unless
+       alerts.enabled and alerts.exceptionSurge.enabled are both set. */}}
+{{- $alerts := .Values.alerts | default dict }}
+{{- $surge := $alerts.exceptionSurge | default dict }}
+{{- if and $surge.enabled (not $alerts.enabled) }}{{ fail "alerts.exceptionSurge.enabled needs alerts.enabled: the alert is a rule of the same PrometheusRule" }}{{ end }}
+{{- if $alerts.enabled }}
+{{- if not .Values.metricsListen }}{{ fail "alerts.enabled needs metricsListen (e.g. \":9102\"): without it the collector serves no /metrics and there is nothing to scrape" }}{{ end }}
+{{- if $surge.enabled }}
+{{- /* The series are this collector's: the namespace label is added to every target by the operator's PodMonitor or ServiceMonitor. */}}
+{{- $found := printf "clearance_observe_exceptions_total{namespace=%q}" .Release.Namespace }}
+{{- /* A Prometheus template, kept from Helm in a raw string, with its quotes escaped for the YAML double-quoted string it goes in. */}}
+{{- $count := `{{ printf \"%.0f\" $value }}` }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "observe.fullname" . }}
+  labels:
+    {{- include "observe.labels" . | nindent 4 }}
+    {{- with $alerts.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: clearance-observe
+      rules:
+        # Summed over pods, kinds and the exception type, per (exception, actor), on both sides of the comparison so the two
+        # sides match one to one. increase() takes a counter reset (a restarted pod) into account per series before the sum, and
+        # the sum drops the pod label, so a new pod does not start a new history. 168 is the hours in 7 days.
+        - alert: ClearanceObserveExceptionSurge
+          expr: (sum by (exception, actor) (increase({{ $found }}[1h])) > {{ $surge.minPerHour }}) > {{ $surge.factor }} * sum by (exception, actor) (increase({{ $found }}[7d])) / 168
+          for: 30m
+          labels: {severity: warning}
+          annotations:
+            summary: "The Kubernetes collector is finding far more {{`{{ $labels.exception }}`}} exceptions than usual from {{`{{ $labels.actor }}`}}"
+            description: "About {{ $count }} exceptions of type {{`{{ $labels.exception }}`}} from {{`{{ $labels.actor }}`}} in the last hour: more than {{ $surge.factor }} times that actor's hourly average of the last 7 days, and more than {{ $surge.minPerHour }} an hour (an actor with no history has a low average, so only the floor holds it back; the actor other is every actor past metrics.labelLimit). See what else it writes with topk(10, sum by (actor, kind, exception) (increase(clearance_observe_exceptions_total[1h]))), then docs/observe-k8s-runbook.md, section 8 (which actor is noisy, and the rule to write)."
+{{- end }}
+{{- end }}
