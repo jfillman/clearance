@@ -228,7 +228,7 @@ Closing the gap is a core change and a separate package. It would add three thin
 - `/.well-known/authzen-configuration` metadata;
 - an authentication path Hub can use, such as mTLS by `clientConfig.tls` or a short-lived token Hub can refresh.
 
-This package did not build it. The core's server and its gate were being changed in parallel, and the card's done
+[ADR 0009](adr/0009-foreign-enforcement-points.md) records the design for it. This package did not build it. The core's server and its gate were being changed in parallel, and the card's done
 bar is the recorded-format test.
 
 ## Sources
