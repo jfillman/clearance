@@ -353,6 +353,11 @@ func RedactURL(v string) string {
 	for range 10 {
 		red := redactURLs(v)
 		if red == v {
+			// Redacting can lengthen a value (an empty query value becomes REDACTED), so the cap is checked again
+			// on the result: otherwise a value just under it comes out over it, and redacting that hides it whole.
+			if len(v) > maxRedactLen && urlScheme.MatchString(v) {
+				return "REDACTED"
+			}
 			return v
 		}
 		v = red

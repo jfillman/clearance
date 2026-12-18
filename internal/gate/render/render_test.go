@@ -265,6 +265,19 @@ func TestRedactURL(t *testing.T) {
 	}
 }
 
+// A value just under the cap that redaction takes over it is hidden whole on the first pass, not the second (#486).
+func TestRedactURLCapsTheRedactedValue(t *testing.T) {
+	head, tail := "AA000://S0000?A00=&A=#A000", "0000"
+	v := head + strings.Repeat("A", maxRedactLen-len(head)-len(tail)-1) + tail
+	once := RedactURL(v)
+	if once != "REDACTED" {
+		t.Fatalf("a %d-byte value that redacts past the cap: got %d bytes, want REDACTED", len(v), len(once))
+	}
+	if twice := RedactURL(once); twice != once {
+		t.Errorf("not idempotent: %q then %q", once, twice)
+	}
+}
+
 // Whatever the value, redacting twice is redacting once: the client, the core and the API each redact it.
 func FuzzRedactURLIsIdempotent(f *testing.F) {
 	for _, c := range redactCases {
