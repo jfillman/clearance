@@ -174,7 +174,9 @@ person_token() {
 }
 
 # ---- Postgres and the Clearance core ----------------------------------------------------------------------------------
-step "Postgres and the Clearance core $version (chart oci://ghcr.io/jfillman/charts/clearance)"
+# A new install names the product domain on every chart and on the plugin sidecar (docs/product-domain.md).
+domain=clearancehq.dev
+step "Postgres and the Clearance core $version (chart oci://ghcr.io/jfillman/charts/clearance, productDomain: $domain)"
 if ! k -n "$ns_core" get secret clearance-db > /dev/null 2>&1; then
   pw="$(k -n "$ns_core" get secret clearance-db-password -o jsonpath='{.data.password}' 2> /dev/null | base64 -d)" || pw=""   # a half-finished run kept it
   if [ -z "$pw" ]; then
@@ -188,6 +190,8 @@ fi
 k -n "$ns_core" apply -f "$root/tools/chart-install-test/postgres.yaml" > /dev/null
 k -n "$ns_core" rollout status deploy/postgres --timeout=180s > /dev/null
 cat > "$work/core-values.yaml" <<Y
+# A new install names Clearance's product domain (docs/product-domain.md); the charts refuse to render without one.
+productDomain: $domain
 database:
   existingSecret: clearance-db
 # The repo-server's service account registers changes. A person (below) clears them.

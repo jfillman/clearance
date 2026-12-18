@@ -203,6 +203,9 @@ func doctorSettings(env DoctorEnv, add func(level, name, msg, fix string)) Confi
 			bad("setting", e.Error(), settingFix(e.Error()))
 		}
 	}
+	if err := DomainUnnamed(get); err != nil {
+		bad("setting", err.Error(), "add the line the message gives to the sidecar's environment: every render is refused until then")
+	}
 	if good {
 		add(levelOK, "settings", "every sidecar setting is present and well formed (the per-run ARGOCD_APP_* and PARAM_* variables are set by Argo CD for each render and are not checked here)", "")
 	}

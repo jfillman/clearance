@@ -180,6 +180,7 @@ run_plugin() { # CHECKOUT OUT ERR [CACHE_DIR [VALUESJSON]] : echoes the exit cod
     -e CLEARANCE_URL="$core_url" -e CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance \
     -e CLEARANCE_CHART_REPOS="$chart_url" -e CLEARANCE_WAIT_IMAGE=registry.example.test/clearance-wait:smoke \
     -e CLEARANCE_CMP_CACHE_DIR=/tmp/clearance-cmp-cache \
+    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_DOMAIN_STEP=3 \
     "$image" > "$out" 2> "$err"
   echo $?
 }
@@ -256,6 +257,7 @@ run_doctor() { # OUT CHART_REPOS : echoes the exit code
     -e CLEARANCE_URL="$core_url" -e CLEARANCE_TOKEN_FILE=/var/run/secrets/tokens/clearance \
     -e CLEARANCE_CHART_REPOS="$repos" -e CLEARANCE_WAIT_IMAGE=registry.example.test/clearance-wait:smoke \
     -e CLEARANCE_CMP_CACHE_DIR=/tmp/clearance-cmp-cache \
+    -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev -e CLEARANCE_DOMAIN_STEP=3 \
     "$image" doctor > "$out" 2>&1
   echo $?
 }

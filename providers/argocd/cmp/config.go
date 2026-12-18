@@ -135,7 +135,8 @@ func ParseConfig(get func(string) string) (Config, error) {
 		}
 	}
 	var err error
-	if c.Product, err = product.FromGetenv(get); err != nil {
+	// The domain as given, with no default: main and doctor refuse an unnamed one (DomainUnnamed) before a render.
+	if c.Product, err = product.NewMigration(get(product.EnvDomain), get(product.EnvStep)); err != nil {
 		return c, err
 	}
 	c.AppLabel, c.EnvLabel = strings.TrimSpace(get("CLEARANCE_APP_LABEL")), strings.TrimSpace(get("CLEARANCE_ENV_LABEL"))
@@ -322,4 +323,14 @@ func (c Config) RepoName() (string, error) {
 		return "", fmt.Errorf("ARGOCD_APP_SOURCE_REPO_URL %q has no owner/name", c.SourceRepo)
 	}
 	return strings.ToLower(parts[len(parts)-2] + "/" + parts[len(parts)-1]), nil
+}
+
+// DomainUnnamed is the refusal of a render when the sidecar names no product domain (SEP-5), with the lines to add; nil
+// when it names one. The plugin stays up, as a sidecar must (one that exits leaves the whole repo-server unready, ungoverned
+// apps included): it refuses each render with this, and serves no last-known-good render in its place.
+func DomainUnnamed(get func(string) string) error {
+	if product.Named(get(product.EnvDomain)) {
+		return nil
+	}
+	return errors.New(product.Unnamed(product.EnvLine, product.EnvStepLine(product.Step3)))
 }

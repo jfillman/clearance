@@ -31,13 +31,17 @@ kubectl create namespace clearance
 # The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
 kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
 
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.27.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
 
-A minimal `values.yaml` that lets one provider decide and record and one CI identity register changes:
+A minimal `values.yaml` that lets one provider decide and record and one CI identity register changes. Its first line is
+required: **every Clearance chart that reads the product domain refuses to render without it** ([product-domain.md](product-domain.md)).
+A new install names `clearancehq.dev`; an install that is upgrading names the legacy domain instead and keeps its names
+([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)).
 
 ```yaml
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 providers:
@@ -163,6 +167,7 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Variable | Meaning |
 |---|---|---|
+| `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error says what to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](product-domain.md). |
 | `providers` | `CLEARANCE_PROVIDERS` | The registered providers, `{name, version, principals, kinds?, intent_capture?, definitions?, conformance?}` ([core.md](core.md#registered-providers-clearance_providers)). Without one nobody may evaluate or record. `definitions: true` (one provider at most) may publish its cluster-pinned agent definitions. |
 | `verifiers` | `CLEARANCE_VERIFIERS` | Principal globs that may register changes and ask for provenance. |
 | `delegates` | `CLEARANCE_DELEGATES` | Principal globs that may act for a person they name. |
@@ -483,7 +488,9 @@ helm test clearance -n clearance --logs
 - **The api rolls.** One new pod at a time, never below `minAvailable`.
 - **Schema.** The core creates its tables with `CREATE ... IF NOT EXISTS` and changes nothing else, so an upgrade
   needs no migration step. Check the release notes for any that does.
-- **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release.
+- **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
+  0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
+  nothing. Add the line and run it again ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)).
 
 ## Detecting tampering
 

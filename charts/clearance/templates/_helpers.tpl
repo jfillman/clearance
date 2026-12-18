@@ -347,11 +347,9 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: RUNTIME_IMAGES_EXTRA
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
-{{- /* N-7 (docs/product-domain.md): the product domain. Unset: the legacy names, and no variable. */}}
-{{- with .Values.productDomain }}
+{{- /* N-7 (docs/product-domain.md): the product domain, required (clearance.productDomain refuses a render without one). */}}
 - name: CLEARANCE_PRODUCT_DOMAIN
-  value: {{ . | quote }}
-{{- end }}
+  value: {{ include "clearance.productDomain" . | quote }}
 {{- with .Values.gate.trustedRegistries }}
 - name: CLEARANCE_TRUSTED_REGISTRIES
   value: {{ include "clearance.csv" . | quote }}

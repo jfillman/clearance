@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// runStderr is run() with args and what it logged. Out of a cluster it stops at its in-cluster identity, after the
-// settings are read.
-func runStderr(t *testing.T, args ...string) string {
+// runErr is run() with args: the error it stopped with and what it logged. Out of a cluster a run that gets past its
+// settings stops at its in-cluster identity.
+func runErr(t *testing.T, args ...string) (error, string) {
 	t.Helper()
 	t.Setenv("KUBERNETES_SERVICE_HOST", "")
 	r, w, err := os.Pipe()
@@ -25,30 +25,37 @@ func runStderr(t *testing.T, args ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runErr == nil || !strings.Contains(runErr.Error(), "not in a cluster") {
-		t.Fatalf("run stopped with %v, want \"not in a cluster\"\n%s", runErr, b)
-	}
-	return string(b)
+	return runErr, string(b)
 }
 
-// With no product domain set the program warns once at start, with the line that keeps today's names; with one set, the
-// legacy domain by name included, it does not.
-func TestWarnsOnceWhenNoProductDomainIsSet(t *testing.T) {
+// SEP-5: with no product domain named and the legacy grant group, the program stops at start with the two lines to add,
+// before it reaches the cluster. With a domain named (the legacy one included), or a ClearanceGrant group of the
+// install's own, it goes on to its settings (and stops at its in-cluster identity here).
+func TestStopsWhenNoProductDomainIsNamed(t *testing.T) {
 	t.Setenv("CLEARANCE_PRODUCT_DOMAIN", "")
 	t.Setenv("CLEARANCE_DOMAIN_STEP", "")
-	var args []string
-	out := runStderr(t, args...)
-	if strings.Count(out, "the product domain is not set") != 1 || !strings.Contains(out, "set productDomain: clearance.hangar.io before") ||
-		!strings.Contains(out, `"level":"WARN"`) {
-		t.Errorf("unset: want one warning with the line to add:\n%s", out)
+	t.Setenv("CLEARANCE_GRANT_API", "")
+	args := []string{}
+	for _, extra := range [][]string{nil, {"--grant-api=clearance.hangar.io/v1"}, {"--product-domain= "}} {
+		err, _ := runErr(t, append(args[:len(args):len(args)], extra...)...)
+		if err == nil || strings.Contains(err.Error(), "not in a cluster") {
+			t.Fatalf("%v: unnamed, the program went on: %v", extra, err)
+		}
+		for _, want := range []string{"no product domain is named", "A new install sets CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev and CLEARANCE_DOMAIN_STEP=3;",
+			"an existing install keeps its names with CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io", "--grant-api"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%v: the error lacks %q: %v", extra, want, err)
+			}
+		}
 	}
-	for _, d := range []string{"clearance.hangar.io", "clearance.example"} {
-		if out := runStderr(t, append(args[:len(args):len(args)], "--product-domain="+d)...); strings.Contains(out, "the product domain is not set") {
-			t.Errorf("--product-domain=%s warned:\n%s", d, out)
+	for _, extra := range [][]string{{"--product-domain=clearance.hangar.io"}, {"--product-domain=clearance.example"}, {"--product-domain=clearancehq.dev", "--domain-step=3"},
+		{"--grant-api=grants.example/v1"}} {
+		if err, out := runErr(t, append(args[:len(args):len(args)], extra...)...); err == nil || !strings.Contains(err.Error(), "not in a cluster") {
+			t.Errorf("%v: stopped with %v, want \"not in a cluster\"\n%s", extra, err, out)
 		}
 	}
 	t.Setenv("CLEARANCE_PRODUCT_DOMAIN", "clearance.hangar.io")
-	if out := runStderr(t, args...); strings.Contains(out, "the product domain is not set") {
-		t.Errorf("CLEARANCE_PRODUCT_DOMAIN set, and warned:\n%s", out)
+	if err, out := runErr(t, args...); err == nil || !strings.Contains(err.Error(), "not in a cluster") {
+		t.Errorf("CLEARANCE_PRODUCT_DOMAIN named: stopped with %v\n%s", err, out)
 	}
 }

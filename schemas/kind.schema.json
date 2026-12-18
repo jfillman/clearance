@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/kind/v1.json",
+  "$id": "https://clearancehq.dev/schemas/kind/v1.json",
   "title": "clearance.kind/v1",
   "description": "A subject kind as data (SDK-1, docs/change-description.md): its item types, the schema of its facts, its root function, its default tier, and the CEL that tiers its items and its whole change and checks that a description is consistent. A kind is a schema and CEL, never an executable. internal/kinds Parse decodes the same shape strictly and checks what a schema cannot: unique rule names, the item and fact schemas compile, a built-in kind's root. Loading kinds from a signed policy bundle and compiling the CEL is SDK-2.",
   "type": "object",

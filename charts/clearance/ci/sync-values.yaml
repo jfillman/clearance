@@ -1,5 +1,7 @@
 # The sync sender (C-26): the core mirrors its chain to a receiver, bound by the ledger's signed checkpoint, with a projected
 # ServiceAccount token for the receiver's audience. Example names only.
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 ledger:

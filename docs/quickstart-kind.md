@@ -44,12 +44,14 @@ CD chart version is `ARGOCD_CHART` (default: one of the combinations CI tests, s
    https inside the cluster. It signs one token for `alice@example.test` itself. This is a stand-in for your own issuer
    (Dex, Keycloak, Entra, Okta); only the `oidc.*` values below carry over to a real install.
 3. **The core.** A plain Postgres (the chart can also create a CloudNativePG cluster) and `helm install clearance`
-   with a small values file: the repo-server's service account may register changes (`verifiers`), the PreSync wait
+   with a small values file. Its first line, `productDomain: clearancehq.dev`, names the product domain, which every
+   Clearance chart requires (it refuses to render without one; [product-domain.md](product-domain.md)). The rest: the repo-server's service account may register changes (`verifiers`), the PreSync wait
    Job may read them (a provider with no kinds), `alice@example.test` owns the app (`directory`), and the default-deny
    network policy lets in only the repo-server and the wait Job.
 4. **Argo CD and the plugin.** The official `argo-cd` chart with
    [`docs/examples/argo-cd-repo-server-values.yaml`](examples/argo-cd-repo-server-values.yaml) as it is, its
-   placeholders filled in. The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
+   placeholders filled in. It names the same domain for the sidecar (`CLEARANCE_PRODUCT_DOMAIN: clearancehq.dev`,
+   `CLEARANCE_DOMAIN_STEP: "3"`, a new install's step). The script then runs `clearance-cmp doctor` in the sidecar; it ends `0 fail`, and warns
    about the two things a laptop does not have: `https` to the core and a private network namespace for render steps
    (see [the guide](install-argocd-plugin.md#run-doctor-first)).
 5. **One protected Application.** `guestbook`, from Argo CD's public example repository, opts in with

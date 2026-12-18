@@ -40,7 +40,7 @@ func TestDefaultRendersAreUnchangedByTheCAFileValues(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v\n%s", err, got)
 			}
-			want, have := decodeDocs(t, string(golden)), decodeDocs(t, got)
+			want, have := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, got))
 			if c.name == "observe-k8s" {
 				dropDetailFlag(t, have, "app-gate-api-prod,argocd-apps")
 			}
@@ -61,7 +61,7 @@ func TestDefaultRendersAreUnchangedByTheCAFileValues(t *testing.T) {
 			}
 			// An empty value is the same as unset.
 			off, err := c.helm(t, "--set", c.prefix+".caConfigMap=")
-			offDocs := decodeDocs(t, off)
+			offDocs := withoutDomainSetting(decodeDocs(t, off))
 			if err == nil && c.name == "observe-k8s" {
 				dropDetailFlag(t, offDocs, "app-gate-api-prod,argocd-apps")
 			}
@@ -129,7 +129,7 @@ func TestAMissingOrEmptyCAMapStillRenders(t *testing.T) {
 			if err != nil {
 				t.Fatalf("the map missing: %v\n%s", err, text)
 			}
-			want, have := decodeDocs(t, string(golden)), decodeDocs(t, text)
+			want, have := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, text))
 			if c.name == "observe-k8s" {
 				dropDetailFlag(t, have, "app-gate-api-prod,argocd-apps")
 			}

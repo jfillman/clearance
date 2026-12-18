@@ -12,7 +12,8 @@
 #   VERSION         the candidate's release (X.Y.Z), whose compat row says expand-only or no-rollback
 #
 # 1. install the previous release, run traffic, verify the chain (helm test), take the pre-upgrade backup (pg_dump);
-# 2. upgrade to the candidate (its migrations run at core start), run traffic, verify the chain;
+# 2. upgrade to the candidate with no product domain named: helm upgrade fails and nothing changes (SEP-5); then upgrade
+#    to the candidate naming the legacy domain (its migrations run at core start), run traffic, verify the chain;
 # 3. expand-only release: roll back to the previous core on the upgraded schema, run traffic (a write), verify again;
 #    no-rollback release: the previous core refuses the schema (its log names schema_requires_newer_core), then the restore:
 #    stop the core, restore the backup, start the previous core, run traffic, verify the chain.
@@ -59,9 +60,26 @@ unset pw
 kubectl -n "$ns" apply -f "$ci/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
-install() { # CHART TAG: install or upgrade the release with that chart and image
-  helm upgrade --install clearance "$1" -n "$ns" -f "$1/ci/install-values.yaml" \
-    --set image.repository=clearance --set image.tag="$2" --set image.pullPolicy=Never --set api.enabled=false --wait --timeout 5m
+# The upgrade keeps the names it already has: every install here names the legacy product domain, as docs/upgrade.md
+# tells an existing install to (SEP-5), taken from the line the candidate chart gives when none is named. The chart's ci
+# values name clearancehq.dev, the new-install line; --set wins.
+legacy_domain=$(helm template clearance "$NEW_CHART" -f "$NEW_CHART/ci/install-values.yaml" --set productDomain= 2>&1 | sed -n 's/.*an existing install: *productDomain: \([^ ]*\).*/\1/p' || true)
+if [ -z "$legacy_domain" ]; then echo "the candidate chart does not give the existing-install line when no product domain is named"; exit 1; fi
+note "existing-install product domain: $legacy_domain"
+install() { # CHART TAG [ARGS...]: install or upgrade the release with that chart and image
+  local chart=$1 tag=$2; shift 2
+  helm upgrade --install clearance "$chart" -n "$ns" -f "$chart/ci/install-values.yaml" --set productDomain="$legacy_domain" \
+    --set image.repository=clearance --set image.tag="$tag" --set image.pullPolicy=Never --set api.enabled=false --wait --timeout 5m "$@"
+}
+
+snapshot() { # what an upgrade that fails must leave alone: the running pods, their images, the objects and their versions
+  kubectl -n "$ns" get pods -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.uid} {range .spec.containers[*]}{.image} {end}{"\n"}{end}' | sort
+  kubectl -n "$ns" get deploy,sts,svc,cm,secret,sa,role,rolebinding,networkpolicy,pdb -o jsonpath='{range .items[*]}{.kind}/{.metadata.name} {.metadata.resourceVersion}{"\n"}{end}' | sort
+  helm history clearance -n "$ns" -o json | python3 -c 'import json,sys; print("helm revisions", len(json.load(sys.stdin)))'
+}
+
+core_domain() { # the product domain the running core was started with (its predicate type is https://<domain>/...)
+  kubectl -n "$ns" get deploy clearance-core -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="CLEARANCE_PRODUCT_DOMAIN")].value}'
 }
 
 traffic() { # LABEL: the fake provider decides, records and clears; then the chain verifies from genesis
@@ -84,7 +102,29 @@ traffic "previous release ($PREV_TAG)"
 kubectl -n "$ns" exec deploy/postgres -- pg_dump -U clearance -Fc clearance > "$PWD/pre-upgrade.dump"
 test -s pre-upgrade.dump && note "PASS pre-upgrade backup taken ($(wc -c < pre-upgrade.dump) bytes)"
 
+# The candidate with no product domain named: helm upgrade fails before it changes anything, and the error gives the line.
+before=$(snapshot)
+if out=$(helm upgrade clearance "$NEW_CHART" -n "$ns" -f "$NEW_CHART/ci/install-values.yaml" --set productDomain= \
+    --set image.repository=clearance --set image.tag="$NEW_TAG" --set image.pullPolicy=Never --set api.enabled=false --wait --timeout 2m 2>&1); then
+  note "FAIL the candidate upgraded with no product domain named"; fail=1
+elif ! grep -q "productDomain: $legacy_domain" <<<"$out" || ! grep -q "productDomain: clearancehq.dev" <<<"$out"; then
+  echo "$out"; note "FAIL the upgrade with no product domain failed, but its message does not give both lines"; fail=1
+else
+  after=$(snapshot)
+  if [ "$before" = "$after" ] && [ -n "$before" ]; then
+    note "PASS the upgrade with no product domain failed in helm upgrade and changed nothing (pods, images, objects)"
+  else
+    diff <(echo "$before") <(echo "$after") || true
+    note "FAIL the upgrade with no product domain changed the install"; fail=1
+  fi
+fi
+
 install "$NEW_CHART" "$NEW_TAG"
+if [ "$(core_domain)" = "$legacy_domain" ]; then
+  note "PASS the upgrade that names $legacy_domain keeps the legacy names (predicate type https://$legacy_domain/change-attestation/v1)"
+else
+  note "FAIL the upgraded core runs with product domain '$(core_domain)', not $legacy_domain"; fail=1
+fi
 traffic "candidate ($VERSION) after the upgrade"
 kubectl -n "$ns" logs deploy/clearance-core --tail=400 | grep -i "clearance schema migrated\|clearance store open" | tail -n 5 || true
 
@@ -93,7 +133,7 @@ if [ "$no_rollback" = false ]; then
   traffic "previous core on the upgraded schema ($PREV_TAG, expand-only rollback)"
 else
   # The previous core must refuse the schema, with the named code.
-  if helm upgrade clearance "$PREV_CHART" -n "$ns" -f "$PREV_CHART/ci/install-values.yaml" \
+  if helm upgrade clearance "$PREV_CHART" -n "$ns" -f "$PREV_CHART/ci/install-values.yaml" --set productDomain="$legacy_domain" \
       --set image.repository=clearance --set image.tag="$PREV_TAG" --set image.pullPolicy=Never --set api.enabled=false --wait --timeout 90s; then
     note "FAIL the previous core started on a no-rollback schema"; fail=1
   else

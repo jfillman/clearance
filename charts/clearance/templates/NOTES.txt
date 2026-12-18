@@ -34,10 +34,6 @@ DEPRECATED: ledger.existingSecret is now ledger.key.existingSecret, and a string
 NOTE: the core makes the ledger's log key and keeps its private half as a Secret in {{ .Release.Namespace }} (a namespaced Role lets it).
       The cluster must encrypt Secrets at rest. The public keys are served at GET /v1/ledger/keys.
 {{- end }}
-{{- if not .Values.productDomain }}
-WARNING: productDomain is not set. Its default becomes clearancehq.dev in the next minor release, which changes the predicate type
-         new attestations are signed with. To keep today's names, set productDomain to the legacy domain before that upgrade: the
-         core's and the api's start warning and docs/upgrade.md give the line. Nothing changes in this release.
-{{- end }}
+Product domain: {{ include "clearance.productDomain" . }}{{ if eq (include "clearance.productDomain" .) (include "clearance.legacyDomain" .) }} (the legacy names){{ end }}. Set the same value on the agent and observe-k8s charts.
 
 Verify the evidence chain:  helm test {{ .Release.Name }} -n {{ .Release.Namespace }} --logs

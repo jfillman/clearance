@@ -51,7 +51,7 @@ baseline is platform-owned; a repo's `clearance.yaml` can only **tighten** (add 
 people), never loosen.
 
 The file's format is published as a JSON Schema, [`schemas/clearance-yaml.schema.json`](https://github.com/jfillman/clearance/blob/main/schemas/clearance-yaml.schema.json)
-(`$id` `https://clearance.hangarplatform.dev/schemas/clearance-yaml/v1.json`, a placeholder until the product domain is set),
+(`$id` `https://clearancehq.dev/schemas/clearance-yaml/v1.json`, under the product domain since 0.75.0),
 over the JSON the verifier sends as the registration's `policy` (a YAML integer key such as `3:` is the string `"3"`), with
 a worked file in [`docs/examples/clearance.yaml`](examples/clearance.yaml). It follows the gate's parser (`Policy.Tightened`):
 a test holds the two to the same verdict. It states the baseline's numbers (people required, the 7-day TTL, the outage
@@ -480,7 +480,7 @@ render with `internal/tools/charttest/testdata/admission-example-values.yaml` di
 domain form against `crd.Policy`, and checks the missing-identity failure; the `admission-policy` envtest runs on the
 generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
-The group (`clearance.hangar.io`, the legacy name that is the default until a product domain is set, see product-domain.md) and the gate's label and annotation prefix come from the product domain; with no domain set they are the legacy names. The labels on
+The group (`clearance.hangar.io`, the legacy name, which an existing install keeps by naming it as its product domain, see product-domain.md) and the gate's label and annotation prefix come from the product domain, which every install names from 0.75.0 (a new install: `clearancehq.dev`). The labels on
 namespaces (`protected` and the others the policies select on) keep the legacy prefix under every product domain. A product domain
 moves the group, the grant labels and the stamp annotations to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
 [product-domain.md](product-domain.md) (N-7).

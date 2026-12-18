@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// The core and the api warn once at start when no product domain is set, with the line that keeps today's names, and not
-// when one is, the legacy domain by name included. Neither reaches its database here: the warning comes first.
-func TestBinaryServicesWarnOnceWhenNoProductDomainIsSet(t *testing.T) {
+// SEP-5: the core and the api stop at start when no product domain is named, with the two lines to add (exit 2, before
+// they read their settings or reach a database). With one named, the legacy domain included, they go on and stop only
+// at the unreachable database (exit 1).
+func TestBinaryServicesStopWhenNoProductDomainIsNamed(t *testing.T) {
 	const dsn = "postgres://clr@127.0.0.1:1/clr?sslmode=disable"
 	for _, c := range []struct {
 		cmd string
@@ -16,20 +17,23 @@ func TestBinaryServicesWarnOnceWhenNoProductDomainIsSet(t *testing.T) {
 		{"core", []string{"CLEARANCE_DSN=" + dsn, "CLEARANCE_LISTEN=127.0.0.1:0"}},
 		{"api", []string{"CLEARANCE_API_DSN=" + dsn, "CLEARANCE_LISTEN=127.0.0.1:0"}},
 	} {
-		for domain, want := range map[string]int{"": 1, "clearance.hangar.io": 0, "clearance.example": 0} {
-			env := c.env
-			if domain != "" {
-				env = append(env[:len(env):len(env)], "CLEARANCE_PRODUCT_DOMAIN="+domain)
-			}
+		for domain, want := range map[string]int{"": 2, " ": 2, "clearance.hangar.io": 1, "clearancehq.dev": 1, "clearance.example": 1} {
+			env := append(c.env[:len(c.env):len(c.env)], "CLEARANCE_PRODUCT_DOMAIN="+domain)
 			code, _, errs := runBin(t, env, c.cmd)
-			if code != 1 {
-				t.Fatalf("%s with domain %q: exit %d, want 1 (an unreachable database, after the settings are read)\n%s", c.cmd, domain, code, errs)
+			if code != want {
+				t.Fatalf("%s with domain %q: exit %d, want %d\n%s", c.cmd, domain, code, want, errs)
 			}
-			if got := strings.Count(errs, "the product domain is not set"); got != want {
-				t.Errorf("%s with domain %q: %d warning(s), want %d\n%s", c.cmd, domain, got, want, errs)
+			stopped := strings.Contains(errs, "no product domain is named")
+			if stopped != (want == 2) {
+				t.Errorf("%s with domain %q: stopped for the domain %v\n%s", c.cmd, domain, stopped, errs)
 			}
-			if want == 1 && (!strings.Contains(errs, "set productDomain: clearance.hangar.io before") || !strings.Contains(errs, `"level":"WARN"`)) {
-				t.Errorf("%s: the warning does not give the line:\n%s", c.cmd, errs)
+			if want == 2 {
+				for _, line := range []string{c.cmd + ": no product domain is named", "A new install sets CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev;",
+					"an existing install keeps its names with CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io"} {
+					if !strings.Contains(errs, line) {
+						t.Errorf("%s: the message lacks %q:\n%s", c.cmd, line, errs)
+					}
+				}
 			}
 		}
 	}

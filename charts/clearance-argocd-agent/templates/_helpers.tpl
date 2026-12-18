@@ -58,7 +58,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if not (regexMatch "^[A-Za-z0-9._:/@=,+-]*$" (toString $v)) -}}{{ fail (printf "%s has a character the admission policy will not embed in an expression (allowed: letters, digits and . _ : / @ = , + -)" $k) }}{{- end -}}
 {{- end -}}
 {{- if and .Values.waitJob.image (not (or .Values.waitJob.url .Values.coreURL)) -}}{{ fail "admission.enabled with waitJob.image needs waitJob.url or coreURL: the policy pins the wait Job's CLEARANCE_URL" }}{{- end -}}
-{{- if and (include "agent.domain" .) (ne (int .Values.domainMigration.step) 3) -}}
+{{- if and (include "agent.domain" .) (ne (include "agent.domainStep" .) "3") -}}
 {{- fail "admission.enabled with productDomain renders the domain's policy alone, which is step 3 of the migration (domainMigration.step: 3). For steps 1 and 2 the policies run beside the legacy ones: render them with `clearance product-domain policy` (docs/product-domain.md)" -}}
 {{- end -}}
 {{- end -}}
@@ -138,27 +138,51 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- define "agent.gateRuleFile" -}}{{ toYaml .Values.gateRule }}{{- end -}}
 
 {{- /* N-7 (docs/product-domain.md): the product domain and the migration step. agent.domain is "" with no migration
-(productDomain empty or the legacy domain itself), so every product-domain template renders nothing. The legacy domain is
-the group of the CRD the chart ships (agent.shippedGroup), and the one grantAPI names. */ -}}
+(productDomain the legacy domain by name, or the group of a custom grantAPI), so every product-domain template renders
+nothing. The legacy domain is the group of the CRD the chart ships (agent.shippedGroup); the group the migration starts
+from is the one grantAPI names, the shipped group when grantAPI is empty (agent.legacyGroup).
+
+SEP-5: no default is taken. With productDomain empty the chart refuses to render, unless grantAPI names a ClearanceGrant
+group of the install's own (agent.customGrants), which keeps that group's names. With a new domain, domainMigration.step
+must be written: an empty step refuses to render too (agent.domainStep). */ -}}
 {{- define "agent.shippedGroup" -}}{{ (.Files.Get "files/clearancegrant-crd.yaml" | fromYaml).spec.group }}{{- end -}}
-{{- define "agent.legacyGroup" -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
+{{- /* The ClearanceGrant group/version the agent and the webhook start from (--grant-api): grantAPI as written, or empty
+(the default) the shipped group at v1. */ -}}
+{{- define "agent.grantAPI" -}}
+{{- $g := trim (toString (.Values.grantAPI | default "")) -}}
+{{- if $g -}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $g) -}}{{ fail (printf "grantAPI %q is not <group>/<version>, for example grants.example.com/v1 (leave it empty for the product domain's group)" $g) }}{{- end -}}
+{{- $g -}}
+{{- else -}}{{ include "agent.shippedGroup" . }}/v1{{- end -}}
+{{- end -}}
+{{- define "agent.legacyGroup" -}}{{ (split "/" (include "agent.grantAPI" .))._0 }}{{- end -}}
+{{- /* "true" when grantAPI names a group other than the shipped one: the install keeps that group's names. */ -}}
+{{- define "agent.customGrants" -}}{{ if ne (include "agent.legacyGroup" .) (include "agent.shippedGroup" .) }}true{{ end }}{{- end -}}
 {{- define "agent.domain" -}}
-{{- $d := toString (.Values.productDomain | default "") -}}
+{{- $d := trim (toString (.Values.productDomain | default "")) -}}
+{{- if not (or $d (include "agent.customGrants" .)) -}}
+{{- fail (printf "\n\nproductDomain is not set. The agent, the grant-expiry webhook and the admission policies take their names from it, and no default is taken in its place (docs/product-domain.md).\nAdd to this chart's values:\n  a new install:        productDomain: clearancehq.dev\n                        domainMigration: {step: 3}\n  an existing install:  productDomain: %s   (keeps the names it has today; docs/upgrade.md)\nSet the same domain on the clearance and clearance-observe-k8s charts and on the plugin sidecar (CLEARANCE_PRODUCT_DOMAIN). An install whose grantAPI names a ClearanceGrant group of its own needs no productDomain." (include "agent.shippedGroup" .)) -}}
+{{- end -}}
 {{- if and $d (ne $d (include "agent.legacyGroup" .)) (ne $d (include "agent.shippedGroup" .)) -}}
 {{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
 {{- $d -}}
 {{- end -}}
 {{- end -}}
-{{- /* What --product-domain is given: the domain, or the legacy domain set by name, which the programs take as no migration
-and no longer warn about. "" when productDomain is unset. */ -}}
+{{- /* What --product-domain is given: the domain, or the legacy domain set by name, which the programs take as no migration.
+"" with a custom grantAPI and no domain (or the custom group itself as the domain), which the programs take as that
+group's names. */ -}}
 {{- define "agent.domainFlag" -}}
-{{- $d := toString (.Values.productDomain | default "") -}}
+{{- $d := trim (toString (.Values.productDomain | default "")) -}}
 {{- if eq $d (include "agent.shippedGroup" .) -}}{{ $d }}{{- else -}}{{ include "agent.domain" . }}{{- end -}}
 {{- end -}}
+{{- /* The migration step, with a domain only. No default: an empty step is refused, saying which to write. */ -}}
 {{- define "agent.domainStep" -}}
-{{- $s := int (.Values.domainMigration.step | default 1) -}}
-{{- if or (lt $s 1) (gt $s 3) -}}{{ fail "domainMigration.step is 1, 2 or 3" }}{{- end -}}
-{{- $s -}}
+{{- $raw := trim (toString (.Values.domainMigration | default dict).step) -}}
+{{- if or (eq $raw "") (eq $raw "<nil>") -}}
+{{- fail (printf "\n\ndomainMigration.step is not set, and productDomain names a new domain (%s). There is no default step. Write it in this chart's values:\n  a new install:                   domainMigration: {step: 3}   (only the new names)\n  starting to move an existing one: domainMigration: {step: 1}   (the legacy names still govern; docs/product-domain.md)\nAn install that ran step 1 as the old default writes step: 1." (include "agent.domain" .)) -}}
+{{- end -}}
+{{- if not (has $raw (list "1" "2" "3")) -}}{{ fail "domainMigration.step is 1, 2 or 3" }}{{- end -}}
+{{- $raw -}}
 {{- end -}}
 {{- /* The group the agent's passes and the grant-expiry webhook read: the legacy group until step 2. */ -}}
 {{- define "agent.primaryGroup" -}}

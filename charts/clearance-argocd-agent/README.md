@@ -2,6 +2,21 @@
 
 The Argo CD gate agent and the grant-expiry job. `values.yaml` documents every value; `docs/install.md` is the install guide.
 
+## Required: the product domain and the step
+
+The chart refuses to render until `productDomain` is set, and with a new domain until `domainMigration.step` is too; neither
+has a default (`docs/product-domain.md`). A new install:
+
+```yaml
+productDomain: clearancehq.dev
+domainMigration:
+  step: 3
+```
+
+An existing install names the legacy domain instead and keeps its names; the render's error and `docs/upgrade.md` (0.75.0)
+give the line. An install whose `grantAPI` names a ClearanceGrant group of its own needs neither. Give the plugin sidecar the
+same domain (and step) in `CLEARANCE_PRODUCT_DOMAIN` and `CLEARANCE_DOMAIN_STEP`; the install notes print them.
+
 ## OpenShift and platform-assigned IDs
 
 `podSecurity.ids` takes `fixed` (the default) or `platform`.

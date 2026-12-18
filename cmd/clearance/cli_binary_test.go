@@ -37,20 +37,25 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	binPath = bin
+	// The services stop when no product domain is named (SEP-5). The tests that run them in process name the legacy
+	// one, which means what no domain meant before; productdomain_test.go unsets it.
+	os.Setenv("CLEARANCE_PRODUCT_DOMAIN", "clearance.hangar.io")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-// runBin runs the built binary with exactly the environment given (never the test's own) and returns its exit code,
-// stdout and stderr. It is killed after 30 seconds.
+// runBin runs the built binary with exactly the environment given (never the test's own), after the legacy product
+// domain by name (an entry CLEARANCE_PRODUCT_DOMAIN= in env unsets it), and returns its exit code, stdout and stderr.
+// It is killed after 30 seconds.
 func runBin(t *testing.T, env []string, args ...string) (int, string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, args...)
 	home := t.TempDir()
-	cmd.Env = append([]string{"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "PATH=" + os.Getenv("PATH")}, env...)
+	cmd.Env = append([]string{"HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, "cfg"), "PATH=" + os.Getenv("PATH"),
+		"CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io"}, env...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()

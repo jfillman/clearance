@@ -1,4 +1,9 @@
 # https to the core and the api, verified against a CA ConfigMap; the wait Job gets the same CA.
+# A new install: Clearance's product domain and only its names (docs/product-domain.md). The chart refuses to render
+# without a domain, and with a new one and no step.
+productDomain: clearancehq.dev
+domainMigration:
+  step: 3
 cluster: test-cluster
 apiURL: https://t-clearance-api.clearance.svc:8443
 coreURL: https://t-clearance-core.clearance.svc:8443

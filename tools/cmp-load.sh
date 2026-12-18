@@ -76,7 +76,7 @@ rc=0
 for n in $counts; do
   echo "== $n Applications at concurrency $conc"
   cport="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
-  CLEARANCE_VERIFIERS='user:loadtest' "$work/clearance" core --memory --insecure-dev-auth --listen "127.0.0.1:$cport" 2>"$work/core.log" &
+  CLEARANCE_VERIFIERS='user:loadtest' CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev "$work/clearance" core --memory --insecure-dev-auth --listen "127.0.0.1:$cport" 2>"$work/core.log" &
   cpid=$!
   for _ in $(seq 100); do curl -fsS "http://127.0.0.1:$cport/healthz" >/dev/null 2>&1 && break; sleep 0.1; done
   curl -fsS "http://127.0.0.1:$cport/healthz" >/dev/null 2>&1 || { echo "cmp-load: the core did not start"; cat "$work/core.log"; exit 2; }

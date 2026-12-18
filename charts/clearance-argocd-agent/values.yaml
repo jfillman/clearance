@@ -80,25 +80,31 @@ scope: namespaces
 # only set of namespaces the agent may label: it gets get and patch on exactly these Namespace objects. Ignored (must be empty) with scope: cluster.
 protectedNamespaces: []
 
-# The ClearanceGrant CRD's group/version (G-ARGO-2).
-grantAPI: clearance.hangar.io/v1
-
-# The product domain (N-7, docs/product-domain.md): the API group and the label and annotation prefix the gate moves to
-# from the legacy group (grantAPI above). EMPTY (the default): the legacy names, and nothing below renders or changes; the
-# default changes in the next minor release, so an existing install names its legacy group here first (docs/upgrade.md),
-# which renders the same objects as empty. Set to another domain (a lower-case DNS name, e.g. clearance.example), the
-# chart installs the ClearanceGrant CRD under that group beside the
-# legacy one (kept on uninstall), the agent writes every grant to both groups from the signed feed and reads a stamp
-# under either prefix, and the grant-expiry webhook follows. Set the same domain on the core, the CMP sidecar and the
-# collector (CLEARANCE_PRODUCT_DOMAIN), and render the domain's admission policies with `clearance product-domain policy`.
+# The product domain (N-7, docs/product-domain.md): the API group and the label and annotation prefix the gate uses. REQUIRED:
+# the chart refuses to render while it is empty (unless grantAPI below names a group of the install's own), and takes no
+# default. The render's error gives both lines:
+#   a new install:        productDomain: clearancehq.dev, with domainMigration.step: 3 (only the new names)
+#   an existing install:  the legacy domain by name, which keeps the names it has (docs/upgrade.md gives the line); every
+#                         step below is then ignored
+# Another domain on an existing install is the migration below: the chart installs the ClearanceGrant CRD under that group
+# beside the legacy one (kept on uninstall), the agent writes every grant to both groups from the signed feed and reads a
+# stamp under either prefix, and the grant-expiry webhook follows. Set the same domain on the core, the CMP sidecar
+# (CLEARANCE_PRODUCT_DOMAIN and CLEARANCE_DOMAIN_STEP) and the collector.
 productDomain: ""
 domainMigration:
+  # REQUIRED with a domain other than the legacy one; no default (an empty step refuses to render, saying which to write).
+  # 3: only the domain's names, what a new install writes. On an existing install the migration's steps:
   # 1: both groups written, the legacy stamp, the legacy policy governs. 2: both stamps, the domain's group is primary,
   # the legacy group still written and read. 3: the legacy group is no longer written; the agent removes the legacy grants
   # and then the legacy CRD only when no object on the cluster is stamped only with the legacy prefix and no admission
   # policy reads the legacy CRD (it gets delete on that one CRD and list on admission policies). Roll back by setting
-  # the step back. Ignored without productDomain.
-  step: 1
+  # the step back. An install that ran step 1 as the old default writes 1. Ignored with the legacy domain.
+  step: ""
+
+# The ClearanceGrant CRD's group/version (G-ARGO-2) the migration starts from. EMPTY (the default): the legacy group at v1,
+# which the product domain's steps move from. Set to a group of the install's own (grants.example.com/v1), the install keeps
+# that group's names and needs no productDomain.
+grantAPI: ""
 
 # The gate's own PreSync wait Job: the same three values the admission policy's exemption is rendered with, so the
 # exception scan recognises that Job and nothing that merely copies its name. image empty: the Job is reported as
@@ -198,8 +204,8 @@ gate:
 
 # The admission policy and its two bindings (OS-2; docs/gate.md, "The admission policy ships in the chart"). false (the
 # default): nothing renders, and an installer that renders the policy itself is unchanged. true: ValidatingAdmissionPolicy
-# and binding clearance-protected-writes, clearance-argocd-limits and clearance-grant-writer, named from productDomain (domainMigration.step 3
-# only), writing as argocd.applicationControllerServiceAccount (required) and the agent's own service account; Warn
+# and binding clearance-protected-writes, clearance-argocd-limits and clearance-grant-writer, named from productDomain (.<domain>
+# appended, with domainMigration.step 3 only; with the legacy domain the names as they are), writing as argocd.applicationControllerServiceAccount (required) and the agent's own service account; Warn
 # while gate.enforce is false, Deny when true. The wait Job's pins come from waitJob.* (empty waitJob.image: no exemption).
 # Apply the policy in a LATER Argo CD sync wave than grantExpiry's webhook (see grantExpiry.syncWaves): its Deny may only
 # follow an enforcing webhook.

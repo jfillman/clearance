@@ -52,6 +52,10 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	if n != 2 {
 		t.Errorf("%d deprecation comments, want 2 (the core and the api)", n)
 	}
+	stripped, n = dropDomainEnvText(stripped) // the legacy domain by name: the setting itself, which the golden predates
+	if n != 2 {
+		t.Errorf("%d product-domain settings, want 2 (the core and the api)", n)
+	}
 	// The golden is Helm v3.21.3's text (the chart workflow's helm): byte for byte under it. Another helm (the go workflow
 	// runs the CMP image's) formats the same manifests differently, so there the decoded documents are compared.
 	same := func(render string) bool { return render == string(golden) }
@@ -65,7 +69,8 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	}
 	// The comparison can fail: the same values with the audience changed do not render as the golden.
 	other, _ := helm(t, "-f", "testdata/backstage-old-values.yaml", "--set", "backstage.tokenAudience=other")
-	if same(withoutBackstageDeprecation(other)) {
+	other, _ = dropDomainEnvText(withoutBackstageDeprecation(other)) // normalised as the render above, so only the audience differs
+	if same(other) {
 		t.Fatal("a different audience rendered as the golden")
 	}
 }

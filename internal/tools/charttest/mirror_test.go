@@ -115,8 +115,8 @@ data:
 	if err := os.WriteFile(filepath.Join(dir, "templates", "zz-probe.yaml"), []byte(probe), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(bin, "template", "t", dir, "--namespace", "clearance-system", "-f", filepath.Join(dir, "ci", "minimal-values.yaml"),
-		"--set", "global.imageRegistry="+mirror, "--show-only", "templates/zz-probe.yaml").CombinedOutput()
+	out, err := exec.Command(bin, withLegacyDomain([]string{"template", "t", dir, "--namespace", "clearance-system", "-f", filepath.Join(dir, "ci", "minimal-values.yaml"),
+		"--set", "global.imageRegistry=" + mirror, "--show-only", "templates/zz-probe.yaml"})...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("helm template: %v\n%s", err, out)
 	}

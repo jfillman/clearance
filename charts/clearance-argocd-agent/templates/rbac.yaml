@@ -15,10 +15,10 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [list]
-  - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}]
+  - apiGroups: [{{ (include "agent.legacyGroup" .) | quote }}]
     resources: [clearancegrants]
     verbs: [get, list, create, patch, delete]
-  - apiGroups: [{{ (split "/" .Values.grantAPI)._0 | quote }}]
+  - apiGroups: [{{ (include "agent.legacyGroup" .) | quote }}]
     resources: [clearancegrants/status]
     verbs: [get, patch, update]
   {{- with include "agent.domain" . }}

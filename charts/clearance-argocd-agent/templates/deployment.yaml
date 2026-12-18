@@ -71,7 +71,7 @@ spec:
             - --issuer={{ .Values.issuer }}
             - --argocd-namespace={{ .Values.argocd.namespace }}
             - --projects={{ join "," .Values.argocd.projects }}
-            - --grant-api={{ .Values.grantAPI }}
+            - --grant-api={{ include "agent.grantAPI" . }}
             {{- with include "agent.domainFlag" . }}
             - --product-domain={{ . }}
             {{- end }}

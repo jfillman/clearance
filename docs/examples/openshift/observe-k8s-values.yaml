@@ -1,6 +1,9 @@
 # The observe-k8s chart (charts/clearance-observe-k8s) fed by an OpenShift Logging ClusterLogForwarder: docs/observe-k8s.md,
 # "OpenShift: audit through the cluster log forwarder". Optional: it adds detection of changes made outside Argo CD.
 # Placeholders: replace each one.
+# The product domain (docs/product-domain.md): required, as on the other charts. A new install takes this; an existing install
+# names the legacy domain instead (docs/upgrade.md).
+productDomain: clearancehq.dev
 cluster: ocp-example
 coreURL: http://clearance-core.clearance.svc:8080
 protectedNamespaces: [redhat-ods-applications, nvidia-gpu-operator]
