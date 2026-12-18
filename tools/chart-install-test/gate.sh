@@ -108,21 +108,23 @@ EOF
 write() { kubectl apply --as="system:serviceaccount:$controller" -f "$manifest" 2>&1; }
 
 # 1. Held: no clearance covers it, so the namespace has no grant and the controller's write is refused. The policy can
-# take a few seconds to be enforced after it is created, so the write is retried until it is refused.
+# take a few seconds to be enforced after it is created, so the write is retried until it is refused. Only a denial by
+# this policy counts as held; any other error (the API server, RBAC) is retried and, if it lasts, is a failure.
 held=""
+out=""
 for _ in $(seq 1 30); do
   if out=$(write); then
     kubectl -n "$app" delete configmap gate-demo --ignore-not-found >/dev/null
-  else
+  elif grep -F "ValidatingAdmissionPolicy '$policy'" <<<"$out" | grep -F "denied request" >/dev/null; then
     held=$out
     break
   fi
   sleep 2
 done
 if [ -n "$held" ]; then
-  note "PASS held: the controller's write of ConfigMap $app/gate-demo was refused before any clearance ($(echo "$held" | tail -n 1 | cut -c1-200))"
+  note "PASS held: $policy refused the controller's write of ConfigMap $app/gate-demo before any clearance ($(echo "$held" | tail -n 1 | cut -c1-200))"
 else
-  note "FAIL the controller's write of ConfigMap $app/gate-demo was admitted with no clearance"; fail=1
+  echo "$out"; note "FAIL $policy never refused the controller's write of ConfigMap $app/gate-demo with no clearance"; fail=1
 fi
 
 # 2. The change is registered and cleared: a metadata-only change of the object (tier 0) at that rendered hash.
