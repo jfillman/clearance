@@ -13,6 +13,66 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-18
+
+### Breaking
+
+- **Name the product domain before you upgrade: the charts and the programs take no default (SEP-5).** Add one line on each of
+  the `clearance`, `clearance-argocd-agent` and `clearance-observe-k8s` charts, and on the Argo CD plugin sidecar:
+
+  | | the three charts' values | the agent chart, also | the plugin sidecar's environment |
+  | --- | --- | --- | --- |
+  | an existing install (keeps its names) | `productDomain: clearance.hangar.io` | nothing more | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` |
+  | a new install | `productDomain: clearancehq.dev` | `domainMigration: {step: 3}` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev`, `CLEARANCE_DOMAIN_STEP=3` |
+
+  An install that set `productDomain` on 0.74.0, as its upgrade note asked, has nothing to add (except an agent install that
+  named a new domain and ran step 1 by default: it writes `domainMigration: {step: 1}`, below): it renders the objects 0.74.0
+  rendered, apart from the setting itself. Without the line each chart refuses to render, so `helm upgrade` and Argo CD stop
+  before they touch anything, and the error gives both lines. The agent chart also refuses a new domain without
+  `domainMigration.step`, which no longer defaults to 1 (an install on step 1 by default writes `domainMigration: {step: 1}`). `grantAPI` is
+  empty by default on the agent and observe-k8s charts (the domain's group at `v1`); an install whose `grantAPI` names a
+  ClearanceGrant group of its own keeps that group's names and needs no `productDomain`. Run without a chart, the core, the
+  api, the Argo CD agent, the grant-expiry webhook and observe-k8s exit at start with the same lines (`CLEARANCE_PRODUCT_DOMAIN`);
+  the plugin stays up and refuses each render with them, and serves no last-known-good render in its place. Nothing looks
+  in the store or on the cluster to guess the kind of install.
+  `clearancehq.dev` is now the compiled-in default (ADR 0004): the SDK-1 schemas' `$id`s (agent-definition,
+  change-description, clearance-yaml, kind, policy) are `https://clearancehq.dev/schemas/<name>/v1.json` (were under
+  `https://clearance.hangarplatform.dev/schemas/`; the statement, change-request, change-attestation and evidence schemas
+  keep theirs), the SDK's
+  reserved first-party kind prefix is `dev.clearancehq.`, and `clearance verify` and `clearance attest verify` accept the
+  predicate type `https://clearancehq.dev/change-attestation/v1` beside the legacy one, which every verifier still accepts, so
+  packets signed before stay valid. **What stays legacy in this release, on a new install too:** the namespace labels
+  `clearance.hangar.io/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`,
+  and the grant-expiry webhook's name. They move in a later release, before 1.0. See
+  [upgrade.md](docs/upgrade.md#0750-name-the-product-domain-on-every-install) and
+  [product-domain.md](docs/product-domain.md).
+
+### Added
+
+- The Kubernetes audit collector says when the API server's audit policy records a protected namespace without its content (Beta).
+  A namespace added to the collector's values and not to the audit policy is recorded at `Metadata`: who and when, with no before
+  and after, and a routine controller there can be reported as out-of-band.
+  `clearance_observe_undetailed_writes_total{object_namespace}` counts such writes in the protected namespaces and the Argo CD namespace
+  (`--detail-namespaces`, `CLEARANCE_OBSERVE_DETAIL_NAMESPACES`; the chart sets it, and renders no other change), and the gauge
+  `clearance_observe_audit_detail_missing{object_namespace}` is 1 while the policy mirror misses the namespace or such a write arrived
+  in the last hour. The collector logs a warning with the fix when a gap opens, and a line when it is over. With
+  `alerts.auditDetail.enabled` (default `false`; needs `alerts.enabled`) the chart adds the warning
+  `ClearanceObserveAuditDetailMissing` (15 minutes). **After the upgrade an install with such a gap starts to log it**: render the
+  policy with the namespace in it. The health record does not change.
+  `observe-k8s policy check --namespaces a,b <file>` fails, and names the namespace, when a policy file would do this, so an
+  installer's CI can catch it. The other governed namespaces (`rules.extraGovernedNamespaces`, default `kube-system`) are not
+  judged; the documentation now says what is missing there and that rendering them too costs audit volume. See
+  [The audit policy](docs/observe-k8s.md#the-audit-policy).
+
+- Optional monitoring for the Kubernetes collector (Beta). With chart value `alerts.enabled` (default `false`; `alerts.labels` go on
+  both objects) the `clearance-observe-k8s` chart renders a `PodMonitor` for the collector's `metrics` port, and with
+  `alerts.exceptionSurge.enabled` (default `false`) a `PrometheusRule` with `ClearanceObserveExceptionSurge` (warning): one
+  actor's `clearance_observe_exceptions_total` of the last hour, summed by exception and actor, above `alerts.exceptionSurge.factor`
+  (default 10) times its hourly average of the last 7 days and above `alerts.exceptionSurge.minPerHour` (default 50), for 30
+  minutes. Both need the Prometheus Operator's CRDs, and `alerts.enabled` without `metricsListen` fails the render. An actor with
+  no history is at first held back only by `minPerHour`. Remove your own monitor for the collector when you turn this on, or each sample is
+  counted twice. With the values unset the chart renders as before. See [observe-k8s.md](docs/observe-k8s.md#exception-surge).
+
 ## [0.74.0] - 2026-12-17
 
 ### Added
