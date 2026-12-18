@@ -6,6 +6,10 @@
 # Every host, issuer and cluster name below is a placeholder: replace each one. Nothing here is a secret; the database
 # password, the OIDC client secret and the signing key are Secrets you create (the guide says how).
 
+# The product domain (docs/product-domain.md): required, the chart refuses to render without it. A new install takes this;
+# an existing install names the legacy domain instead (docs/upgrade.md).
+productDomain: clearancehq.dev
+
 # Platform-assigned IDs: no runAsUser, runAsGroup or fsGroup, so the restricted-v2 SCC can assign them.
 podSecurity:
   ids: platform

@@ -26,6 +26,11 @@ func apiCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		return 2
 	}
+	// No product domain is taken by default (SEP-5): the api verifies under the domain it is given.
+	if !product.Named(os.Getenv(product.EnvDomain)) {
+		fmt.Fprintln(stderr, "api:", product.Unnamed(product.EnvLine))
+		return 2
+	}
 	cfg, err := api.FromEnv(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "api:", err)
@@ -35,9 +40,6 @@ func apiCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 		cfg.Listen = *listen
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
-	if w := product.UnsetWarning(os.Getenv(product.EnvDomain), product.ChartLine(product.LegacyDomain)); w != "" {
-		log.Warn("api: " + w)
-	}
 	if err := api.Run(ctx, cfg, log, nil); err != nil {
 		fmt.Fprintln(stderr, "api:", err)
 		return 1

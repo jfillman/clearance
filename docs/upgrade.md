@@ -445,13 +445,9 @@ still there is reported as out-of-band. Before you upgrade, look for such Jobs a
 
 ## 0.74.0: name the product domain before the next minor release
 
-Nothing changes its names in 0.74.0. In the next minor release the default of the [product domain](product-domain.md) changes
-from the legacy names to `clearancehq.dev`, so an install that never set it must say that it keeps today's names. Set
-the legacy domain by name, on 0.74.0, **before** you upgrade past it:
-
-| In the values of the clearance, clearance-argocd-agent and clearance-observe-k8s charts | In the Argo CD plugin sidecar's environment (no chart sets it) |
-| --- | --- |
-| `productDomain: clearance.hangar.io` | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` |
+Nothing changes its names in 0.74.0. From 0.75.0 no install runs without a [product domain](product-domain.md): set the
+legacy domain by name, on 0.74.0, **before** you upgrade past it. The lines are the "existing install" row of the table in
+[0.75.0](#0750-name-the-product-domain-on-every-install).
 
 - On 0.74.0 the line changes nothing but the setting: the charts render the same objects and the programs do what they do with it
   unset. The pods it is set on restart once.
@@ -478,6 +474,46 @@ an edit until a person clears it. Two edits used to clear by policy:
 
 A reorder that keeps the first model is still no change. Removing a model that is not the first, or every model, is still
 tier 1. A change already cleared stays cleared.
+
+## 0.75.0: name the product domain on every install
+
+**Before you upgrade to 0.75.0, every install names its product domain.** No chart and no program takes a default any more:
+
+| | the clearance, clearance-argocd-agent and clearance-observe-k8s charts | the agent chart, also | the Argo CD plugin sidecar (no chart sets it) | the grant-expiry webhook | a program run without a chart (core, api, agent, webhook, observe-k8s) |
+| --- | --- | --- | --- | --- | --- |
+| **an existing install** (keeps its names) | `productDomain: clearance.hangar.io` | nothing more | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` | set by the agent chart | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` |
+| **a new install** | `productDomain: clearancehq.dev` | `domainMigration.step: 3` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` and `CLEARANCE_DOMAIN_STEP=3` | set by the agent chart | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` (agent and webhook: and `CLEARANCE_DOMAIN_STEP=3`) |
+
+An install that added the line on 0.74.0 (above) has nothing to do: with the legacy domain named each chart renders the
+objects 0.74.0 rendered, apart from the setting itself and the install notes, and every name stays (the API group, the
+labels and annotations, the predicate type the core signs with).
+
+What happens without the line:
+
+- **The charts refuse to render.** `helm upgrade` (or Argo CD's sync) fails before it touches an object: the running pods,
+  their images and every object stay as they were, and the error gives both lines. Add the line and run the upgrade again.
+  This matters because the core, the agent (without `ha.enabled`) and observe-k8s are `Recreate`: a new pod that refused
+  to start would already have cost the old one.
+- **The agent chart also refuses a new domain without a step.** `domainMigration.step` has no default (it was 1). An install
+  that is moving to a new domain and ran step 1 by default writes `domainMigration.step: 1`.
+- **A custom `grantAPI`.** `grantAPI` is empty by default on the agent and observe-k8s charts (the domain's group at `v1`). An
+  install whose `grantAPI` names a ClearanceGrant group of its own keeps that group's names and needs no `productDomain`;
+  one that set `grantAPI` to the legacy group needs the line like any other.
+- **Programs run without a chart** (the core, the api, the agent, the grant-expiry webhook and observe-k8s) exit at start with the
+  same two lines, unless they are given a ClearanceGrant group of their own (`--grant-api`). They do not look in the store or on
+  the cluster to guess which kind of install they are in.
+- **The plugin does not exit**: a sidecar that exits leaves the whole repo-server unready, ungoverned apps included. It
+  refuses each render with the lines to add (`CMP-FAULT-CONFIG`), serves no last-known-good render in its place, and renders
+  again once the sidecar has the line. `clearance-cmp doctor` fails the setting until then.
+
+What else changes with the default (`clearancehq.dev`, [ADR 0004](adr/0004-permanent-identifiers-on-the-product-domain.md)):
+the published schemas' `$id`s move to `https://clearancehq.dev/schemas/`, the SDK's reserved first-party kind prefix is
+`dev.clearancehq.`, and `clearance verify` and `clearance attest verify` accept `https://clearancehq.dev/change-attestation/v1`
+beside the legacy predicate type, which every verifier keeps accepting: packets signed before verify as they did.
+
+**Not moved in 0.75.0, on a new install too:** the namespace labels `/protected`, `/environment` and `/protected-by`, the
+Application annotations `/protect` and `/switched` (all under the legacy prefix), and the grant-expiry webhook's name. Moving
+them is a second change, with its own release before 1.0.
 
 ## Adding a migration
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/policy/v1.json",
+  "$id": "https://clearancehq.dev/schemas/policy/v1.json",
   "title": "clearance.policy/v1",
   "description": "A policy bundle (docs/core.md, Policy bundles): the tools a deployment's rules govern, the CEL context they read, field-scope documents and deny-if rules. internal/decide ParsePolicyBundle decodes the same shape strictly (an unknown key is an error at every level). This schema follows that decoder, with one decoder-only form it does not accept: a key whose letters differ only in case from a documented one (Description for description), which Go's encoding/json matches. The reserved name clearance-core is refused by both the schema and the loader. What a schema cannot state, the loader still refuses: source names used twice (ParsePolicyBundle), tool and rule names used twice, a rule order used twice (an omitted or null order is 0, and orders must be unique across all loaded rules, the core's included), a rule's problems naming no document, a document naming a source the bundle does not list, and CEL that does not compile to the right type within the cost limit.",
   "type": "object",

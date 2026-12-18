@@ -305,7 +305,7 @@ func (h *harness) configure() error {
 		return err
 	}
 	h.coreEnv = []string{"CLEARANCE_DSN=" + h.dsn, "CLEARANCE_LISTEN=" + coreAddr, "CLEARANCE_METRICS_LISTEN=" + metricsAddr,
-		"CLEARANCE_PROVIDERS=" + string(providers),
+		"CLEARANCE_PROVIDERS=" + string(providers), "CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev",
 		"CLEARANCE_FOREIGN_ISSUER=" + issuer, "CLEARANCE_FOREIGN_CLUSTER=" + loadCluster, "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS=" + loadAccount,
 		"CLEARANCE_LEDGER_DIR=" + file("ledger"), "CLEARANCE_LEDGER_KEY_FILE=" + file("log.key"),
 		"CLEARANCE_LEDGER_WITNESS_POLICY_FILE=" + file("policy"), "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL=" + h.o.interval.String()}

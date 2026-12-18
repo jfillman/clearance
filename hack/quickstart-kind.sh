@@ -188,6 +188,8 @@ fi
 k -n "$ns_core" apply -f "$root/tools/chart-install-test/postgres.yaml" > /dev/null
 k -n "$ns_core" rollout status deploy/postgres --timeout=180s > /dev/null
 cat > "$work/core-values.yaml" <<Y
+# A new install names Clearance's product domain (docs/product-domain.md); the charts refuse to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 # The repo-server's service account registers changes. A person (below) clears them.

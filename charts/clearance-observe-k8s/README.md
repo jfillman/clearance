@@ -2,6 +2,17 @@
 
 The Kubernetes audit collector. `values.yaml` documents every value; `docs/install.md` is the install guide.
 
+## Required: the product domain
+
+The chart refuses to render until `productDomain` is set; there is no default (`docs/product-domain.md`). A new install:
+
+```yaml
+productDomain: clearancehq.dev
+```
+
+An existing install names the legacy domain instead and keeps its names; the render's error and `docs/upgrade.md` (0.75.0)
+give the line. An install whose `grantAPI` names a ClearanceGrant group of its own needs none.
+
 ## OpenShift and platform-assigned IDs
 
 `podSecurity.ids` takes `fixed` (the default) or `platform`.

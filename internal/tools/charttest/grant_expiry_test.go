@@ -491,8 +491,8 @@ func TestGrantExpiryWebhookConfigIndependentOfAppVersion(t *testing.T) {
 			"-d", dir).CombinedOutput(); err != nil {
 			t.Fatalf("helm package: %v\n%s", err, out)
 		}
-		out, err := exec.Command(bin, "template", "t", dir+"/clearance-argocd-agent-1.0.0.tgz", "--namespace", "clearance-system",
-			"-f", "testdata/argocd-agent-values.yaml", "--set", "grantExpiry.enabled=true").CombinedOutput()
+		out, err := exec.Command(bin, withLegacyDomain([]string{"template", "t", dir + "/clearance-argocd-agent-1.0.0.tgz", "--namespace", "clearance-system",
+			"-f", "testdata/argocd-agent-values.yaml", "--set", "grantExpiry.enabled=true"})...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("helm template: %v\n%s", err, out)
 		}

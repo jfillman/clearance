@@ -18,7 +18,7 @@ func baseEnv() map[string]string {
 		"ARGOCD_APP_SOURCE_REPO_URL": "https://github.com/jfillman/gitops-gate-api.git", "PARAM_APP": "gate-api", "PARAM_ENV": "prod", "PARAM_CLUSTER": "hangar-prod",
 		"PARAM_CHARTREPO": "https://github.com/jfillman/airframe.git", "PARAM_CHARTREVISION": "v0.3.168",
 		"CLEARANCE_URL": "http://clearance.test", "CLEARANCE_CHART_REPOS": "https://github.com/jfillman/airframe.git",
-		"CLEARANCE_WAIT_IMAGE": "registry.example.test/clearance-wait:v1"}
+		"CLEARANCE_WAIT_IMAGE": "registry.example.test/clearance-wait:v1", "CLEARANCE_PRODUCT_DOMAIN": "clearance.hangar.io"}
 }
 
 func getter(m map[string]string) func(string) string { return func(k string) string { return m[k] } }

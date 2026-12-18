@@ -24,15 +24,16 @@ The plugin sidecar reads the same three names as the agent (empty settings are l
 
 The wait image Argo CD runs and waitJob.image (what the admission policy pins) must be the same reference.
 
-{{- if not .Values.productDomain }}
-WARNING: productDomain is not set. Its default becomes clearancehq.dev in the next minor release, which changes the names this
-install uses (API group, labels, annotations). To keep today's names, set this in this chart's values before that upgrade:
-  productDomain: {{ include "agent.shippedGroup" . }}
-and this in the plugin sidecar's environment:
-  CLEARANCE_PRODUCT_DOMAIN={{ include "agent.shippedGroup" . }}
-Nothing changes in this release (docs/upgrade.md).
+{{- $flag := include "agent.domainFlag" . }}
+{{- $plugin := $flag | default (include "agent.shippedGroup" .) }}
 
+Product domain: {{ if include "agent.domain" . }}{{ $flag }}, migration step {{ include "agent.domainStep" . }}{{ else if $flag }}{{ $flag }} (the legacy names){{ else }}none named: grantAPI keeps the install's own group, {{ include "agent.legacyGroup" . }}{{ end }}.
+Give the plugin sidecar the same, in its environment (docs/product-domain.md); it refuses every render without a domain:
+  CLEARANCE_PRODUCT_DOMAIN={{ $plugin }}
+{{- if include "agent.domain" . }}
+  CLEARANCE_DOMAIN_STEP={{ include "agent.domainStep" . }}
 {{- end }}
+
 {{- if .Values.notes.openshiftGitops }}
 OpenShift GitOps (1.21 or later, Argo CD 3.4): the agent is installed. The plugin that renders and registers each change
 is a repo-server sidecar, and OpenShift GitOps manages the repo-server, so add it through the ArgoCD resource, not the
@@ -65,6 +66,10 @@ spec:
         env:
           - {name: CLEARANCE_URL, value: {{ .Values.coreURL | default "https://clearance.example.test" | quote }}}
           - {name: CLEARANCE_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+          - {name: CLEARANCE_PRODUCT_DOMAIN, value: {{ $plugin | quote }}}
+{{- if include "agent.domain" . }}
+          - {name: CLEARANCE_DOMAIN_STEP, value: {{ include "agent.domainStep" . | quote }}}
+{{- end }}
           - {name: CLEARANCE_CHART_REPOS, value: "<the repositories a chart may be fetched from>"}
           - {name: CLEARANCE_CMP_CACHE_DIR, value: /tmp/clearance-cmp-cache}
           - {name: CLEARANCE_ARGOCD_GLOB, value: {{ .Values.argocd.globEngine | default "3.5" | quote }}}

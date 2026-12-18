@@ -1,5 +1,7 @@
 # The hosted-recorder mode (C-21): a core that keeps a verifiable record and does not decide. It needs the ledger with a minted
 # key and the entries receiver, and no clearance token signing key. Example names only.
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 mode: hosted-recorder
 database:
   existingSecret: clearance-db

@@ -191,6 +191,7 @@ func main() {
 			fmt.Sprintf("PARAM_VALUESJSON={\"injected\":\"app-%d\"}", i),
 			"CLEARANCE_URL=" + proxyURL, "CLEARANCE_TOKEN_FILE=" + *token, "CLEARANCE_CHART_REPOS=" + *chartURL,
 			"CLEARANCE_WAIT_IMAGE=registry.example.test/clearance-wait:load", "CLEARANCE_CMP_CACHE_DIR=" + *cache,
+			"CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev", "CLEARANCE_DOMAIN_STEP=3",
 		}
 		if *kust {
 			env = append(env, "PARAM_KUSTOMIZEDIR=configmap")

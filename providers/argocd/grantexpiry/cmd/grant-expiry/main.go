@@ -62,7 +62,7 @@ func run() error {
 		argoUser      = fs.String("argocd-user", env("CLEARANCE_ARGOCD_USER", "system:serviceaccount:argocd:argocd-application-controller"), "the Argo CD application controller's username, as the admission policy's matchConditions name it")
 		skew          = fs.Duration("skew", 0, "a grant entry stays live this long past its expiresAt (clock-skew allowance; default 0, none)")
 		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain from step 2 the domain's group is read, at this version)")
-		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md); empty: the legacy names")
+		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md); the legacy domain by name: the legacy names. Required unless --grant-api names a group of its own")
 		domainStep    = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step, 1, 2 or 3 (default 1)")
 		listen        = fs.String("listen", env("CLEARANCE_GRANT_EXPIRY_LISTEN", ":8443"), "the https address the API server calls (POST /validate)")
 		probe         = fs.String("probe-listen", env("CLEARANCE_GRANT_EXPIRY_PROBE_LISTEN", ":8080"), "plain http for the kubelet and Prometheus: /healthz, /readyz, /metrics (no admission)")
@@ -109,14 +109,17 @@ func run() error {
 	} else {
 		return fmt.Errorf("--grant-api is <group>/<version>")
 	}
+	// SEP-5: no product domain is taken by default, as on the agent: only an install that keeps its own ClearanceGrant
+	// group (--grant-api) needs none.
+	if !product.Named(*domain) && grants.Group == product.LegacyDomain {
+		return errors.New(product.Unnamed(product.EnvLine, product.EnvStepLine(product.Step3)) +
+			". An install that keeps its own ClearanceGrant group names it with --grant-api instead")
+	}
 	pm, err := product.NewMigration(*domain, *domainStep)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil)).With("component", "grant-expiry", "version", version)
-	if w := product.UnsetWarning(*domain, product.ChartLine(product.LegacyDomain)); w != "" {
-		log.Warn(w)
-	}
 	var kube *agent.API
 	if *kubeAPI == "" {
 		if kube, err = agent.InCluster(grants, ""); err != nil {

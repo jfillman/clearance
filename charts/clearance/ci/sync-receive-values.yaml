@@ -1,5 +1,7 @@
 # The sync receiver (C-24): the core takes batches of audit.event entries from one registered appender, authenticated with the
 # core's workload authentication. Example names only.
+# A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
+productDomain: clearancehq.dev
 database:
   existingSecret: clearance-db
 auth:

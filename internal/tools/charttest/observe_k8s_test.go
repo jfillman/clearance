@@ -32,8 +32,8 @@ func helmObserve(t *testing.T, args ...string) (string, error) {
 		t.Skip("helm is not on PATH")
 	}
 	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, append([]string{"template", "t", observeChartDir, "--namespace", "clearance-system",
-		"-f", observeChartDir + "/ci/minimal-values.yaml"}, args...)...)
+	cmd := exec.Command(bin, withLegacyDomain(append([]string{"template", "t", observeChartDir, "--namespace", "clearance-system",
+		"-f", observeChartDir + "/ci/minimal-values.yaml"}, args...))...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return errb.String(), err
@@ -50,7 +50,7 @@ func helmObserveBare(t *testing.T, args ...string) (string, error) {
 	}
 	verb := "template"
 	var out, errb bytes.Buffer
-	cmd := exec.Command(bin, append([]string{verb, "t", observeChartDir, "--namespace", "clearance-system"}, args...)...)
+	cmd := exec.Command(bin, withLegacyDomain(append([]string{verb, "t", observeChartDir, "--namespace", "clearance-system"}, args...))...)
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
 		return errb.String(), err
@@ -253,7 +253,7 @@ func TestObserveK8sChartRefusesWhatWouldBeUnsafe(t *testing.T) {
 		"loose noise marker":      {[]string{"--set-json", `rules.extraNoise=["# after: applicationset-status  \n  - name: x"]`}, "exactly"},
 		"unknown noise place":     {[]string{"--set-json", `rules.extraNoise=[{"after":"nowhere","name":"x"}]`}, "is not a place"},
 		"bad product domain":      {[]string{"--set", "productDomain=NoDots"}, "productDomain"},
-		"versionless grantAPI":    {[]string{"--set", "productDomain=a.example.com", "--set", "grantAPI=x.y"}, "grantAPI must be <group>/<version>"},
+		"versionless grantAPI":    {[]string{"--set", "productDomain=a.example.com", "--set", "grantAPI=x.y"}, "grantAPI \"x.y\" is not <group>/<version>"},
 		"namespace reads as null": {[]string{"--set", "argocd.applicationControllerServiceAccount=null/controller"}, "reads as a YAML value"},
 		"watching Secret kind":    {[]string{"--set", "watch.resources[0].kind=Secret"}, "must not name Secrets"},
 	} {
@@ -655,7 +655,7 @@ func TestObserveK8sChartArgoIdentityAndProductDomain(t *testing.T) {
 	if args := strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "); !strings.Contains(args, "--grant-api=clearance.example.org/v1") {
 		t.Errorf("grantAPI with a domain: %s", args)
 	}
-	if _, objs = rulesDoc("--set", "grantAPI=legacy.example.net/v1"); !strings.Contains(strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "), "--grant-api=legacy.example.net/v1") {
+	if _, objs = rulesDoc("--set", "grantAPI=legacy.example.net/v1", "--set", "productDomain="); !strings.Contains(strings.Join(toStrings(get(container(t, find(objs, "Deployment", "clearance-observe-k8s")), "args")), " "), "--grant-api=legacy.example.net/v1") {
 		t.Error("grantAPI as written with no domain")
 	}
 	if !strings.Contains(doc, "strip: [clearance.example.org/tree, clearance.example.org/release, argocd.argoproj.io/tracking-id, legacy.example.net/grant") {
@@ -729,7 +729,7 @@ func TestObserveK8sPreviousDefaultsRenderTheOldChartByteForByte(t *testing.T) {
 			}
 			// Compared as decoded documents (helm releases differ in how they space a render), with the rule set's text compared as
 			// bytes and the Deployment's checksum/rules, which is the hash of that text, included in the documents.
-			wantDocs, haveDocs := decodeDocs(t, string(golden)), decodeDocs(t, got)
+			wantDocs, haveDocs := decodeDocs(t, string(golden)), withoutDomainSetting(decodeDocs(t, got))
 			dropDetailFlag(t, haveDocs, "app-gate-api-prod,argocd-apps")
 			if len(wantDocs) < 10 || !reflect.DeepEqual(wantDocs, haveDocs) {
 				t.Errorf("the render differs from the old chart's (%d and %d documents)", len(wantDocs), len(haveDocs))

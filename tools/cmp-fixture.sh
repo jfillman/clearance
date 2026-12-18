@@ -114,6 +114,7 @@ fixture_render() {
     PARAM_VALUESJSON="$injected" PARAM_KUSTOMIZEDIR=configmap \
     CLEARANCE_URL="$fx_core_url" CLEARANCE_TOKEN_FILE="$fx_token" CLEARANCE_CHART_REPOS="$fx_chart_url" \
     CLEARANCE_WAIT_IMAGE=registry.example.test/clearance-wait:fixture CLEARANCE_CMP_CACHE_DIR="$cache" \
+    CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev CLEARANCE_DOMAIN_STEP=3 \
     "$@" ${fx_wrap[@]+"${fx_wrap[@]}"} "$bin" > "$out" 2> "$err")
   echo $?
 }

@@ -94,7 +94,7 @@ func TestNotesGroupDirectoryWarning(t *testing.T) {
 		"backstage url":     {[]string{"-f", valuesFile("minimal-values.yaml"), "--set", "backstage.url=https://backstage.example.com"}, false},
 	} {
 		args := append([]string{"template", "t", dir, "--namespace", "clearance", "--show-only", "templates/zz-probe.yaml"}, tc.args...)
-		out, err := exec.Command(bin, args...).CombinedOutput()
+		out, err := exec.Command(bin, withLegacyDomain(args)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: helm template: %v\n%s", name, err, out)
 		}

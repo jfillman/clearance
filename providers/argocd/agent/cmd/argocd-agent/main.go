@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -61,7 +62,7 @@ func run() error {
 		appLabel      = fs.String("app-label", env("CLEARANCE_APP_LABEL", ""), "the Application label that names the app a change is registered under (empty: the Application's own name)")
 		envLabel      = fs.String("env-label", env("CLEARANCE_ENV_LABEL", ""), "the Application label that names the environment (empty: none; the namespace's environment decides)")
 		relAnn        = fs.String("release-annotation", env("CLEARANCE_RELEASE_ANNOTATION", ""), "the annotation a chart renders its release id under (empty: only the plugin's own stamp is read)")
-		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md): the API group and prefix the gate moves to; empty: the legacy names, no migration")
+		domain        = fs.String("product-domain", os.Getenv(product.EnvDomain), "the product domain (N-7, docs/product-domain.md): the API group and prefix the gate moves to; the legacy domain by name: the legacy names, no migration. Required unless --grant-api names a group of its own")
 		domainStep    = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step, 1, 2 or 3 (default 1; ignored without --product-domain)")
 		apiURL        = fs.String("api-url", env("CLEARANCE_API_URL", ""), "clearance-api's URL (the grant feed, the keys)")
 		coreURL       = fs.String("core-url", env("CLEARANCE_CORE_URL", ""), "the core's URL (records, break-glass windows)")
@@ -128,14 +129,17 @@ func run() error {
 	} else {
 		return fmt.Errorf("--grant-api is <group>/<version>")
 	}
+	// SEP-5: no product domain is taken by default. An install that keeps its own ClearanceGrant group (--grant-api)
+	// keeps that group's names and needs none; any other stops here, before it reads or writes a grant.
+	if !product.Named(*domain) && grants.Group == product.LegacyDomain {
+		return errors.New(product.Unnamed(product.EnvLine, product.EnvStepLine(product.Step3)) +
+			". An install that keeps its own ClearanceGrant group names it with --grant-api instead")
+	}
 	pm, err := product.NewMigration(*domain, *domainStep)
 	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if w := product.UnsetWarning(*domain, product.ChartLine(product.LegacyDomain)); w != "" {
-		log.Warn(w)
-	}
 	legacyKube, err := agent.InCluster(grants, *argoNS)
 	if err != nil {
 		return err

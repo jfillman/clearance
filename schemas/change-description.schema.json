@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/change-description/v1.json",
+  "$id": "https://clearancehq.dev/schemas/change-description/v1.json",
   "title": "clearance.change-description/v1",
   "description": "The generic change description (SDK-1, docs/change-description.md): one change of any subject kind, as the core tiers it. internal/describe Parse decodes the same shape strictly and checks what a schema cannot: unique (type, id) items and canonical facts and attrs; internal/kinds Bind checks a description against its kind (DG-UNBOUND). The core derives every summary from items and never takes one from a caller.",
   "type": "object",

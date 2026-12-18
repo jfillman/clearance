@@ -85,8 +85,20 @@ func newDoctorFixture(t *testing.T) *doctorFixture {
 		"CLEARANCE_URL": f.core.srv.URL, "CLEARANCE_TOKEN_FILE": f.token, "CLEARANCE_CMP_CACHE_DIR": filepath.Join(dir, "cache"),
 		"CLEARANCE_CHART_REPOS": "https://git.example.test/org/charts.git, oci://registry.example.test/org/charts",
 		"CLEARANCE_WAIT_IMAGE":  "registry.example.test/clearance-wait:v1", NetnsEnv: "off", FSSandboxEnv: "off",
+		"CLEARANCE_PRODUCT_DOMAIN": "clearancehq.dev", "CLEARANCE_DOMAIN_STEP": "3",
 	}
 	return f
+}
+
+// SEP-5: doctor fails the settings when the sidecar names no product domain, with the lines to add.
+func TestDoctorNeedsAProductDomain(t *testing.T) {
+	f := newDoctorFixture(t)
+	delete(f.env, "CLEARANCE_PRODUCT_DOMAIN")
+	cs, _, code := f.run(t)
+	doctorWant(t, cs, "setting", levelFail, "CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev and CLEARANCE_DOMAIN_STEP=3")
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
 }
 
 func (f *doctorFixture) run(t *testing.T) ([]Check, string, int) {

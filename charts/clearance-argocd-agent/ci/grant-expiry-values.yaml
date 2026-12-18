@@ -1,5 +1,10 @@
 # The grant-expiry webhook enforcing, the admission policy in Deny, the agent HA with its status heartbeat and the
 # alerts (I-44). Example names only.
+# A new install: Clearance's product domain and only its names (docs/product-domain.md). The chart refuses to render
+# without a domain, and with a new one and no step.
+productDomain: clearancehq.dev
+domainMigration:
+  step: 3
 cluster: cluster-a
 apiURL: https://clearance-api.example.test
 coreURL: https://clearance.example.test

@@ -65,7 +65,7 @@ func TestTheVerifyPageRendersOnItsOwnPortRouteAndPolicy(t *testing.T) {
 		t.Errorf("policy: %v", get(np, "spec"))
 	}
 	assertHardened(t, objs)
-	text, _ := helm(t, "-f", valuesFile("verify-values.yaml"))
+	text, _ := helm(t, "-f", valuesFile("verify-values.yaml"), "--set", "productDomain=clearancehq.dev") // as the file is; the test files add the legacy domain
 	for _, banned := range []string{"hostAliases", ".local", "192.168.", "10.0.", "hangar"} {
 		if strings.Contains(text, banned) {
 			t.Errorf("the render carries %q", banned)

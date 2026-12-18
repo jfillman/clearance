@@ -13,21 +13,19 @@ page means subject kinds throughout.) Until SDK-1 the subject kinds were a close
 makes a change one shape whatever its subject kind, and a subject kind a document: a schema and CEL, never an
 executable.
 
-## Placeholder names
+## Names from the product domain
 
-Two names in this format wait for Clearance's own product domain (Y-55). Both derive from N-7's one product-domain
-setting, `internal/product` ([the product domain](product-domain.md)):
+Two names in this format come from Clearance's product domain, `clearancehq.dev` since 0.75.0. Both derive from N-7's one
+product-domain setting, `internal/product` ([the product domain](product-domain.md)):
 
-- **The schema base URL**, `schemas.SchemaBase` = `product.Default().SchemaBase()`, now
-  `https://clearance.hangarplatform.dev/schemas/`. It is a **placeholder**. The `$id` of
-  `change-description.schema.json` and `kind.schema.json` is `SchemaBase + name + "/v1.json"`, and the contract's
-  `x-clearance-published-schemas` is read from those files. `TestTheSchemaIDsComeFromTheBase` and
-  `TestContractIsCurrent` fail when either drifts from the setting.
-- **The first-party kind prefix**, `kinds.FirstPartyPrefix` = `product.Default().KindPrefix()`, now `dev.clearance.`.
-  It is a **placeholder**.
+- **The schema base URL**, `schemas.SchemaBase` = `product.Default().SchemaBase()`, now `https://clearancehq.dev/schemas/`.
+  The `$id` of `change-description.schema.json`, `kind.schema.json` and the other schemas in `schemas.SDK1Schemas` is
+  `SchemaBase + name + "/v1.json"`, and the contract's `x-clearance-published-schemas` is read from those files.
+  `TestTheSchemaIDsComeFromTheBase` and `TestContractIsCurrent` fail when either drifts from the setting.
+- **The first-party kind prefix**, `kinds.FirstPartyPrefix` = `product.Default().KindPrefix()`, now `dev.clearancehq.`.
 
-The switch is N-7's cutover: set `product.DefaultDomain`, run `go test ./schemas -update` (it rewrites the two
-`$id`s), then `go generate ./internal/server`. The schemas published before SDK-1 keep their own `$id`.
+Before 0.75.0 both were placeholders under the legacy names. The schemas published before SDK-1 (the evidence record's,
+for one) keep their own `$id`.
 
 ## The description
 
@@ -153,9 +151,8 @@ standard library alone, written from this page. A vector is added, never changed
 }
 ```
 
-- **`name`** is reverse-DNS. `dev.clearance.*` is reserved for first-party kinds. **It is a placeholder** for the
-  reversed product domain, which the owner has not decided yet (`kinds.FirstPartyPrefix`, from
-  `internal/product`).
+- **`name`** is reverse-DNS. `dev.clearancehq.*`, the reversed product domain, is reserved for first-party kinds
+  (`kinds.FirstPartyPrefix`, from `internal/product`).
   `manifest-tree` and `terraform-plan` are the built-in kinds' names.
 - **`root`** is `merkle/1` for every kind but the built-ins: `manifest-tree` version 1 declares `tree/1`, and
   `terraform-plan` version 1 declares `plan/1`.

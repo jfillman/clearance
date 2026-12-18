@@ -53,17 +53,31 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
 {{- end -}}
 
-{{- /* N-7: the product domain. productDomain when set, else the legacy group grantAPI names. */ -}}
+{{- /* N-7: grantAPI as written ("" by default), checked. */ -}}
+{{- define "observe.grantAPIRaw" -}}
+{{- $g := trim (toString (.Values.grantAPI | default "")) -}}
+{{- if and $g (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]+$" $g)) -}}{{ fail (printf "grantAPI %q is not <group>/<version>, for example grants.example.com/v1 (leave it empty for the product domain's group)" $g) }}{{- end -}}
+{{- $g -}}
+{{- end -}}
+{{- /* The group the gate's names start from: grantAPI's group, or the legacy domain when grantAPI is empty. */ -}}
+{{- define "observe.legacyGroup" -}}{{ (split "/" (include "observe.grantAPIRaw" .))._0 | default (include "observe.legacyDomain" .) }}{{- end -}}
+{{- /* N-7, SEP-5: the product domain: productDomain when set; with none, the group of a grantAPI of the install's own (it
+keeps that group's names). With neither the chart refuses to render: no default is taken. */ -}}
 {{- define "observe.domain" -}}
-{{- $d := toString (.Values.productDomain | default "") -}}
+{{- $d := trim (toString (.Values.productDomain | default "")) -}}
 {{- if $d -}}
 {{- if or (not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?)+$" $d)) (gt (len $d) 200) -}}{{ fail (printf "productDomain %q is not a lower-case DNS name of two or more labels, each at most 63 characters, at most 200 in all" $d) }}{{- end -}}
 {{- $d -}}
-{{- else -}}{{ (split "/" .Values.grantAPI)._0 }}{{- end -}}
+{{- else if ne (include "observe.legacyGroup" .) (include "observe.legacyDomain" .) -}}{{ include "observe.legacyGroup" . }}
+{{- else -}}
+{{- fail (printf "\n\nproductDomain is not set. The collector reads the ClearanceGrant group and the gate's annotations under it, and no default is taken in its place (docs/product-domain.md).\nAdd one line to this chart's values:\n  a new install:        productDomain: clearancehq.dev\n  an existing install:  productDomain: %s   (keeps the names it has today; docs/upgrade.md)\nSet the same domain on the clearance and clearance-argocd-agent charts. An install whose grantAPI names a ClearanceGrant group of its own needs no productDomain." (include "observe.legacyDomain" .)) -}}
 {{- end -}}
-{{- /* The ClearanceGrant group/version the collector reads: grantAPI as written, or with productDomain set the domain's group at grantAPI's version (as the Argo CD agent chart reads the domain from migration step 2). */ -}}
+{{- end -}}
+{{- /* The ClearanceGrant group/version the collector reads: with productDomain set, the domain's group at grantAPI's version
+(v1 when grantAPI is empty), as the Argo CD agent chart reads the domain from migration step 2; with none, grantAPI as written. */ -}}
 {{- define "observe.grantAPI" -}}
-{{- if .Values.productDomain -}}{{- $v := (split "/" .Values.grantAPI)._1 -}}{{- if not $v }}{{ fail "grantAPI must be <group>/<version>, for example example.com/v1, when productDomain is set" }}{{ end -}}{{ include "observe.domain" . }}/{{ $v }}{{- else -}}{{ .Values.grantAPI }}{{- end -}}
+{{- $raw := include "observe.grantAPIRaw" . -}}
+{{- if trim (toString (.Values.productDomain | default "")) -}}{{ include "observe.domain" . }}/{{ (split "/" $raw)._1 | default "v1" }}{{- else -}}{{ $_ := include "observe.domain" . }}{{ $raw }}{{- end -}}
 {{- end -}}
 
 {{- /* Argo CD's application controller (argocd.applicationControllerServiceAccount, <namespace>/<name>; the Argo CD agent chart's

@@ -1,0 +1,4 @@
+{{- /* SEP-5 (docs/product-domain.md): the legacy domain, which an existing install names to keep its names. The chart
+refuses to render without a product domain (observe.domain), unless grantAPI names a ClearanceGrant group of the
+install's own. */ -}}
+{{- define "observe.legacyDomain" -}}clearance.hangar.io{{- end -}}

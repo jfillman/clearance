@@ -2,6 +2,17 @@
 
 The core, api, web UI, Slack service, GRC service and hosted verify page. `values.yaml` documents every value; `docs/install.md` is the install guide.
 
+## Required: the product domain
+
+The chart refuses to render until `productDomain` is set; there is no default (`docs/product-domain.md`). A new install:
+
+```yaml
+productDomain: clearancehq.dev
+```
+
+An existing install names the legacy domain instead and keeps its names; the render's error and `docs/upgrade.md` (0.75.0)
+give the line. Set the same value on the agent and observe-k8s charts.
+
 ## Sync receiver: witness keys
 
 `sync.receive.witness.keys` is a list of witness cosignature verifier keys (public, one per line, as `clearance ledger keygen --witness`

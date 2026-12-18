@@ -139,8 +139,8 @@ func TestOpenShiftNotesPrintAValidPatch(t *testing.T) {
 	if err != nil {
 		t.Skip("helm is not on PATH")
 	}
-	dir := t.TempDir()
-	if out, err := exec.Command("cp", "-R", agentChartDir+"/.", dir).CombinedOutput(); err != nil {
+	dir := filepath.Join(t.TempDir(), "clearance-argocd-agent") // the chart's name: withLegacyDomain knows it by name
+	if out, err := exec.Command("cp", "-R", agentChartDir, dir).CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
 	notes := filepath.Join(dir, "templates", "NOTES.txt")
@@ -154,7 +154,7 @@ func TestOpenShiftNotesPrintAValidPatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := func(extra ...string) []string {
-		return append([]string{"template", "t", dir, "-n", "clearance-system", "-f", "testdata/argocd-agent-values.yaml"}, extra...)
+		return withLegacyDomain(append([]string{"template", "t", dir, "-n", "clearance-system", "-f", "testdata/argocd-agent-values.yaml"}, extra...))
 	}
 	off, err := exec.Command(bin, args()...).CombinedOutput()
 	if err != nil {

@@ -7,11 +7,11 @@ import (
 )
 
 func TestLegacyDefaults(t *testing.T) {
-	n := Default()
+	n := Names{}
 	if !n.Legacy() || n.Group() != "clearance.hangar.io" || n.Key("rendered") != "clearance.hangar.io/rendered" ||
 		n.PredicateType() != LegacyPredicateType || n.KindPrefix() != LegacyKindPrefix ||
 		n.CRD("clearancegrants") != "clearancegrants.clearance.hangar.io" {
-		t.Fatalf("the default is not the legacy names: %+v", n)
+		t.Fatalf("the zero value is not the legacy names: %+v", n)
 	}
 	m, err := NewMigration("", "")
 	if err != nil || m.Active() || m.Step != 0 || !m.StampLegacy() || m.StampNew() || !m.WriteLegacy() || m.WriteNew() ||
@@ -83,7 +83,8 @@ func TestEnv(t *testing.T) {
 func TestAcceptedPredicateTypes(t *testing.T) {
 	n, _ := New("clearance.example")
 	got := AcceptedPredicateTypes(n, Names{})
-	if !reflect.DeepEqual(got, []string{LegacyPredicateType, "https://clearance.example/change-attestation/v1"}) {
+	if !reflect.DeepEqual(got, []string{LegacyPredicateType, "https://clearancehq.dev/change-attestation/v1",
+		"https://clearance.example/change-attestation/v1"}) {
 		t.Fatal(got)
 	}
 }
@@ -102,24 +103,41 @@ func TestSchemaBaseFollowsTheDomain(t *testing.T) {
 	}
 }
 
-func TestUnsetWarning(t *testing.T) {
-	for _, d := range []string{"", "  "} {
-		w := UnsetWarning(d, ChartLine(LegacyDomain))
-		for _, want := range []string{"productDomain", EnvDomain, NextDefaultDomain, "set productDomain: clearance.hangar.io before"} {
-			if !strings.Contains(w, want) {
-				t.Errorf("%q: the warning lacks %q: %s", d, want, w)
-			}
-		}
+// The compiled-in default is clearancehq.dev (docs/adr/0004): what a new install is told to name, and the schema ids.
+func TestTheDefaultIsTheProductDomain(t *testing.T) {
+	n := Default()
+	if n.Legacy() || n.Group() != "clearancehq.dev" || n.PredicateType() != "https://clearancehq.dev/change-attestation/v1" ||
+		n.KindPrefix() != "dev.clearancehq." || n.SchemaBase() != "https://clearancehq.dev/schemas/" {
+		t.Fatalf("the default: %+v %s %s %s", n, n.PredicateType(), n.KindPrefix(), n.SchemaBase())
 	}
-	if w := UnsetWarning("", EnvLine(LegacyDomain)); !strings.Contains(w, "set CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io before") {
-		t.Errorf("the environment line: %s", w)
+	if got := AcceptedPredicateTypes(); !reflect.DeepEqual(got, []string{LegacyPredicateType, "https://clearancehq.dev/change-attestation/v1"}) {
+		t.Fatalf("a verifier with no domain accepts %v", got)
+	}
+}
+
+func TestUnnamed(t *testing.T) {
+	for _, d := range []string{"", "  "} {
+		if Named(d) {
+			t.Errorf("%q counts as named", d)
+		}
 	}
 	for _, d := range []string{LegacyDomain, "clearance.example"} {
-		if w := UnsetWarning(d, ChartLine(LegacyDomain)); w != "" {
-			t.Errorf("%q is set, and warned: %s", d, w)
+		if !Named(d) {
+			t.Errorf("%q does not count as named", d)
 		}
 	}
-	if _, err := New(NextDefaultDomain); err != nil {
-		t.Errorf("the announced default is not a product domain: %v", err)
+	m := Unnamed(ChartLine)
+	for _, want := range []string{"productDomain", EnvDomain, "a new install sets productDomain: clearancehq.dev;",
+		"an existing install keeps its names with productDomain: clearance.hangar.io"} {
+		if !strings.Contains(strings.ToLower(m), strings.ToLower(want)) {
+			t.Errorf("the message lacks %q: %s", want, m)
+		}
+	}
+	m = Unnamed(EnvLine, EnvStepLine(Step3))
+	for _, want := range []string{"sets CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev and CLEARANCE_DOMAIN_STEP=3;",
+		"with CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("the environment form lacks %q: %s", want, m)
+		}
 	}
 }

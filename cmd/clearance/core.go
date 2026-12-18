@@ -33,6 +33,12 @@ func coreCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		return 2
 	}
+	// No product domain is taken by default (SEP-5): the core signs under the domain it is given, and a default would
+	// change the predicate type of an install that relied on one.
+	if !product.Named(os.Getenv(product.EnvDomain)) {
+		fmt.Fprintln(stderr, "core:", product.Unnamed(product.EnvLine))
+		return 2
+	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	if *dev && !*mem {
 		fmt.Fprintln(stderr, "core: --insecure-dev-auth needs --memory")
@@ -73,9 +79,6 @@ func coreCmd(ctx context.Context, args []string, _, stderr io.Writer) int {
 		log.Warn("INSECURE: --insecure-dev-auth: every bearer token is accepted as the principal it names")
 		cfg.Auth = core.DevAuthenticator()
 		cfg.DevRecords = true // GET /v1/dev/records: other packages' tests read what the core recorded
-	}
-	if w := product.UnsetWarning(getenv(product.EnvDomain), product.ChartLine(product.LegacyDomain)); w != "" {
-		log.Warn("core: " + w)
 	}
 	cfg.Version = buildVersion()
 	if err := core.Run(ctx, cfg, log, nil); err != nil {

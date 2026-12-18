@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/agent-definition/v1.json",
+  "$id": "https://clearancehq.dev/schemas/agent-definition/v1.json",
   "title": "AgentDefinition",
   "description": "An agent definition: the durable envelope of an agent workload, kept in git and reviewed like any other change. Raising authority means a commit; a run can only narrow what is here. Clearance validates a definition against this schema, decides each pin and tiers a definition change.",
   "type": "object",
