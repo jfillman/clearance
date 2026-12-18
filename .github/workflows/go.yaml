@@ -16,6 +16,9 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history, so tools/fuzz-changed.sh can find the merge base of a pull request.
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           # Pinned to the newest 1.26 patch (govulncheck fails on standard-library vulnerabilities fixed in later
@@ -82,9 +85,17 @@ jobs:
           done
           ! grep -E 'is not installed|is not on PATH' "$RUNNER_TEMP/real-binary.log"
       # Fuzz the parsers (section 12): every Fuzz* target in the module, 10s each (tools/fuzz-all.sh finds them), but
-      # the plugin's path and parameter targets, which cmp.yaml's cmp-fuzz job runs for 30s each.
-      - run: tools/fuzz-all.sh 10s
+      # the plugin's path and parameter targets, which cmp.yaml's cmp-fuzz job runs for 30s each. A pull request fuzzes
+      # only the targets its change can reach (tools/fuzz-changed.sh), so a find in untouched code does not fail it;
+      # pushes and release calls fuzz everything, and fuzz-nightly.yaml fuzzes everything for longer (A-98).
+      - if: github.event_name != 'pull_request'
+        run: tools/fuzz-all.sh 10s
         env:
+          FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
+      - if: github.event_name == 'pull_request'
+        run: tools/fuzz-changed.sh "origin/$BASE_REF" 10s
+        env:
+          BASE_REF: ${{ github.base_ref }}
           FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
   # The plugin's image smoke test, upgrade test, fuzzing, soak and HA checks are .github/workflows/cmp.yaml, which the
