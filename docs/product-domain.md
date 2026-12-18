@@ -195,8 +195,9 @@ change, with its own release before 1.0:
 - the grant-expiry webhook's name (the audit annotation's prefix) and the chart's pod annotation
   `clearance.hangar.io/gate-rule-checksum`;
 - observe-k8s: `productDomain` moves its grant API (at `grantAPI`'s version) and its annotation names to `D` and `D/...`; an annotation
-  name set in `rules.annotations` is used as written. At step 1 leave `productDomain` empty, or set to the legacy group by
-  name, and set it to `D` at step 2, before step 3 removes the legacy grants;
+  name set in `rules.annotations` is used as written. At step 1 set `productDomain` to the legacy domain by name (an empty
+  `productDomain` refuses to render from 0.75.0, unless `grantAPI` names a group of the install's own: then that group stays
+  until step 2), and set it to `D` at step 2, before step 3 removes the legacy grants;
 - observe-k8s's own annotations, which do not follow `productDomain`: `observe-k8s.clearance.hangar.io/beat` (the heartbeat),
   `/body-stripped` and `/body-dropped-oversize` (what its receiver did to an audit event's body);
 
