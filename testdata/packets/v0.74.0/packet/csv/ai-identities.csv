@@ -1,0 +1,2 @@
+agent,principals,model_versions_claimed,records,allowed,denied,changes_proposed,provenance,first_ts,last_ts
+fixture-agent,user:fixture-user,,2,2,0,,,2026-12-18T03:39:52Z,2026-12-18T03:39:52Z

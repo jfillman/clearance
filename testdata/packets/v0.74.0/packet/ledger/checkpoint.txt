@@ -1,0 +1,6 @@
+sep5-fixture-log
+12
+CORvV7DvrVuCAzDWs6o/Tstjmdst90Gw7L4lwWQU5ac=
+
+— sep5-fixture-log 14CfUOCbcYFIb1ymfnohLjLdavuVeoE0efMTjpCfD5hkl2WXClvwx1WvpnHBMJMAusBkaPcp53MHNl8zNAD/SthSFAk=
+— sep5-fixture-witness f6ineQAAAABrJKsLCP5axiHCLgkMDIZ6RlFPpJO3+tjPYwj3Lx9JtkTz3MRT2M9fhHPaeyhxyeM8w9Nv4fzK9oXvdGWlGFOlcedhCQ==

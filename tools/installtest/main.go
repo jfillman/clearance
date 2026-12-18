@@ -259,7 +259,8 @@ func (t *tester) decision(ctx context.Context, nonce string) (string, string) {
 	return fmt.Sprint(res.Record.Seq), res.Record.Hash
 }
 
-// change registers a tier-0 change (a docs-only path, no objects) and expects the gate's policy to clear it.
+// change registers a tier-0 change (a docs-only path, no objects), expects the gate's policy to clear it, and reports
+// it applied (a deploy.outcome).
 func (t *tester) change(ctx context.Context, nonce string) {
 	head := sha("installtest-head-" + nonce)[:40]
 	body := map[string]any{"app": "installtest-app", "env": "prod", "cluster": "installtest",
@@ -278,8 +279,26 @@ func (t *tester) change(ctx context.Context, nonce string) {
 	if c.ClearedBy != nil {
 		by = *c.ClearedBy
 	}
-	t.check("change.cleared-by-policy", err == nil && c.State == "cleared" && by == "policy" && c.Tier <= 1,
-		fmt.Sprintf("HTTP %d change %s tier %d state %q cleared_by %s %s", code, c.ID, c.Tier, c.State, by, errText(err)))
+	if !t.check("change.cleared-by-policy", err == nil && c.State == "cleared" && by == "policy" && c.Tier <= 1,
+		fmt.Sprintf("HTTP %d change %s tier %d state %q cleared_by %s %s", code, c.ID, c.Tier, c.State, by, errText(err))) {
+		return
+	}
+	// The deploy reports the cleared tree applied: with an attestation key, the core signs a change attestation for it.
+	tree := body["treeDigest"].(string)
+	digest := strings.TrimPrefix(tree, "sha256:")
+	rec := map[string]any{"provider": "installtest", "kind": "deploy.outcome", "record": map[string]any{
+		"app": "installtest-app", "target": "installtest/gitops#1@" + head[:7], "result": "applied",
+		"change":      map[string]any{"id": c.ID, "tree": tree, "head": head},
+		"subject":     map[string]any{"kind": "manifest-tree", "name": "installtest-app/prod", "digests": map[string]any{"sha256": digest, "gitCommit": head}},
+		"destination": map[string]any{"cluster": "installtest", "environment": "prod", "application": "installtest-app-prod"},
+		"outcome":     map[string]any{"applied": true, "observed_revision": head, "digests": map[string]any{"sha256": digest}, "health": "Healthy"}}}
+	var ref struct {
+		Seq  int64  `json:"seq"`
+		Hash string `json:"hash"`
+	}
+	code, err = t.call(ctx, "POST", t.core+"/v1/records", rec, true, &ref)
+	t.check("change.outcome-recorded", err == nil && ref.Hash != "",
+		fmt.Sprintf("HTTP %d deploy.outcome for %s: seq %d %s", code, c.ID, ref.Seq, errText(err)))
 }
 
 // apiReads reads the decision record and the chain's verdict from clearance-api.

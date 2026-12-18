@@ -115,6 +115,7 @@ jobs:
           set -euo pipefail
           docker build --build-arg VERSION=ci -t clearance:ci .
           docker build --target installtest -t installtest:ci .
+          docker build -f providers/argocd/agent/Dockerfile --build-arg VERSION=ci -t clearance-argocd-agent:ci .
           docker image ls clearance:ci
       # The api Deployment runs `clearance api` (R-2b). Until that subcommand is in the binary, the install test
       # runs with api.enabled=false and says so; once it lands, the api is installed and checked automatically.
@@ -136,7 +137,9 @@ jobs:
           set -euo pipefail
           . tools/retry.sh
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
-      - run: kind load docker-image clearance:ci installtest:ci --name clearance
+      - run: kind load docker-image clearance:ci installtest:ci clearance-argocd-agent:ci --name clearance
+      # SEP-5: the agent chart beside the core, as a new install with the product domain: clearancegrants.<domain> and no
+      # other ClearanceGrant CRD, and the change attestation signed with the domain's predicate type.
       - name: install test
         env:
           CHART: charts/clearance
@@ -144,4 +147,42 @@ jobs:
           IMAGE_TAG: ci
           INSTALLTEST_IMAGE: installtest:ci
           API: ${{ steps.api.outputs.enabled }}
+          AGENT_CHART: charts/clearance-argocd-agent
+          AGENT_IMAGE_REPO: clearance-argocd-agent
+          AGENT_IMAGE_TAG: ci
         run: tools/chart-install-test/run.sh
+
+  # SEP-5: a second install, with the admission policy on and the gate enforcing: a protected namespace holds an app's
+  # write that no clearance covers, then admits it once the change is cleared and the agent has written its grant
+  # (tools/chart-install-test/gate.sh).
+  gate:
+    runs-on: ubuntu-latest
+    needs: render
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: build the core and agent images
+        run: |
+          set -euo pipefail
+          docker build --build-arg VERSION=ci -t clearance:ci .
+          docker build -f providers/argocd/agent/Dockerfile --build-arg VERSION=ci -t clearance-argocd-agent:ci .
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
+      - run: kind load docker-image clearance:ci clearance-argocd-agent:ci --name clearance
+      - name: gate test
+        env:
+          CHART: charts/clearance
+          IMAGE_REPO: clearance
+          IMAGE_TAG: ci
+          AGENT_CHART: charts/clearance-argocd-agent
+          AGENT_IMAGE_REPO: clearance-argocd-agent
+          AGENT_IMAGE_TAG: ci
+        run: tools/chart-install-test/gate.sh

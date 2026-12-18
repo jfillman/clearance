@@ -1,0 +1,9 @@
+coverage,checkpointed,recorded_not_checkpointed,not_recorded,total
+authorized-and-verified,10,0,0,10
+observed-not-attributed,2,0,0,2
+out-of-band-detected,0,0,0,0
+coverage-unavailable,0,0,0,0
+break-glass,0,0,0,0
+attempted-refused,0,0,0,0
+recorded-not-gated,0,0,0,0
+TOTAL,12,0,0,12

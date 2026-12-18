@@ -1,0 +1,6 @@
+scope,collector,state,clean,cleared_and_verified,seen_not_cleared,could_not_see_seconds,window_verified,text,observations,source_verified,source_verified_later
+fixture-cluster,true,healthy,true,0,0,0,true,"Scope fixture-cluster, 2026-12-18T03:39:52Z to 2026-12-18T03:41:00Z: feed healthy.
+Cleared and verified: 0.
+Seen, not cleared: 0.
+No exceptions, and every feed was healthy for the whole window.
+",0,0,0

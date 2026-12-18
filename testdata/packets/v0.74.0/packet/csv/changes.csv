@@ -1,0 +1,3 @@
+change,app,env,place,subject_kind,subject_sha256,git_commit,tier,operational_class,state,request_seq,clear_seq,cleared_by,applied,matched,reported_by,conformance,rollback,failed,exception_seqs
+ch-761725f60b12d972,fixture-app,prod,fixture-cluster,manifest-tree,6f70e805e931d2a66b550d6ddd1b557aaf192b82a408bdd75e6fa7e2ed0d1253,47e2a0adb158d7a79abf7b2f93c3e92083a9bd06,0,none,applied,3,4,policy,true,,fixture-deploy,,,false,
+ch-7aa5f59e8dca4481,fixture-app,prod,fixture-cluster,manifest-tree,2fbcc704d3e3ec5aef57f83bfcc3c8f171fe288c945cd168ef75cd679746da19,ebf7e4c9de5342cf043d2c9094178a121be8569d,0,none,applied,6,7,policy,true,,fixture-deploy,,,false,

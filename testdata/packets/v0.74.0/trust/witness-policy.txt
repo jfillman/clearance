@@ -1,0 +1,2 @@
+witness sep5-fixture-witness sep5-fixture-witness+7fa8a779+BIyykJFajMPKWqmfrrocFaPcwfBmMhEgV0VP0kUkeNb8 https://witness.example.test
+quorum sep5-fixture-witness
