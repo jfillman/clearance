@@ -31,7 +31,7 @@ kubectl create namespace clearance
 # The core's DSN, as a Secret you manage (key uri). Or turn on cnpg.enabled and skip this.
 kubectl -n clearance create secret generic clearance-db --from-literal=uri='postgres://clearance:...@db:5432/clearance'
 
-helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.27.0 -n clearance -f values.yaml
+helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
 helm test clearance -n clearance --logs        # chain verify
 ```
 
@@ -167,7 +167,7 @@ unset, so the core's default applies. Lists are joined with commas.
 
 | Value | Variable | Meaning |
 |---|---|---|
-| `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error gives the line to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](product-domain.md). |
+| `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error says what to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](product-domain.md). |
 | `providers` | `CLEARANCE_PROVIDERS` | The registered providers, `{name, version, principals, kinds?, intent_capture?, definitions?, conformance?}` ([core.md](core.md#registered-providers-clearance_providers)). Without one nobody may evaluate or record. `definitions: true` (one provider at most) may publish its cluster-pinned agent definitions. |
 | `verifiers` | `CLEARANCE_VERIFIERS` | Principal globs that may register changes and ask for provenance. |
 | `delegates` | `CLEARANCE_DELEGATES` | Principal globs that may act for a person they name. |

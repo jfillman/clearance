@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/providers/argocd/crd"
 )
 
@@ -175,8 +176,12 @@ func TestTheChartsRefuseAnUnnamedDomain(t *testing.T) {
 				t.Errorf("%s %v rendered", c.name, extra)
 				continue
 			}
-			want := []string{"productDomain is not set", "a new install:        productDomain: clearancehq.dev",
-				"an existing install:  productDomain: clearance.hangar.io", "docs/upgrade.md"}
+			// The core chart writes no legacy name in its templates (namecheck), so its line points to docs/upgrade.md.
+			legacy := "an existing install:  productDomain: clearance.hangar.io"
+			if c.chart == "clearance" {
+				legacy = "an existing install:  productDomain: <the legacy domain>"
+			}
+			want := []string{"productDomain is not set", "a new install:        productDomain: clearancehq.dev", legacy, "docs/upgrade.md"}
 			if c.chart == "clearance-argocd-agent" {
 				want = append(want, "domainMigration.step: 3")
 			}
@@ -519,5 +524,33 @@ func TestNotesNameTheProductDomain(t *testing.T) {
 		if strings.Contains(text, "WARNING: productDomain") {
 			t.Errorf("%s %v: the notes still warn", c.chart, c.args)
 		}
+	}
+}
+
+// SEP-5: the core and observe-k8s charts know the legacy domain by its sha256 (the name itself is in no template:
+// internal/tools/namecheck), and observe-k8s reads the name from its values (legacyDomain, fixed). Both are
+// internal/product.LegacyDomain, and observe-k8s refuses any other legacyDomain.
+func TestTheChartsLegacyDomainIsTheProducts(t *testing.T) {
+	sum := sha256.Sum256([]byte(product.LegacyDomain))
+	digest := hex.EncodeToString(sum[:])
+	for _, f := range []string{"../../../charts/clearance/templates/product-domain.yaml", observeChartDir + "/templates/product-domain.yaml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), `"`+digest+`"`) {
+			t.Errorf("%s does not compare against the sha256 of %s (%s)", f, product.LegacyDomain, digest)
+		}
+	}
+	out, err := helmChart(t, "clearance-observe-k8s", "clearance-system", "-f", observeChartDir+"/ci/minimal-values.yaml", "--set", "productDomain=clearancehq.dev")
+	if err != nil {
+		t.Fatalf("observe-k8s with productDomain: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, product.LegacyDomain+"/grant") {
+		t.Errorf("observe-k8s does not strip the legacy stamps (%s/grant):\n%s", product.LegacyDomain, out)
+	}
+	out, err = helmChart(t, "clearance-observe-k8s", "clearance-system", "-f", observeChartDir+"/ci/minimal-values.yaml", "--set", "productDomain=clearancehq.dev", "--set", "legacyDomain=clearance.example")
+	if err == nil || !strings.Contains(out, "is not the legacy domain") {
+		t.Errorf("observe-k8s took another legacyDomain (err %v):\n%s", err, out)
 	}
 }

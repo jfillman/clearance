@@ -10,8 +10,8 @@ The chart refuses to render until `productDomain` is set; there is no default (`
 productDomain: clearancehq.dev
 ```
 
-An existing install names the legacy domain instead and keeps its names; the render's error and `docs/upgrade.md` (0.75.0)
-give the line. Set the same value on the agent and observe-k8s charts.
+An existing install names the legacy domain instead and keeps its names; `docs/upgrade.md` (0.75.0) gives the line,
+which the render's error points to. Set the same value on the agent and observe-k8s charts.
 
 ## Sync receiver: witness keys
 

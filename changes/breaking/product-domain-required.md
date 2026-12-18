@@ -11,7 +11,8 @@
   before they touch anything, and the error gives both lines. The agent chart also refuses a new domain without
   `domainMigration.step`, which no longer defaults to 1 (an install on step 1 by default writes `step: 1`). `grantAPI` is
   empty by default on the agent and observe-k8s charts (the domain's group at `v1`); an install whose `grantAPI` names a
-  ClearanceGrant group of its own keeps that group's names and needs no `productDomain`. Run without a chart, the core, the
+  ClearanceGrant group of its own keeps that group's names and needs no `productDomain`. The observe-k8s chart carries the
+  legacy domain as a fixed value, `legacyDomain`, which it refuses to take with any other value. Run without a chart, the core, the
   api, the Argo CD agent, the grant-expiry webhook and observe-k8s exit at start with the same lines (`CLEARANCE_PRODUCT_DOMAIN`);
   the plugin stays up and refuses each render with them, and serves no last-known-good render in its place. Nothing looks
   in the store or on the cluster to guess the kind of install.

@@ -140,7 +140,7 @@ audience: clearance
 
 # The product domain (N-7, docs/product-domain.md). REQUIRED: the chart refuses to render while it is empty, and takes no
 # default. A new install sets productDomain: clearancehq.dev. An existing install sets the legacy domain by name, which
-# keeps the names it has (the line is in docs/upgrade.md and in the render's error). The core signs change attestations
+# keeps the names it has (the line is in docs/upgrade.md, which the render's error points to). The core signs change attestations
 # with https://<productDomain>/change-attestation/v1 (the legacy type with the legacy domain), and the api's verifier
 # accepts it beside the legacy type, which every verifier always accepts. Set the same value on the agent and observe-k8s
 # charts.

@@ -1,4 +1,10 @@
-{{- /* SEP-5 (docs/product-domain.md): the legacy domain, which an existing install names to keep its names. The chart
+{{- /* SEP-5 (docs/product-domain.md): the legacy domain (values.yaml legacyDomain, fixed), which an existing install names to keep its names. The chart
 refuses to render without a product domain (observe.domain), unless grantAPI names a ClearanceGrant group of the
 install's own. */ -}}
-{{- define "observe.legacyDomain" -}}clearance.hangar.io{{- end -}}
+{{- define "observe.legacyDomain" -}}
+{{- $l := toString (.Values.legacyDomain | default "") -}}
+{{- /* The chart compares a digest so that the legacy name is written once, in values.yaml (internal/tools/namecheck);
+internal/tools/charttest checks the digest against internal/product.LegacyDomain. */ -}}
+{{- if ne (sha256sum $l) "51e650fd51242e62e3ca76fcc583be5fddb891dd08da82f1d5c6d9a39741d90e" -}}{{ fail (printf "legacyDomain %q is not the legacy domain: it is fixed, not a setting; remove it from your values (set productDomain instead)" $l) }}{{- end -}}
+{{- $l -}}
+{{- end -}}
