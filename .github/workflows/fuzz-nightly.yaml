@@ -1,0 +1,60 @@
+name: fuzz-nightly
+# Every fuzz target in the module, the plugin's included, for 2 minutes each (A-98). Pull requests fuzz only what their
+# change can reach (go.yaml, tools/fuzz-changed.sh), so this run is where a find in untouched code shows up. A find
+# opens an issue labelled fuzz-find (or comments on the open one) and uploads the failing inputs; to keep it as a
+# regression test, commit the input under the package's testdata/fuzz/ with the fix.
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-nightly
+  cancel-in-progress: false
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      # The same helm and kustomize as the go job, for targets that run the real binaries.
+      - run: |
+          tools/install-cmp-tools.sh "$RUNNER_TEMP/cmp-tools"
+          echo "$RUNNER_TEMP/cmp-tools" >> "$GITHUB_PATH"
+      - id: fuzz
+        run: |
+          set -o pipefail
+          tools/fuzz-all.sh 2m 2>&1 | tee "$RUNNER_TEMP/fuzz.log"
+        env:
+          FUZZ_KEEP_GOING: "1"
+      - if: failure() && steps.fuzz.outcome == 'failure'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: fuzz-inputs
+          path: "**/testdata/fuzz/**"
+          if-no-files-found: warn
+      - if: failure() && steps.fuzz.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          found=$(grep -E '^fuzz-all: FAILED ' "$RUNNER_TEMP/fuzz.log" | sed 's/^fuzz-all: FAILED /- /' || true)
+          [ -n "$found" ] || found="- (no target named; see the run log)"
+          body=$(printf 'The nightly fuzz run failed: %s\n\n%s\n\nThe failing inputs are in the run'"'"'s fuzz-inputs artifact. Reproduce with `go test -run '"'"'<Target>/<input>'"'"' <package>` after copying the input into the package'"'"'s testdata/fuzz/<Target>/.\n' "$RUN_URL" "$found")
+          gh label create fuzz-find --color B60205 --description "Found by the nightly fuzz run" 2>/dev/null || true
+          open=$(gh issue list --label fuzz-find --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "Nightly fuzzing found a failing input" --label fuzz-find --body "$body"
+          fi

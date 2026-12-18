@@ -5,7 +5,8 @@
 #   tools/fuzz-all.sh [FUZZTIME] [PACKAGE...]
 #
 # With packages, only their targets run (the cmp-fuzz job: the plugin's path and parameter handling, longer). FUZZ_EXCLUDE
-# is an extended regexp of import paths to leave out (the go job leaves out what cmp-fuzz runs).
+# is an extended regexp of import paths to leave out (the go job leaves out what cmp-fuzz runs). FUZZ_KEEP_GOING=1 runs
+# every target and fails at the end, naming each target that failed (the nightly run, so one find hides no other).
 set -euo pipefail
 fuzztime="${1:-10s}"
 shift $(($# > 0 ? 1 : 0))
@@ -13,6 +14,7 @@ shift $(($# > 0 ? 1 : 0))
 # "context deadline exceeded" with nothing found. Cap it; a crasher is still written (minimized as far as it got).
 minimize="${FUZZ_MINIMIZE_TIME:-5s}"
 count=0
+failed=()
 # deadline_only OUT NAME: the run's only failure is NAME's, and its only message is "context deadline exceeded".
 deadline_only() {
   local fails msgs
@@ -48,7 +50,10 @@ for pkg in $pkgs; do
         echo "fuzz-all: $name ended on -fuzztime with only the fuzzer's own deadline error (no finding); passing"
       else
         rm -f "$out" "$mark"
-        exit 1
+        if [ -z "${FUZZ_KEEP_GOING:-}" ]; then exit 1; fi
+        failed+=("$pkg $name")
+        count=$((count + 1))
+        continue
       fi
     fi
     rm -f "$out" "$mark"
@@ -60,3 +65,7 @@ if [ "$count" -eq 0 ]; then
   exit 1
 fi
 echo "fuzz-all: $count targets"
+if [ "${#failed[@]}" -gt 0 ]; then
+  printf 'fuzz-all: FAILED %s\n' "${failed[@]}"
+  exit 1
+fi
