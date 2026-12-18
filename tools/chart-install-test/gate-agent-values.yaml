@@ -1,0 +1,27 @@
+# The gate test (tools/chart-install-test/gate.sh): the agent chart as a new install (productDomain, set by gate.sh from
+# charts/clearance/ci/install-values.yaml, with domainMigration.step 3), the admission policy on and the gate enforcing
+# (gate.enforce: the binding Denies). No Argo CD is installed: its application controller is a service account that
+# gate.sh impersonates to write the protected namespace app-a.
+domainMigration:
+  step: 3
+cluster: gate-kind
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+argocd:
+  namespace: argocd
+  projects: [gate]
+  applicationControllerServiceAccount: argocd/argocd-application-controller
+protectedNamespaces: [app-a]
+admission:
+  enabled: true
+gate:
+  enforce: true
+grantExpiry:
+  # No grant-expiry webhook here (it needs cert-manager); its absence is accepted for this test only. The test does not
+  # depend on expiry: its grant is minutes old.
+  acceptResidualRisk: true
+grantInterval: 10s
+image:
+  repository: clearance-argocd-agent
+  tag: ci
+  pullPolicy: Never

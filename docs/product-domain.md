@@ -229,6 +229,15 @@ steps 1, 2 and 3, the rollbacks, the guard refusing while a legacy-only object e
 legacy CRD), the agent's unit tests (`internal/providers/argocd/agent/domain_test.go`), the plugin's
 (`providers/argocd/cmp/domain_test.go`), the webhook's and the chart's.
 
+A new install with `clearancehq.dev` is checked on a kind cluster in CI (`.github/workflows/chart.yaml`). The `install`
+job installs the core and the agent chart with the two lines (`tools/chart-install-test/run.sh`): the cluster then holds
+`clearancegrants.clearancehq.dev` and no other ClearanceGrant CRD, and the change attestation the core signs carries
+`https://clearancehq.dev/change-attestation/v1`. The `gate` job is a second install with the admission policy on and the
+gate enforcing (`tools/chart-install-test/gate.sh`): the protected namespace refuses an app's write while no clearance
+covers it, and admits the same write once the change is cleared and the agent has written its grant. A packet signed by
+the previous release (`testdata/packets/v0.74.0`, legacy predicate type) still verifies
+(`cmd/clearance/verify_previous_release_test.go`).
+
 ## The guard against new Hangar names
 
 `internal/tools/namecheck` fails CI on any line naming Hangar (`hangar.io`, `hangarplatform`, `Hangar ` as a word) beyond a

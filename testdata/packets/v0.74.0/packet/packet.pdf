@@ -1,0 +1,206 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Title (Clearance evidence packet) /Producer (clearance) >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 7044 >>
+stream
+BT /F2 14.0 Tf 40.00 793.89 Td (CLEARANCE EVIDENCE PACKET) Tj ET
+BT /F1 8.0 Tf 40.00 773.89 Td (Window: 2026-12-18T03:39:52Z to 2026-12-18T03:41:00Z \(UTC, from inclusive, to exclusive\)) Tj ET
+BT /F1 8.0 Tf 40.00 763.89 Td (Generated: 2026-12-18T03:41:15Z by clearance v0.74.0) Tj ET
+BT /F1 8.0 Tf 40.00 753.89 Td (Observation scopes: fixture-cluster) Tj ET
+BT /F1 8.0 Tf 40.00 743.89 Td (Mappings: soc2/2017, soc2/2027-draft) Tj ET
+BT /F1 8.0 Tf 40.00 733.89 Td (Chain: 12 records, head 917c99ebe07ef364f9e49f83416fc2e88ea22b55d30df6b4bda7d8399daa3cdd, verified from) Tj ET
+BT /F1 8.0 Tf 40.00 723.89 Td (       genesis by the job) Tj ET
+BT /F1 8.0 Tf 40.00 713.89 Td (Records: 12 in the window; 12 carried in full \(seq 0 to 11, and context\)) Tj ET
+BT /F2 11.0 Tf 40.00 693.89 Td (COVERAGE STATEMENT) Tj ET
+BT /F1 8.0 Tf 40.00 683.89 Td (===========================================================================================================) Tj ET
+BT /F1 8.0 Tf 40.00 673.89 Td (12 records in the window; authorized-and-verified 10; observed-not-attributed 2; out-of-band-detected 0;) Tj ET
+BT /F1 8.0 Tf 40.00 663.89 Td (coverage-unavailable 0; break-glass 0; attempted-refused 0; recorded-not-gated 0. Every observed scope had) Tj ET
+BT /F1 8.0 Tf 40.00 653.89 Td (a healthy feed for the whole window.) Tj ET
+BT /F2 9.0 Tf 40.00 633.89 Td (Records by coverage state \(every state is listed, at zero too\)) Tj ET
+BT /F2 8.0 Tf 40.00 623.89 Td (coverage                   checkpointed recorded-not-ckpt not-recorded total) Tj ET
+BT /F1 8.0 Tf 40.00 613.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 603.89 Td (authorized-and-verified    10           0                 0            10) Tj ET
+BT /F1 8.0 Tf 40.00 593.89 Td (observed-not-attributed    2            0                 0            2) Tj ET
+BT /F1 8.0 Tf 40.00 583.89 Td (out-of-band-detected       0            0                 0            0) Tj ET
+BT /F1 8.0 Tf 40.00 573.89 Td (coverage-unavailable       0            0                 0            0) Tj ET
+BT /F1 8.0 Tf 40.00 563.89 Td (break-glass                0            0                 0            0) Tj ET
+BT /F1 8.0 Tf 40.00 553.89 Td (attempted-refused          0            0                 0            0) Tj ET
+BT /F1 8.0 Tf 40.00 543.89 Td (recorded-not-gated         0            0                 0            0) Tj ET
+BT /F1 8.0 Tf 40.00 533.89 Td (TOTAL                      12           0                 0            12) Tj ET
+BT /F2 9.0 Tf 40.00 513.89 Td (Degraded and blind windows) Tj ET
+BT /F2 8.0 Tf 40.00 503.89 Td (kind         scope          from                 to                   len       reason) Tj ET
+BT /F1 8.0 Tf 40.00 493.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 483.89 Td (\(none\)) Tj ET
+BT /F2 9.0 Tf 40.00 463.89 Td (Observation health by scope) Tj ET
+BT /F1 8.0 Tf 40.00 453.89 Td (Scope fixture-cluster, 2026-12-18T03:39:52Z to 2026-12-18T03:41:00Z: feed healthy.) Tj ET
+BT /F1 8.0 Tf 40.00 443.89 Td (Cleared and verified: 0.) Tj ET
+BT /F1 8.0 Tf 40.00 433.89 Td (Seen, not cleared: 0.) Tj ET
+BT /F1 8.0 Tf 40.00 423.89 Td (No exceptions, and every feed was healthy for the whole window.) Tj ET
+BT /F1 8.0 Tf 40.00 403.89 Td (  feed fixture-audit: worst healthy, now healthy, blind 0s, degraded 0s, stale false) Tj ET
+BT /F1 8.0 Tf 40.00 393.89 Td (  1. Cleared and verified: 0.) Tj ET
+BT /F1 8.0 Tf 40.00 383.89 Td (  2. Seen, not cleared: 0.) Tj ET
+BT /F1 8.0 Tf 40.00 373.89 Td (  3. Could not see: 0 seconds in 0 stretch\(es\) a feed was blind or degraded; 0 audit gap\(s\).) Tj ET
+BT /F1 8.0 Tf 40.00 363.89 Td (  Source verified: 0 of 0 observations \(0 by the delivery's own verification, 0 by a later verification of) Tj ET
+BT /F1 8.0 Tf 40.00 353.89 Td (  the same event\).) Tj ET
+BT /F2 11.0 Tf 40.00 333.89 Td (CONTROL ASSERTIONS) Tj ET
+BT /F1 8.0 Tf 40.00 323.89 Td (===========================================================================================================) Tj ET
+BT /F1 8.0 Tf 40.00 313.89 Td (Each assertion rests on fields the writer verified. A record that supports it only through a claimed field) Tj ET
+BT /F1 8.0 Tf 40.00 303.89 Td (is counted as claimed-only and is not support.) Tj ET
+BT /F2 9.0 Tf 40.00 283.89 Td (soc2/2017 CC8.1) Tj ET
+BT /F1 8.0 Tf 40.00 273.89 Td (Change management: the entity authorizes, designs, develops or acquires, configures, documents, tests,) Tj ET
+BT /F1 8.0 Tf 40.00 263.89 Td (approves and implements changes to infrastructure, data, software and procedures) Tj ET
+BT /F2 8.0 Tf 40.00 253.89 Td (status               ok/pop   claimed  failed  assertion) Tj ET
+BT /F1 8.0 Tf 40.00 243.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 233.89 Td (met                  2/2      0        0       Every change that was applied was cleared by the gate,) Tj ET
+BT /F1 8.0 Tf 40.00 223.89 Td (                                               under a recorded tier, before it was applied.) Tj ET
+BT /F1 8.0 Tf 40.00 213.89 Td (not-evidenced        0/0      0        0       Every human-cleared change was approved by distinct) Tj ET
+BT /F1 8.0 Tf 40.00 203.89 Td (                                               subjects the approval route checked were people, none) Tj ET
+BT /F1 8.0 Tf 40.00 193.89 Td (                                               automation.) Tj ET
+BT /F1 8.0 Tf 40.00 183.89 Td (claimed-only         0/2      2        0       What a deployment applied is the digest that was cleared) Tj ET
+BT /F1 8.0 Tf 40.00 173.89 Td (                                               \(manifest tree or saved plan\).) Tj ET
+BT /F1 8.0 Tf 40.00 163.89 Td (not-evidenced        0/0      0        0       Every failed change was rolled back.) Tj ET
+BT /F1 8.0 Tf 40.00 153.89 Td (met                  1/1      0        0       No change landed outside a clearance, in a window whose) Tj ET
+BT /F1 8.0 Tf 40.00 143.89 Td (                                               observation feeds were verified.) Tj ET
+BT /F1 8.0 Tf 40.00 133.89 Td (met                  12/12    0        0       The records this packet rests on are under a witnessed) Tj ET
+BT /F1 8.0 Tf 40.00 123.89 Td (                                               ledger checkpoint.) Tj ET
+BT /F1 8.0 Tf 40.00 113.89 Td (  cc8.1-applied-is-cleared: see seq 5 8) Tj ET
+BT /F2 9.0 Tf 40.00 93.89 Td (soc2/2027-draft CC7.1) Tj ET
+BT /F1 8.0 Tf 40.00 83.89 Td (Detection and monitoring: the entity uses detection and monitoring procedures to identify changes to) Tj ET
+BT /F1 8.0 Tf 40.00 73.89 Td (configurations \(title paraphrased; the draft's wording is not reproduced here\)) Tj ET
+BT /F2 8.0 Tf 40.00 63.89 Td (status               ok/pop   claimed  failed  assertion) Tj ET
+BT /F1 7 Tf 40.00 20.00 Td (Clearance evidence packet - page 1 of 3) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 7640 >>
+stream
+BT /F1 8.0 Tf 40.00 793.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 783.89 Td (met                  1/1      0        0       Every observed scope had a healthy observation feed for) Tj ET
+BT /F1 8.0 Tf 40.00 773.89 Td (                                               the whole window; a blind stretch is stated, not assumed) Tj ET
+BT /F1 8.0 Tf 40.00 763.89 Td (                                               clean.) Tj ET
+BT /F1 8.0 Tf 40.00 753.89 Td (not-evidenced        0/0      0        0       Every change seen and not cleared has a recorded) Tj ET
+BT /F1 8.0 Tf 40.00 743.89 Td (                                               resolution.) Tj ET
+BT /F1 8.0 Tf 40.00 733.89 Td (met                  1/1      0        0       No operation turned off, narrowed or deleted the controls) Tj ET
+BT /F1 8.0 Tf 40.00 723.89 Td (                                               that watch the environment.) Tj ET
+BT /F1 8.0 Tf 40.00 713.89 Td (met                  1/1      0        0       No change landed outside a clearance, in a window whose) Tj ET
+BT /F1 8.0 Tf 40.00 703.89 Td (                                               observation feeds were verified.) Tj ET
+BT /F1 8.0 Tf 40.00 693.89 Td (met                  12/12    0        0       The records this packet rests on are under a witnessed) Tj ET
+BT /F1 8.0 Tf 40.00 683.89 Td (                                               ledger checkpoint.) Tj ET
+BT /F2 11.0 Tf 40.00 663.89 Td (CHANGES) Tj ET
+BT /F1 8.0 Tf 40.00 653.89 Td (===========================================================================================================) Tj ET
+BT /F1 8.0 Tf 40.00 643.89 Td (Argo CD manifest trees and Terraform plans side by side; the subject kind says which.) Tj ET
+BT /F2 8.0 Tf 40.00 633.89 Td (change              app/env            subject                  tier state        outcome) Tj ET
+BT /F1 8.0 Tf 40.00 623.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 613.89 Td (ch-761725f60b12d972 fixture-app/prod   manifest-tree:6f70e805   0    applied      applied=true matched=) Tj ET
+BT /F1 8.0 Tf 40.00 603.89 Td (                                                                                  by fixture-deploy) Tj ET
+BT /F1 8.0 Tf 40.00 593.89 Td (ch-7aa5f59e8dca4481 fixture-app/prod   manifest-tree:2fbcc704   0    applied      applied=true matched=) Tj ET
+BT /F1 8.0 Tf 40.00 583.89 Td (                                                                                  by fixture-deploy) Tj ET
+BT /F1 8.0 Tf 40.00 573.89 Td (ch-761725f60b12d972: operational class none \(mapping opclass/2\)) Tj ET
+BT /F1 8.0 Tf 40.00 563.89 Td (ch-7aa5f59e8dca4481: operational class none \(mapping opclass/2\)) Tj ET
+BT /F2 11.0 Tf 40.00 543.89 Td (HUMAN-CLEARED CHANGES) Tj ET
+BT /F1 8.0 Tf 40.00 533.89 Td (===========================================================================================================) Tj ET
+BT /F2 8.0 Tf 40.00 523.89 Td (change              approver               role           kind           at) Tj ET
+BT /F1 8.0 Tf 40.00 513.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 503.89 Td (\(none\)) Tj ET
+BT /F2 11.0 Tf 40.00 483.89 Td (AI IDENTITIES) Tj ET
+BT /F1 8.0 Tf 40.00 473.89 Td (===========================================================================================================) Tj ET
+BT /F2 8.0 Tf 40.00 463.89 Td (agent              principal                  model \(claimed\)    allow/deny changes proposed) Tj ET
+BT /F1 8.0 Tf 40.00 453.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 443.89 Td (fixture-agent      user:fixture-user                             2/0) Tj ET
+BT /F2 11.0 Tf 40.00 423.89 Td (EXCEPTIONS) Tj ET
+BT /F1 8.0 Tf 40.00 413.89 Td (===========================================================================================================) Tj ET
+BT /F2 8.0 Tf 40.00 403.89 Td (class                            rows) Tj ET
+BT /F1 8.0 Tf 40.00 393.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 383.89 Td (out-of-band                      0) Tj ET
+BT /F1 8.0 Tf 40.00 373.89 Td (break-glass                      0) Tj ET
+BT /F1 8.0 Tf 40.00 363.89 Td (attempted-refused                0) Tj ET
+BT /F1 8.0 Tf 40.00 353.89 Td (monitoring-protection            0) Tj ET
+BT /F1 8.0 Tf 40.00 343.89 Td (degraded-mode-auto-clear         0) Tj ET
+BT /F1 8.0 Tf 40.00 333.89 Td (invalidated-token                0) Tj ET
+BT /F1 8.0 Tf 40.00 323.89 Td (provider-correlation-failure     0) Tj ET
+BT /F2 8.0 Tf 40.00 303.89 Td (No exceptions detected in this window, and every observation feed was healthy for the whole of it.) Tj ET
+BT /F2 11.0 Tf 40.00 283.89 Td (POLICY CHANGES) Tj ET
+BT /F1 8.0 Tf 40.00 273.89 Td (===========================================================================================================) Tj ET
+BT /F2 8.0 Tf 40.00 263.89 Td (seq   ts                   kind             name/ref                       version        detail) Tj ET
+BT /F1 8.0 Tf 40.00 253.89 Td (-----------------------------------------------------------------------------------------------------------) Tj ET
+BT /F1 8.0 Tf 40.00 243.89 Td (3     2026-12-18T03:39:52Z policy-in-force  baseline                       baseline-2026- first record) Tj ET
+BT /F1 8.0 Tf 40.00 233.89 Td (                                                                           10-31          under this) Tj ET
+BT /F1 8.0 Tf 40.00 223.89 Td (                                                                                          policy in the) Tj ET
+BT /F1 8.0 Tf 40.00 213.89 Td (                                                                                          window) Tj ET
+BT /F2 11.0 Tf 40.00 193.89 Td (VERIFICATION) Tj ET
+BT /F1 8.0 Tf 40.00 183.89 Td (===========================================================================================================) Tj ET
+BT /F1 8.0 Tf 40.00 173.89 Td (The job read and verified the chain from genesis: 12 records, head) Tj ET
+BT /F1 8.0 Tf 40.00 163.89 Td (917c99ebe07ef364f9e49f83416fc2e88ea22b55d30df6b4bda7d8399daa3cdd. Every stored record is carried in) Tj ET
+BT /F1 8.0 Tf 40.00 153.89 Td (evidence/records.jsonl as it was hashed, so its hash can be recomputed.) Tj ET
+BT /F1 8.0 Tf 40.00 143.89 Td (A witnessed checkpoint of 12 records \(root) Tj ET
+BT /F1 8.0 Tf 40.00 133.89 Td (08e46f57b0efad5b820330d6b3aa3f4ecb6399db2df741b0ecbe25c16414e5a7, log sep5-fixture-log\) covers 12 of the 12) Tj ET
+BT /F1 8.0 Tf 40.00 123.89 Td (records carried; each of those has an inclusion proof in evidence/proofs.json, built from the chain's) Tj ET
+BT /F1 8.0 Tf 40.00 113.89 Td (record hashes \(the log volume is a cache of the chain and is not served over HTTP\). The job checked the) Tj ET
+BT /F1 8.0 Tf 40.00 103.89 Td (checkpoint's signatures under the log keys it was given; cosigned by [sep5-fixture-witness], witness policy) Tj ET
+BT /F1 8.0 Tf 40.00 93.89 Td (satisfied: true.) Tj ET
+BT /F1 8.0 Tf 40.00 83.89 Td (Records file: evidence/records.jsonl) Tj ET
+BT /F1 8.0 Tf 40.00 73.89 Td (Inclusion proofs: evidence/proofs.json \(12\)) Tj ET
+BT /F1 8.0 Tf 40.00 63.89 Td (Checkpoint: ledger/checkpoint.txt) Tj ET
+BT /F1 7 Tf 40.00 20.00 Td (Clearance evidence packet - page 2 of 3) Tj ET
+
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 11 0 R >>
+endobj
+11 0 obj
+<< /Length 953 >>
+stream
+BT /F1 8.0 Tf 40.00 793.89 Td (Attestation bundles: 2 carried in attestations) Tj ET
+BT /F1 8.0 Tf 40.00 783.89 Td (Control mappings \(OSCAL\): oscal/component-definition.json \(signed: oscal/component-definition.dsse.json,) Tj ET
+BT /F1 8.0 Tf 40.00 773.89 Td (                          key FFLmqHodRj3Id0-cCEbTNBNUDzeW1i9SYbDRBsfBKLA\)) Tj ET
+BT /F2 11.0 Tf 40.00 753.89 Td (ACCEPTANCES) Tj ET
+BT /F1 8.0 Tf 40.00 743.89 Td (===========================================================================================================) Tj ET
+BT /F1 8.0 Tf 40.00 733.89 Td (No acceptance receipts have been recorded for this packet or for earlier ones. Receipts are the signed) Tj ET
+BT /F1 8.0 Tf 40.00 723.89 Td (acceptances assurance recipients return; none is in the chain this packet was read from, and nothing here) Tj ET
+BT /F1 8.0 Tf 40.00 713.89 Td (is inferred.) Tj ET
+BT /F1 7 Tf 40.00 20.00 Td (Clearance evidence packet - page 3 of 3) Tj ET
+
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000134 00000 n 
+0000000229 00000 n 
+0000000329 00000 n 
+0000000407 00000 n 
+0000000549 00000 n 
+0000007645 00000 n 
+0000007787 00000 n 
+0000015479 00000 n 
+0000015623 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R /Info 5 0 R >>
+startxref
+16628
+%%EOF

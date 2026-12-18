@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# The gate's install test (SEP-5), on a kind cluster that kubectl already points at (.github/workflows/chart.yaml, job
+# gate): the core and the agent chart as a new install with Clearance's product domain (productDomain from
+# charts/clearance/ci/install-values.yaml, domainMigration.step 3), the admission policy on and the gate enforcing.
+# No Argo CD is installed: its application controller is a service account this script impersonates.
+#
+#   1. the protected namespace app-a holds a write of an app object that no clearance covers (refused at admission);
+#   2. the change is registered and cleared by policy; the agent reads the signed grant feed and writes the namespace's
+#      ClearanceGrant (clearancegrants.<domain>), active and valid;
+#   3. the same write is admitted.
+#
+#   CHART, IMAGE_REPO, IMAGE_TAG          the clearance chart and image (loaded into kind, pullPolicy Never)
+#   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   the agent chart and image (loaded into kind)
+#
+# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+ns=clearance
+app=app-a
+controller=argocd:argocd-application-controller
+: "${CHART:?}" "${IMAGE_REPO:?}" "${IMAGE_TAG:?}" "${AGENT_CHART:?}" "${AGENT_IMAGE_REPO:?}" "${AGENT_IMAGE_TAG:?}"
+values=$here/../../charts/clearance/ci/install-values.yaml
+domain=$(sed -n 's/^productDomain: *//p' "$values")
+: "${domain:?charts/clearance/ci/install-values.yaml names no productDomain}"
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+fail=0
+pf=""
+note() { echo "$*"; echo "- $*" >> "$summary"; }
+
+dump() {
+  echo "::group::diagnostics"
+  kubectl get pods,svc -A -o wide || true
+  kubectl get clearancegrants."$domain" -A -o yaml || true
+  kubectl -n "$ns" logs deploy/clearance-core --tail=200 || true
+  kubectl -n "$ns" logs deploy/clearance-api --tail=100 || true
+  kubectl -n clearance-system logs deploy/clearance-argocd-agent --tail=200 || true
+  echo "::endgroup::"
+}
+cleanup() {
+  rc=$?
+  if [ -n "$pf" ]; then kill "$pf" 2>/dev/null || true; fi
+  if [ $rc -ne 0 ]; then dump; fi
+}
+trap cleanup EXIT
+
+echo "### Gate test (product domain $domain)" >> "$summary"
+kubectl create namespace "$ns"
+pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+kubectl -n "$ns" create secret generic clearance-db-password --from-literal=password="$pw" >/dev/null
+kubectl -n "$ns" create secret generic clearance-db \
+  --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
+unset pw
+# The clearance token key (signing.existingSecret): a cleared change gets a token, the token goes in the signed grant
+# feed, and the agent writes a grant only from that feed. A throwaway P-256 key made here.
+keyfile=$(mktemp)
+openssl ecparam -name prime256v1 -genkey -noout -out "$keyfile" 2>/dev/null
+kubectl -n "$ns" create secret generic clearance-signing-key --from-file=signing-key.pem="$keyfile" >/dev/null
+rm -f "$keyfile"
+kubectl -n "$ns" apply -f "$here/postgres.yaml"
+kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
+
+helm install clearance "$CHART" -n "$ns" -f "$values" -f "$here/gate-core-values.yaml" \
+  --set signing.existingSecret=clearance-signing-key \
+  --set image.repository="$IMAGE_REPO" --set image.tag="$IMAGE_TAG" --set image.pullPolicy=Never \
+  --set api.enabled=true --wait --timeout 5m
+
+# Argo CD's namespace and its application controller (a service account with write access to ConfigMaps in app-a, as
+# Argo CD's own RBAC would give it), the protected namespace, and the fake provider that registers changes.
+kubectl create namespace argocd
+kubectl -n argocd create serviceaccount argocd-application-controller
+kubectl create namespace "$app"
+kubectl -n "$app" create role app-writer --verb=get,list,create,update,patch --resource=configmaps
+kubectl -n "$app" create rolebinding app-writer --role=app-writer --serviceaccount="$controller"
+kubectl create namespace clearance-test
+kubectl -n clearance-test create serviceaccount fake-provider
+
+helm install clearance-argocd-agent "$AGENT_CHART" -n clearance-system --create-namespace -f "$here/gate-agent-values.yaml" \
+  --set productDomain="$domain" --set image.repository="$AGENT_IMAGE_REPO" --set image.tag="$AGENT_IMAGE_TAG" \
+  --wait --timeout 3m
+kubectl -n clearance-system rollout status deploy/clearance-argocd-agent --timeout=120s
+
+policy=clearance-protected-writes.$domain
+if kubectl get validatingadmissionpolicybinding "$policy" -o jsonpath='{.spec.validationActions}' | grep Deny >/dev/null; then
+  note "PASS the gate is on: binding $policy denies"
+else
+  note "FAIL binding $policy does not deny"; fail=1
+fi
+# The namespace label the policy selects on, read from the policy (a new install keeps the legacy key, SEP-5).
+label=$(kubectl get validatingadmissionpolicy "$policy" -o jsonpath='{.spec.matchConstraints.namespaceSelector.matchLabels}' |
+  python3 -c 'import json, sys; print(next(iter(json.load(sys.stdin))))')
+kubectl label namespace "$app" "$label=true"
+
+# The app's one object, as the plugin renders it: stamped with its rendered hash under the domain's annotation.
+rendered="sha256:$(printf 'gate-demo rendered v1' | sha256sum | cut -d' ' -f1)"
+manifest=$(mktemp)
+cat > "$manifest" <<EOF
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gate-demo
+  namespace: $app
+  annotations:
+    $domain/rendered: "$rendered"
+data:
+  greeting: hello
+EOF
+write() { kubectl apply --as="system:serviceaccount:$controller" -f "$manifest" 2>&1; }
+
+# 1. Held: no clearance covers it, so the namespace has no grant and the controller's write is refused. The policy can
+# take a few seconds to be enforced after it is created, so the write is retried until it is refused.
+held=""
+for _ in $(seq 1 30); do
+  if out=$(write); then
+    kubectl -n "$app" delete configmap gate-demo --ignore-not-found >/dev/null
+  else
+    held=$out
+    break
+  fi
+  sleep 2
+done
+if [ -n "$held" ]; then
+  note "PASS held: the controller's write of ConfigMap $app/gate-demo was refused before any clearance ($(echo "$held" | tail -n 1 | cut -c1-200))"
+else
+  note "FAIL the controller's write of ConfigMap $app/gate-demo was admitted with no clearance"; fail=1
+fi
+
+# 2. The change is registered and cleared: a metadata-only change of the object (tier 0) at that rendered hash.
+kubectl -n "$ns" port-forward svc/clearance-core 18080:8080 >/dev/null 2>&1 &
+pf=$!
+for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:18080/healthz && break; sleep 1; done
+token=$(kubectl -n clearance-test create token fake-provider --audience clearance --duration 10m)
+head=$(printf 'gate-demo head' | sha256sum | cut -c1-40)
+tree="sha256:$(printf 'gate-demo tree' | sha256sum | cut -d' ' -f1)"
+change=$(curl -sS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  -d @- http://127.0.0.1:18080/v1/clearances <<EOF
+{"app": "gate-demo", "env": "prod", "cluster": "gate-kind", "repo": "example/gitops", "pr": 1, "head": "$head",
+ "proposer": "user:gate-proposer", "proposerKind": "person", "owner": "group:default/gate-owners", "protected": true,
+ "treeDigest": "$tree", "paths": ["$app/gate-demo.yaml"], "linesChanged": 1,
+ "objects": [{"apiVersion": "v1", "kind": "ConfigMap", "namespace": "$app", "name": "gate-demo", "op": "changed",
+              "fields": ["/metadata/labels/release"], "digest": "$rendered"}],
+ "checks": {"ci": "pass", "provenance": "not-agent", "render": "ok"}}
+EOF
+)
+unset token
+read -r id state <<<"$(python3 -c 'import json, sys; c = json.loads(sys.argv[1]); print(c.get("id", "-"), c.get("state", "-"))' "$change" 2>/dev/null || echo "- -")"
+if [ "$state" = cleared ]; then
+  note "PASS change $id cleared by policy"
+else
+  echo "$change"; note "FAIL the change was not cleared (state $state)"; fail=1
+fi
+
+# The agent writes app-a's grant from the signed feed: active and valid, listing the object at that hash.
+granted=""
+for _ in $(seq 1 60); do
+  granted=$(kubectl -n "$app" get clearancegrants."$domain" -o json | python3 -c '
+import json, sys
+key, want = sys.argv[1], sys.argv[2]
+for g in json.load(sys.stdin)["items"]:
+    if g.get("status", {}).get("valid") and g.get("spec", {}).get("objects", {}).get(key, {}).get("rendered") == want:
+        print(g["metadata"]["name"]); break' "/ConfigMap/gate-demo" "$rendered" || true)
+  if [ -n "$granted" ]; then break; fi
+  sleep 3
+done
+if [ -n "$granted" ]; then
+  note "PASS the agent wrote ClearanceGrant $app/$granted (clearancegrants.$domain), valid, listing ConfigMap gate-demo at its hash"
+else
+  note "FAIL no valid ClearanceGrant in $app lists ConfigMap gate-demo"; fail=1
+fi
+
+# 3. Admitted: the same write now goes through.
+admitted=""
+for _ in $(seq 1 30); do
+  if out=$(write); then admitted=$out; break; fi
+  sleep 2
+done
+if [ -n "$admitted" ]; then
+  note "PASS admitted: the controller's write of ConfigMap $app/gate-demo went through once the change was cleared ($admitted)"
+else
+  echo "$out"; note "FAIL the controller's write of ConfigMap $app/gate-demo was still refused after the clearance"; fail=1
+fi
+rm -f "$manifest"
+exit "$fail"

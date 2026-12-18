@@ -8,6 +8,9 @@
 #   IMAGE_REPO, IMAGE_TAG   the clearance image, already loaded into kind (pullPolicy Never)
 #   INSTALLTEST_IMAGE  the installtest image (Dockerfile target installtest), already loaded into kind
 #   API                true: the chart's api Deployment is on and checked (needs `clearance api` in the image)
+#   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   optional: the agent chart and its image (loaded into kind) are
+#                      installed beside the core with the same product domain, at domainMigration.step 3, and the
+#                      cluster must then hold that domain's ClearanceGrant CRD and no other (SEP-5)
 #   (a second pod, outsider, outside networkPolicy.core.from, must not reach the core at all)
 #   MAX_IMAGE_BYTES (40000000), MAX_IDLE_BYTES (67108864: 64 MiB), IDLE_SECONDS (60)
 #
@@ -16,6 +19,10 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 ns=clearance
+values=$here/../../charts/clearance/ci/install-values.yaml
+# The product domain the test values name (a new install's line, docs/product-domain.md).
+domain=$(sed -n 's/^productDomain: *//p' "$values")
+: "${domain:?charts/clearance/ci/install-values.yaml names no productDomain}"
 : "${CHART:?}" "${IMAGE_REPO:?}" "${IMAGE_TAG:?}" "${INSTALLTEST_IMAGE:?}"
 API=${API:-false}
 MAX_IMAGE_BYTES=${MAX_IMAGE_BYTES:-40000000}
@@ -32,6 +39,7 @@ dump() {
   kubectl -n "$ns" logs deploy/clearance-api --tail=100 || true
   kubectl -n clearance-test logs installtest || true
   kubectl -n clearance-test logs outsider || true
+  kubectl -n clearance-system logs deploy/clearance-argocd-agent --tail=100 || true
   echo "::endgroup::"
 }
 trap 'rc=$?; if [ $rc -ne 0 ]; then dump; fi' EXIT
@@ -43,13 +51,18 @@ kubectl -n "$ns" create secret generic clearance-db-password --from-literal=pass
 kubectl -n "$ns" create secret generic clearance-db \
   --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
 unset pw
+# The core's change-attestation key (attestation.existingSecret, the static backend): a throwaway P-256 key made here.
+keyfile=$(mktemp)
+openssl ecparam -name prime256v1 -genkey -noout -out "$keyfile" 2>/dev/null
+kubectl -n "$ns" create secret generic clearance-attest-key --from-file=attest-key.pem="$keyfile" >/dev/null
+rm -f "$keyfile"
 kubectl -n "$ns" apply -f "$here/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 version_args=()
 if [ -n "${CHART_VERSION:-}" ]; then version_args=(--version "$CHART_VERSION"); fi
 helm install clearance "$CHART" "${version_args[@]}" -n "$ns" \
-  -f "$here/../../charts/clearance/ci/install-values.yaml" \
+  -f "$values" --set attestation.existingSecret=clearance-attest-key \
   --set image.repository="$IMAGE_REPO" --set image.tag="$IMAGE_TAG" --set image.pullPolicy=Never \
   --set api.enabled="$API" --wait --timeout 5m
 
@@ -78,6 +91,50 @@ else
   echo "FAIL helm test (chain verify)"; fail=1
 fi
 { echo; echo '```'; cat helmtest.log; echo '```'; } >> "$summary"
+
+# The change the fake provider reported applied is attested, with the product domain's predicate type (SEP-5).
+want="https://${domain}/change-attestation/v1"
+got=""
+for _ in $(seq 1 30); do
+  got=$(kubectl -n "$ns" exec deploy/postgres -- psql -U clearance -d clearance -At \
+    -c "SELECT bundle->'dsseEnvelope'->>'payload' FROM clearance_attestations ORDER BY record_seq DESC LIMIT 1" 2>/dev/null |
+    python3 -c 'import base64, json, sys
+p = sys.stdin.read().strip()
+print(json.loads(base64.b64decode(p))["predicateType"] if p else "")' 2>/dev/null || true)
+  if [ -n "$got" ]; then break; fi
+  sleep 2
+done
+if [ "$got" = "$want" ]; then
+  echo "PASS the core signed the change attestation with $want"
+else
+  echo "FAIL the change attestation's predicate type is '${got:-<none signed>}', want $want"; fail=1
+fi
+echo "- attestation predicate type: ${got:-none} (want $want)" >> "$summary"
+
+# The agent chart with the same domain, as a new install (step 3): the cluster holds clearancegrants.<domain> and no other
+# ClearanceGrant CRD, once the agent has run its passes (at step 3 it retires a legacy CRD; there must be none to retire).
+if [ -n "${AGENT_CHART:-}" ]; then
+  kubectl create namespace argocd
+  helm install clearance-argocd-agent "$AGENT_CHART" -n clearance-system --create-namespace -f "$here/agent-values.yaml" \
+    --set productDomain="$domain" --set image.repository="${AGENT_IMAGE_REPO:?}" --set image.tag="${AGENT_IMAGE_TAG:?}" \
+    --wait --timeout 3m
+  kubectl -n clearance-system rollout status deploy/clearance-argocd-agent --timeout=120s
+  sleep 70 # the agent's product-domain pass runs every scanInterval (1m)
+  crds=$(kubectl get crd -o name | sed -n 's|^customresourcedefinition.apiextensions.k8s.io/||p' | grep '^clearancegrants\.' | sort | tr '\n' ' ' || true)
+  if [ "$crds" = "clearancegrants.${domain} " ]; then
+    echo "PASS the agent chart created clearancegrants.${domain} and no other ClearanceGrant CRD"
+  else
+    echo "FAIL the ClearanceGrant CRDs on the cluster are '${crds}', want clearancegrants.${domain} only"; fail=1
+  fi
+  if kubectl -n clearance-system get deploy clearance-argocd-agent -o jsonpath='{.spec.template.spec.containers[0].args}' |
+      grep -- "--product-domain=${domain}" >/dev/null; then
+    echo "PASS the agent runs with --product-domain=${domain}"
+  else
+    echo "FAIL the agent does not run with --product-domain=${domain}"; fail=1
+  fi
+  echo "- ClearanceGrant CRDs: ${crds:-none}" >> "$summary"
+  kubectl -n clearance-system logs deploy/clearance-argocd-agent --tail=20 || true
+fi
 
 # Image size (uncompressed, docker's size of the single-arch image the runner built or pulled) and the core's idle memory (the kubelet's working set).
 node=$(kubectl -n "$ns" get pod -l app.kubernetes.io/component=core -o jsonpath='{.items[0].spec.nodeName}')

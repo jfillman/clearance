@@ -1,0 +1,17 @@
+# The agent chart beside the install test's core (tools/chart-install-test/run.sh): a new install with Clearance's
+# product domain and only its names (domainMigration.step 3), as docs/product-domain.md gives a new install. run.sh sets
+# productDomain from charts/clearance/ci/install-values.yaml, so both charts name the same domain. No Argo CD is
+# installed; the check is what the chart and the agent leave on the cluster (the ClearanceGrant CRD of the domain, and
+# no other).
+domainMigration:
+  step: 3
+cluster: installtest
+apiURL: http://clearance-api.clearance.svc:8080
+coreURL: http://clearance-core.clearance.svc:8080
+argocd:
+  namespace: argocd
+  projects: [installtest]
+image:
+  repository: clearance-argocd-agent
+  tag: ci
+  pullPolicy: Never

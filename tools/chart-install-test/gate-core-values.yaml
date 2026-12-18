@@ -1,0 +1,18 @@
+# The gate test (tools/chart-install-test/gate.sh), on top of charts/clearance/ci/install-values.yaml: the agent's
+# service account is a provider and the reader of its cluster's grant feed, and may reach the core and the api.
+providers:
+  - {name: installtest, version: "0.1.0", principals: ["clearance-test/fake-provider"]}
+  - {name: argocd-agent, version: "0.1.0", principals: ["clearance-system/clearance-argocd-agent"],
+     kinds: [deploy.outcome, deploy.exception, deploy.degraded]}
+api:
+  feedReaders:
+    - {principal: clearance-system/clearance-argocd-agent, cluster: gate-kind}
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
+  api:
+    from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance-system}}
+        podSelector: {matchLabels: {app.kubernetes.io/name: clearance-argocd-agent}}
