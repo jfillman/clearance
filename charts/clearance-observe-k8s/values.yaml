@@ -47,9 +47,6 @@ tls:
 # except an annotation name set below, which is used as written. Set the same value on the other charts. An existing install
 # moving to a new domain keeps the legacy domain here until migration step 2.
 productDomain: ""
-# The legacy domain: fixed, not a setting (the chart refuses any other value). An existing install that keeps its names
-# sets productDomain to it; the collector strips the gate's stamps under it from a live object while the install moves.
-legacyDomain: clearance.hangar.io
 # The ClearanceGrant CRD's group/version (G-ARGO-2). EMPTY (the default): productDomain's group at v1. Set to a group/version,
 # the collector reads productDomain's group at this version; with no productDomain, a group of the install's own keeps its
 # names (the grants and the annotations are under it).

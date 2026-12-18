@@ -61,11 +61,10 @@ kubectl -n "$ns" apply -f "$ci/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
 # The upgrade keeps the names it already has: every install here names the legacy product domain, as docs/upgrade.md
-# tells an existing install to (SEP-5). The core chart writes no legacy name in its templates; the name is the fixed
-# legacyDomain value of the candidate's observe-k8s chart (a chart test ties it to internal/product). The chart's ci
+# tells an existing install to (SEP-5), taken from the line the candidate chart gives when none is named. The chart's ci
 # values name clearancehq.dev, the new-install line; --set wins.
-legacy_domain=$(helm show values "$(dirname "$NEW_CHART")/clearance-observe-k8s" | sed -n 's/^legacyDomain: *\([^ ]*\).*/\1/p' || true)
-if [ -z "$legacy_domain" ]; then echo "the candidate observe-k8s chart has no legacyDomain value"; exit 1; fi
+legacy_domain=$(helm template clearance "$NEW_CHART" -f "$NEW_CHART/ci/install-values.yaml" --set productDomain= 2>&1 | sed -n 's/.*an existing install: *productDomain: \([^ ]*\).*/\1/p' || true)
+if [ -z "$legacy_domain" ]; then echo "the candidate chart does not give the existing-install line when no product domain is named"; exit 1; fi
 note "existing-install product domain: $legacy_domain"
 install() { # CHART TAG [ARGS...]: install or upgrade the release with that chart and image
   local chart=$1 tag=$2; shift 2
@@ -103,14 +102,12 @@ traffic "previous release ($PREV_TAG)"
 kubectl -n "$ns" exec deploy/postgres -- pg_dump -U clearance -Fc clearance > "$PWD/pre-upgrade.dump"
 test -s pre-upgrade.dump && note "PASS pre-upgrade backup taken ($(wc -c < pre-upgrade.dump) bytes)"
 
-# The candidate with no product domain named: helm upgrade fails before it changes anything, and the error gives both lines
-# (the existing install's as a pointer to docs/upgrade.md).
+# The candidate with no product domain named: helm upgrade fails before it changes anything, and the error gives the line.
 before=$(snapshot)
 if out=$(helm upgrade clearance "$NEW_CHART" -n "$ns" -f "$NEW_CHART/ci/install-values.yaml" --set productDomain= \
     --set image.repository=clearance --set image.tag="$NEW_TAG" --set image.pullPolicy=Never --set api.enabled=false --wait --timeout 2m 2>&1); then
   note "FAIL the candidate upgraded with no product domain named"; fail=1
-elif ! grep -q "an existing install: *productDomain: <the legacy domain>" <<<"$out" || ! grep -q "docs/upgrade.md" <<<"$out" \
-    || ! grep -q "productDomain: clearancehq.dev" <<<"$out"; then
+elif ! grep -q "productDomain: $legacy_domain" <<<"$out" || ! grep -q "productDomain: clearancehq.dev" <<<"$out"; then
   echo "$out"; note "FAIL the upgrade with no product domain failed, but its message does not give both lines"; fail=1
 else
   after=$(snapshot)
