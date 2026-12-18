@@ -183,7 +183,7 @@ func TestTheChartsRefuseAnUnnamedDomain(t *testing.T) {
 			}
 			want := []string{"productDomain is not set", "a new install:        productDomain: clearancehq.dev", legacy, "docs/upgrade.md"}
 			if c.chart == "clearance-argocd-agent" {
-				want = append(want, "domainMigration.step: 3")
+				want = append(want, "domainMigration: {step: 3}")
 			}
 			for _, w := range want {
 				if !strings.Contains(out, w) {
@@ -208,7 +208,7 @@ func TestTheAgentChartRefusesANewDomainWithoutAStep(t *testing.T) {
 				t.Errorf("%s with %s rendered", d, step)
 				continue
 			}
-			for _, w := range []string{"domainMigration.step is not set", "domainMigration.step: 3", "domainMigration.step: 1", d} {
+			for _, w := range []string{"domainMigration.step is not set", "domainMigration: {step: 3}", "domainMigration: {step: 1}", d} {
 				if !strings.Contains(out, w) {
 					t.Errorf("%s %s: the error lacks %q:\n%s", d, step, w, out)
 				}
@@ -552,5 +552,27 @@ func TestTheChartsLegacyDomainIsTheProducts(t *testing.T) {
 	out, err = helmChart(t, "clearance-observe-k8s", "clearance-system", "-f", observeChartDir+"/ci/minimal-values.yaml", "--set", "productDomain=clearancehq.dev", "--set", "legacyDomain=clearance.example")
 	if err == nil || !strings.Contains(out, "is not the legacy domain") {
 		t.Errorf("observe-k8s took another legacyDomain (err %v):\n%s", err, out)
+	}
+}
+
+// grantAPI's version is a Kubernetes version name (a DNS-1035 label, so v1beta1 or v1-beta); a value without a group or a
+// version is refused, on the agent and observe-k8s charts alike.
+func TestGrantAPIVersionsMayHoldHyphens(t *testing.T) {
+	observe := []string{"-f", observeChartDir + "/ci/minimal-values.yaml", "--set", "productDomain="}
+	for _, g := range []string{"grants.example/v1", "grants.example/v1-beta", "grants.example/v1beta1"} {
+		if out, err := helmChart(t, "clearance-observe-k8s", "clearance-system", append(observe, "--set", "grantAPI="+g)...); err != nil {
+			t.Errorf("observe-k8s refused grantAPI %s: %v\n%s", g, err, out)
+		}
+		if out, err := helmAgent(t, "--set", "productDomain=", "--set", "grantAPI="+g); err != nil {
+			t.Errorf("the agent chart refused grantAPI %s: %v\n%s", g, err, out)
+		}
+	}
+	for _, g := range []string{"grants.example", "grants.example/", "/v1", "grants.example/v1-"} {
+		if _, err := helmChart(t, "clearance-observe-k8s", "clearance-system", append(observe, "--set", "grantAPI="+g)...); err == nil {
+			t.Errorf("observe-k8s took grantAPI %q", g)
+		}
+		if _, err := helmAgent(t, "--set", "productDomain=", "--set", "grantAPI="+g); err == nil {
+			t.Errorf("the agent chart took grantAPI %q", g)
+		}
 	}
 }

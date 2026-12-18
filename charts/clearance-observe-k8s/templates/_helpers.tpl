@@ -56,7 +56,7 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- /* N-7: grantAPI as written ("" by default), checked. */ -}}
 {{- define "observe.grantAPIRaw" -}}
 {{- $g := trim (toString (.Values.grantAPI | default "")) -}}
-{{- if and $g (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]+$" $g)) -}}{{ fail (printf "grantAPI %q is not <group>/<version>, for example grants.example.com/v1 (leave it empty for the product domain's group)" $g) }}{{- end -}}
+{{- if and $g (not (regexMatch "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?/[a-z0-9]([-a-z0-9]*[a-z0-9])?$" $g)) -}}{{ fail (printf "grantAPI %q is not <group>/<version>, for example grants.example.com/v1 (leave it empty for the product domain's group)" $g) }}{{- end -}}
 {{- $g -}}
 {{- end -}}
 {{- /* The group the gate's names start from: grantAPI's group, or the legacy domain when grantAPI is empty. */ -}}

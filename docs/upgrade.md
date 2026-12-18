@@ -482,7 +482,7 @@ tier 1. A change already cleared stays cleared.
 | | the clearance, clearance-argocd-agent and clearance-observe-k8s charts | the agent chart, also | the Argo CD plugin sidecar (no chart sets it) | the grant-expiry webhook | a program run without a chart (core, api, agent, webhook, observe-k8s) |
 | --- | --- | --- | --- | --- | --- |
 | **an existing install** (keeps its names) | `productDomain: clearance.hangar.io` | nothing more | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` | set by the agent chart | `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io` |
-| **a new install** | `productDomain: clearancehq.dev` | `domainMigration.step: 3` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` and `CLEARANCE_DOMAIN_STEP=3` | set by the agent chart | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` (agent and webhook: and `CLEARANCE_DOMAIN_STEP=3`) |
+| **a new install** | `productDomain: clearancehq.dev` | `domainMigration: {step: 3}` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` and `CLEARANCE_DOMAIN_STEP=3` | set by the agent chart | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev` (agent and webhook: and `CLEARANCE_DOMAIN_STEP=3`) |
 
 An install that added the line on 0.74.0 (above) has nothing to do: with the legacy domain named each chart renders the
 objects 0.74.0 rendered, apart from the setting itself and the install notes, and every name stays (the API group, the
@@ -495,7 +495,7 @@ What happens without the line:
   This matters because the core, the agent (without `ha.enabled`) and observe-k8s are `Recreate`: a new pod that refused
   to start would already have cost the old one.
 - **The agent chart also refuses a new domain without a step.** `domainMigration.step` has no default (it was 1). An install
-  that is moving to a new domain and ran step 1 by default writes `domainMigration.step: 1`.
+  that is moving to a new domain and ran step 1 by default writes `domainMigration: {step: 1}`.
 - **A custom `grantAPI`.** `grantAPI` is empty by default on the agent and observe-k8s charts (the domain's group at `v1`). An
   install whose `grantAPI` names a ClearanceGrant group of its own keeps that group's names and needs no `productDomain`;
   one that set `grantAPI` to the legacy group needs the line like any other.
@@ -507,7 +507,8 @@ What happens without the line:
   again once the sidecar has the line. `clearance-cmp doctor` fails the setting until then.
 
 What else changes with the default (`clearancehq.dev`, [ADR 0004](adr/0004-permanent-identifiers-on-the-product-domain.md)):
-the published schemas' `$id`s move to `https://clearancehq.dev/schemas/`, the SDK's reserved first-party kind prefix is
+the SDK-1 schemas' `$id`s move to `https://clearancehq.dev/schemas/` (the statement, change-request,
+change-attestation and evidence schemas keep theirs), the SDK's reserved first-party kind prefix is
 `dev.clearancehq.`, and `clearance verify` and `clearance attest verify` accept `https://clearancehq.dev/change-attestation/v1`
 beside the legacy predicate type, which every verifier keeps accepting: packets signed before verify as they did.
 

@@ -39,7 +39,7 @@ needs it, and stops without it, giving both answers:
 
 | | the clearance, agent and observe-k8s charts | the agent chart, also | the Argo CD plugin sidecar |
 | --- | --- | --- | --- |
-| a new install (only the new names) | `productDomain: clearancehq.dev` | `domainMigration.step: 3` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev`, `CLEARANCE_DOMAIN_STEP=3` |
+| a new install (only the new names) | `productDomain: clearancehq.dev` | `domainMigration: {step: 3}` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev`, `CLEARANCE_DOMAIN_STEP=3` |
 | an existing install (keeps its names) | the legacy domain by name ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install) gives the line) | nothing more | the same domain |
 
 - **The charts** fail to render with `productDomain` empty, so Helm and Argo CD stop before they touch an object. The core,
@@ -167,7 +167,8 @@ both grant sets present; before step 3, `legacyOnlyObjects` falling to 0 after t
   Argo CD retries). Nothing is restored by hand.
 - **2 to 1.** The primary is the legacy group again, which the agent kept written at step 2. The plugin stamps the
   legacy prefix only. `D`'s policy stays in its step-1 form.
-- **1 to no domain.** `D`'s CRD stays: the chart keeps it on uninstall (`helm.sh/resource-policy: keep`, Argo CD
+- **1 to the legacy domain.** Set `productDomain` to the legacy domain by name (an empty `productDomain` no longer
+  renders from 0.75.0). `D`'s CRD stays: the chart keeps it on uninstall (`helm.sh/resource-policy: keep`, Argo CD
   `Prune=false`), because deleting a CRD deletes every grant in it. Delete it by hand once nothing reads it.
 
 ### What the installer does

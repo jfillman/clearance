@@ -69,7 +69,8 @@ func TestBackstageOldValuesRenderAsBefore(t *testing.T) {
 	}
 	// The comparison can fail: the same values with the audience changed do not render as the golden.
 	other, _ := helm(t, "-f", "testdata/backstage-old-values.yaml", "--set", "backstage.tokenAudience=other")
-	if same(withoutBackstageDeprecation(other)) {
+	other, _ = dropDomainEnvText(withoutBackstageDeprecation(other)) // normalised as the render above, so only the audience differs
+	if same(other) {
 		t.Fatal("a different audience rendered as the golden")
 	}
 }
