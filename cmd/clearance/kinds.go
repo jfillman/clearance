@@ -119,7 +119,7 @@ func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc any
-	if err := dec.Decode(&doc); err != nil || dec.More() {
+	if err := dec.Decode(&doc); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 		return fail("%s is not one JSON document", *input)
 	}
 	d, err := describe.Parse(doc)

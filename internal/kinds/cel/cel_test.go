@@ -221,3 +221,57 @@ func (noHints) EstimateSize(checker.AstNode) *checker.SizeEstimate { return nil 
 func (noHints) EstimateCallCost(string, string, *checker.AstNode, []checker.AstNode) *checker.CallEstimate {
 	return nil
 }
+
+func TestNumbersCompareExactly(t *testing.T) {
+	const two53 = int64(1) << 53
+	if got := cel.DiffPointers(two53, float64(two53)); len(got) != 0 {
+		t.Errorf("2^53 as int and float differ: %v", got)
+	}
+	if got := cel.DiffPointers(float64(two53), two53); len(got) != 0 {
+		t.Errorf("2^53 as float and int differ: %v", got)
+	}
+	if got := cel.DiffPointers(two53+1, float64(two53)); len(got) != 1 {
+		t.Errorf("2^53+1 equals the float 2^53: %v", got)
+	}
+	if got := cel.DiffPointers(int64(1), 1.5); len(got) != 1 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestLargeUnsignedValuesAreRefusedNotRounded(t *testing.T) {
+	if _, err := eval(t, `diffPointers(9223372036854775808u, 9223372036854775809u)`, nil); err == nil {
+		t.Fatal("two different large unsigned values were compared through float64")
+	}
+	if _, err := eval(t, `redact(9223372036854775809u, [""])`, nil); err == nil {
+		t.Fatal("a large unsigned value was rounded")
+	}
+	if got, err := eval(t, `diffPointers(5u, 5)`, nil); err != nil || fmt.Sprint(got) != "[]" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
+// Arguments are bounded before any work: the cost limit is charged after a call returns.
+func TestLibraryCallsAreBoundedBeforeTheWork(t *testing.T) {
+	half := make([]any, cel.MaxNodes/2+1)
+	for i := range half {
+		half[i] = "x"
+	}
+	change := map[string]any{"a": half, "b": half}
+	for _, expr := range []string{
+		`diffPointers(change.a, change.b)`,
+		`redact(change.a + change.b, [])`,
+	} {
+		if _, err := eval(t, expr, map[string]any{"change": change}); err == nil || !strings.Contains(err.Error(), "values") {
+			t.Errorf("%s: want a bound error, got %v", expr, err)
+		}
+	}
+	long := make([]any, cel.MaxPrefixes+1)
+	for i := range long {
+		long[i] = "/a"
+	}
+	for _, expr := range []string{`allUnder(["/a"], change.p)`, `redact({"a": 1}, change.p)`} {
+		if _, err := eval(t, expr, map[string]any{"change": map[string]any{"p": long}}); err == nil {
+			t.Errorf("%s: a list over MaxPrefixes was taken", expr)
+		}
+	}
+}

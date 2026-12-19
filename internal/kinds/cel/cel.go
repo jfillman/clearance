@@ -41,6 +41,17 @@ import (
 // below what would hold a decision up.
 const MaxCost uint64 = 1_000_000
 
+// Bounds on what one library call takes in, checked before any work: the cost limit is charged after a call returns, so
+// it cannot stop a call that is itself large. A value over a bound is an error, which the evaluator turns into tier 3.
+const (
+	// MaxNodes bounds the values (scalars, list elements, map members) in one JSON argument.
+	MaxNodes = 100_000
+	// MaxPointers bounds a pointer list argument of diffPointers' result consumers (allUnder's pointers).
+	MaxPointers = 10_000
+	// MaxPrefixes bounds allUnder's prefixes and redact's keep pointers.
+	MaxPrefixes = 256
+)
+
 // Redacted is what redact puts where a scalar was. It is the Terraform gate's redaction marker.
 const Redacted = "(redacted)"
 
@@ -79,7 +90,7 @@ func (library) CompileOptions() []gocel.EnvOption {
 			gocel.Overload(oGlob, []*gocel.Type{gocel.StringType, strs}, gocel.BoolType,
 				gocel.BinaryBinding(func(s, pats ref.Val) ref.Val {
 					name, ok := s.(types.String)
-					list, ok2 := stringList(pats)
+					list, ok2 := stringList(pats, MaxPointers)
 					if !ok || !ok2 {
 						return types.False // fail closed for a rule that clears; a rule that raises is told by the evaluator
 					}
@@ -88,20 +99,24 @@ func (library) CompileOptions() []gocel.EnvOption {
 		gocel.Function("diffPointers",
 			gocel.Overload(oDiff, []*gocel.Type{gocel.DynType, gocel.DynType}, strs,
 				gocel.BinaryBinding(func(a, b ref.Val) ref.Val {
-					x, err1 := toNative(a, 0)
-					y, err2 := toNative(b, 0)
-					if err1 != nil || err2 != nil {
-						return types.DefaultTypeAdapter.NativeToValue([]string{""}) // not a JSON value: everything differs
+					budget := MaxNodes
+					x, err1 := toNative(a, 0, &budget)
+					y, err2 := toNative(b, 0, &budget)
+					if err1 != nil {
+						return types.NewErr("diffPointers: before: %v", err1)
+					}
+					if err2 != nil {
+						return types.NewErr("diffPointers: after: %v", err2)
 					}
 					return types.DefaultTypeAdapter.NativeToValue(DiffPointers(x, y))
 				}))),
 		gocel.Function("allUnder",
 			gocel.Overload(oAllUnder, []*gocel.Type{strs, strs}, gocel.BoolType,
 				gocel.BinaryBinding(func(ps, prefixes ref.Val) ref.Val {
-					p, ok := stringList(ps)
-					q, ok2 := stringList(prefixes)
+					p, ok := stringList(ps, MaxPointers)
+					q, ok2 := stringList(prefixes, MaxPrefixes)
 					if !ok || !ok2 {
-						return types.False
+						return types.NewErr("allUnder: two lists of strings, at most %d pointers and %d prefixes", MaxPointers, MaxPrefixes)
 					}
 					return types.Bool(AllUnder(p, q))
 				}))),
@@ -117,10 +132,14 @@ func (library) CompileOptions() []gocel.EnvOption {
 		gocel.Function("redact",
 			gocel.Overload(oRedact, []*gocel.Type{gocel.DynType, strs}, gocel.DynType,
 				gocel.BinaryBinding(func(v, keep ref.Val) ref.Val {
-					x, err := toNative(v, 0)
-					k, ok := stringList(keep)
-					if err != nil || !ok {
-						return types.DefaultTypeAdapter.NativeToValue(Redacted)
+					budget := MaxNodes
+					x, err := toNative(v, 0, &budget)
+					k, ok := stringList(keep, MaxPrefixes)
+					if err != nil {
+						return types.NewErr("redact: %v", err)
+					}
+					if !ok {
+						return types.NewErr("redact: keep is a list of at most %d pointers", MaxPrefixes)
 					}
 					return types.DefaultTypeAdapter.NativeToValue(Redact(x, k))
 				}))),
@@ -210,9 +229,12 @@ func weight(v ref.Val, depth int) uint64 {
 // maxDepth bounds how deep the library follows a value. A description nests far less (an attrs object a few levels).
 const maxDepth = 64
 
-func stringList(v ref.Val) ([]string, bool) {
+func stringList(v ref.Val, max int) ([]string, bool) {
 	l, ok := v.(traits.Lister)
 	if !ok {
+		return nil, false
+	}
+	if n, isInt := l.Size().(types.Int); !isInt || int(n) > max {
 		return nil, false
 	}
 	var out []string
@@ -227,9 +249,12 @@ func stringList(v ref.Val) ([]string, bool) {
 }
 
 // toNative is a CEL value as a plain JSON value: nil, bool, int64, float64, string, []any, map[string]any.
-func toNative(v ref.Val, depth int) (any, error) {
+func toNative(v ref.Val, depth int, budget *int) (any, error) {
 	if depth > maxDepth {
 		return nil, fmt.Errorf("nested deeper than %d", maxDepth)
+	}
+	if *budget--; *budget < 0 {
+		return nil, fmt.Errorf("more than %d values", MaxNodes)
 	}
 	switch x := v.(type) {
 	case types.Null:
@@ -240,7 +265,7 @@ func toNative(v ref.Val, depth int) (any, error) {
 		return int64(x), nil
 	case types.Uint:
 		if uint64(x) > math.MaxInt64 {
-			return float64(x), nil
+			return nil, fmt.Errorf("the unsigned integer %d does not fit a JSON integer exactly", uint64(x))
 		}
 		return int64(x), nil
 	case types.Double:
@@ -250,9 +275,12 @@ func toNative(v ref.Val, depth int) (any, error) {
 	case types.Bytes:
 		return string(x), nil
 	case traits.Lister:
+		if n, ok := x.Size().(types.Int); ok && int(n) > *budget {
+			return nil, fmt.Errorf("more than %d values", MaxNodes)
+		}
 		out := []any{}
 		for it := x.Iterator(); it.HasNext() == types.True; {
-			e, err := toNative(it.Next(), depth+1)
+			e, err := toNative(it.Next(), depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
@@ -260,6 +288,9 @@ func toNative(v ref.Val, depth int) (any, error) {
 		}
 		return out, nil
 	case traits.Mapper:
+		if n, ok := x.Size().(types.Int); ok && int(n) > *budget {
+			return nil, fmt.Errorf("more than %d values", MaxNodes)
+		}
 		out := map[string]any{}
 		for it := x.Iterator(); it.HasNext() == types.True; {
 			k := it.Next()
@@ -267,7 +298,7 @@ func toNative(v ref.Val, depth int) (any, error) {
 			if !ok {
 				return nil, fmt.Errorf("a map key that is not a string")
 			}
-			e, err := toNative(x.Get(k), depth+1)
+			e, err := toNative(x.Get(k), depth+1, budget)
 			if err != nil {
 				return nil, err
 			}
@@ -336,7 +367,7 @@ func diff(a, b any, at string, out *[]string) {
 	*out = append(*out, at)
 }
 
-// scalarEqual compares two JSON scalars; an integer and a float are equal when they are the same number.
+// scalarEqual compares two JSON scalars; an integer and a float are equal when they are exactly the same number.
 func scalarEqual(a, b any) bool {
 	switch x := a.(type) {
 	case int64:
@@ -344,7 +375,7 @@ func scalarEqual(a, b any) bool {
 		case int64:
 			return x == y
 		case float64:
-			return float64(x) == y && y == math.Trunc(y) && math.Abs(y) < 1<<53
+			return intEqualsFloat(x, y)
 		}
 		return false
 	case float64:
@@ -352,11 +383,19 @@ func scalarEqual(a, b any) bool {
 		case float64:
 			return x == y
 		case int64:
-			return scalarEqual(b, a)
+			return intEqualsFloat(y, x)
 		}
 		return false
 	}
 	return a == b // nil, bool, string
+}
+
+// intEqualsFloat says whether f is exactly the integer n: f is integral, inside int64's range, and converts back to n.
+func intEqualsFloat(n int64, f float64) bool {
+	if f != math.Trunc(f) || f < -(1<<63) || f >= 1<<63 { // NaN and infinities fail the first test or the range
+		return false
+	}
+	return int64(f) == n
 }
 
 // under says whether pointer is prefix itself or lies under it, by whole reference tokens ("/a/b" is under "/a",

@@ -103,20 +103,26 @@ func TestEvaluateTiersItemsAndTheChange(t *testing.T) {
 }
 
 func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
+	// An item rule that errors raises its item, with the change rules quiet.
 	m := with(func(m map[string]any) {
 		at(m, "itemRules", 1)["when"] = "item.attrs.missing == 1" // no such key: a CEL error on an index item
 		at(m, "itemRules", 1)["tier"] = 1
-		at(m, "changeRules", 1)["when"] = "change.nope.deeper"
 	})
-	c := mustParse(t, m)
-	ev, err := c.Evaluate(evalDesc(t, func(d map[string]any) {
+	ev, err := mustParse(t, m).Evaluate(evalDesc(t, func(d map[string]any) {
 		d["items"] = []any{map[string]any{"type": "index", "id": "i", "op": "create"}}
 	}))
-	if err != nil || ev.Tier != 3 {
-		t.Fatalf("%+v %v", ev, err)
+	if err != nil || ev.Items[0].Tier != 3 || ev.Tier != 3 || ev.Items[0].Firing[0].Error == "" || len(ev.Change) != 0 {
+		t.Fatalf("an item rule error: %+v %v", ev, err)
 	}
-	if ev.Items[0].Firing[0].Error == "" || ev.Change[0].Error == "" {
-		t.Fatalf("the reasons do not carry the error: %+v", ev)
+	// A change rule that errors raises the change, though every item is tier 1.
+	m = with(func(m map[string]any) {
+		at(m, "changeRules", 1)["when"] = "change.nope.deeper"
+	})
+	ev, err = mustParse(t, m).Evaluate(evalDesc(t, func(d map[string]any) {
+		d["items"] = []any{map[string]any{"type": "index", "id": "i", "op": "create"}}
+	}))
+	if err != nil || ev.Items[0].Tier != 2 || ev.Tier != 3 || len(ev.Change) != 1 || ev.Change[0].Error == "" {
+		t.Fatalf("a change rule error: %+v %v", ev, err)
 	}
 }
 

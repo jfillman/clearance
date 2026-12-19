@@ -132,7 +132,7 @@ standard library alone, written from this page. A vector is added, never changed
     {"name": "db:index", "types": ["index"], "when": "true", "tier": 2}
   ],
   "changeRules": [
-    {"name": "db:targeted", "when": "change.subject.facts.targeted", "raise": 1, "floor": 2}
+    {"name": "db:targeted", "when": "has(change.subject.facts.targeted) && change.subject.facts.targeted", "raise": 1, "floor": 2}
   ],
   "consistency": [
     {"name": "db:engine", "expr": "has(change.subject.facts.engine)", "message": "the engine is named"}

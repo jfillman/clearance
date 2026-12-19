@@ -58,7 +58,7 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxRegisterBody+1))
 	if err != nil {
-		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": "the body could not be read"})
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: "the body could not be read", Rule: "DG-DESCRIPTION"})
 		return
 	}
 	if len(raw) > MaxRegisterBody {
@@ -68,13 +68,13 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc any
-	if err := dec.Decode(&doc); err != nil || dec.More() {
-		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": "the body is one JSON change description"})
+	if err := dec.Decode(&doc); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: "the body is one JSON change description", Rule: "DG-DESCRIPTION", Hint: "send one clearance.change-description/v1 JSON document"})
 		return
 	}
 	d, err := describe.Parse(doc)
 	if err != nil {
-		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "rule": "DG-DESCRIPTION", "hint": "the body is a clearance.change-description/v1 (docs/change-description.md)"})
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: err.Error(), Rule: "DG-DESCRIPTION", Hint: "the body is a clearance.change-description/v1 (docs/change-description.md)"})
 		return
 	}
 	out, err := h.Svc.Explain(d)

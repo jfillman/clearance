@@ -1,8 +1,12 @@
 package gate_test
 
 import (
+	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/authn"
 )
 
 func treeDesc(items ...map[string]any) map[string]any {
@@ -53,7 +57,7 @@ func TestExplainRoute(t *testing.T) {
 		t.Fatalf("a secret: %d %v", code, out)
 	}
 	code, out = call(mux, "POST", "/v1/clearance-policy/explain", "dana", treeDesc(cm), nil)
-	if code != 200 || out["tier"] == float64(3) {
+	if code != 200 || out["tier"] != float64(2) {
 		t.Fatalf("a configmap: %d %v", code, out)
 	}
 
@@ -64,7 +68,7 @@ func TestExplainRoute(t *testing.T) {
 	}
 	create := map[string]any{"type": "aws_s3_bucket", "id": "aws_s3_bucket.b", "op": "create", "fields": []any{}, "attrs": map[string]any{"actions": []any{"create"}}}
 	code, out = call(mux, "POST", "/v1/clearance-policy/explain", "dana", planDesc(true, create), nil)
-	if code != 200 || out["tier"].(float64) < 2 || !strings.Contains(strings.Join(reasons(out), ","), "tf:targeted") {
+	if code != 200 || out["tier"] != float64(3) || !strings.Contains(strings.Join(reasons(out), ","), "tf:targeted") {
 		t.Fatalf("a targeted plan: %d %v", code, out)
 	}
 
@@ -80,6 +84,28 @@ func TestExplainRoute(t *testing.T) {
 	}
 	if code, _ = call(mux, "POST", "/v1/clearance-policy/explain", "dana", map[string]any{"x": 1}, nil); code != 400 {
 		t.Fatalf("not a description: %d", code)
+	}
+
+	// Trailing bytes after the description are refused, not ignored; a model field change binds.
+	r := httptest.NewRequest("POST", "/v1/clearance-policy/explain", strings.NewReader(`{"x": 1}]`))
+	r = r.WithContext(authn.WithPrincipal(r.Context(), principals["dana"]))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), `"rule"`) || !strings.Contains(w.Body.String(), `"hint"`) {
+		t.Fatalf("trailing bytes: %d %s", w.Code, w.Body)
+	}
+	good, _ := json.Marshal(treeDesc(cm))
+	r = httptest.NewRequest("POST", "/v1/clearance-policy/explain", strings.NewReader(string(good)+"]"))
+	r = r.WithContext(authn.WithPrincipal(r.Context(), principals["dana"]))
+	w = httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatalf("a description followed by ]: %d %s", w.Code, w.Body)
+	}
+	withValues := map[string]any{"type": "serving.kserve.io/v1beta1/InferenceService", "id": "web/m", "op": "update", "fields": []any{"/spec/predictor/model"},
+		"attrs": map[string]any{"values": []any{map[string]any{"field": "/spec/predictor/model/modelFormat/name", "from": "sklearn", "to": "xgboost"}}}}
+	if code, out = call(mux, "POST", "/v1/clearance-policy/explain", "dana", treeDesc(withValues), nil); code != 200 {
+		t.Fatalf("a model change: %d %v", code, out)
 	}
 
 	// Callers: a person (or a delegate naming one); not a verifier, and not anonymous.
