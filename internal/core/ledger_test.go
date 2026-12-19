@@ -152,6 +152,9 @@ func TestMetricsWriteTheLedgerOnlyWhenItIsOn(t *testing.T) {
 	if !strings.Contains(m, "# TYPE clearance_records_rejected_total counter\n") {
 		t.Fatalf("no clearance_records_rejected_total in\n%s", m)
 	}
+	if !strings.Contains(m, "# TYPE clearance_records_inflight gauge\nclearance_records_inflight 0\n") {
+		t.Fatalf("no clearance_records_inflight in\n%s", m)
+	}
 
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -231,6 +234,23 @@ func TestRecordsLimitFromEnv(t *testing.T) {
 		t.Fatalf("0: %+v %v", cfg.RecordsLimit, err)
 	}
 	for _, bad := range []map[string]string{{"CLEARANCE_RECORDS_RATE": "-1"}, {"CLEARANCE_RECORDS_BURST": "0"}, {"CLEARANCE_RECORDS_RATE": "fast"}} {
+		if _, err := FromEnv(env(bad)); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
+	}
+}
+
+// SC-9: CLEARANCE_RECORDS_INFLIGHT and CLEARANCE_RECORDS_INFLIGHT_WAIT default to 64 and 2s; 0 turns the bound off; a
+// bad value stops the start.
+func TestRecordsInflightFromEnv(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{}))
+	if err != nil || cfg.RecordsInflight.Max != 64 || cfg.RecordsInflight.Wait != 2*time.Second {
+		t.Fatalf("defaults %+v %v", cfg.RecordsInflight, err)
+	}
+	if cfg, err = FromEnv(env(map[string]string{"CLEARANCE_RECORDS_INFLIGHT": "0"})); err != nil || cfg.RecordsInflight.Max != 0 {
+		t.Fatalf("0: %+v %v", cfg.RecordsInflight, err)
+	}
+	for _, bad := range []map[string]string{{"CLEARANCE_RECORDS_INFLIGHT": "-1"}, {"CLEARANCE_RECORDS_INFLIGHT_WAIT": "1m"}, {"CLEARANCE_RECORDS_INFLIGHT": "many"}} {
 		if _, err := FromEnv(env(bad)); err == nil {
 			t.Errorf("%v accepted", bad)
 		}

@@ -142,6 +142,26 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
   peak of a real sender (`sum by (source) (rate(clearance_records_written_total[5m]))`) well under it. `0` turns the limit
   off. The table of buckets is bounded: a bucket idle long enough to have refilled is dropped, and past 4096 live senders
   a new one shares an overflow bucket.
+- **Writes in flight.** `POST /v1/records` bounds how many writes are in the duplicate lookup and the append at once,
+  whoever sends them: one core has one writer, and past what it can write, every request that queues behind it only waits
+  longer. A write takes one of `CLEARANCE_RECORDS_INFLIGHT` slots (default 64) once it has passed the checks above,
+  waiting for one at most `CLEARANCE_RECORDS_INFLIGHT_WAIT` (default `2s`; less when the request's own context ends
+  first). With no slot free in that time the answer is **503** with `Retry-After: 1` and the usual error body saying the
+  core is busy (`the core is busy: no write slot came free within 2s; nothing was written: retry after 1 s`), and
+  **nothing is written**: send the same record again after the wait, as for a 429
+  ([provider-protocol.md](provider-protocol.md#the-records-rate)). A 503 **without** `Retry-After` is still the store
+  failing, which may or may not have written. The wait for the event lock (the step that makes the duplicate check and
+  the append one) also ends with the request's context: a request that gave up while it waited leaves without a lookup,
+  answered the same busy 503. Each refusal counts in `clearance_records_rejected_total{source, reason="busy"}`, and
+  `clearance_records_inflight` shows the slots in use. The per-sender rate keeps one sender in check; this bound keeps
+  all of them together from collapsing the write rate: in a load run with no bound, at four times what one core could
+  write, each refused write waited the whole 25 s handler deadline and the core wrote less than it did at the lower rate.
+  `0` slots turns the bound off. **Sizing.** The defaults come from one 4-core runner. Watch
+  `clearance_records_inflight` against the slot count and the `busy` refusals: a core that refuses while
+  `rate(clearance_records_written_total[5m])` is well below what it wrote before has slots enough and is writing at its
+  limit (add capacity, not slots); a larger core (more CPU, a faster database) can take more slots, raised in steps while
+  the write rate still rises. Keep the wait short: it is how long a sender waits to be told to come back, and it must stay
+  well under the 25 s handler deadline (at most `20s` is taken).
 - **Publishing declared targets.** `PUT /v1/targets/{source}` takes the targets a source declares for the Map
   (`{"targets": [...]}`; each target's `id`, `name`, `kind`, `group`, `env`, `app`, `owner`, `registry`, `scope`, `gates`
   and `observers`: [clearance-api.md](clearance-api.md#the-coverage-map-and-the-target-registry)). The provider must be
@@ -216,6 +236,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_VERIFY_LISTEN` | The hosted verify page's own listen address (P-3, [statement.md](statement.md)). **Unset (the default): no listener, no public page.** Not to be set before the security review pass. Its settings (`CLEARANCE_STATEMENT_*`, `CLEARANCE_VERIFY_*`) are refused without it |
 | `CLEARANCE_STATEMENT_LOG_KEYS_FILE`, `CLEARANCE_STATEMENT_WITNESS_POLICY_FILE`, `CLEARANCE_STATEMENT_INDEPENDENT_WITNESSES` | The trust inputs of the statement checks and the witnesses you assert you do not run (default none: no statement can say it is independently witnessed). [statement.md](statement.md) |
 | `CLEARANCE_VERIFY_PUBLIC_URL`, `CLEARANCE_VERIFY_RATE_PER_CLIENT`, `CLEARANCE_VERIFY_BURST_PER_CLIENT`, `CLEARANCE_VERIFY_RATE_GLOBAL`, `CLEARANCE_VERIFY_BURST_GLOBAL`, `CLEARANCE_VERIFY_TRUSTED_PROXY_HOPS`, `CLEARANCE_VERIFY_DIRECT_EXPOSURE`, `CLEARANCE_VERIFY_MAX_CHECKS`, `CLEARANCE_VERIFY_RESULT_CACHE` | The verify page's base URL, limits, trusted proxy hops and concurrent checks (defaults 30/10 and 600/100 requests a minute and burst, 0 hops, 2 checks). [statement.md](statement.md) |
+| `CLEARANCE_RECORDS_INFLIGHT`, `CLEARANCE_RECORDS_INFLIGHT_WAIT` | `POST /v1/records`' writes in flight: slots in the duplicate lookup and the append (default `64`, `0` to 100000; `0` is no bound) and how long a write waits for one, a Go duration (default `2s`, `0s` to `20s`). Without a slot a write is 503 with `Retry-After: 1` and writes nothing ([Writes in flight](#decisions-outcomes-and-records)). Chart `core.recordsInflight.max` and `.wait`. |
 | `CLEARANCE_RECORDS_RATE`, `CLEARANCE_RECORDS_BURST` | `POST /v1/records`' limit per authenticated sender: records a second (default `50`, `0` to 1000000; `0` is no limit) and the burst (default `500`, at least 1). Over it a write is 429 with `Retry-After` and writes nothing ([The records rate per sender](#decisions-outcomes-and-records)). Chart `core.recordsRateLimit.perSecond` and `.burst`. |
 | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery the core serves and records an hour (default `60`, 1 to 100000); past it `GET /v1/packets/{id}` is 429 with `Retry-After` and writes no record. [assurance.md](assurance.md). |
 | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (default `5m`, at most `24h`). `0` turns the check off, and `clearance core` refuses that without `--memory`: a decision record's `ts` is the evaluation's `now` and is verified, so a kept chain never takes an unbounded one. A test core on a fixed clock runs `clearance core --memory --insecure-dev-auth --max-clock-skew 0`. |
@@ -318,7 +339,8 @@ or free text).
 | `clearance_chain_suspect` | gauge | | 1 in chain-suspect (writes refused), else 0. |
 | `clearance_deprecated_use_total` | counter | `item` (a deprecation id from [deprecations.md](deprecations.md)) | Uses of a deprecated item; no series until one is used. |
 | `clearance_records_written_total` | counter | `kind`: the record kind (a closed list: the kinds `POST /v1/records` takes and the core's own; every record of a tool call, whatever its tool, is `tool.call`). `source`: the name of the provider that wrote the record, as registered in `CLEARANCE_PROVIDERS`, or `core` for the core's own records | Records appended to the evidence chain since the core started, counted once their transaction commits. A repeat the core de-duplicates writes nothing and is not counted. `source` is never read from a request, and a series appears with its first record. |
-| `clearance_records_rejected_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `sender-rate` (the sender was over `CLEARANCE_RECORDS_RATE`) | Writes `POST /v1/records` refused with nothing written (429). `source` is never read from a request; a series appears with its first refusal. |
+| `clearance_records_rejected_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `sender-rate` (the sender was over `CLEARANCE_RECORDS_RATE`, 429) or `busy` (no write slot within `CLEARANCE_RECORDS_INFLIGHT_WAIT`, or the request ended while it waited for the event lock, 503 with `Retry-After`) | Writes `POST /v1/records` refused with nothing written. `source` is never read from a request; a series appears with its first refusal. |
+| `clearance_records_inflight` | gauge | | Writes of `POST /v1/records` in the duplicate lookup and the append now: the slots in use, at most `CLEARANCE_RECORDS_INFLIGHT` (with the bound off, the same count without a ceiling). |
 | `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
 | `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |
 | `clearance_ledger_last_witnessed_timestamp_seconds` | gauge | | When the last witnessed checkpoint was stored, Unix seconds. Read from the store at start, so it survives a restart; 0 when there is none. |
@@ -332,6 +354,8 @@ makes the core unready and never reads the database. The chart's opt-in alerts o
 
 Which provider fills the chain, and with what: `sum by (source, kind) (rate(clearance_records_written_total[1h]))`.
 Which sender is held back by its rate: `sum by (source) (rate(clearance_records_rejected_total{reason="sender-rate"}[5m]))`.
+Whether the core sheds writes for load: `sum by (source) (rate(clearance_records_rejected_total{reason="busy"}[5m]))`, beside
+`clearance_records_inflight`.
 
 ### Exception surge
 
