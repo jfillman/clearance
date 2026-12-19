@@ -25,14 +25,14 @@ const evalBody = `{"subject":{"type":"principal","id":"user:alice","properties":
  "context":{"now":"%s","session_id":"s-1","session":{"id":"s-1","principal":"user:alice",
   "agent":"a","task_id":"t-1","parent_id":null,"depth":0,
   "limits":{"tier_ceiling":"T2","ttl_minutes":30,"tool_calls":10,"github_calls":10,"open_prs":1,"model_tokens":0,
-   "children":0,"tools":["glidepath.runs.list","repo.pr.open"],"models":[],"network":"clearance","compute":"small"},
+   "children":0,"tools":["forge.runs.list","repo.pr.open"],"models":[],"network":"clearance","compute":"small"},
   "used":{"tool_calls":0,"github_calls":0,"open_prs":0,"model_tokens":0,"children":0},
   "reserved":{"tool_calls":0,"github_calls":0,"open_prs":0,"model_tokens":0,"children":0},
   "expires_at":"2099-01-01T00:00:00Z","closed":false,"tripped":false,"denials":0},
   "scope":{"agent_kind":"task","deny_paths":[],"repos_allow":["jfillman/*"],"api_allow":[],"field_deny":[],"field_allow":[],
-   "profile":{"glidepath":{"apps":["gate-api"]}}}}}`
+   "profile":{"forge":{"apps":["gate-api"]}}}}}`
 
-// glidepath-api is down when the core starts: the core serves (ready, the bundle named degraded), records the
+// forge-api is down when the core starts: the core serves (ready, the bundle named degraded), records the
 // bundle's refused calls, keeps the gate up, and decides with the bundle once the source answers.
 func TestACoreStartsWithADegradedBundleAndLoadsItWhenTheSourceAnswers(t *testing.T) {
 	defer func(d time.Duration) { bundles.RetryInterval = d }(bundles.RetryInterval)
@@ -54,7 +54,7 @@ func TestACoreStartsWithADegradedBundleAndLoadsItWhenTheSourceAnswers(t *testing
 		Providers: []server.Provider{{Name: "gw", Version: "1", Principals: []string{"gw/gw"}}}, MaxClockSkew: -1}
 	cfg.Policy, err = bundles.FromEnv(func(k string) string {
 		return map[string]string{"CLEARANCE_BUNDLES": decidetest.FixtureBundle(), "CLEARANCE_BUNDLE_SOURCE_WAIT": "0s",
-			"CLEARANCE_BUNDLE_SOURCES": fmt.Sprintf(`{"glidepath":{"url":%q}}`, src.URL)}[k]
+			"CLEARANCE_BUNDLE_SOURCES": fmt.Sprintf(`{"forge":{"url":%q}}`, src.URL)}[k]
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,12 +101,12 @@ func TestACoreStartsWithADegradedBundleAndLoadsItWhenTheSourceAnswers(t *testing
 		}
 		return out
 	}
-	if r := ready(); !r.OK || strings.Join(r.Degraded, ",") != "hangar" || r.Policy.Bundles[0].Status != "unavailable" {
+	if r := ready(); !r.OK || strings.Join(r.Degraded, ",") != "sample" || r.Policy.Bundles[0].Status != "unavailable" {
 		t.Fatalf("%+v", r)
 	}
-	out := evaluate("glidepath.runs.list", `{"app":"gate-api"}`)
+	out := evaluate("forge.runs.list", `{"app":"gate-api"}`)
 	c := out["context"].(map[string]any)
-	if out["decision"] != false || c["rule"] != "R000" || !strings.Contains(c["message"].(string), "policy bundle hangar is unavailable") ||
+	if out["decision"] != false || c["rule"] != "R000" || !strings.Contains(c["message"].(string), "policy bundle sample is unavailable") ||
 		out["decision_id"] == nil {
 		t.Fatalf("a degraded bundle's call is refused and recorded: %v", out)
 	}
@@ -137,7 +137,7 @@ func TestACoreStartsWithADegradedBundleAndLoadsItWhenTheSourceAnswers(t *testing
 	if out["decision"] != false || c["rule"] != "GP-SCOPE-002" || pol["status"] != "loaded" {
 		t.Fatalf("decisions use the loaded bundle: %v", out)
 	}
-	if out := evaluate("glidepath.runs.list", `{"app":"gate-api"}`); out["decision"] != true {
+	if out := evaluate("forge.runs.list", `{"app":"gate-api"}`); out["decision"] != true {
 		t.Fatalf("%v", out)
 	}
 	cancel()

@@ -265,8 +265,9 @@ grant, G-ARGO-2; the agent, G-ARGO-3; the plugin and the PreSync wait, G-ARGO-4 
 G-ARGO-6: each section says its own status). Each was spiked on a test cluster (Argo CD 3.5.0,
 Kubernetes 1.36.5, Kyverno 1.19.0) in scratch namespaces created and deleted for the purpose, in Warn mode only. The
 two measurements that only mean something on a production-like cluster (Kyverno's failure modes under prod load, the cross-cluster
-path) are prepared in [spikes/g-argo-1/prod-plan.md](spikes/g-argo-1/prod-plan.md) and are
-**Unverified** until someone runs them. The spike code and manifests are in [spikes/g-argo-1/](spikes/g-argo-1/).
+path) are prepared in [spikes/g-argo-1/prod-plan.md](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/prod-plan.md) and are
+**Unverified** until someone runs them. The spike code and manifests are no longer in the repository; they are kept at commit 50d1f93e, in
+[docs/spikes/g-argo-1/](https://github.com/jfillman/clearance/tree/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/).
 
 ### The chosen shapes
 
@@ -283,7 +284,7 @@ path) are prepared in [spikes/g-argo-1/prod-plan.md](spikes/g-argo-1/prod-plan.m
 A typical tenant Application is multi-source: an application chart (a Helm source whose value files
 are `$appsrc/prod/...`) and the app's gitops repo as `ref: appsrc`; some installs add a third source,
 such as a per-environment chart. The spike ran three shapes on a namespaced Argo CD 3.5.0 with a spike plugin
-([spikes/g-argo-1/cmp](spikes/g-argo-1/cmp/main.go)), against a real application chart at v0.3.168 and a values file in
+([spikes/g-argo-1/cmp](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/cmp/main.go)), against a real application chart at v0.3.168 and a values file in
 this repository standing in for the gitops repo:
 
 | Shape | Result |
@@ -348,11 +349,11 @@ Warn.
 
 ### (c) The native ValidatingAdmissionPolicy against a Kyverno ValidatingPolicy
 
-Both policies were written for the same rule ([30-vap.yaml](spikes/g-argo-1/manifests/30-vap.yaml),
-[31-kyverno.yaml](spikes/g-argo-1/manifests/31-kyverno.yaml)): match only Argo's application-controller, only
+Both policies were written for the same rule ([30-vap.yaml](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/manifests/30-vap.yaml),
+[31-kyverno.yaml](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/manifests/31-kyverno.yaml)): match only Argo's application-controller, only
 CREATE and UPDATE of main resources (`!has(request.subResource) || request.subResource == ''`), only namespaces
 labelled `clearance.hangar.io/protected=true`; admit when the stamped object is listed in a valid grant at that hash.
-Each case below was a server-side dry run impersonating the controller ([run-c.sh](spikes/g-argo-1/run-c.sh)):
+Each case below was a server-side dry run impersonating the controller ([run-c.sh](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/run-c.sh)):
 
 | Case | Native VAP (Warn) | Kyverno ValidatingPolicy (Audit, Warn) |
 | --- | --- | --- |
@@ -373,7 +374,7 @@ Each case below was a server-side dry run impersonating the controller ([run-c.s
 Cost and latency:
 
 - **CEL cost**, measured with the API server's own admission CEL compiler and evaluator (k8s.io/apiserver v0.36.3,
-  [celcost](spikes/g-argo-1/celcost/cost_test.go)): with the grant's objects as a **list** and `exists()`, a
+  [celcost](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/celcost/cost_test.go)): with the grant's objects as a **list** and `exists()`, a
   200-object grant costs 4,647 units (2,000 objects: 46,047); with a **map** keyed by group/kind/name, 52 units
   whatever the size. The budget is 10,000,000 per binding and 1,000,000 per expression, so neither shape is close,
   but the map is constant and is the one chosen. The API server type-checked the policy against the CRD's schema
@@ -405,8 +406,8 @@ What follows for G-ARGO-2:
 ### (d) The outcome source
 
 The same Application was synced with Argo CD Notifications sending a webhook on every finished operation
-([50-notifications.yaml](spikes/g-argo-1/manifests/50-notifications.yaml)) and a watch on the Application beside it
-([run-d.sh](spikes/g-argo-1/run-d.sh)):
+([50-notifications.yaml](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/manifests/50-notifications.yaml)) and a watch on the Application beside it
+([run-d.sh](https://github.com/jfillman/clearance/blob/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/run-d.sh)):
 
 | | Watch on Application status | Notifications webhook |
 | --- | --- | --- |
@@ -707,7 +708,7 @@ from its release PR and `<app>` its name:
 
 ### Reproducing the spikes (a test cluster only)
 
-`spikes/g-argo-1/up.sh` installs a namespaced Argo CD 3.5.0 with the spike plugin in `clearance-spike-argo`
+The spike files are at commit 50d1f93e ([docs/spikes/g-argo-1/](https://github.com/jfillman/clearance/tree/50d1f93ec46c8543b9609f568f967de9476ff660/docs/spikes/g-argo-1/)). `up.sh` installs a namespaced Argo CD 3.5.0 with the spike plugin in `clearance-spike-argo`
 (deploying into `clearance-spike-prot`), `kubectl apply -f manifests/40-apps.yaml` creates the four Applications,
 `manifests/20-grant-crd.yaml`, `30-vap.yaml`, `31-kyverno.yaml` and `32-mutating.yaml` the CRD and policies (Warn),
 `run-c.sh` and `run-d.sh` run spikes c and d, `celcost` (`go test -v ./...` in that directory) measures the CEL cost,

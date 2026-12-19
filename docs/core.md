@@ -1160,7 +1160,7 @@ documentation (`internal/decide/doc.go`) has the request and response shapes and
   that a typed request cannot reach, and for inputs where the Python engine raises and the Go engine fails closed.
 - **The golden corpus.** `testdata/golden/corpus.jsonl` was recorded from the Python engine over the whole Python
   test suite plus the fixture agents' calls (`tools/golden/test_fixture_calls.py`). It replays through the Go engine
-  (`internal/decide/golden`), with the policy bundle the corpus deployment loads (`testdata/bundles/hangar`, or the
+  (`internal/decide/golden`), with the policy bundle the corpus deployment loads (`testdata/bundles/sample`, or the
   file `CLEARANCE_GOLDEN_BUNDLE` names), with identical decisions, rule ids, names, messages, hints, tiers, problems, spend,
   grants and record fields. The same package benchmarks the decide path against its budget of 2 ms p99 in-process.
 

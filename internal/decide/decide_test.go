@@ -138,7 +138,7 @@ func TestResponseShape(t *testing.T) {
 	_ = json.Unmarshal(b, &m)
 	c := m["context"].(map[string]any)
 	if m["decision"] != false || c["rule"] != "R002" || c["spend"].(map[string]any)["trip_tree"] != "tripwire: k8s.exec" ||
-		c["policy"].(map[string]any)["bundle"] != "clearance-core+hangar" {
+		c["policy"].(map[string]any)["bundle"] != "clearance-core+sample" {
 		t.Fatalf("shape: %s", b)
 	}
 	ev := e.RecordFields(mustDecode(t, sprintf(base, `{}`, "k8s.exec")), r)
@@ -161,8 +161,8 @@ func FuzzDecodeEvaluation(f *testing.F) {
 	f.Add([]byte(sprintf(base, `{"agent":"x","limits":{"tool_calls":1}}`, "run.spawn")))
 	f.Add([]byte(`{"subject":{"type":"principal","id":"u","properties":{"kind":"user","tier_ceiling":1}},"action":{"name":"model.call","properties":{"est_tokens":5}},"resource":{"type":"model","id":"m"},"context":{"now":"2026-01-01T00:00:00Z","models":{"routes":["m"]}}}`))
 	f.Add([]byte(`{"subject":{"type":"principal","id":"u","properties":{"kind":"user","tier_ceiling":1}},"action":{"name":"session.open","properties":{"limits":{"network":"clearance-model"}}},"resource":{"type":"agent","id":"a"},"context":{"now":"2026-01-01T00:00:00Z","new_session_id":"s-1"}}`))
-	f.Add([]byte(sprintf(base, `{"app":"gate-api","documents":[{"path":"a.yaml","content":"k: v"}],"patch":{"a":1}}`, "airframe.validate")))
-	f.Add([]byte(sprintf(base, `{"app":"gate-api","env":"prod","cluster":"c","sourceEnv":"dev","sourceCluster":"c"}`, "glidepath.promote")))
+	f.Add([]byte(sprintf(base, `{"app":"gate-api","documents":[{"path":"a.yaml","content":"k: v"}],"patch":{"a":1}}`, "anvil.validate")))
+	f.Add([]byte(sprintf(base, `{"app":"gate-api","env":"prod","cluster":"c","sourceEnv":"dev","sourceCluster":"c"}`, "forge.promote")))
 	e := engine(f)
 	f.Fuzz(func(t *testing.T, data []byte) {
 		req, err := decide.DecodeEvaluation(bytes.NewReader(data))
@@ -235,7 +235,7 @@ func TestABadPolicyBundleFailsTheLoad(t *testing.T) {
 			m["arg_checks"].([]any)[0].(map[string]any)["checks"] = []any{"nope.x"}
 		}), "does not compile"},
 		"app is not a string": {edit(func(m map[string]any) { m["app"] = "1" }), "not string"},
-		"app reads a var":     {edit(func(m map[string]any) { m["app"] = "ctx.has_glidepath_app ? 'x' : ''" }), "does not compile"},
+		"app reads a var":     {edit(func(m map[string]any) { m["app"] = "ctx.has_forge_app ? 'x' : ''" }), "does not compile"},
 		"problems from no document": {edit(func(m map[string]any) {
 			for _, r := range m["rules"].([]any) {
 				if r.(map[string]any)["id"] == "R021" {
@@ -270,10 +270,10 @@ func TestTheCoreAloneKnowsNoBundleTool(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Tool("glidepath.runs.list") != nil || len(e.PRTools()) != 2 || len(e.ProfileSections()) != 0 {
+	if e.Tool("forge.runs.list") != nil || len(e.PRTools()) != 2 || len(e.ProfileSections()) != 0 {
 		t.Fatal(e.PRTools(), e.ProfileSections())
 	}
-	resp := decideJSON(t, e, "glidepath.runs.list", `{"app":"x"}`)
+	resp := decideJSON(t, e, "forge.runs.list", `{"app":"x"}`)
 	if resp.Context.Rule != "R003" {
 		t.Fatal(resp.Context)
 	}

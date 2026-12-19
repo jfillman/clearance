@@ -296,7 +296,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	if e["CLEARANCE_PROTECTED_ENVIRONMENTS"] != "hangar-prod/*" || e["CLEARANCE_BREAKGLASS_MAX_TTL"] != "2h" {
 		t.Errorf("protected environments %q break-glass max TTL %q", e["CLEARANCE_PROTECTED_ENVIRONMENTS"], e["CLEARANCE_BREAKGLASS_MAX_TTL"])
 	}
-	if e["CLEARANCE_TRUSTED_REGISTRIES"] != "ghcr.io/riley-roooo/" || e["CLEARANCE_BUNDLES"] != "/etc/clearance/bundles/hangar/bundle.json" {
+	if e["CLEARANCE_TRUSTED_REGISTRIES"] != "ghcr.io/riley-roooo/" || e["CLEARANCE_BUNDLES"] != "/etc/clearance/bundles/sample/bundle.json" {
 		t.Errorf("trusted registries %q bundles %q", e["CLEARANCE_TRUSTED_REGISTRIES"], e["CLEARANCE_BUNDLES"])
 	}
 	// Each source: a url with this pod's projected token, or a file from a ConfigMap.
@@ -314,7 +314,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 	}
 	var sawBundle, sawSourceToken bool
 	for _, v := range get(core, "spec", "template", "spec", "volumes").([]any) {
-		if get(v, "name") == "bundle-hangar" && get(v, "configMap", "name") == "clearance-bundle-hangar" {
+		if get(v, "name") == "bundle-sample" && get(v, "configMap", "name") == "clearance-bundle-sample" {
 			sawBundle = true
 		}
 		if get(v, "name") == "source-tokens" && get(v, "projected", "sources", 0, "serviceAccountToken", "path") == "glidepath" &&

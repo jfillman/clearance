@@ -112,8 +112,8 @@ back to Autopilot in R-3 (decision of 2026-11-02: Clearance decides and records,
 ## Docs
 
 The TechDocs site is `mkdocs.yml` over `docs/` (home, the Go core, clearance-api, the deployment gate, the evidence
-record, the provider protocol and `clearance conformance`, installing, the provenance App, the Traefik Hub adapter), published in Hangar's
-portal from `catalog-info.yaml` (`backstage.io/techdocs-ref: dir:.`). Preview locally with `pip install
+record, the provider protocol and `clearance conformance`, installing, the provenance App, the Traefik Hub adapter), readable by any
+TechDocs portal that points at this repository (`backstage.io/techdocs-ref: dir:.`). Preview locally with `pip install
 mkdocs-techdocs-core && mkdocs serve`.
 
 ## Specs

@@ -56,7 +56,7 @@ type line struct {
 	Outcome *string         `json:"outcome"`
 	Probe   string          `json:"probe"`
 	Core    json.RawMessage `json:"core"`
-	Hangar  json.RawMessage `json:"hangar"`
+	Sample  json.RawMessage `json:"sample"`
 	n       int
 }
 
@@ -99,7 +99,7 @@ func engines(t testing.TB) map[string]*decide.Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return map[string]*decide.Engine{"": core, "hangar": decidetest.Engine(t)}
+	return map[string]*decide.Engine{"": core, "sample": decidetest.Engine(t)}
 }
 
 func engineFor(es map[string]*decide.Engine, l line) *decide.Engine {
@@ -154,7 +154,7 @@ func TestBundleMatchesPython(t *testing.T) {
 		rules[i] = r
 	}
 	h := decide.BundleData{Name: b.Name, Rules: rules, Tools: b.Tools}
-	if got, want := normJSON(t, h), normJSON(t, json.RawMessage(l.Hangar)); !reflect.DeepEqual(got, want) {
+	if got, want := normJSON(t, h), normJSON(t, json.RawMessage(l.Sample)); !reflect.DeepEqual(got, want) {
 		t.Errorf("%s differs from the Python pack's tools and rules", decidetest.FixtureBundle())
 	}
 }
@@ -219,7 +219,7 @@ func TestReplayDetectsDrift(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain, _ := decide.NewFromData(core, decide.Options{Environments: decidetest.Environments()})
-	es := map[string]*decide.Engine{"": plain, "hangar": drifted}
+	es := map[string]*decide.Engine{"": plain, "sample": drifted}
 	n := 0
 	for _, l := range loadCorpus(t)[1:] {
 		if l.Probe != "" {
@@ -372,7 +372,7 @@ func TestCorpusCoverage(t *testing.T) {
 		Rules []decide.Rule `json:"rules"`
 	}
 	_ = json.Unmarshal(lines[0].Core, &core)
-	_ = json.Unmarshal(lines[0].Hangar, &hp)
+	_ = json.Unmarshal(lines[0].Sample, &hp)
 	want := []string{"R000", "M001", "M002", "M003", "M004", "M005", "M006", "M007", "R024"}
 	for _, r := range append(core.Rules, hp.Rules...) {
 		if r.ID != "R021" { // R021 denies with the GP-SCOPE rule id of its first problem

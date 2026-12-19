@@ -17,7 +17,7 @@ func realistic(l line) bool {
 	return strings.HasPrefix(l.Source, "tests/") || strings.Contains(l.Source, "test_fixture_agent_calls")
 }
 
-// BenchmarkDecide decides the realistic mix (tool calls, spawns, opens and model calls, with the Hangar pack),
+// BenchmarkDecide decides the realistic mix (tool calls, spawns, opens and model calls, with the sample pack),
 // already decoded, and builds each record, reporting p50 and p99 of single calls. The decide path's budget is
 // 2 ms p99 in-process (spec section 12).
 func BenchmarkDecide(b *testing.B) { benchDecide(b, realistic) }

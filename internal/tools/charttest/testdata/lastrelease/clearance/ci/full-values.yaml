@@ -10,7 +10,7 @@ admins: ["user:jfillman"]
 productDomain: clearance.example
 policy:
   bundles:
-    - {name: hangar, configMap: clearance-bundle-hangar, key: bundle.json}
+    - {name: sample, configMap: clearance-bundle-sample, key: bundle.json}
   sources:
     glidepath:
       url: http://glidepath-api.platform-system.svc:8080/v1/contract

@@ -908,7 +908,7 @@ func TestPolicyIsServedAsData(t *testing.T) {
 		if !sort.SliceIsSorted(orders, func(i, j int) bool { return orders[i] < orders[j] }) {
 			t.Errorf("not in evaluation order: %v", orders)
 		}
-		if byID["R001"]["pack"] != "core" || byID["R021"]["pack"] != "hangar" || byID["R001"]["expression"] != "!ctx.owns_session" {
+		if byID["R001"]["pack"] != "core" || byID["R021"]["pack"] != "sample" || byID["R001"]["expression"] != "!ctx.owns_session" {
 			t.Errorf("R001 %v R021 %v", byID["R001"], byID["R021"])
 		}
 		tools := map[string]map[string]any{}
@@ -917,10 +917,10 @@ func TestPolicyIsServedAsData(t *testing.T) {
 			tools[m["name"].(string)] = m
 		}
 		if tools["repo.pr.open_upper"]["tier"] != "T2" || tools["repo.pr.open_upper"]["propose_only"] != true ||
-			tools["glidepath.run.rerun"]["tier"] != "T1" {
-			t.Errorf("tools: %v %v", tools["repo.pr.open_upper"], tools["glidepath.run.rerun"])
+			tools["forge.run.rerun"]["tier"] != "T1" {
+			t.Errorf("tools: %v %v", tools["repo.pr.open_upper"], tools["forge.run.rerun"])
 		}
-		if b, _ := json.Marshal(p["packs"]); string(b) != `["core","hangar"]` {
+		if b, _ := json.Marshal(p["packs"]); string(b) != `["core","sample"]` {
 			t.Errorf("packs %s", b)
 		}
 		h.status(t, 403, "GET", "/v1/policy", "tower", "")

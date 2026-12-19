@@ -43,9 +43,10 @@ nav:
   - The provenance App (design pass): provenance-app.md
   - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
   - Architecture decisions: adr/README.md
+
+# The ADR pages stay out of the nav (the index lists them all). They still build, so links keep working.
 not_in_nav: |
   /adr/
-  /spikes/
 theme:
   name: material
   font: false
