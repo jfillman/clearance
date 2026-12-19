@@ -1,7 +1,8 @@
-site_name: 'Clearance'
+site_name: Clearance
 site_url: https://docs.clearancehq.dev/
-site_description: 'Change assurance in the path of every change: every agent call and every deployment decided and recorded'
-
+site_description: >-
+  Change assurance in the path of every change: every agent call and every
+  deployment decided and recorded
 nav:
   - Home: index.md
   - Quickstart on kind (ten minutes): quickstart-kind.md
@@ -41,11 +42,15 @@ nav:
   - The provenance App (design pass): provenance-app.md
   - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
   - Architecture decisions: adr/README.md
-
-# The ADR pages stay out of the nav (the index lists them all); spikes stay in the repository. Both still build, so links keep working.
 not_in_nav: |
   /adr/
   /spikes/
-
+theme:
+  name: material
+  font: false
+  logo: assets/clearance-logo.svg
+  favicon: assets/clearance-logo.svg
 plugins:
   - techdocs-core
+extra_css:
+  - stylesheets/clearance.css

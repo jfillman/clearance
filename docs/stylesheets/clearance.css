@@ -1,0 +1,157 @@
+/* The Clearance docs in the platform family style: paper and ink, the Clearance green, Instrument Serif headings.
+   Only Material's documented hooks are used (its CSS variables, via extra_css). Light and dark follow the system
+   preference: techdocs-core resets the theme palette, so Material's palette toggle cannot render here. Fonts are self-hosted in ./fonts (SIL OFL). */
+
+@font-face { font-family: "Geist"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/geist-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/geist-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist"; font-weight: 600; font-style: normal; font-display: swap; src: url("fonts/geist-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/geist-mono-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-weight: 500; font-style: normal; font-display: swap; src: url("fonts/geist-mono-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-weight: 400; font-style: normal; font-display: swap; src: url("fonts/instrument-serif-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-weight: 400; font-style: italic; font-display: swap; src: url("fonts/instrument-serif-latin-400-italic.woff2") format("woff2"); }
+
+:root {
+  --clr-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --clr-serif: "Instrument Serif", Georgia, serif;
+  --clr-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  --md-text-font: var(--clr-sans);
+  --md-code-font: var(--clr-mono);
+}
+
+:root {
+  color-scheme: light;
+  --clr-paper: #f2efe9;
+  --clr-paper-2: #e8e3da;
+  --clr-raised: #fbfaf7;
+  --clr-ink: #1b1f24;
+  --clr-muted: #5b6570;
+  --clr-soft: #838b93;
+  --clr-green: #2e8b57;
+  --clr-green-text: #1f6e42;
+  --clr-rule: #1b1f241f;
+  --clr-amber: #b9791f;
+  --clr-amber-soft: #f4e6c9;
+  --clr-sky: #2e7ba6;
+}
+@media (prefers-color-scheme: dark) {
+:root {
+  color-scheme: dark;
+  --clr-paper: #131619;
+  --clr-paper-2: #1b1f24;
+  --clr-raised: #1a1e23;
+  --clr-ink: #e8e4dc;
+  --clr-muted: #a1aab3;
+  --clr-soft: #7f8891;
+  --clr-green: #5fae84;
+  --clr-green-text: #5fae84;
+  --clr-rule: #e8e4dc24;
+  --clr-amber: #e8a33d;
+  --clr-amber-soft: #3a2c15;
+  --clr-sky: #6fb2d9;
+}
+}
+
+:root {
+  --md-default-bg-color: var(--clr-paper);
+  --md-default-fg-color: var(--clr-ink);
+  --md-default-fg-color--light: var(--clr-muted);
+  --md-default-fg-color--lighter: var(--clr-soft);
+  --md-default-fg-color--lightest: var(--clr-rule);
+  --md-primary-fg-color: var(--clr-paper);
+  --md-primary-fg-color--light: var(--clr-paper-2);
+  --md-primary-fg-color--dark: var(--clr-paper-2);
+  --md-primary-bg-color: var(--clr-ink);
+  --md-primary-bg-color--light: var(--clr-muted);
+  --md-accent-fg-color: var(--clr-green-text);
+  --md-accent-fg-color--transparent: var(--clr-rule);
+  --md-accent-bg-color: var(--clr-paper);
+  --md-typeset-color: var(--clr-ink);
+  --md-typeset-a-color: var(--clr-green-text);
+  --md-code-bg-color: var(--clr-paper-2);
+  --md-code-fg-color: var(--clr-ink);
+  --md-code-hl-color: var(--clr-amber-soft);
+  --md-code-hl-number-color: var(--clr-amber);
+  --md-code-hl-special-color: var(--clr-amber);
+  --md-code-hl-function-color: var(--clr-sky);
+  --md-code-hl-constant-color: var(--clr-sky);
+  --md-code-hl-keyword-color: var(--clr-green-text);
+  --md-code-hl-string-color: var(--clr-amber);
+  --md-code-hl-name-color: var(--clr-ink);
+  --md-code-hl-operator-color: var(--clr-muted);
+  --md-code-hl-punctuation-color: var(--clr-muted);
+  --md-code-hl-comment-color: var(--clr-soft);
+  --md-code-hl-generic-color: var(--clr-muted);
+  --md-code-hl-variable-color: var(--clr-muted);
+  --md-footer-bg-color: var(--clr-paper-2);
+  --md-footer-bg-color--dark: var(--clr-paper-2);
+  --md-footer-fg-color: var(--clr-ink);
+  --md-footer-fg-color--light: var(--clr-muted);
+  --md-footer-fg-color--lighter: var(--clr-soft);
+  --md-typeset-table-color: var(--clr-rule);
+  --md-typeset-kbd-color: var(--clr-raised);
+  --md-typeset-kbd-accent-color: var(--clr-raised);
+  --md-typeset-kbd-border-color: var(--clr-rule);
+  --md-typeset-mark-color: var(--clr-amber-soft);
+}
+
+/* Header: the paper, a hairline under it, the mark and the name. */
+.md-header {
+  background-color: var(--clr-paper);
+  color: var(--clr-ink);
+  box-shadow: none;
+  border-bottom: 1px solid var(--clr-rule);
+}
+.md-header__button.md-logo img { height: 1.6rem; width: 1.6rem; }
+.md-header__title { font-family: var(--clr-sans); font-weight: 600; letter-spacing: .01em; }
+.md-tabs { background-color: var(--clr-paper); color: var(--clr-ink); }
+.md-search__form { background-color: var(--clr-paper-2); }
+.md-search__input::placeholder { color: var(--clr-muted); }
+[data-md-toggle="search"]:checked ~ .md-header .md-search__form { background-color: var(--clr-raised); }
+
+/* Headings: Instrument Serif for the page and its sections; small headings stay in Geist. */
+.md-typeset h1, .md-typeset h2, .md-typeset h3 {
+  font-family: var(--clr-serif);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--clr-ink);
+}
+.md-typeset h1 { font-size: 2.6em; line-height: 1.1; margin-bottom: 1rem; }
+.md-typeset h2 { font-size: 1.8em; line-height: 1.2; }
+.md-typeset h3 { font-size: 1.4em; }
+.md-typeset h4, .md-typeset h5, .md-typeset h6 { font-family: var(--clr-sans); font-weight: 600; color: var(--clr-ink); }
+.md-typeset h2 { border-top: 1px solid var(--clr-rule); padding-top: 1rem; margin-top: 2em; }
+
+/* Body, links, code. */
+.md-typeset a { text-decoration: underline; text-decoration-color: var(--clr-rule); text-underline-offset: 3px; }
+.md-typeset a:hover { text-decoration-color: currentColor; }
+.md-typeset code, .md-typeset pre, .md-typeset kbd { font-family: var(--clr-mono); }
+.md-typeset code { border-radius: 4px; }
+.md-typeset pre > code { border: 1px solid var(--clr-rule); border-radius: 6px; }
+.md-typeset table:not([class]) {
+  background-color: var(--clr-raised);
+  border: 1px solid var(--clr-rule);
+  border-radius: 6px;
+  box-shadow: none;
+}
+.md-typeset table:not([class]) th { background-color: var(--clr-paper-2); font-weight: 600; }
+.md-typeset hr { border-bottom-color: var(--clr-rule); }
+.md-typeset blockquote { border-left: 3px solid var(--clr-green); color: var(--clr-muted); }
+.md-typeset .admonition, .md-typeset details {
+  background-color: var(--clr-raised);
+  border-color: var(--clr-rule);
+  box-shadow: none;
+  border-radius: 6px;
+}
+
+/* Navigation. */
+.md-nav { font-size: .72rem; }
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--clr-green-text); font-weight: 600; }
+.md-nav__title { font-family: var(--clr-sans); }
+.md-sidebar__scrollwrap { scrollbar-color: var(--clr-rule) transparent; }
+.md-footer-meta { background-color: var(--clr-paper-2); }
+.md-footer { border-top: 1px solid var(--clr-rule); }
+
+/* Phones: keep the serif H1 in proportion. */
+@media screen and (max-width: 44.9375em) {
+  .md-typeset h1 { font-size: 2.1em; }
+}
