@@ -1,13 +1,14 @@
 ---
-summary: "Reference for clearance-api, the read-only HTTP API, its routes and contract, plus the person write path and the older design record."
+summary: "Reference for clearance-api, the read-only HTTP API: routes, roles, coverage, the Map, attestations and the stream. Later sections are the older Python-era design."
 brief: >-
-  clearance api is a subcommand of the one binary and the chart's api Deployment, two replicas. It reads what
-  the core committed through a read-only database role, takes no writer lock and writes nothing. The first
-  section describes the Go API as built. The sections after it are the original design as built in Python, kept
-  for the record, because the Go API kept the same paths, parameters, answers and status codes: endpoints, the
-  person write path, definitions from the cluster, the deployment gate routes, reviewing a definition, who sees
-  what, and the OpenAPI contract in contract/clearance-api.json. After the gateway split, runtime reads such as
-  sessions and runs belong to the gateway's own API, not this one.
+  clearance api is a subcommand of the one binary and the chart's two-replica api Deployment; it reads through a
+  read-only database role and writes nothing. The first section is current: a route table with roles, coverage
+  and observation reads, the coverage Map and target registry, the grant feed and clearance tokens, cost counts,
+  GitHub App installations, the server-sent stream, whoami and awaiting-me reads for the CLI, change history and
+  attestation verification, environment variables and indexes. The sections after it are the original design as
+  built in Python, kept for the record: the endpoint list, person controls and definition review that are
+  gateway routes, who sees what, and the contract. Agent, session and run reads moved to the gateway's own API.
+  The contract is OpenAPI 3.1 in contract/clearance-api.json.
 audience: [operate, author]
 depth: 3
 component: api-cli-web

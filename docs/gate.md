@@ -1,13 +1,14 @@
 ---
-summary: "The design and reference for the deployment gate: tiers, who clears, enforcement, the record, outage policy, exceptions, break-glass and the Argo CD agent."
+summary: "The deployment gate: tiers, who clears, enforcement, outage policy, exceptions and the Argo CD agent. Mostly reviewed design; its status line is under review."
 brief: >-
-  The deployment gate answers one question: may this change land in a protected environment, and can we prove
-  afterwards that it did so under policy? Changes are tiered 0 to 3 from the rendered diff, then cleared by
-  policy or by named people, with tier 3 approvers always people. A clearance lasts seven days and a new head
-  supersedes it. Enforcement is soft at merge and hard at admission. This very long page keeps the design as
-  reviewed and then the sections that say what is built: the clearance token, proposer kinds, the people behind
-  a change, unvouched commits, protected environments, the outage policy, exceptions and break-glass, the signed
-  grant feed, the Argo CD agent and the grant-expiry webhook.
+  The page keeps the deployment gate's design as reviewed on 2026-10-31 and adds sections headed Built as pieces
+  landed, so most of it is design history. Its opening status line is dated v0.30.0 and is out of date; it is
+  under review, and the split of this page (DOC-6) takes it. A change gets tier 0 to 3 from the rendered diff.
+  Tiers 0 and 1 clear by policy; tier 2 needs one owner-group person; tier 3 needs two people, one from an
+  outside group, never the proposer or a source author. A holding change expires after seven days and a new head
+  supersedes it. Built sections cover the clearance token, protected environments and the outage policy,
+  exceptions, break-glass, the signed grant feed, the Argo CD agent, the grant-expiry webhook and the Terraform
+  plan subject. Several live checks are listed as not yet run.
 audience: [author, operate]
 depth: 3
 component: gate

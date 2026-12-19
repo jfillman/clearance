@@ -1,13 +1,14 @@
 ---
-summary: "Reference for the Go core, the single clearance binary: its subcommands, API routes, configuration, metrics, tokens, ledger, decision engine, policy bundles and store."
+summary: "Reference for the Go core, the single clearance binary: subcommands, API routes, configuration, tokens, attestations, ledger, sync, decision engine, policy bundles and store."
 brief: >-
-  The core is one Go module built as one static binary, clearance, and it decides and records but enforces
-  nothing and holds no session. This long reference covers each subcommand, the core's API routes, every
-  configuration setting and the metrics it exports. It then explains fresh sign-in, the clearance token, change
-  attestations, the evidence ledger with its witness, the sync sender and receiver, the hosted-recorder mode,
-  the decision engine, policy bundles, database and workload authentication, signing key sets of other issuers,
-  the Postgres store and how to build and test the module. Read it when you need the exact behaviour behind a
-  setting or a route; the installation and operations pages link into it.
+  The core is one static Go binary that decides and records, enforces nothing and holds no session; it replaced
+  the Python package in 0.30.0. The page covers every subcommand and the core's routes, among them POST
+  /access/v1/evaluation, POST /v1/records and the gate's /v1/clearances routes, then configuration and metrics.
+  It describes fresh sign-in, the clearance token (built; its consumers are still being added), change
+  attestations (keyless tested against fakes only), the evidence ledger with its witness and key rotation, the
+  sync sender and receiver, and the hosted-recorder mode. It ends with the CEL decision engine, policy bundles,
+  database and workload authentication, other issuers' key sets, the Postgres store with its one writer and
+  chain-suspect state, and building and testing. A KMS signer is not built.
 audience: [operate, author, audit]
 depth: 3
 component: core
