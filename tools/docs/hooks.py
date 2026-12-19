@@ -21,6 +21,7 @@ else "v" + the VERSION file at the repo root (the version the tree is cut as), e
 $CLEARANCE_BUNDLE_TOKEN_LIMIT overrides the 40,000 limit (the negative test in the PR uses it).
 """
 import html
+import logging
 import os
 import re
 from pathlib import Path
@@ -40,6 +41,8 @@ try:
     from mkdocs.exceptions import Abort as BuildFailure  # prints the message and fails the build, no traceback
 except ImportError:  # the unit test runs without mkdocs
     BuildFailure = RuntimeError
+
+log = logging.getLogger("mkdocs.hooks.llms")  # mkdocs prints this on stderr, unbuffered
 
 _state = {"pages": []}
 
@@ -212,11 +215,11 @@ def on_post_build(config=None, **kwargs):
             text, mode, size = build_bundle(audience, pages, site_url, max_tokens)
         except ValueError as exc:
             failures.append(str(exc))
-            print(f"llms bundle {audience}: OVER LIMIT: {exc}")
+            log.error("llms bundle %s: OVER LIMIT: %s", audience, exc)
             continue
         (site_dir / "llms" / f"{audience}.txt").write_text(text, encoding="utf-8")
-        print(f"llms bundle {audience}: {size} of {max_tokens} tokens ({len(text.split())} words x {TOKENS_PER_WORD}), "
-              f"{mode}")
+        log.info("llms bundle %s: %d of %d tokens (%d words x %s), %s", audience, size, max_tokens,
+                 len(text.split()), TOKENS_PER_WORD, mode)
     if failures:
         raise BuildFailure("; ".join(failures))
-    print(f"llms.txt and {len(pages)} Markdown copies written; contract and schemas links at {tag}")
+    log.info("llms.txt and %d Markdown copies written; contract and schemas links at %s", len(pages), tag)
