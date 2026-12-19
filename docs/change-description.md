@@ -2,10 +2,10 @@
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy
-bundles, compiling and running their CEL, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
-(SDK-4); the generic CLI gate (SDK-8); the CEL library, `clearance kinds lint`, `gate test` and
-`POST /v1/clearance-policy/explain` (SDK-9). Until SDK-2, the core tiers only its built-in kinds, `manifest-tree` and
-`terraform-plan`, and a third party cannot add one.
+bundles and their trust rules, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
+(SDK-4); the generic CLI gate (SDK-8). **Built (SDK-9, beta):** the CEL library, `clearance kinds lint`,
+`clearance gate test` and `POST /v1/clearance-policy/explain`. Until SDK-2, the core tiers only its built-in kinds,
+`manifest-tree` and `terraform-plan`, and a third party cannot add one.
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
@@ -182,10 +182,50 @@ standard library alone, written from this page. A vector is added, never changed
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
   then it has no rules. SDK-6 moves Terraform's tier table into rules and drops it.
 
-`kinds.Parse` checks everything here that needs no CEL: names, the root function, the types and globs, the schemas
-(they compile), tiers, the shape of every rule, and rule names unique across the kind. It returns `DG-KIND` for a
-malformed kind. Compiling and evaluating the CEL, loading a kind from a signed policy bundle, and the trust rules for
-third-party signers are SDK-2.
+`kinds.Parse` checks names, the root function, the types and globs, the schemas (they compile), tiers, the shape of
+every rule, and rule names unique across the kind. It also compiles every rule's CEL with the library below and checks
+each `class` against the operational classes in `internal/opclass/opclass.json` (`availability`, `privilege`,
+`data-integrity`, `security-boundary`, `credential-exposure`, `model-change`; `none` is a result, not a class a rule
+names). A kind whose CEL does not compile, is not a boolean, or names another class is refused `DG-KIND`, naming the kind
+and the rule. Loading a kind from a signed pack and the trust rules for third-party signers are SDK-2.
+
+### The CEL library (beta)
+
+Rules are CEL over two variables: `item` (the item a rule tiers: `type`, `id`, `op`, `fields`, `attrs`, `hash`) and
+`change` (the whole description: `subject` with its `facts`, `target`, `items`, `source`, `describedBy`), both JSON
+objects. A fact or attr a description leaves out is an error in CEL when read, so guard it with `has(...)`: a rule that
+errors at run time fires at tier 3, never lower. Beside CEL's own functions, five more, in `internal/kinds/cel`:
+
+| Function | Result |
+|---|---|
+| `glob(s, patterns)` | `s` matches any fnmatch pattern of the list (the matcher of the rest of the core, case-sensitive) |
+| `diffPointers(before, after)` | the JSON pointers (RFC 6901) at which two values differ, sorted: objects member by member, lists by position when the lengths are equal and as one value when not |
+| `allUnder(pointers, prefixes)` | every pointer is a prefix or lies under one, by whole tokens (`/a/b` is under `/a`, `/ab` is not); true for none |
+| `sha256(bytes \| string)` | the bare lowercase hex digest, the form a description's roots and hashes take |
+| `redact(value, keep)` | the value's structure with every scalar not at or under a `keep` pointer replaced by `"(redacted)"`: the Terraform gate's redaction (`internal/tfplan`), as a function of the pointers it keeps |
+
+Each function has a cost estimate and a runtime cost; an expression is limited to `MaxCost` (1,000,000) cost units and
+`MaxCEL` stays 4096 characters.
+
+### Fixture tests, explain, lint and test (beta) {#explain-lint-and-test-beta}
+
+`tests` fixtures are `{name, description, expect}` with `expect` a `tier` (and, optionally, the exact `rules` that fire)
+or a `refused` code (`DG-UNBOUND` for a description the kind cannot bind, `DG-CONSISTENCY` for a failed check).
+`Compiled.Evaluate` runs a kind's rules over a description: each item's tier is its highest firing item rule's, or
+`defaultTier`; the change's is the items' maximum, raised by the change rules; the repository's overrides and the core's
+invariants are the core's, after it.
+
+- `clearance kinds lint <pack.json>...` checks a pack offline: the schema, the CEL of every rule, the classes, and runs
+  the fixtures. Exit 0 only when every pack passes, 1 when one fails, 2 on a usage error.
+- `clearance gate test --kind <pack.json> --input <description.json>` binds a description to a pack and prints each
+  item's tier and the rules that fired, with no core. A built-in kind's tiers are the core's Go code, so for those it
+  prints the bound items and says the tiers are not evaluated here.
+- `POST /v1/clearance-policy/explain` takes a description and returns `{kind, version, tier, reasons, scope}`: the tier
+  the core's baseline rules give it and every rule that set one, each with the subject it fired on. It answers for
+  `manifest-tree` and `terraform-plan` (another kind is `DG-UNBOUND` until packs load) and an environment the core does
+  not protect gives tier 0, reason `unprotected`, as a registration would. It is stateless and writes no record. It
+  does not include a repository's `clearance.yaml`, the changed paths, the proposer or the checks, which only a
+  registration has. Callers: a person, or a delegate naming one. The core serves it; clearance-api's reads take no body.
 
 ## The built-in kinds on the description
 

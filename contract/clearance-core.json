@@ -2252,6 +2252,36 @@
         ],
         "type": "object"
       },
+      "GateExplanation": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/GateReason"
+            },
+            "type": "array"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "reasons",
+          "scope",
+          "tier",
+          "version"
+        ],
+        "type": "object"
+      },
       "GateFieldValue": {
         "properties": {
           "field": {
@@ -6115,6 +6145,92 @@
         "summary": "An admin closes a break-glass window early; it is reconciled at once (breakglass.close lists what the record store knows changed in the window). The call may carry X-Clearance-Via (cli, web, slack, api, or a name from CLEARANCE_VIAS_EXTRA) and X-Clearance-Surface-Ref (at most 512 bytes of printable text), recorded as claimed `surface` {via, ref}; a bad value is 400 (DG-VIA, DG-SURFACE-REF). A delegate naming the person may forward their sign-in time in X-Clearance-Auth-Time (unix seconds), which CLEARANCE_FRESH_AUTH_DELEGATES=require demands.",
         "x-clearance-auth": "bearer",
         "x-clearance-max-body": 65536
+      }
+    },
+    "/v1/clearance-policy/explain": {
+      "post": {
+        "operationId": "explainClearancePolicy",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "description": "a clearance.change-description/v1: {subject, target, items, source, describedBy}",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateExplanation"
+                }
+              }
+            },
+            "description": "the tier and the rules that set it"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateErrorBody"
+                }
+              }
+            },
+            "description": "not a change description, or one the kind refuses to bind (DG-UNBOUND)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no bearer token, or one the authenticator refused"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the caller is neither a person nor a delegate naming one"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is over the route's cap"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "What the deployment gate's baseline rules make of a change description (beta): its tier and every rule that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description; another kind is DG-UNBOUND until kind packs load. Stateless: nothing is registered, recorded or cleared, and a repository's clearance.yaml, the changed paths, the proposer and the checks are not part of it. A person, or a delegate naming one (the callers of GET /v1/clearance-policy).",
+        "x-clearance-auth": "bearer",
+        "x-clearance-max-body": 4194304
       }
     },
     "/v1/clearances": {

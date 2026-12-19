@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearancehq.dev/schemas/kind/v1.json",
   "title": "clearance.kind/v1",
-  "description": "A subject kind as data (SDK-1, docs/change-description.md): its item types, the schema of its facts, its root function, its default tier, and the CEL that tiers its items and its whole change and checks that a description is consistent. A kind is a schema and CEL, never an executable. internal/kinds Parse decodes the same shape strictly and checks what a schema cannot: unique rule names, the item and fact schemas compile, a built-in kind's root. Loading kinds from a signed policy bundle and compiling the CEL is SDK-2.",
+  "description": "A subject kind as data (SDK-1, docs/change-description.md): its item types, the schema of its facts, its root function, its default tier, and the CEL that tiers its items and its whole change and checks that a description is consistent. A kind is a schema and CEL, never an executable. internal/kinds Parse decodes the same shape strictly and checks what a schema cannot: unique rule names, the item and fact schemas compile, a built-in kind's root. internal/kinds Parse also compiles every CEL rule with its library and checks each rule's classes against the operational-class list (SDK-9). Loading third-party kinds from signed packs is SDK-2.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -20,7 +20,7 @@
     "name": {
       "type": "string",
       "maxLength": 253,
-      "description": "Reverse-DNS (io.acme.db-migration). dev.clearance.* is reserved for first-party kinds (a placeholder for the product domain). manifest-tree and terraform-plan are the built-in kinds' names.",
+      "description": "Reverse-DNS (io.acme.db-migration). The reversed product domain (dev.clearancehq.*) is reserved for first-party kinds; dev.clearance.* is the earlier placeholder, kept reserved. manifest-tree and terraform-plan are the built-in kinds' names.",
       "anyOf": [
         {
           "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+$"
@@ -231,7 +231,7 @@
       "minLength": 1,
       "maxLength": 4096,
       "pattern": "\\S",
-      "description": "A CEL expression (SDK-2 compiles it, with SDK-9's library)."
+      "description": "A CEL expression over item and change, compiled at parse with the library of internal/kinds/cel; a boolean."
     },
     "classes": {
       "type": "array",

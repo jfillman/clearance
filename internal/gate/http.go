@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/httpjson"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -40,6 +41,48 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/breakglass/{id}/close", h.closeBreakglass)
 	mux.HandleFunc("POST /v1/observations/{seq}/resolution", h.setResolution)
 	mux.HandleFunc("POST /v1/observations/resolutions", h.setResolutions)
+	mux.HandleFunc("POST /v1/clearance-policy/explain", h.explain)
+}
+
+// explain is POST /v1/clearance-policy/explain (SDK-9): a change description in, its tier and every rule that set one
+// out. A person, or a delegate naming one, as for the policy read; stateless, nothing is registered or recorded.
+func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
+	p, ok := authn.From(r.Context())
+	if !ok {
+		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"error": "a bearer token is required"})
+		return
+	}
+	if !p.IsPerson() && !(r.Header.Get(vocab.Get().OnBehalfOfHeader) != "" && pycompat.MatchAny(p.ID, h.Svc.Config.Delegates)) {
+		httpjson.Write(w, http.StatusForbidden, map[string]any{"error": p.ID + " is neither a person nor a delegate acting for one"})
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxRegisterBody+1))
+	if err != nil {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": "the body could not be read"})
+		return
+	}
+	if len(raw) > MaxRegisterBody {
+		httpjson.Write(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "body too large"})
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil || dec.More() {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": "the body is one JSON change description"})
+		return
+	}
+	d, err := describe.Parse(doc)
+	if err != nil {
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": err.Error(), "rule": "DG-DESCRIPTION", "hint": "the body is a clearance.change-description/v1 (docs/change-description.md)"})
+		return
+	}
+	out, err := h.Svc.Explain(d)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpjson.Write(w, http.StatusOK, out)
 }
 
 func (h *Handler) openBreakglass(w http.ResponseWriter, r *http.Request) {

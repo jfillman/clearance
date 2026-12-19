@@ -1,17 +1,18 @@
 package gate
 
 import (
-	_ "embed"
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/jfillman/clearance/internal/opclass"
 )
 
 // The operational class (I-1) says what a change does to the thing it changes, apart from the tier. The tier is the
 // customer's policy and varies by tenant; the class is the only axis a cross-tenant comparison may use. A change has
 // one or more of the six classes below, or OpClassNone when it changes nothing operational.
 //
-// The mapping is data (opclass.json, embedded) with a version, like the control mappings: the version is stored in
+// The mapping is data (internal/opclass/opclass.json, embedded) with a version, like the control mappings: the version is stored in
 // every record beside the classes, so a record says which mapping computed them.
 const (
 	ClassAvailability       = "availability"
@@ -28,9 +29,6 @@ const (
 	// authority did not change. It stands alone, never beside another class, so no record is ever left without a class.
 	OpClassNone = "none"
 )
-
-//go:embed opclass.json
-var opclassJSON []byte
 
 type opMapping struct {
 	Version string              `json:"version"`
@@ -53,7 +51,7 @@ type opMapping struct {
 
 var opMap = func() opMapping {
 	var m opMapping
-	if err := json.Unmarshal(opclassJSON, &m); err != nil {
+	if err := json.Unmarshal(opclass.JSON, &m); err != nil {
 		panic("gate: opclass.json: " + err.Error())
 	}
 	return m

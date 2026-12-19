@@ -1810,7 +1810,7 @@ A change carries one or more of the six, sorted, in `operational_class`; `class_
 deny, expire, revoke, answer, outcome, exception and degraded records), verified (the core computes them from the diff
 it holds) and stored on the change, so a record says which mapping computed it.
 
-**The mapping is data**: `internal/gate/opclass.json`, embedded, versioned. It holds the Kubernetes kinds, field
+**The mapping is data**: `internal/opclass/opclass.json`, embedded, versioned. It holds the Kubernetes kinds, field
 pointers (`securityContext`, `secretKeyRef`, `volumeClaimTemplates`, ...), path globs and Terraform resource-type
 globs, each with its classes. Changing it bumps `version`; the tier rules (classify.go, terraform.go) are untouched.
 A changed or added or removed object of a kind the mapping does not name is `availability` (the fallback): a
