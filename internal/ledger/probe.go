@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,16 +31,34 @@ type PolicyWitness struct {
 	Key  note.Verifier
 }
 
-// PolicyWitnesses are the witnesses a witness policy (Tessera's text form) names, sorted by name then URL. A policy that
-// names none is ErrNoWitness.
+// PolicyWitnesses are the witnesses a witness policy (Tessera's text form) declares: every `witness` line, whether or not
+// the quorum reaches it and whether or not two share a URL, sorted by name then URL. The policy must also parse as Tessera
+// parses it. A policy that declares none is ErrNoWitness.
 func PolicyWitnesses(policy []byte) ([]PolicyWitness, error) {
-	g, err := tessera.NewWitnessGroupFromPolicy(policy)
-	if err != nil {
+	if _, err := tessera.NewWitnessGroupFromPolicy(policy); err != nil {
 		return nil, fmt.Errorf("ledger: the witness policy: %w", err)
 	}
 	var out []PolicyWitness
-	for u, v := range g.Endpoints() {
-		out = append(out, PolicyWitness{Name: v.Name(), URL: u, Key: v})
+	for _, line := range strings.Split(string(policy), "\n") {
+		if i := strings.Index(line, "#"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "witness" {
+			continue
+		}
+		if len(f) != 4 {
+			return nil, fmt.Errorf("ledger: the witness policy: invalid witness definition %q", strings.TrimSpace(line))
+		}
+		u, err := url.Parse(f[3])
+		if err != nil {
+			return nil, fmt.Errorf("ledger: the witness policy: invalid witness URL %q: %w", f[3], err)
+		}
+		w, err := tessera.NewWitness(f[2], u)
+		if err != nil {
+			return nil, fmt.Errorf("ledger: the witness policy: witness %s: %w", f[1], err)
+		}
+		out = append(out, PolicyWitness{Name: f[1], URL: w.URL, Key: w.Key})
 	}
 	if len(out) == 0 {
 		return nil, ErrNoWitness
@@ -66,7 +85,9 @@ const (
 	// ProbeBehind: the witness holds a smaller checkpoint (Size) than the stored one: its state was lost or restored from
 	// an older copy.
 	ProbeBehind
-	// ProbeFork: the witness cosigned a different tree of the stored checkpoint's size.
+	// ProbeFork: the witness says it cosigned a different tree of the stored checkpoint's size. Only the answer of this
+	// repository's witness (a 409 with witnessForkMessage) says so unambiguously; any other 409 or 422 is ProbeRefused, an
+	// inconclusive answer, never a fork.
 	ProbeFork
 	// ProbeRefused: the witness refused the request for another reason (Detail): an unknown log, a log signature it does
 	// not trust, a malformed checkpoint, or an answer that is not the protocol's.
@@ -140,6 +161,9 @@ func ProbeWitness(ctx context.Context, client *http.Client, w PolicyWitness, sto
 		if err != nil {
 			return ProbeResult{Verdict: ProbeRefused, Detail: "its 200 answer carries no cosignature that verifies under the policy's key: " + err.Error()}, nil
 		}
+		if n.Text != string(text) {
+			return ProbeResult{Verdict: ProbeRefused, Detail: "its 200 answer signs a text other than the checkpoint sent"}, nil
+		}
 		for _, s := range n.Sigs {
 			if s.Name == w.Key.Name() && s.Hash == w.Key.KeyHash() {
 				return ProbeResult{Verdict: ProbeSame, Size: cp.Size}, nil
@@ -159,9 +183,11 @@ func ProbeWitness(ctx context.Context, client *http.Client, w PolicyWitness, sto
 		}
 		// Its size is the one sent, and still a conflict: not the protocol.
 		return ProbeResult{Verdict: ProbeRefused, Detail: fmt.Sprintf("it answered 409 with its size %d, the size sent", size)}, nil
-	case resp.StatusCode == http.StatusConflict:
-		return ProbeResult{Verdict: ProbeFork, Size: cp.Size, Detail: probeDetail(msg)}, nil
+	case resp.StatusCode == http.StatusConflict && msg == witnessForkMessage:
+		return ProbeResult{Verdict: ProbeFork, Size: cp.Size, Detail: msg}, nil
 	}
+	// Anything else, a plain 409 or a 422 included, is inconclusive: another witness implementation may use them for a
+	// different tree of the same size, and a proxy for anything at all. It fails the check without recording a finding.
 	return ProbeResult{Verdict: ProbeRefused, Detail: fmt.Sprintf("HTTP %d: %s", resp.StatusCode, probeDetail(msg))}, nil
 }
 

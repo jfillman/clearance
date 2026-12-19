@@ -244,6 +244,9 @@ func TestRestoreVerifyFailsClosed(t *testing.T) {
 		if code != 1 || !strings.Contains(out, "cannot be checked from here") {
 			t.Fatalf("%d\n%s%s", code, out, errb)
 		}
+		if _, a := unclearedMarkers(t, r.dsn); a != 0 {
+			t.Fatalf("a marker for a failure that is not a finding: %d", a)
+		}
 	})
 	t.Run("witness behind", func(t *testing.T) {
 		r := newRestoreRig(t, 10)
@@ -254,6 +257,9 @@ func TestRestoreVerifyFailsClosed(t *testing.T) {
 		code, out, errb := r.verify()
 		if code != 1 || !strings.Contains(out, "restore the witness's state") {
 			t.Fatalf("%d\n%s%s", code, out, errb)
+		}
+		if _, a := unclearedMarkers(t, r.dsn); a != 0 {
+			t.Fatalf("a marker for a failure that is not a finding: %d", a)
 		}
 	})
 	t.Run("no witnessed checkpoint", func(t *testing.T) {

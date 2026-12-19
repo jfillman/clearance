@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -144,23 +145,23 @@ func isSetting(name string) bool {
 }
 
 // settingsOf lists the settings of env (names, and whether each has a value) and returns the scrubber of their values: every
-// value, and the contents of the file every *_FILE setting names (whole, and line by line).
+// value, and the contents of the file every *FILE setting names (whole, and line by line) when this process can read it.
 func settingsOf(env []string) ([]setting, func(string) string) {
 	var out []setting
-	var secrets []string
+	var secrets []secretValue
 	for _, kv := range env {
 		name, val, _ := strings.Cut(kv, "=")
 		if !isSetting(name) {
 			continue
 		}
 		out = append(out, setting{name: name, set: val != ""})
-		secrets = append(secrets, val)
+		secrets = append(secrets, secretValue{val, secretName.MatchString(name)})
 		if strings.HasSuffix(name, "FILE") {
 			if fi, err := os.Stat(val); err == nil && fi.Mode().IsRegular() && fi.Size() <= maxSecretFile {
 				if b, err := os.ReadFile(val); err == nil {
-					secrets = append(secrets, strings.TrimSpace(string(b)))
+					secrets = append(secrets, secretValue{strings.TrimSpace(string(b)), true})
 					for _, l := range strings.Split(string(b), "\n") {
-						secrets = append(secrets, strings.TrimSpace(l))
+						secrets = append(secrets, secretValue{strings.TrimSpace(l), true})
 					}
 				}
 			}
@@ -170,35 +171,72 @@ func settingsOf(env []string) ([]setting, func(string) string) {
 	return out, newScrubber(secrets)
 }
 
-// newScrubber replaces every occurrence of a secret with <redacted>, longest first, then the shapes a credential takes in a
-// log line whatever its value: a URL's password, a key=value or "key": "value" of a credential-like key, a bearer token and a
-// PEM block. A value under four characters, or a boolean, number or duration under eight, is not searched for in free text (it would
-// blank out ordinary words and numbers); it is still never written as a setting.
-func newScrubber(secrets []string) func(string) string {
+// secretValue is a value to scrub; secret is true for a setting whose name says it is a credential and for a file's contents.
+type secretValue struct {
+	v      string
+	secret bool
+}
+
+// secretName is a setting name that says its value is a credential: its value is scrubbed however short.
+var secretName = regexp.MustCompile(`(?i)PASS|SECRET|TOKEN|KEY|DSN|CRED|AUTH|PRIVATE|SESSION|COOKIE`)
+
+// newScrubber first replaces the shapes a credential takes in a log line whatever its value (a PEM block, a URL's password, a
+// bearer token, a quoted or unquoted value of a credential-like key), then every occurrence of each value, longest first,
+// as written and as JSON and Go quoting escape it. A value of four characters or more is replaced wherever it occurs, unless it is a
+// boolean, number or duration under eight characters; such a value, and one under four characters, is replaced only as a
+// whole token, and only when its setting's name says it is a credential (or it came from a file). Any other short value is
+// not searched for in free text, because it would blank out ordinary words and numbers; it is still never written as a
+// setting.
+func newScrubber(secrets []secretValue) func(string) string {
 	seen := map[string]bool{}
-	var list []string
-	for _, s := range secrets {
-		if len(s) < 4 || seen[s] || plainValue(s) {
-			continue
+	var subs []string
+	var tokens []*regexp.Regexp
+	for _, sv := range secrets {
+		for _, f := range escapedForms(sv.v) {
+			if f == "" || seen[f] {
+				continue
+			}
+			seen[f] = true
+			switch {
+			case len(f) >= 4 && !plainValue(f):
+				subs = append(subs, f)
+			case sv.secret:
+				tokens = append(tokens, regexp.MustCompile(`(^|[^A-Za-z0-9_.-])`+regexp.QuoteMeta(f)+`($|[^A-Za-z0-9_.-])`))
+			}
 		}
-		seen[s] = true
-		list = append(list, s)
 	}
-	sort.Slice(list, func(i, j int) bool { return len(list[i]) > len(list[j]) })
-	pairs := make([]string, 0, 2*len(list))
-	for _, s := range list {
+	sort.Slice(subs, func(i, j int) bool { return len(subs[i]) > len(subs[j]) })
+	pairs := make([]string, 0, 2*len(subs))
+	for _, s := range subs {
 		pairs = append(pairs, s, "<redacted>")
 	}
 	rep := strings.NewReplacer(pairs...)
 	return func(text string) string {
-		if len(pairs) > 0 {
-			text = rep.Replace(text)
-		}
 		for _, p := range credentialShapes {
 			text = p.re.ReplaceAllString(text, p.with)
 		}
+		if len(pairs) > 0 {
+			text = rep.Replace(text)
+		}
+		for _, re := range tokens {
+			// Twice: adjacent matches share a delimiter, so one pass can leave every other one.
+			text = re.ReplaceAllString(re.ReplaceAllString(text, "${1}<redacted>${2}"), "${1}<redacted>${2}")
+		}
 		return text
 	}
+}
+
+// escapedForms are v as written, as a JSON string's contents and as a Go-quoted string's contents (slog's text handler
+// quotes with strconv.Quote), so a value with a quote, a backslash or a control character is found in a log line too.
+func escapedForms(v string) []string {
+	out := []string{v}
+	if j, err := json.Marshal(v); err == nil && len(j) >= 2 {
+		out = append(out, string(j[1:len(j)-1]))
+	}
+	if q := strconv.Quote(v); len(q) >= 2 {
+		out = append(out, q[1:len(q)-1])
+	}
+	return out
 }
 
 // plainValue: a short boolean, number or duration ("true", "443", "30s"). A longer one is searched for like any value.
@@ -218,6 +256,8 @@ func plainValue(s string) bool {
 	return false
 }
 
+const credentialKey = `(?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credentials?|authorization)`
+
 var credentialShapes = []struct {
 	re   *regexp.Regexp
 	with string
@@ -225,30 +265,50 @@ var credentialShapes = []struct {
 	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?-----END [A-Z0-9 ]+-----`), "<redacted PEM block>"},
 	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]*:)[^@\s/]+@`), "${1}<redacted>@"},
 	{regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+`), "${1}<redacted>"},
-	{regexp.MustCompile(`(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|private[_-]?key|credentials?|authorization)["']?\s*[=:]\s*["']?)[^\s"',&;]+`), "${1}<redacted>"},
+	// A quoted value whole, escapes and spaces included, then an unquoted one.
+	{regexp.MustCompile(`(?i)(` + credentialKey + `["']?\s*[=:]\s*)"(?:[^"\\]|\\.)*"`), `${1}"<redacted>"`},
+	{regexp.MustCompile(`(?i)(` + credentialKey + `["']?\s*[=:]\s*)'(?:[^'\\]|\\.)*'`), `${1}'<redacted>'`},
+	{regexp.MustCompile(`(?i)(` + credentialKey + `["']?\s*[=:]\s*)[^\s"',&;]+`), "${1}<redacted>"},
 }
 
-// recentErrorLines keeps the last n lines of r at error or warning level: a JSON log line's "level" or a text log line's
-// level=, as slog writes them, or a line that names ERROR, WARN or panic.
+// maxLogLine is how much of one log line is kept; the rest of a longer line is dropped, and the line still counts.
+const maxLogLine = 1 << 20
+
+// recentErrorLines keeps the last n lines of r at error or warning level. A line with an explicit level (slog's JSON "level"
+// or text level=) is classified by that level only; a line without one is kept when it names ERROR, WARN, WARNING or
+// FATAL in capitals, starts as a klog error or warning (E1219 ..., W1219 ...), or holds "panic:".
 func recentErrorLines(r io.Reader, n int) (string, error) {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	br := bufio.NewReaderSize(r, 64<<10)
 	ring := make([]string, 0, n)
 	total := 0
-	for sc.Scan() {
-		l := sc.Text()
-		if !isErrorLine(l) {
-			continue
+	for {
+		var line []byte
+		var err error
+		for {
+			var frag []byte
+			var more bool
+			frag, more, err = br.ReadLine()
+			if room := maxLogLine - len(line); room > 0 {
+				line = append(line, frag[:min(len(frag), room)]...)
+			}
+			if err != nil || !more {
+				break
+			}
 		}
-		total++
-		if len(ring) == n {
-			copy(ring, ring[1:])
-			ring = ring[:n-1]
+		if err != nil && err != io.EOF {
+			return "", err
 		}
-		ring = append(ring, l)
-	}
-	if err := sc.Err(); err != nil {
-		return "", err
+		if l := string(line); len(line) > 0 && isErrorLine(l) {
+			total++
+			if len(ring) == n {
+				copy(ring, ring[1:])
+				ring = ring[:n-1]
+			}
+			ring = append(ring, l)
+		}
+		if err == io.EOF {
+			break
+		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %d error or warning line(s) in the log; the last %d follow\n", total, len(ring))
@@ -259,9 +319,18 @@ func recentErrorLines(r io.Reader, n int) (string, error) {
 	return b.String(), nil
 }
 
-var errorLine = regexp.MustCompile(`(?i)"level"\s*:\s*"(error|warn|warning|fatal)"|\blevel=(error|warn|warning|fatal)\b|\b(ERROR|WARN|WARNING|FATAL)\b|\bpanic:`)
+var (
+	explicitLevel = regexp.MustCompile(`(?i)"level"\s*:\s*"([a-z]+)"|\blevel=([a-z]+)\b`)
+	errorLevel    = map[string]bool{"error": true, "warn": true, "warning": true, "fatal": true}
+	bareError     = regexp.MustCompile(`\b(ERROR|WARN|WARNING|FATAL)\b|^[EWF]\d{4} |\bpanic:`)
+)
 
-func isErrorLine(l string) bool { return errorLine.MatchString(l) }
+func isErrorLine(l string) bool {
+	if m := explicitLevel.FindStringSubmatch(l); m != nil {
+		return errorLevel[strings.ToLower(m[1]+m[2])]
+	}
+	return bareError.MatchString(l)
+}
 
 func bundleReadme(now time.Time) string {
 	return "Clearance support bundle, made " + now.Format(time.RFC3339) + " by `clearance support-bundle` (beta).\n\n" +

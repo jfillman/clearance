@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -100,22 +102,38 @@ func TestSupportBundleCarriesNoSecretValue(t *testing.T) {
 	if err := os.WriteFile(keyFile, []byte("-----BEGIN EC PRIVATE KEY-----\n"+fileSecret+"\n-----END EC PRIVATE KEY-----\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Values that are short, numeric, or need escaping; a user name that is also a URL scheme.
+	special := map[string]string{
+		"PGPASSWORD":            "123456",
+		"AWS_SESSION_TOKEN":     "x9",
+		"AWS_SECRET_ACCESS_KEY": `ab"cd\ef-ghij`,
+		"PGHOST":                "postgres",
+	}
 	secrets := map[string]string{}
 	var log strings.Builder
 	for i, n := range names {
 		v := fmt.Sprintf("s3cr3t-%04d-%s-Qx7", i, strings.ToLower(n))
+		if s, ok := special[n]; ok {
+			v = s
+		}
 		if n == "CLEARANCE_SIGNING_KEY_FILE" {
 			v = keyFile
 		}
 		secrets[n] = v
 		t.Setenv(n, v)
-		fmt.Fprintf(&log, `{"time":"2026-12-19T00:00:00Z","level":"ERROR","msg":"failed with %s","value":%q}`+"\n", n, v)
+		jv, _ := json.Marshal(v)
+		fmt.Fprintf(&log, `{"time":"2026-12-19T00:00:00Z","level":"ERROR","msg":"failed with %s","value":%s}`+"\n", n, jv)
+		fmt.Fprintf(&log, "time=2026-12-19T00:00:00Z level=WARN msg=retry setting=%s value=%q\n", n, v)
 		fmt.Fprintf(&log, "time=2026-12-19T00:00:00Z level=WARN msg=retry setting=%s value=%s\n", n, v)
 		fmt.Fprintf(&log, "time=2026-12-19T00:00:00Z level=INFO msg=ignored value=%s\n", v)
 	}
 	// Credentials that are in no setting, in the shapes a log line carries them.
-	shaped := []string{"pw-literal-77ab", "hunter2-hunter2", "tok-abc123def456"}
+	shaped := []string{"pw-literal-77ab", "hunter2-hunter2", "tok-abc123def456", "battery staple"}
 	fmt.Fprintf(&log, "level=ERROR msg=\"connect postgres://clearance:%s@db.example:5432/clearance\"\n", shaped[0])
+	fmt.Fprintf(&log, "level=ERROR msg=\"login\" password=\"correct horse %s\"\n", shaped[3])
+	// An info line that says "error" is not an error line; a line longer than the line cap does not stop the read.
+	fmt.Fprintf(&log, "level=INFO msg=\"no error\"\n")
+	fmt.Fprintf(&log, "level=ERROR msg=%s\n", strings.Repeat("x", 2<<20))
 	fmt.Fprintf(&log, "level=ERROR msg=\"login\" password=%s\n", shaped[1])
 	fmt.Fprintf(&log, "level=ERROR msg=\"upstream\" header=\"Authorization: Bearer %s\"\n", shaped[2])
 	fmt.Fprintf(&log, "level=ERROR msg=\"key\" file=%s\n", fileSecret)
@@ -146,8 +164,8 @@ func TestSupportBundleCarriesNoSecretValue(t *testing.T) {
 	if !strings.Contains(files["settings.txt"], "CLEARANCE_DSN\tset (value withheld)") || !strings.Contains(files["settings.txt"], "PGPASSWORD\t") {
 		t.Fatalf("settings.txt:\n%s", files["settings.txt"])
 	}
-	if n := strings.Count(files["errors.log"], "\n"); n < 2*len(names) {
-		t.Fatalf("errors.log has %d lines, want at least %d", n, 2*len(names))
+	if n := strings.Count(files["errors.log"], "\n"); n < 3*len(names) {
+		t.Fatalf("errors.log has %d lines, want at least %d", n, 3*len(names))
 	}
 	if strings.Contains(files["errors.log"], "level=INFO") {
 		t.Fatal("an info line is in errors.log")
@@ -156,9 +174,25 @@ func TestSupportBundleCarriesNoSecretValue(t *testing.T) {
 		t.Fatalf("doctor.txt:\n%s", files["doctor.txt"])
 	}
 	for n, v := range secrets {
-		if strings.Contains(all.String(), v) {
-			t.Errorf("the value of %s is in the bundle", n)
+		forms := []string{v}
+		if j, _ := json.Marshal(v); len(j) > 2 {
+			forms = append(forms, string(j[1:len(j)-1]))
 		}
+		if q := strconv.Quote(v); len(q) > 2 {
+			forms = append(forms, q[1:len(q)-1])
+		}
+		for _, f := range forms {
+			if len(f) < 4 { // a short value: only as a whole token (below)
+				continue
+			}
+			if strings.Contains(all.String(), f) {
+				t.Errorf("the value of %s (%q) is in the bundle", n, f)
+			}
+		}
+	}
+	// The short secret "x9" is gone as a token: no "value=x9" and no "value=\"x9\"".
+	if strings.Contains(all.String(), "value=x9") || strings.Contains(all.String(), `"x9"`) {
+		t.Error("the short token value is in the bundle")
 	}
 	for _, v := range append(shaped, fileSecret) {
 		if strings.Contains(all.String(), v) {

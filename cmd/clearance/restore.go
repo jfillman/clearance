@@ -106,7 +106,9 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 		return 1
 	}
 	fmt.Fprintf(stdout, "chain: ok %d head %s\n", cp.Count, cp.Head)
-	noteUnclearedMarkers(ctx, r, stdout)
+	if err := noteUnclearedMarkers(ctx, r, stdout); err != nil {
+		return fail("the chain-suspect markers could not be read (%v): a core started on this database may start in chain-suspect", err)
+	}
 
 	// 2. The last witnessed checkpoint the database holds.
 	held, err := r.LedgerCheckpoint(ctx)
@@ -206,7 +208,7 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 		if recordFailed {
 			return fail("the restored chain does not continue from the witnessed head, and a finding could not be recorded: do not start a core on this database")
 		}
-		return fail("the restored chain does not continue from the witnessed head; the core starts in chain-suspect until `clearance chain clear-suspect` after an investigation")
+		return fail("the restored chain does not continue from the witnessed head; a core started on this database is in chain-suspect until `clearance chain clear-suspect` after an investigation (with the ledger on it does not start at all while the database's own witnessed checkpoint or the ledger volume holds more records than the chain)")
 	case len(failures) > 0:
 		for _, f := range failures {
 			fmt.Fprintf(stdout, "  %s\n", f)
@@ -243,16 +245,43 @@ func checkHeldNote(held store.LedgerCheckpoint) string {
 }
 
 // noteUnclearedMarkers says how many chain-suspect markers the restored database already holds uncleared: a core started on it
-// starts in chain-suspect whatever this check finds.
-func noteUnclearedMarkers(ctx context.Context, r *pg.Reader, stdout io.Writer) {
-	rows, done, err := r.Query(ctx, `SELECT count(*) FROM clearance_chain_suspect WHERE cleared_at IS NULL`)
+// starts in chain-suspect whatever this check finds. Only a table that does not exist (no core of a release with markers
+// has run on the database) is no marker; any other error is returned.
+func noteUnclearedMarkers(ctx context.Context, r *pg.Reader, stdout io.Writer) error {
+	var exists bool
+	if err := queryOne(ctx, r, &exists, `SELECT to_regclass('clearance_chain_suspect') IS NOT NULL`); err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	var n int64
+	if err := queryOne(ctx, r, &n, `SELECT count(*) FROM clearance_chain_suspect WHERE cleared_at IS NULL`); err != nil {
+		return err
+	}
+	if n > 0 {
+		fmt.Fprintf(stdout, "note: the database holds %d uncleared chain-suspect marker(s): a core starts on it in chain-suspect\n", n)
+	}
+	return nil
+}
+
+// queryOne scans the one value of a one-row query into dst.
+func queryOne(ctx context.Context, r *pg.Reader, dst any, sql string) error {
+	rows, done, err := r.Query(ctx, sql)
 	if err != nil {
-		return // no table: no core of a release with markers has run on it
+		return err
 	}
 	defer done()
 	defer rows.Close()
-	var n int64
-	if rows.Next() && rows.Scan(&n) == nil && n > 0 {
-		fmt.Fprintf(stdout, "note: the database holds %d uncleared chain-suspect marker(s): a core starts on it in chain-suspect\n", n)
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return errors.New("no row")
 	}
+	if err := rows.Scan(dst); err != nil {
+		return err
+	}
+	rows.Close()
+	return rows.Err()
 }

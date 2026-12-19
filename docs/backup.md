@@ -50,21 +50,28 @@ archive) is how much evidence a restore can lose.
 
     A deployment that never ran the ledger passes `--no-witness` instead: then only the chain is checked (and the command
     refuses `--no-witness` when the database holds a witnessed checkpoint).
-5. **On PASS, start the core.** The ledger volume may be empty; the core rebuilds it. The first records the core writes
-   continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
+5. **On PASS, start the core.** If the ledger volume survived and holds more records than the restored chain (it was
+   not restored with the database), delete its claim first: the core refuses to start on a volume that is ahead of the
+   chain (`ErrChainBehind`). An empty volume is rebuilt from the chain. The first records the core writes continue from
+   the witnessed head, and its next checkpoint goes to the witnesses as usual.
 6. **On FAIL**, read the lines above the verdict:
     - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
       witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed
       checkpoint), or a witness cosigned a different tree. The finding is written to the database as a chain-suspect
-      marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. Look for a
-      newer backup or a later recovery point that holds the missing records and restore that instead. If the records are
-      gone for good, the loss is the exception: record what happened where your incident process keeps it, then clear the
-      marker with `clearance chain clear-suspect --reason "<what was lost and why>"`; the next start records the clear in
-      the chain. The witnesses still hold the larger log, so they refuse every new checkpoint of this log: the ledger stays
-      stalled until the log continues under a new log origin that the witnesses are given.
-    - **A failure without a finding** (a witness unreachable or refusing, a witness behind the database, or a witness ahead
-      of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause and run the check
-      again. A witness that is behind lost its state: restore the witness's state first.
+      marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. With the
+      ledger on, a core does not start at all while the database's own witnessed checkpoint holds more records than its
+      chain (the backup was not one consistent snapshot) or the ledger volume does (delete its claim); clearing the
+      marker does not change that. Look for a newer backup or a later recovery point that holds the missing records and
+      restore that instead. If the records are gone for good, the loss is the exception: record what happened where
+      your incident process keeps it, then clear the marker with `clearance chain clear-suspect --reason "<what was lost
+      and why>"`; the next start records the clear in the chain. The witnesses still hold the larger log, so they refuse
+      every new checkpoint of this log: the ledger stays stalled until the log continues under a new log origin that the
+      witnesses are given.
+    - **A failure without a finding** (a witness unreachable, refusing or inconclusive, a witness behind the database, or
+      a witness ahead of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause
+      and run the check again. A witness that is behind lost its state: restore the witness's state first.
+    - **`finding (NOT recorded: ...)`**: the marker could not be written. The finding is not durable: do not start a core
+      on the database.
 
 ## Restore drill
 
@@ -76,17 +83,21 @@ in the table below; they depend on the chain's length and the machine.
 records (changes through the gate, or `POST /v1/records` with a provider's identity) until the chain holds the size you want
 to time, and wait until the ledger is current (`GET /readyz`, `ledger`).
 
+The two drills are independent: drill 1 restores into a scratch database and never touches the live one, so drill 2
+starts from a database that matches what the witness holds.
+
 **Drill 1, a restore of an older point (negative).**
 
-1. Take a database backup (`pg_dump --format=custom`).
-2. Write more records and wait for the next witnessed checkpoint.
-3. Stop the core, restore the backup from step 1 into an empty database, and run `clearance restore verify`.
-4. Expect **FAIL** with `witness ... cosigned <n> records and the restored chain holds <m>` and a recorded marker. Start the
-   core: it is in chain-suspect.
+1. Take a database backup (`pg_dump --format=custom`): the old point.
+2. Write more records and wait for the next witnessed checkpoint: the witness now holds more than the old point.
+3. Restore the backup from step 1 into a new, empty scratch database (`createdb`, then `pg_restore`), and run
+   `clearance restore verify --dsn <scratch database>`.
+4. Expect **FAIL** with `witness ... cosigned <n> records and the restored chain holds <m>` and a recorded marker in the
+   scratch database. Drop the scratch database. The live database and the witness are unchanged.
 
 **Drill 2, a restore at the witnessed head.**
 
-1. Stop the core (so nothing is written after the backup) and take a database backup.
+1. Wait until the ledger is current, then stop the core (so nothing is written after the backup) and take a database backup.
 2. Delete the database and the ledger volume's claim; restore the backup into an empty database.
 3. Run `clearance restore verify`. Expect **PASS**.
 4. Start the core (it rebuilds the ledger volume), write a record, and wait for the next witnessed checkpoint: the chain

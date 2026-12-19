@@ -134,6 +134,21 @@ func TestProbeWitnessVerdicts(t *testing.T) {
 			t.Fatalf("another witness's cosignature passed: %+v %v", res, err)
 		}
 	})
+	t.Run("a 409 or 422 that is not this witness's fork answer is inconclusive", func(t *testing.T) {
+		p := newProbeRig(t)
+		for _, code := range []int{http.StatusConflict, http.StatusUnprocessableEntity} {
+			fake := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+				http.Error(rw, "conflict", code)
+			}))
+			w := p.w
+			w.URL = fake.URL
+			res, err := ledger.ProbeWitness(ctx, nil, w, []byte(p.signed(t, 10, "a")))
+			fake.Close()
+			if err != nil || res.Verdict != ledger.ProbeRefused {
+				t.Fatalf("HTTP %d: %+v %v", code, res, err)
+			}
+		}
+	})
 	t.Run("unreachable is an error, not a verdict", func(t *testing.T) {
 		p := newProbeRig(t)
 		p.lab.srv.Close()
@@ -161,6 +176,11 @@ func TestPolicyWitnesses(t *testing.T) {
 	a, b := newKey(t, "wa"), newKey(t, "wb")
 	ws, err := ledger.PolicyWitnesses([]byte(fmt.Sprintf("witness wb %s https://b.example\nwitness wa %s https://a.example\ngroup g all wa wb\nquorum g\n", b.cosig, a.cosig)))
 	if err != nil || len(ws) != 2 || ws[0].Name != "wa" || ws[1].Name != "wb" || ws[0].URL != "https://a.example/add-checkpoint" {
+		t.Fatalf("%+v %v", ws, err)
+	}
+	// Every declared witness is asked, even one the quorum does not reach, and two keys at one URL are two witnesses.
+	ws, err = ledger.PolicyWitnesses([]byte(fmt.Sprintf("witness wa %s https://a.example # main\nwitness wb %s https://a.example\nquorum wa\n", a.cosig, b.cosig)))
+	if err != nil || len(ws) != 2 || ws[0].Name != "wa" || ws[1].Name != "wb" || ws[1].URL != ws[0].URL {
 		t.Fatalf("%+v %v", ws, err)
 	}
 	if _, err := ledger.PolicyWitnesses([]byte("quorum none\n")); err == nil {
