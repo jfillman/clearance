@@ -122,7 +122,7 @@ func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reason
 	changed := 0
 	var replaced []string
 	for _, it := range d.Items {
-		r := itemResource(it)
+		r := ItemResource(it)
 		changed++
 		reasons = append(reasons, resourceTier(r, protected, pol))
 		if r.ActionReason == replaceByRequest {

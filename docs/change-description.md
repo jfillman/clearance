@@ -2,7 +2,7 @@
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy
-bundles, compiling and running their CEL, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
+bundles, compiling and running their CEL, protected targets (SDK-2); conformance per kind
 (SDK-4); the generic CLI gate (SDK-8); the CEL library, `clearance kinds lint`, `gate test` and
 `POST /v1/clearance-policy/explain` (SDK-9). Until SDK-2, the core tiers only its built-in kinds, `manifest-tree` and
 `terraform-plan`, and a third party cannot add one.

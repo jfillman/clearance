@@ -1,0 +1,404 @@
+package gate
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/describe"
+	gatecore "github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/internal/token"
+	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
+)
+
+// ---- the golden vectors (refinement 7) ------------------------------------------------------------------------------
+
+func readVectors(t *testing.T, name string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "schemas", "vectors", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, into); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCanonicalVectors(t *testing.T) {
+	var v struct {
+		Cases []struct{ Name, Input, Canonical, SHA256 string } `json:"cases"`
+	}
+	readVectors(t, "canon-v1.json", &v)
+	if len(v.Cases) < 10 {
+		t.Fatalf("%d cases", len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		got, err := CanonicalJSON([]byte(c.Input))
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if string(got) != c.Canonical {
+			t.Errorf("%s: %s, want %s", c.Name, got, c.Canonical)
+		}
+	}
+}
+
+func TestMerkleVectors(t *testing.T) {
+	var v struct {
+		Cases []struct {
+			Name        string       `json:"name"`
+			Description *Description `json:"description"`
+			ItemDigests []string     `json:"itemDigests"`
+			FactsDigest string       `json:"factsDigest"`
+			Root        string       `json:"root"`
+			Proofs      []Inclusion  `json:"proofs"`
+		} `json:"cases"`
+	}
+	readVectors(t, "merkle-v1.json", &v)
+	if len(v.Cases) < 3 {
+		t.Fatalf("%d cases", len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		d := c.Description
+		root, err := Root(d.Items, d.Subject.Facts)
+		if err != nil || root != c.Root || d.Subject.Root != c.Root {
+			t.Errorf("%s: root %s %v, want %s", c.Name, root, err, c.Root)
+		}
+		if f, err := FactsDigest(d.Subject.Facts); err != nil || f != c.FactsDigest {
+			t.Errorf("%s: facts digest %s %v", c.Name, f, err)
+		}
+		for i, it := range d.Items {
+			if dg, err := ItemDigest(it); err != nil || dg != c.ItemDigests[i] {
+				t.Errorf("%s: item %d digest %s %v", c.Name, i, dg, err)
+			}
+			p, err := d.ProveItem(i)
+			if err != nil || !reflect.DeepEqual(p, c.Proofs[i]) {
+				t.Errorf("%s: item %d proof %+v %v", c.Name, i, p, err)
+			}
+			if err := VerifyItem(c.Root, it, c.Proofs[i]); err != nil {
+				t.Errorf("%s: item %d: %v", c.Name, i, err)
+			}
+		}
+		if len(d.Items) > 0 {
+			moved := d.Items[0]
+			moved.Op = OpDelete
+			if moved.Op == d.Items[0].Op {
+				moved.Op = OpCreate
+			}
+			if VerifyItem(c.Root, moved, c.Proofs[0]) == nil {
+				t.Errorf("%s: a changed item verifies", c.Name)
+			}
+		}
+	}
+}
+
+// ---- the registration: the core's own mapping, inverted ---------------------------------------------------------
+
+// Every registration in the core's subject corpus, described by the core and registered back through the SDK,
+// describes to the same thing: the SDK's request is the inverse of the core's description.
+func TestRegistrationIsTheInverseOfTheCoresDescription(t *testing.T) {
+	f, err := os.Open(filepath.Join("..", "..", "testdata", "golden", "subjects.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<24)
+	n := map[string]int{}
+	for sc.Scan() {
+		var c struct {
+			Name    string `json:"name"`
+			Request any    `json:"request"`
+		}
+		if err := json.Unmarshal(sc.Bytes(), &c); err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(c.Request)
+		v, _ := pycompat.Decode(bytes.NewReader(raw))
+		req, err := gatecore.ParseRequest(v)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		d, err := gatecore.Describe(req)
+		if err != nil || d == nil {
+			continue // a definition release has no description
+		}
+		p := Provenance{Proposer: req.Proposer, ProposerKind: req.ProposerKind, Checks: map[string]string(req.Checks)}
+		sent, err := changeRequest(d, p)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		raw, _ = json.Marshal(sent)
+		v, _ = pycompat.Decode(bytes.NewReader(raw))
+		back, err := gatecore.ParseRequest(v)
+		if err != nil {
+			t.Fatalf("%s: the core refuses the SDK's request: %v\n%s", c.Name, err, raw)
+		}
+		d2, err := gatecore.Describe(back)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := d.MarshalCanonical()
+		b, _ := d2.MarshalCanonical()
+		if !bytes.Equal(a, b) {
+			t.Errorf("%s:\n%s\n%s", c.Name, a, b)
+		}
+		n[d.Subject.Kind]++
+	}
+	if n[KindManifestTree] < 10 || n[KindTerraformPlan] < 5 {
+		t.Fatalf("too few cases: %v", n)
+	}
+}
+
+func TestRegistrationRefusesWhatTheCoreCannotTake(t *testing.T) {
+	g := tree(head('a'), "pass")
+	other := g.d
+	other.Subject = Subject{Kind: "io.example.db-migration", Version: 1, RootFn: RootMerkle1}
+	other.Items = []Item{{Type: "table", ID: "public.t", Op: OpDelete}}
+	other.Subject.Root, _ = Root(other.Items, nil)
+	if _, err := changeRequest(&other, g.p); !errors.Is(err, ErrKindNotRegistrable) {
+		t.Fatalf("a third-party kind: %v", err)
+	}
+	wrongRoot := other
+	wrongRoot.Subject.Root = strings.Repeat("0", 64)
+	if _, err := changeRequest(&wrongRoot, g.p); !errors.Is(err, describe.ErrRootMismatch) {
+		t.Fatalf("a wrong merkle/1 root: %v", err)
+	}
+	bad := g.d
+	bad.Items = append([]Item{}, bad.Items...)
+	bad.Items[0].Op = "patch"
+	if _, err := changeRequest(&bad, g.p); err == nil {
+		t.Fatal("an unknown op")
+	}
+	if _, err := changeRequest(&g.d, Provenance{}); err == nil {
+		t.Fatal("no proposer")
+	}
+}
+
+// ---- configuration ---------------------------------------------------------------------------------------------
+
+func TestNewRefusesAMissingOutboxAndALooserOutage(t *testing.T) {
+	core := ClientOptions{BaseURL: "http://127.0.0.1:1", Token: client.StaticToken("x"), Provider: "p"}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "f")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, cfg := range map[string]Config{
+		"no outbox":            {Core: core},
+		"missing outbox":       {Core: core, OutboxDir: filepath.Join(dir, "nope")},
+		"a file":               {Core: core, OutboxDir: file},
+		"no provider":          {Core: ClientOptions{BaseURL: core.BaseURL}, OutboxDir: dir},
+		"tier 2 allowed":       {Core: core, OutboxDir: dir, Outage: map[int]OutageAction{2: OutageAllowAndRecord}},
+		"tier 5":               {Core: core, OutboxDir: dir, Outage: map[int]OutageAction{5: OutageHold}},
+		"an unknown action":    {Core: core, OutboxDir: dir, Outage: map[int]OutageAction{1: "maybe"}},
+		"a bad core URL":       {Core: ClientOptions{BaseURL: "ftp://x", Provider: "p"}, OutboxDir: dir},
+		"tier 3 allowed again": {Core: core, OutboxDir: dir, Outage: map[int]OutageAction{3: OutageAllowAndRecord}},
+	} {
+		if _, err := New(cfg); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if runtime.GOOS != "windows" && os.Getuid() != 0 {
+		ro := t.TempDir()
+		if err := os.Chmod(ro, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(ro, 0o700) })
+		if _, err := New(Config{Core: core, OutboxDir: ro}); err == nil {
+			t.Error("a read-only outbox: accepted")
+		}
+	}
+	r, err := New(Config{Core: core, OutboxDir: dir, Outage: map[int]OutageAction{1: OutageHold}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tier   int
+		change string
+		want   OutageAction
+	}{{-1, "", OutageHold}, {0, "", OutageAllowAndRecord}, {0, "hold", OutageHold}, {1, "allow-and-record", OutageHold},
+		{2, "", OutageHold}, {0, "something-new", OutageHold}} {
+		if got := r.outageAction(c.tier, c.change); got != c.want {
+			t.Errorf("tier %d change %q: %s", c.tier, c.change, got)
+		}
+	}
+}
+
+// ---- the outbox, on its own ------------------------------------------------------------------------------------
+
+func TestOutboxOrderAndRecovery(t *testing.T) {
+	dir := t.TempDir()
+	o, err := openOutbox(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 12; i++ {
+		if _, err := o.put(client.RecordRequest{Kind: "deploy.exception", Record: client.ProviderEvent{Result: client.String(string(rune('a' + i)))}}, "p"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A write cut short by a crash is a .tmp file: it is not a report, and it is cleared at the next open.
+	if err := os.WriteFile(filepath.Join(dir, outboxTmp+"x"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o2, err := openOutbox(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, _ := o2.pending()
+	if len(names) != 12 || o2.next != 13 {
+		t.Fatalf("%v next %d", names, o2.next)
+	}
+	ids := map[string]bool{}
+	for i, n := range names {
+		req, err := o2.read(n)
+		if err != nil || *req.Record.Result != string(rune('a'+i)) {
+			t.Fatalf("%s: %+v %v", n, req, err)
+		}
+		id, _ := req.Record.Source["event_id"].(string)
+		if id == "" || ids[id] || req.Record.Source["name"] != "p" {
+			t.Fatalf("%s: source %v", n, req.Record.Source)
+		}
+		ids[id] = true
+	}
+	if _, err := os.Stat(filepath.Join(dir, outboxTmp+"x")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the cut-short write is still there")
+	}
+	// A rejected report keeps its number taken: a new report is numbered after it.
+	if err := o2.reject(names[11]); err != nil {
+		t.Fatal(err)
+	}
+	if err := o2.remove(names[10]); err != nil {
+		t.Fatal(err)
+	}
+	o3, _ := openOutbox(dir)
+	if o3.next != 13 {
+		t.Fatalf("next %d", o3.next)
+	}
+}
+
+// ---- workload sign-in ------------------------------------------------------------------------------------------
+
+func TestSignIn(t *testing.T) {
+	ctx := context.Background()
+	f := filepath.Join(t.TempDir(), "tok")
+	if err := os.WriteFile(f, []byte("sa-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if tok, err := ServiceAccountToken(f).Token(ctx); err != nil || tok != "sa-token" {
+		t.Fatalf("%q %v", tok, err)
+	}
+
+	t.Setenv("MY_ID_TOKEN", "")
+	if _, err := GitLabCIToken("MY_ID_TOKEN").Token(ctx); err == nil {
+		t.Fatal("an empty GitLab variable")
+	}
+	t.Setenv("MY_ID_TOKEN", " gl-token ")
+	if tok, err := GitLabCIToken("MY_ID_TOKEN").Token(ctx); err != nil || tok != "gl-token" {
+		t.Fatalf("%q %v", tok, err)
+	}
+
+	calls := 0
+	exp := time.Now().Add(time.Hour).Unix()
+	jwt := "e30." + strings.TrimRight(b64(`{"exp":`+itoa(exp)+`}`), "=") + ".sig"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Header.Get("Authorization") != "Bearer runner-secret" || r.URL.Query().Get("audience") != "clearance core" ||
+			r.URL.Query().Get("api-version") != "2.0" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"value": jwt})
+	}))
+	defer srv.Close()
+	at := GitHubActionsToken("clearance core").(*actionsToken)
+	at.getenv = func(k string) string {
+		return map[string]string{"ACTIONS_ID_TOKEN_REQUEST_URL": srv.URL + "?api-version=2.0",
+			"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "runner-secret"}[k]
+	}
+	for i := 0; i < 3; i++ {
+		if tok, err := at.Token(ctx); err != nil || tok != jwt {
+			t.Fatalf("%q %v", tok, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("fetched %d times: a live token is kept", calls)
+	}
+	at.now = func() time.Time { return time.Unix(exp, 0) } // within a minute of exp: fetched again
+	if _, err := at.Token(ctx); err != nil || calls != 2 {
+		t.Fatalf("%v %d", err, calls)
+	}
+	at.getenv = func(string) string { return "" }
+	at.tok = ""
+	if _, err := at.Token(ctx); err == nil {
+		t.Fatal("no endpoint")
+	}
+}
+
+// ---- the grant feed --------------------------------------------------------------------------------------------
+
+// A grant feed signed with the core's key verifies against the core's keys (GET /v1/keys); the cluster, the
+// sequence within its epoch and freshness are held; another key is refused.
+func TestVerifyFeedAgainstTheCoresKeys(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	r := runner(t, core.URL, "", nil)
+	signer, err := token.LoadKeyFile(core.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sign := func(s token.Signer, seq int64, epoch string, iat time.Time) []byte {
+		env, err := token.SignFeed(context.Background(), s, token.Feed{Type: token.FeedType, Issuer: DefaultIssuer,
+			Cluster: "workload", Epoch: epoch, Seq: seq, IssuedAt: iat.Unix(), Expires: iat.Add(5 * time.Minute).Unix(),
+			RecordsSeq: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(env)
+		return raw
+	}
+	ctx := context.Background()
+	f, err := r.VerifyFeed(ctx, sign(signer, 5, "e1", now), FeedOptions{Cluster: "workload", MinSeq: 4, Epoch: "e1"})
+	if err != nil || f.Seq != 5 {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if _, err := r.VerifyFeed(ctx, sign(signer, 3, "e1", now), FeedOptions{Cluster: "workload", MinSeq: 4, Epoch: "e1"}); !errors.Is(err, ErrFeedReplay) {
+		t.Fatalf("replay: %v", err)
+	}
+	if _, err := r.VerifyFeed(ctx, sign(signer, 1, "e2", now), FeedOptions{Cluster: "workload", MinSeq: 4, Epoch: "e1"}); err != nil {
+		t.Fatalf("a new epoch starts again: %v", err)
+	}
+	if _, err := r.VerifyFeed(ctx, sign(signer, 5, "e1", now), FeedOptions{Cluster: "other"}); !errors.Is(err, ErrFeedCluster) {
+		t.Fatalf("another cluster: %v", err)
+	}
+	if _, err := r.VerifyFeed(ctx, sign(signer, 5, "e1", now.Add(-time.Hour)), FeedOptions{Cluster: "workload"}); !errors.Is(err, ErrExpired) {
+		t.Fatalf("stale: %v", err)
+	}
+	other, err := token.LoadKeyFile(coretest.NewKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.VerifyFeed(ctx, sign(other, 5, "e1", now), FeedOptions{Cluster: "workload"}); !errors.Is(err, ErrUnknownKey) {
+		t.Fatalf("another key: %v", err)
+	}
+}
+
+func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

@@ -1,0 +1,167 @@
+# The Go gate SDK (`sdk/gate`, SDK-3)
+
+Status: **Built, Beta** ([consumers.md](consumers.md#stability)). The package's exported API may change in a minor
+release with a CHANGELOG entry and no deprecation period.
+
+A deployment gate stands between a change and where it lands: it says what the change is, asks Clearance, and lets
+the change through only when Clearance cleared it. `github.com/<owner>/clearance/sdk/gate` is everything such a gate
+shares with every other gate, so its author writes only what is particular to the gate:
+
+- **what the change is** (`Describe`) and **where it came from** (`Provenance`): the `Gate` interface;
+- optionally **landing it** (`Apply`): the `Applier` interface.
+
+The package owns the rest, and it is the core's own code, not a copy: the description types are aliases of the
+core's, the hashing calls the core's reference canonicalization, and token and feed verification call the core's
+verifier.
+
+| What | How |
+| --- | --- |
+| The change description | `Description`, `Subject`, `Target`, `Item`, ... are the core's types ([change-description.md](change-description.md)) |
+| Canonical hashing | `Canonical`, `CanonicalJSON`, `ItemDigest`, `FactsDigest`, `Root` (the `merkle/1` root), `Description.ProveItem` and `VerifyItem`, held to `schemas/vectors/` byte for byte |
+| Registering | `Runner.Register`: `POST /v1/clearances` |
+| Waiting | `Runner.Wait`: the resumable long-poll; a timeout or a lost connection is never a decision |
+| The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target and root |
+| The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate.md#the-signed-grant-feed-c-10-built)) |
+| Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
+| The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier |
+| Reports | `OutOfBand`, `Drift`, `UntracedApply`, `DigestMismatch` (`deploy.exception`) and `deploy.degraded`, through a durable outbox |
+
+## A gate, end to end
+
+```go
+r, err := gate.New(gate.Config{
+	Core: gate.ClientOptions{
+		BaseURL:  "https://clearance.example.com",
+		Token:    gate.ServiceAccountToken(""), // /var/run/secrets/tokens/clearance, re-read per request
+		Provider: "db-gate",                    // the registered provider the gate reports as
+	},
+	OutboxDir: "/var/lib/db-gate/outbox", // required: the outbox cannot be disabled
+})
+if err != nil {
+	return err
+}
+res, err := r.Run(ctx, myGate)
+switch {
+case errors.Is(err, gate.ErrNoDecision): // ctx ended before the core decided: nothing may land
+case err != nil:                         // refused, malformed, or the token did not verify: nothing may land
+case res.Proceed:                        // cleared, or allowed by the outage rule; Apply already ran
+default:                                 // decided and not cleared: res.State
+}
+```
+
+`Run` sends what the outbox holds, calls `Describe` and `Provenance`, registers the change, waits for the decision,
+verifies the token of a cleared change and, when the gate is an `Applier`, calls `Apply` with the `Grant`: the change
+id, the tier and the verified claims. `sdk/gate/example` is a whole gate built from this package alone, and its test
+runs it against `clearance core --memory`: it registers a change, waits while CI is pending, applies it once cleared,
+and reports a digest mismatch when the deploy applied something else.
+
+The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that principal must be in
+`CLEARANCE_VERIFIERS` to register changes ([core.md](core.md)).
+
+## What the core registers today
+
+Until the core loads kind packs (SDK-2), `POST /v1/clearances` takes the two built-in kinds only. A description of
+`manifest-tree` or `terraform-plan` is registered through the request the core takes today, built with the core's own
+mapping from items back to objects and resource changes, so it describes back to the same description (a test holds
+this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`; the hashing, the proofs and
+the verification work for every kind already.
+
+Before anything is sent the description is validated as the core validates it, and a `merkle/1` root is recomputed:
+a description whose root is not its items' is refused locally.
+
+`Provenance` carries what a registration says beside the description: the proposer and its kind, the provenance
+reason and unvouched commits, the people behind the change, the agent and task, and the verifier's check results
+(`ci`, `provenance`, `render`, `admission`; [gate.md](gate.md)).
+
+## Waiting, and what is never a decision
+
+`Wait` long-polls `GET /v1/clearances/{id}/wait` and returns when the change leaves `holding`. A long-poll that ends
+with nothing new is asked again; a connection failure, a timeout, a 5xx, a rate limit, an answer that does not decode
+or a token source that fails is waited out (100 ms doubling to 5 s, with jitter) and the long-poll resumed. Only the
+caller's context ends a wait without the core: the error is then `ErrNoDecision`, and the gate lets nothing land. A
+4xx (the change is unknown, or not this caller's) ends it with that error.
+
+## The outage rule
+
+The client's outage policy comes first (`ClientOptions`: 250 ms per attempt, one retry, a breaker after five
+failures, as package `client` documents it). When the core is still unreachable:
+
+| The gate knows | Action |
+| --- | --- |
+| no tier (the core never answered the registration) | **hold** |
+| the tier | the stricter of the gate's configured action for the tier (`Config.Outage`) and the change's own `outage` from the core |
+
+`Config.Outage` starts from the platform baseline (tiers 0 and 1 `allow-and-record`, tiers 2 and 3 `hold`) and may
+only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`. An action the gate does not know holds.
+
+- **allow-and-record**: `Run` puts a `deploy.degraded` report with `decision: allow` in the outbox first (if it cannot,
+  nothing lands), then calls `Apply` with a `Grant` whose `Degraded` is true and whose `Claims` are nil.
+- **hold**: `Run` keeps waiting. If its context ends while the core is still unreachable, it puts a `deploy.degraded`
+  report with `decision: deny` in the outbox and returns `ErrNoDecision`.
+
+The report's outage window is from the first failure the gate saw to the moment it acted. The core adds
+`outage_policy` and says whether the gate conformed ([gate.md](gate.md#degraded-mode-reports-deploydegraded)).
+
+## The outbox
+
+Every report is written to the outbox before it is sent: one file per report (`<seq>.json`, a counter that only
+grows), written to a temporary file, fsynced, renamed and the directory fsynced. `New` fails when `OutboxDir` is
+empty, missing, not a directory or not writable. There is no option to turn it off.
+
+`Flush` sends the reports in the order they were written. `Run` flushes at its start and whenever the core answers
+again after an outage, and each exception helper flushes after queueing; a long-running gate should also flush at
+start and from time to time. A report leaves the outbox once the core recorded it. Each report carries its own
+`source.event_id` (with `source.name`, the provider), so a report the core recorded before a crash removed its file is
+recorded once: the core answers the replay with the first record ([evidence.md](evidence.md)). A report the core
+refuses for good (a 4xx other than 429) is moved to `rejected/` in the outbox, kept for a person, and named in the
+error; the reports after it still go. An outage, a rate limit or the context ending stops the flush and leaves the
+rest for the next one.
+
+## Reports
+
+| Helper | `exception.kind` | Carries |
+| --- | --- | --- |
+| `OutOfBand(ctx, rep, objects)` | `out-of-band` | the objects with no grant (at least one) |
+| `Drift(ctx, rep, addresses, objects)` | `drift` | what drifted (at least one address or object) |
+| `UntracedApply(ctx, rep, actor)` | `untraced-apply` | the principal behind the write |
+| `DigestMismatch(ctx, rep, expected, observed)` | `digest-mismatch` | the change (`rep.ChangeID`) and both digests |
+
+`Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
+environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
+and what the core does with them are in [gate.md](gate.md#exceptions-deployexception). A helper returns nil once the
+report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
+refused it.
+
+## Tokens and the grant feed
+
+`VerifyToken(ctx, changeID, description, token)` checks the token the core served for a change against what the gate
+described: the signature (against `GET /v1/keys`), the issuer (`Config.Issuer`, default `clearance`), expiry with 30 s
+leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id, the
+commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree`,
+`plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
+
+The key set is fetched once and cached. A token or a feed signed with a key id the cache does not hold refetches it
+once: a core that rotated its signing key is followed, and a token of a key the core no longer publishes is refused
+(`ErrUnknownKey`).
+
+`VerifyFeed(ctx, raw, opts)` checks a signed grant feed, as `GET /v1/grant-feeds/{cluster}` serves it, with the same
+keys: the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same
+epoch (`opts.MinSeq`, `opts.Epoch`), and freshness. `Feed.Match` then checks the tokens served beside it. The steps a
+reader follows are in [gate.md](gate.md#the-signed-grant-feed-c-10-built).
+
+## Workload sign-in
+
+| Source | Token |
+| --- | --- |
+| `ServiceAccountToken(path)` | a projected Kubernetes service-account token, audience-bound, re-read on every request; `""` is `/var/run/secrets/tokens/clearance` |
+| `GitHubActionsToken(audience)` | the job's OIDC ID token from the runner's endpoint (`ACTIONS_ID_TOKEN_REQUEST_URL`, `_TOKEN`; the job needs `permissions: id-token: write`), kept until a minute before its `exp` |
+| `GitLabCIToken(variable)` | the job's OIDC ID token from the variable its `id_tokens:` entry declares; `""` is `CLEARANCE_ID_TOKEN` |
+
+The core trusts each issuer only by its own configuration ([gate.md](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
+Cloud workload identities are not here yet.
+
+## Importing the module
+
+The SDK is a package of the root module, so a gate's `go.mod` lists the module's requirements; Go builds only the
+packages the gate imports. It imports the module's internal packages, which are not part of any surface: what is
+stable or beta is the exported API of `sdk/gate`, described here.
