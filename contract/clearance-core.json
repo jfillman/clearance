@@ -8962,7 +8962,7 @@
                 }
               }
             },
-            "description": "with a Retry-After header: the core is busy (its writes in flight, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): nothing was written; send the same record again after Retry-After (whole seconds). Without Retry-After: the store could not record it: treat as unreachable (fail closed)"
+            "description": "with a Retry-After header: the core is busy (its concurrent write slots, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): nothing was written; send the same record again after Retry-After (whole seconds). Without Retry-After: the store could not record it: treat as unreachable (fail closed)"
           }
         },
         "security": [

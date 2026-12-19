@@ -33,10 +33,10 @@ const (
 // deadline.
 func (b RecordsInflight) Check() error {
 	if b.Max < 0 || b.Max > maxRecordsInflight {
-		return fmt.Errorf("the records in flight is a whole number from 0 (no bound) to %d", maxRecordsInflight)
+		return fmt.Errorf("the concurrent records writes are a whole number from 0 (no bound) to %d", maxRecordsInflight)
 	}
 	if b.Wait < 0 || b.Wait > maxRecordsInflightWait {
-		return fmt.Errorf("the records in-flight wait is a duration from 0 to %s", maxRecordsInflightWait)
+		return fmt.Errorf("the wait for a records write slot is a duration from 0 to %s", maxRecordsInflightWait)
 	}
 	return nil
 }

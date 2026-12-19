@@ -194,7 +194,7 @@ var routeTable = []Route{
 			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +
 				"nothing was written; the Retry-After header says in whole seconds when to send the same record again, and the error names the limit", ErrorResponse{}},
 			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}},
-			{503, "with a Retry-After header: the core is busy (its writes in flight, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): " +
+			{503, "with a Retry-After header: the core is busy (its concurrent write slots, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): " +
 				"nothing was written; send the same record again after Retry-After (whole seconds). Without Retry-After: the store could not record it: treat as unreachable (fail closed)", ErrorResponse{}}},
 			errs(400, 401, 403, 413)...),
 		serve: func(s *Server) http.HandlerFunc { return s.records },

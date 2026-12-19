@@ -588,7 +588,7 @@ core:
   recordsRateLimit:
     perSecond: ""
     burst: ""
-  # CLEARANCE_RECORDS_INFLIGHT and CLEARANCE_RECORDS_INFLIGHT_WAIT: POST /v1/records' writes in flight. max is how many
+  # CLEARANCE_RECORDS_INFLIGHT and CLEARANCE_RECORDS_INFLIGHT_WAIT: POST /v1/records' concurrent writes. max is how many
   # writes may be in the duplicate lookup and the append at once (0 to 100000; "": the core's default, 64; 0 turns the bound
   # off), wait how long a write waits for a slot, a Go duration ("": 2s; 0s to 20s). Without a slot a write is answered 503
   # with Retry-After: 1 and writes nothing; the senders in this repository wait and send it again.

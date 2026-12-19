@@ -10,7 +10,7 @@ a 503, which the core answers when it did not record). A 500 is unavailable and 
 bypass the breaker. A 429 (the sender is over a rate; the core did not act) is waited out for its Retry-After and sent
 again within `retries`, while the waits of one call add up to at most 10 s; past that it is a CoreRequestError with status 429 and
 retry_after, and the caller keeps the request and sends it again after that wait. A 503 with Retry-After (the core is
-busy and did not act: its writes in flight were full) is waited out the same way and does not move the breaker; past that
+busy and did not act: its concurrent write slots were full) is waited out the same way and does not move the breaker; past that
 it is a CoreUnavailable with status 503 and retry_after, and the caller keeps the request and sends it again then.
 """
 
