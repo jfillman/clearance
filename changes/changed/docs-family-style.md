@@ -1,0 +1,1 @@
+- The docs site (https://docs.clearancehq.dev/) is restyled in the platform family look: paper and night colours, the Clearance green, Geist and Instrument Serif (self-hosted, SIL OFL), and the Clearance mark as logo and favicon. Light and dark follow the system preference. The content, navigation and the Backstage TechDocs build are unchanged.
