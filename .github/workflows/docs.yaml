@@ -1,12 +1,11 @@
 name: docs
 # The docs site (mkdocs.yml over docs/) builds with --strict: a broken link or a missing page fails the pull request.
-# Packages are pinned in tools/docs/requirements.txt. A push to main and a release tag also publish the built site to
+# Packages are pinned in tools/docs/requirements.txt. A push to main also publishes the built site to
 # GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds.
 on:
   pull_request:
   push:
     branches: [main]
-    tags: ["v*.*.*"]
 permissions:
   contents: read
 jobs:
