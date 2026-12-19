@@ -1,11 +1,11 @@
 {
   "apiVersion": "clearance.policy/v1",
-  "name": "hangar",
+  "name": "sample",
   "version": "1.0.0",
-  "description": "Hangar's policy over the Autopilot gateway's glidepath.* and airframe.* tools: R021 Glidepath's cicd.yaml field scope (read from glidepath-api's contract at load) on any file-writing tool, R022 and R023 the per-agent app allowlists (profile.glidepath.apps, profile.airframe.apps), and the tools' argument checks (R008).",
+  "description": "A sample deployment's policy over a gateway's forge.* and anvil.* tools: R021 Forge's cicd.yaml field scope (read from forge-api's contract at load) on any file-writing tool, R022 and R023 the per-agent app allowlists (profile.forge.apps, profile.anvil.apps), and the tools' argument checks (R008).",
   "tools": [
     {
-      "name": "glidepath.runs.list",
+      "name": "forge.runs.list",
       "tier": 0,
       "description": "List an app's CI/CD runs, newest first (sinceHours, limit optional)",
       "required_args": [
@@ -19,7 +19,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.run.get",
+      "name": "forge.run.get",
       "tier": 0,
       "description": "Read one run: its PipelineRun and TaskRuns",
       "required_args": [
@@ -34,7 +34,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.logs.get",
+      "name": "forge.logs.get",
       "tier": 0,
       "description": "Read one TaskRun's archived step logs",
       "required_args": [
@@ -50,7 +50,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.explain",
+      "name": "forge.explain",
       "tier": 0,
       "description": "Why a run failed: a knownFailures id, its hint and the cicd.yaml field to change",
       "required_args": [
@@ -65,7 +65,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.releases.get",
+      "name": "forge.releases.get",
       "tier": 0,
       "description": "Read an app's release records, or one by chainId",
       "required_args": [
@@ -79,7 +79,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.run.rerun",
+      "name": "forge.run.rerun",
       "tier": 1,
       "description": "Re-run a PipelineRun (a copy of its spec); retrying the same call starts no second run",
       "required_args": [
@@ -94,7 +94,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.run.cancel",
+      "name": "forge.run.cancel",
       "tier": 1,
       "description": "Cancel a running PipelineRun (its finally tasks still run)",
       "required_args": [
@@ -109,9 +109,9 @@
       "receipt": []
     },
     {
-      "name": "glidepath.contract",
+      "name": "forge.contract",
       "tier": 0,
-      "description": "Glidepath's contract: cicd.yaml fields and agent scope, gates, states, knownFailures",
+      "description": "Forge's contract: cicd.yaml fields and agent scope, gates, states, knownFailures",
       "required_args": [],
       "github_cost": 0,
       "target": "none",
@@ -121,7 +121,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.live.list",
+      "name": "forge.live.list",
       "tier": 0,
       "description": "An app's PipelineRuns in the cluster now (running, and finished within the hour), each with its TaskRuns and their step containers",
       "required_args": [
@@ -135,7 +135,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.live.watch",
+      "name": "forge.live.watch",
       "tier": 0,
       "description": "Follow one live PipelineRun until it finishes or timeoutSeconds (1-120, default 60) passes; returns its state then and every task change seen",
       "required_args": [
@@ -150,9 +150,9 @@
       "receipt": []
     },
     {
-      "name": "glidepath.live.logs.get",
+      "name": "forge.live.logs.get",
       "tier": 0,
-      "description": "Read a running TaskRun's step log (container: step-<name>, from glidepath.live.list)",
+      "description": "Read a running TaskRun's step log (container: step-<name>, from forge.live.list)",
       "required_args": [
         "app",
         "taskRun",
@@ -166,7 +166,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.releaseRun.get",
+      "name": "forge.releaseRun.get",
       "tier": 0,
       "description": "Where a promote or rollback release run is: its tasks, the PR it opened and the change request (name: the pipelineRun promote or rollback returned)",
       "required_args": [
@@ -181,7 +181,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.evidence.get",
+      "name": "forge.evidence.get",
       "tier": 0,
       "description": "An app image's supply-chain evidence: its attestations (build provenance, SBOM, scans, promotion) and whether each verifies (image: ghcr.io/<owner>/<app>...)",
       "required_args": [
@@ -196,7 +196,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.tests.list",
+      "name": "forge.tests.list",
       "tier": 0,
       "description": "An app's Testkube test runs, newest first (limit 1-200 optional)",
       "required_args": [
@@ -210,9 +210,9 @@
       "receipt": []
     },
     {
-      "name": "glidepath.tests.report",
+      "name": "forge.tests.report",
       "tier": 0,
-      "description": "One test run's JUnit report (id from glidepath.tests.list)",
+      "description": "One test run's JUnit report (id from forge.tests.list)",
       "required_args": [
         "app",
         "id"
@@ -225,7 +225,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.events.recent",
+      "name": "forge.events.recent",
       "tier": 0,
       "description": "An app's recent CDEvents, oldest first (type: a CDEvent type prefix; since: an event id or RFC 3339 time; limit optional)",
       "required_args": [
@@ -239,7 +239,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.previews.list",
+      "name": "forge.previews.list",
       "tier": 0,
       "description": "An app's preview environments, one per PR labelled preview: the PR, image, Argo CD sync and health, and the port-forward that reaches it",
       "required_args": [
@@ -253,7 +253,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.environments.list",
+      "name": "forge.environments.list",
       "tier": 0,
       "description": "An app's release plan: its environments in promotion order, Ground (lower) and Flight (upper, with cluster)",
       "required_args": [
@@ -267,7 +267,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.environments.rollbackPlan",
+      "name": "forge.environments.rollbackPlan",
       "tier": 0,
       "description": "A Flight environment's current release and the earlier healthy releases it may roll back to (newest first)",
       "required_args": [
@@ -283,7 +283,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.promote",
+      "name": "forge.promote",
       "tier": 2,
       "description": "Propose promoting to the next Flight environment: starts the release run that opens the gitops PR a human merges (sourceEnv+sourceCluster, or sourceImageRepo+sourceImageTag for a first deploy; dryRun checks everything and starts nothing); retrying the same call starts no second run",
       "required_args": [
@@ -299,7 +299,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.rollback",
+      "name": "forge.rollback",
       "tier": 2,
       "description": "Propose rolling a Flight environment back to one of its rollback plan's targets: starts the rollback release run whose PR a human merges (dryRun starts nothing); retrying the same call starts no second run",
       "required_args": [
@@ -317,7 +317,7 @@
       "receipt": []
     },
     {
-      "name": "glidepath.cicd.validate",
+      "name": "forge.cicd.validate",
       "tier": 0,
       "description": "What a cicd.yaml change (a JSON merge patch) would mean for an app: valid or not, each finding with its rule and fix, every field it touches with its scope, the resulting file (baseRef optional)",
       "required_args": [
@@ -332,9 +332,9 @@
       "receipt": []
     },
     {
-      "name": "glidepath.cicd.propose",
+      "name": "forge.cicd.propose",
       "tier": 1,
-      "description": "Propose a cicd.yaml change: validated by glidepath-api as an agent's change and refused with the GP rule when invalid, else opened as a pull request on the app's repo (repo: owner/<app>) that a human merges; title required, body and branch optional",
+      "description": "Propose a cicd.yaml change: validated by forge-api as an agent's change and refused with the GP rule when invalid, else opened as a pull request on the app's repo (repo: owner/<app>) that a human merges; title required, body and branch optional",
       "required_args": [
         "app",
         "repo",
@@ -353,9 +353,9 @@
       ]
     },
     {
-      "name": "airframe.capabilities",
+      "name": "anvil.capabilities",
       "tier": 0,
-      "description": "What Airframe offers: chart fields, XR kinds, components and their outputs, conditions and verify checks (kind or section optional)",
+      "description": "What Anvil offers: chart fields, XR kinds, components and their outputs, conditions and verify checks (kind or section optional)",
       "required_args": [],
       "github_cost": 0,
       "target": "none",
@@ -365,9 +365,9 @@
       "receipt": []
     },
     {
-      "name": "airframe.validate",
+      "name": "anvil.validate",
       "tier": 0,
-      "description": "Validate proposed env-file or values content with airframe-validate: AF-* rule ids, JSON paths and fix hints (documents: [{path, content}])",
+      "description": "Validate proposed env-file or values content with anvil-validate: AF-* rule ids, JSON paths and fix hints (documents: [{path, content}])",
       "required_args": [
         "documents"
       ],
@@ -379,7 +379,7 @@
       "receipt": []
     },
     {
-      "name": "airframe.explain",
+      "name": "anvil.explain",
       "tier": 0,
       "description": "What an AF-* rule id, a condition reason or a knownFailures id means, and how to fix it",
       "required_args": [
@@ -393,7 +393,7 @@
       "receipt": []
     },
     {
-      "name": "airframe.plan",
+      "name": "anvil.plan",
       "tier": 0,
       "description": "Plan an AppSpec into an ordered change set (pass baseCicd, the app's current cicd.yaml)",
       "required_args": [
@@ -407,7 +407,7 @@
       "receipt": []
     },
     {
-      "name": "airframe.status",
+      "name": "anvil.status",
       "tier": 0,
       "description": "An app's (or one environment's) XR conditions: reason, hint, stale-status detection",
       "required_args": [
@@ -421,7 +421,7 @@
       "receipt": []
     },
     {
-      "name": "airframe.describe",
+      "name": "anvil.describe",
       "tier": 0,
       "description": "One environment: its XRs, the Argo CD Application syncing it and its Rollout",
       "required_args": [
@@ -436,7 +436,7 @@
       "receipt": []
     },
     {
-      "name": "airframe.verify",
+      "name": "anvil.verify",
       "tier": 0,
       "description": "Run an XR's sidecar verify checks from its status alone; anything needing a Secret, port-forward or exec is skipped with the reason",
       "required_args": [
@@ -453,15 +453,15 @@
     }
   ],
   "pr_tools": [
-    "glidepath.cicd.propose"
+    "forge.cicd.propose"
   ],
   "profile_sections": [
-    "glidepath",
-    "airframe"
+    "forge",
+    "anvil"
   ],
   "sources": [
     {
-      "name": "glidepath",
+      "name": "forge",
       "version_pointer": "/contractVersion",
       "compatible": [
         1
@@ -470,29 +470,29 @@
   ],
   "vars": [
     {
-      "name": "has_glidepath_app",
+      "name": "has_forge_app",
       "type": "bool",
-      "expr": "tool.name.startsWith('glidepath.') && 'app' in args && type(args['app']) == string"
+      "expr": "tool.name.startsWith('forge.') && 'app' in args && type(args['app']) == string"
     },
     {
-      "name": "glidepath_app_ok",
+      "name": "forge_app_ok",
       "type": "bool",
-      "expr": "!(ctx.has_glidepath_app && args['app'] != '') || glob.any(args['app'], py.strlist(py.get(py.get(profile, 'glidepath'), 'apps')))"
+      "expr": "!(ctx.has_forge_app && args['app'] != '') || glob.any(args['app'], py.strlist(py.get(py.get(profile, 'forge'), 'apps')))"
     },
     {
-      "name": "has_airframe_app",
+      "name": "has_anvil_app",
       "type": "bool",
-      "expr": "tool.name.startsWith('airframe.') && 'app' in args && type(args['app']) == string"
+      "expr": "tool.name.startsWith('anvil.') && 'app' in args && type(args['app']) == string"
     },
     {
-      "name": "airframe_app_ok",
+      "name": "anvil_app_ok",
       "type": "bool",
-      "expr": "!(ctx.has_airframe_app && args['app'] != '') || glob.any(args['app'], py.strlist(py.get(py.get(profile, 'airframe'), 'apps')))"
+      "expr": "!(ctx.has_anvil_app && args['app'] != '') || glob.any(args['app'], py.strlist(py.get(py.get(profile, 'anvil'), 'apps')))"
     }
   ],
   "arg_checks": [
     {
-      "when": "tool.known && tool.name.startsWith('glidepath.')",
+      "when": "tool.known && tool.name.startsWith('forge.')",
       "checks": [
         "'app' in args && !(type(args['app']) == string && args['app'].matches(r'\\A(?:[a-z0-9][a-z0-9-]{0,62})\\z'))",
         "'result' in args && !(type(args['result']) == string && args['result'].matches(r'\\A(?:[0-9a-f-]{36})\\z'))",
@@ -525,13 +525,13 @@
       ]
     },
     {
-      "when": "tool.known && tool.name == 'glidepath.promote'",
+      "when": "tool.known && tool.name == 'forge.promote'",
       "checks": [
         "!([('sourceEnv' in args && args['sourceEnv'] != null && args['sourceEnv'] != ''), ('sourceCluster' in args && args['sourceCluster'] != null && args['sourceCluster'] != ''), ('sourceImageRepo' in args && args['sourceImageRepo'] != null && args['sourceImageRepo'] != ''), ('sourceImageTag' in args && args['sourceImageTag'] != null && args['sourceImageTag'] != '')].filter(g, g).size() == 2 && ((('sourceEnv' in args && args['sourceEnv'] != null && args['sourceEnv'] != '') && ('sourceCluster' in args && args['sourceCluster'] != null && args['sourceCluster'] != '')) || (('sourceImageRepo' in args && args['sourceImageRepo'] != null && args['sourceImageRepo'] != '') && ('sourceImageTag' in args && args['sourceImageTag'] != null && args['sourceImageTag'] != ''))))"
       ]
     },
     {
-      "when": "tool.known && tool.name.startsWith('airframe.')",
+      "when": "tool.known && tool.name.startsWith('anvil.')",
       "checks": [
         "'app' in args && !(type(args['app']) == string && args['app'].matches(r'\\A(?:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\n?\\z'))",
         "'env' in args && !(type(args['env']) == string && args['env'].matches(r'\\A(?:[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)\\n?\\z'))",
@@ -552,7 +552,7 @@
       "name": "cicd_scope_problems",
       "file": "cicd.yaml",
       "rules": {
-        "source": "glidepath",
+        "source": "forge",
         "pointer": "/scope/rules"
       },
       "whole_file": {
@@ -647,22 +647,22 @@
       ]
     }
   ],
-  "app": "(tool.name.startsWith('glidepath.') || tool.name.startsWith('airframe.') || tool.name == 'xr.request') ? ('app' in args && type(args['app']) == string ? string(args['app']) : '') : (tool.name.startsWith('repo.') && 'repo' in args && type(args['repo']) == string && args['repo'].contains('/') ? py.trim_prefix(string(args['repo']).substring(string(args['repo']).lastIndexOf('/') + 1), ['gitops-infra-', 'gitops-']) : '')",
+  "app": "(tool.name.startsWith('forge.') || tool.name.startsWith('anvil.') || tool.name == 'xr.request') ? ('app' in args && type(args['app']) == string ? string(args['app']) : '') : (tool.name.startsWith('repo.') && 'repo' in args && type(args['repo']) == string && args['repo'].contains('/') ? py.trim_prefix(string(args['repo']).substring(string(args['repo']).lastIndexOf('/') + 1), ['gitops-infra-', 'gitops-']) : '')",
   "rules": [
     {
       "id": "R022",
-      "name": "glidepath-app-not-allowed",
-      "expr": "ctx.has_glidepath_app && !ctx.glidepath_app_ok",
-      "message": "that app is not on this agent's Glidepath allowlist",
-      "hint": "Read only the apps your definition names under profile.glidepath.apps.",
+      "name": "forge-app-not-allowed",
+      "expr": "ctx.has_forge_app && !ctx.forge_app_ok",
+      "message": "that app is not on this agent's Forge allowlist",
+      "hint": "Read only the apps your definition names under profile.forge.apps.",
       "order": 180
     },
     {
       "id": "R023",
-      "name": "airframe-app-not-allowed",
-      "expr": "ctx.has_airframe_app && !ctx.airframe_app_ok",
-      "message": "that app is not on this agent's Airframe allowlist",
-      "hint": "Read only the apps your definition names under profile.airframe.apps.",
+      "name": "anvil-app-not-allowed",
+      "expr": "ctx.has_anvil_app && !ctx.anvil_app_ok",
+      "message": "that app is not on this agent's Anvil allowlist",
+      "hint": "Read only the apps your definition names under profile.anvil.apps.",
       "order": 190
     },
     {
@@ -670,7 +670,7 @@
       "name": "cicd-scope",
       "expr": "ctx.cicd_scope_problems > 0",
       "message": "the cicd.yaml change is outside what an agent may change",
-      "hint": "Change only the fields Glidepath's contract marks open; see the GP-SCOPE rule in the decision.",
+      "hint": "Change only the fields Forge's contract marks open; see the GP-SCOPE rule in the decision.",
       "order": 230,
       "problems": "cicd_scope_problems"
     }

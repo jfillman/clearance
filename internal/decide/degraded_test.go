@@ -43,7 +43,7 @@ func TestADegradedBundleFailsClosedUntilReloaded(t *testing.T) {
 	if names := e.BundleNames(); len(names) != 1 || names[0] != b.Spec.Name {
 		t.Fatalf("%v", names)
 	}
-	r := decideJSON(t, e, "glidepath.runs.list", `{"app":"x"}`)
+	r := decideJSON(t, e, "forge.runs.list", `{"app":"x"}`)
 	if r.Decision || r.Context.Rule != "R000" || r.Context.Spend.Denial || r.Context.Tier == nil ||
 		!strings.Contains(r.Context.Message, "is unavailable") || !strings.Contains(r.Context.Message, b.Spec.Name) {
 		t.Fatalf("%+v", r.Context)
@@ -72,7 +72,7 @@ func TestADegradedBundleFailsClosedUntilReloaded(t *testing.T) {
 	if len(e.Degraded()) != 0 {
 		t.Fatalf("%v", e.Degraded())
 	}
-	r = decideJSON(t, e, "glidepath.runs.list", `{"app":"x"}`)
+	r = decideJSON(t, e, "forge.runs.list", `{"app":"x"}`)
 	if r.Context.Rule == "R000" {
 		t.Fatalf("still failing closed after a whole reload: %+v", r.Context)
 	}
@@ -127,7 +127,7 @@ func TestAFixtureBundleToolIsDecidedUnderTheSameRules(t *testing.T) {
 		t.Errorf("%v", e.BundleNames())
 	}
 	// A bundle tool is decided under the same rules as a core one: an unlisted session tool is refused.
-	r := decideJSON(t, e, "glidepath.runs.list", `{"app":"x"}`)
+	r := decideJSON(t, e, "forge.runs.list", `{"app":"x"}`)
 	if r.Decision || r.Context.Rule == "" {
 		t.Fatalf("%+v", r.Context)
 	}

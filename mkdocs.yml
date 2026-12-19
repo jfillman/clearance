@@ -42,10 +42,9 @@ nav:
   - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
   - Architecture decisions: adr/README.md
 
-# The ADR pages stay out of the nav (the index lists them all); spikes stay in the repository. Both still build, so links keep working.
+# The ADR pages stay out of the nav (the index lists them all). They still build, so links keep working.
 not_in_nav: |
   /adr/
-  /spikes/
 
 plugins:
   - techdocs-core

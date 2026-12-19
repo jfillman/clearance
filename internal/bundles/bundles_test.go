@@ -57,7 +57,7 @@ func cfg(t *testing.T, url string, wait time.Duration) bundles.Config {
 	if err := os.WriteFile(tok, []byte("projected-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	src, _ := json.Marshal(map[string]any{"glidepath": map[string]string{"url": url, "tokenFile": tok}})
+	src, _ := json.Marshal(map[string]any{"forge": map[string]string{"url": url, "tokenFile": tok}})
 	c, err := bundles.FromEnv(func(k string) string {
 		return map[string]string{"CLEARANCE_BUNDLES": decidetest.FixtureBundle(), "CLEARANCE_BUNDLE_SOURCES": string(src),
 			"CLEARANCE_BUNDLE_SOURCE_WAIT": wait.String(), "CLEARANCE_ENV_LOWER_PREFIXES": "pr-,agent-"}[k]
@@ -82,11 +82,11 @@ func TestTheBundleReadsItsSourceLiveWithAToken(t *testing.T) {
 		t.Fatalf("Authorization %v", auth.Load())
 	}
 	pol := e.Policy()
-	if pol.Bundle != "clearance-core+hangar" || len(pol.Bundles) != 1 || pol.Bundles[0].Version != "1.0.0" ||
+	if pol.Bundle != "clearance-core+sample" || len(pol.Bundles) != 1 || pol.Bundles[0].Version != "1.0.0" ||
 		len(pol.Bundles[0].Sources) != 1 || pol.Bundles[0].Sources[0].Version != 1 {
 		t.Fatalf("%+v", pol)
 	}
-	// A different contract is a different policy version: a Glidepath scope change shows in every decision.
+	// A different contract is a different policy version: a Forge scope change shows in every decision.
 	s2, _, _ := serve(t, append(contract(t, 1)[:len(contract(t, 1))-1], []byte(`,"extra":1}`)...), 0)
 	e2, err := bundles.Engine(context.Background(), cfg(t, s2.URL+"/v1/contract", time.Second), nil)
 	if err != nil {
@@ -128,12 +128,12 @@ const decideReq = `{"subject":{"type":"principal","id":"user:alice","properties"
  "context":{"now":"2026-09-26T12:00:00Z","session_id":"s-1","session":{"id":"s-1","principal":"user:alice",
   "agent":"a","task_id":"t-1","parent_id":null,"depth":0,
   "limits":{"tier_ceiling":"T2","ttl_minutes":30,"tool_calls":10,"github_calls":10,"open_prs":1,"model_tokens":0,
-   "children":0,"tools":["glidepath.runs.list","repo.pr.open","catalog.read"],"models":[],"network":"clearance","compute":"small"},
+   "children":0,"tools":["forge.runs.list","repo.pr.open","catalog.read"],"models":[],"network":"clearance","compute":"small"},
   "used":{"tool_calls":0,"github_calls":0,"open_prs":0,"model_tokens":0,"children":0},
   "reserved":{"tool_calls":0,"github_calls":0,"open_prs":0,"model_tokens":0,"children":0},
   "expires_at":"2026-09-26T12:30:00Z","closed":false,"tripped":false,"denials":0},
   "scope":{"agent_kind":"task","deny_paths":[],"repos_allow":["jfillman/*"],"api_allow":[],"field_deny":[],"field_allow":[],
-   "profile":{"glidepath":{"apps":["gate-api"]}}}}}`
+   "profile":{"forge":{"apps":["gate-api"]}}}}}`
 
 func decideOn(t *testing.T, e *decide.Engine, tool, args string) *decide.EvaluationResponse {
 	t.Helper()
@@ -166,9 +166,9 @@ func TestASourceDownAtStartDegradesTheBundleUntilItAnswers(t *testing.T) {
 		t.Fatalf("%+v", pol)
 	}
 	// The bundle's own tool: refused, the bundle named, no denial spent.
-	d := decideOn(t, e, "glidepath.runs.list", `{"app":"gate-api"}`)
+	d := decideOn(t, e, "forge.runs.list", `{"app":"gate-api"}`)
 	c := d.Context
-	if d.Decision || c.Rule != "R000" || !strings.Contains(c.Message, "policy bundle hangar is unavailable: its source glidepath could not be read") ||
+	if d.Decision || c.Rule != "R000" || !strings.Contains(c.Message, "policy bundle sample is unavailable: its source forge could not be read") ||
 		c.Spend.Denial || c.Tier == nil || *c.Tier != 0 {
 		t.Fatalf("%+v", c)
 	}
@@ -201,7 +201,7 @@ func TestASourceDownAtStartDegradesTheBundleUntilItAnswers(t *testing.T) {
 		t.Fatalf("%+v", pol)
 	}
 	// Decisions now use the bundle: its tool decides, and the cicd.yaml change gets its GP-SCOPE finding.
-	if d := decideOn(t, e, "glidepath.runs.list", `{"app":"gate-api"}`); !d.Decision || d.Context.Policy.Bundles[0].Status != "loaded" {
+	if d := decideOn(t, e, "forge.runs.list", `{"app":"gate-api"}`); !d.Decision || d.Context.Policy.Bundles[0].Status != "loaded" {
 		t.Fatalf("%+v", d.Context)
 	}
 	if d := decideOn(t, e, "repo.pr.open", cicdLoosened); d.Decision || d.Context.Rule != "GP-SCOPE-002" || len(d.Context.Problems) != 1 {
@@ -236,7 +236,7 @@ func TestAnIncompatibleVersionAfterTheStartKeepsTheBundleDegraded(t *testing.T) 
 
 func TestAFileSource(t *testing.T) {
 	c := cfg(t, "http://unused", 0)
-	c.Sources = map[string]bundles.Source{"glidepath": {File: decidetest.FixtureSource()}}
+	c.Sources = map[string]bundles.Source{"forge": {File: decidetest.FixtureSource()}}
 	e, err := bundles.Engine(context.Background(), c, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -255,12 +255,12 @@ func TestNoBundlesIsTheCoreAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Policy().Bundle != "clearance-core" || e.Tool("glidepath.runs.list") != nil {
+	if e.Policy().Bundle != "clearance-core" || e.Tool("forge.runs.list") != nil {
 		t.Fatal(e.Policy())
 	}
 }
 
-// Glidepath's contract version 2: a `propose` pointer rule (a new Flight environment's cluster). The hangar bundle names version
+// Forge's contract version 2: a `propose` pointer rule (a new Flight environment's cluster). The sample bundle names version
 // 2 and carries a propose finding; the generic file tool, which cannot mark its PR human-merge, is refused with that rule and its
 // hint, while a change the contract keeps open is decided as before. A bundle that has a propose rule and no finding fails the load.
 func TestAProposeFieldIsRefusedOnTheGenericFileTool(t *testing.T) {
@@ -272,7 +272,7 @@ func TestAProposeFieldIsRefusedOnTheGenericFileTool(t *testing.T) {
 	_ = json.Unmarshal(raw, &bundle)
 	bundle["sources"].([]any)[0].(map[string]any)["compatible"] = []any{1, 2}
 	doc := bundle["documents"].([]any)[0].(map[string]any)
-	doc["propose"] = map[string]any{"rule": "GP-SCOPE-004", "hint": "use glidepath.cicd.propose, which marks the PR for a person to merge"}
+	doc["propose"] = map[string]any{"rule": "GP-SCOPE-004", "hint": "use forge.cicd.propose, which marks the PR for a person to merge"}
 	withFinding, _ := json.Marshal(bundle)
 	delete(doc, "propose")
 	without, _ := json.Marshal(bundle)
@@ -294,7 +294,7 @@ func TestAProposeFieldIsRefusedOnTheGenericFileTool(t *testing.T) {
 		}
 		tok := filepath.Join(t.TempDir(), "token")
 		_ = os.WriteFile(tok, []byte("projected-token\n"), 0o600)
-		src, _ := json.Marshal(map[string]any{"glidepath": map[string]string{"url": s.URL + "/v1/contract", "tokenFile": tok}})
+		src, _ := json.Marshal(map[string]any{"forge": map[string]string{"url": s.URL + "/v1/contract", "tokenFile": tok}})
 		c, err := bundles.FromEnv(func(k string) string {
 			return map[string]string{"CLEARANCE_BUNDLES": path, "CLEARANCE_BUNDLE_SOURCES": string(src),
 				"CLEARANCE_BUNDLE_SOURCE_WAIT": "0s", "CLEARANCE_ENV_LOWER_PREFIXES": "pr-,agent-"}[k]
@@ -329,7 +329,7 @@ func TestAProposeFieldIsRefusedOnTheGenericFileTool(t *testing.T) {
 			hint = p.Hint
 		}
 	}
-	if !strings.Contains(hint, "glidepath.cicd.propose") {
+	if !strings.Contains(hint, "forge.cicd.propose") {
 		t.Fatalf("problems %+v", d.Context.Problems)
 	}
 	ground := `deploy: {environments: [{name: dev, tier: ground}, {name: qa, tier: ground}]}`

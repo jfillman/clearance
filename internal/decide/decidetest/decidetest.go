@@ -18,7 +18,7 @@ func Root() string {
 }
 
 // FixtureDir is the corpus deployment's bundle directory: bundle.json and the contract its source reads.
-func FixtureDir() string { return filepath.Join(Root(), "testdata", "bundles", "hangar") }
+func FixtureDir() string { return filepath.Join(Root(), "testdata", "bundles", "sample") }
 
 // FixtureBundle is the fixture's bundle file, or the one CLEARANCE_GOLDEN_BUNDLE names (a deployment proving its
 // own bundle decides as the corpus did).
@@ -34,7 +34,7 @@ func FixtureSource() string {
 	if p := os.Getenv("CLEARANCE_GOLDEN_SOURCE"); p != "" {
 		return p
 	}
-	return filepath.Join(FixtureDir(), "glidepath-contract.json")
+	return filepath.Join(FixtureDir(), "forge-contract.json")
 }
 
 // FileFetch serves every source from one file.
