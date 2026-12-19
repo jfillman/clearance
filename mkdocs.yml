@@ -55,7 +55,6 @@ theme:
   font: false
   logo: assets/clearance-mark.svg
   favicon: assets/clearance-mark.svg
-  custom_dir: overrides
 plugins:
   - techdocs-core
 extra_css:

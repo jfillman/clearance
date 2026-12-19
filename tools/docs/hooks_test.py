@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Tests for hooks.py (work package DOC-7). Run: python tools/docs/hooks_test.py"""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import hooks  # noqa: E402
+
+
+def page(uri, depth, audience, words, title=None):
+    body = "# " + (title or uri) + "\n\n" + "word " * words
+    return {"src_uri": uri, "title": title or uri, "body": body, "copy": "",
+            "meta": {"summary": "S " + uri, "depth": depth, "audience": audience}}
+
+
+class Hooks(unittest.TestCase):
+    def test_figure_becomes_its_text(self):
+        src = ('---\nsummary: x\n---\n# T\n\n<figure class="d"><svg><text>NOISE</text></svg>'
+               '<img src="a.svg" alt="alt words"><figcaption>The caption.</figcaption>'
+               '<p>Hidden &amp; described.</p></figure>\n\nAfter.\n')
+        out = hooks.markdown_copy(src)
+        self.assertTrue(out.startswith("---\nsummary: x\n---\n"))
+        self.assertIn("> Diagram: alt words The caption. Hidden & described.", out)
+        self.assertNotIn("NOISE", out)
+        self.assertNotIn("<figure", out)
+
+    def test_tokens(self):
+        self.assertEqual(hooks.tokens("a b c d"), 5)  # 4 x 1.35 = 5.4, nearest
+
+    def test_depth_order_and_reduction(self):
+        pages = [page("a.md", 3, ["operate"], 600), page("b.md", 2, ["operate"], 100), page("c.md", 3, ["audit"], 5)]
+        text, mode, _ = hooks.build_bundle("operate", pages, "https://x/", 10000)
+        self.assertEqual(mode, "full")
+        self.assertLess(text.index("b.md"), text.index("a.md"))  # depth 2 before depth 3
+        self.assertNotIn("c.md", text)
+        text, mode, size = hooks.build_bundle("operate", pages, "https://x/", 400)
+        self.assertEqual(mode, "depth 3 as summary")
+        self.assertIn("Full page: https://x/a.md", text)
+        self.assertLessEqual(size, 400)
+
+    def test_over_limit_fails(self):
+        pages = [page("b.md", 2, ["operate"], 1000)]
+        with self.assertRaises(ValueError):
+            hooks.build_bundle("operate", pages, "https://x/", 500)
+
+    def test_release_tag(self):
+        os.environ.pop("CLEARANCE_RELEASE_TAG", None)
+        self.assertEqual(hooks.release_tag("/nonexistent"), "main")
+        os.environ["CLEARANCE_RELEASE_TAG"] = "v9.9.9"
+        try:
+            self.assertEqual(hooks.release_tag("/nonexistent"), "v9.9.9")
+        finally:
+            del os.environ["CLEARANCE_RELEASE_TAG"]
+
+
+if __name__ == "__main__":
+    unittest.main()
