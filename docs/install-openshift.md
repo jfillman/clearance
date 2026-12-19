@@ -476,8 +476,8 @@ order that keeps the cluster safe, and was not run:
    ([install-argocd-plugin.md](install-argocd-plugin.md#turning-it-off-again)). Set `gate.enforce: false` first if you can.
 2. Remove the `clearance-cmp` container and its two volumes from the `ArgoCD` resource's `spec.repo`. An Application that still
    names the plugin shows a `ComparisonError`, never an ungated sync.
-3. `helm uninstall clearance-argocd-agent -n clearance`. You applied the `ClearanceGrant` CRD yourself (step 4), so remove it yourself when
-   no grant is wanted (`oc delete crd clearancegrants.<group>`; `clearance product-domain names` prints the group), and any
+3. `helm uninstall clearance-argocd-agent -n clearance`. The chart installs the `ClearanceGrant` CRD with `helm.sh/resource-policy: keep`, so
+   `helm uninstall` leaves it and every grant in place; remove it yourself when no grant is wanted (`oc delete crd clearancegrants.<group>`; `clearance product-domain names` prints the group), and any
    namespace label the agent set (its `protected-by` label says which are its).
 4. `helm uninstall clearance -n clearance`. **The evidence chain is in Postgres and stays there**: drop the database only when
    you have exported what you must keep (`clearance packet`, [packet.md](packet.md)). The core's signing key and the web client's
