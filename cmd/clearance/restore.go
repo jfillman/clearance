@@ -166,7 +166,7 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 			fmt.Fprintf(stdout, "witness %s (%s): holds the same checkpoint (%d records); its cosignature verifies\n", w.Name, w.URL, res.Size)
 		case ledger.ProbeAhead:
 			fmt.Fprintf(stdout, "witness %s (%s): cosigned %d records, the database's checkpoint %d\n", w.Name, w.URL, res.Size, held.Size)
-			if int64(res.Size) > cp.Count {
+			if cp.Count < 0 || res.Size > uint64(cp.Count) { // compared unsigned: a witness size past int64 is past any chain
 				findings = append(findings, restoreFinding{seq: cp.Count, reason: fmt.Sprintf(
 					"restore verify: witness %s cosigned %d records and the restored chain holds %d: records %d to %d are missing, so the next record would fork from what the witness saw",
 					w.Name, res.Size, cp.Count, cp.Count, res.Size-1)})
@@ -232,7 +232,7 @@ func checkHeldNote(held store.LedgerCheckpoint) string {
 		return "its note: " + err.Error()
 	}
 	switch {
-	case int64(c.Size) != held.Size:
+	case held.Size < 0 || c.Size != uint64(held.Size):
 		return fmt.Sprintf("the note is of %d records, the row says %d", c.Size, held.Size)
 	case hex.EncodeToString(c.Hash) != held.Root:
 		return fmt.Sprintf("the note's root is %s, the row says %s", base64.StdEncoding.EncodeToString(c.Hash), held.Root)
