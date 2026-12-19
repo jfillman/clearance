@@ -13,7 +13,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 
 ## What you get
 
-- **One contract for every enforcement point.** The Autopilot gateway, the Argo CD gate, the Terraform gate, the
+- **One contract for every enforcement point.** A runtime gateway (Autopilot's is one), the Argo CD gate, the Terraform gate, the
   GitHub App's deployment protection rule and `clearance register` all speak to the same small API.
 - **A test that a provider keeps it.** `clearance conformance --provider <url> --role runtime|deployment` starts an
   in-memory core and a fake target, drives the provider through a fake call or a fake change, and prints one PASS or

@@ -2,7 +2,7 @@
 
 `clearance web` is the backend-for-frontend of Clearance's standalone web UI. It serves the UI bundle, signs a person
 in at the people IdP, keeps the session in memory, and forwards the page's calls to clearance-api (reads), the core
-(writes) and, if configured, the Autopilot gateway's person controls, with the **person's own ID token** as the bearer.
+(writes) and, if configured, a gateway's person controls (Autopilot's), with the **person's own ID token** as the bearer.
 It is a subcommand of the one binary. It adds no authority: it decides nothing, holds no Clearance credential for
 people, and caches no answer. Whatever Clearance answers (401, 403, a refusal) the page shows.
 
@@ -64,7 +64,7 @@ Flags override the environment.
 | `CLEARANCE_WEB_UPSTREAM_AUDIENCE` | `--upstream-audience` | optional: the audience the core and clearance-api require (e.g. `clearance`); see below |
 | `CLEARANCE_WEB_API_URL` | `--api-url` | clearance-api |
 | `CLEARANCE_WEB_CORE_URL` | `--core-url` | the core |
-| `CLEARANCE_WEB_GATEWAY_URL` | `--gateway-url` | optional: the Autopilot gateway; `/api/gateway/*` exists only when set |
+| `CLEARANCE_WEB_GATEWAY_URL` | `--gateway-url` | optional: a gateway (Autopilot's); `/api/gateway/*` exists only when set |
 | `CLEARANCE_WEB_SESSION_TTL` | `--session-ttl` | at most 1 h (default 1 h) |
 | `CLEARANCE_WEB_IDLE_TIMEOUT` | `--idle-timeout` | default 15 m |
 | `CLEARANCE_WEB_MAX_SESSIONS` | | default 10000 |

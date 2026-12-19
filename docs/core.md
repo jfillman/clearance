@@ -7,7 +7,7 @@ that came before it (`src/clearance`) is gone from v0.30.0: the gateway half mov
 half is this module. [CHANGELOG.md](https://github.com/jfillman/clearance/blob/main/CHANGELOG.md) (0.30.0) says
 where each module went.
 
-The core decides and records. A gateway (Autopilot's) or a gate provider (the Argo CD sync, the GitHub App, `clearance
+The core decides and records. Any gateway that registers as a provider (Autopilot's is one) or a gate provider (the Argo CD sync, the GitHub App, `clearance
 register`) asks it for a decision and writes its records through it; the core enforces nothing itself and holds no
 session. It is one Go module, `github.com/jfillman/clearance`, built as one static binary.
 
@@ -162,8 +162,8 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
 
 `client` (Go, the standard library only) and `clients/python` (generated from the contract, released with each tag)
 call this API. Both report an unreachable core as a distinct error (`client.ErrCoreUnavailable`) that the caller's
-outage policy acts on: by default, fail closed. The Python client (`clearance_client.CoreClient`) is what the
-Autopilot gateway calls (R-3); in tests, `clearance core --memory` stands in for a deployed core (R-1e).
+outage policy acts on: by default, fail closed. The Python client (`clearance_client.CoreClient`) is what a gateway
+written in Python calls (Autopilot's does, R-3); in tests, `clearance core --memory` stands in for a deployed core (R-1e).
 
 Record fields and the verified and claimed tags are the clearance.evidence/v1 shape ([evidence.md](evidence.md)).
 Arguments are stored only as a hash (`args_sha256`, `canon.ArgsDigest`).
