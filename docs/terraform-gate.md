@@ -1,4 +1,21 @@
-# The Terraform gate in plain CI (G-TF-3)
+---
+summary: "How to put a saved Terraform plan behind the gate in any CI with clearance hold, release and report, or the GitHub action."
+brief: >-
+  Three subcommands of the clearance binary put a saved Terraform plan behind the deployment gate: hold
+  registers the change from the plan and waits for it to be cleared, release exits 0 only when the change is
+  cleared and its digest is the plan file's, and report posts the apply's outcome. They work in any CI that can
+  run the binary, and a composite GitHub action wraps them. The page covers guardrails, each command, provider
+  identity and conformance, a two-job workflow, exception detection for untraced applies and drift, the HCP
+  Terraform run task, and what is not built. The commands are built and tested against a core with fixture
+  plans; the two-job workflow is unverified until its first real apply is cleared and matched, and the HCP
+  Terraform run task is not live-verified.
+audience: [author, operate]
+depth: 3
+component: terraform
+ids: [G-TF-3]
+---
+
+# The Terraform gate in plain CI
 
 Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.yml`), tested against `clearance core
 --memory` with fixture plans, and passing the provider conformance suite as `terraform-ci` (G-TF-7,

@@ -1,3 +1,18 @@
+---
+summary: "How to install and configure clearance-cmp, the Argo CD plugin that renders, hashes and checks each Application against Clearance, holding or refusing changes."
+brief: >-
+  The deployment gate's Argo CD half is a Config Management Plugin running as a sidecar of the argocd-repo-
+  server pod. For an Application that names it, the plugin renders the manifests, hashes the tree, asks the core
+  whether that tree is cleared, then stamps the objects, holds the sync for people or refuses. The page covers
+  prerequisites, the sidecar, the doctor command to run first, every setting, optional metrics and alerts,
+  gating one Application, turning it off, verifying and troubleshooting. Every failure begins with a stable
+  code, one of CMP-FAULT, CMP-DEP, CMP-RENDER or CMP-REFUSED, so you can alert on them. Last-known-good serving
+  is off by default. It works on the official argo-cd chart or plain manifests.
+audience: [operate]
+depth: 3
+component: gate
+---
+
 # Installing the Argo CD plugin (`clearance-cmp`)
 
 The deployment gate's Argo CD half is a [Config Management Plugin](https://argo-cd.readthedocs.io/en/stable/operator-manual/config-management-plugins/)

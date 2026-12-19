@@ -1,3 +1,18 @@
+---
+summary: "The design and reference for the deployment gate: tiers, who clears, enforcement, the record, outage policy, exceptions, break-glass and the Argo CD agent."
+brief: >-
+  The deployment gate answers one question: may this change land in a protected environment, and can we prove
+  afterwards that it did so under policy? Changes are tiered 0 to 3 from the rendered diff, then cleared by
+  policy or by named people, with tier 3 approvers always people. A clearance lasts seven days and a new head
+  supersedes it. Enforcement is soft at merge and hard at admission. This very long page keeps the design as
+  reviewed and then the sections that say what is built: the clearance token, proposer kinds, the people behind
+  a change, unvouched commits, protected environments, the outage policy, exceptions and break-glass, the signed
+  grant feed, the Argo CD agent and the grant-expiry webhook.
+audience: [author, operate]
+depth: 3
+component: gate
+---
+
 # The deployment gate (Clearances): design pass, 2026-10-31
 
 Status (v0.30.0): **phase 1a built** (the gate's core, v0.19.0; in Go since R-1c), fed by the CI system's

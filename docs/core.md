@@ -1,3 +1,18 @@
+---
+summary: "Reference for the Go core, the single clearance binary: its subcommands, API routes, configuration, metrics, tokens, ledger, decision engine, policy bundles and store."
+brief: >-
+  The core is one Go module built as one static binary, clearance, and it decides and records but enforces
+  nothing and holds no session. This long reference covers each subcommand, the core's API routes, every
+  configuration setting and the metrics it exports. It then explains fresh sign-in, the clearance token, change
+  attestations, the evidence ledger with its witness, the sync sender and receiver, the hosted-recorder mode,
+  the decision engine, policy bundles, database and workload authentication, signing key sets of other issuers,
+  the Postgres store and how to build and test the module. Read it when you need the exact behaviour behind a
+  setting or a route; the installation and operations pages link into it.
+audience: [operate, author, audit]
+depth: 3
+component: core
+---
+
 # The Go core (`clearance`)
 
 **Status: Built and deployed.** The Go core is the only Clearance there is. It was written in this repository (R-1

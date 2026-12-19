@@ -1,3 +1,18 @@
+---
+summary: "The contract a provider implements to ask Clearance before it acts, its four roles, and the conformance suite that proves a provider keeps it."
+brief: >-
+  A provider is an enforcement point: the thing that does a tool call or lands a change, and that asks Clearance
+  first. The page is written from the routes the Go core serves. It covers the guardrails every provider keeps,
+  registering a provider, version skew, and the four roles: runtime, deployment, federated and observed. It also
+  covers the records rate and what is not served yet. A test-only conformance control interface lets clearance
+  conformance drive a provider and assert its behaviour against reference fakes. The Terraform gate and the Argo
+  CD plugin and agent pass the suite in CI. Use it when you build a gateway, gate or collector that talks to the
+  core.
+audience: [author]
+depth: 3
+component: core
+---
+
 # The provider protocol and the conformance harness
 
 A **provider** is an enforcement point: the thing that actually does a tool call or lands a change, and that asks

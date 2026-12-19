@@ -1,4 +1,19 @@
-# Assurance providers: giving a packet to a recipient and taking its receipt (P-1)
+---
+summary: "How a subscriber opens one packet to one recipient, such as an auditor, and how the recipient's signed acceptance receipt returns to the ledger."
+brief: >-
+  An evidence packet is for someone: an audit firm, a GRC hub or a customer's security reviewer. The subscriber
+  opens one packet to one recipient for a window and hands over a credential; Clearance records that it did and
+  never submits a packet on anyone's behalf. The recipient reads the packet and signs an acceptance receipt with
+  its own key, which comes back into the ledger and the next packet. Verification, witness operation and
+  acceptance are free and need no account. The page covers the three rules, the full flow, revocation, sampling,
+  the verification statement, known limits and what this is not. It is built and proven against fakes.
+audience: [audit]
+depth: 3
+component: trust
+ids: [P-1]
+---
+
+# Assurance providers: giving a packet to a recipient and taking its receipt
 
 An [evidence packet](packet.md) is for someone: an audit firm, a GRC hub, a customer's security reviewer. This page is
 how the subscriber opens one packet to one recipient for a window, how the recipient reads it, and how the recipient's

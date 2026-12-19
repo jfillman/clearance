@@ -1,3 +1,17 @@
+---
+summary: "Lists every artifact a release publishes and where to verify it, which parts are stable, beta or internal, and how versions and deprecations work."
+brief: >-
+  This page is for anyone who consumes a Clearance release: its charts, images, API, clients, actions or check
+  runs. It lists each artifact the release workflow publishes on a vX.Y.Z tag, with its location, how to verify
+  it and its stability. It then says which parts are stable, beta or internal, how the embedded UI is released,
+  the version policy while the core is 0.x and from 1.0, and how an item is deprecated and removed. A final
+  section covers the names that depend on the product domain. Locations and signing identities are copied from
+  the release workflow, so replace vX.Y.Z with the tag and the owner placeholder with the repository owner.
+audience: [operate, author]
+depth: 3
+component: install
+---
+
 # What a release publishes, and what you may depend on
 
 Status: Built. This page is for anyone who consumes a Clearance release: installs its charts, pulls its images, calls

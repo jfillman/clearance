@@ -1,3 +1,18 @@
+---
+summary: "How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror."
+brief: >-
+  Every image and chart in a release is signed keyless by the release workflow at its tag, with the GitHub
+  Actions OIDC issuer; no long-lived release key exists. For clusters with no internet route, each release
+  attaches a signed manifest of every image and chart by digest, a Sigstore bundle for each image index and the
+  Sigstore trusted root. The manifest is signed once, so verifying it proves every digest in it was named by the
+  release workflow; each image is then matched to the manifest by digest, which works against a registry or a
+  mirror without Sigstore. The page gives the online cosign verify command, the offline procedure and how to
+  fill and check a mirror. The live mirror install is still owed.
+audience: [operate, audit]
+depth: 2
+component: trust
+---
+
 # Verifying Clearance's images, offline and from a mirror
 
 Status: Built (OpenShift and KServe support). The release-side files are produced by the release workflow and are checked

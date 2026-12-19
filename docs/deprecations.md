@@ -1,3 +1,18 @@
+---
+summary: "The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates."
+brief: >-
+  Clearance removes a flag, route, parameter, field or setting only after it has been deprecated in public, and
+  only after at least 90 days and at least two minor releases, whichever is longer. The release that deprecates
+  an item adds a Deprecated changelog entry naming the item, its replacement and the earliest removal date. A
+  deprecated item keeps working: it logs one warning per process, increments the clearance_deprecated_use_total
+  counter, and a deprecated HTTP route answers with the Deprecation, Sunset and Link headers. A deprecated
+  command-line flag prints a warning to stderr. Each item has an id of the form D-short-name, and a test holds
+  the table on this page to the registry in the code.
+audience: [operate, author]
+depth: 2
+component: overview
+---
+
 # Deprecations
 
 Clearance removes a flag, route, parameter, field or setting only after it has been deprecated in public.

@@ -1,3 +1,20 @@
+---
+summary: "A draft guide to installing Clearance on OpenShift with platform-assigned IDs and Routes. Nothing in it has yet been run on a real OpenShift cluster."
+brief: >-
+  This guide installs Clearance on OpenShift in seven steps: namespace and Postgres, people sign-in with OIDC,
+  the core and API with platform-assigned user IDs and a Route, the agent and admission policy, the plugin on
+  OpenShift GitOps, protecting Applications, and optionally audit through the cluster log forwarder. It starts
+  in an advisory phase and then moves to enforce, with break-glass, a support bundle and notes on sizing on a
+  shared GPU node. The PreSync wait Job sets no runAsUser, runAsGroup or fsGroup, so it runs under the default
+  restricted-v2 security context constraint. Status is Draft: every step is marked Rendered (run through helm
+  template) or Read (taken from the code), and the claims that still need a live cluster are listed under Owed
+  live checks.
+audience: [operate]
+depth: 3
+component: install
+ids: [OS-6]
+---
+
 # Installing Clearance on OpenShift
 
 **Status: Draft. Nothing in this guide has been run on an OpenShift cluster, and the install does not yet work end to end.**

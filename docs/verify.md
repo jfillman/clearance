@@ -1,4 +1,21 @@
-# Verifying a packet offline (C-4)
+---
+summary: "How clearance verify, or the standalone clearance-verify binary, checks an evidence packet on a machine that cannot reach Clearance."
+brief: >-
+  clearance verify checks an evidence packet on a machine with no route to Clearance, its database or the
+  recorder. It also ships as clearance-verify, a small binary an auditor can install alone. A packet carries its
+  own copy of the log keys and witness policy, which prove nothing by themselves, so the verifier takes the
+  trust inputs from you (log keys, witness policy, attestation trust root, attestation key, recipient keys,
+  signer identity and issuer) and marks any check that fell back to the packet's own copy as SELF-VOUCHED. The
+  page lists what it checks, acceptance receipts, samples, statements, and the NOT CHECKPOINTED outcome. Exit
+  code 0 means every check passed, 1 means something failed and the report names it, and 2 means nothing failed
+  but something could not be established; never read 2 as a pass. It also says what verification cannot prove.
+audience: [audit]
+depth: 3
+component: trust
+ids: [C-4]
+---
+
+# Verifying a packet offline
 
 `clearance verify <packet-dir>` checks an [evidence packet](packet.md) on a machine that cannot reach Clearance, its
 database or the recorder. It also ships as its own small binary, `clearance-verify`, so an auditor can install it

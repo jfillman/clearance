@@ -1,3 +1,19 @@
+---
+summary: "The rules and commands for upgrading Clearance, rolling back and version skew: versioned schema, the version guard, the compatibility table and per-release notes."
+brief: >-
+  Clearance upgrades are meant to be boring. The database schema is versioned: the core applies its migrations
+  at start, under the writer lock, each in one transaction, and a core that cannot run on a schema refuses to
+  start with a named code. Migrations are forward only and released ones are never edited. Changes follow expand
+  then contract, and some releases are marked no-rollback. Compatibility is data: a table of per-release schema
+  and minimum core versions. The clearance upgrade check command reads it, and CI runs a whole-install upgrade
+  test. The page also covers chart value renames, restoring from a backup, recovering from a suspect chain, and
+  a section per release that changes behaviour for upgraders, from 0.69.1 to 0.75.0.
+audience: [operate]
+depth: 3
+component: install
+ids: [N-6]
+---
+
 # Upgrading, rolling back and version skew
 
 Clearance upgrades are meant to be boring: the schema is versioned, a core that cannot run on a schema refuses to start

@@ -1,3 +1,19 @@
+---
+summary: "How to install the Clearance core and read API from the image and Helm chart on Kubernetes 1.27 or newer, with every value and sizing."
+brief: >-
+  The release publishes one image and one Helm chart. Clearance installs on any Kubernetes cluster 1.27 or newer
+  and needs only a Postgres database. The chart runs the core as exactly one replica with the Recreate strategy,
+  because it holds Postgres's advisory writer lock, and clearance-api as two read-only replicas. Pods are
+  hardened, a default-deny NetworkPolicy is rendered, and no secret value is ever a chart value: the DSN, the
+  signing key and the GitHub App's key come from Secrets you name. Optional pieces include a CloudNativePG
+  cluster, ExternalSecrets, Gateway API routes and a witness for the evidence ledger. The page lists every
+  value, the token signing key, sizing for start time and writes, upgrade, tamper detection and the one-writer
+  rule. helm test verifies the evidence chain read-only.
+audience: [operate]
+depth: 3
+component: install
+---
+
 # Installing Clearance
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
