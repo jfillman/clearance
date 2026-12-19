@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/recordretry"
 )
 
 // maxBody caps what the agent reads from clearance-api (a feed lists at most 2000 tokens).
@@ -72,6 +73,13 @@ func (f *HTTPFeeds) Feed(ctx context.Context, cluster string) ([]byte, error) {
 type HTTPCore struct {
 	*client.Client
 	Feeds HTTPFeeds // Base is the core's URL here
+}
+
+// Record posts a record, and while the core answers 429 (this sender is over its records rate; nothing was written) waits
+// the Retry-After and posts it again, until it is written or ctx ends (recordretry). The Argo CD agent and the Kubernetes
+// collector both post through here.
+func (c *HTTPCore) Record(ctx context.Context, req *client.RecordRequest) (*client.RecordRef, error) {
+	return recordretry.Record(ctx, c.Client, req)
 }
 
 // Breakglass is GET /v1/breakglass?cluster=.

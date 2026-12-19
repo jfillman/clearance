@@ -16,6 +16,7 @@ import (
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
 	"github.com/jfillman/clearance/internal/providers/observe-aws/scope"
+	"github.com/jfillman/clearance/internal/recordretry"
 )
 
 // ProviderName is the provider (and source.name) every record carries. Health is kept per (scope, source), so one
@@ -235,8 +236,10 @@ func (c *Collector) seqOf(id string) (int64, bool) {
 	return s, ok
 }
 
+// post posts one record; a 429 (over this sender's records rate, nothing written) is waited out and the record posted
+// again until it is written or ctx ends (recordretry).
 func (c *Collector) post(ctx context.Context, kind string, ev client.ProviderEvent) (*client.RecordRef, error) {
-	return c.Core.Record(ctx, &client.RecordRequest{Kind: kind, Record: ev})
+	return recordretry.Record(ctx, c.Core, &client.RecordRequest{Kind: kind, Record: ev})
 }
 
 // emit posts one change: its observation, the assessment of it and, when nothing cleared it, a still-live resolution.

@@ -32,6 +32,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 | Exactly once | One action per allowed decision | One apply per cleared change |
 | Report what happened | One outcome per allowed decision | One `deploy.outcome` per applied change, with the applied digest |
 | Identify yourself | Authenticate as a registered provider principal | The same, and be a verifier |
+| Slow down when told | A 429 on `POST /v1/records` wrote nothing: keep the record, wait `Retry-After`, send it again | The same |
 
 ## Who implements which role
 
@@ -320,6 +321,35 @@ configuration recorder) registers with `kinds` naming the observation kinds it w
   usually written by a correlating provider, not the one that saw the event.
 
 The conformance suite does not drive this role yet (descoped); `internal/server/observed_test.go` is the reference fake.
+
+## The records rate
+
+`POST /v1/records` holds every sender (the principal a registered provider is matched by) to a rate: by default 50
+records a second with a burst of 500 (the core's `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`,
+[core.md](core.md#decisions-outcomes-and-records)). A sender over it is answered:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 1
+Content-Type: application/json
+
+{"error": "over this sender's records rate limit (50 records a second, burst 500): retry after 1 s"}
+```
+
+The core **wrote nothing**: the record is not in the chain and no de-duplication key was taken. A sender must:
+
+- **keep the record**: a 429 is not a refusal of the record (a 4xx it should drop), and not an outage (no deny follows
+  from it);
+- **wait the `Retry-After`** (whole seconds, at least 1) before it sends the same record again, and never retry at once
+  (a sender that spins only stays over its rate);
+- **send it again unchanged**: a record with `source.event_id` is still de-duplicated, so a record the core did take
+  (its answer lost) is not written twice.
+
+A sender that ignores `Retry-After` loses each record it does not send again. The senders in this repository do all three:
+the Go client (`client`) waits a `Retry-After` of up to 10 s itself within `Options.Retries`, then returns
+`client.ErrRateLimited` with `APIError.RetryAfter`; the Python client does the same (`CoreRequestError.retry_after`);
+the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push wait and send again until
+the record is written or they stop (the Kubernetes collector keeps the event in its queue meanwhile).
 
 ## Not served yet
 

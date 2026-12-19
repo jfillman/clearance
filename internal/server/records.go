@@ -459,6 +459,11 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, fmt.Sprintf("%s is not the registered provider %q", p.ID, body.Provider))
 		return
 	}
+	// The sender's rate (SC-5): charged once the caller is known to be the registered provider it names, before anything
+	// is checked further or looked up, so a refused write costs the store nothing and writes nothing.
+	if s.overRecordsRate(w, p.ID, prov.Name) {
+		return
+	}
 	spec, known := recordKinds[body.Kind]
 	if !known {
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("kind %q is not one of %v", body.Kind, RecordKinds))

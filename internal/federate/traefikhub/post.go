@@ -10,6 +10,7 @@ import (
 	"regexp"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/recordretry"
 )
 
 // Key is the record's identity for de-duplication: the SHA-256 of its decision line. The same Hub line read twice
@@ -109,7 +110,8 @@ func PostCounted(ctx context.Context, c *client.Client, recs []client.RecordRequ
 			ps.Skipped++
 			continue
 		}
-		if _, err := c.Record(ctx, &recs[i]); err != nil {
+		// A 429 (over this sender's records rate; nothing written) is waited out and the record sent again (recordretry).
+		if _, err := recordretry.Record(ctx, c, &recs[i]); err != nil {
 			return ps, fmt.Errorf("traefikhub: record %d: %w", i, err)
 		}
 		ps.Posted++

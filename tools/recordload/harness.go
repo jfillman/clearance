@@ -308,7 +308,9 @@ func (h *harness) configure() error {
 		"CLEARANCE_PROVIDERS=" + string(providers), "CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev",
 		"CLEARANCE_FOREIGN_ISSUER=" + issuer, "CLEARANCE_FOREIGN_CLUSTER=" + loadCluster, "CLEARANCE_FOREIGN_SERVICE_ACCOUNTS=" + loadAccount,
 		"CLEARANCE_LEDGER_DIR=" + file("ledger"), "CLEARANCE_LEDGER_KEY_FILE=" + file("log.key"),
-		"CLEARANCE_LEDGER_WITNESS_POLICY_FILE=" + file("policy"), "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL=" + h.o.interval.String()}
+		"CLEARANCE_LEDGER_WITNESS_POLICY_FILE=" + file("policy"), "CLEARANCE_LEDGER_CHECKPOINT_INTERVAL=" + h.o.interval.String(),
+		// The harness measures what one core can write, from one sender: the per-sender limit (SC-5) would measure itself.
+		"CLEARANCE_RECORDS_RATE=0"}
 	h.witnessEnv = []string{"CLEARANCE_WITNESS_LISTEN=" + witnessAddr, "CLEARANCE_WITNESS_KEY_FILE=" + file("witness.key"),
 		"CLEARANCE_WITNESS_LOGS_FILE=" + file("logs"), "CLEARANCE_WITNESS_STATE_FILE=" + file("witness.state")}
 	h.load = newWriter(h.coreURL, token)

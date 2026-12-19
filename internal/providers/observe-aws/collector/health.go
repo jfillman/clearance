@@ -11,6 +11,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/observe"
+	"github.com/jfillman/clearance/internal/recordretry"
 )
 
 // TrailState is what the CloudTrail API says about a trail (feeds.Control.Trails).
@@ -321,7 +322,7 @@ func (h *Health) Post(ctx context.Context) (string, error) {
 	interval := int(h.cfg().Interval.Seconds())
 	rec := client.ProviderEvent{Scope: client.String(h.Cfg.Account), Source: map[string]any{"name": ProviderName},
 		Health: map[string]any{"state": state, "checks": list, "interval_seconds": interval}}
-	if _, err := h.Core.Record(ctx, &client.RecordRequest{Kind: evidence.KindHealth, Record: rec}); err != nil {
+	if _, err := recordretry.Record(ctx, h.Core, &client.RecordRequest{Kind: evidence.KindHealth, Record: rec}); err != nil {
 		return state, fmt.Errorf("posting health: %w", err)
 	}
 	if state == observe.Healthy && h.Col != nil {

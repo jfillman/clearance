@@ -322,8 +322,10 @@ class Fake:
                 if out is None:
                     fake.release.wait(10)
                     return
-                status, body = out
+                status, body, *extra = out
                 self.send_response(status)
+                for k, v in (extra[0] if extra else {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -400,6 +402,49 @@ def test_a_retry_that_succeeds(fake):
     f = fake(lambda f: (503, b"{}") if f.hits == 1 else (200, json.dumps(OK_EVAL).encode()))
     assert cc.CoreClient(f.url, token=GW).evaluate(eval_req()).decision is True
     assert f.hits == 2
+
+
+def test_a_429_is_waited_out_and_the_record_delivered_once(fake):
+    # SC-5: the core refuses a sender over its records rate with 429 and Retry-After, and writes nothing.
+    written = []
+
+    def handle(f):
+        if f.hits == 1:
+            return 429, b'{"error": "over this sender\'s records rate limit"}', {"Retry-After": "1"}
+        written.append(f.hits)
+        return 200, b'{"seq": 7, "hash": "h"}'
+
+    f = fake(handle)
+    c = cc.CoreClient(f.url, token=GW, provider="autopilot-gateway", timeout=5)
+    start = time.monotonic()
+    ref = c.record("run.launch", {})
+    assert ref.seq == 7 and f.hits == 2 and written == [2]
+    assert time.monotonic() - start >= 0.9
+    assert c.breaker_state == cc.CLOSED
+
+
+def test_a_429_past_the_retries_carries_its_retry_after(fake):
+    f = fake(lambda f: (429, b'{"error": "over"}', {"Retry-After": "3"}))
+    with pytest.raises(cc.CoreRequestError) as e:
+        cc.CoreClient(f.url, token=GW, provider="autopilot-gateway", retries=0).record("run.launch", {})
+    assert e.value.status == 429 and e.value.retry_after == 3.0 and f.hits == 1
+    assert not isinstance(e.value, cc.CoreUnavailable)
+    # A wait past the cap is not made inside the call either.
+    g = fake(lambda f: (429, b'{"error": "over"}', {"Retry-After": "60"}))
+    with pytest.raises(cc.CoreRequestError) as e:
+        cc.CoreClient(g.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
+    assert e.value.retry_after == 60.0 and g.hits == 1
+    # A 429 without Retry-After (a cap counted by the hour) is not waited out either.
+    h = fake(lambda f: (429, b'{"error": "30 reports an hour"}'))
+    with pytest.raises(cc.CoreRequestError) as e:
+        cc.CoreClient(h.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
+    assert e.value.retry_after is None and h.hits == 1
+    # The waits of one call add up to at most 10 s: with many retries, three 4 s waits are not all made.
+    k = fake(lambda f: (429, b'{"error": "over"}', {"Retry-After": "4"}))
+    start = time.monotonic()
+    with pytest.raises(cc.CoreRequestError):
+        cc.CoreClient(k.url, token=GW, provider="autopilot-gateway", retries=5).record("run.launch", {})
+    assert k.hits == 3 and time.monotonic() - start < 9.5
 
 
 def test_client_errors_are_distinct_and_not_retried(fake):
