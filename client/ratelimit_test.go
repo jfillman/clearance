@@ -67,6 +67,12 @@ func TestA429PastTheRetriesIsErrRateLimitedWithRetryAfter(t *testing.T) {
 	if !errors.Is(err, client.ErrRateLimited) || time.Since(t0) > 500*time.Millisecond {
 		t.Fatalf("a Retry-After past the deadline: %v after %s", err, time.Since(t0))
 	}
+	// A 429 without Retry-After (a cap counted by the hour) is not waited out: one request.
+	h := newFake(t, status(http.StatusTooManyRequests, `{"error": "30 reports an hour"}`))
+	_, err = newClient(t, h.srv.URL, gw).Record(context.Background(), &client.RecordRequest{Kind: "run.launch"})
+	if !errors.As(err, &ae) || ae.Status != 429 || ae.RetryAfter != 0 || h.hits.Load() != 1 {
+		t.Fatalf("%#v after %d requests", err, h.hits.Load())
+	}
 	if errors.Is(&client.APIError{Status: 400}, client.ErrRateLimited) {
 		t.Error("a 400 is ErrRateLimited")
 	}

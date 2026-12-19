@@ -518,17 +518,17 @@ func (c *Client) mayWait(ctx context.Context, d time.Duration) bool {
 	return true
 }
 
-// retryAfter reads a 429's Retry-After: whole seconds or an HTTP date. Absent or unreadable is one second (a sender that
-// is told to slow down slows down).
-func retryAfter(h string, now time.Time) time.Duration {
+// retryAfter reads a 429's Retry-After: whole seconds or an HTTP date. ok is false when it is absent or unreadable: such a
+// 429 (a cap counted by the hour, say) is not waited out by the client.
+func retryAfter(h string, now time.Time) (d time.Duration, ok bool) {
 	h = strings.TrimSpace(h)
 	if n, err := strconv.Atoi(h); err == nil && n >= 0 {
-		return time.Duration(n) * time.Second
+		return time.Duration(n) * time.Second, true
 	}
 	if t, err := http.ParseTime(h); err == nil {
-		return max(0, t.Sub(now))
+		return max(0, t.Sub(now)), true
 	}
-	return time.Second
+	return 0, false
 }
 
 // backoff is the wait before retry n (n >= 1): random in [d/2, d], d = base*2^(n-1) capped at ceiling.
@@ -614,8 +614,9 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 		}
 		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint}
 		if s == http.StatusTooManyRequests {
-			ae.RetryAfter = retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock())
-			return attemptResult{err: ae, rateLimited: true, wait: ae.RetryAfter}
+			var waitable bool
+			ae.RetryAfter, waitable = retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock())
+			return attemptResult{err: ae, rateLimited: waitable, wait: ae.RetryAfter}
 		}
 		return attemptResult{err: ae}
 	case s >= 500:

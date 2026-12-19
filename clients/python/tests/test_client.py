@@ -434,6 +434,11 @@ def test_a_429_past_the_retries_carries_its_retry_after(fake):
     with pytest.raises(cc.CoreRequestError) as e:
         cc.CoreClient(g.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
     assert e.value.retry_after == 60.0 and g.hits == 1
+    # A 429 without Retry-After (a cap counted by the hour) is not waited out either.
+    h = fake(lambda f: (429, b'{"error": "30 reports an hour"}'))
+    with pytest.raises(cc.CoreRequestError) as e:
+        cc.CoreClient(h.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
+    assert e.value.retry_after is None and h.hits == 1
 
 
 def test_client_errors_are_distinct_and_not_retried(fake):

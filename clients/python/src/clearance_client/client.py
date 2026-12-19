@@ -520,15 +520,16 @@ def _as_dict(v: Any) -> Any:
 _MAX_RETRY_AFTER = 10.0
 
 
-def _retry_after(h: str | None) -> float:
-    """A 429's Retry-After in seconds: whole seconds or an HTTP date; absent or unreadable is one second."""
+def _retry_after(h: str | None) -> float | None:
+    """A 429's Retry-After in seconds: whole seconds or an HTTP date. None when absent or unreadable: such a 429 (a cap
+    counted by the hour, say) is not waited out by the client."""
     h = (h or "").strip()
     if h.isdigit():
         return float(int(h))
     try:
         when = email.utils.parsedate_to_datetime(h)
     except (TypeError, ValueError):
-        return 1.0
+        return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=datetime.timezone.utc)
     return max(0.0, (when - datetime.datetime.now(datetime.timezone.utc)).total_seconds())

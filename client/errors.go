@@ -64,7 +64,8 @@ type APIError struct {
 	Code string
 	Rule string
 	Hint string
-	// RetryAfter is a 429's Retry-After: how long to wait before sending the same request again (0 on other answers).
+	// RetryAfter is a 429's Retry-After: how long to wait before sending the same request again (0 on other answers, and on
+	// a 429 without the header).
 	RetryAfter time.Duration
 }
 
