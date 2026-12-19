@@ -18,6 +18,7 @@ nav:
   - The read API and the write path (clearance-api): clearance-api.md
   - TLS to the core and the API: tls.md
   - The person CLI (clearance, clr): cli.md
+  - Backup, restore and the support bundle (N-11): backup.md
   - Slack (clearance-slack): slack.md
   - The web UI server (clearance web): web.md
   - The deployment gate (Clearances): gate.md

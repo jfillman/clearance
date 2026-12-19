@@ -223,9 +223,9 @@ type rowsQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-func readMarkers(ctx context.Context, q rowsQuerier, where string) ([]SuspectMarker, error) {
+func readMarkers(ctx context.Context, q rowsQuerier, where string, args ...any) ([]SuspectMarker, error) {
 	rows, err := q.Query(ctx, `SELECT id, seq, reason, found_at, cleared_at, coalesce(cleared_by, ''), coalesce(cleared_reason, ''), recorded
-FROM clearance_chain_suspect `+where)
+FROM clearance_chain_suspect `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -310,4 +310,56 @@ func ClearChainSuspect(ctx context.Context, dsn string, opt Options, by, reason 
 		return nil, fmt.Errorf("pg: clear the chain-suspect markers: %w", err)
 	}
 	return out, nil
+}
+
+// RecordChainSuspect writes a chain-suspect marker for a finding made outside the core (`clearance restore verify`: a
+// restored chain that does not continue from the head a witness cosigned), so the next core start is in chain-suspect until
+// an operator clears it with `clearance chain clear-suspect`. An uncleared marker of the same seq and reason is kept and
+// returned with created false, so a second run adds no marker. The table must exist (a core of this release has started on
+// the database); without it the finding cannot be recorded and that is an error.
+func RecordChainSuspect(ctx context.Context, dsn string, opt Options, seq int64, reason string) (m SuspectMarker, created bool, err error) {
+	if strings.TrimSpace(reason) == "" {
+		return m, false, ErrNoReason
+	}
+	opt = opt.withDefaults()
+	cfg, hook, err := poolConfig(dsn, opt, false)
+	if err != nil {
+		return m, false, err
+	}
+	ctx, cancel := deadline(ctx, opt)
+	defer cancel()
+	conn, err := dbauth.Connect(ctx, cfg.ConnConfig, hook)
+	if err != nil {
+		return m, false, fmt.Errorf("pg: %w", err)
+	}
+	defer conn.Close(context.Background())
+	var exists bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('clearance_chain_suspect') IS NOT NULL`).Scan(&exists); err != nil {
+		return m, false, fmt.Errorf("pg: %w", err)
+	}
+	if !exists {
+		return m, false, errors.New("pg: the database has no clearance_chain_suspect table: no core of this release has started on it, so the finding cannot be recorded as a marker")
+	}
+	err = pgx.BeginFunc(ctx, conn, func(t pgx.Tx) error {
+		// One writer of a given finding at a time: the lock is held to the end of the transaction.
+		if _, err := t.Exec(ctx, `LOCK TABLE clearance_chain_suspect IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
+		have, err := readMarkers(ctx, t, `WHERE cleared_at IS NULL AND seq = $1 AND reason = $2 ORDER BY id LIMIT 1`, seq, reason)
+		if err != nil {
+			return err
+		}
+		if len(have) == 1 {
+			m = have[0]
+			return nil
+		}
+		m = SuspectMarker{Seq: seq, Reason: reason}
+		created = true
+		return t.QueryRow(ctx, `INSERT INTO clearance_chain_suspect (seq, reason, found_at) VALUES ($1, $2, now()) RETURNING id, found_at`,
+			seq, reason).Scan(&m.ID, &m.FoundAt)
+	})
+	if err != nil {
+		return SuspectMarker{}, false, fmt.Errorf("pg: record the chain-suspect marker: %w", err)
+	}
+	return m, created, nil
 }

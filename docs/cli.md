@@ -218,6 +218,113 @@ and skips the retry, so investigate and clear that marker, then restart. The cha
 | 1 | an error: the database settings, the connection or the update |
 | 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, a stray argument, no `--reason`, or a `--reason` or `--by` the store refuses (a `--reason` over 512 bytes or with a C0 control character other than tab and newline, DEL, invalid UTF-8 or U+FFFD, or a `--by` that is whitespace only, over 128 bytes, on more than one line, or with a C0 control character, DEL, invalid UTF-8 or U+FFFD; an empty `--by` means the OS user, so it is refused only if that name is) |
 
+## `clearance restore verify` (beta)
+
+**Beta**: the flags and the output may change in a minor release. Checks a restored database before a core starts on it
+([Backup and restore](backup.md)). Like `chain verify` it needs no sign-in and reads the database directly.
+
+```
+clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [--timeout <duration>]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--dsn <dsn>` | `$CLEARANCE_DSN` | A Postgres DSN of the restored database. The checks read through a read-only pool; a finding is written to the database as a chain-suspect marker. |
+| `--witness-policy <file>` | `$CLEARANCE_LEDGER_WITNESS_POLICY_FILE` | The ledger's witness policy (the chart's `ledger.witnessPolicy`). **Every** witness it names is asked, whatever the quorum. |
+| `--no-witness` | off | The deployment never ran the ledger: check the chain only. Refused when the database holds a witnessed checkpoint. Excludes `--witness-policy`. |
+| `--timeout <duration>` | `20s` | How long one witness may take to answer. |
+
+**Environment.** `CLEARANCE_DSN`, `CLEARANCE_LEDGER_WITNESS_POLICY_FILE` and the `CLEARANCE_DB_AUTH` settings, as for
+`chain verify`.
+
+What it checks, in order:
+
+1. The chain verifies from genesis (as `chain verify --dsn`): `chain: ok <count> head <hash>`.
+2. The last witnessed checkpoint the database holds (`clearance_ledger_checkpoints`): its note agrees with its row, the
+   chain holds at least that many records, and the chain's first records hash to that checkpoint's root.
+3. Every witness of the policy is sent that checkpoint at its own size (the tlog-witness `add-checkpoint` request with
+   `old <size>`). A witness that still holds exactly that checkpoint answers with a fresh cosignature, which must verify
+   over that checkpoint's text under the key the policy names. A 409 with the witness's size says it holds more records
+   (**ahead**) or fewer (**behind**); the 409 `clearance-witness` gives for a different tree of that size is a **fork**.
+   Every `witness` line of the policy is asked, including one the quorum does not reach. The request never moves a
+   witness forward: a witness accepts it only at the size it already holds, and then records nothing.
+4. So the next record continues from the head every witness cosigned. A chain that does not is a **finding**: records a
+   witness cosigned that the restored chain lacks, a fork, or a chain that does not match its own witnessed checkpoint. A
+   finding is written as a chain-suspect marker (`finding recorded as chain-suspect marker <id>: seq <n>: <reason>`), so
+   a core started on the database is in chain-suspect until `chain clear-suspect`; running the check again does not add a
+   second marker for the same finding. With the ledger on, a core does not start at all while the database's own witnessed
+   checkpoint or the ledger volume holds more records than the chain (`ErrChainBehind`); clearing the marker does not
+   change that ([Restoring](backup.md#restoring)).
+
+It fails closed. A witness that cannot be reached, refuses, answers with a cosignature that does not verify, is behind the
+database, or is ahead of the database's checkpoint but within the chain (the root it signed at that size cannot be checked
+without the log's checkpoint of that size), fails the check without a marker: nothing about the chain was found, and
+nothing was confirmed either. So does any other answer, a plain 409 or a 422 included: another witness implementation may
+answer a different tree of the same size that way, but so may a proxy, so it is reported as inconclusive and never
+recorded as a fork. A database with no witnessed checkpoint fails unless `--no-witness` is given. An uncleared marker
+already in the database is reported as a `note:` line; markers that cannot be read fail the check.
+
+A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file or a database that cannot be read prints
+`restore verify: ...` on stderr and exits 1 with no verdict line. A finding whose marker cannot be written prints
+`finding (NOT recorded: <error>): ...` and fails: that finding is not durable, so do not start a core on the database.
+
+| Exit | Meaning |
+|---|---|
+| 0 | the chain verifies and every witness holds the database's checkpoint (or, with `--no-witness`, the chain verifies and the database holds no witnessed checkpoint) |
+| 1 | a finding (recorded, or not recorded when the marker write failed), a check that could not be confirmed, a bad record, markers that cannot be read, or an error reading the policy or the database (no verdict line then) |
+| 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
+
+## `clearance support-bundle` (beta)
+
+**Beta**: what the archive holds may change in a minor release. Writes one `tar.gz` for a support case. Nothing is sent
+anywhere.
+
+```
+clearance support-bundle [--out <file>|-] [--logs <file>|-] [--log-lines <n>]
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--out <file>` | `clearance-support-<UTC time>.tar.gz` | The archive, written mode 0600. An existing file is never replaced. `-` writes to stdout. |
+| `--logs <file>` | none | A log to take the recent error and warning lines from (`kubectl logs` output, JSON or text). `-` reads stdin. |
+| `--log-lines <n>` | `200` | How many of the most recent error and warning lines to keep, 1 to 10000. |
+
+The archive holds one directory with:
+
+- `version.txt`: the binary's version, Go version, platform, VCS revision and module versions;
+- `settings.txt`: the **names** of the settings in the environment (`CLEARANCE_*`, `PG*`, `AWS_*`, `BACKSTAGE_*`,
+  `OBSERVE_*`, `KUBERNETES_SERVICE_*`, `GOMEMLIMIT`, `GOMAXPROCS`), each as `set (value withheld)` or `empty`. **Every
+  value is withheld**, not only the ones whose name looks secret;
+- `doctor.txt`: the doctor checks this release has (`doctor directory`; the general `clearance doctor` is not built yet);
+- `errors.log`: the last `--log-lines` lines at error or warning level. A line with an explicit level (slog's JSON
+  `"level"` or text `level=`) is judged by that level only; a line without one is kept when it names `ERROR`, `WARN`,
+  `WARNING` or `FATAL` in capitals, starts as a klog error or warning (`E1219 ...`, `W1219 ...`) or holds `panic:`. Only the
+  first 16 KiB of a longer line is kept;
+- `README.txt`.
+
+Every file but `settings.txt` is scrubbed, **best-effort**, before it is written. First the shapes a credential takes
+whatever its value: a PEM block, a URL's password, the whole value of an `Authorization`, `Proxy-Authorization`, `Cookie`
+or `Set-Cookie` header (Basic, Bearer, Token or a cookie list), a bearer token, bare token shapes (GitHub `ghp_`, `gho_`,
+`ghu_`, `ghs_`, `ghr_` and `github_pat_`, GitLab `glpat-`, Slack `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, AWS access key ids
+`AKIA`/`ASIA`, JWTs `eyJ...eyJ...`), and the quoted (whole, escapes and spaces included) or unquoted value of a
+credential-like key (password, secret, token, api key, private key, credentials, authorization). Then every setting's
+value, and the contents of the file each `*FILE` setting names (whole and line by line, files up to 1 MiB that the
+command can read), as written and as JSON and Go quoting escape them, longest first, are replaced with `<redacted>`. A
+value of four characters or more is replaced wherever it occurs, except a boolean, number or duration under eight
+characters. Such a value, or one under four characters, is replaced only as a whole token, and only when its setting's
+name says it is a credential (`PASS`, `SECRET`, `TOKEN`, `KEY`, `DSN`, `CRED`, `AUTH`, `PRIVATE`, `SESSION`, `COOKIE`)
+or it came from a file. Any other short value is not searched for in free text, because it would blank out ordinary words
+and numbers. It is still never written as a setting. A file the command cannot read (permissions, over 1 MiB) is not
+scrubbed for: a written archive does not prove its contents are absent, so read the archive before you send it. Run it
+where the core runs, with the core's log piped in, so the core's own values are the ones scrubbed
+([The support bundle](backup.md#the-support-bundle)).
+
+| Exit | Meaning |
+|---|---|
+| 0 | the archive was written |
+| 1 | the log could not be read, or the archive could not be written (including an existing `--out` file) |
+| 2 | usage error: a stray argument or a `--log-lines` outside 1 to 10000 |
+
 ## `clearance trust-root build`
 
 Builds a Sigstore TrustedRoot JSON document from public Fulcio chains and Rekor public keys, each with its validity

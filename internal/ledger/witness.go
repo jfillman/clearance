@@ -118,6 +118,10 @@ func (w *Witness) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// witnessForkMessage is the witness's answer (409) to a different tree of the size it already cosigned. ProbeWitness reads it
+// as a fork; it must not change without that.
+const witnessForkMessage = "a different tree of the size this witness already cosigned"
+
 // add is the protocol: the cosignature line, or a status and message.
 func (w *Witness) add(body []byte) (sig []byte, status int, msg string) {
 	head, cp, ok := bytes.Cut(body, []byte("\n\n"))
@@ -173,7 +177,7 @@ func (w *Witness) add(body []byte) (sig []byte, status int, msg string) {
 		// The client's idea of this witness's state is wrong; tell it the size so it can send the right proof.
 		return nil, http.StatusConflict, fmt.Sprintf("size:%d", have.Size)
 	case seen && parsed.Size == have.Size && root != have.Root:
-		return nil, http.StatusConflict, "a different tree of the size this witness already cosigned"
+		return nil, http.StatusConflict, witnessForkMessage
 	case parsed.Size > have.Size && have.Size > 0:
 		// From size 0 there is nothing to prove: the empty tree is a prefix of every tree.
 		oldRoot, err := base64.StdEncoding.DecodeString(have.Root)
