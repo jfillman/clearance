@@ -1,0 +1,119 @@
+# Backup, restore and the support bundle (N-11)
+
+What a Clearance deployment must back up, how to restore it and check the restore before the core starts on it, a
+restore drill to rehearse that, and the support bundle for a support case.
+
+`clearance restore verify` and `clearance support-bundle` are **beta**: their flags and output may still change in a minor
+release ([CLI](cli.md#clearance-restore-verify-beta)).
+
+## What must be backed up
+
+| What | Where it lives (chart value, Secret, setting) | Why | If it is lost |
+|---|---|---|---|
+| **The PostgreSQL database** | The core's DSN: `database.existingSecret` (key `database.key`, default `uri`) as `CLEARANCE_DSN`; with `cnpg.enabled` the CloudNativePG cluster and its Secret `<fullname>-pg-app`; with `database.auth: iam` the database named by `database.connection` | **It is the evidence.** It holds the hash-chained chain (`clearance_evidence`) and what the core keeps beside it: the last witnessed checkpoints (`clearance_ledger_checkpoints`), the public halves of the token signing keys (`clearance_signing_keys`) and of the ledger's minted log keys, and the chain-suspect markers | The evidence is gone. Nothing else holds the records; the ledger volume holds only their hashes |
+| **The token signing key** | `signing.existingSecret` (item `signing.key`, default `signing-key.pem`), mounted as `CLEARANCE_SIGNING_KEY_FILE` | The core signs every clearance token with it | No new token can be signed under the published key: put a new key in the Secret and restart, which is a rotation ([The key](core.md#the-key)). Tokens and packets the old key signed still verify against its public half, which is in the database |
+| **The attestation key** (a static key only) | `attestation.existingSecret` (item `attestation.key`, default `attest-key.pem`), mounted as `CLEARANCE_ATTEST_KEY_FILE`. Keyless attestation (`attestation.keyless.fulcioUrl`) has no key to keep | The core signs change attestations with it | Attestations can no longer be signed with that key; earlier ones still verify against its public key |
+| **The ledger's log key** | Key source `file`: `ledger.key.existingSecret` (item `ledger.key.item`, default `ledger-key`), mounted as `CLEARANCE_LEDGER_KEY_FILE`, and `ledger.retiredKeys` (public). Key source `minted`: the Secrets `<fullname>-ledger-key-<N>`, one per key generation, in the core's namespace (`CLEARANCE_LEDGER_KEY_SECRET_PREFIX`) | The log signs every checkpoint with it, and the witnesses trust only the keys they were given | No new checkpoint can be signed under a key the witnesses know: the ledger stalls until a new key is rolled out to every witness ([Rotating the log key](core.md#rotating-the-log-key)). Checkpoints the old key signed still verify against its public key (a minted key's public half is in the database; a file key's is in the witness's log list and `ledger.retiredKeys`) |
+| **The witness's state** (when you run `clearance-witness`) | The `clearance-witness` chart's claim `<fullname>-state` (or `persistence.existingClaim`), file `/var/lib/clearance-witness/state.json` (`--state-file`, `CLEARANCE_WITNESS_STATE_FILE`); its key is the chart's `existingSecret` (item `key`, default `witness-key`) | The witness keeps the latest checkpoint it cosigned for each log; that is what makes a truncated or rewritten log refusable | A witness that forgets can be rolled back: it would cosign a shorter or different log. `clearance restore verify` reports a witness that holds less than the database as **behind** |
+
+A witness run by someone else keeps its own state and key; you back up neither. That is the point of a witness you do not
+operate.
+
+**Not needed:** the ledger volume (the claim `<core name>-ledger`, `ledger.persistence`, `CLEARANCE_LEDGER_DIR`) is a
+cache of the chain's record hashes. The core rebuilds a lost or empty volume from the chain at start and holds it to the
+roots the witnesses signed ([The volume, and rebuilding it](core.md#the-volume-and-rebuilding-it)). A rebuild reads the
+whole chain, so a start after a restore without the volume takes time in proportion to the chain's length.
+
+Keep the chart values and the witness policy (`ledger.witnessPolicy`) where you keep the rest of your configuration:
+`clearance restore verify` needs the policy.
+
+### Taking the database backup
+
+Use your PostgreSQL tooling: `pg_dump --format=custom` (one consistent snapshot), a base backup with WAL archiving for
+point-in-time recovery, a CloudNativePG backup, or your provider's snapshots. The backup must be one consistent snapshot of
+the whole database: the chain and the checkpoint table are checked against each other.
+
+Every record written after a backup was taken, and cosigned by a witness, is missing from a restore of that backup. That
+is not hidden: `clearance restore verify` reports it and records it (below). The interval between backups (or the WAL
+archive) is how much evidence a restore can lose.
+
+## Restoring
+
+1. **Stop the core** (scale its Deployment to 0). It is the chain's only writer.
+2. **Restore the database** into an empty database, with the tool that made the backup.
+3. **Restore the key Secrets** under the same names, if they were lost.
+4. **Check the restore** before the core starts on it, from a host or pod that reaches the database and every witness:
+
+    ```
+    clearance restore verify --dsn "$CLEARANCE_DSN" --witness-policy witness-policy.txt
+    ```
+
+    A deployment that never ran the ledger passes `--no-witness` instead: then only the chain is checked (and the command
+    refuses `--no-witness` when the database holds a witnessed checkpoint).
+5. **On PASS, start the core.** The ledger volume may be empty; the core rebuilds it. The first records the core writes
+   continue from the witnessed head, and its next checkpoint goes to the witnesses as usual.
+6. **On FAIL**, read the lines above the verdict:
+    - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
+      witnesses cosigned. Either it lacks records a witness has seen (the backup is older than the last witnessed
+      checkpoint), or a witness cosigned a different tree. The finding is written to the database as a chain-suspect
+      marker, so a core started on it is in chain-suspect: it refuses every write and `/readyz` answers 503. Look for a
+      newer backup or a later recovery point that holds the missing records and restore that instead. If the records are
+      gone for good, the loss is the exception: record what happened where your incident process keeps it, then clear the
+      marker with `clearance chain clear-suspect --reason "<what was lost and why>"`; the next start records the clear in
+      the chain. The witnesses still hold the larger log, so they refuse every new checkpoint of this log: the ledger stays
+      stalled until the log continues under a new log origin that the witnesses are given.
+    - **A failure without a finding** (a witness unreachable or refusing, a witness behind the database, or a witness ahead
+      of the database's checkpoint within the chain): the restore could not be confirmed. Fix the cause and run the check
+      again. A witness that is behind lost its state: restore the witness's state first.
+
+## Restore drill
+
+Rehearse a restore on a cluster you own and can break (a kind cluster is enough), never on a shared one. Record the timings
+in the table below; they depend on the chain's length and the machine.
+
+**Set up.** Install the `clearance` chart with a PostgreSQL (`cnpg.enabled`, or a database of your own), the ledger on
+(`ledger.enabled`) and one `clearance-witness` with its own key and state claim; the policy names that witness. Write
+records (changes through the gate, or `POST /v1/records` with a provider's identity) until the chain holds the size you want
+to time, and wait until the ledger is current (`GET /readyz`, `ledger`).
+
+**Drill 1, a restore of an older point (negative).**
+
+1. Take a database backup (`pg_dump --format=custom`).
+2. Write more records and wait for the next witnessed checkpoint.
+3. Stop the core, restore the backup from step 1 into an empty database, and run `clearance restore verify`.
+4. Expect **FAIL** with `witness ... cosigned <n> records and the restored chain holds <m>` and a recorded marker. Start the
+   core: it is in chain-suspect.
+
+**Drill 2, a restore at the witnessed head.**
+
+1. Stop the core (so nothing is written after the backup) and take a database backup.
+2. Delete the database and the ledger volume's claim; restore the backup into an empty database.
+3. Run `clearance restore verify`. Expect **PASS**.
+4. Start the core (it rebuilds the ledger volume), write a record, and wait for the next witnessed checkpoint: the chain
+   continues and the witness cosigns it.
+
+| Step | Chain length | Time |
+|---|---|---|
+| Database backup (`pg_dump --format=custom`) | to be measured | to be measured |
+| Database restore (`pg_restore` into an empty database) | to be measured | to be measured |
+| `clearance restore verify` | to be measured | to be measured |
+| Core start with an empty ledger volume (rebuild) until `/readyz` is ready | to be measured | to be measured |
+| First witnessed checkpoint after the start | to be measured | to be measured |
+
+## The support bundle
+
+`clearance support-bundle` writes one `tar.gz` for a support case: the doctor checks this release has, the versions, the
+names of the settings in the environment with **every value withheld**, and the most recent error and warning lines of a log
+you give it. It sends nothing anywhere; read the archive before you send it. Run it where the core runs, so the settings it
+lists are the core's and its log lines are scrubbed of the core's values. The image has no shell; the binary is
+`/clearance`. Pipe the core's log into it:
+
+```
+kubectl logs deploy/<core> --tail=20000 \
+  | kubectl exec -i deploy/<core> -- /clearance support-bundle --logs - --out - > support.tar.gz
+```
+
+Run elsewhere, it lists that machine's settings, and the log lines are scrubbed only of that machine's values and of the
+credential shapes it recognises.
+
+See [the CLI](cli.md#clearance-support-bundle-beta) for what it collects and how it redacts.

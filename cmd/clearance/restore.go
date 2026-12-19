@@ -1,0 +1,258 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"time"
+
+	f_log "github.com/transparency-dev/formats/log"
+
+	"github.com/jfillman/clearance/internal/cli"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/store"
+	"github.com/jfillman/clearance/internal/store/pg"
+)
+
+// `clearance restore verify` (N-11, beta): the checks a restored database must pass before a core starts on it. The chain
+// verifies from genesis; the last witnessed checkpoint the database holds still matches the chain; every witness of the
+// policy still holds exactly that checkpoint; and so the next record continues from the head the witnesses cosigned. A
+// restore that does not continue from it (the witnesses cosigned records the restored chain lacks, or another tree) is a
+// finding: it is recorded as a chain-suspect marker, so the core starts in chain-suspect until an operator clears it. It
+// fails closed: a witness that cannot be reached, or an answer it cannot check, is a failure, never a pass.
+func init() {
+	cli.Register(cli.Command{Name: "restore verify", Summary: "beta: check a restored database against the chain and the witnesses (--dsn, --witness-policy or --no-witness); a fork is recorded as a chain-suspect marker", Run: restoreVerify})
+}
+
+// restoreFinding is a restored chain that does not continue from the witnessed head: it is recorded as a marker.
+type restoreFinding struct {
+	seq    int64
+	reason string
+}
+
+func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("restore verify", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	dsn := fs.String("dsn", "", "a Postgres DSN of the restored database (default $CLEARANCE_DSN); a finding is written to it as a chain-suspect marker")
+	policyFile := fs.String("witness-policy", "", "the ledger's witness policy file (default $CLEARANCE_LEDGER_WITNESS_POLICY_FILE): every witness in it is asked")
+	noWitness := fs.Bool("no-witness", false, "the deployment runs without the ledger: check the chain only (refused when the database holds a witnessed checkpoint)")
+	timeout := fs.Duration("timeout", ledger.DefaultWitnessTimeout, "how long one witness may take to answer")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "usage: clearance restore verify --dsn <dsn> (--witness-policy <file> | --no-witness) [--timeout <duration>]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *dsn == "" {
+		*dsn = os.Getenv("CLEARANCE_DSN")
+	}
+	if *policyFile != "" && *noWitness {
+		fmt.Fprintln(stderr, "restore verify: --witness-policy and --no-witness exclude each other")
+		return 2
+	}
+	if *policyFile == "" && !*noWitness {
+		*policyFile = os.Getenv("CLEARANCE_LEDGER_WITNESS_POLICY_FILE")
+	}
+	if *dsn == "" || fs.NArg() > 0 || (*policyFile == "" && !*noWitness) || *timeout <= 0 {
+		fs.Usage()
+		return 2
+	}
+	var witnesses []ledger.PolicyWitness
+	if !*noWitness {
+		raw, err := os.ReadFile(*policyFile)
+		if err == nil {
+			witnesses, err = ledger.PolicyWitnesses(raw)
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "restore verify: the witness policy: %v\n", err)
+			return 1
+		}
+	}
+	fail := func(format string, a ...any) int {
+		fmt.Fprintf(stdout, "FAIL: "+format+"\n", a...)
+		return 1
+	}
+
+	opt, err := dbOptions()
+	if err != nil {
+		fmt.Fprintf(stderr, "restore verify: %v\n", err)
+		return 1
+	}
+	r, err := pg.OpenReader(ctx, *dsn, opt)
+	if err != nil {
+		fmt.Fprintf(stderr, "restore verify: %v\n", err)
+		return 1
+	}
+	defer r.Close()
+
+	// 1. The chain, from genesis.
+	cp, err := r.Verify(ctx, func(int64, string) {})
+	var bad *evidence.BadRecord
+	switch {
+	case errors.As(err, &bad):
+		fmt.Fprintf(stdout, "chain: bad seq %d: %s\n", bad.Seq, bad.Reason)
+		return fail("the restored chain does not verify")
+	case err != nil:
+		fmt.Fprintf(stderr, "restore verify: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "chain: ok %d head %s\n", cp.Count, cp.Head)
+	noteUnclearedMarkers(ctx, r, stdout)
+
+	// 2. The last witnessed checkpoint the database holds.
+	held, err := r.LedgerCheckpoint(ctx)
+	haveHeld := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		fmt.Fprintf(stderr, "restore verify: %v\n", err)
+		return 1
+	}
+	if *noWitness {
+		if haveHeld {
+			fmt.Fprintf(stdout, "witnessed checkpoint: %d records (origin %s, stored %s)\n", held.Size, held.Origin, held.At.Format(time.RFC3339))
+			return fail("the database holds a witnessed checkpoint, so the ledger was on: pass --witness-policy; --no-witness is only for a deployment without the ledger")
+		}
+		fmt.Fprintln(stdout, "witness: not checked (--no-witness; the database holds no witnessed checkpoint)")
+		fmt.Fprintln(stdout, "PASS: the restored chain verifies")
+		return 0
+	}
+	if !haveHeld {
+		return fail("the database holds no witnessed checkpoint, so the restore cannot be checked against the witnesses (a deployment that never ran the ledger uses --no-witness)")
+	}
+	fmt.Fprintf(stdout, "witnessed checkpoint: %d records root %s (origin %s, stored %s)\n", held.Size, held.Root, held.Origin, held.At.Format(time.RFC3339))
+	if msg := checkHeldNote(held); msg != "" {
+		return fail("the stored witnessed checkpoint is inconsistent: %s", msg)
+	}
+
+	var findings []restoreFinding
+	var failures []string
+	// 3. The chain against its own witnessed checkpoint: long enough, and the same tree.
+	if held.Size > cp.Count {
+		findings = append(findings, restoreFinding{seq: cp.Count, reason: fmt.Sprintf(
+			"restore verify: the restored chain holds %d records and its last witnessed checkpoint covers %d: records %d to %d are missing", cp.Count, held.Size, cp.Count, held.Size-1)})
+	} else {
+		roots, err := ledger.Roots(ctx, r, held.Size)
+		if err != nil {
+			fmt.Fprintf(stderr, "restore verify: %v\n", err)
+			return 1
+		}
+		if got := hex.EncodeToString(roots[0]); got != held.Root {
+			findings = append(findings, restoreFinding{seq: held.Size - 1, reason: fmt.Sprintf(
+				"restore verify: the restored chain's first %d records hash to %s, the checkpoint a witness signed says %s", held.Size, got, held.Root)})
+		} else {
+			fmt.Fprintf(stdout, "chain root at %d: matches the witnessed checkpoint\n", held.Size)
+		}
+	}
+
+	// 4. Every witness, asked whether that checkpoint is still the latest it cosigned.
+	client := &http.Client{Timeout: *timeout}
+	for _, w := range witnesses {
+		res, err := ledger.ProbeWitness(ctx, client, w, held.Note)
+		if err != nil {
+			fmt.Fprintf(stdout, "witness %s (%s): unreachable: %v\n", w.Name, w.URL, err)
+			failures = append(failures, fmt.Sprintf("witness %s could not be asked", w.Name))
+			continue
+		}
+		switch res.Verdict {
+		case ledger.ProbeSame:
+			fmt.Fprintf(stdout, "witness %s (%s): holds the same checkpoint (%d records); its cosignature verifies\n", w.Name, w.URL, res.Size)
+		case ledger.ProbeAhead:
+			fmt.Fprintf(stdout, "witness %s (%s): cosigned %d records, the database's checkpoint %d\n", w.Name, w.URL, res.Size, held.Size)
+			if int64(res.Size) > cp.Count {
+				findings = append(findings, restoreFinding{seq: cp.Count, reason: fmt.Sprintf(
+					"restore verify: witness %s cosigned %d records and the restored chain holds %d: records %d to %d are missing, so the next record would fork from what the witness saw",
+					w.Name, res.Size, cp.Count, cp.Count, res.Size-1)})
+			} else {
+				failures = append(failures, fmt.Sprintf("witness %s cosigned %d records, more than the database's checkpoint (%d); the chain holds %d, but the root the witness signed at %d cannot be checked from here (it needs the log's checkpoint of that size)",
+					w.Name, res.Size, held.Size, cp.Count, res.Size))
+			}
+		case ledger.ProbeBehind:
+			fmt.Fprintf(stdout, "witness %s (%s): holds %d records, less than the database's checkpoint (%d)\n", w.Name, w.URL, res.Size, held.Size)
+			failures = append(failures, fmt.Sprintf("witness %s holds an older checkpoint than the database: its state was lost or restored from an older copy; restore the witness's state", w.Name))
+		case ledger.ProbeFork:
+			fmt.Fprintf(stdout, "witness %s (%s): cosigned a different tree of %d records: %s\n", w.Name, w.URL, held.Size, res.Detail)
+			findings = append(findings, restoreFinding{seq: held.Size - 1, reason: fmt.Sprintf(
+				"restore verify: witness %s cosigned a different tree of %d records than the restored database's checkpoint", w.Name, held.Size)})
+		default:
+			fmt.Fprintf(stdout, "witness %s (%s): refused: %s\n", w.Name, w.URL, res.Detail)
+			failures = append(failures, fmt.Sprintf("witness %s refused the check", w.Name))
+		}
+	}
+
+	// 5. A finding is recorded, never only printed.
+	recordFailed := false
+	for _, f := range findings {
+		m, created, err := pg.RecordChainSuspect(ctx, *dsn, opt, f.seq, f.reason)
+		switch {
+		case err != nil:
+			fmt.Fprintf(stdout, "finding (NOT recorded: %v): seq %d: %s\n", err, f.seq, f.reason)
+			recordFailed = true
+		case created:
+			fmt.Fprintf(stdout, "finding recorded as chain-suspect marker %d: seq %d: %s\n", m.ID, f.seq, f.reason)
+		default:
+			fmt.Fprintf(stdout, "finding already recorded as chain-suspect marker %d: seq %d: %s\n", m.ID, f.seq, f.reason)
+		}
+	}
+	switch {
+	case len(findings) > 0:
+		if recordFailed {
+			return fail("the restored chain does not continue from the witnessed head, and a finding could not be recorded: do not start a core on this database")
+		}
+		return fail("the restored chain does not continue from the witnessed head; the core starts in chain-suspect until `clearance chain clear-suspect` after an investigation")
+	case len(failures) > 0:
+		for _, f := range failures {
+			fmt.Fprintf(stdout, "  %s\n", f)
+		}
+		return fail("the restore could not be confirmed against every witness")
+	}
+	if n := cp.Count - held.Size; n > 0 {
+		fmt.Fprintf(stdout, "%d record(s) after the witnessed head are not yet witnessed; the core sends them in its next checkpoint\n", n)
+	}
+	fmt.Fprintf(stdout, "PASS: the restored chain verifies and continues from the head every witness cosigned (%d records)\n", held.Size)
+	return 0
+}
+
+// checkHeldNote compares the stored checkpoint's note with its row: the size, root and origin the row says are the ones the
+// note (which is what the witnesses are sent) carries. "" when they agree.
+func checkHeldNote(held store.LedgerCheckpoint) string {
+	text, _, ok := bytes.Cut(held.Note, []byte("\n\n"))
+	if !ok {
+		return "its note is not a signed note"
+	}
+	var c f_log.Checkpoint
+	if _, err := c.Unmarshal(append(bytes.Clone(text), '\n')); err != nil {
+		return "its note: " + err.Error()
+	}
+	switch {
+	case int64(c.Size) != held.Size:
+		return fmt.Sprintf("the note is of %d records, the row says %d", c.Size, held.Size)
+	case hex.EncodeToString(c.Hash) != held.Root:
+		return fmt.Sprintf("the note's root is %s, the row says %s", base64.StdEncoding.EncodeToString(c.Hash), held.Root)
+	case held.Origin != "" && c.Origin != held.Origin:
+		return fmt.Sprintf("the note is of log %q, the row says %q", c.Origin, held.Origin)
+	}
+	return ""
+}
+
+// noteUnclearedMarkers says how many chain-suspect markers the restored database already holds uncleared: a core started on it
+// starts in chain-suspect whatever this check finds.
+func noteUnclearedMarkers(ctx context.Context, r *pg.Reader, stdout io.Writer) {
+	rows, done, err := r.Query(ctx, `SELECT count(*) FROM clearance_chain_suspect WHERE cleared_at IS NULL`)
+	if err != nil {
+		return // no table: no core of a release with markers has run on it
+	}
+	defer done()
+	defer rows.Close()
+	var n int64
+	if rows.Next() && rows.Scan(&n) == nil && n > 0 {
+		fmt.Fprintf(stdout, "note: the database holds %d uncleared chain-suspect marker(s): a core starts on it in chain-suspect\n", n)
+	}
+}
