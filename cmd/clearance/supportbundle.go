@@ -264,7 +264,13 @@ var credentialShapes = []struct {
 }{
 	{regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]+-----.*?-----END [A-Z0-9 ]+-----`), "<redacted PEM block>"},
 	{regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]*:)[^@\s/]+@`), "${1}<redacted>@"},
+	// A credential header's whole value (scheme and credential: Basic, Bearer, Token, a cookie list) up to a quote or the end
+	// of the line.
+	{regexp.MustCompile(`(?i)((?:proxy-)?authorization|set-cookie|cookie)(["']?\s*[:=]\s*["']?)[^"'\r\n]+`), "${1}${2}<redacted>"},
 	{regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+`), "${1}<redacted>"},
+	// Bare token shapes, wherever they stand: GitHub, GitLab and Slack tokens, AWS access key ids, and JWTs.
+	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16})\b`), "<redacted>"},
+	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*`), "<redacted>"},
 	// A quoted value whole, escapes and spaces included, then an unquoted one.
 	{regexp.MustCompile(`(?i)(` + credentialKey + `["']?\s*[=:]\s*)"(?:[^"\\]|\\.)*"`), `${1}"<redacted>"`},
 	{regexp.MustCompile(`(?i)(` + credentialKey + `["']?\s*[=:]\s*)'(?:[^'\\]|\\.)*'`), `${1}'<redacted>'`},
@@ -272,7 +278,7 @@ var credentialShapes = []struct {
 }
 
 // maxLogLine is how much of one log line is kept; the rest of a longer line is dropped, and the line still counts.
-const maxLogLine = 1 << 20
+const maxLogLine = 16 << 10
 
 // recentErrorLines keeps the last n lines of r at error or warning level. A line with an explicit level (slog's JSON "level"
 // or text level=) is classified by that level only; a line without one is kept when it names ERROR, WARN, WARNING or
@@ -338,8 +344,9 @@ func bundleReadme(now time.Time) string {
 		"settings.txt  the names of the settings in the environment; every value is withheld\n" +
 		"doctor.txt    the doctor checks this release has\n" +
 		"errors.log    the most recent error and warning lines of the log given with --logs\n\n" +
-		"Every text here was scrubbed of every setting's value and of the contents of the files the *_FILE settings\n" +
-		"name, and of the shapes a credential takes in a log line. Read it before you send it.\n"
+		"Log lines and the other texts here were scrubbed best-effort: of every setting's value, of the contents of the\n" +
+		"files the *FILE settings name, of credential headers and of common token shapes. A credential in a shape the\n" +
+		"scrub does not know, or a file this command could not read, can remain: review every file before you send it.\n"
 }
 
 func versionText() string {

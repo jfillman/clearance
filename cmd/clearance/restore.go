@@ -123,7 +123,7 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 			return fail("the database holds a witnessed checkpoint, so the ledger was on: pass --witness-policy; --no-witness is only for a deployment without the ledger")
 		}
 		fmt.Fprintln(stdout, "witness: not checked (--no-witness; the database holds no witnessed checkpoint)")
-		fmt.Fprintln(stdout, "PASS: the restored chain verifies")
+		fmt.Fprintln(stdout, "PASS: the restored chain verifies (chain only, not checked against a witness)")
 		return 0
 	}
 	if !haveHeld {
@@ -170,8 +170,8 @@ func restoreVerify(ctx context.Context, args []string, stdout, stderr io.Writer)
 			fmt.Fprintf(stdout, "witness %s (%s): cosigned %d records, the database's checkpoint %d\n", w.Name, w.URL, res.Size, held.Size)
 			if cp.Count < 0 || res.Size > uint64(cp.Count) { // compared unsigned: a witness size past int64 is past any chain
 				findings = append(findings, restoreFinding{seq: cp.Count, reason: fmt.Sprintf(
-					"restore verify: witness %s cosigned %d records and the restored chain holds %d: records %d to %d are missing, so the next record would fork from what the witness saw",
-					w.Name, res.Size, cp.Count, cp.Count, res.Size-1)})
+					"restore verify: witness %s cosigned more records than the restored chain holds (%d): records from %d on are missing, so the next record would fork from what the witness saw",
+					w.Name, cp.Count, cp.Count)})
 			} else {
 				failures = append(failures, fmt.Sprintf("witness %s cosigned %d records, more than the database's checkpoint (%d); the chain holds %d, but the root the witness signed at %d cannot be checked from here (it needs the log's checkpoint of that size)",
 					w.Name, res.Size, held.Size, cp.Count, res.Size))

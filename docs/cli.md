@@ -299,11 +299,14 @@ The archive holds one directory with:
 - `errors.log`: the last `--log-lines` lines at error or warning level. A line with an explicit level (slog's JSON
   `"level"` or text `level=`) is judged by that level only; a line without one is kept when it names `ERROR`, `WARN`,
   `WARNING` or `FATAL` in capitals, starts as a klog error or warning (`E1219 ...`, `W1219 ...`) or holds `panic:`. Only the
-  first 1 MiB of a longer line is kept;
+  first 16 KiB of a longer line is kept;
 - `README.txt`.
 
-Every file but `settings.txt` is scrubbed before it is written. First the shapes a credential takes whatever its value:
-a PEM block, a URL's password, a bearer token, and the quoted (whole, escapes and spaces included) or unquoted value of a
+Every file but `settings.txt` is scrubbed, **best-effort**, before it is written. First the shapes a credential takes
+whatever its value: a PEM block, a URL's password, the whole value of an `Authorization`, `Proxy-Authorization`, `Cookie`
+or `Set-Cookie` header (Basic, Bearer, Token or a cookie list), a bearer token, bare token shapes (GitHub `ghp_`, `gho_`,
+`ghu_`, `ghs_`, `ghr_` and `github_pat_`, GitLab `glpat-`, Slack `xoxa-`, `xoxb-`, `xoxp-`, `xoxr-`, AWS access key ids
+`AKIA`/`ASIA`, JWTs `eyJ...eyJ...`), and the quoted (whole, escapes and spaces included) or unquoted value of a
 credential-like key (password, secret, token, api key, private key, credentials, authorization). Then every setting's
 value, and the contents of the file each `*FILE` setting names (whole and line by line, files up to 1 MiB that the
 command can read), as written and as JSON and Go quoting escape them, longest first, are replaced with `<redacted>`. A

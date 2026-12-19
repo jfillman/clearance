@@ -173,7 +173,7 @@ func TestRestoreVerifyOlderPointIsDetected(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		code, out, errb := r.verify()
 		if code != 1 || !strings.Contains(out, "cosigned 15 records, the database's checkpoint 10") ||
-			!strings.Contains(out, "records 10 to 14 are missing") || !strings.Contains(out, "FAIL: the restored chain does not continue from the witnessed head") {
+			!strings.Contains(out, "records from 10 on are missing") || !strings.Contains(out, "FAIL: the restored chain does not continue from the witnessed head") {
 			t.Fatalf("run %d: %d\n%s%s", i, code, out, errb)
 		}
 		want := "finding recorded as chain-suspect marker"

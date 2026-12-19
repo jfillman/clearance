@@ -131,6 +131,23 @@ func TestSupportBundleCarriesNoSecretValue(t *testing.T) {
 	shaped := []string{"pw-literal-77ab", "hunter2-hunter2", "tok-abc123def456", "battery staple"}
 	fmt.Fprintf(&log, "level=ERROR msg=\"connect postgres://clearance:%s@db.example:5432/clearance\"\n", shaped[0])
 	fmt.Fprintf(&log, "level=ERROR msg=\"login\" password=\"correct horse %s\"\n", shaped[3])
+	// Credential headers whole, and bare token shapes.
+	headers := []string{"Basic dXNlcjpwYXNzd29yZC1iYXNpYw==", "Bearer tok-bearer-0123456789", "Token tok-token-0123456789",
+		"session=cookie-secret-0123; theme=dark", "id=set-cookie-secret-0123; HttpOnly"}
+	fmt.Fprintf(&log, "level=ERROR msg=upstream header=\"Authorization: %s\"\n", headers[0])
+	fmt.Fprintf(&log, "level=ERROR msg=upstream header=\"Proxy-Authorization: %s\"\n", headers[1])
+	fmt.Fprintf(&log, `{"level":"ERROR","msg":"upstream","Authorization":"%s"}`+"\n", headers[2])
+	fmt.Fprintf(&log, "level=ERROR msg=upstream Cookie: %s\n", headers[3])
+	fmt.Fprintf(&log, "level=ERROR msg=upstream Set-Cookie: %s\n", headers[4])
+	tokens := []string{"ghp_" + strings.Repeat("A1b2", 9), "github_pat_" + strings.Repeat("Z9_y", 15), "glpat-" + strings.Repeat("x-Y_", 6),
+		"xoxb-1234567890-abcdefghij", "AKIAABCDEFGHIJKLMNOP",
+		"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJlLXZhbHVl"}
+	for _, tk := range tokens {
+		fmt.Fprintf(&log, "level=ERROR msg=\"failed\" detail=\"used %s here\"\n", tk)
+	}
+	shaped = append(shaped, "dXNlcjpwYXNzd29yZC1iYXNpYw==", "tok-bearer-0123456789", "tok-token-0123456789", "cookie-secret-0123",
+		"set-cookie-secret-0123", "c2lnbmF0dXJlLXZhbHVl")
+	shaped = append(shaped, tokens...)
 	// An info line that says "error" is not an error line; a line longer than the line cap does not stop the read.
 	fmt.Fprintf(&log, "level=INFO msg=\"no error\"\n")
 	fmt.Fprintf(&log, "level=ERROR msg=%s\n", strings.Repeat("x", 2<<20))
@@ -169,6 +186,9 @@ func TestSupportBundleCarriesNoSecretValue(t *testing.T) {
 	}
 	if strings.Contains(files["errors.log"], "level=INFO") {
 		t.Fatal("an info line is in errors.log")
+	}
+	if !strings.Contains(files["README.txt"], "best-effort") {
+		t.Fatalf("README.txt does not say the scrub is best-effort:\n%s", files["README.txt"])
 	}
 	if !strings.Contains(files["doctor.txt"], "doctor directory") {
 		t.Fatalf("doctor.txt:\n%s", files["doctor.txt"])

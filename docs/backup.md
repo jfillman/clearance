@@ -100,7 +100,7 @@ starts from a database that matches what the witness holds.
 2. Write more records and wait for the next witnessed checkpoint: the witness now holds more than the old point.
 3. Restore the backup from step 1 into a new, empty scratch database (`createdb`, then `pg_restore`), and run
    `clearance restore verify --dsn <scratch database>`.
-4. Expect **FAIL** with `witness ... cosigned <n> records and the restored chain holds <m>` and a recorded marker in the
+4. Expect **FAIL** with `witness ... cosigned <n> records, the database's checkpoint <m>` and `records from <m> on are missing` and a recorded marker in the
    scratch database. Drop the scratch database. The live database and the witness are unchanged.
 
 **Drill 2, a restore at the witnessed head.**
