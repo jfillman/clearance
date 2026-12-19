@@ -39,7 +39,9 @@ archive) is how much evidence a restore can lose.
 
 ## Restoring
 
-1. **Stop the core** (scale its Deployment to 0). It is the chain's only writer.
+1. **Stop the core** (scale its Deployment to 0). It is the chain's only writer. Scale `clearance-api` to 0 as well: it
+   reads the same database and holds connections to it, so `dropdb` (or a `pg_restore --clean`) of that database is
+   refused while it runs (`There are N other sessions using the database`).
 2. **Restore the database** into an empty database, with the tool that made the backup.
 3. **Restore the key Secrets** under the same names, if they were lost.
 4. **Check the restore** before the core starts on it, from a host or pod that reaches the database and every witness:
@@ -50,9 +52,15 @@ archive) is how much evidence a restore can lose.
 
     A deployment that never ran the ledger passes `--no-witness` instead: then only the chain is checked (and the command
     refuses `--no-witness` when the database holds a witnessed checkpoint).
-5. **On PASS, start the core.** If the ledger volume survived and holds more records than the restored chain (it was
-   not restored with the database), delete its claim first: the core refuses to start on a volume that is ahead of the
-   chain (`ErrChainBehind`). An empty volume is rebuilt from the chain. The first records the core writes continue from
+
+    The witness URLs in the policy are the ones the core uses, often in-cluster names (`http://<witness>.<namespace>.svc:8080`).
+    Run the check from a pod in the cluster, or from a host with `kubectl port-forward` to the database and to each witness
+    and a copy of the policy whose URLs point at the forwards. Change only the URLs: the names and vkeys must stay as they are.
+5. **On PASS, start the core** (and `clearance-api`). If the ledger volume survived and holds more records than the
+   restored chain (it was not restored with the database), delete its claim first: the core refuses to start on a volume
+   that is ahead of the chain (`ErrChainBehind`). The chart renders that claim, so after deleting it run `helm upgrade`
+   with the same values to create it again: scaling the Deployment back up alone leaves the core's pod `Pending` on a
+   claim that does not exist. An empty volume is rebuilt from the chain. The first records the core writes continue from
    the witnessed head, and its next checkpoint goes to the witnesses as usual.
 6. **On FAIL**, read the lines above the verdict:
     - **A finding** (`finding recorded as chain-suspect marker ...`): the restored chain does not continue from what the
@@ -97,19 +105,27 @@ starts from a database that matches what the witness holds.
 
 **Drill 2, a restore at the witnessed head.**
 
-1. Wait until the ledger is current, then stop the core (so nothing is written after the backup) and take a database backup.
+1. Wait until the ledger is current, then stop the core and `clearance-api` (so nothing is written after the backup, and
+   nothing holds the database open) and take a database backup.
 2. Delete the database and the ledger volume's claim; restore the backup into an empty database.
 3. Run `clearance restore verify`. Expect **PASS**.
-4. Start the core (it rebuilds the ledger volume), write a record, and wait for the next witnessed checkpoint: the chain
-   continues and the witness cosigns it.
+4. Start the core with `helm upgrade` and the same values (it re-creates the claim, and the core rebuilds the ledger
+   volume), write a record, and wait for the next witnessed checkpoint: the chain continues and the witness cosigns it.
+
+Measured on 2026-12-19 with this drill on an Apple M4 Pro Mac: kind v0.32.0 (Kubernetes v1.36.1) on Podman 6.0.2 (a
+libkrun machine with 4 CPUs and 8 GiB), the 0.75.0 images, the plain `postgres:17.6` pod of the chart's install test
+(`tools/chart-install-test/postgres.yaml`), one `clearance-witness`, `ledger.checkpointInterval: 10s`. The chain held
+20,505 records (observation records of about 1 KB, written through `POST /v1/records`); drill 1's old point held 20,005.
+`pg_dump` and `pg_restore` ran in the PostgreSQL pod (`kubectl exec`, which the times include); `clearance restore verify`
+ran on the Mac through `kubectl port-forward`.
 
 | Step | Chain length | Time |
 |---|---|---|
-| Database backup (`pg_dump --format=custom`) | to be measured | to be measured |
-| Database restore (`pg_restore` into an empty database) | to be measured | to be measured |
-| `clearance restore verify` | to be measured | to be measured |
-| Core start with an empty ledger volume (rebuild) until `/readyz` is ready | to be measured | to be measured |
-| First witnessed checkpoint after the start | to be measured | to be measured |
+| Database backup (`pg_dump --format=custom`, 4.3 MB) | 20,005 / 20,505 records | 0.5 s / 0.4 s |
+| Database restore (`pg_restore` into an empty database) | 20,005 / 20,505 records | 1.0 s / 1.3 s |
+| `clearance restore verify` (drill 1 FAIL / drill 2 PASS) | 20,005 / 20,505 records | 1.1 s / 1.1 s |
+| Core start with an empty ledger volume (rebuild) until `/readyz` is ready | 20,505 records | 9 s from `helm upgrade` (3 s provisioning the new claim, 4 s from the container's start to the ledger on, then the 5 s readiness probe period) |
+| First witnessed checkpoint after the start | 20,506 records | 11 s from the first new record (`checkpointInterval: 10s`) |
 
 ## The support bundle
 
