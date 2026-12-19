@@ -1,10 +1,12 @@
 name: docs
 # The docs site (mkdocs.yml over docs/) builds with --strict: a broken link or a missing page fails the pull request.
-# Packages are pinned in tools/docs/requirements.txt.
+# Packages are pinned in tools/docs/requirements.txt. A push to main and a release tag also publish the built site to
+# GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds.
 on:
   pull_request:
   push:
     branches: [main]
+    tags: ["v*.*.*"]
 permissions:
   contents: read
 jobs:
@@ -19,3 +21,25 @@ jobs:
           python-version: "3.13"
       - run: pip install -r tools/docs/requirements.txt
       - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - name: Upload the site
+        if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    if: github.event_name == 'push'
+    needs: docs
+    runs-on: ubuntu-latest
+    # One publish at a time; a later push waits instead of cancelling a deploy in flight.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
