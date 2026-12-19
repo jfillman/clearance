@@ -329,7 +329,7 @@ spec:
             {{- end }}
             {{- if not (eq (toString .burst) "" "<nil>") }}
             - name: CLEARANCE_RECORDS_BURST
-              value: {{ .burst | toString | quote }}
+              value: {{ .burst | int64 | toString | quote }}
             {{- end }}
             {{- end }}
             {{- with .Values.gate.agentLogins }}

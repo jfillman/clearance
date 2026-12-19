@@ -8,7 +8,7 @@ again. evaluate, register_change and verify_provenance are retried on any connec
 504; outcome, record, clear_change and deny_change only when nothing can have been acted on (a failed connect, or
 a 503, which the core answers when it did not record). A 500 is unavailable and not retried. healthz and readyz
 bypass the breaker. A 429 (the sender is over a rate; the core did not act) is waited out for its Retry-After and sent
-again within `retries`, when the wait is at most 10 s; past that it is a CoreRequestError with status 429 and
+again within `retries`, while the waits of one call add up to at most 10 s; past that it is a CoreRequestError with status 429 and
 retry_after, and the caller keeps the request and sends it again after that wait.
 """
 
@@ -333,6 +333,7 @@ class CoreClient:
                 raise CoreUnavailable(op_id, BREAKER_OPEN)
         last: _Unavailable | None = None
         attempts = 0
+        waited = 0.0  # seconds slept on 429s in this call
         for _ in range(1 + self.retries):
             attempts += 1
             try:
@@ -363,9 +364,11 @@ class CoreClient:
                 break
             except CoreRequestError as e:
                 # A 429: the core did not act, so any call may be sent again once its Retry-After has passed.
+                # All the waits of one call together stay within _MAX_RETRY_AFTER, as the Go client's context bounds its own.
                 if e.status == 429 and attempts <= self.retries and e.retry_after is not None \
-                        and e.retry_after <= _MAX_RETRY_AFTER:
+                        and waited + e.retry_after <= _MAX_RETRY_AFTER:
                     time.sleep(e.retry_after)
+                    waited += e.retry_after
                     continue
                 if not probe:
                     self._breaker.done(is_probe, False)

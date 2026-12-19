@@ -1,6 +1,12 @@
 package charttest
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/server"
+)
 
 // SC-5: core.recordsRateLimit.perSecond and .burst are CLEARANCE_RECORDS_RATE and CLEARANCE_RECORDS_BURST. Unset ("") renders
 // nothing (the core's defaults, 50 a second and a burst of 500, apply, and the default render stays the last release's); a
@@ -27,6 +33,22 @@ func TestCoreRecordsRateLimitRendersOnlyWhenSet(t *testing.T) {
 		if out, err := helmChart(t, "clearance", "clearance-system", append(append([]string(nil), base...), bad...)...); err == nil {
 			t.Errorf("%v rendered:\n%.300s", bad, out)
 		}
+	}
+}
+
+// A burst of a million or more from a values file is a float to Helm: it renders as a whole number (not 1e+06, which the
+// core would refuse at start), and so does a large rate.
+func TestCoreRecordsRateLimitFromAValuesFileRendersWholeNumbers(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "values.yaml")
+	if err := os.WriteFile(f, []byte("core:\n  recordsRateLimit:\n    perSecond: 1000000\n    burst: 1000000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := env(container(t, find(render(t, "-f", valuesFile("full-values.yaml"), "-f", f), "Deployment", "t-clearance-core")))
+	if e["CLEARANCE_RECORDS_BURST"] != "1000000" {
+		t.Errorf("CLEARANCE_RECORDS_BURST %q, want 1000000", e["CLEARANCE_RECORDS_BURST"])
+	}
+	if _, err := server.ParseRecordsLimit(e["CLEARANCE_RECORDS_RATE"], e["CLEARANCE_RECORDS_BURST"]); err != nil {
+		t.Errorf("the core refuses the render (rate %q, burst %q): %v", e["CLEARANCE_RECORDS_RATE"], e["CLEARANCE_RECORDS_BURST"], err)
 	}
 }
 

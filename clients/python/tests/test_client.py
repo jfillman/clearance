@@ -439,6 +439,12 @@ def test_a_429_past_the_retries_carries_its_retry_after(fake):
     with pytest.raises(cc.CoreRequestError) as e:
         cc.CoreClient(h.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
     assert e.value.retry_after is None and h.hits == 1
+    # The waits of one call add up to at most 10 s: with many retries, three 4 s waits are not all made.
+    k = fake(lambda f: (429, b'{"error": "over"}', {"Retry-After": "4"}))
+    start = time.monotonic()
+    with pytest.raises(cc.CoreRequestError):
+        cc.CoreClient(k.url, token=GW, provider="autopilot-gateway", retries=5).record("run.launch", {})
+    assert k.hits == 3 and time.monotonic() - start < 9.5
 
 
 def test_client_errors_are_distinct_and_not_retried(fake):
