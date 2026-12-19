@@ -1,0 +1,96 @@
+# The agent path: what a gateway sends and what it gets back
+
+Clearance decides and records; the gateway in front of an agent asks and enforces. This page is the contract between
+the two for the runtime: one HTTP route, the decision service behind it, and the record it writes. Any gateway that is
+registered as a [provider](provider-protocol.md) and sends the request below is answered the same way. Autopilot,
+the platform family's gateway, is one such caller and the one this profile was built for; nothing in the decision
+requires it.
+
+The route is `POST /access/v1/evaluation`; the contract is
+[`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json)
+(`DecideEvaluationRequest` and `EvaluationResult`). The core's other routes are in [core.md](core.md#the-api).
+
+## What works today: the native profile
+
+The native profile is built for a gateway that keeps session state and sends it. The core holds no session: each
+request carries everything its decision reads.
+
+### What the gateway sends
+
+An [AuthZEN 1.0](https://openid.net/specs/authorization-api-1_0.html) access evaluation, decoded strictly (an unknown
+field, a wrong type or trailing data is a `400`):
+
+| Field | Meaning |
+|---|---|
+| `subject` | `type: principal`, an `id`, and `properties.kind` (`user` or `workload`) and `properties.tier_ceiling` (0 to 3). |
+| `action.name` | One of `tool.call`, `session.spawn`, `session.open`, `model.call`. |
+| `resource` | `type` and `id`: a `tool` for `tool.call` and `session.spawn` (the spawn is the `run.spawn` tool), a `model` for `model.call`, an `agent` for `session.open`. |
+| `action.properties` | `args` (the tool's arguments, a JSON object), `est_tokens` (required for `model.call`), `limits`, `task_id`, `trigger`, and for a person's run `run` and `via`. |
+| `context` | `now` (required), the session's state (`session`, `live`), the agent's definition (`agent`), the path and field `scope`, the model routes, a `hold`, and `new_session_id` for a spawn. |
+
+A request is at most 8 MiB, and `context.now` must be within the core's clock skew limit (5 minutes by default) of the
+core's own clock; the record's timestamp is that `now`.
+
+The caller authenticates with a bearer token the core's authenticator accepts, and must match a registered provider's
+`principals`. A token that is missing or refused is a `401`, a caller no provider matches is a `403`, and a
+`Clearance-Provider` version the core does not accept is a `412`. Provider registration is in
+[core.md](core.md#registered-providers-clearance_providers).
+
+### What it gets back
+
+HTTP `200` with an `EvaluationResult`:
+
+- `decision`: `true` (allow) or `false` (deny). The gateway enforces it; the core does not.
+- `context`: `message`, the `tier` the call was given, the `policy` that decided (the core's version and each loaded
+  [policy bundle](core.md#policy-bundles)), the session's `spend`, and on a deny the stable `rule` id, a `hint` for the
+  fix and any `problems` found in the arguments. An agent can correct itself against these.
+- `decision_id` and `record` (`seq` and `hash`): the decision's place in the evidence chain. `decision_id` is `null`
+  for a decision that is not recorded (a model call to a deployment with no model routes).
+
+A request the core cannot decode, or that fails its checks, is a `400` and is not a decision. If the decision cannot be
+written to the chain the answer is a `503` and nothing was decided: an unrecorded decision is no decision, so the
+gateway must treat an unreachable or refusing core as a deny ([ADR 0006](adr/0006-the-gate-fails-closed.md)). The
+client libraries report it as `ErrCoreUnavailable` for that purpose.
+
+### What is recorded
+
+Each recorded decision is one hash-chained record in the `clearance.evidence/v1` shape ([evidence.md](evidence.md)):
+the principal, the agent and task, the session and its parent, the tool, the tier, `allow` or `deny`, the rule, and a
+SHA-256 of the arguments. The arguments themselves are never stored. The `caller` (the registered provider and the
+principal it authenticated as) and the `policy` are added by the core and are verified; the core seals the record, so
+the gateway cannot write a decision for itself.
+
+What happened afterwards is the gateway's to report: `POST /v1/decisions/{id}/outcome`, once, and only by the provider
+that asked. The outcome is a separate record linked to the decision; what the provider reports in it is claimed, not
+verified ([core.md](core.md#decisions-outcomes-and-records)).
+
+### What the gateway still owns
+
+Because the core holds no session, the gateway owns everything that needs one: opening and closing sessions, counting
+what each has used and reserved, the run tree, dispatching the tool, proxying the model, asking a person, and
+enforcing the answer. The budget and limit rules read the state the gateway sends, so they are as accurate as that
+state.
+
+## Proposal: gateways that hold no session state
+
+!!! warning "Proposal"
+    Nothing in this section is built. It describes work package GW-2 and
+    [ADR 0009](adr/0009-foreign-enforcement-points.md) (accepted, implementation pending), and stays marked Proposal
+    until GW-2 ships.
+
+A standard gateway or proxy does not keep session state for the core, and cannot wait for a person to approve a call.
+The native profile's strict request and its `400` on a malformed body do not suit it. ADR 0009 proposes a second
+profile on the same decision function:
+
+- A provider registration selects it, and the same decision code, tiers, tripwires, path and field scope, policy rules
+  and bundles apply.
+- The subject is a plain AuthZEN subject naming the agent; the core resolves its kind and tier from the agent's
+  loaded definition and takes the clock from itself. An agent it has no definition for is denied.
+- Rules that read session state are recorded as skipped, with the reason `foreign-profile`.
+- A call that would need a person is a recorded deny, `approval-required`.
+- Every refusal is HTTP `200` with `decision: false` and the rule, so the gateway renders a deny and not a
+  failure of the decision service.
+- The record says the outcome was not observed, since the gateway sees only the request.
+
+A gateway adapter for Envoy's `ext_authz` and discovery metadata are part of the same proposal. Until they ship, a
+gateway uses the native profile above.
