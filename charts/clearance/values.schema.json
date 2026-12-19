@@ -76,7 +76,11 @@
         "kind": {
           "description": "backstage, file, or empty: the kind is taken from the settings that are set (none: no directory).",
           "type": "string",
-          "enum": ["", "backstage", "file"]
+          "enum": [
+            "",
+            "backstage",
+            "file"
+          ]
         },
         "backstage": {
           "type": "object",
@@ -622,6 +626,39 @@
           "type": "string",
           "pattern": "^$|:[0-9]{1,5}$",
           "description": "host:port for /metrics, with a numeric port (1 to 65535, checked at render); \"\" is off."
+        },
+        "recordsRateLimit": {
+          "type": "object",
+          "description": "POST /v1/records' limit per authenticated sender (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST); \"\" is the core's default (50 a second, burst 500), perSecond 0 is no limit.",
+          "properties": {
+            "perSecond": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1000000
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?)?$"
+                }
+              ]
+            },
+            "burst": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([1-9][0-9]*)?$"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

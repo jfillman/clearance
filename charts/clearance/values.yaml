@@ -581,6 +581,13 @@ core:
   # CLEARANCE_PACKET_READS_PER_HOUR: how many allowed reads of one packet delivery the core serves and records an hour
   # ("": 60; 1 to 100000). Past it a read is 429 and writes no record.
   packetReadsPerHour: ""
+  # CLEARANCE_RECORDS_RATE and CLEARANCE_RECORDS_BURST: POST /v1/records' limit per authenticated sender (each registered
+  # provider's principal): perSecond records a second on average (0 to 1000000; "": the core's default, 50), burst at once
+  # (1 to 10000000; "": 500). Over it a write is answered 429 with Retry-After and writes nothing; the senders in this
+  # repository wait and send it again. perSecond 0 turns the limit off.
+  recordsRateLimit:
+    perSecond: ""
+    burst: ""
   # GOMEMLIMIT: "" = goMemLimit.percent of the limit below; "off" = none; or a Go size such as "200MiB".
   goMemLimit: ""
   # CLEARANCE_METRICS_LISTEN: host:port for /metrics (Go runtime memory, goroutines and the verify-progress gauges

@@ -29,10 +29,14 @@ class CoreUnavailable(ClearanceClientError):
 
 class CoreRequestError(ClearanceClientError):
     """A 4xx answer: the core refused the request (a bad body, a caller that is not a registered provider, a
-    conflict). Retrying it unchanged gets the same answer. rule and hint are set by the gate's refusals."""
+    conflict). Retrying it unchanged gets the same answer. rule and hint are set by the gate's refusals. The exception
+    is 429 (the sender is over a rate; the core did not act): retry_after is its Retry-After in seconds, and the same
+    request is sent again after that wait (None on every other status)."""
 
-    def __init__(self, op: str, status: int, message: str, *, rule: str = "", hint: str = ""):
+    def __init__(self, op: str, status: int, message: str, *, rule: str = "", hint: str = "",
+                 retry_after: float | None = None):
         self.op, self.status, self.message, self.rule, self.hint = op, status, message, rule, hint
+        self.retry_after = retry_after
         msg = f"clearance core refused {op}: HTTP {status}: {message}"
         if rule:
             msg += f" [{rule}]"

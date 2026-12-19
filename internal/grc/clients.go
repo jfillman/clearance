@@ -175,9 +175,29 @@ func (l *Ledger) Write(ctx context.Context, r Record) (duplicate bool, err error
 	}
 	rec["destination"] = dest
 	body, _ := json.Marshal(map[string]any{"provider": l.Provider, "kind": r.Kind, "record": rec})
+	// A 429 (this sender is over the core's records rate) wrote nothing: wait its Retry-After and send the record again,
+	// until it is written or ctx ends (SC-5).
+	for {
+		dup, wait, err := l.send(ctx, tok, body, r.Kind)
+		if wait == 0 {
+			return dup, err
+		}
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return false, errors.Join(err, ctx.Err())
+		case <-t.C:
+		}
+	}
+}
+
+// send is one POST of a record. wait is set on a 429 only: how long the core asked the sender to wait (its Retry-After,
+// at least a second and at most a minute).
+func (l *Ledger) send(ctx context.Context, tok string, body []byte, kind string) (duplicate bool, wait time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.Core+"/v1/records", bytes.NewReader(body))
 	if err != nil {
-		return false, err
+		return false, 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
@@ -188,18 +208,25 @@ func (l *Ledger) Write(ctx context.Context, r Record) (duplicate bool, err error
 		if errors.As(err, &ue) {
 			err = ue.Err
 		}
-		return false, fmt.Errorf("cannot reach the core: %w", err)
+		return false, 0, fmt.Errorf("cannot reach the core: %w", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		secs, perr := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+		if perr != nil || secs < 1 {
+			secs = 1
+		}
+		return false, min(time.Duration(secs)*time.Second, time.Minute), &CoreError{Status: resp.StatusCode, Kind: kind}
+	}
 	if resp.StatusCode != http.StatusOK {
-		return false, &CoreError{Status: resp.StatusCode, Kind: r.Kind}
+		return false, 0, &CoreError{Status: resp.StatusCode, Kind: kind}
 	}
 	var ans struct {
 		Duplicate bool `json:"duplicate"`
 	}
 	_ = json.Unmarshal(raw, &ans)
-	return ans.Duplicate, nil
+	return ans.Duplicate, 0, nil
 }
 
 // CoreError is the core refusing or failing a record. A 4xx is that record's own problem (skip it); a 5xx is the core's.

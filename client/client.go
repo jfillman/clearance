@@ -203,7 +203,10 @@ func (c *Client) Outcome(ctx context.Context, decisionID string, req *OutcomeReq
 }
 
 // Record appends the provider's own record (one of RecordKinds). req.Provider empty is Options.Provider. Retried
-// only when the request cannot have been acted on, so a record is not written twice.
+// only when the request cannot have been acted on, so a record is not written twice. A 429 (the sender is over the
+// core's records rate) is waited out and sent again within Options.Retries; past them, or when the Retry-After would
+// pass the context's deadline, it is an *APIError with Status 429 and RetryAfter (errors.Is(err, ErrRateLimited)): keep
+// the record and send it again after that wait.
 func (c *Client) Record(ctx context.Context, req *RecordRequest) (*RecordRef, error) {
 	body := *req
 	if body.Provider == "" {
@@ -429,6 +432,9 @@ type attemptResult struct {
 	unavailable *UnavailableError
 	retryable   bool
 	unsent      bool // err came before anything was sent
+	// rateLimited: err is the core's 429 (it did not act on the request); wait is its Retry-After.
+	rateLimited bool
+	wait        time.Duration
 }
 
 func (c *Client) call(ctx context.Context, cl call, out any) error {
@@ -460,6 +466,18 @@ func (c *Client) call(ctx context.Context, cl call, out any) error {
 			c.breaker.cancel(probe)
 			return res.err
 		}
+		if res.rateLimited && attempt <= c.opt.Retries && c.mayWait(ctx, res.wait) {
+			// A 429 (the sender is over its rate) is an answer, not an outage, and the core did not act on the request, so
+			// every call may be sent again once the Retry-After has passed. A wait past maxRetryAfter or past the caller's
+			// deadline is not made here: the *APIError carries RetryAfter for the caller to keep the request and send it later.
+			select {
+			case <-ctx.Done():
+				c.breaker.cancel(probe)
+				return fmt.Errorf("clearance client: %s: %w", cl.op, ctx.Err())
+			case <-time.After(res.wait):
+			}
+			continue
+		}
 		if res.unavailable == nil {
 			if !cl.probe {
 				c.breaker.done(probe, false)
@@ -484,6 +502,33 @@ func (c *Client) call(ctx context.Context, cl call, out any) error {
 		c.breaker.done(probe, true)
 	}
 	return last
+}
+
+// maxRetryAfter is the longest Retry-After a call waits out itself before sending again; a longer one is returned.
+const maxRetryAfter = 10 * time.Second
+
+// mayWait says whether a call waits d itself: d is at most maxRetryAfter and ends before the caller's deadline.
+func (c *Client) mayWait(ctx context.Context, d time.Duration) bool {
+	if d > maxRetryAfter {
+		return false
+	}
+	if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= d {
+		return false
+	}
+	return true
+}
+
+// retryAfter reads a 429's Retry-After: whole seconds or an HTTP date. Absent or unreadable is one second (a sender that
+// is told to slow down slows down).
+func retryAfter(h string, now time.Time) time.Duration {
+	h = strings.TrimSpace(h)
+	if n, err := strconv.Atoi(h); err == nil && n >= 0 {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(h); err == nil {
+		return max(0, t.Sub(now))
+	}
+	return time.Second
 }
 
 // backoff is the wait before retry n (n >= 1): random in [d/2, d], d = base*2^(n-1) capped at ceiling.
@@ -567,7 +612,12 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 		if json.Unmarshal(raw, &eb) == nil && eb.Error != "" {
 			msg = eb.Error
 		}
-		return attemptResult{err: &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint}}
+		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint}
+		if s == http.StatusTooManyRequests {
+			ae.RetryAfter = retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock())
+			return attemptResult{err: ae, rateLimited: true, wait: ae.RetryAfter}
+		}
+		return attemptResult{err: ae}
 	case s >= 500:
 		retry := s == http.StatusServiceUnavailable ||
 			(cl.retry == retryAny && (s == http.StatusBadGateway || s == http.StatusGatewayTimeout))

@@ -112,6 +112,9 @@ type Options struct {
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
 	// MiB): 0 is DefaultPacketReadsPerHour, negative is unlimited. Past it a read is 429 and writes no record.
 	PacketReadsPerHour int
+	// RecordsLimit is POST /v1/records' per-sender rate (SC-5); the zero value is no limit. Over it a write is 429 with
+	// Retry-After and writes nothing.
+	RecordsLimit RecordsLimit
 	// DevRecords serves GET /v1/dev/records (DevRecordsPath): the chain, for another package's tests to read what
 	// the core recorded. `clearance core --memory --insecure-dev-auth` only; not in the contract (clearance-api is
 	// the reader of a kept chain).
@@ -147,6 +150,9 @@ type Server struct {
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
 	eventMu sync.Mutex
+	// recordsLimit is the per-sender bucket of POST /v1/records (nil: no limit); rejected counts its refusals.
+	recordsLimit *senderLimiter
+	rejected     recordsRejected
 
 	// refused limits how many refusals of one packet delivery are written to the chain an hour (P-1).
 	refused hourly
@@ -219,6 +225,12 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 		opt.MaxClockSkew = DefaultMaxClockSkew
 	}
 	s := &Server{opt: opt, log: opt.Log, mux: http.NewServeMux()}
+	if err := opt.RecordsLimit.Check(); err != nil {
+		return nil, fmt.Errorf("server: RecordsLimit: %w", err)
+	}
+	if opt.RecordsLimit.PerSecond > 0 {
+		s.recordsLimit = newSenderLimiter(opt.RecordsLimit.PerSecond, opt.RecordsLimit.Burst)
+	}
 	var err error
 	if opt.SyncReceive != nil { // before anything that starts a goroutine: a refused setting leaves nothing running
 		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {

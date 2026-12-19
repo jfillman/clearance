@@ -8934,6 +8934,16 @@
             },
             "description": "the body is over the route's cap"
           },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): nothing was written; the Retry-After header says in whole seconds when to send the same record again, and the error names the limit"
+          },
           "501": {
             "content": {
               "application/json": {

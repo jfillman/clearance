@@ -48,6 +48,7 @@ type liveMetrics struct {
 	written interface{ WriteMetrics(io.Writer) error } // the records appended to the chain, by kind and source
 	ledger  interface{ WriteMetrics(io.Writer) error } // nil: the ledger is off, and no ledger series is written
 	gate    interface{ WriteMetrics(io.Writer) error }
+	server  interface{ WriteMetrics(io.Writer) error } // the API's own series: the records POST /v1/records refused
 }
 
 func (l *liveMetrics) write(w io.Writer) error {
@@ -58,6 +59,11 @@ func (l *liveMetrics) write(w io.Writer) error {
 	}
 	if l.ledger != nil {
 		if err := l.ledger.WriteMetrics(w); err != nil {
+			return err
+		}
+	}
+	if l.server != nil {
+		if err := l.server.WriteMetrics(w); err != nil {
 			return err
 		}
 	}

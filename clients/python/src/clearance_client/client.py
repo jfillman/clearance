@@ -7,12 +7,16 @@ CoreUnavailable for `breaker_cooldown` (5 s), then one probe goes through: succe
 again. evaluate, register_change and verify_provenance are retried on any connection failure, timeout, 502, 503 or
 504; outcome, record, clear_change and deny_change only when nothing can have been acted on (a failed connect, or
 a 503, which the core answers when it did not record). A 500 is unavailable and not retried. healthz and readyz
-bypass the breaker.
+bypass the breaker. A 429 (the sender is over a rate; the core did not act) is waited out for its Retry-After and sent
+again within `retries`, when the wait is at most 10 s; past that it is a CoreRequestError with status 429 and
+retry_after, and the caller keeps the request and sends it again after that wait.
 """
 
 from __future__ import annotations
 
 import asyncio
+import datetime
+import email.utils
 import functools
 import http.client
 import json
@@ -337,7 +341,7 @@ class CoreClient:
                 self._breaker.cancel(is_probe)
                 raise TokenUnavailable(f"{op_id}: {e}") from e
             try:
-                status, raw = self._attempt(op.method, self._prefix + path, payload, headers, retry)
+                status, raw, retry_after = self._attempt(op.method, self._prefix + path, payload, headers, retry)
             except _Unavailable as u:
                 last = u
                 if u.retryable:
@@ -351,13 +355,22 @@ class CoreClient:
                 self._breaker.cancel(is_probe)
                 raise
             try:
-                result = self._answer(op_id, op, status, raw, retry)
+                result = self._answer(op_id, op, status, raw, retry, retry_after=retry_after)
             except _Unavailable as u:
                 last = u
                 if u.retryable:
                     continue
                 break
-            except (CoreRequestError, BadResponse):
+            except CoreRequestError as e:
+                # A 429: the core did not act, so any call may be sent again once its Retry-After has passed.
+                if e.status == 429 and attempts <= self.retries and e.retry_after is not None \
+                        and e.retry_after <= _MAX_RETRY_AFTER:
+                    time.sleep(e.retry_after)
+                    continue
+                if not probe:
+                    self._breaker.done(is_probe, False)
+                raise
+            except BadResponse:
                 # The core answered: it is reachable.
                 if not probe:
                     self._breaker.done(is_probe, False)
@@ -378,7 +391,7 @@ class CoreClient:
             raise ValueError("the token is empty or has whitespace or control characters")
         headers["Authorization"] = "Bearer " + tok
 
-    def _answer(self, op_id: str, op, status: int, raw: bytes, retry: str):
+    def _answer(self, op_id: str, op, status: int, raw: bytes, retry: str, *, retry_after: str | None = None):
         if status == 200 and getattr(op, "text", False):
             try:
                 return raw.decode("utf-8")
@@ -398,14 +411,15 @@ class CoreClient:
         if 400 <= status < 500:
             body = _error_body(raw)
             raise CoreRequestError(op_id, status, body.get("error") or http.client.responses.get(status, "error"),
-                                   rule=body.get("rule") or "", hint=body.get("hint") or "")
+                                   rule=body.get("rule") or "", hint=body.get("hint") or "",
+                                   retry_after=_retry_after(retry_after) if status == 429 else None)
         if status >= 500:
             retryable = status == 503 or (retry == _RETRY_ANY and status in (502, 504))
             raise _Unavailable(SERVER_ERROR, retryable, status=status, detail=_error_body(raw).get("error", ""))
         raise BadResponse(op_id, status, "unexpected status")
 
     def _attempt(self, method: str, path: str, payload: bytes | None, headers: dict[str, str], retry: str):
-        """One exchange under one deadline; returns (status, body) or raises _Unavailable."""
+        """One exchange under one deadline; returns (status, body, Retry-After) or raises _Unavailable."""
         deadline = time.monotonic() + self.timeout
         for fresh_try in (False, True):
             conn, reused = self._take(fresh_try)
@@ -445,7 +459,7 @@ class CoreClient:
                 conn.close()
             else:
                 self._give(conn)
-            return resp.status, raw
+            return resp.status, raw, resp.getheader("Retry-After")
         raise AssertionError("unreachable")
 
     def _read(self, conn: http.client.HTTPConnection, resp: http.client.HTTPResponse, deadline: float) -> bytes:
@@ -500,6 +514,24 @@ def _as_dict(v: Any) -> Any:
     if isinstance(v, Mapping):
         return dict(v)
     raise TypeError(f"a model or a mapping is expected, not {type(v).__name__}")
+
+
+# The longest Retry-After a call waits out itself before sending again; a longer one is raised for the caller.
+_MAX_RETRY_AFTER = 10.0
+
+
+def _retry_after(h: str | None) -> float:
+    """A 429's Retry-After in seconds: whole seconds or an HTTP date; absent or unreadable is one second."""
+    h = (h or "").strip()
+    if h.isdigit():
+        return float(int(h))
+    try:
+        when = email.utils.parsedate_to_datetime(h)
+    except (TypeError, ValueError):
+        return 1.0
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.timezone.utc)
+    return max(0.0, (when - datetime.datetime.now(datetime.timezone.utc)).total_seconds())
 
 
 def _error_body(raw: bytes) -> dict[str, Any]:

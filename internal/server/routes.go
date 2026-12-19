@@ -189,9 +189,12 @@ var routeTable = []Route{
 		Method: "POST", Path: "/v1/records", OperationID: "appendRecord", Auth: AuthProvider, MaxBody: MaxRecordBody,
 		Summary: "A registered provider's own record (one of RecordKinds), sealed with that provider's name and version; " +
 			"only provider and ts are verified.",
-		Request:   RecordRequest{},
-		Responses: append([]Response{{200, "recorded", RecordRef{}}, {501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
-		serve:     func(s *Server) http.HandlerFunc { return s.records },
+		Request: RecordRequest{},
+		Responses: append([]Response{{200, "recorded", RecordRef{}},
+			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +
+				"nothing was written; the Retry-After header says in whole seconds when to send the same record again, and the error names the limit", ErrorResponse{}},
+			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
+		serve: func(s *Server) http.HandlerFunc { return s.records },
 	},
 	{
 		Method: "PUT", Path: "/v1/definitions", OperationID: "publishDefinitions", Auth: AuthProvider,

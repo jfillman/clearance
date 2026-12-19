@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/recordretry"
 )
 
 // ProviderName is the provider the core registers the detector as (CLEARANCE_PROVIDERS).
@@ -147,7 +148,7 @@ func Fingerprint(addresses []string) string {
 func (d *Detector) post(ctx context.Context, ws Workspace, result string, x map[string]any, principal string) error {
 	x["detected_at"] = d.now().UTC().Format(time.RFC3339)
 	dest := map[string]any{"workspace": map[string]any{"backend": ws.backend(), "key": ws.Key, "name": ws.Name}}
-	ref, err := d.Core.Record(ctx, &client.RecordRequest{Kind: "deploy.exception", Record: client.ProviderEvent{
+	ref, err := recordretry.Record(ctx, d.Core, &client.RecordRequest{Kind: "deploy.exception", Record: client.ProviderEvent{
 		Principal:   client.String(principal),
 		Target:      client.String(fmt.Sprintf("%s:%s#%s", ws.backend(), ws.Key, ws.Name)),
 		Result:      client.String(result),

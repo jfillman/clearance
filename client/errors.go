@@ -3,6 +3,7 @@ package client
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrCoreUnavailable is the core being unreachable: the breaker is open, the connection failed, the attempt timed
@@ -63,15 +64,23 @@ type APIError struct {
 	Code string
 	Rule string
 	Hint string
+	// RetryAfter is a 429's Retry-After: how long to wait before sending the same request again (0 on other answers).
+	RetryAfter time.Duration
 }
+
+// ErrRateLimited is the core refusing a request because its sender is over a rate (429, with APIError.RetryAfter): the
+// core did not act on it. Keep the request and send it again after RetryAfter. errors.Is(err, ErrRateLimited).
+var ErrRateLimited = errors.New("clearance core: over the sender's rate")
 
 // ErrProviderVersion is the core refusing this provider's version (Options.ProviderVersion) as outside the range its
 // compatibility table accepts: upgrade or roll back the provider. errors.Is(err, ErrProviderVersion).
 var ErrProviderVersion = errors.New("clearance core: provider version unsupported")
 
-// Is makes errors.Is(err, ErrProviderVersion) true for the core's provider_version_unsupported refusal.
+// Is makes errors.Is(err, ErrProviderVersion) true for the core's provider_version_unsupported refusal, and
+// errors.Is(err, ErrRateLimited) true for a 429.
 func (e *APIError) Is(target error) bool {
-	return target == ErrProviderVersion && e.Code == "provider_version_unsupported"
+	return (target == ErrProviderVersion && e.Code == "provider_version_unsupported") ||
+		(target == ErrRateLimited && e.Status == 429)
 }
 
 func (e *APIError) Error() string {
