@@ -206,7 +206,7 @@ func newScrubber(secrets []secretValue) func(string) string {
 		}
 	}
 	sort.Slice(subs, func(i, j int) bool { return len(subs[i]) > len(subs[j]) })
-	pairs := make([]string, 0, 2*len(subs))
+	var pairs []string
 	for _, s := range subs {
 		pairs = append(pairs, s, "<redacted>")
 	}
