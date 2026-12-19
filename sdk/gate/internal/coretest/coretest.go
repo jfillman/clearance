@@ -47,11 +47,16 @@ type Core struct {
 // Stop stops the core (its memory store goes with it).
 func (c *Core) Stop() { c.stop() }
 
-// bin is the clearance binary Main built.
-var bin string
+// The clearance binary, built once by the first Start into the directory Main made.
+var (
+	binDir   string
+	bin      string
+	buildErr error
+	build    sync.Once
+)
 
-// Main builds the clearance binary from this checkout, runs the package's tests and removes it: a test package's
-// TestMain is `func TestMain(m *testing.M) { os.Exit(coretest.Main(m)) }`.
+// Main runs a package's tests and then removes the clearance binary, if a test built it: a test package's TestMain is
+// `func TestMain(m *testing.M) { os.Exit(coretest.Main(m)) }`. A test that starts no core builds nothing.
 func Main(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "clearance-sdk-bin-")
 	if err != nil {
@@ -59,25 +64,40 @@ func Main(m *testing.M) int {
 		return 1
 	}
 	defer os.RemoveAll(dir)
-	name := "clearance"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	bin = filepath.Join(dir, name)
-	if out, err := exec.Command("go", "build", "-o", bin, "github.com/jfillman/clearance/cmd/clearance").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "building the clearance binary: %v\n%s", err, out)
-		return 1
-	}
+	binDir = dir
 	return m.Run()
+}
+
+// binary builds the clearance binary from this checkout, once.
+func binary(t *testing.T) string {
+	t.Helper()
+	build.Do(func() {
+		if binDir == "" {
+			buildErr = fmt.Errorf("coretest: call coretest.Main from TestMain")
+			return
+		}
+		name := "clearance"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		p := filepath.Join(binDir, name)
+		if out, err := exec.Command("go", "build", "-o", p, "github.com/jfillman/clearance/cmd/clearance").CombinedOutput(); err != nil {
+			buildErr = fmt.Errorf("building the clearance binary: %v\n%s", err, out)
+			return
+		}
+		bin = p
+	})
+	if buildErr != nil {
+		t.Fatal(buildErr)
+	}
+	return bin
 }
 
 // Start runs a core signing tokens with keyFile ("" makes a new key), with extra env beside the defaults. It is
 // stopped when the test ends.
 func Start(t *testing.T, keyFile string, extra map[string]string) *Core {
 	t.Helper()
-	if bin == "" {
-		t.Fatal("coretest: no binary (call coretest.Main from TestMain)")
-	}
+	bin := binary(t)
 	if keyFile == "" {
 		keyFile = NewKey(t)
 	}

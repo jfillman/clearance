@@ -135,7 +135,10 @@ func TestRegistrationIsTheInverseOfTheCoresDescription(t *testing.T) {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
 		d, err := gatecore.Describe(req)
-		if err != nil || d == nil {
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if d == nil {
 			continue // a definition release has no description
 		}
 		p := Provenance{Proposer: req.Proposer, ProposerKind: req.ProposerKind, Checks: map[string]string(req.Checks)}
@@ -160,8 +163,35 @@ func TestRegistrationIsTheInverseOfTheCoresDescription(t *testing.T) {
 		}
 		n[d.Subject.Kind]++
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if n[KindManifestTree] < 10 || n[KindTerraformPlan] < 5 {
 		t.Fatalf("too few cases: %v", n)
+	}
+}
+
+// A description built from Go types (not decoded from JSON) registers the same as its JSON.
+func TestRegistrationReadsGoTypedFactsAndAttrs(t *testing.T) {
+	d := &Description{
+		Subject: Subject{Kind: KindTerraformPlan, Version: 1, RootFn: RootPlan1, Root: strings.Repeat("a", 64),
+			Facts: map[string]any{"planJsonDigest": strings.Repeat("b", 64), "variableSetDigest": strings.Repeat("c", 64),
+				"workspace": map[string]string{"backend": "s3", "key": "net/terraform.tfstate", "name": "prod"},
+				"versions":  map[string]any{"terraform": "1.9.0", "providers": map[string]string{"registry.terraform.io/hashicorp/aws": "5.0.0"}},
+				"targeted":  true}},
+		Target:      Target{Environment: "prod", App: "net"},
+		Items:       []Item{{Type: "aws_vpc", ID: "aws_vpc.main", Op: OpUpdate, Attrs: map[string]any{"actions": []string{"update"}}}},
+		Source:      Source{Repo: "example/net", Commit: head('a')},
+		DescribedBy: DescribedBy{Provider: "p"},
+	}
+	req, err := changeRequest(d, Provenance{Proposer: "user:dana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := req.Subject
+	if s.Workspace.Name != "prod" || s.Versions.Providers["registry.terraform.io/hashicorp/aws"] != "5.0.0" || !s.Targeted ||
+		len(s.Resources) != 1 || strings.Join(s.Resources[0].Actions, ",") != "update" {
+		t.Fatalf("%+v", s)
 	}
 }
 
@@ -257,6 +287,14 @@ func TestOutboxOrderAndRecovery(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, outboxTmp+"x"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, outboxTmp+"x"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	// A young one may be another runner's write in progress: it stays.
+	if err := os.WriteFile(filepath.Join(dir, outboxTmp+"y"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	o2, err := openOutbox(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -280,15 +318,34 @@ func TestOutboxOrderAndRecovery(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, outboxTmp+"x")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the cut-short write is still there")
 	}
+	if _, err := os.Stat(filepath.Join(dir, outboxTmp+"y")); err != nil {
+		t.Fatal("a young temporary file was removed")
+	}
+	// Two runners on one directory: the second's counter is behind the first's, and neither overwrites the other.
+	a, _ := openOutbox(dir)
+	b, _ := openOutbox(dir)
+	for i := 0; i < 3; i++ {
+		if _, err := a.put(client.RecordRequest{Kind: "deploy.exception"}, "a"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.put(client.RecordRequest{Kind: "deploy.exception"}, "b"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if all, _ := a.pending(); len(all) != 18 {
+		t.Fatalf("%d reports, want 18", len(all))
+	}
+
 	// A rejected report keeps its number taken: a new report is numbered after it.
-	if err := o2.reject(names[11]); err != nil {
+	all, _ := o2.pending()
+	if err := o2.reject(all[len(all)-1]); err != nil {
 		t.Fatal(err)
 	}
-	if err := o2.remove(names[10]); err != nil {
+	if err := o2.remove(all[len(all)-2]); err != nil {
 		t.Fatal(err)
 	}
 	o3, _ := openOutbox(dir)
-	if o3.next != 13 {
+	if o3.next != 19 {
 		t.Fatalf("next %d", o3.next)
 	}
 }
@@ -402,3 +459,29 @@ func TestVerifyFeedAgainstTheCoresKeys(t *testing.T) {
 func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// The key set: concurrent misses on one rotated key fetch once; a set older than keyTTL is fetched again, so a key the
+// core stopped publishing is dropped.
+func TestKeyCache(t *testing.T) {
+	fetches := 0
+	now := time.Unix(1000, 0)
+	k := &keyCache{now: func() time.Time { return now }, fetch: func(context.Context) (token.KeySet, error) {
+		fetches++
+		return token.KeySet{}, nil
+	}}
+	ctx := context.Background()
+	_, gen, _ := k.get(ctx, 0)
+	if _, g2, _ := k.get(ctx, gen); g2 != gen+1 || fetches != 2 {
+		t.Fatalf("a miss refetches: gen %d fetches %d", g2, fetches)
+	}
+	if _, _, _ = k.get(ctx, gen); fetches != 2 {
+		t.Fatalf("a second miss of the same generation fetched again: %d", fetches)
+	}
+	if _, _, _ = k.get(ctx, 0); fetches != 2 {
+		t.Fatalf("a fresh set was fetched again: %d", fetches)
+	}
+	now = now.Add(keyTTL)
+	if _, _, _ = k.get(ctx, 0); fetches != 3 {
+		t.Fatalf("an old set was kept: %d", fetches)
+	}
+}

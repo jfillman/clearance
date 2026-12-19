@@ -63,8 +63,8 @@ The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that 
 Until the core loads kind packs (SDK-2), `POST /v1/clearances` takes the two built-in kinds only. A description of
 `manifest-tree` or `terraform-plan` is registered through the request the core takes today, built with the core's own
 mapping from items back to objects and resource changes, so it describes back to the same description (a test holds
-this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`; the hashing, the proofs and
-the verification work for every kind already.
+this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`, and so is a token for one (`VerifyToken` knows how the two built-in kinds
+bind their token); the hashing and the inclusion proofs work for every kind already.
 
 Before anything is sent the description is validated as the core validates it, and a `merkle/1` root is recomputed:
 a description whose root is not its items' is refused locally.
@@ -94,6 +94,10 @@ failures, as package `client` documents it). When the core is still unreachable:
 `Config.Outage` starts from the platform baseline (tiers 0 and 1 `allow-and-record`, tiers 2 and 3 `hold`) and may
 only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`. An action the gate does not know holds.
 
+Only a change the core has not refused may land under the rule: one it last said was `holding`, or `cleared` with the
+token not read yet. When the core re-classified the change while it held (its tier changed since registration), the
+new tier's configured action applies.
+
 - **allow-and-record**: `Run` puts a `deploy.degraded` report with `decision: allow` in the outbox first (if it cannot,
   nothing lands), then calls `Apply` with a `Grant` whose `Degraded` is true and whose `Claims` are nil.
 - **hold**: `Run` keeps waiting. If its context ends while the core is still unreachable, it puts a `deploy.degraded`
@@ -105,7 +109,7 @@ The report's outage window is from the first failure the gate saw to the moment 
 ## The outbox
 
 Every report is written to the outbox before it is sent: one file per report (`<seq>.json`, a counter that only
-grows), written to a temporary file, fsynced, renamed and the directory fsynced. `New` fails when `OutboxDir` is
+grows), written to a temporary file, fsynced, linked into place and the directory fsynced. `New` fails when `OutboxDir` is
 empty, missing, not a directory or not writable. There is no option to turn it off.
 
 `Flush` sends the reports in the order they were written. `Run` flushes at its start and whenever the core answers
@@ -115,7 +119,11 @@ start and from time to time. A report leaves the outbox once the core recorded i
 recorded once: the core answers the replay with the first record ([evidence.md](evidence.md)). A report the core
 refuses for good (a 4xx other than 429) is moved to `rejected/` in the outbox, kept for a person, and named in the
 error; the reports after it still go. An outage, a rate limit or the context ending stops the flush and leaves the
-rest for the next one.
+rest for the next one. The flushes `Run` makes return nothing to its caller: a refused report is then found in
+`rejected/`, or in the error of the next `Flush`, which a gate should call and log.
+
+Two runners may share one outbox directory: a report's file is linked into place only under a name no other file
+has, so neither overwrites the other's reports, though their reports interleave.
 
 ## Reports
 
@@ -130,7 +138,8 @@ rest for the next one.
 environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
 and what the core does with them are in [gate.md](gate.md#exceptions-deployexception). A helper returns nil once the
 report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
-refused it.
+refused it. Only the report's own outcome is returned: an older report the core refuses during the same flush is moved
+to `rejected/` and named by `Flush`, not by this call.
 
 ## Tokens and the grant feed
 
@@ -140,9 +149,10 @@ leeway, the nonce (the one the core served beside the token, the clearance's liv
 commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree`,
 `plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
 
-The key set is fetched once and cached. A token or a feed signed with a key id the cache does not hold refetches it
-once: a core that rotated its signing key is followed, and a token of a key the core no longer publishes is refused
-(`ErrUnknownKey`).
+The key set is fetched and kept for 5 minutes. A token or a feed signed with a key id the cached set does not hold
+refetches it at once (concurrent misses share one fetch): a core that rotated its signing key is followed, and a
+token of a key the core no longer publishes is refused (`ErrUnknownKey`) from the next fetch on, at most 5 minutes
+after the core dropped the key.
 
 `VerifyFeed(ctx, raw, opts)` checks a signed grant feed, as `GET /v1/grant-feeds/{cluster}` serves it, with the same
 keys: the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same

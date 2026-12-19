@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jfillman/clearance/client"
 )
@@ -21,12 +22,14 @@ import (
 // here in the order it was written. A report leaves the outbox only when the core has recorded it (or recorded it
 // before: each report carries its own source.event_id, so the core de-duplicates a replay) or refused it for good, in
 // which case it is moved to rejected/ beside the pending ones and never resent. Files are <seq>.json, seq a
-// zero-padded counter that only grows; a write in progress is a .tmp file, removed at open.
+// zero-padded counter that only grows; a write in progress is a .tmp file, removed at open. Two runners may share a
+// directory: neither overwrites the other's reports, though their reports interleave.
 
 const (
 	outboxExt      = ".json"
 	outboxTmp      = ".tmp-"
 	outboxRejected = "rejected"
+	staleTmp       = 10 * time.Minute
 )
 
 type outbox struct {
@@ -64,6 +67,8 @@ func openOutbox(dir string) (*outbox, error) {
 	if err := syncDir(dir); err != nil {
 		return nil, fmt.Errorf("gate: OutboxDir %s: %w", dir, err)
 	}
+	// The directory's own entry, in case it was just made: best effort, as the parent may not be ours to open.
+	_ = syncDir(filepath.Dir(filepath.Clean(dir)))
 	o := &outbox{dir: dir, next: 1}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -75,7 +80,10 @@ func openOutbox(dir string) (*outbox, error) {
 	}
 	for _, e := range append(ents, rej...) {
 		if strings.HasPrefix(e.Name(), outboxTmp) {
-			_ = os.Remove(filepath.Join(dir, e.Name())) // a write a crash cut short was never a report
+			// A write a crash cut short was never a report. One younger than staleTmp may be another runner's, writing now.
+			if fi, err := e.Info(); err == nil && time.Since(fi.ModTime()) > staleTmp {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
 			continue
 		}
 		if n, ok := outboxSeq(e.Name()); ok && n >= o.next {
@@ -95,31 +103,48 @@ func outboxSeq(name string) (uint64, bool) {
 }
 
 // put writes req durably (file and directory fsynced) and returns its name. The report's source.event_id is set
-// here, once, so every send of it is the same event to the core.
+// here, once, so every send of it is the same event to the core. A name is never reused: the file is linked into
+// place only if no file has that name (another runner on the same directory may have taken it), and the counter moves
+// past every name tried, written or not.
 func (o *outbox) put(req client.RecordRequest, provider string) (string, error) {
 	var id [12]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		return "", err
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	name := fmt.Sprintf("%020d%s", o.next, outboxExt)
 	src := map[string]any{}
 	for k, v := range req.Record.Source {
 		src[k] = v
 	}
 	src["name"] = provider
-	src["event_id"] = fmt.Sprintf("%s-%d-%s", provider, o.next, hex.EncodeToString(id[:]))
+	src["event_id"] = provider + "-" + hex.EncodeToString(id[:])
 	req.Record.Source = src
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return "", err
 	}
-	if err := writeFileSync(o.dir, name, raw); err != nil {
+	tmp, err := writeTemp(o.dir, raw)
+	if err != nil {
 		return "", fmt.Errorf("gate: outbox: %w", err)
 	}
-	o.next++
-	return name, nil
+	defer os.Remove(tmp)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for tries := 0; tries < 1000; tries++ {
+		name := fmt.Sprintf("%020d%s", o.next, outboxExt)
+		o.next++
+		err := os.Link(tmp, filepath.Join(o.dir, name))
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("gate: outbox: %w", err)
+		}
+		if err := syncDir(o.dir); err != nil {
+			return name, fmt.Errorf("gate: outbox: %w", err)
+		}
+		return name, nil
+	}
+	return "", errors.New("gate: outbox: no free name")
 }
 
 // pending is the reports waiting, oldest first.
@@ -172,26 +197,20 @@ func (o *outbox) reject(name string) error {
 	return syncDir(o.dir)
 }
 
-// writeFileSync writes name in dir through a temporary file: written, fsynced, renamed, and the directory fsynced,
-// so the report is either whole on disk or absent.
-func writeFileSync(dir, name string, data []byte) error {
+// writeTemp writes data to a new temporary file in dir and fsyncs it.
+func writeTemp(dir string, data []byte) (string, error) {
 	f, err := os.CreateTemp(dir, outboxTmp)
 	if err != nil {
-		return err
+		return "", err
 	}
-	tmp := f.Name()
 	_, werr := f.Write(data)
 	serr := f.Sync()
 	cerr := f.Close()
 	if err := errors.Join(werr, serr, cerr); err != nil {
-		_ = os.Remove(tmp)
-		return err
+		_ = os.Remove(f.Name())
+		return "", err
 	}
-	if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return syncDir(dir)
+	return f.Name(), nil
 }
 
 // syncDir makes a directory's entries durable. Windows has no directory fsync; there a rename is all there is.

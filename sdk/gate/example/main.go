@@ -52,6 +52,7 @@ type fileGate struct {
 	appliedRoot string
 	out         io.Writer
 
+	desc    gate.Description // what Describe read: the description Run registered
 	applied *gate.Grant
 }
 
@@ -65,9 +66,12 @@ func (g *fileGate) Describe(context.Context) (gate.Description, error) {
 		return d, err
 	}
 	if d.Subject.RootFn == gate.RootMerkle1 && d.Subject.Root == "" {
-		d.Subject.Root, err = gate.Root(d.Items, d.Subject.Facts) // a merkle/1 root is the gate's to compute
+		if d.Subject.Root, err = gate.Root(d.Items, d.Subject.Facts); err != nil { // a merkle/1 root is the gate's to compute
+			return d, err
+		}
 	}
-	return d, err
+	g.desc = d
+	return d, nil
 }
 
 func (g *fileGate) Provenance(context.Context) (gate.Provenance, error) { return g.prov, nil }
@@ -123,19 +127,28 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "%s %s: not applied\n", res.Change.ID, res.State)
 		return 1
 	}
-	// The deploy step said what it applied: when it is not what was cleared, the gate reports it.
-	if g.appliedRoot != "" && g.applied.Claims != nil && g.appliedRoot != g.applied.Claims.Subjects.TreeRoot &&
-		g.appliedRoot != g.applied.Claims.Subjects.PlanDigest {
-		d, _ := g.Describe(ctx)
-		rep := gate.Report{Principal: *proposer, Target: d.Subject.Kind + ":" + d.Subject.Root,
-			Result: "applied a different root", App: d.Target.App, ChangeID: g.applied.ChangeID,
-			Destination: gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}}
-		if err := r.DigestMismatch(ctx, rep, d.Subject.Root, g.appliedRoot); err != nil {
-			fmt.Fprintln(stderr, "example: reporting:", err)
+	// The deploy step said what it applied: when it is not what was cleared, the gate reports it, about the very
+	// description Run registered.
+	if g.appliedRoot != "" && g.applied.Claims != nil {
+		cleared := g.applied.Claims.Subjects.PlanDigest
+		if cleared == "" {
+			cleared = g.applied.Claims.Subjects.TreeRoot
+		}
+		if bare(g.appliedRoot) != bare(cleared) {
+			d := g.desc
+			rep := gate.Report{Principal: *proposer, Target: d.Subject.Kind + ":" + d.Subject.Root,
+				Result: "applied a different root", App: d.Target.App, ChangeID: g.applied.ChangeID,
+				Destination: gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}}
+			if err := r.DigestMismatch(ctx, rep, bare(cleared), bare(g.appliedRoot)); err != nil {
+				fmt.Fprintln(stderr, "example: reporting:", err)
+				return 1
+			}
+			fmt.Fprintf(stdout, "reported digest-mismatch for %s\n", g.applied.ChangeID)
 			return 1
 		}
-		fmt.Fprintf(stdout, "reported digest-mismatch for %s\n", g.applied.ChangeID)
-		return 1
 	}
 	return 0
 }
+
+// bare is a sha256 without its optional "sha256:" prefix: the two forms name one digest.
+func bare(d string) string { return strings.TrimPrefix(d, "sha256:") }

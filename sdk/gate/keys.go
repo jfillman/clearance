@@ -7,13 +7,18 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jfillman/clearance/internal/token"
 )
 
-// Token and grant-feed verification against the core's keys (GET /v1/keys). The key set is fetched once and cached;
-// a token or feed signed by a key id the cache does not hold refetches it once (the core rotated its key), and
-// whatever the refetch holds is final for that verification.
+// Token and grant-feed verification against the core's keys (GET /v1/keys). The key set is cached for keyTTL; a
+// token or feed signed by a key id the cached set does not hold refetches it once (the core rotated its key), and
+// whatever the refetch holds is final for that verification. A key the core stops publishing is dropped at the next
+// fetch: at most keyTTL later, or sooner when a rotation is noticed.
+
+// keyTTL is how long a fetched key set is used before it is fetched again.
+const keyTTL = 5 * time.Minute
 
 // The verification errors, told apart with errors.Is. Every one of them means: do not act on this token or feed.
 var (
@@ -29,29 +34,35 @@ var (
 
 type keyCache struct {
 	fetch func(context.Context) (token.KeySet, error)
+	now   func() time.Time
 
-	mu   sync.Mutex
-	keys token.KeySet
+	mu      sync.Mutex
+	keys    token.KeySet
+	gen     uint64 // counts fetches, so concurrent misses refetch once
+	fetched time.Time
 }
 
-func (k *keyCache) get(ctx context.Context, refresh bool) (token.KeySet, error) {
+// get is the key set to verify with and its generation. stale, when non-zero, is a generation that missed a key: it
+// is refetched unless another caller already fetched past it.
+func (k *keyCache) get(ctx context.Context, stale uint64) (token.KeySet, uint64, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.keys != nil && !refresh {
-		return k.keys, nil
+	fresh := k.keys != nil && k.now().Sub(k.fetched) < keyTTL
+	if fresh && (stale == 0 || k.gen > stale) {
+		return k.keys, k.gen, nil
 	}
 	ks, err := k.fetch(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("gate: fetching the core's keys: %w", err)
+		return nil, 0, fmt.Errorf("gate: fetching the core's keys: %w", err)
 	}
-	k.keys = ks
-	return ks, nil
+	k.keys, k.fetched = ks, k.now()
+	k.gen++
+	return ks, k.gen, nil
 }
 
-// withKeys runs verify with the cached keys, and once more with freshly fetched keys when it fails with an unknown
-// key id.
+// withKeys runs verify with the cached keys, and once more with a refetched set when it fails with an unknown key id.
 func (k *keyCache) withKeys(ctx context.Context, verify func(token.KeySet) error) error {
-	ks, err := k.get(ctx, false)
+	ks, gen, err := k.get(ctx, 0)
 	if err != nil {
 		return err
 	}
@@ -59,7 +70,7 @@ func (k *keyCache) withKeys(ctx context.Context, verify func(token.KeySet) error
 	if !errors.Is(err, token.ErrUnknownKey) {
 		return err
 	}
-	if ks, err = k.get(ctx, true); err != nil {
+	if ks, _, err = k.get(ctx, gen); err != nil {
 		return err
 	}
 	return verify(ks)

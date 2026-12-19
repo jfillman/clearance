@@ -204,19 +204,23 @@ func TestCoreOutage(t *testing.T) {
 		t.Fatalf("outbox %v", n)
 	}
 
-	// Tier 2, holding, then the core goes down: held.
+	// Tier 2, holding, then the core goes down once the gate waits on it: held.
 	proxy.Set(coretest.Up)
 	g = tree(head('d'), "pending")
-	go func() {
-		time.Sleep(time.Second)
-		proxy.Set(coretest.Down)
-	}()
+	proxy.Drop(func(r *http.Request) bool {
+		if strings.HasSuffix(r.URL.Path, "/wait") {
+			proxy.Set(coretest.Down)
+			return true
+		}
+		return false
+	})
 	res, err = r.Run(ctxFor(t, 3*time.Second), g)
 	if !errors.Is(err, ErrNoDecision) || res == nil || res.Proceed || res.Change.Tier != 2 || g.applied.Load() != 0 {
 		t.Fatalf("tier 2: %+v %v", res, err)
 	}
 
 	// Tier 1, cleared, and the core unreachable for every read after the registration: allow-and-record.
+	proxy.Drop(nil)
 	proxy.Set(coretest.Up)
 	proxy.Drop(func(r *http.Request) bool { return r.Method == http.MethodGet || r.URL.Path == "/v1/records" })
 	g = tree(head('e'), "pass")
@@ -372,6 +376,22 @@ func TestOutboxRejectedReportMovesAside(t *testing.T) {
 	good.Destination.Cluster = "workload"
 	if err := r.UntracedApply(ctx, good, "user:mallory"); err != nil {
 		t.Fatal(err)
+	}
+	// A refusal is the caller's only for its own report: one queued earlier that the core refuses now is not the
+	// error of the report queued after it.
+	proxy := coretest.NewProxy(t, core.URL)
+	r2 := runner(t, proxy.URL, "", nil)
+	proxy.Set(coretest.Down)
+	if err := r2.UntracedApply(ctx, bad, "user:mallory"); err != nil {
+		t.Fatalf("queued while down: %v", err)
+	}
+	proxy.Set(coretest.Up)
+	time.Sleep(300 * time.Millisecond) // past the breaker's cooldown
+	if err := r2.UntracedApply(ctx, good, "user:mallory"); err != nil {
+		t.Fatalf("the good report got: %v", err)
+	}
+	if ents, err := os.ReadDir(filepath.Join(r2.box.dir, outboxRejected)); err != nil || len(ents) != 1 {
+		t.Fatalf("rejected/: %v %v", ents, err)
 	}
 }
 

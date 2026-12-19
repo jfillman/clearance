@@ -19,6 +19,9 @@
 //		Core:      gate.ClientOptions{BaseURL: url, Token: gate.ServiceAccountToken(""), Provider: "db-gate"},
 //		OutboxDir: "/var/lib/db-gate/outbox",
 //	})
+//	if err != nil {
+//		return err // no outbox, a bad URL, a looser outage table
+//	}
 //	res, err := r.Run(ctx, myGate) // flush the outbox, describe, register, wait, verify, Apply
 //	switch {
 //	case errors.Is(err, gate.ErrNoDecision): // ctx ended first: nothing was decided, nothing may land

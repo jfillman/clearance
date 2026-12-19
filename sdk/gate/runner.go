@@ -96,7 +96,7 @@ func New(cfg Config) (*Runner, error) {
 	if r.now == nil {
 		r.now = time.Now
 	}
-	r.keys = &keyCache{fetch: r.fetchKeys}
+	r.keys = &keyCache{fetch: r.fetchKeys, now: r.now}
 	return r, nil
 }
 
@@ -159,11 +159,13 @@ func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, e
 	return &a.ClearanceAnswer, nil
 }
 
-// wait long-polls until the state is not known ("": reads the decided change once). stop, when set, is asked at each failed attempt with the time the
-// core became unreachable; true ends the wait with since set and no answer. since is also set when ctx ends during an
-// outage.
-func (r *Runner) wait(ctx context.Context, id, known string, stop func(since time.Time) bool) (*client.WaitAnswer, time.Time, error) {
+// wait long-polls until the state is not known ("": reads the decided change once). stop, when set, is asked at each
+// attempt that failed because the core was unreachable, with the time it became unreachable and the last answer the
+// core gave (nil when none); true ends the wait with since set and no answer. since is also set when ctx ends during
+// an outage. An answer from the core (a 429 or one that does not decode included) ends the outage.
+func (r *Runner) wait(ctx context.Context, id, known string, stop func(since time.Time, last *client.WaitAnswer) bool) (*client.WaitAnswer, time.Time, error) {
 	var since time.Time
+	var last *client.WaitAnswer
 	for n := 0; ; {
 		var a *client.WaitAnswer
 		var err error
@@ -178,6 +180,7 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 		switch {
 		case err == nil:
 			n = 0
+			last = a
 			if !since.IsZero() {
 				since = time.Time{}
 				_ = r.Flush(ctx)
@@ -188,17 +191,19 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 			continue // the long-poll ended with nothing new: a timeout is not a decision
 		case ctx.Err() != nil:
 			return nil, since, fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
-		case errors.Is(err, client.ErrCoreUnavailable) || errors.Is(err, client.ErrRateLimited) ||
-			errors.Is(err, client.ErrBadResponse) || errors.Is(err, client.ErrToken):
-			// waited out: the change is still whatever the core says it is
+		case errors.Is(err, client.ErrCoreUnavailable):
+			if since.IsZero() {
+				since = r.now()
+			}
+			if stop != nil && stop(since, last) {
+				return nil, since, nil
+			}
+		case errors.Is(err, client.ErrRateLimited) || errors.Is(err, client.ErrBadResponse):
+			since = time.Time{} // the core answered: it is reachable, and the change is still what it said
+		case errors.Is(err, client.ErrToken):
+			// the gate's own credential failed: nothing was sent, and nothing is known about the core
 		default:
 			return nil, time.Time{}, err // a 4xx: the change is unknown or not this caller's
-		}
-		if errors.Is(err, client.ErrCoreUnavailable) && since.IsZero() {
-			since = r.now()
-		}
-		if !since.IsZero() && stop != nil && stop(since) {
-			return nil, since, nil
 		}
 		if !pause(ctx, n) {
 			return nil, since, fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
@@ -241,7 +246,7 @@ func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
 	ch, since, err := r.register(ctx, &d, p)
 	if err != nil {
 		if !since.IsZero() { // the core was never reached: the tier is unknown, the change was held
-			if qerr := r.degraded(&d, p, nil, "deny", since); qerr != nil {
+			if qerr := r.degraded(&d, p, nil, -1, "deny", since); qerr != nil {
 				return nil, errors.Join(err, qerr)
 			}
 		}
@@ -252,25 +257,33 @@ func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
 	if ch.State == "holding" {
 		known = "holding"
 	}
-	allowed := false
-	ans, since, err := r.wait(ctx, ch.ID, known, func(time.Time) bool {
-		allowed = r.outageAction(ch.Tier, ch.Outage) == OutageAllowAndRecord
+	allowed, tier := false, ch.Tier
+	ans, since, err := r.wait(ctx, ch.ID, known, func(_ time.Time, last *client.WaitAnswer) bool {
+		state, action := ch.State, ch.Outage
+		if last != nil {
+			state = last.State
+			if last.Tier != ch.Tier { // re-classified since it registered: its own action was for the old tier
+				tier, action = last.Tier, ""
+			}
+		}
+		// Only a change the core has not refused may land under the rule: holding, or cleared with no token read yet.
+		allowed = (state == "holding" || state == "cleared") && r.outageAction(tier, action) == OutageAllowAndRecord
 		return allowed
 	})
 	switch {
 	case err != nil:
 		if !since.IsZero() {
-			if qerr := r.degraded(&d, p, ch, "deny", since); qerr != nil {
+			if qerr := r.degraded(&d, p, ch, tier, "deny", since); qerr != nil {
 				return res, errors.Join(err, qerr)
 			}
 		}
 		return res, err
 	case allowed:
-		if err := r.degraded(&d, p, ch, "allow", since); err != nil {
+		if err := r.degraded(&d, p, ch, tier, "allow", since); err != nil {
 			return res, err // not recorded durably: do not land it
 		}
 		res.Proceed = true
-		res.Grant = &Grant{ChangeID: ch.ID, Tier: ch.Tier, Degraded: true}
+		res.Grant = &Grant{ChangeID: ch.ID, Tier: tier, Degraded: true}
 		return r.apply(ctx, g, res)
 	}
 	res.State = ans.State

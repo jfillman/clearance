@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -25,6 +26,17 @@ func changeRequest(d *Description, p Provenance) (*client.ChangeRequest, error) 
 	if p.Proposer == "" {
 		return nil, errors.New("gate: Provenance.Proposer is required")
 	}
+	// The mapping reads facts and attrs as JSON decodes them; a gate may have built them from Go types
+	// (map[string]string, []string). Read them as the core will: through their JSON.
+	raw, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	var wire Description
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return nil, err
+	}
+	d = &wire
 	req := &client.ChangeRequest{
 		App: d.Target.App, Env: d.Target.Environment, Cluster: d.Target.Scope,
 		Repo: d.Source.Repo, PR: d.Source.PR, Head: d.Source.Commit, Base: d.Source.Base,

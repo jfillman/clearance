@@ -145,18 +145,19 @@ func (r *Runner) exception(ctx context.Context, rep Report, x map[string]any) er
 // queue puts a report in the outbox and sends the outbox.
 func (r *Runner) queue(ctx context.Context, req client.RecordRequest) error {
 	req.Provider = r.provider
-	if _, err := r.box.put(req, r.provider); err != nil {
+	name, err := r.box.put(req, r.provider)
+	if err != nil {
 		return err
 	}
-	if err := r.Flush(ctx); err != nil && !waiting(err) {
-		return err
-	}
-	return nil
+	// Only this report's own outcome is the caller's: recorded (nil), refused for good, or not reached yet (nil: it
+	// waits on disk). Another report's refusal is in rejected/ and in what Flush returns.
+	out, _ := r.flush(ctx)
+	return out[name]
 }
 
 // degraded puts a deploy.degraded report in the outbox (not sent here: the core was just unreachable) for a change the
-// gate allowed (decision allow) or held (deny) without the core, over the window [since, now].
-func (r *Runner) degraded(d *Description, p Provenance, ch *Change, decision string, since time.Time) error {
+// gate allowed (decision allow) or held (deny) without the core, over the window [since, now]; tier -1 is unknown.
+func (r *Runner) degraded(d *Description, p Provenance, ch *Change, tier int, decision string, since time.Time) error {
 	dest, err := descriptionDestination(d)
 	if err != nil {
 		return err
@@ -173,7 +174,8 @@ func (r *Runner) degraded(d *Description, p Provenance, ch *Change, decision str
 		Outage:      map[string]any{"from": since.UTC().Format(time.RFC3339), "to": now.UTC().Format(time.RFC3339)}}
 	if ch != nil {
 		ev.Change = map[string]any{"id": ch.ID}
-		tier := ch.Tier
+	}
+	if tier >= 0 {
 		ev.Tier = &tier
 	}
 	_, err = r.box.put(client.RecordRequest{Provider: r.provider, Kind: "deploy.degraded", Record: ev}, r.provider)
@@ -198,16 +200,25 @@ func descriptionDestination(d *Description) (map[string]any, error) {
 // the rest for the next one. Run flushes at its start and whenever the core answers again after an outage; a gate
 // should also flush at start and from time to time.
 func (r *Runner) Flush(ctx context.Context) error {
+	_, err := r.flush(ctx)
+	return err
+}
+
+// flush is Flush, with each report's own outcome by name: nil when the core recorded it, its error when it was
+// refused for good or could not be read. A report the flush did not reach has no entry.
+func (r *Runner) flush(ctx context.Context) (map[string]error, error) {
 	r.box.sendMu.Lock()
 	defer r.box.sendMu.Unlock()
+	out := map[string]error{}
 	names, err := r.box.pending()
 	if err != nil {
-		return fmt.Errorf("gate: outbox: %w", err)
+		return out, fmt.Errorf("gate: outbox: %w", err)
 	}
 	var errs []error
 	for _, name := range names {
 		req, err := r.box.read(name)
 		if err != nil {
+			out[name] = err
 			errs = append(errs, err)
 			continue
 		}
@@ -216,20 +227,22 @@ func (r *Runner) Flush(ctx context.Context) error {
 		switch {
 		case err == nil:
 			if err := r.box.remove(name); err != nil {
-				return errors.Join(append(errs, err)...)
+				return out, errors.Join(append(errs, err)...)
 			}
+			out[name] = nil
 		case waiting(err) || ctx.Err() != nil:
-			return errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
+			return out, errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
 		case errors.As(err, &apiErr):
 			if rerr := r.box.reject(name); rerr != nil {
-				return errors.Join(append(errs, err, rerr)...)
+				return out, errors.Join(append(errs, err, rerr)...)
 			}
-			errs = append(errs, fmt.Errorf("gate: the core refused report %s (moved to %s/): %w", name, outboxRejected, err))
+			out[name] = fmt.Errorf("gate: the core refused report %s (moved to %s/): %w", name, outboxRejected, err)
+			errs = append(errs, out[name])
 		default: // an answer that did not decode: the core may have recorded it; the replay is de-duplicated
-			return errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
+			return out, errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
 		}
 	}
-	return errors.Join(errs...)
+	return out, errors.Join(errs...)
 }
 
 // waiting is an error that leaves a report in the outbox for the next flush.
