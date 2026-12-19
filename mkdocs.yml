@@ -49,8 +49,8 @@ not_in_nav: |
 theme:
   name: material
   font: false
-  logo: assets/clearance-logo.svg
-  favicon: assets/clearance-logo.svg
+  logo: assets/clearance-mark.svg
+  favicon: assets/clearance-mark.svg
 plugins:
   - techdocs-core
 extra_css:
