@@ -1,3 +1,19 @@
+---
+summary: "The Go gate SDK, sdk/gate (beta): what a gate implements, and the registration, waiting, verification, outage rule and outbox it gets."
+brief: >-
+  A deployment gate implements two methods, Describe and Provenance, and optionally Apply. The sdk/gate package
+  does the rest with the core's own code: canonical hashing and merkle/1 roots held to the golden vectors,
+  registering manifest-tree and terraform-plan changes, a resumable wait where a timeout is never a decision,
+  token and grant-feed verification against the core's keys, and sign-in with a service-account token or GitHub
+  Actions or GitLab CI OIDC. While the core is unreachable, a change of unknown tier is held, and a known tier gets
+  the stricter of the gate's tighten-only action and the change's own. Every deploy.exception and deploy.degraded
+  report goes through a durable outbox, replayed in order and de-duplicated by the core. sdk/gate/example is a
+  whole gate built from it. The package is Beta.
+audience: [author]
+depth: 2
+component: sdk
+---
+
 # The Go gate SDK (`sdk/gate`, SDK-3)
 
 Status: **Built, Beta** ([consumers.md](consumers.md#stability)). The package's exported API may change in a minor
