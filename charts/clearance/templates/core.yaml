@@ -322,6 +322,16 @@ spec:
             - name: CLEARANCE_PACKET_READS_PER_HOUR
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.core.recordsRateLimit }}
+            {{- if not (eq (toString .perSecond) "" "<nil>") }}
+            - name: CLEARANCE_RECORDS_RATE
+              value: {{ .perSecond | toString | quote }}
+            {{- end }}
+            {{- if not (eq (toString .burst) "" "<nil>") }}
+            - name: CLEARANCE_RECORDS_BURST
+              value: {{ .burst | int64 | toString | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.gate.agentLogins }}
             - name: AGENT_LOGINS
               value: {{ include "clearance.csv" . | quote }}

@@ -148,6 +148,10 @@ func TestMetricsWriteTheLedgerOnlyWhenItIsOn(t *testing.T) {
 	if !strings.Contains(m, `clearance_gate_holding{reason="evidence-wait"} 0`+"\n") || !strings.Contains(m, `clearance_gate_holding{reason="approvals"} 0`+"\n") {
 		t.Fatalf("no gate holding series:\n%s", m)
 	}
+	// The records POST /v1/records refused (SC-5) are on it too, from the server.
+	if !strings.Contains(m, "# TYPE clearance_records_rejected_total counter\n") {
+		t.Fatalf("no clearance_records_rejected_total in\n%s", m)
+	}
 
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -213,5 +217,22 @@ func TestTheCoreRecordsTheLedgersState(t *testing.T) {
 	}
 	if l := readyz(t, c)["ledger"].(map[string]any); l["state"] != ledger.StateWitnessRejected {
 		t.Fatalf("%v", l)
+	}
+}
+
+// SC-5: CLEARANCE_RECORDS_RATE and CLEARANCE_RECORDS_BURST default to 50 and 500; 0 turns the limit off; a bad value
+// stops the start.
+func TestRecordsLimitFromEnv(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{}))
+	if err != nil || cfg.RecordsLimit.PerSecond != 50 || cfg.RecordsLimit.Burst != 500 {
+		t.Fatalf("defaults %+v %v", cfg.RecordsLimit, err)
+	}
+	if cfg, err = FromEnv(env(map[string]string{"CLEARANCE_RECORDS_RATE": "0"})); err != nil || cfg.RecordsLimit.PerSecond != 0 {
+		t.Fatalf("0: %+v %v", cfg.RecordsLimit, err)
+	}
+	for _, bad := range []map[string]string{{"CLEARANCE_RECORDS_RATE": "-1"}, {"CLEARANCE_RECORDS_BURST": "0"}, {"CLEARANCE_RECORDS_RATE": "fast"}} {
+		if _, err := FromEnv(env(bad)); err == nil {
+			t.Errorf("%v accepted", bad)
+		}
 	}
 }

@@ -22,7 +22,10 @@
 //
 //   - ErrCoreUnavailable (*UnavailableError): the breaker is open, the connection failed, an attempt timed out, or
 //     the core answered 5xx. The caller's outage policy acts on it.
-//   - *APIError: a 4xx; the request is wrong or not allowed. Not retried, does not move the breaker.
+//   - *APIError: a 4xx; the request is wrong or not allowed. Not retried, does not move the breaker. The exception is
+//     429 (errors.Is(err, ErrRateLimited)): the sender is over a rate and the core did not act, so any call is sent
+//     again after its Retry-After, within Options.Retries and the caller's deadline; past them the *APIError carries
+//     RetryAfter, and the caller keeps the request and sends it again after that wait.
 //   - ErrBadResponse (*ResponseError): an answer that does not decode into the route's type (strictly, with Options.StrictResponses).
 //   - ErrToken: the TokenSource failed; nothing was sent.
 //

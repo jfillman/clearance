@@ -32,6 +32,10 @@
 //	                              other is cleared at tier 0, reason unprotected
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
+//	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
+//	                              POST /v1/records' limit per authenticated sender: records a second (default 50; 0 is
+//	                              no limit) and the burst (default 500). Over it a write is 429 with Retry-After and
+//	                              writes nothing (server.ParseRecordsLimit)
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -178,6 +182,9 @@ type Config struct {
 	// PacketReadsPerHour is server.Options.PacketReadsPerHour (CLEARANCE_PACKET_READS_PER_HOUR): 0 the default (60),
 	// negative unlimited.
 	PacketReadsPerHour int
+	// RecordsLimit is POST /v1/records' per-sender rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST, SC-5):
+	// FromEnv's default is server.DefaultRecordsRate and DefaultRecordsBurst; a rate of 0 is no limit.
+	RecordsLimit server.RecordsLimit
 	// DevRecords is server.Options.DevRecords (GET /v1/dev/records): `clearance core --memory --insecure-dev-auth`.
 	// Build refuses it without Memory.
 	DevRecords bool
@@ -347,6 +354,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 			return cfg, errors.New("CLEARANCE_PACKET_READS_PER_HOUR must be a whole number from 1 to 100000")
 		}
 		cfg.PacketReadsPerHour = n
+	}
+	if cfg.RecordsLimit, err = server.ParseRecordsLimit(get("CLEARANCE_RECORDS_RATE", ""), get("CLEARANCE_RECORDS_BURST", "")); err != nil {
+		return cfg, err
 	}
 	parts := []string{get("CLEARANCE_GITHUB_APP_ID", ""), get("CLEARANCE_GITHUB_APP_KEY_FILE", ""),
 		get("CLEARANCE_GITHUB_APP_WEBHOOK_SECRET_FILE", "")}
@@ -707,6 +717,9 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	if wc, ok := c.Store.(store.WrittenCounter); ok {
 		live.written = wc.Written()
 	}
+	if c.Server != nil {
+		live.server = c.Server
+	}
 	if c.Gate != nil {
 		live.gate = c.Gate
 	}
@@ -921,7 +934,8 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
-		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
+		RecordsLimit: cfg.RecordsLimit,
+		Statements:   cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
 		ParseDefinition: parse, Gate: g, Review: rev, Provenance: prov, App: c.App, RunTask: c.RunTask})
 	if err != nil {

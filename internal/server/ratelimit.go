@@ -146,3 +146,74 @@ func parseForwarded(s string) net.IP {
 	}
 	return nil
 }
+
+// senderLimiter is POST /v1/records' limit (SC-5): a token bucket per authenticated sender, the principal a registered
+// provider is matched by (never the client's address), refilled at perSec records a second up to burst. Only a caller
+// that has authenticated and matched a registered provider is charged, so only those can add a bucket. The table is
+// bounded: a bucket left idle long enough to have refilled is the same as a new one, so a sweep drops it; past
+// maxSenders live buckets, a new sender shares the one overflow bucket (a slower write for it, never a lockout, and the
+// table stops growing).
+type senderLimiter struct {
+	mu        sync.Mutex
+	perSec    float64
+	burst     float64
+	buckets   map[string]*bucket
+	overflow  bucket
+	limit     int // most buckets held
+	lastSweep time.Time
+}
+
+// maxSenders bounds the per-sender table. Registered providers are few; the bound is for principal globs that match many.
+const maxSenders = 4096
+
+func newSenderLimiter(perSec float64, burst int) *senderLimiter {
+	return &senderLimiter{perSec: perSec, burst: float64(burst), buckets: map[string]*bucket{}, limit: maxSenders}
+}
+
+// refill is how long an empty bucket takes to be full again: a bucket idle that long holds nothing a new one would not.
+// It is capped at a day (a tiny rate with a large burst would overflow a Duration): a bucket idle for a day is dropped
+// even if it had not quite refilled, which only ever favours a sender that has been quiet that long.
+func (l *senderLimiter) refill() time.Duration {
+	return time.Duration(min(l.burst/l.perSec, 86400) * float64(time.Second))
+}
+
+// allow charges one record to sender's bucket at now. A refused sender is told how long until it has a token.
+func (l *senderLimiter) allow(sender string, now time.Time) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.buckets[sender]
+	if b == nil {
+		if len(l.buckets) >= l.limit && now.Sub(l.lastSweep) >= time.Second {
+			l.sweep(now)
+		}
+		if len(l.buckets) >= l.limit {
+			return l.overflow.take(now, l.perSec, l.burst)
+		}
+		b = &bucket{}
+		l.buckets[sender] = b
+	}
+	ok, wait := b.take(now, l.perSec, l.burst)
+	if idle := l.refill(); now.Sub(l.lastSweep) > max(idle, time.Minute) {
+		l.sweep(now)
+	}
+	return ok, wait
+}
+
+// sweep drops every bucket that has been idle for a full refill. Called with mu held; at most once a refill period (or a
+// minute) in the ordinary path, and at most once a second while the table is full.
+func (l *senderLimiter) sweep(now time.Time) {
+	l.lastSweep = now
+	idle := l.refill()
+	for k, b := range l.buckets {
+		if now.Sub(b.last) >= idle {
+			delete(l.buckets, k)
+		}
+	}
+}
+
+// size is the number of buckets held (tests).
+func (l *senderLimiter) size() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.buckets)
+}
