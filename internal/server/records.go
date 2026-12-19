@@ -514,12 +514,12 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		// The provider's own event id: de-duplicate (O-1, closes R-9). The lock makes the check and the write one step.
 		// Its wait ends with the request's context: a request that gave up while it waited leaves without a lookup.
 		if err := s.eventMu.Lock(r.Context()); err != nil {
-			s.busy(w, prov.Name, "the request ended while it waited for the event lock")
+			gaveUp(w)
 			return
 		}
 		defer s.eventMu.Unlock()
 		if r.Context().Err() != nil {
-			s.busy(w, prov.Name, "the request ended while it waited for the event lock")
+			gaveUp(w)
 			return
 		}
 		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id)

@@ -129,11 +129,24 @@ func (a *admission) enter(ctx context.Context) (release func(), err error) {
 // written.
 func (s *Server) admitRecord(w http.ResponseWriter, r *http.Request, source string) (release func(), ok bool) {
 	release, err := s.admission.enter(r.Context())
-	if err != nil {
+	if errors.Is(err, errBusy) {
 		s.busy(w, source, "no write slot came free within "+s.admission.wait.String())
 		return nil, false
 	}
+	if err != nil {
+		gaveUp(w)
+		return nil, false
+	}
 	return release, true
+}
+
+// gaveUp answers a write whose own request context ended while it waited (the client went away, or the handler's deadline
+// passed): nothing was written. It is not load, so it is not counted as busy and carries no busy body; its Retry-After
+// says only that the same record may be sent again.
+func gaveUp(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", strconv.Itoa(busyRetryAfter))
+	w.Header().Set("Cache-Control", "no-store")
+	writeError(w, http.StatusServiceUnavailable, "the request ended before the record was written; nothing was written")
 }
 
 // busy answers a write the core refused for load: 503 with Retry-After, nothing written, counted as reason busy.

@@ -128,7 +128,7 @@ func TestARequestWhoseContextEndsWhileItWaitsForTheEventLockDoesNoLookup(t *test
 	}
 	// The server sees the client go and the request's context end; it leaves the lock's queue and frees its slot.
 	deadline := time.Now().Add(5 * time.Second)
-	for !strings.Contains(f.rejectedMetrics(t), `reason="busy"} 1`) {
+	for !strings.Contains(f.rejectedMetrics(t), "clearance_records_inflight 0\n") {
 		if time.Now().After(deadline) {
 			t.Fatalf("the request did not give up:\n%s", f.rejectedMetrics(t))
 		}
@@ -141,8 +141,9 @@ func TestARequestWhoseContextEndsWhileItWaitsForTheEventLockDoesNoLookup(t *test
 	if f.inChain(t, "gave-up") {
 		t.Fatal("the record of a request that gave up is in the chain")
 	}
-	if m := f.rejectedMetrics(t); !strings.Contains(m, "clearance_records_inflight 0\n") {
-		t.Errorf("its slot was not freed:\n%s", m)
+	// A client that went away is not load: it is not counted as busy.
+	if m := f.rejectedMetrics(t); strings.Contains(m, `reason="busy"`) {
+		t.Errorf("a request that gave up was counted as busy:\n%s", m)
 	}
 	// The lock works afterwards: the next write looks up once and is written.
 	if code, _, body := f.postRaw(t, observer, "fake-trail", "observation", observation("after", "RunInstances", true)); code != 200 || cs.lookups.Load() != 1 {
@@ -179,5 +180,31 @@ func TestParseRecordsInflight(t *testing.T) {
 		if _, err := server.ParseRecordsInflight(c[0], c[1]); err == nil {
 			t.Errorf("slots %q wait %q accepted", c[0], c[1])
 		}
+	}
+}
+
+// A request whose own context ends while it waits for a slot is not load: it leaves the wait early and is not counted as
+// busy.
+func TestARequestThatGivesUpWaitingForASlotIsNotCountedAsBusy(t *testing.T) {
+	f := inflightFixture(t, server.RecordsInflight{Max: 1, Wait: 10 * time.Second})
+	release := f.core.Server.HoldRecordSlots(1)
+	defer func() { release() }()
+	raw, _ := json.Marshal(map[string]any{"provider": "fake-trail", "kind": "observation", "record": observation("left", "RunInstances", true)})
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", f.srv.URL+"/v1/records", bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+observer)
+	if resp, err := f.srv.Client().Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatalf("answered %d with the slots full", resp.StatusCode)
+	}
+	time.Sleep(time.Second)
+	if m := f.rejectedMetrics(t); strings.Contains(m, `reason="busy"`) {
+		t.Errorf("a request that gave up was counted as busy:\n%s", m)
+	}
+	release()
+	release = func() {}
+	if f.inChain(t, "left") {
+		t.Fatal("the record of a request that gave up is in the chain")
 	}
 }

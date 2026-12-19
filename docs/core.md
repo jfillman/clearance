@@ -151,8 +151,8 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
   **nothing is written**: send the same record again after the wait, as for a 429
   ([provider-protocol.md](provider-protocol.md#the-records-rate)). A 503 **without** `Retry-After` is still the store
   failing, which may or may not have written. The wait for the event lock (the step that makes the duplicate check and
-  the append one) also ends with the request's context: a request that gave up while it waited leaves without a lookup,
-  answered the same busy 503. Each refusal counts in `clearance_records_rejected_total{source, reason="busy"}`, and
+  the append one) also ends with the request's context: a request that gave up while it waited (for a slot or for the
+  lock) leaves without a lookup; it is not load, so it is not counted as busy. Each busy refusal counts in `clearance_records_rejected_total{source, reason="busy"}`, and
   `clearance_records_inflight` shows the slots in use. The per-sender rate keeps one sender in check; this bound keeps
   all of them together from collapsing the write rate: in a load run with no bound, at four times what one core could
   write, each refused write waited the whole 25 s handler deadline and the core wrote less than it did at the lower rate.
@@ -339,7 +339,7 @@ or free text).
 | `clearance_chain_suspect` | gauge | | 1 in chain-suspect (writes refused), else 0. |
 | `clearance_deprecated_use_total` | counter | `item` (a deprecation id from [deprecations.md](deprecations.md)) | Uses of a deprecated item; no series until one is used. |
 | `clearance_records_written_total` | counter | `kind`: the record kind (a closed list: the kinds `POST /v1/records` takes and the core's own; every record of a tool call, whatever its tool, is `tool.call`). `source`: the name of the provider that wrote the record, as registered in `CLEARANCE_PROVIDERS`, or `core` for the core's own records | Records appended to the evidence chain since the core started, counted once their transaction commits. A repeat the core de-duplicates writes nothing and is not counted. `source` is never read from a request, and a series appears with its first record. |
-| `clearance_records_rejected_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `sender-rate` (the sender was over `CLEARANCE_RECORDS_RATE`, 429) or `busy` (no write slot within `CLEARANCE_RECORDS_INFLIGHT_WAIT`, or the request ended while it waited for the event lock, 503 with `Retry-After`) | Writes `POST /v1/records` refused with nothing written. `source` is never read from a request; a series appears with its first refusal. |
+| `clearance_records_rejected_total` | counter | `source`: the registered provider's name, as for `clearance_records_written_total`. `reason`: `sender-rate` (the sender was over `CLEARANCE_RECORDS_RATE`, 429) or `busy` (no write slot within `CLEARANCE_RECORDS_INFLIGHT_WAIT`, 503 with `Retry-After`; a request that ended on its own while it waited is not counted) | Writes `POST /v1/records` refused with nothing written. `source` is never read from a request; a series appears with its first refusal. |
 | `clearance_records_inflight` | gauge | | Writes of `POST /v1/records` in the duplicate lookup and the append now: the slots in use, at most `CLEARANCE_RECORDS_INFLIGHT` (with the bound off, the same count without a ceiling). |
 | `clearance_ledger_state` | gauge | `state`: `current`, `checkpointing`, `witness-unavailable`, `witness-rejected`, `stalled` | The [evidence ledger](#the-evidence-ledger-c-3)'s state, as in `/readyz`: 1 for the current state, 0 for the other four; all five are always written. |
 | `clearance_ledger_pending_records` | gauge | | Chain records not yet under a witnessed checkpoint (`chain - witnessed` in `/readyz`). |

@@ -10,5 +10,9 @@
   sender in this repository does: the Go client waits it out without moving its breaker and then returns
   `*client.UnavailableError` with `RetryAfter`; the Python client does the same (`CoreUnavailable.retry_after`); the Argo CD
   agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push send the record again until it is
-  written ([provider-protocol.md](docs/provider-protocol.md#a-busy-core)). `tools/recordload` waits for the old witness to
+  written ([provider-protocol.md](docs/provider-protocol.md#a-busy-core)). **Client behaviour change, every call:** the Go
+  and Python clients now treat any 503 that carries a `Retry-After` above 0 (on any route, from the core or a proxy in
+  front of it) as an answer, not an outage: it is waited out within the retries and does not move the breaker, and past
+  them it is still `ErrCoreUnavailable` / `CoreUnavailable`, now with the wait. A 503 without `Retry-After` is unchanged.
+  A write whose own request ended while it waited (the client went away) is answered without being counted as busy. `tools/recordload` waits for the old witness to
   exit and its address to be free before it starts the next, and reports the p99 of refused writes.

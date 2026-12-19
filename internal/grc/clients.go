@@ -215,6 +215,7 @@ func (l *Ledger) send(ctx context.Context, tok string, body []byte, kind string)
 	// A 429, or a 503 with Retry-After (the core is busy, SC-9): nothing was written.
 	if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); resp.StatusCode == http.StatusTooManyRequests ||
 		(resp.StatusCode == http.StatusServiceUnavailable && ra != "") {
+		// Whole seconds only: an HTTP-date Retry-After (the core never sends one) falls back to 1 s, unlike the Go client.
 		secs, perr := strconv.Atoi(ra)
 		if perr != nil || secs < 1 {
 			secs = 1
