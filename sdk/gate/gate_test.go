@@ -577,3 +577,34 @@ func TestOutageUsesTheLatestTier(t *testing.T) {
 		t.Fatalf("tier %d after 2, 3, 2", tier)
 	}
 }
+
+// The core refuses a report and it cannot be moved to rejected/: the caller still hears of the refusal (and of the
+// failed move), and the report stays pending, to be moved by a later flush.
+func TestRefusedReportThatCannotBeMoved(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"type":"about:blank","title":"refused","status":422,"detail":"not a report this core takes"}`))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	r, err := New(Config{Core: ClientOptions{BaseURL: srv.URL, Token: client.StaticToken("user:ops"), Provider: "example-gate",
+		Timeout: 2 * time.Second}, OutboxDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// rejected/ cannot be made: a file has its name.
+	if err := os.WriteFile(filepath.Join(dir, outboxRejected), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rep := Report{Principal: "user:ops", Target: "apps/v1/Deployment/shop-prod/shop", Result: "applied without a grant",
+		Destination: Destination{Cluster: "workload", Environment: "prod"}}
+	err = r.OutOfBand(context.Background(), rep, []ObjectRef{{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "shop-prod", Name: "shop"}})
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) || !strings.Contains(err.Error(), "not moved") {
+		t.Fatalf("queue: %v", err)
+	}
+	if left, _ := r.box.pending(); len(left) != 1 {
+		t.Fatalf("pending %v", left)
+	}
+}

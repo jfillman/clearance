@@ -25,7 +25,9 @@ import (
 // seq a zero-padded counter that only grows, nonce random hex. Two runners on one directory (or a directory a crash
 // rolled back) can pick the same seq, after the other's report has left it as well as before; the nonce keeps every
 // name unique, so no report, pending or in rejected/, is ever overwritten or removed by another's send. A write in
-// progress is a .tmp file, removed at open once stale. Reports of two runners interleave by seq.
+// progress is a .tmp file, removed at open once stale. Order holds within one runner's reports only: each runner
+// has its own counter and its own send lock, so two runners on one directory interleave and may both send a report
+// (the core records it once). One runner should own a directory.
 
 const (
 	outboxExt      = ".json"

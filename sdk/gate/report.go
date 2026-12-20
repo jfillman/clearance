@@ -249,8 +249,9 @@ func (r *Runner) flush(ctx context.Context) (map[string]error, error) {
 		case waiting(err) || ctx.Err() != nil:
 			return out, errors.Join(append(errs, fmt.Errorf("gate: outbox %s waits: %w", name, err))...)
 		case errors.As(err, &apiErr):
-			if rerr := r.box.reject(name); rerr != nil {
-				return out, errors.Join(append(errs, err, rerr)...)
+			if rerr := r.box.reject(name); rerr != nil { // refused all the same: it stays pending, to be moved next time
+				out[name] = fmt.Errorf("gate: the core refused report %s (not moved to %s/: %w): %w", name, outboxRejected, rerr, err)
+				return out, errors.Join(append(errs, out[name])...)
 			}
 			out[name] = fmt.Errorf("gate: the core refused report %s (moved to %s/): %w", name, outboxRejected, err)
 			errs = append(errs, out[name])

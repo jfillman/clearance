@@ -272,7 +272,7 @@ func (r *Runner) finalFlush(ctx context.Context) {
 }
 
 func (r *Runner) run(ctx context.Context, g Gate) (*Result, error) {
-	_ = r.Flush(ctx) // replay at start; whatever cannot be sent stays for the next flush
+	_ = r.Flush(ctx) // replay at start: what cannot be sent yet stays for the next flush, what is refused goes to rejected/
 	d, err := g.Describe(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("gate: Describe: %w", err)

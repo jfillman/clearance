@@ -147,9 +147,10 @@ too. An outage, a rate limit or the context ending stops the flush and leaves th
 `Run` makes return nothing to its caller, and a later `Flush` does not name a report already moved: watch `rejected/`
 (a file there is a report the core will never have), and log the error of every `Flush` the gate calls itself.
 
-Two runners may share one outbox directory: names carry a random nonce and a file is linked into place only under a
-name no other file has, so neither overwrites or removes the other's reports, pending or rejected, though their
-reports interleave.
+One runner should own an outbox directory. Two may share one without losing a report: names carry a random nonce and
+a file is linked into place only under a name no other file has, so neither overwrites or removes the other's
+reports, pending or rejected. But order holds only within each runner's own reports (the counters are each runner's
+own), and two flushing at once may both send a report, which the core records once (`source.event_id`).
 
 ## Reports
 
