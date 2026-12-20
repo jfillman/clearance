@@ -53,7 +53,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | Route | Who may call | What it does |
 |---|---|---|
 | `POST /access/v1/evaluation` | a registered provider | Decide one AuthZEN 1.0 access evaluation (`tool.call`, `session.spawn`, `session.open`, `model.call`) and record the decision, sealed by the core. A provider registered with `profile: foreign` sends a plain AuthZEN request instead and always gets a 200 ([the foreign profile](#the-foreign-profile-gw-2)). |
-| `GET /.well-known/authzen-configuration` | anyone | AuthZEN 1.0 PDP metadata: `policy_decision_point` and `access_evaluation_endpoint`, the URLs of the request that asked (the scheme is `https` for a TLS request or one a proxy forwarded with `X-Forwarded-Proto: https`). Beta. See [the foreign profile](#the-foreign-profile-gw-2). |
+| `GET /.well-known/authzen-configuration` | anyone | AuthZEN 1.0 PDP metadata: `policy_decision_point` and `access_evaluation_endpoint`, from `CLEARANCE_AUTHZEN_PUBLIC_URL` (404 when it is unset). Beta. See [the foreign profile](#the-foreign-profile-gw-2). |
 | `POST /v1/decisions/{id}/outcome` | the provider that asked for the decision | The call's result, effect (a pull request's receipt) and receipt, once per allowed decision. |
 | `POST /v1/records` | a registered provider | One of the provider's own records: `session.open`, `run.launch`, `run.delete`, `run.finish`, `human.answer`, `session.freeze`, `session.end`, `trigger.hold`, `trigger.release`, `tool.call` (an outage read, `coverage-unavailable`), `deploy.outcome` (with `release: {id}`, and the gate sets the named change's `outcome`: [gate.md](gate.md#the-release-record-join-g-argo-6-built)), `deploy.exception`, `deploy.degraded` (the last two checked and acted on by the gate, C-6: [gate.md](gate.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)), `federated.decision` (another gateway's PDP decision, observed by a federated source such as the [Traefik Hub adapter](federate-traefik-hub.md); Unverified), and, for a provider registered for them, the observation kinds `observation`, `assessment`, `resolution`, `observation.health` ([evidence.md](evidence.md#observations-clearanceevidencev11-o-1)) and `grc.push`, `grc.report` (what the [GRC push](grc-push.md) sent to a hub; claimed). A record that names its own event (`source.event_id`) is de-duplicated: a repeat answers `200` with the first record's reference and `duplicate: true`. |
 | `PUT /v1/definitions` | the provider registered with `definitions: true` | The provider's whole set of cluster-pinned agent definitions replaces the core's; its optional `bundled` list is the definitions that ship with the provider itself. The core decides each pin and records each change once (`definition.load`, `definition.unload`, `definition.reject`). |
@@ -116,8 +116,11 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
   suite.
 - `profile` is `native` (the default) or `foreign`: the request profile of `POST /access/v1/evaluation` for this
   provider ([the foreign profile](#the-foreign-profile-gw-2)). `subjects` are the globs of the agent identities a
-  `foreign` provider may assert as `subject.id`; it is required with `foreign` (and `*` is refused: that would be every
-  identity), and refused without it. An assurance provider has neither. Beta.
+  `foreign` provider may assert as `subject.id`; it is required with `foreign` and refused without it. Each glob begins
+  with a literal `spiffe://<trust-domain>/` with no wildcard in the trust domain (an identity is accepted only from the
+  trust domains the provider names), or, for an identity that is not a SPIFFE ID, with a literal that is not the start of
+  `spiffe://` (`agent:*`, `alice`); a glob that begins with a wildcard (`*`, `**`, `?*`, `spiffe://*`) fails start-up. An
+  assurance provider has neither. Beta.
 
 ### The foreign profile (GW-2)
 
@@ -140,18 +143,21 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   (same two places) says the gateway sent only part of them.
 - **The agent.** `subject.id` is the agent's identity as the gateway verified it, and the record says the gateway
   asserted it (`principal` is claimed; the verified `caller` names the gateway). It must match one of the provider's
-  `subjects` globs. The core resolves it to a loaded agent definition: a SPIFFE ID `spiffe://<trust-domain>/ns/<ns>/sa/<sa>`
+  `subjects` globs, and a SPIFFE ID's trust domain must be the one that glob names (`subject-not-permitted` otherwise, so
+  `spiffe://other.example/ns/a/sa/b` never resolves to the local `a/b`). The core resolves it to a loaded agent definition: a SPIFFE ID `spiffe://<trust-domain>/ns/<ns>/sa/<sa>`
   to the definition whose `identity.serviceAccount` is `<ns>/<sa>`, and any other identity to the definition whose
   `identity.subjects` (a new optional list of exact strings in the agent-definition schema) lists it.
   No definition, or two, is a deny (`unknown-agent`, `ambiguous-agent`). The agent's kind, tier ceiling, tools, repository
   and path scope and profile sections come from the definition; the clock is the core's.
-- **What is not evaluated.** The rules that read a gateway's session are skipped: `R004` (session expiry), `R005`
+- **What is not evaluated.** The rules that read a gateway's session are skipped: `R001` (whose session it is: the
+  decision's session is made for the call, so the check would always pass), `R004` (session expiry), `R005`
   (breaker), `R009` (tool-call budget), `R010` (GitHub budget) and `R011` (pull-request budget). The record lists each
   in `skipped_rules` with the reason `foreign-profile`. Tiers, tripwires, tool grants, path, repository, service and
   field scope, policy bundles and their documents apply as for any call. A bundle's own rule that reads session state
   reads a session with the definition's limits and nothing used.
 - **A call that needs a person is refused**, as `approval-required`: a gateway that cannot wait cannot hold the call.
-  Today that is `human.request`, the tool that waits for a person's answer.
+  `approval-required` is returned only for tools that wait on a person; today that is `human.request`, and the core
+  escalates no other tool call to a person, so a gateway should not expect it anywhere else.
 - **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
   reads a repository, writes files or targets an environment), the decision is a deny, `args-truncated`. The record's
   `args_complete` says `false` either way.
@@ -169,10 +175,15 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   (`tool: foreign.unparsable`). The new fields are evidence-schema revision 10
   ([evidence.md](evidence.md#the-foreign-profile-fields-revision-10-gw-2-oc-1)).
 - **Discovery.** `GET /.well-known/authzen-configuration` needs no authentication and answers
-  `{"policy_decision_point": "https://<host>", "access_evaluation_endpoint": "https://<host>/access/v1/evaluation"}`
-  for the host the request named. It is not cached (`Cache-Control: no-store`).
-- **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2). A foreign
-  gateway authenticates as any provider does, with a workload token the core accepts; the Envoy adapter does so for you
+  `{"policy_decision_point": "<url>", "access_evaluation_endpoint": "<url>/access/v1/evaluation"}` with `<url>` the
+  `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`): an `https` base URL with no path, query or credentials; a
+  value that is not one stops the core starting. Unset, the route is 404. Nothing is taken from the request (no `Host`, no
+  `X-Forwarded-Proto`).
+- **Operator note: the records rate.** An unparsable foreign request is recorded (a native one is a 400 with no record), so
+  an authenticated gateway adds records at the rate it sends requests. The body is capped (8 MiB) and the caller is a
+  registered provider, but there is no per-provider limit on this route yet.
+- **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2) is its
+  own work package, GW-5. A foreign gateway authenticates as any provider does, with a workload token the core accepts; the Envoy adapter does so for you
   ([the ext\_authz adapter](#the-ext_authz-adapter-gw-3)).
 
 ### The ext\_authz adapter (GW-3)
@@ -398,6 +409,7 @@ All configuration comes from the environment. An empty variable counts as unset.
 | `CLEARANCE_OIDC_USER_CLAIM` | Default `email`. |
 | `CLEARANCE_OIDC_ALLOWED_USERS` | Comma-separated globs on that claim. Required with an issuer, because a valid token from an issuer that federates GitHub could belong to anyone with a GitHub account. |
 | `CLEARANCE_FOREIGN_ISSUER`, `CLEARANCE_FOREIGN_CLUSTER`, `CLEARANCE_FOREIGN_SERVICE_ACCOUNTS`, `CLEARANCE_FOREIGN_JWKS_URL` | Another cluster's service-account issuer, its name, the `<namespace>/<sa>` globs it may use, and its JWKS (default `<issuer>/jwks.json`). These were `TOWER_*` before v0.29.0. |
+| `CLEARANCE_AUTHZEN_PUBLIC_URL` | The `https` base URL (no path, query or credentials) that `GET /.well-known/authzen-configuration` names as the policy decision point; unset, that route is 404 and the core never takes the address from a request. A value that is not such a URL stops the core starting. Chart: `authzen.publicURL`. |
 | `CLEARANCE_FOREIGN_CLUSTERS` | Several other clusters, as a JSON list: `[{"cluster":"prod-cluster","issuer":"https://oidc.example.com/prod-cluster","serviceAccounts":["clearance-system/clearance-argocd-agent","argocd-apps/argocd-apps-repo-server"]}]` (an entry may add an `https` `jwksURL`; it defaults to `<issuer>/jwks.json`). Each entry needs `cluster`, an `https` `issuer` and `serviceAccounts`; the core refuses to start on an entry missing one, an issuer or `jwksURL` that is not `https`, an issuer that is `CLEARANCE_OIDC_ISSUER` or the GitHub Actions one, text after the list, two entries with the same issuer or the same cluster name, or an entry that repeats the issuer or cluster of the single `CLEARANCE_FOREIGN_*` form above (which keeps working, beside the list). A caller is `<cluster>/<namespace>/<sa>` whichever form named its cluster, and a service account that only one cluster allows is refused when it arrives under another cluster's issuer (when both allow it, each issuer's token authenticates as that cluster's own principal). JSON, as `CLEARANCE_PROVIDERS` is: an entry has several fields and a list of globs, which a comma-separated variable cannot hold. Chart: `foreignClusters`. |
 | `CLEARANCE_GITHUB_OIDC_AUDIENCE` | GitHub Actions tokens' audience. GitHub Actions callers are off when it is unset. |
 | `CLEARANCE_GITHUB_OIDC_ALLOWED` | Comma-separated globs on the token's `sub` (default `repo:*`). |

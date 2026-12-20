@@ -4,9 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
@@ -253,22 +251,15 @@ type AuthzenConfiguration struct {
 	AccessEvaluationEndpoint string `json:"access_evaluation_endpoint"`
 }
 
-var hostRx = regexp.MustCompile(`^[A-Za-z0-9._\-\[\]:]{1,255}$`)
-
-// authzenConfiguration serves the metadata a gateway finds the PDP by. It answers without authentication and names
-// only where this request arrived: the scheme is https for a TLS request or one a proxy forwarded as https, and the
-// host is the request's. It records nothing and decides nothing.
+// authzenConfiguration serves the metadata a gateway finds the PDP by. It answers without authentication and names the
+// configured public base URL (CLEARANCE_AUTHZEN_PUBLIC_URL) and nothing from the request: unset, there is no document (404),
+// because the core cannot know the address a gateway reaches it by. It records nothing and decides nothing.
 func (s *Server) authzenConfiguration(w http.ResponseWriter, r *http.Request) {
-	if !hostRx.MatchString(r.Host) {
-		writeError(w, http.StatusBadRequest, "the request names no usable host")
+	base := s.opt.AuthzenPublicURL
+	if base == "" {
+		writeError(w, http.StatusNotFound, "CLEARANCE_AUTHZEN_PUBLIC_URL is not set: the core serves no AuthZEN metadata")
 		return
 	}
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	base := scheme + "://" + r.Host
-	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, AuthzenConfiguration{PolicyDecisionPoint: base,
 		AccessEvaluationEndpoint: base + "/access/v1/evaluation"})
 }

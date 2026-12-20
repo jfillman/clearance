@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,7 +61,7 @@ func foreignFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	cfg := config(t, "")
-	cfg.Providers, cfg.AgentsDir = ps, dir
+	cfg.Providers, cfg.AgentsDir, cfg.AuthzenPublicURL = ps, dir, "https://clearance.example"
 	return newFixture(t, cfg)
 }
 
@@ -134,7 +135,7 @@ func TestEverySessionStateRuleIsRecordedAsSkipped(t *testing.T) {
 		}
 		got = append(got, m["rule"].(string))
 	}
-	if want := []string{"R004", "R005", "R009", "R010", "R011"}; !slices.Equal(got, want) {
+	if want := []string{"R001", "R004", "R005", "R009", "R010", "R011"}; !slices.Equal(got, want) {
 		t.Fatalf("skipped %v, want %v", got, want)
 	}
 }
@@ -288,19 +289,62 @@ func TestTheNativeProfileIsUnchangedBesideAForeignProvider(t *testing.T) {
 	}
 }
 
-func TestTheDiscoveryDocumentNeedsNoAuthentication(t *testing.T) {
+func TestTheDiscoveryDocumentNamesTheConfiguredURLAndNeedsNoAuthentication(t *testing.T) {
 	f := foreignFixture(t)
-	a := f.do("GET", "/.well-known/authzen-configuration", "", nil)
+	req, _ := http.NewRequest("GET", f.srv.URL+"/.well-known/authzen-configuration", nil)
+	req.Host = "evil.example" // nothing of the request is taken
+	req.Header.Set("X-Forwarded-Proto", "http")
+	req.Header.Set("X-Forwarded-Host", "evil.example")
+	a := f.send(req)
 	a.want(t, 200, "")
-	if a.ctype != "application/json" && !strings.HasPrefix(a.ctype, "application/json") {
+	if !strings.HasPrefix(a.ctype, "application/json") {
 		t.Fatal(a.ctype)
 	}
-	pdp, _ := a.body["policy_decision_point"].(string)
-	if !strings.HasPrefix(pdp, "http://127.0.0.1:") || a.body["access_evaluation_endpoint"] != pdp+"/access/v1/evaluation" {
+	if a.body["policy_decision_point"] != "https://clearance.example" ||
+		a.body["access_evaluation_endpoint"] != "https://clearance.example/access/v1/evaluation" {
 		t.Fatal(a.body)
 	}
 	if n := len(f.records()); n != 0 {
 		t.Fatal("discovery recorded", n)
+	}
+}
+
+func TestWithoutAConfiguredURLTheDiscoveryDocumentIs404(t *testing.T) {
+	cfg := config(t, "")
+	f := newFixture(t, cfg)
+	f.do("GET", "/.well-known/authzen-configuration", "", nil).want(t, 404, "")
+	req, _ := http.NewRequest("GET", f.srv.URL+"/.well-known/authzen-configuration", nil)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	if a := f.send(req); a.status != 404 {
+		t.Fatal(a.status, a.body)
+	}
+}
+
+func TestAnIdentityOfAnotherTrustDomainIsDeniedAndRecorded(t *testing.T) {
+	f := foreignFixture(t)
+	// Same namespace and service account as the bot, another trust domain: not the bot's authority.
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall("spiffe://other.example/ns/agents/sa/bot", "chat.recv", nil))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "subject-not-permitted" {
+		t.Fatal(a.status, a.body)
+	}
+	if r := lastForeign(t, f); r["decision"] != "deny" || r["agent"] != nil {
+		t.Fatal(r)
+	}
+}
+
+func TestAStoreThatCannotRecordMakesTheDecisionADeny(t *testing.T) {
+	f := foreignFixture(t)
+	f.core.Server.FailAtomicForTest("before")
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "not-recorded" || a.body["decision_id"] != nil {
+		t.Fatal(a.status, a.body)
+	}
+	if n := len(f.records()); n != 0 {
+		t.Fatal("a record was written", n)
+	}
+	// The next call, with the store back, decides and records again.
+	if a = f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil)); a.body["decision"] != true {
+		t.Fatal(a.body)
 	}
 }
 
@@ -309,11 +353,24 @@ func TestForeignProvidersAreRegisteredStrictly(t *testing.T) {
 		"a foreign provider names subjects":          {`[{"name":"a","version":"1","principals":["x"],"profile":"foreign"}]`, "needs subjects"},
 		"subjects need foreign":                      {`[{"name":"a","version":"1","principals":["x"],"subjects":["agent:*"]}]`, "subjects belong to profile"},
 		"a profile is native or foreign":             {`[{"name":"a","version":"1","principals":["x"],"profile":"other"}]`, "profile is"},
-		"every identity is not a grant":              {`[{"name":"a","version":"1","principals":["x"],"profile":"foreign","subjects":["*"]}]`, "not an empty glob"},
+		"every identity is not a grant":              {`[{"name":"a","version":"1","principals":["x"],"profile":"foreign","subjects":["*"]}]`, "not a wildcard"},
 		"an assurance provider asks for no decision": {`[{"name":"a","version":"1","class":"assurance","keys":["k"],"profile":"foreign"}]`, "no profile"},
 	} {
 		if _, err := server.ParseProviders(tc.json); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, g := range []string{"spiffe://*", "spiffe://*/ns/a/sa/b", "spiffe://td*/ns/a/sa/b", "spiffe://td", "spiffe://", "**", "?*", "[a]*",
+		"s*", "spiffe:*", "sp?ffe://x/*"} {
+		doc := `[{"name":"a","version":"1","principals":["x"],"profile":"foreign","subjects":["` + g + `"]}]`
+		if _, err := server.ParseProviders(doc); err == nil {
+			t.Errorf("subjects glob %q was accepted", g)
+		}
+	}
+	for _, g := range []string{"spiffe://example.org/*", "spiffe://example.org/ns/a/sa/b", "agent:*", "alice"} {
+		doc := `[{"name":"a","version":"1","principals":["x"],"profile":"foreign","subjects":["` + g + `"]}]`
+		if _, err := server.ParseProviders(doc); err != nil {
+			t.Errorf("subjects glob %q: %v", g, err)
 		}
 	}
 	if _, err := server.ParseProviders(`[{"name":"a","version":"1","principals":["x"],"profile":"native"}]`); err != nil {

@@ -182,8 +182,8 @@ var routeTable = []Route{
 		Method: "GET", Path: "/.well-known/authzen-configuration", OperationID: "getAuthzenConfiguration", Decides: true,
 		Auth: AuthNone, MaxBody: DefaultMaxBody,
 		Summary: "AuthZEN 1.0 PDP metadata (policy_decision_point, access_evaluation_endpoint) for a gateway to find " +
-			"POST /access/v1/evaluation by. No authentication. The URLs name where the request arrived.",
-		Responses: append([]Response{{200, "the metadata", AuthzenConfiguration{}}}, errs(400)...),
+			"POST /access/v1/evaluation by. No authentication. The URLs are the configured CLEARANCE_AUTHZEN_PUBLIC_URL, never taken from the request; unset, 404.",
+		Responses: append([]Response{{200, "the metadata", AuthzenConfiguration{}}}, errs(404)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.authzenConfiguration },
 	},
 	{

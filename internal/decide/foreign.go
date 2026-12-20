@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/pycompat"
@@ -45,10 +46,11 @@ const (
 	ReasonNotRecorded     = "not-recorded"
 )
 
-// foreignSkipped are the core rules that read the state of a gateway's session: the session's expiry (R004), its
-// breaker (R005) and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session,
-// so none of them is evaluated; the record lists each.
-var foreignSkipped = []string{"R004", "R005", "R009", "R010", "R011"}
+// foreignSkipped are the core rules that read the state of a gateway's session: whose session it is (R001: the decision's
+// session is made for the call, so the owner check would always pass), the session's expiry (R004), its breaker (R005)
+// and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session, so none of them
+// is evaluated; the record lists each.
+var foreignSkipped = []string{"R001", "R004", "R005", "R009", "R010", "R011"}
 
 // SkippedRule is a rule a decision did not evaluate, and why.
 type SkippedRule struct {
@@ -153,7 +155,7 @@ func (r *ForeignRequest) IsToolCall() bool {
 	return r.Action.Name == ActionToolsCall || r.Action.Name == ActionToolCall
 }
 
-var spiffeSA = regexp.MustCompile(`^spiffe://[^/\s]+/ns/([a-z0-9-]+)/sa/([a-z0-9-]+)$`)
+var spiffeSA = regexp.MustCompile(`^spiffe://([^/\s]+)/ns/([a-z0-9-]+)/sa/([a-z0-9-]+)$`)
 
 // ServiceAccountOf is the "<ns>/<sa>" a Kubernetes-form SPIFFE ID (spiffe://<trust-domain>/ns/<ns>/sa/<sa>) names,
 // and whether id is of that form.
@@ -162,7 +164,44 @@ func ServiceAccountOf(id string) (string, bool) {
 	if m == nil {
 		return "", false
 	}
-	return m[1] + "/" + m[2], true
+	return m[2] + "/" + m[3], true
+}
+
+// SPIFFEPrefix starts every SPIFFE ID.
+const SPIFFEPrefix = "spiffe://"
+
+// TrustDomainOf is the trust domain of a SPIFFE ID ("" when id is not one).
+func TrustDomainOf(id string) string {
+	rest, ok := strings.CutPrefix(id, SPIFFEPrefix)
+	if !ok {
+		return ""
+	}
+	td, _, _ := strings.Cut(rest, "/")
+	return td
+}
+
+// CheckSubjectGlob holds a foreign provider's subjects glob to what bounds the identities it may assert. A glob for a
+// SPIFFE ID begins with a literal spiffe://<trust-domain>/ with no wildcard in the trust domain, so a provider names the
+// trust domains it speaks for and no other (fnmatch's * crosses /, so a looser glob would admit every identity, and an
+// identity of another trust domain would resolve to a local service account). Any other glob begins with a literal that
+// no SPIFFE ID begins with.
+func CheckSubjectGlob(g string) error {
+	const wild = "*?["
+	if strings.HasPrefix(g, SPIFFEPrefix) {
+		rest := g[len(SPIFFEPrefix):]
+		td, _, found := strings.Cut(rest, "/")
+		if td == "" || !found || strings.ContainsAny(td, wild) {
+			return fmt.Errorf("%q: a SPIFFE glob begins with a literal spiffe://<trust-domain>/, no wildcard in the trust domain", g)
+		}
+		return nil
+	}
+	if g == "" || strings.ContainsAny(g[:1], wild) {
+		return fmt.Errorf("%q: a glob begins with a literal, not a wildcard", g)
+	}
+	if i := strings.IndexAny(g, wild); i >= 0 && strings.HasPrefix(SPIFFEPrefix, g[:i]) {
+		return fmt.Errorf("%q: its literal start %q is the start of a SPIFFE ID, so it could admit one of any trust domain", g, g[:i])
+	}
+	return nil
 }
 
 // NeedsArguments says whether a decision on the tool depends on the call's arguments, which a truncated body does not

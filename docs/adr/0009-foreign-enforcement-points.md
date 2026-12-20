@@ -99,3 +99,13 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   adapter's chart values.
 - A later change that lets a foreign gateway wait for approval, or report an outcome, needs a new ADR and keeps
   decisions 1 to 8 true for gateways that cannot.
+
+## Amendments
+
+- **2026-12-19, the outcome marker (GW-2).** Decision 7 and the record fields name the marker `outcome: not-observed`. In
+  the evidence schema `outcome` is already the deployment-result object, and giving it a string would break readers of
+  evidence, so the marker is the new field `outcome_state` with the value `not-observed`. Evidence schema revision 10.
+- **2026-12-19, discovery and subjects (GW-2).** The metadata of decision 9 names the configured
+  `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`), never the request's host, and the route is 404 until it is
+  set. A `subjects` glob (decision 3) begins with a literal `spiffe://<trust-domain>/`, and a SPIFFE ID is accepted only from
+  a trust domain the matching glob names. The client certificate of decision 2 is the work package GW-5.
