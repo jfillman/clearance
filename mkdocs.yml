@@ -51,11 +51,13 @@ nav:
       - How the docs' diagrams are drawn: visuals/STYLE.md
 not_in_nav: |
   /adr/
+  /visuals/index.md
 # The diagram sources and their shared config are rendered at authoring time (docs/visuals/STYLE.md); only the SVGs
 # are published.
 exclude_docs: |
   /visuals/*.mmd
   /visuals/*.json
+  /visuals/*.yaml
   /visuals/theme.css
 theme:
   name: material

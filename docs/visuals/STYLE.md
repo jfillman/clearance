@@ -169,7 +169,7 @@ edited by hand after rendering, and when a source has no SVG.
 
 ## The sample set
 
-The first three diagrams, drawn to this style; DOC-3 adds the rest of the library.
+The first three diagrams, drawn to this style. The whole library, twelve diagrams, is in [the gallery](index.md).
 
 <figure class="clr-diagram" markdown>
 ![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](life-of-a-change.svg)

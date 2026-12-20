@@ -1,0 +1,38 @@
+%% Protection: which targets are protected and how protection is enforced.
+%% Checked against internal/gate/protected.go (ParseProtected, an empty list protects all, unprotected),
+%% internal/gate/protection.go (ProtectsApp, agent-reported pairs), internal/gate/service.go (DG-PROTECTED),
+%% internal/gate/terraform.go (WorkspaceProtected), internal/providers/argocd/agent (opt-in annotation, the protected
+%% label), charts/clearance-argocd-agent/templates/admission.yaml and charts/clearance/values.yaml
+%% (gate.protectedEnvironments). The PR for DOC-3 lists the lines.
+flowchart TB
+  accTitle: Protection
+  accDescr: A target is protected in one of three ways. The core's protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the clearance.hangar.io/protect annotation, and the two sources add up. A Terraform workspace is protected when the policy or a repository's clearance.yaml lists it. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks every write against the namespace's grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.
+
+  list["`**Protected environments**
+  cluster/env globs;
+  empty protects everything`"]
+  optin["`**Opt-in**
+  an Application annotated
+  clearance.hangar.io/protect`"]
+  ws["`**Terraform workspaces**
+  the policy, or clearance.yaml`"]
+  q{"`**Protected?**`"}
+  unprot["`**Cleared at tier 0**
+  reason unprotected,
+  recorded`"]:::clear
+  tiered["`**Tiered**
+  held or cleared`"]
+  argo["`**Argo CD**
+  the plugin stamps or holds;
+  admission checks each write`"]
+  tf["`**Terraform**
+  release refuses another plan;
+  the run task fails`"]
+
+  list --> q
+  optin -->|reported by the agent| q
+  ws --> q
+  q -->|no| unprot
+  q ==>|yes| tiered
+  tiered ==> argo
+  tiered ==> tf

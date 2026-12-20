@@ -1,0 +1,65 @@
+%% The gate flow as a caller sees it, with each command's exit codes.
+%% Checked against cmd/clearance/register.go (exit codes, register), cmd/clearance/terraform.go (holdWith, release),
+%% register/action.yml (3 is a pass), providers/argocd/wait/main.go (clearance-wait) and docs/gate.md,
+%% docs/terraform-gate.md. The PR for DOC-3 lists the lines.
+flowchart LR
+  accTitle: The gate flow with exit codes
+  accDescr: Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate's first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied, refused or unreachable, and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.
+
+  subgraph argo ["ARGO CD: THE PRESYNC WAIT JOB"]
+    direction LR
+    wait["`**clearance-wait**
+    polls the core while
+    the change holds`"]
+    w0["`**0** cleared`"]:::clear
+    w1["`**1** denied, expired,
+    superseded, or refused`"]:::refusal
+    w2["`**2** still holding at the
+    deadline, or chain-suspect`"]:::hold
+    w3["`**3** usage error`"]
+    wait -->|core unreachable:
+    retry every 5 s| wait
+    wait ==> w0
+    wait --> w1
+    wait --> w2
+    wait --> w3
+  end
+
+  subgraph tf ["TERRAFORM: CLEARANCE HOLD, THEN RELEASE"]
+    direction LR
+    hold["`**hold**
+    registers the plan,
+    may wait`"]
+    h3["`**3** still holding`"]:::hold
+    h1["`**1** denied, refused
+    or unreachable`"]:::refusal
+    h2["`**2** bad input, no URL
+    or no token`"]
+    release["`**release**
+    is this the cleared plan?`"]
+    rel0["`**0** apply it`"]:::clear
+    rel1["`**1** do not apply`"]:::refusal
+    hold ==>|0 cleared| release
+    hold --> h3
+    hold --> h1
+    hold --> h2
+    release ==>|digest matches| rel0
+    release -->|anything else| rel1
+  end
+
+  subgraph ci ["CI: CLEARANCE REGISTER"]
+    direction LR
+    reg["`**register**
+    once, never waits`"]
+    r0["`**0** cleared`"]:::clear
+    r3["`**3** holding for people
+    the action passes it`"]:::hold
+    r1["`**1** denied, refused
+    or unreachable`"]:::refusal
+    r2["`**2** bad input, no URL
+    or no token`"]
+    reg ==> r0
+    reg --> r3
+    reg --> r1
+    reg --> r2
+  end
