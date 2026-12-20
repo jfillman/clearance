@@ -236,18 +236,18 @@ repo is tier 3):
 
 | Rule | Tier | Reason (subject, rule) |
 |---|---|---|
-| destroy (`["delete"]`) in a protected workspace | 3 | the address, `tf:destroy` |
-| replace (`delete`+`create`, either order) in a protected workspace | 3 | the address, `tf:replace` |
+| destroy (`["delete"]`) | 3 | the address, `tf:destroy` |
+| replace (`delete`+`create`, either order) | 3 | the address, `tf:replace` |
 | any change to an IAM, security-group, network-ACL, KMS or database type, a tag included | 3 | the address, `tf-type:iam` / `security-group` / `network-acl` / `kms` / `database` |
 | an update whose every changed attribute is under `/tags`, `/tags_all`, `/labels` or `/description` | 1 | the address, `tf:tag-only` |
-| everything else (create, other updates, destroy or replace in an unprotected workspace, an update naming no attributes) | 2 | the address, `tf:create` / `tf:update` / `tf:destroy` / `tf:replace` |
+| everything else (create, other updates, an update naming no attributes) | 2 | the address, `tf:create` / `tf:update` |
 | a plan that changes nothing | 1 | `the plan`, `tf:no-change` |
 | `-target` (`targeted`) or a `-replace` (`actionReason: replace_by_request`): one tier up, at least 2, at most 3 | +1, floor 2 | `the plan`, `tf:targeted`; the address, `tf:replace-requested` |
 
 Then, as for manifests: an unknown proposer is denied (`DG-PROVENANCE`); a tier-1 plan clears by policy only with
 `ci: pass` and `provenance` confirmed, not-agent or unattested (there is no `render` check for a plan), else it is tier 2
 (`checks:...`); tier 2 holds for one owner, tier 3 for one owner and one outside person. Tier 3 is never cleared by
-policy, so **a destroy in a protected workspace never clears by policy**. The decision's `result` names the
+policy, so **a destroy never clears by policy**. The decision's `result` names the
 workspace and what set the tier: `tier 3: holding for 1 from group:... and 1 from outside (...) (s3:network/prod/
 terraform.tfstate#default, protected; set by aws_instance.bastion)`.
 
@@ -264,13 +264,17 @@ The type globs (fnmatch on the resource type), by category: **iam** `aws_iam_*`,
 `google_spanner_*`, `google_bigtable_*`, `google_firestore_*`, `google_alloydb_*`, `azurerm_*sql*`,
 `azurerm_cosmosdb_*`, `azurerm_redis_*`. `GET /v1/clearance-policy` serves them under `terraform`.
 
-**Protected workspaces.** A workspace is protected when the request says `protected` (the default, as for an
-environment) or the repo's `clearance.yaml` names it. `clearance.yaml` gains a `workspaces:` block, tighten-only
-like the gitops tiers:
+**Protected workspaces.** A Terraform change is protected by its environment, as a GitOps change is: the core decides
+from `gate.protectedEnvironments`, a request that says `protected: false` is refused (`DG-PROTECTED`), and a change to
+an environment the deployment does not protect is cleared at tier 0 (`unprotected`) before the plan is read. A change
+to a protected environment is classified as a plan in a protected workspace, always: the destroy and replace rows
+above apply to every plan that reaches classification. `clearance.yaml` gains a `workspaces:` block, tighten-only
+like the gitops tiers. **`workspaces.protected` (served as `protectedWorkspaces`) is accepted and currently has no
+effect:** it never changes a tier ([issue 526](https://github.com/jfillman/clearance/issues/526)). Do not rely on it. `tiers` does work.
 
 ```yaml
 workspaces:
-  protected: ["network/*", "prod"]        # globs on the state key or the workspace name: protect more, never fewer
+  protected: ["network/*", "prod"]        # accepted, currently no effect (issue 526)
   tiers:
     "3": {types: ["aws_route53_*"]}       # more tier-3 types (reason tf-type:clearance.yaml)
     "2": {types: ["aws_vpc"]}             # types whose tag-only update is still tier 2 (tf-type:tier2)
