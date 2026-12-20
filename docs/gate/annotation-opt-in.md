@@ -19,7 +19,7 @@ Status: **Built** in `internal/providers/argocd/agent` (the opt-in, `optin.go`, 
 (the protected pairs), `internal/argosrc` (the scope rules, now shared with the plugin) and `charts/clearance-argocd-agent`, with unit,
 table, chart and admission tests (`admission-policy` job). Off by default: an agent started without `--optin` (chart
 `optIn.enabled: false`) behaves as it did, and the default chart render is byte-identical to the one before this change
-(`internal/tools/charttest`). **Nothing is deployed and nothing here was run against a live cluster: Unverified.** G-ARGO-10d to 10h are
+(`internal/tools/charttest`). In releases v0.49.0 and later (CHANGELOG [0.49.0], G-ARGO-10c). G-ARGO-10d to 10h are
 not built (below).
 
 An Application opts in with the annotation `clearance.hangar.io/protect: "true"` (exactly that value; `True`, `yes`, `1` and the
