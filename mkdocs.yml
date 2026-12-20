@@ -68,6 +68,7 @@ nav:
       - What an assistant can use: ai/index.md
       - The install prompt: ai/install-prompt.md
       - The docs prompt: ai/docs-prompt.md
+      - The docs as an MCP server (experimental): ai/docs-mcp.md
   - Reference:
       - The Go core:
           - Overview: core.md
