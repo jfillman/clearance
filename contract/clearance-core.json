@@ -5589,7 +5589,7 @@
             },
             "description": "the metadata"
           },
-          "400": {
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -5597,7 +5597,7 @@
                 }
               }
             },
-            "description": "the body is not valid (strict decoding, or a field the route refuses)"
+            "description": "no such resource"
           },
           "412": {
             "content": {
@@ -5621,7 +5621,7 @@
           }
         },
         "security": [],
-        "summary": "AuthZEN 1.0 PDP metadata (policy_decision_point, access_evaluation_endpoint) for a gateway to find POST /access/v1/evaluation by. No authentication. The URLs name where the request arrived.",
+        "summary": "AuthZEN 1.0 PDP metadata (policy_decision_point, access_evaluation_endpoint) for a gateway to find POST /access/v1/evaluation by. No authentication. The URLs are the configured CLEARANCE_AUTHZEN_PUBLIC_URL, never taken from the request; unset, 404.",
         "x-clearance-auth": "none",
         "x-clearance-max-body": 65536
       }
