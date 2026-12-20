@@ -48,8 +48,15 @@ nav:
       - Deprecations: deprecations.md
       - Cutting a release and a patch release line: releasing.md
       - Architecture decisions: adr/README.md
+      - How the docs' diagrams are drawn: visuals/STYLE.md
 not_in_nav: |
   /adr/
+# The diagram sources and their shared config are rendered at authoring time (docs/visuals/STYLE.md); only the SVGs
+# are published.
+exclude_docs: |
+  /visuals/*.mmd
+  /visuals/*.json
+  /visuals/theme.css
 theme:
   name: material
   font: false
