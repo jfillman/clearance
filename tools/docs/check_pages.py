@@ -39,8 +39,16 @@ COMPONENTS = ("overview", "core", "evidence", "gate", "terraform", "agent-path",
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
 KNOWN = REQUIRED + ("ids",)
 # Depth-2 pages that predate the leading-diagram rule (DOC-2). DOC-3 and DOC-5 empty this list; do not add to it.
-LEADING_DIAGRAM_PENDING = frozenset({"agent-path.md", "deprecations.md", "quickstart-kind.md", "releasing.md",
-                                     "tls.md", "verify-images.md"})
+# Each pending page names the card that gives it its leading diagram (architect, 2026-12-20): DOC-3 draws the
+# diagrams and DOC-5, the five-minute pages, places one at the top of each of these.
+LEADING_DIAGRAM_PENDING = {
+    "agent-path.md": "DOC-5",
+    "deprecations.md": "DOC-5",
+    "quickstart-kind.md": "DOC-5",
+    "releasing.md": "DOC-5",
+    "tls.md": "DOC-5",
+    "verify-images.md": "DOC-5",
+}
 FIGURE = re.compile(r"<figure\b[^>]*\bclass=\"[^\"]*\bclr-diagram\b[^\"]*\"[^>]*>(.*?)</figure>", re.S)
 MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.S)
@@ -261,7 +269,7 @@ def main(argv=None):
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))
     names = {p.relative_to(docs).as_posix() for p in pages}
     # A tree with none of the listed pages is not this repository's docs (a test's tree): nothing to compare.
-    for name in sorted(LEADING_DIAGRAM_PENDING - names if names & LEADING_DIAGRAM_PENDING else ()):
+    for name in sorted(LEADING_DIAGRAM_PENDING.keys() - names if names & LEADING_DIAGRAM_PENDING.keys() else ()):
         findings.append("tools/docs/check_pages.py: LEADING_DIAGRAM_PENDING names %s, which is not a page" % name)
     for f in findings:
         print(f)
