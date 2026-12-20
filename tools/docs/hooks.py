@@ -13,6 +13,9 @@ What a build writes next to the HTML:
                          tokens (words x 1.35). One that would be over carries depth 3 pages as summary plus link;
                          if it is still over, the build fails. There is no all-pages file.
 
+These files come only from the GitHub Pages build: TechDocs (techdocs-cli) drops `hooks:` from mkdocs.yml, so a
+TechDocs portal gets none of them.
+
 A "Copy as Markdown" button (overrides/partials/content.html, javascripts/copy-markdown.js) copies the same text; the
 page carries it in a hidden textarea, so the button needs no request.
 
