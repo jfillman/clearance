@@ -38,23 +38,19 @@ COMPONENTS = ("overview", "core", "evidence", "gate", "terraform", "agent-path",
               "install", "trust", "sdk")
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
 KNOWN = REQUIRED + ("ids",)
-# Depth-2 pages that predate the leading-diagram rule (DOC-2). DOC-3 and DOC-5 empty this list; do not add to it.
-# Each pending page names the card that gives it its leading diagram (architect, 2026-12-20): DOC-3 draws the
-# diagrams and DOC-5, the five-minute pages, places one at the top of each of these.
-LEADING_DIAGRAM_PENDING = {
-    "agent-path.md": "DOC-5",
-    "deprecations.md": "DOC-5",
-    "quickstart-kind.md": "DOC-5",
-    "releasing.md": "DOC-5",
-    "tls.md": "DOC-5",
-    "verify-images.md": "DOC-5",
-}
+# Depth-2 pages that predate the leading-diagram rule (DOC-2). Empty since DOC-5 gave each its diagram; do not add to it.
+LEADING_DIAGRAM_PENDING = {}
 FIGURE = re.compile(r"<figure\b[^>]*\bclass=\"[^\"]*\bclr-diagram\b[^\"]*\"[^>]*>(.*?)</figure>", re.S)
 MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.S)
 FENCE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.S | re.M)
 # A card id: one to three capital letters, then dash-separated capitals or digits ending in a number (OS-6, N-11, G-TF-3).
 CARD_ID = re.compile(r"\b[A-Z]{1,4}(?:-[A-Z]{1,4})*-\d+\b")
+
+
+# A nav entry's key: a double- or single-quoted string (which may hold colons), or plain text up to the first
+# colon that ends the key (a colon followed by a space or the end of the line).
+NAV_KEY = re.compile(r"""^\s*-\s+("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^"'\s].*?)\s*:(?:\s|$)""")
 
 
 def words(text):
@@ -109,9 +105,32 @@ def parse_front_matter(text):
                 return None, "%s: a list must be on one line, like [a, b]" % key
             inner = value[1:-1].strip()
             out[key] = [unquote(x) for x in inner.split(",") if x.strip()] if inner else []
+        elif key in TEXT_FIELDS and _YAML_NONSTRING.match(value):
+            out[key] = _yaml_scalar(value)  # unquoted 42, true or null is not text in YAML; "42" (quoted) is
         else:
             out[key] = unquote(value)
     return out, None
+
+
+# The fields that must be text, and the plain scalars YAML reads as something else (a number, a boolean, null).
+TEXT_FIELDS = ("summary", "brief")
+_YAML_NONSTRING = re.compile(
+    r"^(?:[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+    r"|true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF|null|Null|NULL|~)$")
+
+
+def _yaml_scalar(value):
+    low = value.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~"):
+        return None
+    try:
+        return float(value.replace("_", "")) if any(c in value for c in ".eE") and not value.startswith("0x") else int(value.replace("_", ""), 0)
+    except ValueError:
+        return float("nan")
 
 
 def without_code(text):
@@ -192,6 +211,10 @@ def check_page(path, text, docs=None):
         if v is None or v == "" or v == []:
             findings.append("%s: missing %s" % (path, key))
     summary, brief = fm.get("summary"), fm.get("brief")
+    for key, v in (("summary", summary), ("brief", brief)):
+        if key in fm and not isinstance(v, str):
+            kind = "a list" if isinstance(v, list) else "empty" if v is None else type(v).__name__
+            findings.append("%s: %s must be a string, not %s (quote it)" % (path, key, kind))
     if isinstance(summary, str) and summary and words(summary) > SUMMARY_MAX_WORDS:
         findings.append("%s: summary is %d words, the limit is %d" % (path, words(summary), SUMMARY_MAX_WORDS))
     if isinstance(brief, str) and brief and words(brief) > BRIEF_MAX_WORDS:
@@ -230,12 +253,12 @@ def nav_titles(mkdocs_text):
         if re.match(r"^nav:\s*$", line):
             in_nav = True
             continue
-        if in_nav and line and not line.startswith((" ", "\t")):
+        if in_nav and line and not line.startswith((" ", "\t", "#")):
             break
         if in_nav:
-            m = re.match(r"^\s*-\s+(.*?):(?:\s+\S.*)?\s*$", line)
+            m = NAV_KEY.match(line)
             if m:
-                titles.append((n, m.group(1)))
+                titles.append((n, unquote(m.group(1))))
     return titles
 
 

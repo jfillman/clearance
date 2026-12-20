@@ -37,6 +37,8 @@ jobs:
           python tools/docs/check_pages.py
           python tools/docs/check_home_test.py
           python tools/docs/check_home.py
+          python tools/docs/life_of_a_change.py check
+          python tools/docs/split_reference.py words --sizes
           python tools/docs/hooks_test.py
       - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)
         run: |
@@ -52,6 +54,8 @@ jobs:
             echo "::error::a bundle over its limit did not fail the build"; exit 1
           fi
           grep -q "OVER LIMIT" "$RUNNER_TEMP/neg.log" || { echo "::error::the limited build failed, but not on the bundle limit"; exit 1; }
+      - name: Check every internal link of the built site
+        run: python tools/docs/check_site_links.py --site "$RUNNER_TEMP/site"
       - name: Upload the site
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

@@ -82,6 +82,47 @@ class Hooks(unittest.TestCase):
         finally:
             del os.environ["CLEARANCE_RELEASE_TAG"]
 
+    def test_bundle_names_the_version(self):
+        text, _, _ = hooks.build_bundle("operate", [page("b.md", 2, ["operate"], 5)], "https://x/", 1000, "v1.2.3")
+        self.assertIn("Clearance version: v1.2.3", text.split("\n---\n")[0])
+
+    def setUp(self):
+        self._registry = os.environ.pop("CLEARANCE_REGISTRY", None)  # the default registry, whatever the shell has
+
+    def tearDown(self):
+        if self._registry is not None:
+            os.environ["CLEARANCE_REGISTRY"] = self._registry
+        else:
+            os.environ.pop("CLEARANCE_REGISTRY", None)  # leave the shell as it was
+
+    def test_fill_release(self):
+        text = "chart {{ clearance_version }}, image {{ clearance_registry }}/clearance:{{ clearance_tag }}, {{ clearance_repo }}"
+        self.assertEqual(hooks.fill_release(text, "v1.2.3"),
+                         "chart 1.2.3, image ghcr.io/jfillman/clearance:v1.2.3, jfillman/clearance")
+        self.assertEqual(hooks.fill_release("no placeholder", "main"), "no placeholder")
+        self.assertEqual(hooks.fill_release("{{ steps.hold.outputs.clearance }}", "main"),
+                         "{{ steps.hold.outputs.clearance }}")  # a GitHub Actions expression is not ours
+
+    def test_fill_release_refuses(self):
+        for tag in ("main", "v1.2.3-rc.1", "1.2.3"):  # not a published release
+            with self.assertRaises(ValueError):
+                hooks.fill_release("{{ clearance_tag }}", tag)
+        for typo in ("{{clearance_tag}}", "{{ clearance_tga }}", "{{ clearance-version }}", "{{  Clearance_tag }}",
+                     "{{ clearance tag }}", "{{ clearance_ tag }}", "{{ clearance }}"):
+            with self.assertRaises(ValueError, msg=typo):
+                hooks.fill_release("x " + typo, "v1.2.3")
+
+    def test_registry_override(self):
+        os.environ["CLEARANCE_REGISTRY"] = "registry.example/team"
+        self.assertEqual(hooks.fill_release("{{ clearance_registry }}", "v1.2.3"), "registry.example/team")
+
+    def test_fill_meta(self):
+        meta = {"summary": "Install {{ clearance_tag }}", "audience": ["operate"], "depth": 2}
+        out = {k: hooks.fill_meta(v, "v1.2.3", k) for k, v in meta.items()}
+        self.assertEqual(out["summary"], "Install v1.2.3")
+        self.assertEqual(out["depth"], 2)
+        with self.assertRaises(ValueError):
+            hooks.fill_meta({"brief": "{{ clearance_tg }}"}, "v1.2.3", "brief")
 
 if __name__ == "__main__":
     unittest.main()
