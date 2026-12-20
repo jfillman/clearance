@@ -555,7 +555,7 @@ codes:
     meaning: "A render step used more CPU time than `CLEARANCE_CMP_RENDER_MAX_CPU`."
     cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
     fix: "Fix a runaway template, or raise the setting."
-    source: providers/argocd/cmp/errors.go (CodeRenderLimitCpu) and the error-code table in docs/install-argocd-plugin.md
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitCPU) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-RENDER-LIMIT-MEMORY
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-MEMORY: <summary>"
@@ -820,6 +820,6 @@ codes:
     component: agent-path
     where: "the decision's rule on a refused triggered session (session.open)"
     meaning: "The agent's triggers are held, so a triggered run is refused until the hold ends."
-    cause: "A person placed a hold on the agent (POST /v1/agents/{name}/hold) and opening a triggered session is refused until its until time. The message names who, until when and why."
+    cause: "A person placed a hold on the agent, and opening a triggered session is refused until its until time. The message names who, until when and why."
     fix: "Wait for the time in the message, or ask whoever placed the hold (the message names them) to lift it; renewing a hold replaces it."
     source: internal/decide/sessions.go; docs/clearance-api.md (agent holds)
