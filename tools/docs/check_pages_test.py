@@ -93,6 +93,12 @@ class CheckPages(unittest.TestCase):
             f = check_pages.check_page("p.md", page(**{key: "[one, two]"}))
             self.assertTrue(any(key + " must be a string" in x for x in f), (key, f))
 
+    def test_unquoted_number_or_boolean_summary_fails(self):
+        for key, value in (("summary", "42"), ("brief", "true"), ("summary", "null"), ("brief", "1.5")):
+            f = check_pages.check_page("p.md", page(**{key: value}))
+            self.assertTrue(any(key + " must be a string" in x for x in f), (key, value, f))
+        self.assertEqual(check_pages.check_page("p.md", page(summary='"42"')), [])
+
     def test_quoted_and_folded_text_stay_valid(self):
         text = page(summary="'It''s: a short one.'")
         self.assertEqual(check_pages.check_page("p.md", text), [])

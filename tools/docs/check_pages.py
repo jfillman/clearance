@@ -114,9 +114,32 @@ def parse_front_matter(text):
                 return None, "%s: a list must be on one line, like [a, b]" % key
             inner = value[1:-1].strip()
             out[key] = [unquote(x) for x in inner.split(",") if x.strip()] if inner else []
+        elif key in TEXT_FIELDS and _YAML_NONSTRING.match(value):
+            out[key] = _yaml_scalar(value)  # unquoted 42, true or null is not text in YAML; "42" (quoted) is
         else:
             out[key] = unquote(value)
     return out, None
+
+
+# The fields that must be text, and the plain scalars YAML reads as something else (a number, a boolean, null).
+TEXT_FIELDS = ("summary", "brief")
+_YAML_NONSTRING = re.compile(
+    r"^(?:[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+    r"|true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF|null|Null|NULL|~)$")
+
+
+def _yaml_scalar(value):
+    low = value.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~"):
+        return None
+    try:
+        return float(value.replace("_", "")) if any(c in value for c in ".eE") and not value.startswith("0x") else int(value.replace("_", ""), 0)
+    except ValueError:
+        return float("nan")
 
 
 def without_code(text):
@@ -198,8 +221,9 @@ def check_page(path, text, docs=None):
             findings.append("%s: missing %s" % (path, key))
     summary, brief = fm.get("summary"), fm.get("brief")
     for key, v in (("summary", summary), ("brief", brief)):
-        if v is not None and not isinstance(v, str):
-            findings.append("%s: %s must be a string, not a list" % (path, key))
+        if key in fm and not isinstance(v, str):
+            kind = "a list" if isinstance(v, list) else "empty" if v is None else type(v).__name__
+            findings.append("%s: %s must be a string, not %s (quote it)" % (path, key, kind))
     if isinstance(summary, str) and summary and words(summary) > SUMMARY_MAX_WORDS:
         findings.append("%s: summary is %d words, the limit is %d" % (path, words(summary), SUMMARY_MAX_WORDS))
     if isinstance(brief, str) and brief and words(brief) > BRIEF_MAX_WORDS:
