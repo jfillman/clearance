@@ -193,7 +193,9 @@ Each step follows a page of these docs or the quickstart script at the release t
 | The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install.md)) |
 
-An automated run of the prompt is planned.
+Each release pull request also runs the prompt through [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals): an agent follows it on a fresh kind
+cluster (shape B, the core only), and the evaluation then checks the install itself (the release deployed, the pods
+ready, the images pinned by digest, `helm test` passing) and the commands the agent ran against the rules.
 
 ## If you are installing for production
 
