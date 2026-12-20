@@ -31,6 +31,7 @@ nav:
   - The sync protocol and its verifier (C-23): sync.md
   - The evidence packet (C-5): packet.md
   - Verifying a packet offline (C-4): verify.md
+  - The self-gate, Clearance on its own pull requests (AN-4): self-gate.md
   - Assurance providers and receipts (P-1): assurance.md
   - The sampling call (P-2): sampling.md
   - The verification statement and the hosted verify page (P-3): statement.md

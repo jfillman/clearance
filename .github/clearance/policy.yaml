@@ -1,0 +1,15 @@
+# The tiers the self-gate (.github/workflows/self-gate.yaml, docs/self-gate.md) gives this repository's own pull
+# requests. The workflow reads this file from the base branch, never from the pull request, so a pull request that
+# edits it is judged by the copy on main.
+#
+# The format is a repository's clearance.yaml (docs/gate.md): it can only add to the core's baseline.
+tiers:
+  "3":
+    # What decides how pull requests here are gated and built.
+    paths: [".github/workflows/**", ".github/clearance/**", "tools/selfgate/**"]
+# Paths that take a tier only when an agent wrote the change (a Co-Authored-By trailer of a known coding agent). This
+# key is the self-gate's own: it is applied before the request is sent and the core never sees it.
+agentWritten:
+  tiers:
+    "2":
+      paths: ["internal/gate/**", "internal/evidence/**", "internal/ledger/**", "internal/token/**", "internal/verify/**"]
