@@ -50,3 +50,4 @@ Read the ADRs here before changing anything one covers. If a change reverses a d
 | [0007](0007-semantic-versioning-while-0x.md) | Semantic versioning while the version is 0.x | Accepted | 2026-12-15 |
 | [0008](0008-the-product-boundary.md) | The product boundary | Accepted | 2026-12-15 |
 | [0009](0009-foreign-enforcement-points.md) | Foreign enforcement points | Accepted (implementation pending) | 2026-12-18 |
+| [0011](0011-clearance-gates-its-own-pull-requests-in-warn.md) | Clearance gates its own pull requests in Warn | Accepted | 2026-12-20 |

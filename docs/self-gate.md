@@ -36,6 +36,8 @@ the owner group, 3 for two people. In Warn nothing waits; the summary says what 
 
 ## Which workflow runs: the base branch's, not the pull request's
 
+The decision is recorded in [ADR 0011](adr/0011-clearance-gates-its-own-pull-requests-in-warn.md).
+
 The gate must not be steerable by the pull request it judges. A plain `pull_request` workflow runs the workflow file of
 the pull request's own merge commit, so a pull request could edit the workflow, the policy or the binary and receive
 whatever verdict it wrote for itself.
@@ -138,7 +140,7 @@ The exit code is 0 when every check passes. It is 2 when nothing failed but some
 for this bundle that is expected: the throwaway core has no witnessed ledger, so the checkpoint and witness checks
 say *not checkpointed* (see [verifying a packet offline](verify.md)). It is 1 if a record was altered. The packet's
 change record names the author: the `agent` is `claude-opus-5-5` for an agent-written pull request and `null` for a
-human's, which `selfgate report` checks against `request.json` and says in the summary. The packet holds no proposer name, so a human author's login is in `author.json` and `request.json` beside it, not in the packet.
+human's, which `selfgate report` checks against `request.json` and says in the summary. The packet holds no proposer name: a human author's login is in `author.json` and `request.json`, which sit beside the packet and outside the evidence `clearance verify` checks, so verification does not vouch for it.
 
 ## Cost
 
