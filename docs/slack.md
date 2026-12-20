@@ -1,3 +1,18 @@
+---
+summary: "The clearance-slack service tells people in Slack what waits on them and lets a linked person clear or deny. Slack is a surface only."
+brief: >-
+  clearance-slack is a small Go service. It posts one message per held change in the owner group's channel and
+  DMs each linked person who could clear it. A person whose Slack account is linked to their sign-in can clear,
+  up to tier 2 by default, or deny from the message. It also reports exceptions and break-glass, coverage that
+  turns degraded or blind, stuck attestations and a stalled evidence ledger. It is a surface, never a
+  dependency: nothing is decided in Slack, and a Slack outage, a stopped service or a revoked token leaves every
+  hold exactly where it was. The page covers guardrails, how it reads Clearance, the owner's setup steps,
+  routes, configuration, operating it, and what is not built.
+audience: [operate]
+depth: 3
+component: api-cli-web
+---
+
 # Slack (clearance-slack)
 
 Using Clearance from Slack: a small Go service, `clearance-slack`, that tells people what is waiting on them and lets a

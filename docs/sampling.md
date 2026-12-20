@@ -1,4 +1,20 @@
-# The sampling call: a sample of cleared changes, with a proof per record (P-2)
+---
+summary: "The sampling call, GET /v1/packets/{id}/sample: a sample of cleared changes with an inclusion proof each, and the population it was drawn from."
+brief: >-
+  An auditor testing change management tests a sample and wants the population it came from. GET
+  /v1/packets/{id}/sample returns a sample of a delivered packet's cleared changes, each with its clearing
+  record and an inclusion proof against the packet's witnessed checkpoint, with the population printed beside
+  it. It takes the packet credential and the same scope model as a read. The page describes the request, how the
+  population and frame are defined, the selection method, the sample document, and how clearance verify --sample
+  checks the result offline. It also covers the threat that a leaked credential could use up a delivery's caps,
+  known limits and what the call is not. It is built and proven against fakes.
+audience: [audit]
+depth: 3
+component: trust
+ids: [P-2]
+---
+
+# The sampling call: a sample of cleared changes, with a proof per record
 
 An auditor testing change management does not read every change: they test a sample, and they want the population the
 sample was drawn from, so they can test it first. `GET /v1/packets/{id}/sample` gives them both from a delivered

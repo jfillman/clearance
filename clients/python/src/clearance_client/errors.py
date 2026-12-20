@@ -15,10 +15,14 @@ class ClearanceClientError(Exception):
 
 class CoreUnavailable(ClearanceClientError):
     """The core is unreachable: the breaker is open, the connection failed, an attempt timed out, or the core
-    answered 5xx (after the retry, where the call is retried). The caller's outage policy acts on it: fail closed."""
+    answered 5xx (after the retry, where the call is retried). The caller's outage policy acts on it: fail closed.
+    retry_after is set on a 503 that carried a Retry-After (the core was busy and did not act): a sender keeps the
+    request and sends it again after that many seconds (None otherwise)."""
 
-    def __init__(self, op: str, reason: str, *, status: int | None = None, attempts: int = 0, detail: str = ""):
+    def __init__(self, op: str, reason: str, *, status: int | None = None, attempts: int = 0, detail: str = "",
+                 retry_after: float | None = None):
         self.op, self.reason, self.status, self.attempts, self.detail = op, reason, status, attempts, detail
+        self.retry_after = retry_after
         msg = f"clearance core unavailable: {op}: {reason}"
         if status is not None:
             msg += f" (HTTP {status})"

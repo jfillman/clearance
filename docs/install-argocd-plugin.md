@@ -1,3 +1,19 @@
+---
+summary: "How to install and configure clearance-cmp, the Argo CD sidecar plugin that renders, hashes and checks each Application against Clearance. Argo CD 3.4 to 3.6."
+brief: >-
+  The plugin is a Config Management Plugin running as a sidecar of argocd-repo-server. For an Application that
+  opts in with plugin name clearance, it renders the manifests, hashes the tree, asks the core whether that tree
+  is cleared, then stamps the objects, holds the sync for people or refuses. The page covers prerequisites, the
+  sidecar for the official Helm chart, OpenShift GitOps, the Argo CD Operator and plain manifests, the doctor
+  command, every setting, optional metrics, gating one Application, turning it off, troubleshooting, upgrade and
+  what it does not do. Failures begin with a stable code: CMP-FAULT, CMP-DEP, CMP-RENDER or CMP-REFUSED. The
+  repo-server's service account must be listed as a verifier in the core. Last-known-good, metrics and admission
+  are off or Warn by default; OpenShift and the Operator are not yet run live.
+audience: [operate]
+depth: 3
+component: gate
+---
+
 # Installing the Argo CD plugin (`clearance-cmp`)
 
 The deployment gate's Argo CD half is a [Config Management Plugin](https://argo-cd.readthedocs.io/en/stable/operator-manual/config-management-plugins/)

@@ -1,3 +1,18 @@
+---
+summary: "Decision: when Clearance cannot make a decision, the change is not allowed; the record lists the code paths and admission settings that enforce it."
+brief: >-
+  Clearance is in the path of every change and agent call, so an error, timeout, unreachable store or unloadable
+  policy must not become a quiet allow. The decision is that when a decision cannot be made, the change is not
+  allowed. The policy engine turns an invalid request or any evaluation error into a deny with rule R000, and a
+  call owned by a bundle that failed to load is refused. An empty protected-environment list protects every
+  environment, an error reading an agent's reported pairs counts as protected, and a person token with no usable
+  sign-in time fails a freshness limit. Kubernetes admission policies set failurePolicy Fail, and the grant-
+  expiry webhook renders Fail when enforcement is on.
+audience: [author, audit]
+depth: 3
+component: gate
+---
+
 # 0006. The gate fails closed
 
 ## Status

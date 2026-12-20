@@ -1,3 +1,17 @@
+---
+summary: "Lists every artifact a release publishes and where to verify it, which parts are stable, beta or internal, and how versions and deprecations work."
+brief: >-
+  This page is for anyone who consumes a Clearance release: its charts, images, API, clients, actions or check
+  runs. It lists each artifact the release workflow publishes on a vX.Y.Z tag, with its location, how to verify
+  it and its stability. It then says which parts are stable, beta or internal, how the embedded UI is released,
+  the version policy while the core is 0.x and from 1.0, and how an item is deprecated and removed. A final
+  section covers the names that depend on the product domain. Locations and signing identities are copied from
+  the release workflow, so replace vX.Y.Z with the tag and the owner placeholder with the repository owner.
+audience: [operate, author]
+depth: 3
+component: install
+---
+
 # What a release publishes, and what you may depend on
 
 Status: Built. This page is for anyone who consumes a Clearance release: installs its charts, pulls its images, calls
@@ -116,6 +130,13 @@ Three words. They say what a release will not change under you.
   names are never renamed, and new `reason` values may be added in a minor release. The Go client's `ErrRateLimited` and
   `APIError.RetryAfter`, and the Python client's `CoreRequestError.retry_after`, follow their packages' rules
   ([core.md](core.md#decisions-outcomes-and-records), [provider-protocol.md](provider-protocol.md#the-records-rate)).
+- The core's bound on writes in flight (new in this release): the 503 with `Retry-After` on `POST /v1/records`, the settings
+  `CLEARANCE_RECORDS_INFLIGHT` and `CLEARANCE_RECORDS_INFLIGHT_WAIT`, the chart values `core.recordsInflight.max` and
+  `.wait`, the `busy` value of `clearance_records_rejected_total`'s `reason`, and the gauge `clearance_records_inflight`.
+  The defaults (64 slots, a 2 s wait) may change in a minor release with a CHANGELOG entry; the metric names and label
+  names are never renamed. The Go client's `UnavailableError.RetryAfter` and the Python client's
+  `CoreUnavailable.retry_after` follow their packages' rules ([core.md](core.md#decisions-outcomes-and-records),
+  [provider-protocol.md](provider-protocol.md#a-busy-core)).
 - The core's exception surge alert (new in this release; chart `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`): `ClearanceExceptionSurge`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; the runbook is [Exception surge](core.md#exception-surge).
 - The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s.md#exception-surge).
 - The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s.md#audit-detail).

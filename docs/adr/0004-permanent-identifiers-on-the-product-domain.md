@@ -1,3 +1,19 @@
+---
+summary: "Decision: Clearance's permanent identifiers live under the clearancehq.dev domain, with legacy names readable through a migration window. Implementation pending."
+brief: >-
+  The ClearanceGrant API group, the gate's label and annotation prefix, the attestation predicate type host and
+  the schema ids are written into clusters, signed statements and published schemas, so renaming them costs more
+  with every install. The decision is that all permanent identifiers live under clearancehq.dev. One setting
+  derives every name, product.Names is the only place a product name is spelled, and legacy names stay readable
+  in three reversible steps so no running install flips at once. Verifiers accept the legacy predicate type
+  forever, because signed packets carry it. When this record was written the mechanism was built but the default
+  domain was unset; the pending work is setting it, regenerating schema ids and the contract, and moving the
+  manifests.
+audience: [author, operate]
+depth: 3
+component: core
+---
+
 # 0004. Permanent identifiers move to the `clearancehq.dev` domain
 
 ## Status

@@ -659,6 +659,31 @@
             }
           },
           "additionalProperties": false
+        },
+        "recordsInflight": {
+          "type": "object",
+          "description": "POST /v1/records' writes in flight (CLEARANCE_RECORDS_INFLIGHT, CLEARANCE_RECORDS_INFLIGHT_WAIT); \"\" is the core's default (64 slots, a 2s wait), max 0 is no bound.",
+          "properties": {
+            "max": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([0-9]+)?$"
+                }
+              ]
+            },
+            "wait": {
+              "type": "string",
+              "pattern": "^$|^0$|^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m))+$",
+              "description": "a Go duration from 0s to 20s (checked by the core at start)"
+            }
+          },
+          "additionalProperties": false
         }
       }
     },

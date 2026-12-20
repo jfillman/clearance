@@ -1,3 +1,18 @@
+---
+summary: "clearance web is the backend that serves Clearance's standalone web UI, signs a person in and forwards the page's calls with the person's own token."
+brief: >-
+  clearance web serves the UI bundle, signs a person in at the people IdP, keeps the session in memory, and
+  forwards the page's calls to clearance-api for reads and the core for writes, plus a gateway's person controls
+  if configured. The bearer is always the person's own ID token. It adds no authority: it decides nothing, holds
+  no Clearance credential for people and caches no answer, so whatever Clearance answers, such as a 401, 403 or
+  refusal, the page shows. The page covers what it guards, step-up with a fresh login, configuration, the token
+  the core accepts, building the bundle in from the clearance-ui release named in web-ui.lock, deploying with
+  the chart, and the via field and freshness.
+audience: [operate]
+depth: 3
+component: api-cli-web
+---
+
 # The web UI server (`clearance web`)
 
 `clearance web` is the backend-for-frontend of Clearance's standalone web UI. It serves the UI bundle, signs a person

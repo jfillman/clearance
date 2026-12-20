@@ -1,3 +1,18 @@
+---
+summary: "The contract a provider implements to ask Clearance before it acts, its four roles, and the conformance suite that proves a provider keeps it."
+brief: >-
+  A provider is an enforcement point: the thing that does a tool call or lands a change, and that asks Clearance
+  first. The page is written from the routes the Go core serves. It covers the guardrails every provider keeps,
+  registering a provider, version skew, and the four roles: runtime, deployment, federated and observed. It also
+  covers the records rate and what is not served yet. A test-only conformance control interface lets clearance
+  conformance drive a provider and assert its behaviour against reference fakes. The Terraform gate and the Argo
+  CD plugin and agent pass the suite in CI. Use it when you build a gateway, gate or collector that talks to the
+  core.
+audience: [author]
+depth: 3
+component: core
+---
+
 # The provider protocol and the conformance harness
 
 A **provider** is an enforcement point: the thing that actually does a tool call or lands a change, and that asks
@@ -32,7 +47,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 | Exactly once | One action per allowed decision | One apply per cleared change |
 | Report what happened | One outcome per allowed decision | One `deploy.outcome` per applied change, with the applied digest |
 | Identify yourself | Authenticate as a registered provider principal | The same, and be a verifier |
-| Slow down when told | A 429 on `POST /v1/records` wrote nothing: keep the record, wait `Retry-After`, send it again | The same |
+| Slow down when told | A 429, or a 503 with `Retry-After`, on `POST /v1/records` wrote nothing: keep the record, wait `Retry-After`, send it again | The same |
 
 ## Who implements which role
 
@@ -350,6 +365,29 @@ the Go client (`client`) waits a `Retry-After` of up to 10 s itself within `Opti
 `client.ErrRateLimited` with `APIError.RetryAfter`; the Python client does the same (`CoreRequestError.retry_after`);
 the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push wait and send again until
 the record is written or they stop (the Kubernetes collector keeps the event in its queue meanwhile).
+
+### A busy core
+
+Apart from each sender's rate, the core bounds the writes it has in flight, whoever sends them
+(`CLEARANCE_RECORDS_INFLIGHT`, default 64 slots, each waited for at most `CLEARANCE_RECORDS_INFLIGHT_WAIT`, default 2 s;
+[core.md](core.md#decisions-outcomes-and-records)). When every slot stays taken for the wait, the answer is:
+
+```
+HTTP/1.1 503 Service Unavailable
+Retry-After: 1
+Content-Type: application/json
+
+{"error": "the core is busy: no write slot came free within 2s; nothing was written: retry after 1 s"}
+```
+
+Treat it as a 429: the core **wrote nothing**, so keep the record, wait the `Retry-After` and send it again unchanged. It
+is not an outage of the core (it answered at once) and no deny follows from it. A 503 **without** `Retry-After` is
+different: the store failed, and the record may or may not have been written; send it again only with its
+`source.event_id`, so that a written one is de-duplicated. The senders in this repository honour both: the Go client waits
+a busy 503's `Retry-After` itself within `Options.Retries`, without moving its breaker, then returns an
+`*client.UnavailableError` with `Status` 503 and `RetryAfter`; the Python client does the same (`CoreUnavailable.retry_after`);
+the Argo CD agent, the Kubernetes and AWS collectors, the Traefik Hub adapter and the GRC push wait and send again until the
+record is written or they stop.
 
 ## Not served yet
 

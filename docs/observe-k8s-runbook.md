@@ -1,3 +1,19 @@
+---
+summary: "The operator's steps to configure kube-apiserver audit flags, policy and webhook so the Kubernetes collector receives events, with checks and rollback."
+brief: >-
+  For the owner of a cluster the Kubernetes audit collector watches. The API server flags, the audit policy file
+  and the webhook kubeconfig are files on the control-plane node, which the collector's chart does not render.
+  The runbook goes through certificates, the policy, the webhook kubeconfig and the flags, then verifying in
+  order, rolling back and changing the policy later, with a final section on picking the rule for a noisy actor.
+  Try a non-production cluster first. Sections 1 to 4 were run by script on a throwaway Kubernetes 1.36 cluster,
+  and flag names were checked against kube-apiserver 1.36.5 and 1.37.0; the kubeadm v1beta4 form has not been
+  run.
+audience: [operate]
+depth: 3
+component: observe
+ids: [O-3]
+---
+
 # Operator runbook: kube-apiserver audit flags for the collector
 
 For the owner of a cluster that the [Kubernetes audit collector](observe-k8s.md) watches. The API server flags, the

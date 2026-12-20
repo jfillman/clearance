@@ -447,6 +447,40 @@ def test_a_429_past_the_retries_carries_its_retry_after(fake):
     assert k.hits == 3 and time.monotonic() - start < 9.5
 
 
+def test_a_busy_503_is_waited_out_and_the_record_delivered_once(fake):
+    # SC-9: a busy core (its writes in flight full) answers 503 with Retry-After and writes nothing.
+    written = []
+
+    def handle(f):
+        if f.hits == 1:
+            return 503, b'{"error": "the core is busy"}', {"Retry-After": "1"}
+        written.append(f.hits)
+        return 200, b'{"seq": 7, "hash": "h"}'
+
+    f = fake(handle)
+    c = cc.CoreClient(f.url, token=GW, provider="autopilot-gateway", timeout=5)
+    start = time.monotonic()
+    ref = c.record("run.launch", {})
+    assert ref.seq == 7 and f.hits == 2 and written == [2]
+    assert time.monotonic() - start >= 0.9
+    assert c.breaker_state == cc.CLOSED
+
+
+def test_a_busy_503_past_the_retries_carries_its_retry_after(fake):
+    f = fake(lambda f: (503, b'{"error": "the core is busy"}', {"Retry-After": "3"}))
+    c = cc.CoreClient(f.url, token=GW, provider="autopilot-gateway", retries=0, breaker_threshold=1)
+    with pytest.raises(cc.CoreUnavailable) as e:
+        c.record("run.launch", {})
+    assert e.value.status == 503 and e.value.retry_after == 3.0 and f.hits == 1
+    # An answer, not an outage: the breaker stays closed.
+    assert c.breaker_state == cc.CLOSED
+    # A 503 without Retry-After is the outage it was: no retry_after.
+    g = fake(lambda f: (503, b"{}"))
+    with pytest.raises(cc.CoreUnavailable) as e:
+        cc.CoreClient(g.url, token=GW, provider="autopilot-gateway").record("run.launch", {})
+    assert e.value.retry_after is None
+
+
 def test_client_errors_are_distinct_and_not_retried(fake):
     f = fake(answer(403, {"error": "not a verifier", "rule": "DG-ROLE", "hint": "ask"}))
     with pytest.raises(cc.CoreRequestError) as e:

@@ -9,7 +9,9 @@ again. evaluate, register_change and verify_provenance are retried on any connec
 a 503, which the core answers when it did not record). A 500 is unavailable and not retried. healthz and readyz
 bypass the breaker. A 429 (the sender is over a rate; the core did not act) is waited out for its Retry-After and sent
 again within `retries`, while the waits of one call add up to at most 10 s; past that it is a CoreRequestError with status 429 and
-retry_after, and the caller keeps the request and sends it again after that wait.
+retry_after, and the caller keeps the request and sends it again after that wait. A 503 with Retry-After (the core is
+busy and did not act: its concurrent write slots were full) is waited out the same way and does not move the breaker; past that
+it is a CoreUnavailable with status 503 and retry_after, and the caller keeps the request and sends it again then.
 """
 
 from __future__ import annotations
@@ -111,8 +113,10 @@ class _Breaker:
 class _Unavailable(Exception):
     """One attempt's unavailability, before the retry decision."""
 
-    def __init__(self, reason: str, retryable: bool, *, status: int | None = None, detail: str = ""):
+    def __init__(self, reason: str, retryable: bool, *, status: int | None = None, detail: str = "",
+                 retry_after: float | None = None):
         self.reason, self.retryable, self.status, self.detail = reason, retryable, status, detail
+        self.retry_after = retry_after  # a 503's Retry-After above 0: the core was busy and did not act
 
 
 class _Unsent(Exception):
@@ -333,7 +337,7 @@ class CoreClient:
                 raise CoreUnavailable(op_id, BREAKER_OPEN)
         last: _Unavailable | None = None
         attempts = 0
-        waited = 0.0  # seconds slept on 429s in this call
+        waited = 0.0  # seconds slept on 429s and busy 503s in this call
         for _ in range(1 + self.retries):
             attempts += 1
             try:
@@ -358,6 +362,17 @@ class CoreClient:
             try:
                 result = self._answer(op_id, op, status, raw, retry, retry_after=retry_after)
             except _Unavailable as u:
+                if u.retry_after is not None:
+                    # A 503 with Retry-After: the core was busy and did not act. An answer, not an outage: it is waited
+                    # out like a 429 and does not move the breaker; past the retries the caller keeps the request.
+                    if attempts <= self.retries and waited + u.retry_after <= _MAX_RETRY_AFTER:
+                        time.sleep(u.retry_after)
+                        waited += u.retry_after
+                        continue
+                    if not probe:
+                        self._breaker.done(is_probe, False)
+                    raise CoreUnavailable(op_id, u.reason, status=u.status, attempts=attempts, detail=u.detail,
+                                          retry_after=u.retry_after) from None
                 last = u
                 if u.retryable:
                     continue
@@ -418,7 +433,9 @@ class CoreClient:
                                    retry_after=_retry_after(retry_after) if status == 429 else None)
         if status >= 500:
             retryable = status == 503 or (retry == _RETRY_ANY and status in (502, 504))
-            raise _Unavailable(SERVER_ERROR, retryable, status=status, detail=_error_body(raw).get("error", ""))
+            busy = _retry_after(retry_after) if status == 503 else None
+            raise _Unavailable(SERVER_ERROR, retryable, status=status, detail=_error_body(raw).get("error", ""),
+                               retry_after=busy if busy else None)
         raise BadResponse(op_id, status, "unexpected status")
 
     def _attempt(self, method: str, path: str, payload: bytes | None, headers: dict[str, str], retry: str):
@@ -524,7 +541,7 @@ _MAX_RETRY_AFTER = 10.0
 
 
 def _retry_after(h: str | None) -> float | None:
-    """A 429's Retry-After in seconds: whole seconds or an HTTP date. None when absent or unreadable: such a 429 (a cap
+    """A 429's or a 503's Retry-After in seconds: whole seconds or an HTTP date. None when absent or unreadable: such a 429 (a cap
     counted by the hour, say) is not waited out by the client."""
     h = (h or "").strip()
     if h.isdigit():

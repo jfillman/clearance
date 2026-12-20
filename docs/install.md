@@ -1,3 +1,19 @@
+---
+summary: "How to install the Clearance core and read API from the image and Helm chart on Kubernetes 1.27 or newer, with every value and sizing."
+brief: >-
+  Clearance needs a Kubernetes cluster 1.27 or newer and a Postgres database. The chart runs the core as exactly
+  one Recreate replica holding Postgres's writer lock, and clearance-api as two read-only replicas. Pods are
+  hardened and a default-deny NetworkPolicy is rendered. Secrets are always references: the DSN, the signing key
+  and the GitHub App key are Secrets you create, and productDomain is required, so the chart refuses to render
+  without it. The page gives a minimal install, a separate witness chart for the evidence ledger, every chart
+  value, the token signing key, hosted-recorder mode, measured start-time and write sizing, upgrade behaviour,
+  detecting tampering with chain-suspect, and the one-writer rule. helm test verifies the chain read-only.
+  OpenShift and the Argo CD plugin have their own pages.
+audience: [operate]
+depth: 3
+component: install
+---
+
 # Installing Clearance
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart
@@ -181,6 +197,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `vocabulary.aiCoauthors` | `CLEARANCE_AI_COAUTHORS` | The AI co-author matchers (`<email>` or `Name <email>`). Unset (null): the core's default list; an empty list `[]` turns the check off (rendered as `none`). |
 | `audience` | `CLEARANCE_AUDIENCE` | Callers' token audience (default `clearance`). |
 | `gate.expireSeconds` | `CLEARANCE_EXPIRE_SECONDS` | How often expired changes are swept (60). |
+| `core.recordsInflight.max`, `core.recordsInflight.wait` | `CLEARANCE_RECORDS_INFLIGHT`, `CLEARANCE_RECORDS_INFLIGHT_WAIT` | `POST /v1/records`' writes in flight: slots in the duplicate lookup and the append (empty: `64`; `0` turns the bound off) and how long a write waits for one (empty: `2s`; at most `20s`). Without a slot a write is 503 with `Retry-After: 1` and writes nothing; the senders in this repository wait and send it again ([core.md](core.md#decisions-outcomes-and-records)). |
 | `core.recordsRateLimit.perSecond`, `core.recordsRateLimit.burst` | `CLEARANCE_RECORDS_RATE`, `CLEARANCE_RECORDS_BURST` | `POST /v1/records`' limit per authenticated sender: records a second (empty: `50`; `0` turns it off) and the burst (empty: `500`). Over it a write is 429 with `Retry-After` and writes nothing; the senders in this repository wait and send it again ([core.md](core.md#decisions-outcomes-and-records)). |
 | `core.packetReadsPerHour` | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery served and recorded an hour (empty: `60`; 1 to 100000). Past it a read is 429 and writes no record ([assurance.md](assurance.md)). |
 | `core.maxClockSkew` | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (empty: `5m`; at most `24h`). The core refuses `0` (off) here: off is for `clearance core --memory` test cores. |
