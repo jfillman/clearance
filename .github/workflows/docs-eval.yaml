@@ -49,6 +49,7 @@ jobs:
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice title=docs-eval skipped::no ANTHROPIC_API_KEY in the docs-eval environment; the docs evaluation did not run"
+            echo "**Skipped:** no \`ANTHROPIC_API_KEY\` in the docs-eval environment, so the docs evaluation did not run." >> "$GITHUB_STEP_SUMMARY"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -97,6 +98,7 @@ jobs:
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice title=docs-eval skipped::no ANTHROPIC_API_KEY in the docs-eval environment; the install evaluation did not run"
+            echo "**Skipped:** no \`ANTHROPIC_API_KEY\` in the docs-eval environment, so the install evaluation did not run." >> "$GITHUB_STEP_SUMMARY"
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
