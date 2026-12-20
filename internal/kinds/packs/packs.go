@@ -13,7 +13,9 @@
 // the bundle rule: the core starts without that pack's kinds (a change of one is refused DG-UNBOUND, never cleared)
 // and Watch keeps fetching it. After the start Watch re-reads every entry: a pack that verifies and parses replaces its
 // last good copy; an entry that does not answer, or answers with a document that does not verify or parse, is logged
-// and its last good copy stays in force; a set whose kinds would collide is logged and the set in force stays.
+// and its last good copy stays in force; a pack that holds an older version of a kind than the one in force is a
+// rollback, logged and refused; a set whose kinds would collide is logged and the set in force stays. A restart
+// forgets what was in force: the start loads what the entries hold.
 package packs
 
 import (
@@ -223,10 +225,16 @@ func (l *Loader) Refresh(ctx context.Context) bool {
 			l.log.ErrorContext(ctx, msg, "pack", e, "error", err.Error())
 			continue
 		}
-		if prev := next[e]; prev == nil || prev.Digest != p.Digest {
-			next[e] = p
-			changed = true
+		if prev := next[e]; prev != nil && prev.Digest == p.Digest {
+			continue
 		}
+		if rerr := rollback(l.set.Load(), p); rerr != nil {
+			l.log.ErrorContext(ctx, "kind pack rollback refused; the version in force stays", "pack", e, "digest", p.Digest,
+				"error", rerr.Error())
+			continue
+		}
+		next[e] = p
+		changed = true
 	}
 	if !changed {
 		return false
@@ -245,6 +253,18 @@ func (l *Loader) Refresh(ctx context.Context) bool {
 	}
 	l.log.InfoContext(ctx, "kind packs reloaded", "kinds", strings.Join(set.Names(), ", "))
 	return true
+}
+
+// rollback refuses a pack that would put an older version of a kind in force than the set in force holds: a
+// validly signed old pack (one with a rule since tightened) must not replace its successor. The same version again,
+// under another digest, is a re-release and is taken.
+func rollback(inForce *kinds.Set, p *kinds.Pack) error {
+	for _, k := range p.Kinds {
+		if cur, ok := inForce.Kind(k.Name); ok && k.Version < cur.Version {
+			return fmt.Errorf("%s v%d is older than v%d in force (from %s)", k.Name, k.Version, cur.Version, cur.Pack.Source)
+		}
+	}
+	return nil
 }
 
 // Watch refreshes the packs every Interval until ctx ends.

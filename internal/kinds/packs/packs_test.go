@@ -179,6 +179,8 @@ func TestRefreshKeepsTheLastGoodPack(t *testing.T) {
 	}
 	ctx := context.Background()
 	v2 := withName(t, kindstest.KindName, 2)
+	v2b := append(append([]byte(nil), v2...), '\n')
+	v3 := withName(t, kindstest.KindName, 3)
 	for _, step := range []struct {
 		name         string
 		pack, bundle []byte
@@ -193,6 +195,11 @@ func TestRefreshKeepsTheLastGoodPack(t *testing.T) {
 		{"a good new pack", v2, key.Sign(t, v2), false, true, 2},
 		{"the same pack again", v2, key.Sign(t, v2), false, false, 2},
 		{"down again", nil, nil, true, false, 2},
+		// A validly signed older pack is a rollback: refused, v2 stays (review of SDK-2, fix 4).
+		{"the older v1, signed", v1, key.Sign(t, v1), false, false, 2},
+		{"v2 re-released under another digest", v2b, key.Sign(t, v2b), false, true, 2},
+		{"v3", v3, key.Sign(t, v3), false, true, 3},
+		{"back to v2", v2, key.Sign(t, v2), false, false, 3},
 	} {
 		srv.set(step.pack, step.bundle, step.down)
 		if got := l.Refresh(ctx); got != step.changed || version() != step.want {
