@@ -107,7 +107,9 @@ parts:
     # "providers (other than argocd)": providers/argocd and internal/providers/argocd are the gate's.
     paths: [internal/kinds, internal/conformance, internal/vocab, internal/providers/observe-aws,
             internal/providers/observe-k8s, providers/observe-aws, providers/observe-k8s, internal/opclass, contract,
-            schemas]
+            schemas,
+            # The gate SDK (SDK-3, #501): the spec's sdk part is "kinds, packs, gate SDK".
+            sdk]
 excluded:
   # Test, tooling, CI, branding, docs and changelog fragments: not a part of the product's picture.
   - internal/tools
