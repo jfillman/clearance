@@ -115,6 +115,8 @@ The TechDocs site is `mkdocs.yml` over `docs/` (home, the Go core, clearance-api
 record, the provider protocol and `clearance conformance`, installing, the provenance App, the Traefik Hub adapter), readable by any
 TechDocs portal that points at this repository (`backstage.io/techdocs-ref: dir:.`). Preview locally with `pip install
 mkdocs-techdocs-core && mkdocs serve`.
+The `llms.txt` file, the Markdown copies of the pages and the per-audience bundles come only from the GitHub Pages build
+(the mkdocs hook `tools/docs/hooks.py`); TechDocs drops `hooks:` and does not produce them.
 
 ## Specs
 
