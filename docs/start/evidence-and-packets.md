@@ -2,7 +2,7 @@
 summary: "Each decision is a hash-chained record; a packet carries a period's records and proofs so an auditor can verify offline. Exit 2 is no pass."
 brief: >-
   Every decision and outcome is one record, and each record carries the hash of the one before, so a changed record
-  breaks the chain. With the ledger on, each hash also goes into a transparency log that a witness Clearance does not
+  breaks the chain, unless someone recomputes every later hash. With the ledger on, each hash also goes into a transparency log that a witness Clearance does not
   run countersigns. The clearance packet job writes a date range's records, inclusion proofs and attestations into a
   directory. clearance verify checks it on a machine with no access to Clearance and exits 0 when everything passed,
   1 when something failed, and 2 when nothing failed but something could not be established.
@@ -31,7 +31,8 @@ landed uncleared, and how you know you would have seen it. It is built from the 
 ## When you need it
 
 For an audit or a customer review, or to prove after an incident that a record was not changed. Verification needs no
-access to Clearance.
+access to Clearance. A hash chain alone cannot prove that: someone could rewrite a record and recompute the later hashes. The
+proof is a checkpoint, checked against log keys and a witness policy you trust. A packet with no checkpoint exits 2.
 
 ## One example: chain, packet, verify
 
@@ -51,8 +52,9 @@ On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the
 !!! warning "Caution: three things that go wrong"
     1. **Reading exit 2 as a pass.** It means nothing failed but something could not be established: a trust input
        missing, no checkpoint, keys taken from the packet. Read the report's last lines.
-    2. **Letting the packet vouch for itself.** Without `--log-keys`, `--witness-policy` and `--trust-root`, the
-       verifier uses the packet's own copies and labels them SELF-VOUCHED. Supply them from a source you trust.
+    2. **Letting the packet vouch for itself.** Without `--log-keys` and `--witness-policy`, the verifier uses the
+       packet's own copies and labels them SELF-VOUCHED. Without `--trust-root`, keyless attestations are NOT CHECKED.
+       Supply all three from a source you trust.
     3. **A packet that will not open for a recipient.** A delivery has a window and a scope:
        [PK-NOT-YET](../e/PK-NOT-YET.md), [PK-EXPIRED](../e/PK-EXPIRED.md) and
        [PK-SCOPE](../e/PK-SCOPE.md) say which. A window over 366 days is refused when you build the packet, and a chain

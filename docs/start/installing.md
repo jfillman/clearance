@@ -37,6 +37,9 @@ When you move from the quickstart to a cluster you keep. Kubernetes 1.27 or newe
 - [ ] A Postgres database, and its DSN in a Secret with key `uri` (or set `cnpg.enabled: true` for CloudNativePG).
 - [ ] A `productDomain` line in your values. A new install names `clearancehq.dev`; an install being upgraded names its
       legacy domain.
+- [ ] The principals allowed to call the core: `providers` for your gate providers and gateways, `verifiers` for CI jobs
+      (`<namespace>/<serviceaccount>` globs, as in the chart's `values.yaml`). Both are empty by default, and an empty
+      list means nobody is allowed.
 - [ ] The namespaces that call the core, under `networkPolicy.core.from`, and your database's address range under
       `networkPolicy.postgres.to`.
 
@@ -56,6 +59,7 @@ networkPolicy:
   postgres:
     to:
       - ipBlock: {cidr: 10.0.12.0/24}
+verifiers: ["ci/deploy-gate"]      # your CI job's principal; add providers: [...] for each gateway
 EOF
 helm install clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
 helm test clearance -n clearance --logs     # verifies the evidence chain, read-only

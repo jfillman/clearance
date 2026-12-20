@@ -40,7 +40,7 @@ It installs on its own: the core, a read-only API and a CLI, with no other platf
 ## One example: see it work
 
 The quickstart builds a throwaway kind cluster with Argo CD and Clearance, holds one sync, and lets you clear it. It
-needs `kind`, `kubectl`, `helm` 3.14 or later, `openssl`, `curl` and `python3`.
+needs `kind`, `kubectl`, `helm` 3.14 or later, `openssl`, `curl`, `python3` and a running container runtime, Docker or Podman.
 
 ```shell
 git clone https://github.com/jfillman/clearance.git && cd clearance

@@ -3,7 +3,7 @@ summary: "A gateway asks Clearance before each agent call and enforces the answe
 brief: >-
   Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an
   AuthZEN request carrying everything the decision reads, because the core holds no session. The core checks
-  the caller is a registered provider, decides, records the decision, and answers. An allow carries the spend to
+  the caller is a registered provider, decides, records the decision (a model call to a deployment with no model routes is the one exception), and answers. An allow carries the spend to
   apply; a deny carries a stable rule id, a message and a hint. If the decision cannot be recorded the answer is
   503 and nothing was decided, so the gateway must treat that as a deny. The gateway reports the outcome afterwards.
 audience: [evaluate, author]
@@ -17,7 +17,7 @@ component: agent-path
 ![The agent path: a gateway asks, Clearance decides and records, the gateway enforces](../visuals/agent-path.svg)
 <figcaption>The agent path. Clearance is not the gateway: it answers and records, and the gateway enforces.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-The gateway sends the request with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records before answering. An allow returns decision true with a decision_id and spend; a deny returns false with a rule and a hint. The gateway enforces, then reports the outcome.
+The gateway sends the request with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records before answering (except a model call to a deployment with no model routes, which is not recorded). An allow returns decision true with a decision_id and spend; a deny returns false with a rule and a hint. The gateway enforces, then reports the outcome.
 </details>
 </figure>
 
@@ -25,7 +25,8 @@ The gateway sends the request with its bearer token. The core checks the token a
 
 One HTTP route, `POST /access/v1/evaluation`, answers any gateway registered as a provider. The decision is a pure
 function of the request and the loaded policy: tiers, tripwires, path and field scope, narrow-only limits and CEL
-rules. Anything that fails to evaluate denies. Every decision is one evidence record; arguments are stored only as a
+rules. Anything that fails to evaluate denies. Every decision is one evidence record, except a model call to a deployment with no model routes, which has a null
+`decision_id` and is not recorded; arguments are stored only as a
 SHA-256.
 
 ## When you need it
@@ -35,7 +36,7 @@ When you build or run a gateway for AI agents and want its calls gated and recor
 ## One example
 
 The request carries the subject (with an optional `acting_as`), the action, the resource and a `context` holding the
-session, because the core holds none. Save this as `req.json`, set `context.now` to the current UTC time, and send it:
+session, because the core holds none. Save this as `req.json`, set `context.now` to the current UTC time and `session.expires_at` to 30 minutes later, and send it:
 
 ```json
 {"subject": {"type": "principal", "id": "user:alice", "properties": {"kind": "user", "tier_ceiling": 1}},

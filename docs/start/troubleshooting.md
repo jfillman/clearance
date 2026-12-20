@@ -3,7 +3,7 @@ summary: "Find a Clearance problem's cause from what you see: a stuck sync, a he
 brief: >-
   Start from what you see. A sync that will not go shows a code beginning CMP- in Argo CD's ComparisonError. A
   held change waits for people: find who in the inbox. A refused agent call carries a rule id such as R006 and a
-  hint. A core that is unreachable holds tiers 2 and 3 and allows and records tiers 0 and 1. A core that will not
+  hint. A core that is unreachable holds tiers 2 and 3 and, by default, allows and records tiers 0 and 1. A core that will not
   start has a second writer, a chain that does not verify, or a schema newer than it. Every code has a page at /e/
   with its meaning, cause and fix.
 audience: [operate]
@@ -15,9 +15,9 @@ component: overview
 
 <figure class="clr-diagram" markdown>
 ![Outage behaviour by tier: what each tier does while the core is unreachable](../visuals/outage.svg)
-<figcaption>When the core cannot be reached, the tier decides: tiers 0 and 1 allow and record, tiers 2 and 3 hold.</figcaption>
+<figcaption>When the core cannot be reached, the tier decides: by default tiers 0 and 1 allow and record, and tiers 2 and 3 hold.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-While a provider cannot reach the core, the outage policy decides by tier. The baseline lets tiers 0 and 1 through and records them, and holds tiers 2 and 3 and any tier it cannot know. A repository's clearance.yaml may only tighten this. In the Argo CD plugin, anything not cleared and cached is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs.
+While a provider cannot reach the core, the outage policy decides by tier. The baseline lets tiers 0 and 1 through and records them, and holds tiers 2 and 3 and any tier it cannot know. A change's own outage setting or the repository's clearance.yaml may tighten this, holding tiers 0 and 1 too. In the Argo CD plugin, anything not cleared and cached is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs.
 </details>
 </figure>
 
@@ -55,8 +55,8 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 !!! warning "Caution: three things that go wrong"
     1. **Working around a deny.** A deny fails closed on purpose. Change the call or the change; do not retry it.
        [R000](../e/R000.md) is a platform fault and is reported, not bypassed.
-    2. **Expecting an outage to let everything through.** Only tiers 0 and 1 allow and record; tier 2 and 3 changes wait until
-       the core is back.
+    2. **Expecting an outage to let everything through.** By default tiers 0 and 1 allow and record, and tiers 2 and 3 wait until
+       the core is back. A change's `outage` setting or the repository's `clearance.yaml` can make tiers 0 and 1 hold.
     3. **Clearing a chain-suspect core without looking.** `/readyz` answering `chain-suspect` means a record failed
        verification. Investigate, then `clearance chain clear-suspect --dsn ... --reason ...`; a restart does not clear it.
 

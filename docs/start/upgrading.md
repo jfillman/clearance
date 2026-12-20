@@ -34,9 +34,10 @@ Every upgrade, and before a rollback.
 ## One example
 
 ```shell
+# check exits 0: nothing blocks; 1: something does; 2: it could not run. The upgrade runs only on 0.
 clearance upgrade check --to v0.75.0 --url https://clearance.example.com --token-file token \
-  --provider argocd-agent=0.74.0                  # exit 0: nothing blocks; 1: something does
-helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
+  --provider argocd-agent=0.74.0 \
+  && helm upgrade clearance oci://ghcr.io/jfillman/charts/clearance --version 0.75.0 -n clearance -f values.yaml
 helm test clearance -n clearance --logs           # verifies the evidence chain, read-only
 ```
 
