@@ -22,8 +22,8 @@ Status: **Built** (`clearance hold`, `release` and `report`, `terraform/action.y
 [below](#provider-identity-and-conformance-g-tf-7)). **Draft** on a real workflow: the two-job workflow below (G-TF-4) is **Unverified** until its first real apply is cleared and matched.
 
 Three subcommands of the `clearance` binary put a saved Terraform plan behind the gate
-([The terraform-plan subject](gate.md#the-terraform-plan-subject-g-tf-1), [Hold, release and
-outcome](gate.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). They work in any CI that can run the binary; the
+([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1), [Hold, release and
+outcome](gate/subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). They work in any CI that can run the binary; the
 composite action is the GitHub form.
 
 ```
@@ -239,7 +239,7 @@ then the route answers 404.
 
 HCP Terraform (or Terraform Enterprise) POSTs a run task request to the route at the **post-plan** (or pre-apply) stage
 of a run. Clearance verifies the request, reads the plan JSON, computes and registers the terraform-plan subject
-([the subject](gate.md#the-terraform-plan-subject-g-tf-1)), and reports the result to HCP Terraform's
+([the subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1)), and reports the result to HCP Terraform's
 `task_result_callback_url`: `running` at once, then `passed` when the change is cleared (policy or people) or `failed`
 when it is denied, expired or superseded. A mandatory run task then blocks the apply on `failed`. The route answers 200
 `{"result":"accepted"}` straight away and works in the background.

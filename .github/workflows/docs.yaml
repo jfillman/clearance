@@ -32,7 +32,11 @@ jobs:
           python tools/docs/check_pages_test.py
           python tools/docs/hooks_errors_test.py
           python tools/docs/check_pages.py
+          python tools/docs/life_of_a_change.py check
+          python tools/docs/split_reference.py words --sizes
       - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - name: Check every internal link of the built site
+        run: python tools/docs/check_site_links.py --site "$RUNNER_TEMP/site"
       - name: Upload the site
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
