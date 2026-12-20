@@ -1,5 +1,6 @@
-// Package retrytest is a fake core's POST /v1/records for the senders' tests (SC-5): it refuses the first posts with 429
-// and Retry-After, as a core does to a sender over its records rate (writing nothing), then takes each record.
+// Package retrytest is a fake core's POST /v1/records for the senders' tests (SC-5, SC-9): it refuses the first posts
+// with 429 and Retry-After, as a core does to a sender over its records rate, or with 503 and Retry-After, as a busy
+// core does (writing nothing either way), then takes each record.
 package retrytest
 
 import (
@@ -13,10 +14,11 @@ import (
 	"github.com/jfillman/clearance/client"
 )
 
-// Core is the fake. Refuse is how many posts are answered 429 first; Take, when set, answers a taken record (a sender's
-// own fake core behind the HTTP one), else the seq counts up from 0.
+// Core is the fake. Refuse is how many posts are answered Status (429, or 503 for a busy core) first; Take, when set,
+// answers a taken record (a sender's own fake core behind the HTTP one), else the seq counts up from 0.
 type Core struct {
 	Refuse int
+	Status int
 	Take   func(*client.RecordRequest) (*client.RecordRef, error)
 	URL    string
 
@@ -25,10 +27,20 @@ type Core struct {
 	written []client.RecordRequest
 }
 
-// New serves a Core that refuses the first refuse posts, until the test ends.
+// New serves a Core that refuses the first refuse posts with 429, until the test ends.
 func New(t testing.TB, refuse int, take func(*client.RecordRequest) (*client.RecordRef, error)) *Core {
 	t.Helper()
-	c := &Core{Refuse: refuse, Take: take}
+	return NewStatus(t, http.StatusTooManyRequests, refuse, take)
+}
+
+// Statuses are the two refusals that write nothing and carry Retry-After: the sender's rate (429) and a busy core
+// (503).
+var Statuses = []int{http.StatusTooManyRequests, http.StatusServiceUnavailable}
+
+// NewStatus serves a Core that refuses the first refuse posts with status and Retry-After: 1, until the test ends.
+func NewStatus(t testing.TB, status, refuse int, take func(*client.RecordRequest) (*client.RecordRef, error)) *Core {
+	t.Helper()
+	c := &Core{Refuse: refuse, Status: status, Take: take}
 	srv := httptest.NewServer(http.HandlerFunc(c.serve))
 	t.Cleanup(srv.Close)
 	c.URL = srv.URL
@@ -51,7 +63,11 @@ func (c *Core) serve(w http.ResponseWriter, r *http.Request) {
 	if c.posts <= c.Refuse {
 		c.mu.Unlock()
 		w.Header().Set("Retry-After", "1")
-		w.WriteHeader(http.StatusTooManyRequests)
+		w.WriteHeader(c.Status)
+		if c.Status == http.StatusServiceUnavailable {
+			_, _ = w.Write([]byte(`{"error": "the core is busy: no write slot came free within 2s; nothing was written: retry after 1 s"}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"error": "over this sender's records rate limit (1 records a second, burst 1): retry after 1 s"}`))
 		return
 	}

@@ -199,7 +199,7 @@ func transportFailure(err error) string {
 // summarize is the numbers of one rate. The percentiles are of the writes that were written.
 func summarize(rate int, start time.Time, as []answer) rateResult {
 	m := rateResult{Rate: rate, Sent: len(as), Errors: map[string]int{}}
-	var lat []time.Duration
+	var lat, refused []time.Duration
 	end := start
 	for _, a := range as {
 		if a.done.After(end) {
@@ -207,6 +207,9 @@ func summarize(rate int, start time.Time, as []answer) rateResult {
 		}
 		if a.failed != "" {
 			m.Errors[a.failed]++
+			if _, err := strconv.Atoi(a.failed); err == nil {
+				refused = append(refused, a.latency) // answered with an HTTP status: the core refused it
+			}
 			continue
 		}
 		lat = append(lat, a.latency)
@@ -214,6 +217,8 @@ func summarize(rate int, start time.Time, as []answer) rateResult {
 	m.Written = len(lat)
 	sort.Slice(lat, func(i, j int) bool { return lat[i] < lat[j] })
 	m.P50, m.P99, m.Max = ms(percentile(lat, 50)), ms(percentile(lat, 99)), ms(percentile(lat, 100))
+	sort.Slice(refused, func(i, j int) bool { return refused[i] < refused[j] })
+	m.RefusedP99 = ms(percentile(refused, 99))
 	// The last write is due one interval before the window ends, so a core that keeps up achieves the rate itself.
 	if window := max(end.Sub(start), time.Duration(len(as))*time.Second/time.Duration(rate)); window > 0 {
 		m.Achieved = float64(m.Written) / window.Seconds()

@@ -35,6 +35,10 @@ type UnavailableError struct {
 	Status   int    // the HTTP status for ReasonServerError, else 0
 	Attempts int    // how many attempts were made (0 when the breaker refused)
 	Err      error  // the last transport error, if any
+	// RetryAfter is a 503's Retry-After when it carried one above 0: the core is busy (its writes in flight were full,
+	// or it is starting) and did not act on the request, so the same request is sent again after this wait. 0
+	// otherwise.
+	RetryAfter time.Duration
 }
 
 func (e *UnavailableError) Error() string {
