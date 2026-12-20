@@ -9,7 +9,7 @@ brief: >-
   base branch, and the evidence packet is uploaded as an artifact that clearance verify checks offline. The page
   gives the limits, the cost per run and how to run the gate locally.
 audience: [author, audit]
-depth: 2
+depth: 3
 component: trust
 ids: [AN-4]
 ---

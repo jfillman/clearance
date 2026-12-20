@@ -316,7 +316,7 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 		return Classification{}, err
 	}
 	for _, it := range d.Items {
-		obj := itemObject(it)
+		obj := ItemObject(it)
 		reasons = append(reasons, objectTier(obj, pol))
 		reasons = append(reasons, modelReasons(obj)...)
 	}

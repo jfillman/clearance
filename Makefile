@@ -22,3 +22,16 @@ web-ui-clean:
 build-release: web-ui
 	CLEARANCE_REQUIRE_UI_BUNDLE=1 go test -count=1 -run TestReleaseBundleIsTheUI ./internal/web
 	go build -trimpath -o clearance ./cmd/clearance
+
+# The docs' diagrams (docs/visuals/STYLE.md). docs-diagrams re-renders the sources that changed (Mermaid through npx:
+# Node at authoring time only); docs-check is what the docs CI job runs, standard-library Python only.
+.PHONY: docs-diagrams
+docs-diagrams:
+	python3 tools/docs/diagrams.py render
+
+.PHONY: docs-check
+docs-check:
+	python3 tools/docs/diagrams.py check
+	python3 tools/docs/diagrams_test.py
+	python3 tools/docs/check_pages_test.py
+	python3 tools/docs/check_pages.py
