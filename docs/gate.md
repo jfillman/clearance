@@ -1,12 +1,10 @@
 ---
 summary: "The deployment gate: tiers, who clears, enforcement, outage policy, exceptions and the Argo CD agent. Mostly reviewed design; its status line is under review."
 brief: >-
-  The page keeps the deployment gate's design as reviewed on 2026-10-31 and adds sections headed Built as pieces
-  landed, so most of it is design history. Its opening status line is dated v0.30.0 and is out of date; it is
-  under review, and the split of this page (DOC-6) takes it. A change gets tier 0 to 3 from the rendered diff.
+  The page keeps the gate's design as reviewed on 2026-10-31 plus sections headed Built, so most of it is design
+  history. Its opening status line is dated v0.30.0 and is out of date; the split of this page (DOC-6) takes it. A change gets tier 0 to 3 from the rendered diff.
   Tiers 0 and 1 clear by policy; tier 2 needs one owner-group person; tier 3 needs two people, one from an
-  outside group, never the proposer or a source author. A holding change expires after seven days and a new head
-  supersedes it. Built sections cover the clearance token, protected environments and the outage policy,
+  outside group, never the proposer or a source author. A holding change expires after its TTL (GitOps default seven days, Terraform plan 24 hours, shortenable) and a new head supersedes it. Built sections cover the clearance token, protected environments and the outage policy,
   exceptions, break-glass, the signed grant feed, the Argo CD agent, the grant-expiry webhook and the Terraform
   plan subject. Several live checks are listed as not yet run.
 audience: [author, operate]
