@@ -122,7 +122,7 @@ The exit code is 0 when every check passes. It is 2 when nothing failed but some
 for this bundle that is expected: the throwaway core has no witnessed ledger, so the checkpoint and witness checks
 say *not checkpointed* (see [verifying a packet offline](verify.md)). It is 1 if a record was altered. The packet's
 change record names the author: the `agent` is `claude-opus-5-5` for an agent-written pull request and `null` for a
-human's, which `selfgate report` checks against `request.json` and says in the summary.
+human's, which `selfgate report` checks against `request.json` and says in the summary. The packet holds no proposer name, so a human author's login is in `author.json` and `request.json` beside it, not in the packet.
 
 ## Cost
 
