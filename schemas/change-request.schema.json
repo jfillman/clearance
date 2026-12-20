@@ -78,61 +78,26 @@
       }
     },
     {
-      "if": {
-        "required": [
-          "description"
-        ]
-      },
-      "then": {
-        "not": {
-          "anyOf": [
-            {
-              "required": [
-                "subject"
-              ]
-            },
-            {
-              "required": [
-                "treeDigest"
-              ]
-            },
-            {
-              "required": [
-                "definition"
-              ]
-            },
-            {
-              "required": [
-                "objects"
-              ],
-              "properties": {
-                "objects": {
-                  "minItems": 1
-                }
-              }
-            }
-          ]
-        }
-      },
-      "else": {
-        "required": [
-          "app",
-          "env",
-          "repo",
-          "pr",
-          "head"
-        ],
-        "if": {
+      "oneOf": [
+        {
+          "description": "A change of a kind loaded from a signed pack (SDK-2): the description binds it, so it carries no subject, treeDigest, objects or definition.",
           "required": [
-            "subject"
+            "description"
           ],
-          "properties": {
-            "subject": {
-              "type": "object"
-            }
-          }
-        },
-        "then": {
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "subject"
+                ]
+              },
+              {
+                "required": [
+                  "treeDigest"
+                ]
+              }
+            ]
+          },
           "properties": {
             "objects": {
               "maxItems": 0
@@ -142,23 +107,58 @@
             }
           }
         },
-        "else": {
+        {
+          "description": "A built-in kind's change: a manifest tree, an agent definition's release or a Terraform plan.",
+          "not": {
+            "required": [
+              "description"
+            ]
+          },
           "required": [
-            "cluster",
-            "treeDigest"
+            "app",
+            "env",
+            "repo",
+            "pr",
+            "head"
           ],
-          "properties": {
-            "cluster": {
-              "type": "string",
-              "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
-            },
-            "treeDigest": {
-              "type": "string",
-              "pattern": "^(sha256:)?[0-9a-f]{64}$"
+          "if": {
+            "required": [
+              "subject"
+            ],
+            "properties": {
+              "subject": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "objects": {
+                "maxItems": 0
+              },
+              "definition": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "cluster",
+              "treeDigest"
+            ],
+            "properties": {
+              "cluster": {
+                "type": "string",
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+              },
+              "treeDigest": {
+                "type": "string",
+                "pattern": "^(sha256:)?[0-9a-f]{64}$"
+              }
             }
           }
         }
-      }
+      ]
     }
   ],
   "properties": {

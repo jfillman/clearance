@@ -105,7 +105,7 @@ func TestADescribedChangeIsTieredByItsPacksRulesAndRecordsThePack(t *testing.T) 
 	f := kindGate(t, pack)
 	desc := kindstest.Description(t, "prod", nil, item("table", "public.users", "delete"), item("index", "users_email", "create"),
 		item("table", "public.orders", "update", "/columns/total"))
-	out := f.register(t, "ci", described(desc, nil))
+	out := f.register(t, "billing", described(desc, nil))
 	if out.State != gate.StateHolding || out.Tier != 3 || out.Requirement == nil {
 		t.Fatalf("%+v", out)
 	}
@@ -152,7 +152,7 @@ func TestADescribedChangeIsTieredByItsPacksRulesAndRecordsThePack(t *testing.T) 
 		}
 	}
 	// The same description again re-evaluates the same change; nothing new is opened.
-	again := f.register(t, "ci", described(desc, nil))
+	again := f.register(t, "billing", described(desc, nil))
 	if again.ID != out.ID {
 		t.Fatalf("%s != %s", again.ID, out.ID)
 	}
@@ -172,18 +172,18 @@ func TestADescribedChangeIsTieredByItsPacksRulesAndRecordsThePack(t *testing.T) 
 func TestATier1DescribedChangeClearsByPolicyWithItsChecks(t *testing.T) {
 	f := kindGate(t, kindstest.Pack(t))
 	desc := kindstest.Description(t, "prod", nil, item("table", "public.orders", "update", "/columns/total"))
-	if out := f.register(t, "ci", described(desc, nil)); out.State != gate.StateCleared || out.Tier != 1 {
+	if out := f.register(t, "billing", described(desc, nil)); out.State != gate.StateCleared || out.Tier != 1 {
 		t.Fatalf("%+v", out)
 	}
 	// Without its CI the same change is tier 2.
 	desc = kindstest.Description(t, "staging", nil, item("table", "public.orders", "update", "/columns/total"))
-	out := f.register(t, "ci", described(desc, map[string]any{"checks": map[string]any{"provenance": "not-agent"}}))
+	out := f.register(t, "billing", described(desc, map[string]any{"checks": map[string]any{"provenance": "not-agent"}}))
 	if out.State != gate.StateHolding || out.Tier != 2 || !slices.Contains(ruleNames(out.Reasons), "checks:ci") {
 		t.Fatalf("%+v", out)
 	}
 	// A change rule: a migration with no window is raised one tier, to at least 2.
 	desc = kindstest.Description(t, "dev", map[string]any{"engine": "postgres"}, item("table", "public.orders", "update"))
-	out = f.register(t, "ci", described(desc, nil))
+	out = f.register(t, "billing", described(desc, nil))
 	if out.Tier != 2 || !slices.Contains(ruleNames(out.Reasons), "db:no-window") {
 		t.Fatalf("%+v", out)
 	}
@@ -215,7 +215,7 @@ func TestADescribedChangeTheCoreCannotBindIsRefused(t *testing.T) {
 		"a tree digest beside it":   {described(good, map[string]any{"treeDigest": tree}), "DG-BAD-CHANGE"},
 		"objects beside it":         {described(good, map[string]any{"objects": imageBump}), "DG-BAD-CHANGE"},
 	} {
-		_, err := f.svc.Register(f.ctx, principals["ci"], tc.body)
+		_, err := f.svc.Register(f.ctx, principals["billing"], tc.body)
 		rule, _ := ruleOf(err)
 		var bc *gate.BadChange
 		if errorsAs(err, &bc) {
@@ -230,7 +230,7 @@ func TestADescribedChangeTheCoreCannotBindIsRefused(t *testing.T) {
 	}
 	// With no packs loaded at all, the test kind is unknown too.
 	g := newGate(t)
-	if _, err := g.svc.Register(g.ctx, principals["ci"], described(good, nil)); err == nil {
+	if _, err := g.svc.Register(g.ctx, principals["billing"], described(good, nil)); err == nil {
 		t.Fatal("a described change registers on a core with no packs")
 	}
 }
@@ -250,7 +250,7 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 	}
 	// The item rule reads an attr the item does not carry.
 	d := retag(kindstest.Description(t, "prod", nil, item("table", "public.users", "update")))
-	out := f.register(t, "ci", described(d, nil))
+	out := f.register(t, "billing", described(d, nil))
 	if out.Tier != 3 {
 		t.Fatalf("item rule: tier %d %+v", out.Tier, out.Reasons)
 	}
@@ -265,7 +265,7 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 	}
 	// The change rule reads a fact the change does not carry.
 	d = retag(kindstest.Description(t, "staging", map[string]any{"engine": "postgres"}))
-	out = f.register(t, "ci", described(d, nil))
+	out = f.register(t, "billing", described(d, nil))
 	if out.Tier != 3 {
 		t.Fatalf("change rule: tier %d %+v", out.Tier, out.Reasons)
 	}
@@ -295,7 +295,7 @@ func TestItemOverridesOnlyRaise(t *testing.T) {
 		if policy != nil {
 			over["policy"] = policy
 		}
-		return f.register(t, "ci", described(kindstest.Description(t, env, nil, items...), over))
+		return f.register(t, "billing", described(kindstest.Description(t, env, nil, items...), over))
 	}
 	tiers := func(n string, entries ...map[string]any) map[string]any {
 		l := []any{}
@@ -349,11 +349,11 @@ func TestItemOverridesOnlyRaise(t *testing.T) {
 // kind-qualified entry protects only its kind.
 func TestProtectedEntriesKeepTheirMeaningAndTakeAKind(t *testing.T) {
 	type q struct{ kind, cluster, env string }
-	probes := []q{{gate.KindManifestTree, "hangar-prod", "prod"}, {gate.KindManifestTree, "hangar-dev", "dev"},
+	probes := []q{{gate.KindManifestTree, "prod-east", "prod"}, {gate.KindManifestTree, "dev-east", "dev"},
 		{gate.KindTerraformPlan, "", "prod"}, {kindstest.KindName, "db-main", "prod"}, {kindstest.KindName, "", "prod"},
-		{gate.KindManifestTree, "hangar-none", "x"}, {gate.KindManifestTree, "anything", "dev"}}
+		{gate.KindManifestTree, "lab-west", "x"}, {gate.KindManifestTree, "anything", "dev"}}
 	// The values in this repository's tests and chart fixtures, read before SDK-2 as "<cluster>/<env>" globs.
-	for _, entries := range [][]string{nil, {"hangar-prod/*"}, {"hangar-prod/*", "*/prod"}, {"hangar-none/*"}, {"hangar-prod/prod"},
+	for _, entries := range [][]string{nil, {"prod-east/*"}, {"prod-east/*", "*/prod"}, {"lab-west/*"}, {"prod-east/prod"},
 		{"*/*"}, {"prod-*/*", "*/prod"}} {
 		parsed, err := gate.ParseProtected(entries)
 		if err != nil || !slices.Equal(parsed, entries) && len(entries) > 0 {
@@ -381,7 +381,7 @@ func TestProtectedEntriesKeepTheirMeaningAndTakeAKind(t *testing.T) {
 		{q{"com.other.db", "db-main", "prod"}, false},
 		{q{gate.KindManifestTree, "db-main", "prod"}, false},
 		{q{gate.KindTerraformPlan, "", "prod"}, true},
-		{q{gate.KindManifestTree, "hangar-prod", "prod"}, false},
+		{q{gate.KindManifestTree, "prod-east", "prod"}, false},
 	} {
 		if got := gate.ProtectsKind(entries, c.kind, c.cluster, c.env); got != c.want {
 			t.Errorf("%+v: %v, want %v", c.q, got, c.want)
@@ -394,13 +394,13 @@ func TestProtectedEntriesKeepTheirMeaningAndTakeAKind(t *testing.T) {
 	}
 	// Registered: a described change to an environment only another kind's entry names is unprotected, tier 0.
 	f := kindGate(t, kindstest.Pack(t))
-	f.svc.Config.Protected = []string{"terraform-plan:*/prod", "hangar-prod/prod"}
-	out := f.register(t, "ci", described(kindstest.Description(t, "prod", nil, item("table", "t", "delete")), nil))
+	f.svc.Config.Protected = []string{"terraform-plan:*/prod", "prod-east/prod"}
+	out := f.register(t, "billing", described(kindstest.Description(t, "prod", nil, item("table", "t", "delete")), nil))
 	if out.Tier != 0 || out.State != gate.StateCleared || out.Reasons[0].Rule != "unprotected" {
 		t.Fatalf("%+v", out)
 	}
 	f.svc.Config.Protected = []string{"com.example.db-*:db-main/prod"}
-	out = f.register(t, "ci", described(kindstest.Description(t, "prod", nil, item("table", "t2", "delete")), nil))
+	out = f.register(t, "billing", described(kindstest.Description(t, "prod", nil, item("table", "t2", "delete")), nil))
 	if out.Tier != 3 {
 		t.Fatalf("%+v", out)
 	}
@@ -423,7 +423,24 @@ func TestExplainAnswersForALoadedKind(t *testing.T) {
 }
 
 // The change request schema and the parser agree on described bodies.
+// The owner's decision on SDK-2's question 1: description is one of the request's shapes, never combined with
+// subject, treeDigest, definition or objects; the schema says so as a oneOf, and the parser agrees on every case.
 func TestTheChangeRequestSchemaTakesADescription(t *testing.T) {
+	var top struct {
+		AllOf []map[string]json.RawMessage `json:"allOf"`
+	}
+	if err := json.Unmarshal(schemas.ChangeRequestV1, &top); err != nil {
+		t.Fatal(err)
+	}
+	oneOf := 0
+	for _, e := range top.AllOf {
+		if raw, ok := e["oneOf"]; ok && bytes.Contains(raw, []byte(`"description"`)) {
+			oneOf++
+		}
+	}
+	if oneOf != 1 {
+		t.Fatalf("the schema has %d oneOf over description, want 1", oneOf)
+	}
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.ChangeRequestV1))
 	if err != nil {
 		t.Fatal(err)
@@ -448,7 +465,10 @@ func TestTheChangeRequestSchemaTakesADescription(t *testing.T) {
 		"with objects":                  {described(desc, map[string]any{"objects": imageBump}), false},
 		"with a definition":             {described(desc, map[string]any{"definition": map[string]any{"name": "x", "new": map[string]any{}}}), false},
 		"no proposer":                   {described(desc, map[string]any{"proposer": nil}), false},
+		"with empty objects":            {described(desc, map[string]any{"objects": []any{}}), true},
+		"with a null definition":        {described(desc, map[string]any{"definition": nil}), true},
 		"a manifest change, unchanged":  {change(nil), true},
+		"a plan change, unchanged":      {tfChange(plan(nil, map[string]any{"address": "aws_vpc.a", "type": "aws_vpc", "actions": []any{"update"}}), nil), true},
 		"a manifest change, no cluster": {change(map[string]any{"cluster": nil}), false},
 	} {
 		_, perr := gate.ParseRequest(tc.body)
@@ -470,4 +490,62 @@ func mustDescribe(t *testing.T, m map[string]any) *describe.Description {
 		t.Fatal(err)
 	}
 	return d
+}
+
+// A verifier running in app-<app>-cicd registers a described change for its own app only: another app's pipeline
+// cannot take a token for billing's change (review of SDK-2, fix 1).
+func TestAVerifierIsBoundToItsOwnAppForADescribedChange(t *testing.T) {
+	f := kindGate(t, kindstest.Pack(t))
+	desc := kindstest.Description(t, "prod", nil, item("table", "public.orders", "update"))
+	_, err := f.svc.Register(f.ctx, principals["ci"], described(desc, nil))
+	if rule, _ := ruleOf(err); rule != "DG-VERIFIER-APP" {
+		t.Fatalf("another app's verifier: %v", err)
+	}
+	if n := len(f.records(t, "")); n != 0 {
+		t.Fatalf("%d records written for a refused registration", n)
+	}
+	if out := f.register(t, "billing", described(desc, nil)); out.App != "billing" {
+		t.Fatalf("%+v", out)
+	}
+	f.svc.Config.VerifierAppBindingOff = true
+	if _, err := f.svc.Register(f.ctx, principals["ci"], described(desc, nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A change registered again after its pack was replaced names the pack, the rules that fired and the description of
+// this evaluation, not the first registration's (review of SDK-2, fix 2).
+func TestReRegistrationAfterAPackReloadRecordsTheNewPacksRules(t *testing.T) {
+	f := kindGate(t, kindstest.Pack(t))
+	desc := kindstest.Description(t, "prod", nil, item("index", "users_email", "create"))
+	first := f.register(t, "billing", described(desc, nil))
+	if first.Tier != 2 || len(first.Firing) != 1 || first.Firing[0].Rule != "db:index" {
+		t.Fatalf("%+v", first)
+	}
+	// The pack in force now tiers an index 3 under another rule name and class.
+	k := kindstest.Kind()
+	k["itemRules"] = []any{map[string]any{"name": "db:index-locks", "types": []any{"index"}, "when": "true", "tier": 3,
+		"class": []any{"data-integrity"}}}
+	reloaded, err := json.Marshal(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.svc.Kinds = loadedSet(t, reloaded)
+	again := f.register(t, "billing", described(desc, map[string]any{"checks": map[string]any{"ci": "pass", "provenance": "not-agent", "render": "ok"}}))
+	if again.ID != first.ID {
+		t.Fatalf("%s != %s", again.ID, first.ID)
+	}
+	if again.Kind == nil || again.Kind.PackDigest != kinds.PackDigest(reloaded) {
+		t.Fatalf("kind %+v, want the reloaded pack %s", again.Kind, kinds.PackDigest(reloaded))
+	}
+	if again.Tier != 3 || len(again.Firing) != 1 || again.Firing[0].Rule != "db:index-locks" {
+		t.Fatalf("tier %d firing %+v", again.Tier, again.Firing)
+	}
+	if !slices.Equal(again.OperationalClasses, []string{"data-integrity"}) {
+		t.Fatalf("classes %v", again.OperationalClasses)
+	}
+	stored := f.get(t, first.ID)
+	if stored.Kind == nil || stored.Kind.PackDigest != kinds.PackDigest(reloaded) || stored.Firing[0].Rule != "db:index-locks" {
+		t.Fatalf("stored %+v %+v", stored.Kind, stored.Firing)
+	}
 }

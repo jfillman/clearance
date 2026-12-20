@@ -386,10 +386,12 @@ func TestTheChangeIDIsThePrHeadAndTarget(t *testing.T) {
 // -- the gateway ------------------------------------------------------------------------------------------------------
 
 var principals = map[string]authn.Principal{
-	"ci":    {ID: "app-gate-api-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
-	"other": {ID: "ns/other", Kind: authn.KindServiceAccount},
-	"tower": {ID: tower, Kind: authn.KindForeignWorkload},
-	"dana":  {ID: "user:dana", Kind: authn.KindPerson}, "erin": {ID: "user:erin", Kind: authn.KindPerson},
+	"ci": {ID: "app-gate-api-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
+	// billing's pipeline verifier: the SDK-2 test descriptions are for app billing.
+	"billing": {ID: "app-billing-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
+	"other":   {ID: "ns/other", Kind: authn.KindServiceAccount},
+	"tower":   {ID: tower, Kind: authn.KindForeignWorkload},
+	"dana":    {ID: "user:dana", Kind: authn.KindPerson}, "erin": {ID: "user:erin", Kind: authn.KindPerson},
 	"fay": {ID: "user:fay", Kind: authn.KindPerson}, "root": {ID: "user:root", Kind: authn.KindPerson},
 	"sam": {ID: "user:sam", Kind: authn.KindPerson},
 }

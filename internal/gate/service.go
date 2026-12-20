@@ -345,9 +345,10 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, gerr("DG-UNBOUND", "treeDigest is a placeholder, not the digest of the rendered tree",
 			"Send the manifest-tree digest of what will be applied (`clearance register` computes it; docs/gate.md, The manifest-tree digest).", 400)
 	}
-	if m := verifierApp.FindStringSubmatch(p.ID); m != nil && !s.Config.VerifierAppBindingOff && m[1] != req.App && treeKeyOfReq(req) != "" {
-		// A verifier running in app-<app>-cicd registers manifest-tree changes for <app> only (terraform plans and
-		// definition releases have no tree record; a placeholder tree has one per head), so a verifier cannot add names to another app's trees.
+	if m := verifierApp.FindStringSubmatch(p.ID); m != nil && !s.Config.VerifierAppBindingOff && m[1] != req.App && (treeKeyOfReq(req) != "" || req.Description != nil) {
+		// A verifier running in app-<app>-cicd registers manifest-tree changes, and changes of a kind loaded from a pack,
+		// for <app> only (terraform plans and definition releases have no tree record; a placeholder tree has one per
+		// head), so a verifier cannot add names to another app's trees or take a token for another app's change.
 		return nil, gerr("DG-VERIFIER-APP", fmt.Sprintf("%s may register changes for %s only, not %s", p.ID, m[1], req.App),
 			"Register from the app's own pipeline (CLEARANCE_VERIFIER_APP_BINDING=off turns this check off).", 403)
 	}
@@ -497,6 +498,12 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
+			// The kind in force now decided this evaluation: its pack (a reload may have replaced it), the rules that
+			// fired and the description as sent this time, never the first registration's.
+			ch.Kind, ch.Description, ch.Firing = kindRef(req), req.Description, kindFiring(req, c.Policy)
+			if req.Description != nil {
+				ch.OperationalClasses = OperationalClasses(ch, c.Policy)
+			}
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
 			w.takeTree(ch, req, c.Policy)
 			if to != StateHolding {
