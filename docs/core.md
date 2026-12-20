@@ -125,7 +125,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   asserted it (`principal` is claimed; the verified `caller` names the gateway). It must match one of the provider's
   `subjects` globs. The core resolves it to a loaded agent definition: a SPIFFE ID `spiffe://<trust-domain>/ns/<ns>/sa/<sa>`
   to the definition whose `identity.serviceAccount` is `<ns>/<sa>`, and any other identity to the definition whose
-  `identity.subjects` (a new optional list of exact strings, [schema](../schemas/agent-definition.schema.json)) lists it.
+  `identity.subjects` (a new optional list of exact strings in the agent-definition schema) lists it.
   No definition, or two, is a deny (`unknown-agent`, `ambiguous-agent`). The agent's kind, tier ceiling, tools, repository
   and path scope and profile sections come from the definition; the clock is the core's.
 - **What is not evaluated.** The rules that read a gateway's session are skipped: `R004` (session expiry), `R005`
