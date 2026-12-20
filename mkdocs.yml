@@ -29,6 +29,7 @@ nav:
       - The deployment gate: gate.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
+      - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
       - The provenance GitHub App: provenance-app.md
   - Audit:
@@ -49,9 +50,16 @@ nav:
       - Deprecations: deprecations.md
       - Cutting a release and a patch release line: releasing.md
       - Architecture decisions: adr/README.md
+      - How the docs' diagrams are drawn: visuals/STYLE.md
 not_in_nav: |
   /adr/
   /e/*
+# The diagram sources and their shared config are rendered at authoring time (docs/visuals/STYLE.md); only the SVGs
+# are published.
+exclude_docs: |
+  /visuals/*.mmd
+  /visuals/*.json
+  /visuals/theme.css
 theme:
   name: material
   font: false
@@ -62,5 +70,6 @@ plugins:
   - techdocs-core
 hooks:
   - tools/docs/hooks_errors.py
+  - tools/docs/hooks.py
 extra_css:
   - stylesheets/clearance.css

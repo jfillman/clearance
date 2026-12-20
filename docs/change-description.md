@@ -18,9 +18,10 @@ ids: [SDK-1]
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy
-bundles and their trust rules, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
+bundles and their trust rules, protected targets (SDK-2); conformance per kind
 (SDK-4); the generic CLI gate (SDK-8). **Built (SDK-9, beta):** the CEL library, `clearance kinds lint`,
-`clearance gate test` and `POST /v1/clearance-policy/explain`. Until SDK-2, the core tiers only its built-in kinds,
+`clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-3, beta):** the Go gate SDK
+([gate-sdk.md](gate-sdk.md)). Until SDK-2, the core tiers only its built-in kinds,
 `manifest-tree` and `terraform-plan`, and a third party cannot add one.
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
