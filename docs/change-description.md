@@ -200,9 +200,18 @@ errors at run time fires at tier 3, never lower. Beside CEL's own functions, fiv
 |---|---|
 | `glob(s, patterns)` | `s` matches any fnmatch pattern of the list (the matcher of the rest of the core, case-sensitive) |
 | `diffPointers(before, after)` | the JSON pointers (RFC 6901) at which two values differ, sorted: objects member by member, lists by position when the lengths are equal and as one value when not |
-| `allUnder(pointers, prefixes)` | every pointer is a prefix or lies under one, by whole tokens (`/a/b` is under `/a`, `/ab` is not); true for none |
+| `allUnder(pointers, prefixes)` | every pointer is a prefix or lies under one, by whole tokens (`/a/b` is under `/a`, `/ab` is not); **true for no pointers**, as CEL's `[].all()` is |
 | `sha256(bytes \| string)` | the bare lowercase hex digest, the form a description's roots and hashes take |
 | `redact(value, keep)` | the value's structure with every scalar not at or under a `keep` pointer replaced by `"(redacted)"`: the Terraform gate's redaction (`internal/tfplan`), as a function of the pointers it keeps |
+
+**Bad input is an error, never a boolean.** An argument of the wrong shape (a non-string in a pattern list), or over a bound
+(100,000 values in one argument, 10,000 pointers, 256 prefixes or keep pointers), makes the rule fail to evaluate, and
+the rule then fires at tier 3. So `!glob(...)` cannot become true on a bad list and clear a change.
+
+**The empty-list trap.** `diffPointers` of two equal values is `[]`, and `allUnder([], safe)` is true, so
+`allUnder(diffPointers(item.attrs.before, item.attrs.after), ["/replicas"])` is true for an update whose real change is
+outside the attrs you compared. Write `size(p) > 0 && allUnder(p, safe)`, for example
+`size(diffPointers(a, b)) > 0 && allUnder(diffPointers(a, b), ["/replicas"])`.
 
 Each function has a cost estimate and a runtime cost; an expression is limited to `MaxCost` (1,000,000) cost units and
 `MaxCEL` stays 4096 characters.
@@ -225,7 +234,12 @@ invariants are the core's, after it.
   `manifest-tree` and `terraform-plan` (another kind is `DG-UNBOUND` until packs load) and an environment the core does
   not protect gives tier 0, reason `unprotected`, as a registration would. It is stateless and writes no record. It
   does not include a repository's `clearance.yaml`, the changed paths, the proposer or the checks, which only a
-  registration has. Callers: a person, or a delegate naming one. The core serves it; clearance-api's reads take no body.
+  registration has. Callers: a person, or a delegate naming one. The core serves it (clearance-api's reads take no
+  body), from its own baseline policy, so a hosted recorder, which decides nothing, answers `501 not-in-this-mode`.
+
+**Two routes called explain.** `POST /v1/clearance-policy/explain` explains a change's tier: a change description in,
+the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy
+would decide for an agent's tool call. They share a name and nothing else.
 
 ## The built-in kinds on the description
 

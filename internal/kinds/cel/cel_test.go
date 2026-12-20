@@ -275,3 +275,29 @@ func TestLibraryCallsAreBoundedBeforeTheWork(t *testing.T) {
 		}
 	}
 }
+
+// No library function turns bad input into a boolean: a negated glob on a bad pattern list must not become true.
+func TestBadInputIsAnErrorNeverABoolean(t *testing.T) {
+	long := make([]any, cel.MaxPointers+1)
+	for i := range long {
+		long[i] = "x"
+	}
+	for name, tc := range map[string]struct {
+		expr string
+		vars map[string]any
+	}{
+		"a non-string pattern":           {`!glob("prod/db", ["prod/*", change.n])`, map[string]any{"change": map[string]any{"n": 1}}},
+		"a non-list pattern":             {`!glob("prod/db", change.n)`, map[string]any{"change": map[string]any{"n": 1}}},
+		"too many patterns":              {`!glob("prod/db", change.p)`, map[string]any{"change": map[string]any{"p": long}}},
+		"a non-string pointer":           {`!allUnder(["/a", change.n], ["/a"])`, map[string]any{"change": map[string]any{"n": 1}}},
+		"a non-string prefix":            {`!allUnder(["/a"], ["/a", change.n])`, map[string]any{"change": map[string]any{"n": 1}}},
+		"too many pointers":              {`!allUnder(change.p, ["/a"])`, map[string]any{"change": map[string]any{"p": long}}},
+		"a non-string keep":              {`redact({"a": 1}, ["/a", change.n]) == {}`, map[string]any{"change": map[string]any{"n": 1}}},
+		"a dyn that is not a string":     {`!glob(change.n, ["*"])`, map[string]any{"change": map[string]any{"n": 1}}},
+		"a dyn sha256 of the wrong type": {`sha256(change.n) == ""`, map[string]any{"change": map[string]any{"n": 1}}},
+	} {
+		if got, err := eval(t, tc.expr, tc.vars); err == nil {
+			t.Errorf("%s: %s gave %v, not an error", name, tc.expr, got)
+		}
+	}
+}

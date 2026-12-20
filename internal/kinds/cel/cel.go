@@ -3,15 +3,17 @@
 //
 //	glob(s string, patterns list(string)) bool    s matches any pattern, fnmatch (the matcher of internal/pycompat.MatchAny)
 //	diffPointers(before, after dyn) list(string)  the JSON pointers at which two values differ, sorted
-//	allUnder(pointers, prefixes list(string)) bool  every pointer is a prefix or lies under one (true for none)
+//	allUnder(pointers, prefixes list(string)) bool  every pointer is a prefix or lies under one (true for none: see below)
 //	sha256(b bytes | s string) string             the bare lowercase hex digest, the form a description's hashes take
 //	redact(v dyn, keep list(string)) dyn          v with every scalar not at or under a keep pointer replaced by "(redacted)"
 //
 // Two variables are declared: item (the item a rule tiers: type, id, op, fields, attrs, hash) and change (the whole
 // description: subject, target, items, source, describedBy), both as JSON objects. A rule is a boolean expression.
 //
-// Every function is total: none panics, and a value of a shape it does not expect gives the safe answer for a
-// rule (false for glob, the root pointer "" for a difference it cannot take apart). Each has a cost estimate and a
+// No function turns bad input into a boolean: an argument of the wrong shape, or over a bound (MaxNodes, MaxPointers,
+// MaxPrefixes), is an error value, so the rule fails to evaluate and the evaluator raises it to tier 3. (A false would
+// let "!glob(...)" be true and clear a change.) allUnder of no pointers is true, as CEL's [].all() is: guard it with
+// size(p) > 0 when "no change" must not count. Each has a cost estimate and a
 // runtime cost, so cel-go's cost limit applies; the program's limit is MaxCost, and an expression over it fails to
 // evaluate (the evaluator in internal/kinds raises that rule's tier to 3, never lowers it).
 //
@@ -92,7 +94,8 @@ func (library) CompileOptions() []gocel.EnvOption {
 					name, ok := s.(types.String)
 					list, ok2 := stringList(pats, MaxPointers)
 					if !ok || !ok2 {
-						return types.False // fail closed for a rule that clears; a rule that raises is told by the evaluator
+						// An error, never false: !glob(...) must not become true on a bad list and clear a rule.
+						return types.NewErr("glob: a string and a list of at most %d string patterns", MaxPointers)
 					}
 					return types.Bool(pycompat.MatchAny(string(name), list))
 				}))),
@@ -123,11 +126,19 @@ func (library) CompileOptions() []gocel.EnvOption {
 		gocel.Function("sha256",
 			gocel.Overload(oSHA256Str, []*gocel.Type{gocel.StringType}, gocel.StringType,
 				gocel.UnaryBinding(func(v ref.Val) ref.Val {
-					return types.String(SHA256([]byte(v.(types.String))))
+					str, ok := v.(types.String)
+					if !ok {
+						return types.NewErr("sha256: a string or bytes")
+					}
+					return types.String(SHA256([]byte(str)))
 				})),
 			gocel.Overload(oSHA256Byte, []*gocel.Type{gocel.BytesType}, gocel.StringType,
 				gocel.UnaryBinding(func(v ref.Val) ref.Val {
-					return types.String(SHA256([]byte(v.(types.Bytes))))
+					b, ok := v.(types.Bytes)
+					if !ok {
+						return types.NewErr("sha256: a string or bytes")
+					}
+					return types.String(SHA256([]byte(b)))
 				}))),
 		gocel.Function("redact",
 			gocel.Overload(oRedact, []*gocel.Type{gocel.DynType, strs}, gocel.DynType,

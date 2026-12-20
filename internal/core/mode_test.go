@@ -240,7 +240,7 @@ func TestHostedRecorderServesNoTokenRoutes(t *testing.T) {
 // table is either Decides (and answers 501 here) or listed here, so a new route cannot slip through unclassified.
 var recorderSafe = map[string]bool{"healthz": true, "getVersion": true, "readyz": true, "appendRecord": true, "publishDefinitions": true,
 	"publishTargets": true, "getClearance": true, "waitClearance": true, "listBreakglass": true, "getLedgerKeys": true,
-	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "explainClearancePolicy": true, "publishPacket": true, "deliverPacket": true,
+	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "publishPacket": true, "deliverPacket": true,
 	"revokeDelivery": true, "revokeRecipientKey": true, "listStatements": true,
 	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true,
 	"getProtection": true}

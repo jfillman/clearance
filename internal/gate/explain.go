@@ -65,30 +65,9 @@ func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
 			ws.Name, _ = m["name"].(string)
 		}
 		protected := pol.WorkspaceProtected(ws, true)
-		var replaced []string
-		for _, it := range d.Items {
-			r := itemResource(it)
-			reasons = append(reasons, resourceTier(r, protected, pol))
-			if r.ActionReason == replaceByRequest {
-				replaced = append(replaced, r.Address)
-			}
-		}
-		tier := maxTier(reasons)
-		if len(d.Items) == 0 {
-			reasons = append(reasons, Reason{"the plan", "tf:no-change", 1})
-			tier = max(tier, 1)
-		}
 		targeted, _ := d.Subject.Facts["targeted"].(bool)
-		if targeted || len(replaced) > 0 {
-			up := min(3, max(2, tier+1))
-			if targeted {
-				reasons = append(reasons, Reason{"the plan", "tf:targeted", up})
-			}
-			for _, a := range replaced {
-				reasons = append(reasons, Reason{a, "tf:replace-requested", up})
-			}
-			tier = up
-		}
+		var tier int
+		reasons, tier = planTier(d, protected, targeted, pol, reasons)
 		out.Tier = tier
 	}
 	out.Reasons = reasons

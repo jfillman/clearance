@@ -184,3 +184,19 @@ func TestFixtureTests(t *testing.T) {
 		}
 	}
 }
+
+// A negated glob on a bad pattern list must not clear: the rule errors and fires at tier 3 (it was a boolean that let
+// "not protected -> tier 1" fire).
+func TestANegatedGlobOnABadListDoesNotLowerTheTier(t *testing.T) {
+	m := with(func(m map[string]any) {
+		r := at(m, "itemRules", 1)
+		r["when"] = `!glob(item.id, ["prod/*", change.target.nope])` // change.target.nope is absent: a bad element
+		r["tier"] = 1
+	})
+	ev, err := mustParse(t, m).Evaluate(evalDesc(t, func(d map[string]any) {
+		d["items"] = []any{map[string]any{"type": "index", "id": "prod/db", "op": "create"}}
+	}))
+	if err != nil || ev.Tier != 3 || ev.Items[0].Firing[0].Error == "" {
+		t.Fatalf("%+v %v", ev, err)
+	}
+}

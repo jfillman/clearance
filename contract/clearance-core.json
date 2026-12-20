@@ -6221,6 +6221,16 @@
               }
             },
             "description": "the body is over the route's cap"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)"
           }
         },
         "security": [
@@ -6228,7 +6238,7 @@
             "bearer": []
           }
         ],
-        "summary": "What the deployment gate's baseline rules make of a change description (beta): its tier and every rule that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description; another kind is DG-UNBOUND until kind packs load. Stateless: nothing is registered, recorded or cleared, and a repository's clearance.yaml, the changed paths, the proposer and the checks are not part of it. A person, or a delegate naming one (the callers of GET /v1/clearance-policy).",
+        "summary": "What the deployment gate's baseline rules make of a change description (beta): its tier and every rule that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description; another kind is DG-UNBOUND until kind packs load. Stateless: nothing is registered, recorded or cleared, and a repository's clearance.yaml, the changed paths, the proposer and the checks are not part of it. A person, or a delegate naming one. It is the deciding core's own baseline that answers, so a hosted recorder, which decides nothing, answers 501. This is not GET /v1/policy/explain, which dry-runs an agent's tool call.",
         "x-clearance-auth": "bearer",
         "x-clearance-max-body": 4194304
       }
