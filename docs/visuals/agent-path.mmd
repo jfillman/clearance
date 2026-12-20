@@ -4,7 +4,7 @@
 %% docs/agent-path.md. The PR for DOC-3 lists the lines.
 flowchart TB
   accTitle: The agent path
-  accDescr: Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. The core records the decision before it answers; if the record cannot be written it answers 503 and nothing is decided. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces it, and after an allowed call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.
+  accDescr: Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. The core records the decision before it answers; if the record cannot be written it answers 503 and nothing is decided. A model call to a deployment with no model routes is denied and records nothing, so its answer has no decision_id. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces it, and after an allowed call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.
 
   gw["`**AI agent gateway**
   asks, then enforces`"]:::actor
@@ -41,6 +41,8 @@ flowchart TB
   rec ==> allow
   rec --> deny
   decide -->|record fails| fail
+  decide -->|model call, no routes:
+  denied, not recorded| deny
   allow ==>|enforce: run the call| outcome
   outcome -.-> orec
   gw --> life

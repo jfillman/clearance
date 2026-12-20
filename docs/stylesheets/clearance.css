@@ -283,3 +283,25 @@
   }
   .clr-map__here-label { display: inline; }
 }
+
+/* The life of a change, interactive (DOC-6; docs/javascripts/life-of-a-change.js). With JavaScript off the numbered
+   list is shown as it is; with it on the list gives way to a row of buttons and a panel. */
+.md-typeset .clr-life .clr-step-name { color: var(--clr-ink); }
+.md-typeset .clr-life .clr-step-summary { color: var(--clr-ink); }
+.md-typeset .clr-life .clr-step-brief { color: var(--clr-muted); }
+.md-typeset .clr-life.clr-life-js > ol { display: none; }
+.md-typeset .clr-life-bar { display: flex; flex-wrap: wrap; gap: .4rem; margin: .8rem 0; }
+.md-typeset .clr-life-step {
+  font: inherit; font-size: .8rem; font-weight: 500; cursor: pointer;
+  padding: .3rem .7rem; border-radius: 4px;
+  color: var(--clr-ink); background: var(--clr-raised); border: 1px solid var(--clr-muted);
+}
+.md-typeset .clr-life-step[aria-pressed="true"] { border-color: var(--clr-green-text); border-width: 2px; padding: calc(.3rem - 1px) calc(.7rem - 1px); }
+.md-typeset .clr-life-step:focus-visible,
+.md-typeset .clr-life-panel a:focus-visible { outline: 3px solid var(--clr-green-text); outline-offset: 2px; }
+.md-typeset .clr-life-panel {
+  margin: 0 0 1rem; padding: .7rem 1rem; border-radius: 4px;
+  font-size: .8rem; color: var(--clr-ink); background: var(--clr-paper-2);
+}
+.md-typeset .clr-life-panel p { margin: .3em 0; }
+.md-typeset .clr-life-panel .clr-life-name { font-weight: 600; }

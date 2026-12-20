@@ -15,6 +15,14 @@ component: install
 
 # Cutting a release, and a patch release line
 
+<figure class="clr-diagram" markdown>
+![Trust and signing: the release workflow signs images and charts keyless](visuals/trust.svg)
+<figcaption>What a release publishes is signed by the release workflow when a maintainer pushes the tag.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+Images and charts are signed in the release workflow with Sigstore keyless signing, under the workflow GitHub identity, so a maintainer pushing a tag is what produces signatures. They are verified with cosign, or offline with the release trusted_root.json and the signed images manifest matched by digest. Other things Clearance signs are the token, the grant feed, change attestations and ledger checkpoints.
+</details>
+</figure>
+
 A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.yaml` publishes it (what it publishes:
 [consumers.md](consumers.md)).
 
