@@ -33,7 +33,21 @@ nav:
   - Write a gate:
       - The deployment gate in five minutes: start/the-deployment-gate.md
       - Tiers and approvals in five minutes: start/tiers-and-approvals.md
-      - The deployment gate: gate.md
+      - The deployment gate:
+          - Overview and the life of a change: gate.md
+          - Design, tiers and phases: gate/design.md
+          - The Argo CD design pass and the grant: gate/argo-design.md
+          - Release records, the grant feed and the policy in the record: gate/release-records.md
+          - The token, proposers and the people behind a change: gate/people.md
+          - Protected environments, outage, exceptions and break-glass: gate/exceptions.md
+          - The Argo CD agent and the grant-expiry webhook: gate/argo-agent.md
+          - Platform kinds, the change id and Terraform plans: gate/subjects.md
+          - The Argo CD plugin and the PreSync wait: gate/plugin.md
+          - Plugin settings, benchmarks and parity: gate/plugin-settings.md
+          - Rendering any source: gate/render-any-source.md
+          - The annotation opt-in and its gate rule: gate/annotation-opt-in.md
+          - Parents and the merged grant: gate/annotation-parent.md
+          - Opt-in order of operations, crashes and RBAC: gate/annotation-safety.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
       - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
@@ -55,7 +69,15 @@ nav:
       - The install prompt: ai/install-prompt.md
       - The docs prompt: ai/docs-prompt.md
   - Reference:
-      - The Go core: core.md
+      - The Go core:
+          - Overview: core.md
+          - The binary and its API: core/binary-api.md
+          - Configuration and metrics: core/configuration.md
+          - Sign-in, the clearance token and attestations: core/tokens.md
+          - The evidence ledger: core/ledger.md
+          - Key rotation, the witness and sync: core/ledger-keys.md
+          - Decisions, policy bundles and authentication: core/decisions-and-auth.md
+          - The store, building and testing: core/store.md
       - The read API and the write path: clearance-api.md
       - The person CLI: cli.md
       - Error and refusal codes: e/index.md
@@ -87,3 +109,6 @@ hooks:
   - tools/docs/hooks.py
 extra_css:
   - stylesheets/clearance.css
+extra_javascript:
+  - javascripts/reference-anchors.js
+  - javascripts/life-of-a-change.js

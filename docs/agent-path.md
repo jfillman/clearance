@@ -33,7 +33,7 @@ requires it.
 
 The route is `POST /access/v1/evaluation`; the contract is
 [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json)
-(`DecideEvaluationRequest` and `EvaluationResult`). The core's other routes are in [core.md](core.md#the-api).
+(`DecideEvaluationRequest` and `EvaluationResult`). The core's other routes are in [core.md](core/binary-api.md#the-api).
 
 ## What works today: the native profile
 
@@ -59,7 +59,7 @@ core's own clock; the record's timestamp is that `now`.
 The caller authenticates with a bearer token the core's authenticator accepts, and must match a registered provider's
 `principals`. A token that is missing or refused is a `401`, a caller no provider matches is a `403`, and a
 `Clearance-Provider` version the core does not accept is a `412`. Provider registration is in
-[core.md](core.md#registered-providers-clearance_providers).
+[core.md](core/binary-api.md#registered-providers-clearance_providers).
 
 ### What it gets back
 
@@ -67,7 +67,7 @@ HTTP `200` with an `EvaluationResult`:
 
 - `decision`: `true` (allow) or `false` (deny). The gateway enforces it; the core does not.
 - `context`: `message`, the `tier` the call was given, the `policy` that decided (the core's version and each loaded
-  [policy bundle](core.md#policy-bundles)), the session's `spend`, and on a deny the stable `rule` id, a `hint` for the
+  [policy bundle](core/decisions-and-auth.md#policy-bundles)), the session's `spend`, and on a deny the stable `rule` id, a `hint` for the
   fix and any `problems` found in the arguments. An agent can correct itself against these.
 - `decision_id` and `record` (`seq` and `hash`): the decision's place in the evidence chain. `decision_id` is `null`
   for a decision that is not recorded (a model call to a deployment with no model routes).
@@ -87,7 +87,7 @@ the gateway cannot write a decision for itself.
 
 What happened afterwards is the gateway's to report: `POST /v1/decisions/{id}/outcome`, once, and only by the provider
 that asked. The outcome is a separate record linked to the decision; what the provider reports in it is claimed, not
-verified ([core.md](core.md#decisions-outcomes-and-records)).
+verified ([core.md](core/binary-api.md#decisions-outcomes-and-records)).
 
 ### What the gateway still owns
 

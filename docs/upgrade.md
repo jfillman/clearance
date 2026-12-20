@@ -141,7 +141,7 @@ names the chart renders and nothing else, so the pods restart once.
 The chart accepts the old form of a renamed value until the next MAJOR chart version, and says so in its NOTES.
 `ledger.existingSecret` is now `ledger.key.existingSecret`, and a string `ledger.key` (the file name inside that Secret) is
 now `ledger.key.item`; `ledger.key` is a map with `source` (`file` by default, or `minted`), `existingSecret`, `item`,
-`store` and `origin` ([core.md](core.md#keys)). A values file that sets neither renders the same manifests as the release
+`store` and `origin` ([core.md](core/ledger.md#keys)). A values file that sets neither renders the same manifests as the release
 before, and one that sets the old names does too: `internal/tools/charttest` holds the previous chart's render as golden files and
 compares them byte for byte. Migration 2 (`clearance_ledger_keys`) is an expand migration: a core of the release before
 runs on it, and nothing reads it unless `ledger.key.source` is `minted`.
@@ -162,7 +162,7 @@ reports the time measured on a one-million-record chain). A rollback keeps the i
 
 Migration 5 (`verified-checkpoints`, release 0.65.0) is an expand migration: one new table, `clearance_verified_checkpoints`, that the
 core writes after it has verified the chain from genesis and reads at the next start, to verify only the records after the newest
-checkpoint it signed (FS-4; [core.md](core.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
+checkpoint it signed (FS-4; [core.md](core/store.md#the-store-internalstore)). A core of the release before runs on the new schema (it never
 reads the table), so rolling back works, and `internal/store/pg` tests exactly that. The first start after the upgrade verifies from
 genesis, as every start did, and writes the first checkpoint; a core with no ledger log key and no signing key writes none and always
 verifies from genesis. A rollback keeps the table: the older core appends to the chain without touching it, and the newer core, when it
@@ -179,7 +179,7 @@ barrier lasts only until the core stops and a restart can start writable. Alert 
 `"state":"chain-suspect"` (and on `clearance_chain_suspect == 1` when the metrics listener is on) and on a core that stays unready
 ([Detecting tampering](install.md#detecting-tampering)). The ledger detects a rewrite only within the size its witnesses have
 countersigned; with the ledger off nothing outside the core does, and someone who can write to the database can also delete the
-marker. Turn the ledger on where tampering matters ([core.md](core.md#the-store-internalstore)). After the upgrade, expect the first
+marker. Turn the ledger on where tampering matters ([core.md](core/store.md#the-store-internalstore)). After the upgrade, expect the first
 pass to read the whole chain once.
 
 Migration 6 (`chain-suspect`, release 0.65.0) is an expand migration: one new table, `clearance_chain_suspect`, a row per finding of
@@ -234,7 +234,7 @@ pg: the chain disagrees with a signed verified checkpoint: a record it covers wa
 This is a mismatch at the checkpoint's boundary row only. It follows a copy of the evidence table from another chain (or from
 another point of a diverged one) whose length still reaches the checkpoint, or an edit of that row's hash. An edit of a record's
 payload that leaves its `hash` column alone, or of any record below the boundary, does not cause this refusal: the start does not
-re-read those records, and the background verification finds them instead (chain-suspect, [core.md](core.md#the-store-internalstore)).
+re-read those records, and the background verification finds them instead (chain-suspect, [core.md](core/store.md#the-store-internalstore)).
 Deleting the checkpoints past the chain's length does not clear this refusal, and deleting the checkpoint is not a fix: it removes
 the evidence that the chain changed. Treat it as a finding:
 
@@ -262,7 +262,7 @@ the evidence that the chain changed. Treat it as a finding:
    was kept, when it was taken) and that printed `ok`; the anchor checks only its prefix. Then start the core. With the evidence
    ledger on, the core checks the chain against the witness: it reports `ErrRootMismatch` if the root of the chain's first
    *size* records, *size* being the last witnessed checkpoint's, differs, and `ErrChainBehind` if the chain is shorter
-   ([core.md](core.md#the-volume-and-rebuilding-it)). A chain shorter than the checkpoint is refused at the start. The root
+   ([core.md](core/ledger.md#the-volume-and-rebuilding-it)). A chain shorter than the checkpoint is refused at the start. The root
    is checked at the start, which then refuses to serve, only when the store started from genesis; when it started from a
    verified checkpoint the start serves at once and the root is checked by the first background verification, which runs
    at once: do not accept the restored service until that pass has passed (`clearance_chain_verified_count` above 0, or the
@@ -298,7 +298,7 @@ Service has no HTTP port: use `https://<core name>-status.<namespace>.svc:<https
 that Service; a certificate you supply (`tls.existingSecrets.core`, with `tls.certManager.enabled` false) must include `<core name>-status.<namespace>.svc` (and the other forms you use),
 or the wait's hostname check fails and it reads no reason. Verify the HTTPS status URL before turning HTTP off, from a pod with the CA:
 `curl --cacert <ca.crt> https://<core name>-status.<namespace>.svc:<https port>/readyz` answers 200 or 503, not a TLS error. A wait that reaches the core pod directly (for example via port-forward) also stops at once. In every case no decision can be recorded
-until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate.md#the-presync-wait)). The recovery:
+until the steps below are done, and a new sync waits again afterwards ([The PreSync wait](gate/plugin.md#the-presync-wait)). The recovery:
 
 1. **Investigate.** Keep the database as it is (take a copy first). Read the evidence on the pod itself (the 503 takes it out of
    its Service; use `kubectl port-forward`), and check the chain read-only: `clearance chain verify --dsn <read-only DSN>`, with
@@ -375,7 +375,7 @@ served leaves that app with no fallback until its next cleared render writes a n
 ## 0.69.1: the change id covers the app, environment and cluster
 
 From 0.69.1 a change's id is of its repository, pull request, commit, app, environment and cluster
-([gate.md](gate.md#the-change-id)); before, it was of the repository, pull request and commit alone. No migration
+([gate.md](gate/subjects.md#the-change-id)); before, it was of the repository, pull request and commit alone. No migration
 runs and no stored change is rewritten:
 
 - A change registered by an older release keeps its id, and is read, cleared and denied under it as before.

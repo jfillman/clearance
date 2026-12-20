@@ -20,7 +20,7 @@ Status: **Built, not yet rolled out.** Code, image, chart and the audit-policy t
 (`providers/observe-k8s`, `charts/clearance-observe-k8s`); nothing runs on a cluster yet, and no API server has an audit flag set for it. [observe-k8s-runbook.md](observe-k8s-runbook.md) is what the operator does to the API server.
 
 The collector watches what is written to a Kubernetes cluster, whoever wrote it, and tells the evidence chain. The
-Argo CD agent ([gate.md](gate.md#the-argo-cd-agent-g-argo-3-built)) sees what is *there*; the collector sees *who did it, and the diff*.
+Argo CD agent ([gate.md](gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built)) sees what is *there*; the collector sees *who did it, and the diff*.
 It is an observed provider ([provider-protocol.md](provider-protocol.md#the-observed-role)): it posts `observation`,
 `assessment`, `resolution` and `observation.health` records, and everything it sees is `observed-not-attributed` until
 [the pipeline](observe-pipeline.md) says otherwise.

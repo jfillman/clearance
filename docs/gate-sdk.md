@@ -45,7 +45,7 @@ verifier.
 | Registering | `Runner.Register`: `POST /v1/clearances` |
 | Waiting | `Runner.Wait`: the resumable long-poll; a timeout or a lost connection is never a decision |
 | The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target and root |
-| The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate.md#the-signed-grant-feed-c-10-built)) |
+| The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built)) |
 | Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
 | The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier |
 | Reports | `OutOfBand`, `Drift`, `UntracedApply`, `DigestMismatch` (`deploy.exception`) and `deploy.degraded`, through a durable outbox |
@@ -130,7 +130,7 @@ tier's configured action applies (and the change's own action again once it is b
   report with `decision: deny` in the outbox and returns `ErrNoDecision`.
 
 The report's outage window is from the first failure the gate saw to the moment it acted. The core adds
-`outage_policy` and says whether the gate conformed ([gate.md](gate.md#degraded-mode-reports-deploydegraded)).
+`outage_policy` and says whether the gate conformed ([gate.md](gate/exceptions.md#degraded-mode-reports-deploydegraded)).
 
 ## The outbox
 
@@ -173,7 +173,7 @@ own), and two flushing at once may both send a report, which the core records on
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
-and what the core does with them are in [gate.md](gate.md#exceptions-deployexception). A helper returns nil once the
+and what the core does with them are in [gate.md](gate/exceptions.md#exceptions-deployexception). A helper returns nil once the
 report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
 refused it. Only the report's own outcome is returned (also when another flush, running at the same time, sent it): an older
 report the core refuses during the same flush is moved to `rejected/`, not named by this call.
@@ -194,7 +194,7 @@ after the core dropped the key.
 `VerifyFeed(ctx, raw, opts)` checks a signed grant feed, as `GET /v1/grant-feeds/{cluster}` serves it, with the same
 keys: the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same
 epoch (`opts.MinSeq`, `opts.Epoch`), and freshness. `Feed.Match` then checks the tokens served beside it. The steps a
-reader follows are in [gate.md](gate.md#the-signed-grant-feed-c-10-built).
+reader follows are in [gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built).
 
 ## Workload sign-in
 
@@ -204,7 +204,7 @@ reader follows are in [gate.md](gate.md#the-signed-grant-feed-c-10-built).
 | `GitHubActionsToken(audience)` | the job's OIDC ID token from the runner's endpoint (`ACTIONS_ID_TOKEN_REQUEST_URL`, `_TOKEN`; the job needs `permissions: id-token: write`), kept until a minute before its `exp` |
 | `GitLabCIToken(variable)` | the job's OIDC ID token from the variable its `id_tokens:` entry declares; `""` is `CLEARANCE_ID_TOKEN` |
 
-The core trusts each issuer only by its own configuration ([gate.md](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
+The core trusts each issuer only by its own configuration ([gate.md](gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
 Cloud workload identities are not here yet.
 
 ## Importing the module

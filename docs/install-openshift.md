@@ -152,7 +152,7 @@ What the values do on OpenShift:
   available ([charts/clearance/README.md](https://github.com/jfillman/clearance/blob/main/charts/clearance/README.md#exposure)).
 - **`gate.unknownClusterScopedTier: 3`**: a changed cluster-scoped object whose kind no table names is tier 3 (the product
   default is 2). OpenShift's configuration is mostly cluster-scoped. The known OpenShift, OpenShift AI, GPU operator and KServe
-  kinds are tiered by name ([The gate's platform kinds](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
+  kinds are tiered by name ([The gate's platform kinds](gate/subjects.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
 - **NetworkPolicy** is default-deny and the example names OpenShift's peers: the `openshift-gitops` namespace (the repo-server
   calls the core), the router (`network.openshift.io/policy-group: ingress`, calls the web UI), and your issuer and database.
   Narrow `networkPolicy.kubeAPIServer.cidrs` to your API server's addresses (`oc get endpoints kubernetes -n default`).
@@ -190,7 +190,7 @@ See [install.md](install.md#the-other-charts-egress-to-the-core).
 
 The agent chart installs three things: the agent (it reads the cleared grants and writes the `ClearanceGrant` of each
 protected namespace), the grant-expiry webhook, and the admission policy `clearance-protected-writes` with its binding
-([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)).
+([gate.md](gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
 
 The agent chart installs the `ClearanceGrant` CRD itself, under the product domain: `clearancegrants.clearancehq.dev` on a new
 install, with `productDomain: clearancehq.dev` and `domainMigration.step: 3` in [`agent-values.yaml`](examples/openshift/agent-values.yaml)
@@ -286,7 +286,7 @@ subjects:
 
 **Read.** An Application opts in with the annotation `<prefix>protect: "true"` (exactly that value) on an Application of a
 project listed in `argocd.projects`: the agent switches its source to the plugin, so every render is registered with the core
-([gate.md](gate.md#annotation-opt-in-g-argo-10c-built)). An Application created by an app-of-apps or an ApplicationSet needs the
+([gate.md](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)). An Application created by an app-of-apps or an ApplicationSet needs the
 parent's `ignoreDifferences` entry described there, or the parent puts the original source back.
 
 ```yaml
@@ -306,10 +306,10 @@ spec:
 Do this for the Applications that carry the platform's changes: the OpenShift AI operator and its `DataScienceCluster`, the
 KServe `InferenceService` and `ServingRuntime` objects, the GPU operator's `Subscription` and `ClusterPolicy`, and your cluster
 configuration. What each is tiered at today is the table in
-[the gate's platform kinds](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending): the OpenShift AI,
+[the gate's platform kinds](gate/subjects.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending): the OpenShift AI,
 GPU operator, operator-lifecycle, SCC, `MachineConfig`, OAuth and cluster-config kinds are tier 3; the KServe serving kinds,
 `Route` and a changed `nvidia.com/gpu` request are tier 2, with the class `model-change` or `availability`. Add kinds of your
-own from a repository's `clearance.yaml` ([the same page](gate.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
+own from a repository's `clearance.yaml` ([the same page](gate/subjects.md#openshift-and-kserve-support-platform-kinds-os-4-built-live-check-pending)).
 
 ### Protecting cluster configuration
 
@@ -320,7 +320,7 @@ hold at sync, and a sync that skips hooks (`argocd app sync --strategy apply`) o
 application controller is not stopped by it. Detecting those is the audit path ([step 7](#7-optional-audit-through-the-cluster-log-forwarder)).
 Say this to the people who rely on the gate. Also, do not protect system namespaces (`openshift-*`, `kube-*`) as destinations
 when you move to enforce: a Deny binding with no active grant in a namespace refuses every matched write there, from any user
-([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built), "Found while testing"). The example protects only
+([gate.md](gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built), "Found while testing"). The example protects only
 `redhat-ods-applications` and `nvidia-gpu-operator`.
 
 ## 7. Optional: audit through the cluster log forwarder
@@ -340,7 +340,7 @@ record are in [observe-k8s.md](observe-k8s.md#openshift-audit-through-the-cluste
 ## The advisory phase
 
 **Read.** With the plugin in record-only, the admission policy in Warn and grant expiry in audit, **nothing is blocked**. What
-happens ([gate.md](gate.md#record-only-mode-os-3-built-live-check-pending)):
+happens ([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending)):
 
 - Every render of an opted-in Application is registered. The core classifies it exactly as in enforce mode (tier, rule, class)
   and writes one record, `deploy.recorded`, with coverage `recorded-not-gated`, `enforcement: record-only` and
@@ -361,7 +361,7 @@ The plugin's log shows each registration, and `argocd app manifests <app>` shows
 
 **What the Warn window shows is narrow, and this guide cannot yet say how narrow.** Because record-only issues no grant, the
 agent has no cleared tree to merge; the agent labels a namespace protected once its merged grant is active
-([gate.md](gate.md#annotation-opt-in-g-argo-10c-built)), so on a reading of that rule no namespace is labelled and the
+([gate.md](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)), so on a reading of that rule no namespace is labelled and the
 admission policy matches no write. If that holds, the Warn window exercises the policy only on namespaces you label by hand.
 This is an owed live check, and an open question for the Clearance architect: what does the advisory phase's Warn window
 actually measure?
@@ -383,7 +383,7 @@ Before moving to enforce, over a window your owners agree (a week of normal chan
 
 **Read.** Before step 3, set `CLEARANCE_POD_IDS=platform` on the sidecar (see [the wait Job](#the-wait-job)); its live check is
 still owed. The order matters, because each step is the precondition of the next
-([gate.md](gate.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):
+([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending), the agent chart's `gate.enforce` guard):
 
 1. **Grant expiry to enforce.** `grantExpiry.enforce: true` (`helm upgrade` the agent chart). The webhook now refuses a write
    an expired grant lists.
@@ -435,7 +435,7 @@ Break-glass (admins only) remains the path when the directory cannot be fixed in
 
 ## Break-glass
 
-**Read** ([gate.md](gate.md#break-glass), [cli.md](cli.md#writes)). An admin (`admins`, or a delegate naming one) opens a window
+**Read** ([gate.md](gate/exceptions.md#break-glass), [cli.md](cli.md#writes)). An admin (`admins`, or a delegate naming one) opens a window
 of at most four hours on one protected environment: the core records `breakglass.open` before any effect, and every change in the
 window is still reported and tagged with the window's id. It clears nothing and applies nothing: Clearance holds no write
 credential to the cluster, so the window is what you use while you apply a fix by another route.
