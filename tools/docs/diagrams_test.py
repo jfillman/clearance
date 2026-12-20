@@ -66,10 +66,82 @@ class Check(unittest.TestCase):
         self.assertIn("no clearance-diagram stamp", self.findings()[0])
 
     def test_a_hand_drawn_svg_edited_without_restamping_fails(self):
-        hand = [p for p in self.visuals.glob("*.svg") if not p.with_suffix(".mmd").exists()]
-        self.assertTrue(hand, "the set has a hand-drawn SVG")
-        hand[0].write_text(hand[0].read_text().replace("</svg>", "<rect/></svg>"))
+        hand = self.visuals / "hand.svg"
+        hand.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><title>t</title><desc>d</desc>'
+                        '<rect fill="#2e8b57"/></svg>\n')
+        self.assertEqual(diagrams.main(["--root", str(self.root), "render", "hand"]), 0)
+        self.assertIn("var(--clr-green)", hand.read_text())
+        hand.write_text(hand.read_text().replace("</svg>", "<rect/></svg>"))
         self.assertIn("edited after it was rendered", self.findings()[0])
+
+
+class HtmlSource(unittest.TestCase):
+    """A diagram-design source (NAME.html): its <svg> is taken as it is, and check renders it again."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        shutil.copytree(REPO / "docs/visuals", root / "docs/visuals")
+        shutil.copytree(REPO / "docs/stylesheets", root / "docs/stylesheets")
+        self.root, self.visuals = root, root / "docs/visuals"
+        self.css = root / "docs/stylesheets/clearance.css"
+        self.html = sorted(self.visuals.glob("*.html"))[0]
+        self.svg = self.html.with_suffix(".svg")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def findings(self):
+        return diagrams.check(self.visuals, self.css)
+
+    def test_the_svg_is_the_drawing_in_the_html(self):
+        drawing = diagrams.extract_svg(self.html.read_text(), self.html)
+        _, body = diagrams.split_stamp(self.svg.read_text())
+        # Everything after the root element's palette block is the drawing as written, colours aside.
+        inner = drawing[drawing.index(">") + 1:]
+        light, _ = diagrams.palette(self.css.read_text())
+        for value, var in diagrams.light_hex_to_var(light).items():
+            inner = inner.replace(value, var)
+        self.assertTrue(body.rstrip("\n").endswith(inner.strip()), "the SVG is not the HTML's drawing")
+        self.assertIn('source=%s ' % self.html.name, self.svg.read_text().split("\n")[0])
+
+    def test_a_source_changed_without_a_render_fails(self):
+        self.html.write_text(self.html.read_text().replace("</svg>", "<rect x=\"1\"/></svg>"))
+        f = self.findings()
+        self.assertTrue(any("out of date with %s" % self.html.name in x for x in f), f)
+
+    def test_a_restamped_svg_that_is_not_the_drawing_fails(self):
+        m, body = diagrams.split_stamp(self.svg.read_text())
+        body = body.replace("</svg>", "<rect/></svg>")
+        self.svg.write_text(diagrams.stamp(self.html.name, m.group(2), body))
+        f = self.findings()
+        self.assertEqual(len(f), 1, f)
+        self.assertIn("not the rendering of %s" % self.html.name, f[0])
+
+    def test_render_writes_what_check_expects(self):
+        self.svg.unlink()
+        self.assertEqual(diagrams.main(["--root", str(self.root), "render", self.html.stem]), 0)
+        self.assertEqual(self.findings(), [])
+
+    def test_two_sources_for_one_diagram_fail(self):
+        (self.visuals / (self.html.stem + ".mmd")).write_text("flowchart TB\n")
+        with self.assertRaises(diagrams.Fail):
+            self.findings()
+
+
+class ExtractSvg(unittest.TestCase):
+    def test_nested_svg_is_kept_whole(self):
+        page = '<html><body><p>x</p><svg viewBox="0 0 1 1"><svg x="0"><rect/></svg><circle/></svg></body></html>'
+        self.assertEqual(diagrams.extract_svg(page, "x"),
+                         '<svg viewBox="0 0 1 1"><svg x="0"><rect/></svg><circle/></svg>')
+
+    def test_two_drawings_fail(self):
+        with self.assertRaises(diagrams.Fail):
+            diagrams.extract_svg("<svg></svg><svg></svg>", "x")
+
+    def test_no_drawing_fails(self):
+        with self.assertRaises(diagrams.Fail):
+            diagrams.extract_svg("<html></html>", "x")
 
 
 class PostProcess(unittest.TestCase):
