@@ -36,9 +36,11 @@ jobs:
           for a in evaluate operate author audit; do test -s "$RUNNER_TEMP/site/llms/$a.txt"; done
       - name: An oversized bundle fails the build (negative)
         run: |
-          if CLEARANCE_BUNDLE_TOKEN_LIMIT=3000 mkdocs build --strict --site-dir "$RUNNER_TEMP/site-neg"; then
+          set -o pipefail
+          if CLEARANCE_BUNDLE_TOKEN_LIMIT=3000 mkdocs build --strict --site-dir "$RUNNER_TEMP/site-neg" 2>&1 | tee "$RUNNER_TEMP/neg.log"; then
             echo "::error::a bundle over its limit did not fail the build"; exit 1
           fi
+          grep -q "OVER LIMIT" "$RUNNER_TEMP/neg.log" || { echo "::error::the limited build failed, but not on the bundle limit"; exit 1; }
       - name: Upload the site
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
