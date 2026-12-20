@@ -3,8 +3,8 @@
 # Each part is one labelled area of the overview map (overview.svg, the element id="part-<id>") and one value a page's
 # `component` front-matter field may take (tools/docs/check_pages.py COMPONENTS). `paths` are the directories, from the
 # repository root, whose code the part describes; a trailing * matches any suffix. The list of parts and the mapping
-# were approved by the architect for DOC-3 (2026-12-19). DOC-13's check reads this file: a code directory that is in no
-# part's paths and not under `excluded` fails it, so a new package has to be placed in a part when it is added.
+# were approved by the architect for DOC-3 (2026-12-19). No check reads this file yet: check_pages.py only hardcodes the component ids. DOC-13 will add one that fails a
+# code directory that is in no part's paths and not under `excluded`, so a new package will have to be placed in a part.
 #
 # `excluded` lists the directories that are not part of the product's picture: tests, tooling, CI, branding, docs and
 # changelog fragments. The architect placed or excluded every directory the first mapping left out (#511, 2026-12-20).

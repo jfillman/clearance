@@ -3,7 +3,7 @@ summary: "What a Clearance deployment must back up, how to restore and check a r
 brief: >-
   The PostgreSQL database is the evidence: it holds the hash-chained records, so back it up first. The page
   lists each thing to back up, where it lives as a chart value or Secret, why, and what is lost without it: the
-  database, the token signing key, the attestation key when it is a static key, and the ledger's log key.
+  database, the token signing key, the attestation key when it is a static key, the ledger's log key, and the witness's state and key when you run a witness.
   Restoring is followed by clearance restore verify, which checks the restore before the core starts on it; a
   restore drill lets you rehearse the whole procedure. The last section covers the support bundle for a support
   case. Restore verify and support-bundle are beta, so their flags and output may change in a minor release.

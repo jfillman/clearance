@@ -36,6 +36,7 @@ nav:
       - The deployment gate: gate.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
+      - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
       - The provenance GitHub App: provenance-app.md
   - Audit:
@@ -49,6 +50,10 @@ nav:
       - The sampling call: sampling.md
       - The verification statement and the hosted verify page: statement.md
       - GRC push, Vanta first: grc-push.md
+  - Using Clearance with AI:
+      - What an assistant can use: ai/index.md
+      - The install prompt: ai/install-prompt.md
+      - The docs prompt: ai/docs-prompt.md
   - Reference:
       - The Go core: core.md
       - The read API and the write path: clearance-api.md
@@ -79,5 +84,6 @@ plugins:
   - techdocs-core
 hooks:
   - tools/docs/hooks_errors.py
+  - tools/docs/hooks.py
 extra_css:
   - stylesheets/clearance.css

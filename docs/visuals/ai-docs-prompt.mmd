@@ -1,0 +1,19 @@
+%% The docs prompt: answer from the bundle with a citation and the version, or say it isn't in the docs.
+%% Checked against docs/ai/docs-prompt.md (rules 1 to 5) and tools/docs/hooks.py (the bundle's version line and
+%% Source: lines). The PR for DOC-9 lists the lines.
+flowchart LR
+  accTitle: The docs prompt
+  accDescr: You give an assistant one bundle and a question. If the bundle answers it, the assistant answers from the bundle only, cites each page by its Source address and names the Clearance version the bundle was built for; an error code also gets its page under /e/ when the docs list it. If the bundle does not answer it, the assistant says "That isn't in the docs" and names the closest page, instead of guessing.
+
+  q["`**A question**
+  and one bundle`"]:::actor
+  in{"`**In the bundle?**`"}
+  answer["`**Answer**
+  with the page cited
+  and the version`"]:::clear
+  notin["`**That isn't in the docs**
+  and the closest page`"]:::refusal
+
+  q --> in
+  in ==>|yes| answer
+  in -->|no| notin
