@@ -19,6 +19,14 @@ component: sdk
 Status: **Built, Beta** ([consumers.md](consumers.md#stability)). The package's exported API may change in a minor
 release with a CHANGELOG entry and no deprecation period.
 
+<figure class="clr-diagram" markdown>
+![The life of a change](visuals/life-of-a-change.svg)
+<figcaption>The life of a change that a gate takes part in. The gate's <code>Describe</code> is the describe step, <code>Runner.Register</code> registers the change, <code>Runner.Wait</code> waits while it holds, and <code>Apply</code>, when the gate lands changes itself, is the apply step.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+A change is described when a CI check or the Argo CD plugin registers it. Clearance gives it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once; tiers 2 and 3, or a failed check, hold the change until the people the tier asks for clear it. A person may deny it, its time to live (7 days by default) may pass, or a new head may supersede it, and policy denies some changes outright. A cleared change is applied by Argo CD, its outcome is reported, and the core signs an attestation. Every step is a record in the evidence chain.
+</details>
+</figure>
+
 A deployment gate stands between a change and where it lands: it says what the change is, asks Clearance, and lets
 the change through only when Clearance cleared it. `github.com/<owner>/clearance/sdk/gate` is everything such a gate
 shares with every other gate, so its author writes only what is particular to the gate:
