@@ -16,8 +16,8 @@ component: gate
 ## Rendering any source (G-ARGO-10b, Built; wiring is G-ARGO-10c, Built)
 
 Status: **Built** in `internal/argosrc` (the renderer) and `providers/argocd/cmp` (the mode switch and the parity
-suite), unit-tested, and run read-only against every Application on the clusters of the first installs (below). Nothing is deployed from it:
-no Application passes `sources` yet. G-ARGO-10c ([Annotation opt-in](annotation-opt-in.md#annotation-opt-in-g-argo-10c-built), Built, not deployed) has
+suite), unit-tested, and run read-only against every Application on the clusters of the first installs (below). Whether an install passes
+`sources` is not something the repo shows. G-ARGO-10c ([Annotation opt-in](annotation-opt-in.md#annotation-opt-in-g-argo-10c-built), Built, in v0.49.0 and later, off by default) has
 the argocd-agent switch an annotated Application to the plugin and hand it the original sources; G-ARGO-10e is the enforcement rollout.
 
 The chart-mode parameters above render one thing: a single application chart from a git tag, with the gitops repository's
