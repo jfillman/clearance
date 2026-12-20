@@ -1,7 +1,7 @@
 ---
 summary: "A scratch gallery of the docs' diagram library (DOC-3): every diagram in one place until each moves to its own page."
 brief: >-
-  The twelve diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
+  The thirteen diagrams of the docs' library, drawn to docs/visuals/STYLE.md: what Clearance is, the life of a change,
   tiers, the evidence chain, install shapes, the gate flow with exit codes, the agent path, outage behaviour by tier,
   upgrade and rollback, trust and signing, protection, and the product-domain migration. Each has a caption and a text
   description. This page is for authors; the diagrams move to their readers' pages in later changes.
@@ -43,7 +43,7 @@ A change is described when a CI check or the Argo CD plugin registers it. Cleara
 ![Tiers and who must clear them](tiers.svg)
 <figcaption>Tiers and who must clear them. The tier is the highest of anything the change touches.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-A change's tier is the highest tier of anything it touches. Tier 0 covers docs, tests, and labels or annotations with no effect, and policy clears it at once when the render is ok. Tier 1 is an image bump of 400 changed lines or fewer, cleared by policy at once when CI, provenance and the render all pass. A tier 0 or 1 change whose checks do not hold becomes tier 2. Tier 2 is any other change to an object's spec, such as replicas, resources, probes, a ConfigMap or a Service, and needs one person from the app's owner group. Tier 3 is Secrets, RBAC, AppProject, Jobs, admission policies, clearance.yaml itself, and any secret, service-account or security field (a secretKeyRef, envFrom, serviceAccountName or securityContext, for example), and needs two people, one from the owner group and one from an outside group. The proposer and anyone behind the change can never clear it, and no one counts twice. A repository's clearance.yaml can only tighten these rules.
+A change's tier is the highest tier of anything it touches. Tier 0 covers docs, tests, and labels or annotations with no effect, and policy clears it at once when the render is ok. Tier 1 is an image bump of 400 changed lines or fewer, cleared by policy at once when CI, provenance and the render all pass. A tier 0 or 1 change whose checks do not hold becomes tier 2. Tier 2 is any other change to an object's spec, such as replicas, resources, probes, a ConfigMap or a Service, and needs one person from the app's owner group. Tier 3 is Secrets, RBAC, AppProject, Jobs, admission policies, clearance.yaml itself, and any secret, service-account or security field (a secretKeyRef, envFrom, serviceAccountName or securityContext, for example), and needs two people, one from the owner group and one from an outside group. The proposer and anyone behind the change can never clear it, and no one counts twice. A repository's clearance.yaml can only tighten these rules. Not drawn: a change whose proposer is unknown and whose commits no review vouches for (unvouched commits) holds at tier 3, for two people.
 </details>
 </figure>
 
@@ -60,10 +60,18 @@ Every recorded decision and outcome is a record. Each record carries the hash of
 ## 5. Install shapes
 
 <figure class="clr-diagram" markdown>
-![Install shapes](install-shapes.svg)
-<figcaption>Three install shapes: the core alone, the core with the Argo CD plugin, and OpenShift.</figcaption>
+![Install shapes: the core alone, and OpenShift](install-shapes.svg)
+<figcaption>Install shapes: the core alone from the clearance chart, and the OpenShift draft.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-Three ways to install Clearance. The core alone, from the clearance chart: one core replica, the one writer of the evidence chain, and an api of two replicas that only reads, both on Postgres, which is your own or a CloudNativePG cluster; providers and people call them with a projected service-account token; a web UI, a Slack service and a GRC push are optional and off by default. With the Argo CD plugin: the clearance-cmp plugin runs as a sidecar of Argo CD's repo-server, installed apart from the charts, and registers each rendered change with the core; while a change is held it adds a PreSync wait Job that waits on the core; the clearance-argocd-agent chart runs the agent, which reads cleared grants from the api and writes a ClearanceGrant in each protected namespace, and an admission policy that checks each object the Argo CD controller writes against that grant. OpenShift, a draft not yet run on a cluster: the same charts with podSecurity.ids platform, so the restricted-v2 SCC assigns the user ids and no custom SCC is needed; a Route instead of an Ingress; the plugin added through the ArgoCD resource of OpenShift GitOps; and NetworkPolicies that allow DNS on ports 53 and 5353.
+Two of the three ways to install Clearance; the third, with the Argo CD plugin, is the next diagram. The core alone, from the clearance chart: one core replica, the one writer of the evidence chain, and an api of two replicas that only reads, both on Postgres, which is your own or a CloudNativePG cluster; providers and people call them with a projected service-account token; a web UI, a Slack service and a GRC push are optional and off by default. OpenShift, a draft not yet run on a cluster: the same charts with podSecurity.ids platform, so the restricted-v2 SCC assigns the user ids and no custom SCC is needed; a Route instead of an Ingress; the plugin added through the ArgoCD resource of OpenShift GitOps; and NetworkPolicies that allow DNS on ports 53 and 5353.
+</details>
+</figure>
+
+<figure class="clr-diagram" markdown>
+![Install shapes: with the Argo CD plugin](install-argocd.svg)
+<figcaption>The third install shape: the core with the Argo CD plugin, its wait Job, agent and admission policy.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The third way to install Clearance: with the Argo CD plugin. The clearance-cmp plugin runs as a sidecar of Argo CD's repo-server, installed apart from the charts, and registers each rendered change with the core; while a change is held it adds a PreSync wait Job that waits on the core. The clearance-argocd-agent chart runs the agent, which reads cleared grants from the api and writes a ClearanceGrant in each protected namespace, and an admission policy that checks each object the Argo CD controller writes against that grant.
 </details>
 </figure>
 
@@ -83,7 +91,7 @@ Three commands ask the deployment gate about a change, and each answers with an 
 ![The agent path](agent-path.svg)
 <figcaption>The agent path: the gateway asks and enforces, Clearance decides and records.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. The core records the decision before it answers; if the record cannot be written it answers 503 and nothing is decided. A model call to a deployment with no model routes is denied and records nothing, so its answer has no decision_id. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces it, and after an allowed call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.
+Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. A model call to a deployment with no model routes is denied before anything is recorded, so its answer has no decision_id. Any other decision is recorded before it is answered; if the record cannot be written the core answers 503 and nothing is decided. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces the answer. Only on decision true does it run the call, and after that call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.
 </details>
 </figure>
 

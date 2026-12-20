@@ -25,11 +25,12 @@ evaluation cluster and stops if you say the cluster is production.
 ![The install prompt: production stops it; otherwise read, verify, render, then each change waits for your yes, then install, check and report](../visuals/ai-install-prompt.svg)
 <figcaption>The install prompt's path. Nothing changes the cluster before your yes.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-The assistant first asks which cluster and whether it is production; if it is, or the answer is unclear, it stops and
-runs nothing. Otherwise it reads the docs and checks the prerequisites, verifies the signatures of the chart and images
+The assistant first asks which cluster and whether it is production; if it is, if it shares anything with production, or the answer is
+unclear, it stops and runs nothing. Otherwise it reads the docs and checks the prerequisites, verifies the signatures of the chart and images
 with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that
-changes the cluster then waits for your yes. It installs one command at a time, runs the quickstart's checks and
-reports. A failed signature or a failed step stops it.
+changes the cluster then waits for your yes. It installs one command at a time, then runs the quickstart's checks;
+when they pass it reports what passed and what it did not check. A failed signature, a failed install command or a
+failed check stops it and shows the error.
 </details>
 </figure>
 
@@ -217,7 +218,11 @@ Each step follows a page of these docs or the quickstart script at the release t
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
 a fresh kind cluster: every signature verified, `doctor` ended `0 fail`, the guestbook change was held, cleared by the
 stand-in person (`state: cleared`) and synced, and `helm test` verified the chain. The run is in the pull request that
-added this page; what it found unclear was fixed here. An automated run on every release is planned.
+added this page; what it found unclear was fixed here.
+
+Each release pull request also runs the prompt through [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals): an agent follows it on a fresh kind
+cluster (shape B, the core only), and the evaluation then checks the install itself (the release deployed, the pods
+ready, the images pinned by digest, `helm test` passing) and the commands the agent ran against the rules.
 
 ## If you are installing for production
 

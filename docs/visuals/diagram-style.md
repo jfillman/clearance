@@ -159,8 +159,10 @@ The four marks carry the meaning; each also has a shape or line, so colour never
 
 ## Customizing the skin
 
-Change `docs/stylesheets/clearance.css` first, then this table, then re-render every diagram
-(`make docs-diagrams`). The render refuses a colour the stylesheet does not define.
+Change `docs/stylesheets/clearance.css` first, then this table. Then, in each `docs/visuals/*.html` source, replace
+each literal of a light colour that changed with its new value (leave the other colour literals alone), and re-render
+every diagram (`make docs-diagrams`). The render refuses a colour the stylesheet does not define, so a source that
+still holds the old literal fails until you do.
 
 ### Constraints (don't break these)
 

@@ -1,5 +1,5 @@
 ---
-summary: "Clearance decides whether a change may proceed and records every decision in a hash-chained evidence chain; it enforces nothing itself."
+summary: "Clearance decides whether a change may proceed and records its decisions in a hash-chained evidence chain; it enforces nothing itself."
 brief: >-
   Clearance is change assurance in the path of every change. It has two boundaries. At runtime, an AI agent
   gateway asks the decision service before a tool call, model call, session open or spawn, enforces the answer
@@ -15,7 +15,7 @@ component: overview
 
 # Clearance
 
-Clearance decides whether a change may proceed and records every decision in a hash-chained evidence chain; it enforces nothing itself.
+Clearance decides whether a change may proceed and records its decisions in a hash-chained evidence chain; it enforces nothing itself.
 
 <figure class="clr-diagram" markdown>
 ![Clearance at a glance: its eleven parts and how a change flows through them](visuals/overview.svg)
