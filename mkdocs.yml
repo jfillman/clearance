@@ -29,6 +29,7 @@ nav:
       - The deployment gate: gate.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
+      - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
       - The provenance GitHub App: provenance-app.md
   - Audit:

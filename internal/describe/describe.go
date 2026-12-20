@@ -15,6 +15,9 @@
 //
 // Everything that hashes goes through internal/canon, the reference canonicalization; schemas/vectors holds the
 // golden vectors another language's SDK reproduces byte for byte.
+//
+// Types of this package that sdk/gate aliases (and the types they reach) are part of sdk/gate's Beta API
+// (docs/consumers.md): sdk/gate/testdata/api.golden guards them, and a change to one is a change to that API.
 package describe
 
 import (
