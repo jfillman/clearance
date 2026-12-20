@@ -57,7 +57,8 @@ R1. Production. First ask me which kubectl context to use and whether that clust
     values files, but run nothing against that cluster.
 R2. Ask before every change. Show every command before you run it, read-only ones too. Before each command
     that changes a cluster (create, apply, install, upgrade, helm test, delete, patch, label, rollout
-    restart, exec), say in one line what it changes and wait for my "yes". One yes covers one command, and
+    restart, exec, and an HTTP POST to Clearance such as the clear in step 4.6), say in one line what it
+    changes and wait for my "yes". One yes covers one command, and
     each such command runs on its own, not chained with others.
     Read-only commands (get, describe, logs, version, rollout status, wait, helm template, cosign verify)
     and a port-forward (a local tunnel: say when you start and stop it) need no yes. Objects that are not in

@@ -80,7 +80,9 @@ def release_tag(root):
 
 
 REGISTRY = "ghcr.io/jfillman"  # where a release's images and charts are published; one place to change it
-_ANY_PLACEHOLDER = re.compile(r"\{\{\s*clearance[\w.-]*\s*\}\}", re.I)  # a known name, a typo or a spacing variant
+# A known name, a typo or a spacing variant ({{clearance_tag}}, {{ clearance tag }}, {{ clearance_ tag }}): any {{ }}
+# whose first word starts with "clearance" and no letter follows it ({{ steps.hold.outputs.clearance }} is not ours).
+_ANY_PLACEHOLDER = re.compile(r"\{\{\s*clearance(?![a-z])[^{}]*\}\}", re.I)
 
 
 def release_values(tag):
