@@ -78,7 +78,9 @@ Shape of each answer:
 
 The prompt was checked by hand before it was published: ten questions the operate bundle answers and two it does not,
 asked of an assistant that had only the prompt and the bundle. The run is in the pull request that added this page.
-A scored evaluation across all four bundles is planned.
+Each release pull request also runs [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals): 37 questions across the four bundles, five of them
+questions the docs cannot answer, each graded against the facts its page holds and the citation. A score
+below the last release's fails the release pull request.
 
 ## Related
 

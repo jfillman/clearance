@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trust and signing</title>
+  <!--
+  Trust and signing: what is signed, by whom, and who verifies it. Source of docs/visuals/trust.svg.
+  Drawn with diagram-design (profile clearance-docs); type: architecture, three zones. Signed packs (not built yet)
+  are a note under the zones, not a box (the skill's nine-box budget).
+  Checked against .github/workflows/release.yaml (cosign keyless, trusted_root.json), docs/verify-images.md,
+  internal/token (token.go, feed.go, keys.go), internal/server/routes.go (GET /v1/keys), internal/providers/argocd/agent
+  (grants.go), internal/attest (statement.go, keyless.go, verify.go), internal/ledger, cmd/clearance-witness,
+  internal/verify (cli.go, doc.go) and internal/kinds/kinds.go (packs). The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Trust</p>
+    <h1>Trust and signing</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 784" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="trust-title trust-desc">
+<title id="trust-title">Trust and signing</title>
+<desc id="trust-desc">Four things are signed, each checked by someone other than its signer. Images and charts are signed in the release workflow with Sigstore keyless signing, under the workflow's GitHub identity; you verify them with cosign, offline with the release's trusted_root.json, and match each image to the signed images manifest by digest. The clearance token and the grant feed are signed by the core with its ES256 key; the core publishes the public keys at GET /v1/keys, and the Argo CD agent verifies the feed with them before it writes a grant. Change attestations are signed by the core, keyless through Fulcio and logged in Rekor, or with a static key in a lab; ledger checkpoints are signed by the log key and cosigned by a witness Clearance does not operate. The evidence packet carries the attestations and, once one is witnessed, the checkpoint, and clearance-verify checks them offline with the keys and trust root you give it; a key it can only take from the packet is reported as self-vouched. Signed packs are not built yet.</desc>
+<defs>
+<marker id="m-trust-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-trust-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-trust-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="24" y="72" width="912" height="128" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="64" width="127" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">IMAGES AND CHARTS</text>
+<rect x="24" y="248" width="912" height="128" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="240" width="216" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="252" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">CLEARANCE TOKEN AND GRANT FEED</text>
+<rect x="24" y="424" width="912" height="264" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="416" width="66" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="428" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">EVIDENCE</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M328,136 L608,136" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-trust-arrow)"/>
+<path d="M288,312 L360,312" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-trust-arrow)"/>
+<path d="M600,312 L672,312" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-trust-arrow)"/>
+<path d="M288,496 L308,496 Q316,496 316,504 L316,520 Q316,528 324,528 L360,528" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-trust-arrow)"/>
+<path d="M288,616 L328,616 Q336,616 336,608 L336,584 Q336,576 344,576 L360,576" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-trust-arrow)"/>
+<path d="M600,552 L672,552" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-trust-arrow-heavy)"/>
+<!-- Arrow labels -->
+<rect x="408.56" y="78" width="118.88" height="48" rx="2" fill="#f2efe9"/>
+<text x="468" y="90" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">SIGNED IMAGES,</text>
+<text x="468" y="106" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">CHARTS, IMAGES</text>
+<text x="468" y="122" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">MANIFEST</text>
+<!-- Boxes -->
+<rect x="48" y="96" width="280" height="80" rx="6" fill="#f2efe9"/>
+<rect x="48" y="96" width="280" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="188" y="123.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Release workflow</text>
+<text x="188" y="140.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Sigstore keyless, the</text>
+<text x="188" y="157.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">workflow&#x27;s GitHub identity</text>
+<rect x="608" y="96" width="304" height="80" rx="6" fill="#f2efe9"/>
+<rect x="608" y="96" width="304" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="760" y="123.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">You, with cosign</text>
+<text x="760" y="140.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">offline: trusted_root.json;</text>
+<text x="760" y="157.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">images matched by digest</text>
+<rect x="48" y="272" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="48" y="272" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="307.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The core</text>
+<text x="168" y="324.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">signs with its ES256 key</text>
+<rect x="360" y="272" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="272" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="307.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Public keys</text>
+<text x="480" y="324.98" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">GET /v1/keys</text>
+<rect x="672" y="272" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="672" y="272" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="792" y="299.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD agent</text>
+<text x="792" y="316.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">verifies the feed,</text>
+<text x="792" y="333.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">then writes grants</text>
+<rect x="48" y="448" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="448" width="240" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="483.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Change attestations</text>
+<text x="168" y="500.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the core: Fulcio and Rekor,</text>
+<text x="168" y="517.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or a static key</text>
+<rect x="48" y="568" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="568" width="240" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="603.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Ledger checkpoints</text>
+<text x="168" y="620.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the log key, cosigned</text>
+<text x="168" y="637.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">by a witness</text>
+<path d="M360,504 A120,8 0 0 1 600,504 V600 A120,8 0 0 1 360,600 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M360,504 A120,8 0 0 0 600,504" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="480" y="543.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Evidence packet</text>
+<text x="480" y="560.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">attestations, checkpoint</text>
+<text x="480" y="577.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">(once witnessed), records</text>
+<rect x="672" y="504" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="672" y="504" width="240" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="792" y="539.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance-verify</text>
+<text x="792" y="556.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">offline, with your keys</text>
+<text x="792" y="573.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and trust root</text>
+<text x="40" y="716" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Signed packs: not built yet.</text>
+<!-- Key -->
+<line x1="40" y1="736" x2="920" y2="736" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="764" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="752" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="764" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="163" y="752" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="199" y="764" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<path d="M328,754 A10,3 0 0 1 348,754 V766 A10,3 0 0 1 328,766 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M328,754 A10,3 0 0 0 348,754" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="360" y="764" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Record</text>
+<path d="M412,760 H440" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-trust-arrow)"/>
+<text x="448" y="764" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M521,760 H549" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-trust-arrow-heavy)"/>
+<text x="557" y="764" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Cleared path</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

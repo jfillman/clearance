@@ -1,0 +1,40 @@
+{
+  "note": "The docs evaluation's baseline (DOC-10): the last release's score per audience. A release PR whose run fails more than one question per audience beyond this, or answers any not-in-docs question, fails. Refresh it with evaluate.py answers --update-baseline.",
+  "when": "2026-12-20T01:52:26Z",
+  "backend": "claude-cli",
+  "model": "claude-sonnet-5-5",
+  "bundle_version": "Clearance version: v0.75.0 (these docs were built for this release; \"main\" means unreleased)",
+  "questions": 37,
+  "scores": {
+    "evaluate": {
+      "passed": 9,
+      "questions": 9,
+      "score": 1.0
+    },
+    "operate": {
+      "passed": 11,
+      "questions": 11,
+      "score": 1.0
+    },
+    "author": {
+      "passed": 9,
+      "questions": 9,
+      "score": 1.0
+    },
+    "audit": {
+      "passed": 8,
+      "questions": 8,
+      "score": 1.0
+    },
+    "not in the docs": {
+      "passed": 5,
+      "questions": 5,
+      "score": 1.0
+    },
+    "all": {
+      "passed": 37,
+      "questions": 37,
+      "score": 1.0
+    }
+  }
+}
