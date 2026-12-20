@@ -136,6 +136,11 @@ func TestImageContextsCoverGoDeps(t *testing.T) {
 	readInputs(t, repo)
 	for _, file := range dockerfiles(t, repo) {
 		t.Run(file, func(t *testing.T) {
+			// An image whose program is its own Go module (a go.mod beside its Dockerfile, tools/clearance-docs) shares nothing
+			// with this module's packages: `go list` from the root cannot see it, and the module's own CI step builds it.
+			if _, err := os.Stat(filepath.Join(repo, filepath.Dir(file), "go.mod")); err == nil && filepath.Dir(file) != "." {
+				t.Skipf("%s is its own Go module", filepath.Dir(file))
+			}
 			copies, targets := buildStage(t, repo, file)
 			// go.mod and go.sum are copied by every Dockerfile first; the stage reads them whatever else it copies.
 			copies = append(copies, "go.mod", "go.sum")
