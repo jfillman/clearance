@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tiers and who must clear them</title>
+  <!--
+  Tiers at the deployment boundary and who must clear each. Source of docs/visuals/tiers.svg.
+  Drawn with diagram-design (profile clearance-docs); type: layer stack, one band per tier.
+  Tier 2 is classify.go's default (objectTier); tier 3 fields are policy.go Tier3Fields. Not drawn: unvouched commits
+  hold at tier 3 (classify.go unknownProposer).
+  Checked against internal/gate/policy.go (DefaultPolicy: Tier3Kinds, Tier3Fields, Approvers {2: 1 owner,
+  3: 1 owner + 1 outside}; checksOK; MaxLinesTier1), internal/gate/classify.go (objectTier, Classify, unknownProposer)
+  and docs/gate.md (Tiers at the deployment boundary; Who clears, and how). The PRs for DOC-2 and DOC-3 list the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Layer stack · The deployment gate</p>
+    <h1>Tiers and who must clear them</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="tiers-title tiers-desc">
+<title id="tiers-title">Tiers and who must clear them</title>
+<desc id="tiers-desc">A change&#x27;s tier is the highest tier of anything it touches. Tier 0 covers docs, tests, and labels or annotations with no effect, and policy clears it at once when the render is ok. Tier 1 is an image bump of 400 changed lines or fewer, cleared by policy at once when CI, provenance and the render all pass. A tier 0 or 1 change whose checks do not hold becomes tier 2. Tier 2 is any other change to an object&#x27;s spec, such as replicas, resources, probes, a ConfigMap or a Service, and needs one person from the app&#x27;s owner group. Tier 3 is Secrets, RBAC, AppProject, Jobs, admission policies, clearance.yaml itself, and any secret, service-account or security field (a secretKeyRef, envFrom, serviceAccountName or securityContext, for example), and needs two people, one from the owner group and one from an outside group. The proposer and anyone behind the change can never clear it, and no one counts twice. A repository&#x27;s clearance.yaml can only tighten these rules. Not drawn: a change whose proposer is unknown and whose commits no review vouches for (unvouched commits) holds at tier 3, for two people.</desc>
+<defs>
+<marker id="m-tiers-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-tiers-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-tiers-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<text x="60" y="52" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">TIER</text>
+<text x="176" y="52" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">WHAT IT COVERS</text>
+<text x="612" y="52" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">WHO MUST CLEAR IT</text>
+<!-- Arrows (drawn before the boxes) -->
+<!-- Arrow labels -->
+<!-- Boxes -->
+<rect x="40" y="72" width="880" height="104" rx="6" fill="#f2efe9"/>
+<rect x="40" y="72" width="880" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="60" y="130" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Tier 0</text>
+<text x="176" y="119.5" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">docs, tests, and labels or annotations</text>
+<text x="176" y="136.5" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">with no effect</text>
+<rect x="600" y="84" width="304" height="80" rx="6" fill="#f2efe9"/>
+<rect x="600" y="84" width="304" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M884,95 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="752" y="111.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Policy, at once</text>
+<text x="752" y="128.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">when the render is ok,</text>
+<text x="752" y="145.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">else held as tier 2</text>
+<rect x="40" y="192" width="880" height="104" rx="6" fill="#f2efe9"/>
+<rect x="40" y="192" width="880" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="60" y="250" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Tier 1</text>
+<text x="176" y="239.5" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">an image bump of 400 changed lines</text>
+<text x="176" y="256.5" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">or fewer</text>
+<rect x="600" y="204" width="304" height="80" rx="6" fill="#f2efe9"/>
+<rect x="600" y="204" width="304" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M884,215 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="752" y="231.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Policy, at once</text>
+<text x="752" y="248.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">when CI, provenance and the</text>
+<text x="752" y="265.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">render pass, else tier 2</text>
+<rect x="40" y="312" width="880" height="104" rx="6" fill="#f2efe9"/>
+<rect x="40" y="312" width="880" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="60" y="370" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Tier 2</text>
+<text x="176" y="351" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">any other change to an object&#x27;s spec:</text>
+<text x="176" y="368" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">replicas, resources, probes,</text>
+<text x="176" y="385" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">a ConfigMap or a Service</text>
+<rect x="600" y="324" width="304" height="80" rx="6" fill="#f2efe9"/>
+<rect x="600" y="324" width="304" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="882" y1="330" x2="882" y2="340" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="886" y1="330" x2="886" y2="340" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="890" y1="330" x2="890" y2="340" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="894" y1="330" x2="894" y2="340" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="752" y="359.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">One person</text>
+<text x="752" y="376.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">from the owner group</text>
+<rect x="40" y="432" width="880" height="104" rx="6" fill="#f2efe9"/>
+<rect x="40" y="432" width="880" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="60" y="490" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif">Tier 3</text>
+<text x="176" y="471" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">Secrets, RBAC, AppProject, Jobs, admission</text>
+<text x="176" y="488" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">policies, clearance.yaml; a secret,</text>
+<text x="176" y="505" fill="#1b1f24" font-size="12" font-family="'Geist', system-ui, sans-serif">service-account or security field</text>
+<rect x="600" y="444" width="304" height="80" rx="6" fill="#f2efe9"/>
+<rect x="600" y="444" width="304" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="882" y1="450" x2="882" y2="460" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="886" y1="450" x2="886" y2="460" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="890" y1="450" x2="890" y2="460" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="894" y1="450" x2="894" y2="460" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="752" y="471.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Two people</text>
+<text x="752" y="488.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">one owner, one from</text>
+<text x="752" y="505.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">an outside group</text>
+<text x="40" y="572" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">The tier is the highest of anything the change touches. The proposer and anyone behind the change</text>
+<text x="40" y="590" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">never clear it, and no one counts twice. A repository&#x27;s clearance.yaml can only tighten these rules.</text>
+<!-- Key -->
+<line x1="40" y1="636" x2="920" y2="636" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="664" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="652" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="124" y="664" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Hold</text>
+<rect x="163" y="652" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="199" y="664" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

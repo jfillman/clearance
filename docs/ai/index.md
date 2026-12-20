@@ -29,7 +29,7 @@ and recorded, is the product itself: see [the agent path](../agent-path.md) and 
 You paste a prompt into an assistant. The assistant reads the docs: /llms.txt, the index of every page; a bundle per
 audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it
 answers from those only, citing the page, or says the answer is not in the docs. With the install prompt it also acts
-on a test cluster you name, and each change waits for your yes; if you say the cluster is production, it stops. A docs
+on a test cluster you name, and each change waits for your yes; if you say the cluster is production or shares anything with production, or your answer is unclear, it stops. A docs
 MCP server and a skill are coming.
 </details>
 </figure>

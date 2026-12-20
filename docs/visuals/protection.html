@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Protection</title>
+  <!--
+  Protection: which targets are protected and how protection is enforced. Source of docs/visuals/protection.svg.
+  Drawn with diagram-design (profile clearance-docs); type: flowchart. The three ways a target is protected are one
+  zone with one arrow into the decision (a diamond has no fifth corner); "reported by the agent" is in the opt-in box.
+  Checked against internal/gate/protected.go (ParseProtected, an empty list protects all, unprotected),
+  internal/gate/protection.go (ProtectsApp, agent-reported pairs), internal/gate/service.go (DG-PROTECTED),
+  internal/gate/terraform.go (the environment decides; the workspace changes nothing), internal/providers/argocd/agent (opt-in annotation, the protected
+  label), charts/clearance-argocd-agent/templates/admission.yaml and charts/clearance/values.yaml
+  (gate.protectedEnvironments). The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · The deployment gate</p>
+    <h1>Protection</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="protection-title protection-desc">
+<title id="protection-title">Protection</title>
+<desc id="protection-desc">A target is protected in one of three ways. The core's protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the protect annotation set to true, and the two sources add up. A Terraform change is decided the same way, by its environment: its workspace does not change the result. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks each create or update by the Argo CD application controller against the namespace's grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.</desc>
+<defs>
+<marker id="m-protection-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-protection-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-protection-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="24" y="72" width="912" height="136" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="64" width="175" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">A TARGET IS PROTECTED BY</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M480,208 L480,248" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-protection-arrow)"/>
+<path d="M384,300 L288,300" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-protection-arrow)"/>
+<path d="M480,352 L480,400" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-protection-arrow-heavy)"/>
+<path d="M440,480 L440,496 Q440,504 432,504 L328,504 Q320,504 320,512 L320,528" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-protection-arrow-heavy)"/>
+<path d="M520,480 L520,496 Q520,504 528,504 L632,504 Q640,504 640,512 L640,528" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-protection-arrow-heavy)"/>
+<!-- Arrow labels -->
+<rect x="324.08" y="274" width="23.84" height="16" rx="2" fill="#f2efe9"/>
+<text x="336" y="286" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">NO</text>
+<rect x="488" y="368" width="31.76" height="16" rx="2" fill="#f2efe9"/>
+<text x="492" y="380" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES</text>
+<!-- Boxes -->
+<rect x="48" y="96" width="432" height="88" rx="6" fill="#f2efe9"/>
+<rect x="48" y="96" width="432" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="264" y="118.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Protected environments</text>
+<text x="264" y="135.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">cluster/env globs, for Argo CD</text>
+<text x="264" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and Terraform;</text>
+<text x="264" y="169.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">empty protects everything</text>
+<rect x="496" y="96" width="416" height="88" rx="6" fill="#f2efe9"/>
+<rect x="496" y="96" width="416" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="704" y="118.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Opt-in</text>
+<text x="704" y="135.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">an Application with the protect</text>
+<text x="704" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">annotation: true;</text>
+<text x="704" y="169.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">reported by the agent</text>
+<polygon points="480,248 576,300 480,352 384,300" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="304.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Protected?</text>
+<rect x="48" y="260" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="48" y="260" width="240" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M268,271 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="168" y="287.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cleared at tier 0</text>
+<text x="168" y="304.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">reason unprotected,</text>
+<text x="168" y="321.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">recorded</text>
+<rect x="360" y="400" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="400" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="435.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tiered</text>
+<text x="480" y="452.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">held or cleared</text>
+<rect x="200" y="528" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="200" y="528" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="320" y="548.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD</text>
+<text x="320" y="565.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plugin stamps or holds;</text>
+<text x="320" y="582.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">admission checks the controller&#x27;s</text>
+<text x="320" y="599.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">creates and updates</text>
+<rect x="520" y="528" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="520" y="528" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="640" y="555.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform</text>
+<text x="640" y="572.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">release refuses another plan;</text>
+<text x="640" y="589.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the run task fails</text>
+<!-- Key -->
+<line x1="40" y1="632" x2="920" y2="632" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="660" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="648" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="660" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<polygon points="177,648 191,656 177,664 163,656" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="199" y="660" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Decision</text>
+<rect x="265" y="648" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="301" y="660" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+<path d="M348,656 H376" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-protection-arrow)"/>
+<text x="384" y="660" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M456,656 H484" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-protection-arrow-heavy)"/>
+<text x="492" y="660" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Cleared path</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>
