@@ -415,6 +415,7 @@ class CoreClient:
             body = _error_body(raw)
             raise CoreRequestError(op_id, status, body.get("error") or http.client.responses.get(status, "error"),
                                    rule=body.get("rule") or "", hint=body.get("hint") or "",
+                                   docs=body.get("docs") or "",
                                    retry_after=_retry_after(retry_after) if status == 429 else None)
         if status >= 500:
             retryable = status == 503 or (retry == _RETRY_ANY and status in (502, 504))

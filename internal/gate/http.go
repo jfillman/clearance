@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
@@ -203,10 +204,10 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &br):
 		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": br.Message})
 	case errors.As(err, &ge):
-		httpjson.Write(w, ge.Status, ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint})
+		httpjson.Write(w, ge.Status, BodyOf(ge))
 	case errors.As(err, &fa):
 		body := ErrorBody{Error: fa.Error(), Rule: RuleAuthNotFresh, MaxAge: fa.MaxAge.String(),
-			Hint: "Sign in again (clearance login), then repeat the action."}
+			Hint: "Sign in again (clearance login), then repeat the action.", Docs: DocsURL(RuleAuthNotFresh)}
 		if !fa.Missing {
 			body.Age = fa.Age.Round(time.Second).String()
 		}
@@ -224,7 +225,23 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// ErrorBody is a gate refusal's JSON: {"error", "rule", "hint"}.
+// DocsBase is where every refusal and error code has a page: DocsBase + <code> + "/" (docs/errors.yaml, DOC-8).
+const DocsBase = "https://docs.clearancehq.dev/e/"
+
+// DocsURL is the page of a refusal code (DG-UNBOUND), or "" for a rule that is not one of the documented codes.
+func DocsURL(rule string) string {
+	if strings.HasPrefix(rule, "DG-") || strings.HasPrefix(rule, "PK-") || strings.HasPrefix(rule, "DF-") {
+		return DocsBase + rule + "/"
+	}
+	return ""
+}
+
+// BodyOf is the refusal body of a gate *Error, with the docs URL of its rule.
+func BodyOf(ge *Error) ErrorBody {
+	return ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint, Docs: DocsURL(ge.Rule)}
+}
+
+// ErrorBody is a gate refusal's JSON: {"error", "rule", "hint"} and, when the rule has a page, "docs" (its URL).
 type ErrorBody struct {
 	Error string `json:"error"`
 	Rule  string `json:"rule"`
@@ -232,6 +249,8 @@ type ErrorBody struct {
 	// MaxAge and Age (Go durations) are on a DG-AUTH-NOT-FRESH refusal: the limit and the sign-in's age ("" when none was sent).
 	MaxAge string `json:"max_age,omitempty"`
 	Age    string `json:"age,omitempty"`
+	// Docs is the URL of the page that explains Rule (what it means, the usual cause and the fix); absent when the rule has none.
+	Docs string `json:"docs,omitempty"`
 }
 
 // PersonBody is server.py _body: at most 64 KiB (413), empty is {}, not JSON is 400, a non-object is {}.

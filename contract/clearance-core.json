@@ -2213,6 +2213,9 @@
           "age": {
             "type": "string"
           },
+          "docs": {
+            "type": "string"
+          },
           "error": {
             "type": "string"
           },

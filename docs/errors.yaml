@@ -1,0 +1,445 @@
+# Every error and refusal code the Clearance source raises: what it means, the usual cause and the fix (DOC-8).
+# One entry per code. internal/errorcodes/errorcodes_test.go fails when a code in internal/ has no entry here, or an
+# entry here has no code in internal/. tools/docs/hooks_errors.py renders one page per entry at /e/<CODE>/ and an index
+# at /e/. `source` is where the code is raised (read to write the entry); it is not shown on the page.
+#
+# Fields: code, component (a DOC-1 component), where (what the caller sees: an HTTP status, or the record or tool
+# that carries the code), meaning, cause, fix, source.
+codes:
+  # ---- DG: the deployment gate (internal/gate, internal/kinds) --------------------------------------------------
+  - code: DG-APPROVER-AUTOMATION
+    component: gate
+    where: HTTP 403 on clear
+    meaning: "A tier 3 change was cleared by something that is not a person: a service account, a bot or an agent."
+    cause: "The clearing identity matched the configured automation subjects or issuers, so it cannot count as an approver."
+    fix: "Have a person sign in at the identity provider and clear the change."
+    source: internal/gate/approver.go automationRefusal
+  - code: DG-APPROVER-SAME
+    component: gate
+    where: HTTP 409 on clear
+    meaning: "The second tier 3 approval came from the same approver as the first."
+    cause: "The two approvals share one subject, alias or session at the identity provider, so they are not two people."
+    fix: "Ask a different person to give the second approval."
+    source: internal/gate/approver.go
+  - code: DG-AUTH-NOT-FRESH
+    component: gate
+    where: HTTP 401, with max_age and age in the body
+    meaning: "The person's sign-in is older than this action allows, or no sign-in time was sent."
+    cause: "A write by a person (clear, deny, break glass, resolution and the like) needs a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings."
+    fix: "Sign in again (clearance login), then repeat the action."
+    source: internal/gate/fresh.go RuleAuthNotFresh; internal/gate/http.go
+  - code: DG-AUTH-TIME
+    component: gate
+    where: HTTP 400
+    meaning: "The sign-in time header is not unix seconds."
+    cause: "A client or proxy sent the sign-in time header with a value that is not a whole number of unix seconds."
+    fix: "Send the header as unix seconds, or let the Clearance CLI or web UI send it."
+    source: internal/gate/fresh.go ParseCallMeta
+  - code: DG-BREAKGLASS
+    component: gate
+    where: HTTP 403 on opening or closing a break-glass window
+    meaning: "The caller is not a Clearance admin, so it may not open or close a break-glass window."
+    cause: "The person (or the person a delegate acts for) is not in CLEARANCE_ADMINS."
+    fix: "Ask an admin to open or close the window, or add the person to CLEARANCE_ADMINS."
+    source: internal/gate/breakglass.go admin
+  - code: DG-BREAKGLASS-OPEN
+    component: gate
+    where: HTTP 409 on opening a break-glass window
+    meaning: "A break-glass window is already open on that cluster and environment."
+    cause: "Only one window can be open on a cluster and environment at a time."
+    fix: "Close the open window first, or work inside it."
+    source: internal/gate/breakglass.go
+  - code: DG-BREAKGLASS-SCOPE
+    component: gate
+    where: HTTP 400 on opening a break-glass window
+    meaning: "The window names something that is not a valid scope."
+    cause: "The cluster, environment or app is not a plain name, or the cluster and environment are not protected, so there is no gate to break."
+    fix: "Name a protected cluster and environment (and an app that is a plain name). Check which environments the gate protects."
+    source: internal/gate/breakglass.go
+  - code: DG-BREAKGLASS-TTL
+    component: gate
+    where: HTTP 400 on opening a break-glass window
+    meaning: "The window's time to live is not valid or is out of range."
+    cause: "ttl is not a Go duration, or it is below the minimum or above the longest window this Clearance allows."
+    fix: "Send a Go duration (such as 30m) inside the range the message names. Open another window if the first runs out."
+    source: internal/gate/breakglass.go
+  - code: DG-CHANGE-MISMATCH
+    component: gate
+    where: HTTP 409 on registering a change
+    meaning: "The change id already exists for something other than this registration."
+    cause: "The id belongs to a change of another app, environment, cluster or repository, or to a settled change for another tree."
+    fix: "Register the change under the id the deployment really has. Nothing was registered."
+    source: internal/gate/service.go
+  - code: DG-DEFINITION
+    component: gate
+    where: the decision on an agent-definition change
+    meaning: "The gate denied a change to an agent definition at tier 3."
+    cause: "The new definition would not load, or it names tools, models or an image that it could not use."
+    fix: "Fix each problem the reason lists (they are DF- codes) and register the change again."
+    source: internal/gate/classify.go
+  - code: DG-DELEGATE
+    component: gate
+    where: HTTP 403
+    meaning: "The caller tried to act for a person but is not a delegate."
+    cause: "A request carried an on-behalf-of person from a principal that is not listed as a delegate on this Clearance."
+    fix: "Make the call as the person, or add the caller to the delegates the deployment configures."
+    source: internal/gate/service.go person
+  - code: DG-DENIED
+    component: gate
+    where: the evidence record of a person's deny
+    meaning: "A person denied the change, and the gate recorded the deny."
+    cause: "Someone allowed to decide the change used the deny action. The record carries their stated reason."
+    fix: "Change what was denied and register a new head, or ask the person who denied it."
+    source: internal/gate/service.go deny
+  - code: DG-FILLED
+    component: gate
+    where: HTTP 409 on clear
+    meaning: "The requirement this person would fill is already met."
+    cause: "The change already has the owner or outside approvals it needs from that group, and still needs approvals from the other."
+    fix: "Ask someone from the group the message names to clear it."
+    source: internal/gate/change.go
+  - code: DG-FORBIDDEN
+    component: gate
+    where: HTTP 403
+    meaning: "This person or principal may not do this to this change."
+    cause: "To clear or deny: the person is outside the app's owner group and the outside group. To report an outcome: the caller is not the principal that registered the change."
+    fix: "Ask a person in the owner or outside group to decide it; report an outcome from the same workflow or verifier that registered the change."
+    source: internal/gate/change.go; internal/gate/service.go; internal/gate/outcome.go
+  - code: DG-KIND
+    component: gate
+    where: when a subject kind is loaded
+    meaning: "A subject kind file does not load."
+    cause: "The kind is not one JSON document, does not decode, or does not match the kind schema."
+    fix: "Fix the kind file against schemas/ and the change description page, then load it again."
+    source: internal/kinds/kinds.go malformed
+  - code: DG-LEDGER-ADMIN
+    component: evidence
+    where: HTTP 403 on rotating the ledger key
+    meaning: "Only an admin may rotate the evidence ledger's log key."
+    cause: "The caller (or the person a delegate acts for) is not in CLEARANCE_ADMINS."
+    fix: "Ask an admin, or a delegate naming one, to rotate the key."
+    source: internal/gate/assurance.go
+  - code: DG-NO-OWNER
+    component: gate
+    where: HTTP 403 on clear
+    meaning: "The app has no owner group, so no one can give its owner clear."
+    cause: "The directory has no owner for the app and no fallback owner is configured."
+    fix: "Set the app's owner in the directory (or CLEARANCE_GATE_OWNER_FALLBACK) and register the change again."
+    source: internal/gate/change.go
+  - code: DG-NO-SIGNER
+    component: evidence
+    where: HTTP 503
+    meaning: "This core has no signing key, so it cannot issue a packet credential."
+    cause: "CLEARANCE_SIGNING_KEY_FILE is not set or the key did not load."
+    fix: "Configure the token signing key and restart the core."
+    source: internal/gate/assurance.go Credentials
+  - code: DG-NOT-CLEARED
+    component: gate
+    where: the evidence record of a deployment answer
+    meaning: "A deployment ran for a change the gate had not cleared, and the answer given to the deploy was a deny."
+    cause: "The answer recorded for the delivery was not approved: the change was not cleared when the deployment asked."
+    fix: "Get the change cleared, then run the deployment again."
+    source: internal/gate/deploy.go
+  - code: DG-OFF
+    component: gate
+    where: HTTP 404
+    meaning: "This Clearance keeps no changes: the deployment gate is off."
+    cause: "The gate is not enabled on this core, so there is nothing to read or write."
+    fix: "Turn the deployment gate on, or do not call the gate routes against this core."
+    source: internal/gate/service.go
+  - code: DG-PACKET-ADMIN
+    component: evidence
+    where: HTTP 403 on publishing a packet or granting a recipient access
+    meaning: "Only an admin may publish a packet or grant a recipient access to it."
+    cause: "The caller (or the person a delegate acts for) is not in CLEARANCE_ADMINS."
+    fix: "Ask an admin, or a delegate naming one."
+    source: internal/gate/assurance.go
+  - code: DG-PEOPLE-WINDOW
+    component: gate
+    where: HTTP 409 on clear
+    meaning: "The gate cannot settle who may clear this change."
+    cause: "The target has more recent people records than the gate will read, so the people behind the change cannot be worked out."
+    fix: "Wait until older changes lapse. Break glass (not source-aware, at most 4 hours) is the path until then."
+    source: internal/gate/service.go
+  - code: DG-PERSON
+    component: gate
+    where: HTTP 400 or 403
+    meaning: "The action needs a person and the caller is not one."
+    cause: "The principal is a service account, or an on-behalf-of value does not name a person as user:<name>."
+    fix: "Call as a signed-in person, or name the person as user:<name> through a delegate."
+    source: internal/gate/service.go person
+  - code: DG-PERSON-ALLOWED
+    component: gate
+    where: HTTP 403
+    meaning: "This person may not act through a delegate on this Clearance."
+    cause: "CLEARANCE_DELEGATE_PERSON_ALLOWED is set and does not include the person."
+    fix: "Sign in as the person directly, or add them to CLEARANCE_DELEGATE_PERSON_ALLOWED."
+    source: internal/gate/service.go person
+  - code: DG-POLICY
+    component: gate
+    where: HTTP 400 when a policy file is read
+    meaning: "clearance.yaml does not say something a policy file may say."
+    cause: "A policy file can only tighten the baseline: an unknown key, a wrong shape, a tier below 2 widened, or a value looser than the baseline all fail. The message names the key."
+    fix: "Correct the key the message names. Policy may raise approvals and shorten ttlDays or outage rules, never loosen them."
+    source: internal/gate/policy.go; internal/gate/outage.go
+  - code: DG-PROPOSER
+    component: gate
+    where: HTTP 403 on clear
+    meaning: "A person behind the change tried to clear it."
+    cause: "The person is the proposer, a source author or merger, or the promoter of this change. Nobody who made a change clears it."
+    fix: "Ask someone else from the owner group to clear it."
+    source: internal/gate/change.go
+  - code: DG-PROTECTED
+    component: gate
+    where: HTTP 400 on registering a change
+    meaning: "A registration said protected: false."
+    cause: "Clearance decides which environments it protects from its own list. A caller cannot opt a change out."
+    fix: "Drop the field. A change to an environment the deployment does not protect clears at tier 0."
+    source: internal/gate/service.go
+  - code: DG-PROVENANCE
+    component: gate
+    where: the decision on a change
+    meaning: "The gate denied a change whose proposer is unknown."
+    cause: "The verifier could not say who proposed the change, and gave no reason that would hold it for a person (only unvouched commits can). This includes agent impersonation."
+    fix: "Fix who the change is attributed to, or have the verifier report why (provenanceReason), then register the change again."
+    source: internal/gate/classify.go unknownProposer
+  - code: DG-REASON
+    component: gate
+    where: HTTP 400 on deny
+    meaning: "The reason is missing or too long."
+    cause: "A deny needs a reason, and it has a length limit."
+    fix: "Say why in a sentence. It is recorded."
+    source: internal/gate/change.go
+  - code: DG-REPO
+    component: gate
+    where: HTTP 403 on registering a change
+    meaning: "A workflow registered a change for another repository."
+    cause: "A GitHub Actions OIDC token can only register changes for its own repository."
+    fix: "Register from a workflow in the repository the change deploys."
+    source: internal/gate/service.go
+  - code: DG-RESOLUTION
+    component: observe
+    where: HTTP 400 or 403 on setting a resolution
+    meaning: "A resolution was refused."
+    cause: "The caller is not an admin, items is empty or over the limit on a bulk call, or the state or cause is outside the vocabulary."
+    fix: "Use an admin (or a delegate naming one), send between 1 and the maximum items, and use a state and cause the message lists."
+    source: internal/gate/resolution.go; internal/gate/resolution_bulk.go
+  - code: DG-SOURCE-LIMIT
+    component: gate
+    where: HTTP 409 on registering a change
+    meaning: "The people behind this change would pass the limit."
+    cause: "Each role of people behind a change has a cap. A change's set only grows, and this registration would pass it."
+    fix: "Register a new head instead of adding to this change."
+    source: internal/gate/source.go
+  - code: DG-STATE
+    component: gate
+    where: HTTP 409
+    meaning: "The change is not in a state that allows this."
+    cause: "The change has expired, is already decided, or needs no person. A break-glass window may already be closed, or an outcome already recorded."
+    fix: "Read the change (GET /v1/clearances/<id>) and act on its state. An expired change is registered again by a new push."
+    source: internal/gate/service.go; internal/gate/change.go; internal/gate/outcome.go; internal/gate/breakglass.go
+  - code: DG-SUBJECT
+    component: terraform
+    where: HTTP 400 on reporting an outcome
+    meaning: "The outcome route takes the outcome of a terraform-plan change only."
+    cause: "The change id belongs to a change of another subject kind."
+    fix: "Report outcomes for terraform-plan changes only."
+    source: internal/gate/outcome.go
+  - code: DG-SURFACE-REF
+    component: gate
+    where: HTTP 400
+    meaning: "The surface reference header is invalid."
+    cause: "It was sent without the via header, or it is not printable text within the length limit."
+    fix: "Send it with the via header, as printable text of the allowed length."
+    source: internal/gate/fresh.go
+  - code: DG-TWICE
+    component: gate
+    where: HTTP 409 on clear
+    meaning: "This person already cleared the change."
+    cause: "One person's approval counts once."
+    fix: "A second person is needed."
+    source: internal/gate/change.go
+  - code: DG-UNBOUND
+    component: gate
+    where: HTTP 400 on registering a change
+    meaning: "The registration names a placeholder where the digest of what will be applied belongs."
+    cause: "treeDigest, or a terraform-plan digest, is a placeholder (such as all zeros), so the change is not bound to anything. A description a kind cannot bind is refused the same way."
+    fix: "Send the real digest of the rendered tree (clearance register computes it), or of the saved plan, the redacted plan JSON and the variable set."
+    source: internal/gate/service.go; internal/gate/subject.go; internal/kinds/kinds.go
+  - code: DG-UNKNOWN
+    component: gate
+    where: HTTP 404
+    meaning: "There is no such change, break-glass window or observation."
+    cause: "The id is wrong, or belongs to another Clearance. A resolution names a sequence number that is not an observation or a resolvable exception."
+    fix: "List what exists (GET /v1/clearances, GET /v1/observations, GET /v1/exceptions) and use an id from it."
+    source: internal/gate/service.go; internal/gate/outcome.go; internal/gate/resolution.go; internal/gate/breakglass.go
+  - code: DG-UNREGISTERED
+    component: gate
+    where: the answer to a deployment run
+    meaning: "A deployment ran for a commit with no registered change."
+    cause: "The deploy job started before its change was registered, or it was never registered."
+    fix: "Register the change first (the CI gate check, or clearance register in the workflow before the deploy job)."
+    source: internal/gate/deploy.go
+  - code: DG-VERIFIER-APP
+    component: gate
+    where: HTTP 403 on registering a change
+    meaning: "A verifier registered a change for an app that is not its own."
+    cause: "A verifier running as app-<app>-cicd may register manifest-tree changes for that app only."
+    fix: "Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off."
+    source: internal/gate/service.go
+  - code: DG-VIA
+    component: gate
+    where: HTTP 400
+    meaning: "The via header names something that is not a known surface."
+    cause: "The header value is outside the list the message gives."
+    fix: "Send one of the listed values, or leave the header out."
+    source: internal/gate/fresh.go
+  # ---- DF: agent definition review (internal/review, internal/definitions) --------------------------------------
+  - code: DF-CEILING
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "A tool in the definition is above the agent's tier ceiling."
+    cause: "The tool's tier is higher than tierCeiling, so every call to it would be denied."
+    fix: "Raise tierCeiling to the tool's tier, or drop the tool."
+    source: internal/review/review.go
+  - code: DF-DESCRIPTION
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The definition has no description."
+    cause: "description is missing or blank."
+    fix: "Add one line saying what the agent is for."
+    source: internal/review/review.go
+  - code: DF-IDENTITY
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "A workload agent's service account is not the one Clearance expects."
+    cause: "A workload agent must run as <run namespace>/<agent name>, and identity.serviceAccount says otherwise or is empty."
+    fix: "Set identity.serviceAccount to the value the message names."
+    source: internal/review/review.go
+  - code: DF-IMAGE
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The runtime image is not acceptable."
+    cause: "It is a placeholder digest, it is not pinned by digest, or it is not from an allowed runtime source."
+    fix: "Pick a runtime from the catalog (GET /v1/runtimes), or pin <registry>/<repo>@sha256:<64 hex> from an allowed source. Leave runtime.image out for an agent that runs in a person's MCP client."
+    source: internal/review/review.go
+  - code: DF-MODEL
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The definition lists a model this deployment does not route."
+    cause: "A name in profile.models is not among the models the core is configured to route."
+    fix: "Use one of the models the message lists."
+    source: internal/review/review.go
+  - code: DF-NAME
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The names disagree."
+    cause: "The file's name is not the agent's name, or the pin's name is not the file's name."
+    fix: "Make the file name, the agent's name and the pin's name the same."
+    source: internal/review/review.go
+  - code: DF-OWNER
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The pin's owner is not the file's owner."
+    cause: "The owner in the pin and the owner in the definition file differ."
+    fix: "Make them the same, by changing whichever is wrong."
+    source: internal/review/review.go
+  - code: DF-PIN
+    component: agent-path
+    where: the evidence record definition.reject
+    meaning: "A pinned definition was rejected when the core loaded it."
+    cause: "The pin could not be fetched or did not match, or the definition failed review. The record carries the reason."
+    fix: "Read the reason in the record, fix the pin or the definition and re-pin."
+    source: internal/definitions/service.go
+  - code: DF-REPOS
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The agent has tools that name a repository but may use none."
+    cause: "A tool reads or writes repository files, and profile.repos.allow is empty, so every call would be denied."
+    fix: "List the repositories the agent may use in profile.repos.allow."
+    source: internal/review/review.go
+  - code: DF-SCHEMA
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The file is not a valid agent definition."
+    cause: "It is not a YAML mapping, or a field does not match schemas/agent-definition.schema.json."
+    fix: "Fix the field the message names against the schema."
+    source: internal/review/review.go
+  - code: DF-TOOL
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The definition lists a tool this Clearance does not register."
+    cause: "The name in profile.tools is misspelled or not in the policy's tool list."
+    fix: "Pick a tool from GET /v1/policy."
+    source: internal/review/review.go
+  - code: DF-TRIPWIRE
+    component: agent-path
+    where: a problem in an agent definition review
+    meaning: "The definition lists a tripwire tool."
+    cause: "Calling a tripwire trips the session's breaker, so no agent may list one."
+    fix: "Remove it."
+    source: internal/review/review.go
+  # ---- PK: packet reads, receipts, revocations and sampling (internal/server) -----------------------------------
+  - code: PK-BACKDATE
+    component: evidence
+    where: HTTP 409 on revoking a recipient key
+    meaning: "The as-of time is more than a day in the past and backdating was not asked for."
+    cause: "A back-dated revocation makes receipts already recorded with that key fail verification, so the core wants it said on purpose. The body counts the receipts affected."
+    fix: "Send backdate: true if you mean it, or use an as_of within 24 hours."
+    source: internal/server/revocation.go
+  - code: PK-EXPIRED
+    component: evidence
+    where: HTTP 403 on reading a packet
+    meaning: "The delivery's window has closed."
+    cause: "The packet credential is past the end of its window."
+    fix: "Ask the subscriber for a new delivery."
+    source: internal/server/assurance.go
+  - code: PK-GONE
+    component: evidence
+    where: HTTP 404 on reading a packet
+    meaning: "The core does not hold the packet the credential names."
+    cause: "The packet is not held, or is held under another digest than the credential names."
+    fix: "Ask the subscriber for a new delivery of the current packet."
+    source: internal/server/assurance.go
+  - code: PK-KEY-REVOKED
+    component: evidence
+    where: HTTP 403 on recording a receipt
+    meaning: "The receipt was signed with a key that has been revoked."
+    cause: "The core has the key marked revoked (the message gives the as-of time)."
+    fix: "Sign the receipt with a key that is registered and not revoked."
+    source: internal/server/assurance.go; internal/server/revocation.go
+  - code: PK-NOT-YET
+    component: evidence
+    where: HTTP 403 on reading a packet
+    meaning: "The credential is not valid yet."
+    cause: "The delivery's window has not opened."
+    fix: "Wait until the time the message gives, or ask for a delivery that starts now."
+    source: internal/server/assurance.go
+  - code: PK-RECIPIENT
+    component: evidence
+    where: HTTP 403 on reading a packet
+    meaning: "The recipient is no longer registered."
+    cause: "The recipient the credential names was removed."
+    fix: "Register the recipient again and ask for a new delivery."
+    source: internal/server/assurance.go
+  - code: PK-REVOKED
+    component: evidence
+    where: HTTP 403 on reading a packet or recording a receipt
+    meaning: "The delivery was revoked."
+    cause: "The subscriber revoked the delivery (packet.revoke)."
+    fix: "Ask the subscriber for a new delivery. A receipt answers that one."
+    source: internal/server/revocation.go; internal/server/assurance.go
+  - code: PK-SAMPLE-LIMIT
+    component: evidence
+    where: HTTP 429 on drawing a sample
+    meaning: "The delivery has drawn the most distinct samples it may."
+    cause: "Each delivery may draw a fixed number of distinct samples (distinct n, seed or stratify). Asking again for one already drawn does not count."
+    fix: "Reuse a sample already drawn, or ask for a new delivery."
+    source: internal/server/sample.go
+  - code: PK-SCOPE
+    component: evidence
+    where: HTTP 403 on reading a packet
+    meaning: "The credential does not open this packet or this part of it."
+    cause: "It was issued for another packet, or for a part of the packet other than the one asked for."
+    fix: "Use the credential for this packet and part, or ask for a delivery that covers it."
+    source: internal/server/assurance.go

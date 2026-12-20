@@ -34,8 +34,9 @@ class CoreRequestError(ClearanceClientError):
     request is sent again after that wait (None on every other status)."""
 
     def __init__(self, op: str, status: int, message: str, *, rule: str = "", hint: str = "",
-                 retry_after: float | None = None):
+                 docs: str = "", retry_after: float | None = None):
         self.op, self.status, self.message, self.rule, self.hint = op, status, message, rule, hint
+        self.docs = docs  # the URL of the page that explains rule, when the core sent one
         self.retry_after = retry_after
         msg = f"clearance core refused {op}: HTTP {status}: {message}"
         if rule:
