@@ -1,4 +1,20 @@
-# The Kubernetes audit collector (O-3)
+---
+summary: "The Kubernetes audit collector takes the API server's audit webhook, sees who changed what, and reports to the evidence chain. Built, not yet rolled out."
+brief: >-
+  The collector watches what is written to a Kubernetes cluster, whoever wrote it, and tells the evidence chain;
+  it sees who did it and the diff, where the Argo CD agent sees what is there. It takes the API server's audit
+  webhook in batches, acknowledging a batch only after it is on a volume, and posts observation, assessment,
+  resolution and observation.health records. Everything it sees is observed-not-attributed until the pipeline
+  says otherwise. The page covers guardrails, design choices, the health check, gaps and the watch cache,
+  metrics, managed clusters, OpenShift through the log forwarder, the audit policy, deployment needs and limits.
+  It is built but nothing runs on a cluster yet.
+audience: [operate]
+depth: 3
+component: observe
+ids: [O-3]
+---
+
+# The Kubernetes audit collector
 
 Status: **Built, not yet rolled out.** Code, image, chart and the audit-policy template are in this repository
 (`providers/observe-k8s`, `charts/clearance-observe-k8s`); nothing runs on a cluster yet, and no API server has an audit flag set for it. [observe-k8s-runbook.md](observe-k8s-runbook.md) is what the operator does to the API server.

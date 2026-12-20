@@ -1,3 +1,19 @@
+---
+summary: "Reference for the Go core, the single clearance binary: subcommands, API routes, configuration, tokens, attestations, ledger, sync, decision engine, policy bundles and store."
+brief: >-
+  The core is one static Go binary that decides and records, enforces nothing and holds no session; it replaced
+  the Python package in 0.30.0. The page covers every subcommand and the core's routes, among them POST
+  /access/v1/evaluation, POST /v1/records and the gate's /v1/clearances routes, then configuration and metrics.
+  It describes fresh sign-in, the clearance token (built; its consumers are still being added), change
+  attestations (keyless tested against fakes only), the evidence ledger with its witness and key rotation, the
+  sync sender and receiver, and the hosted-recorder mode. It ends with the CEL decision engine, policy bundles,
+  database and workload authentication, other issuers' key sets, the Postgres store with its one writer and
+  chain-suspect state, and building and testing. A KMS signer is not built.
+audience: [operate, author, audit]
+depth: 3
+component: core
+---
+
 # The Go core (`clearance`)
 
 **Status: Built and deployed.** The Go core is the only Clearance there is. It was written in this repository (R-1

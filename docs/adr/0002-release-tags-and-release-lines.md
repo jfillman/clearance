@@ -1,3 +1,18 @@
+---
+summary: "Decision: a maintainer tags a release after its release PR merges and the workflow checks the tag; older minors patch from release branches."
+brief: >-
+  A tag that disagrees with the code it names, or sits on an unreviewed commit, would publish something nobody
+  approved. A release is a vX.Y.Z tag pushed by a maintainer after a release PR merges and main's CI is green;
+  the release PR changes only the version files, the changelog and changes/. The release workflow checks that
+  the tag equals the VERSION file, that the changelog has the section, and that the commit is an ancestor of
+  origin/main, then reruns main's gates before pushing any image or chart. A patch release for an older minor
+  may be cut from a protected release/X.Y branch covered by the same rulesets as main; fixes land on main first
+  and are cherry-picked.
+audience: [author]
+depth: 3
+component: install
+---
+
 # 0002. Release tags and release lines
 
 ## Status

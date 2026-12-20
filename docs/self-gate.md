@@ -1,4 +1,20 @@
-# The self-gate: Clearance gates its own pull requests (AN-4)
+---
+summary: "How Clearance gates its own pull requests in Warn: a neutral self-gate check and an evidence bundle, from the base branch's workflow."
+brief: >-
+  Every pull request to this repository gets a check named self-gate, always neutral and never required, that
+  shows the tier Clearance's own core gives the change, the reasons, the author and the reviewers. The workflow
+  uses pull_request_target, so it runs the base branch's copy and never checks out or runs the pull request's code;
+  the pull request is read through the GitHub API as data. The core is built from the base checkout and installed in
+  a throwaway kind cluster. The author agent comes from Co-Authored-By trailers, the tiers from a policy file on the
+  base branch, and the evidence packet is uploaded as an artifact that clearance verify checks offline. The page
+  gives the limits, the cost per run and how to run the gate locally.
+audience: [author, audit]
+depth: 2
+component: trust
+ids: [AN-4]
+---
+
+# The self-gate: Clearance gates its own pull requests
 
 Status: **Built**, in **Warn**. Every pull request to this repository gets a check named `self-gate`. The check
 reports the tier Clearance's own core gives the change and why, and its conclusion is always **neutral**. It never

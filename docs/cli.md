@@ -1,3 +1,17 @@
+---
+summary: "Reference for the person CLI, clearance or clr: sign in, read, clear and deny, plus operator commands for upgrade, chain, restore and support."
+brief: >-
+  The person commands in the one clearance binary call the read API with your own ID token, so the API sees you,
+  never a delegate, and shows what a portal's Clearance pages would. Writes (clear, deny, resolve, break-glass)
+  go to the core with the same token. The page covers installing the clr alias, configuration, signing in, the
+  command list, and the exit codes. It also documents operator commands: upgrade check, chain verify and chain
+  clear-suspect, restore verify and support-bundle (both beta), and trust-root build. It ends with examples, the
+  writes in detail, and the server side of the API.
+audience: [operate]
+depth: 3
+component: api-cli-web
+---
+
 # The person CLI (`clearance`, alias `clr`)
 
 Using Clearance without a portal: sign in, read, and write. It is the existing `clearance` binary

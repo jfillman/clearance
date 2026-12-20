@@ -1,3 +1,18 @@
+---
+summary: "The contract between a gateway and Clearance's runtime decision route: what the gateway sends, what it gets back, and the record written."
+brief: >-
+  Clearance decides and records; the gateway in front of an agent asks and enforces. The route is POST
+  /access/v1/evaluation, an AuthZEN 1.0 access evaluation decoded strictly. Any gateway registered as a provider
+  that sends the native profile is answered the same way. The core holds no session, so each request carries
+  everything the decision reads: the agent's identity and tier ceiling, the action and its resource, and the
+  session state the budget rules need. The decision service applies tiers, tripwires, path and field scope,
+  narrow-only limits and CEL policy rules, and anything that fails to evaluate denies. A denial names a rule and
+  a hint. Every decision is one evidence record. A proposal section covers gateways that hold no session state.
+audience: [evaluate, author]
+depth: 2
+component: agent-path
+---
+
 # The agent path: what a gateway sends and what it gets back
 
 Clearance decides and records; the gateway in front of an agent asks and enforces. This page is the contract between

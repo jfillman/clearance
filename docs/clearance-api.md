@@ -1,3 +1,19 @@
+---
+summary: "Reference for clearance-api, the read-only HTTP API: routes, roles, coverage, the Map, attestations and the stream. Later sections are the older Python-era design."
+brief: >-
+  clearance api is a subcommand of the one binary and the chart's two-replica api Deployment; it reads through a
+  read-only database role and writes nothing. The first section is current: a route table with roles, coverage
+  and observation reads, the coverage Map and target registry, the grant feed and clearance tokens, cost counts,
+  GitHub App installations, the server-sent stream, whoami and awaiting-me reads for the CLI, change history and
+  attestation verification, environment variables and indexes. The sections after it are the original design as
+  built in Python, kept for the record: the endpoint list, person controls and definition review that are
+  gateway routes, who sees what, and the contract. Agent, session and run reads moved to the gateway's own API.
+  The contract is OpenAPI 3.1 in contract/clearance-api.json.
+audience: [operate, author]
+depth: 3
+component: api-cli-web
+---
+
 # clearance-api: Clearance's read API
 
 Status: **Built and deployed** in Go (R-2b, `clearance api`, `internal/api`): the `clearance-api` Deployment runs it

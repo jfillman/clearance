@@ -1,3 +1,19 @@
+---
+summary: "The index of architecture decision records, with when to write one and how: a short record of a technical decision, in the same PR."
+brief: >-
+  An architecture decision record, ADR, records one technical decision: what was decided, why, and where the
+  code or docs that carry it out live. It is written for a contributor, human or AI, who has only the repository
+  to read. A new technical decision gets an ADR in the same pull request that carries it out; that means a
+  choice between real alternatives that later changes must respect, not a bug fix. To write one, copy the
+  template to the next free number, keep it to a screen or two with Status, Date, Context, Decision and
+  Consequences, cite the implementing files, and add a row to the index on this page. A reversal is a new ADR
+  that supersedes the old one. Records state technical reasons only, naming no customer, price or hosted-service
+  internal.
+audience: [author]
+depth: 3
+component: overview
+---
+
 # Architecture decision records
 
 An ADR records one technical decision: what was decided, why, and where the code or docs that carry it out live. It is

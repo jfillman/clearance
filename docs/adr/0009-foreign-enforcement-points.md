@@ -1,3 +1,18 @@
+---
+summary: "Decision: a second, foreign request profile lets standard gateways, such as Envoy ext_authz and AuthZEN clients, ask the decision service without holding session state."
+brief: >-
+  The runtime decision route was built for a gateway that keeps and sends session state. A standard gateway
+  cannot do that, cannot hold a call open for a person, and treats a non-200 from AuthZEN as a failure rather
+  than a deny. The decision adds a foreign profile chosen at provider registration, with the same decision
+  function. Authentication uses workload tokens or client certificates, never a static bearer token, and an
+  ext_authz adapter is a separate image so the core takes no Envoy dependency. The agent is resolved to a loaded
+  definition, session-state rules are skipped and recorded as such, a call needing a person is denied as
+  approval-required, and every refusal is HTTP 200 with decision false. Accepted; implementation pending.
+audience: [author]
+depth: 3
+component: agent-path
+---
+
 # 0009. Foreign enforcement points
 
 ## Status

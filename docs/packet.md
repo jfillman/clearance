@@ -1,4 +1,19 @@
-# The evidence packet (C-5)
+---
+summary: "The evidence packet: for a date range and scope, a canonical JSON document plus CSV and PDF views built only from the chain, checkable offline."
+brief: >-
+  An auditor asks what changed in a period, who or what cleared it, what landed that nobody cleared, and how
+  they know you would have seen it. The packet answers for a date range and scope, built from the evidence chain
+  and nothing else, by the clearance packet job. packet.json is canonical, with sorted keys; the CSV files and
+  PDF are projections that print its numbers and sentences only. A coverage statement lists every state, even at
+  zero. The page describes the directory, each section, freeze and incident reports, control mappings with an
+  OSCAL component definition, and what an offline verifier can and cannot do. Verifying is a separate page.
+audience: [audit]
+depth: 3
+component: trust
+ids: [C-5]
+---
+
+# The evidence packet
 
 An auditor asks one question about a period: what changed, who or what cleared it, what landed that nobody cleared,
 and how do I know you would have seen it. The packet is the answer for a date range and scope, built from the evidence
