@@ -19,8 +19,7 @@ ids: [N-6]
 Clearance upgrades are meant to be boring: the schema is versioned, a core that cannot run on a schema refuses to start
 with a named code, and every release says whether you can go back. This page is the rules and the commands (work package
 N-6). Status: **Built** (the migrations, the guard, the table, `upgrade check`, the CI rules and the upgrade test);
-**Unverified live** (adopting migration 1 on a long-lived database, below); `clearance doctor` (N-3) and `clearance restore
-verify` (N-11) are **Proposal**.
+**Unverified live** (adopting migration 1 on a long-lived database, below); `clearance restore verify` (N-11) is **Built** as beta ([backup.md](backup.md)); `clearance doctor` (N-3) is a **Proposal**.
 
 ## The schema
 
@@ -73,8 +72,8 @@ has no guard. The notes of a contract release must say **no-rollback** and name 
 
 Rollback past a no-rollback release is a **restore of the pre-upgrade backup**, never a downgrade. Take the backup first
 (the PostgreSQL chain, the keys and the witness's state). Records written after the backup are lost from the database and
-kept in the witnessed ledger; recording that gap as an exception is `clearance restore verify` (N-11, not built yet). Until
-then, after a restore, run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
+kept in the witnessed ledger; checking the restored database against the chain and the witnesses is `clearance restore verify` (N-11, beta; see
+[backup.md](backup.md)). After a restore, also run `clearance chain verify` (with `--anchor <count>:<head>` from a checkpoint you trust); with the evidence
 ledger on, the core compares the restored chain with the last witnessed checkpoint's root itself: at the next start when that
 start is from genesis, otherwise in the first background pass ([below](#a-chain-that-disagrees-with-a-checkpoint), step 4). The head `chain verify` prints is not comparable with a ledger root.
 
