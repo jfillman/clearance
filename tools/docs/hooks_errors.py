@@ -23,6 +23,9 @@ GROUPS = (
     ("DF", "Agent definitions (DF-)", "Problems found when an agent definition is reviewed or pinned."),
     ("PK", "Packets, receipts and sampling (PK-)", "Refusals when a packet is read, a receipt is recorded, a key or "
      "delivery is revoked, or a sample is drawn."),
+    ("CMP", "The Argo CD plugin (CMP-)", "Errors the plugin shows as the Application's ComparisonError: its own faults, "
+     "unavailable dependencies, renders that fail and refusals by Clearance."),
+    ("R", "Agent policy rules (R)", "The rule id of a denied agent call (R007 and the like): which rule refused it."),
 )
 INDEX_SUMMARY = ("Every error and refusal code Clearance raises, grouped by prefix, each with its meaning, usual cause "
                  "and fix.")
@@ -31,10 +34,21 @@ INDEX_BRIEF = ("A refusal from the gate, a problem in an agent definition review
                "gate's refusal body carries the page's address in its docs field.")
 
 
-def esc(text):
-    """Text for a Markdown page: angle brackets, ampersands, asterisks and pipes would otherwise be read as markup."""
+def _esc_plain(text):
     return (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("*", "\\*")
             .replace("|", "\\|"))
+
+
+def esc(text):
+    """Text for a Markdown page: angle brackets, ampersands, asterisks and pipes would otherwise be read as markup.
+    `code spans` are kept as they are (a pipe in one is still escaped, for a table cell)."""
+    parts = text.split("`")
+    for i, part in enumerate(parts):
+        if i % 2 == 1 and i < len(parts) - 1:  # inside a closed code span
+            parts[i] = part.replace("|", "\\|")
+        else:
+            parts[i] = _esc_plain(part)
+    return "`".join(parts)
 
 
 def front_matter(summary, brief, component):
@@ -60,13 +74,24 @@ def load(path):
     return codes
 
 
+def clip(text, limit):
+    """At most limit words, cut at the limit with an ellipsis."""
+    words = text.split()
+    return text if len(words) <= limit else " ".join(words[:limit - 1]) + " ..."
+
+
+def first_sentence(text):
+    head, sep, _ = text.partition(". ")
+    return head + ("." if sep and not head.endswith(".") else "")
+
+
 def code_page(e):
-    brief = "%s Usual cause: %s Fix: %s" % (e["meaning"], e["cause"], e["fix"])
+    brief = clip("%s Usual cause: %s Fix: %s" % (e["meaning"], e["cause"], e["fix"]), 150)
     body = ("# %s\n\n**Where you see it:** %s.\n\n## What it means\n\n%s\n\n## The usual cause\n\n%s\n\n"
             "## The fix\n\n%s\n\n" % (e["code"], esc(e["where"].rstrip(".")), esc(e["meaning"]), esc(e["cause"]),
                                        esc(e["fix"])))
     body += "All codes: [error and refusal codes](index.md).\n"
-    return front_matter(e["meaning"], brief, e["component"]) + body
+    return front_matter(clip(first_sentence(e["meaning"]), 25), brief, e["component"]) + body
 
 
 def index_page(codes):
@@ -76,7 +101,7 @@ def index_page(codes):
            "(`{\"error\", \"rule\", \"hint\", \"docs\"}`); a core older than the field sends none.\n\n"]
     grouped = {p: [] for p, _, _ in GROUPS}
     for e in codes:
-        prefix = e["code"].split("-")[0]
+        prefix = e["code"].split("-")[0] if "-" in e["code"] else "R"
         if prefix not in grouped:
             raise ValueError("%s: no group for the prefix %s-; add it to GROUPS in hooks_errors.py" % (e["code"], prefix))
         grouped[prefix].append(e)

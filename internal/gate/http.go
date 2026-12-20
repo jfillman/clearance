@@ -228,10 +228,17 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 // DocsBase is where every refusal and error code has a page: DocsBase + <code> + "/" (docs/errors.yaml, DOC-8).
 const DocsBase = "https://docs.clearancehq.dev/e/"
 
+// CodePrefixes are the prefixes of the codes that have a page: DG- (the gate), DF- (agent definition review), PK-
+// (packets and receipts) and CMP- (the Argo CD plugin). internal/tools/errorcodes builds its extraction from this list,
+// so the two cannot drift. The decide engine's rule ids (R007) have pages too, but are not refusal codes of this shape.
+var CodePrefixes = []string{"DG-", "DF-", "PK-", "CMP-"}
+
 // DocsURL is the page of a refusal code (DG-UNBOUND), or "" for a rule that is not one of the documented codes.
 func DocsURL(rule string) string {
-	if strings.HasPrefix(rule, "DG-") || strings.HasPrefix(rule, "PK-") || strings.HasPrefix(rule, "DF-") {
-		return DocsBase + rule + "/"
+	for _, p := range CodePrefixes {
+		if strings.HasPrefix(rule, p) {
+			return DocsBase + rule + "/"
+		}
 	}
 	return ""
 }

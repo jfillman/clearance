@@ -1,8 +1,9 @@
 // Package errorcodes keeps docs/errors.yaml, the page of every error and refusal code (DOC-8), in step with the source:
-// every code the Go source under internal/ raises has an entry, and every entry has a code.
+// every code the Go source raises (internal/, providers/, cmd/, pkg/, client/) has an entry, and every entry has a code.
 package errorcodes
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,48 +16,87 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/jfillman/clearance/internal/gate"
 )
 
-// codeRx is a whole string literal that is a code: DG- (the deployment gate), DF- (agent definition review) or PK-
-// (packets, receipts, revocations and sampling), then capitals, digits and dashes. Only literals in non-test Go files
-// under internal/ count, read from the syntax tree, so a code named in a comment or a test does not. A new prefix is
-// added here and in the entries' component.
-var codeRx = regexp.MustCompile(`^(?:DG|DF|PK)-[A-Z0-9]+(?:-[A-Z0-9]+)*$`)
+// codeRx is a whole string literal that is a code: one of gate.CodePrefixes (DG-, DF-, PK-, CMP-: the same list the
+// refusal body's docs field uses), then capitals, digits and dashes; or a decide-engine rule id, R and three digits
+// (R007). Only literals in non-test Go files count, read from the syntax tree, so a code named in a comment or a test
+// does not; the decide engine's core rule set (internal/decide/core.json) adds the ids that are data, not literals.
+var codeRx = func() *regexp.Regexp {
+	var prefixes []string
+	for _, p := range gate.CodePrefixes {
+		prefixes = append(prefixes, regexp.QuoteMeta(p))
+	}
+	return regexp.MustCompile(`^(?:(?:` + strings.Join(prefixes, "|") + `)[A-Z0-9]+(?:-[A-Z0-9]+)*|R[0-9]{3})$`)
+}()
 
 const root = "../../.."
+
+// sourceDirs are the directories whose non-test Go files raise codes: the core, the plugins and mains, the client.
+var sourceDirs = []string{"internal", "providers", "cmd", "pkg", "client", "register", "terraform"}
+
+// ruleSets are the files that hold rule ids as data: {"rules": [{"id": "R001", ...}]}.
+var ruleSets = []string{"internal/decide/core.json"}
 
 // found returns every code in the source with the files that spell it.
 func found(t *testing.T) map[string][]string {
 	t.Helper()
 	out := map[string][]string{}
 	fset := token.NewFileSet()
-	err := filepath.WalkDir(filepath.Join(root, "internal"), func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
+	for _, dir := range sourceDirs {
+		base := filepath.Join(root, dir)
+		if _, err := os.Stat(base); err != nil {
+			continue
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
+		err := filepath.WalkDir(base, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				lit, ok := n.(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				s, err := strconv.Unquote(lit.Value)
+				if err == nil && codeRx.MatchString(s) {
+					rel, _ := filepath.Rel(root, path)
+					out[s] = append(out[s], filepath.ToSlash(rel))
+				}
 				return true
-			}
-			s, err := strconv.Unquote(lit.Value)
-			if err == nil && codeRx.MatchString(s) {
-				rel, _ := filepath.Rel(root, path)
-				out[s] = append(out[s], filepath.ToSlash(rel))
-			}
-			return true
+			})
+			return nil
 		})
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rs := range ruleSets {
+		raw, err := os.ReadFile(filepath.Join(root, rs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Rules []struct {
+				ID string `json:"id"`
+			} `json:"rules"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("%s: %v", rs, err)
+		}
+		for _, r := range doc.Rules {
+			if codeRx.MatchString(r.ID) {
+				out[r.ID] = append(out[r.ID], rs)
+			}
+		}
 	}
 	return out
 }
@@ -96,9 +136,9 @@ func check(codes map[string][]string, es []entry) []string {
 		}
 		have[e.Code] = true
 		if !codeRx.MatchString(e.Code) {
-			bad = append(bad, "docs/errors.yaml: "+strconv.Quote(e.Code)+" is not a code (DG-, DF- or PK- and capitals)")
+			bad = append(bad, "docs/errors.yaml: "+strconv.Quote(e.Code)+" is not a code (a gate.CodePrefixes prefix and capitals, or R and three digits)")
 		} else if _, ok := codes[e.Code]; !ok {
-			bad = append(bad, "docs/errors.yaml: "+e.Code+" has no code in internal/ (a stale entry: remove it)")
+			bad = append(bad, "docs/errors.yaml: "+e.Code+" has no code in the source (a stale entry: remove it)")
 		}
 		for name, v := range map[string]string{"component": e.Component, "where": e.Where, "meaning": e.Meaning, "cause": e.Cause, "fix": e.Fix, "source": e.Source} {
 			if strings.TrimSpace(v) == "" {
@@ -122,7 +162,7 @@ func TestEveryCodeHasAPageAndEveryPageACode(t *testing.T) {
 		names = append(names, c)
 	}
 	sort.Strings(names)
-	t.Logf("%d codes found in internal/: %s", len(names), strings.Join(names, " "))
+	t.Logf("%d codes found in the source: %s", len(names), strings.Join(names, " "))
 	if len(names) < 50 {
 		t.Fatalf("only %d codes found: the extraction is broken", len(names))
 	}

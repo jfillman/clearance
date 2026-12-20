@@ -1,5 +1,5 @@
 # Every error and refusal code the Clearance source raises: what it means, the usual cause and the fix (DOC-8).
-# One entry per code. internal/errorcodes/errorcodes_test.go fails when a code in internal/ has no entry here, or an
+# One entry per code. internal/tools/errorcodes/errorcodes_test.go fails when a code in internal/ has no entry here, or an
 # entry here has no code in internal/. tools/docs/hooks_errors.py renders one page per entry at /e/<CODE>/ and an index
 # at /e/. `source` is where the code is raised (read to write the entry); it is not shown on the page.
 #
@@ -227,10 +227,10 @@ codes:
   - code: DG-SOURCE-LIMIT
     component: gate
     where: HTTP 409 on registering a change
-    meaning: "The people behind this change would pass the limit."
-    cause: "Each role of people behind a change has a cap. A change's set only grows, and this registration would pass it."
-    fix: "Register a new head instead of adding to this change."
-    source: internal/gate/source.go
+    meaning: "The people behind a change, or behind its tree, would pass the limit of 256 for one role (proposer, author, merger or promoter)."
+    cause: "Two cases. Change level: this change's own set of people only grows, and the registration would add more than the limit. Tree level (the message says the tree already has that many behind it): a tree's people only grow too, so the verifier is sending names that are not people on this tree (bots, aliases or a changing list)."
+    fix: "Change level: register a new head, which starts a new set. Tree level: a new head does not help; fix the verifier so it sends only the real people (proposer, authors, mergers, promoter). Nothing was registered."
+    source: internal/gate/source.go absorbInto (change level) and TreeRecord.union (tree level)
   - code: DG-STATE
     component: gate
     where: HTTP 409
@@ -443,3 +443,383 @@ codes:
     cause: "It was issued for another packet, or for a part of the packet other than the one asked for."
     fix: "Use the credential for this packet and part, or ask for a delivery that covers it."
     source: internal/server/assurance.go
+  # ---- CMP: the Argo CD plugin (providers/argocd/cmp/errors.go; meaning and fix from the generated table in docs/install-argocd-plugin.md) ----
+  - code: CMP-FAULT-BUSY
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-BUSY: <summary>"
+    meaning: "Every render slot (`CLEARANCE_CMP_MAX_RENDERS`) stayed busy for the render's whole wall time."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Raise `CLEARANCE_CMP_MAX_RENDERS` or the repo-server's resources; check for slow renders."
+    source: providers/argocd/cmp/errors.go (CodeFaultBusy) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-CONFIG
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-CONFIG: <summary>"
+    meaning: "A sidecar setting is missing or malformed (including `CLEARANCE_CHART_REPOS` unset)."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Run `doctor`; fix the named setting."
+    source: providers/argocd/cmp/errors.go (CodeFaultConfig) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-CORE-RESPONSE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-CORE-RESPONSE: <summary>"
+    meaning: "The core answered something the plugin cannot read."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Check `CLEARANCE_URL` points at the core, not a proxy page."
+    source: providers/argocd/cmp/errors.go (CodeFaultCoreResponse) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-INTERNAL
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-INTERNAL: <summary>"
+    meaning: "The plugin's own failure with no more specific code: its scratch files, writing the output, an unexpected error."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Check the pod's `/tmp` (full, read-only); report it if it persists."
+    source: providers/argocd/cmp/errors.go (CodeFaultInternal) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-PANIC
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-PANIC: <summary>"
+    meaning: "The plugin panicked (a bug); it was recovered."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Report it with the detail line."
+    source: providers/argocd/cmp/errors.go (CodeFaultPanic) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-SANDBOX
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-SANDBOX: <summary>"
+    meaning: "`CLEARANCE_CMP_NETNS=require` and the private network namespace cannot be created, or `CLEARANCE_CMP_FS_SANDBOX=require` and Landlock is unavailable, or (at start) the render steps' processes cannot be contained (`PR_SET_CHILD_SUBREAPER` refused, `/proc` unreadable)."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Fix the seccomp profile or the kernel, or set `try`."
+    source: providers/argocd/cmp/errors.go (CodeFaultSandbox) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-TIMEOUT
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TIMEOUT: <summary>"
+    meaning: "The render ran out of time: its wall time (`CLEARANCE_CMP_RENDER_TIMEOUT`), or the time left before the core's reserved call."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Check egress to the chart repository; see `CLEARANCE_CMP_RENDER_TIMEOUT` and `CLEARANCE_CMP_CALL_TIMEOUT`."
+    source: providers/argocd/cmp/errors.go (CodeFaultTimeout) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-TOKEN
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOKEN: <summary>"
+    meaning: "The token file could not be read; nothing was sent."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Check the projected token volume; `doctor` `token`."
+    source: providers/argocd/cmp/errors.go (CodeFaultToken) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-TOOL
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>"
+    meaning: "`helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory)."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Check the image and the container's memory limit."
+    source: providers/argocd/cmp/errors.go (CodeFaultTool) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-FAULT-WAIT-IMAGE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-FAULT-WAIT-IMAGE: <summary>"
+    meaning: "A change is held for people but `CLEARANCE_WAIT_IMAGE` is not set, so no wait Job."
+    cause: "A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render."
+    fix: "Set `CLEARANCE_WAIT_IMAGE`; the `hold:` line links the change."
+    source: providers/argocd/cmp/errors.go (CodeFaultWaitImage) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-DEP-CHART-FETCH
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-FETCH: <summary>"
+    meaning: "The chart's tag resolved on the remote but the fetch then failed."
+    cause: "Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render."
+    fix: "Check the chart host; retry."
+    source: providers/argocd/cmp/errors.go (CodeDepChartFetch) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-DEP-CHART-UNREACHABLE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-UNREACHABLE: <summary>"
+    meaning: "`git` or the chart's host could not be reached to resolve the tag, and the fetch failed."
+    cause: "Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render."
+    fix: "Check the chart host and egress."
+    source: providers/argocd/cmp/errors.go (CodeDepChartUnreachable) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-FETCH
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-FETCH: <summary>"
+    meaning: "The chart's tag does not exist on its repository (or no lookup ran and the clone failed)."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Check `chartRevision`; the sidecar has no git credential."
+    source: providers/argocd/cmp/errors.go (CodeRenderFetch) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-HELM
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-HELM: <summary>"
+    meaning: "`helm template` failed on the chart and values."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the chart or values; vendor dependencies under `charts/`."
+    source: providers/argocd/cmp/errors.go (CodeRenderHelm) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-KUSTOMIZE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-KUSTOMIZE: <summary>"
+    meaning: "`kustomize build` failed."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the kustomization; keep bases in the repository."
+    source: providers/argocd/cmp/errors.go (CodeRenderKustomize) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-LIMIT-CPU
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-CPU: <summary>"
+    meaning: "A render step used more CPU time than `CLEARANCE_CMP_RENDER_MAX_CPU`."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix a runaway template, or raise the setting."
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitCpu) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-LIMIT-MEMORY
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-MEMORY: <summary>"
+    meaning: "A render step needed more memory than `CLEARANCE_CMP_RENDER_MAX_MEMORY`."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Raise the setting (and the container's memory limit), or shrink the render."
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitMemory) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-LIMIT-OUTPUT
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-OUTPUT: <summary>"
+    meaning: "A step's output, or the rendered manifests, went over `CLEARANCE_CMP_RENDER_MAX_OUTPUT`."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Shrink the render, or raise the setting."
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitOutput) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-LIMIT-TEMP
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-TEMP: <summary>"
+    meaning: "The render's scratch space, or one file in it, went over `CLEARANCE_CMP_RENDER_MAX_TEMP`."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Shrink the chart repository's checkout, or raise the setting."
+    source: providers/argocd/cmp/errors.go (CodeRenderLimitTemp) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-PARAMS
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-PARAMS: <summary>"
+    meaning: "A plugin parameter (`PARAM_*`) or Argo CD variable is missing or malformed."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the Application's `plugin.parameters`."
+    source: providers/argocd/cmp/errors.go (CodeRenderParams) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-REFUSED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-REFUSED: <summary>"
+    meaning: "A source the platform does not allow, or a symlink or path that leaves its repository."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the source or list it in `CLEARANCE_CHART_REPOS`."
+    source: providers/argocd/cmp/errors.go (CodeRenderRefused) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-REVISION
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-REVISION: <summary>"
+    meaning: "`ARGOCD_APP_REVISION` is not a full commit, or the source repository has no owner/name."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Refresh the Application."
+    source: providers/argocd/cmp/errors.go (CodeRenderRevision) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-SOURCES
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-SOURCES: <summary>"
+    meaning: "Generic mode: the Application's sources do not render, or use a feature the plugin refuses. Generic mode does not tell an unreachable host from a bad source."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the source, or leave the app ungated."
+    source: providers/argocd/cmp/errors.go (CodeRenderSources) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-RENDER-TREE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-RENDER-TREE: <summary>"
+    meaning: "The render cannot be hashed: no objects, too many, a duplicate, an ambiguous YAML scalar."
+    cause: "The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render."
+    fix: "Fix the render; quote the scalar."
+    source: providers/argocd/cmp/errors.go (CodeRenderTree) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-BY-CORE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
+    meaning: "The core refused the registration (4xx): the token's audience, not a verifier, a bad request."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "See the messages below; `doctor` `core-auth`."
+    source: providers/argocd/cmp/errors.go (CodeRefusedByCore) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-DEGRADED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: <summary>"
+    meaning: "The change is in degraded mode, not cleared."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Open the `hold:` link."
+    source: providers/argocd/cmp/errors.go (CodeRefusedDegraded) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-DENIED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: <summary>"
+    meaning: "The change is denied."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Open the `hold:` link."
+    source: providers/argocd/cmp/errors.go (CodeRefusedDenied) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-EXCEPTION
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: <summary>"
+    meaning: "The change is under a deploy exception, not cleared."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Open the `hold:` link."
+    source: providers/argocd/cmp/errors.go (CodeRefusedException) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-EXPIRED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: <summary>"
+    meaning: "The change's clearance expired."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Open the `hold:` link; clear it again."
+    source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-OUTAGE-HOLD
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"
+    meaning: "The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Restore the core; `doctor` `core`."
+    source: providers/argocd/cmp/errors.go (CodeRefusedOutageHold) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-STATE
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: <summary>"
+    meaning: "The change is in another state that does not sync."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Open the `hold:` link."
+    source: providers/argocd/cmp/errors.go (CodeRefusedState) and the error-code table in docs/install-argocd-plugin.md
+  - code: CMP-REFUSED-SUPERSEDED
+    component: install
+    where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>"
+    meaning: "A newer change replaced it."
+    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    fix: "Sync the newer commit."
+    source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin.md
+  # ---- R: the decide engine's rule ids, a denied call's context.rule (internal/decide/core.json and sessions.go; R021 and later belong to policy packs that are not in this repository) ----
+  - code: R000
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The policy could not be evaluated, so the call is denied (it fails closed)."
+    cause: "Anything that fails while the policy is evaluated is a deny. The message names the class of failure."
+    fix: "This is a platform fault and it fails closed: do not retry around it. Report it with the message and the time; the evidence record of the denial carries the detail."
+    source: internal/decide/engine.go errorRuleID
+  - code: R001
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "This session belongs to a different principal."
+    cause: "The session belongs to another principal. The same rule refuses to trigger an agent that is not a scheduled, event or service workload, and a definition whose workload identity is not the caller's or that is for a delegated agent (session.open)."
+    fix: "Open your own session. Session ids are not transferable."
+    source: internal/decide/core.json (not-session-owner)
+  - code: R002
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "This capability is never exposed to any agent."
+    cause: "The call is to a capability that is never exposed to any agent. The attempt trips the session breaker."
+    fix: "There is no way to do this through Clearance. Ask a human. This attempt has tripped the session breaker."
+    source: internal/decide/core.json (tripwire)
+  - code: R003
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Unknown tool."
+    cause: "The tool name is not one this Clearance registers, or (opening a session or spawning) the agent definition is not in the catalog."
+    fix: "List the available tools with tools/list."
+    source: internal/decide/core.json (unknown-tool)
+  - code: R004
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The session has ended."
+    cause: "The session has ended (expired) or does not exist."
+    fix: "Open a new session."
+    source: internal/decide/core.json (session-expired)
+  - code: R005
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The session breaker is tripped."
+    cause: "The session's breaker is tripped, by a tripwire or by too many denied calls."
+    fix: "A human must review this session; open a new one after review."
+    source: internal/decide/core.json (breaker-tripped)
+  - code: R006
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Tool is not permitted for this session."
+    cause: "The tool is not in the tools the agent's definition lists for this session."
+    fix: "Use a tool in your definition, or ask for the definition to be changed by a reviewed commit."
+    source: internal/decide/core.json (tool-not-permitted)
+  - code: R007
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Tool tier is above this session's ceiling."
+    cause: "The tool's tier is above the session's ceiling (a propose-only tool is allowed from tier 1), or a child run asks for more than its parent has left."
+    fix: "Propose the change as a PR for a human to merge instead."
+    source: internal/decide/core.json (above-ceiling)
+  - code: R008
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Required arguments are missing."
+    cause: "Required arguments are missing, or the limits asked for when opening a session or spawning (ttl_minutes and the budgets) are out of range or not a narrowing."
+    fix: "Supply every required argument; see the tool schema."
+    source: internal/decide/core.json (bad-arguments)
+  - code: R009
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Tool-call budget is spent."
+    cause: "The session has used its tool-call budget."
+    fix: "Stop and report progress; do not retry."
+    source: internal/decide/core.json (tool-calls-exhausted)
+  - code: R010
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "GitHub API budget would be exceeded."
+    cause: "The call would take the session over its GitHub API budget."
+    fix: "Batch changes into fewer calls, or stop and report."
+    source: internal/decide/core.json (github-budget)
+  - code: R011
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Open-PR budget is spent."
+    cause: "The session has spent its open-PR budget."
+    fix: "Update an existing PR instead of opening another."
+    source: internal/decide/core.json (pr-budget)
+  - code: R012
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "This tool acts on lower environments only, but the target is an upper environment."
+    cause: "The tool acts on lower environments only, and the call's target is an upper environment."
+    fix: "Use repo.pr.open_upper to propose the change; a human merge applies it."
+    source: internal/decide/core.json (wrong-environment)
+  - code: R013
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "T2 tools may only propose."
+    cause: "A tier 2 tool that is not propose-only was called: tier 2 tools may only propose."
+    fix: "This tool cannot apply changes to an upper environment."
+    source: internal/decide/core.json (upper-must-propose)
+  - code: R014
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Repository is not on this agent's allowlist."
+    cause: "The call names a repository that is not on the agent's allowlist (profile.repos.allow)."
+    fix: "Work only in repositories your definition names."
+    source: internal/decide/core.json (repo-not-allowed)
+  - code: R015
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The change touches a protected path."
+    cause: "The change touches a protected path: agents cannot edit their own controls."
+    fix: "Remove the protected paths from the change; agents cannot edit their own controls."
+    source: internal/decide/core.json (path-not-allowed)
+  - code: R016
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "A spawn was refused (raised by the handler: depth or children budget)."
+    cause: "A spawn was refused by the handler: the parent is expired or tripped, the run tree is too deep, the children budget is spent, or no time is left to run."
+    fix: "Spawn fewer or smaller child runs, or finish the ones running."
+    source: internal/decide/core.json (spawn-refused)
+  - code: R017
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "That application API is not on this agent's allowlist."
+    cause: "The call names an application API that is not on the agent's allowlist (profile.apis.allow)."
+    fix: "Call only the services your definition names under profile.apis.allow."
+    source: internal/decide/core.json (api-not-allowed)
+  - code: R018
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "Chat tools exist only for session agents."
+    cause: "A chat tool was called from a session that is not an interactive session agent."
+    fix: "Only an interactive session agent has a human on the other end: do not call chat tools from other agents."
+    source: internal/decide/core.json (chat-outside-session)
+  - code: R019
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The artifact is larger than 1 MiB."
+    cause: "The artifact is larger than 1 MiB."
+    fix: "Store a smaller summary; artifacts are outputs, not datasets."
+    source: internal/decide/core.json (artifact-too-large)
+  - code: R020
+    component: agent-path
+    where: "a denied call: context.rule in the decision, and the rule in the evidence record"
+    meaning: "The change touches a field this agent may not set."
+    cause: "The change touches a field this agent may not set."
+    fix: "Remove that field from the change and let a human or the release pipeline set it instead."
+    source: internal/decide/core.json (field-not-allowed)
+  - code: R024
+    component: agent-path
+    where: "the decision's rule on a refused triggered session (session.open)"
+    meaning: "The agent's triggers are held, so a triggered run is refused until the hold ends."
+    cause: "A person placed a hold on the agent (POST /v1/agents/{name}/hold) and opening a triggered session is refused until its until time. The message names who, until when and why."
+    fix: "Wait for the time in the message, or ask whoever placed the hold (the message names them) to lift it; renewing a hold replaces it."
+    source: internal/decide/sessions.go; docs/clearance-api.md (agent holds)
