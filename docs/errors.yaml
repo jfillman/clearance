@@ -70,6 +70,13 @@ codes:
     cause: "The id belongs to a change of another app, environment, cluster or repository, or to a settled change for another tree."
     fix: "Register the change under the id the deployment really has. Nothing was registered."
     source: internal/gate/service.go
+  - code: DG-CONSISTENCY
+    component: gate
+    where: the refusal when a kind's rules tier a change description
+    meaning: "The change description fails one of the kind's consistency checks; the message names the check."
+    cause: "A consistency check in the kind returned false for this description, or could not be evaluated on it."
+    fix: "Correct the description so the named check holds, or fix the check in the kind if it is wrong."
+    source: internal/kinds/eval.go Evaluate
   - code: DG-DEFINITION
     component: gate
     where: the decision on an agent-definition change
@@ -77,6 +84,13 @@ codes:
     cause: "The new definition would not load, or it names tools, models or an image that it could not use."
     fix: "Fix each problem the reason lists (they are DF- codes) and register the change again."
     source: internal/gate/classify.go
+  - code: DG-DESCRIPTION
+    component: gate
+    where: HTTP 400 on POST /v1/clearance-policy/explain
+    meaning: "The request body is not one valid change description."
+    cause: "The body could not be read, was not exactly one JSON document, or did not parse as a clearance.change-description/v1."
+    fix: "Send one clearance.change-description/v1 JSON document (docs/change-description.md)."
+    source: internal/gate/http.go explain
   - code: DG-DELEGATE
     component: gate
     where: HTTP 403
