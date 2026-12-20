@@ -225,7 +225,7 @@
   white-space: nowrap;
   border: 0;
 }
-.clr-map__svg { flex: 0 0 auto; width: 20rem; max-width: 45%; height: auto; display: block; overflow: visible; }
+.clr-map__svg { flex: 0 0 auto; width: 18rem; max-width: 45%; height: auto; display: block; overflow: visible; }
 .clr-map--large .clr-map__svg { width: 100%; max-width: 46rem; }
 .clr-map--large { flex-direction: column; align-items: stretch; }
 .md-typeset .clr-map__part, .md-typeset .clr-map__part:hover { text-decoration: none; }
@@ -235,9 +235,10 @@
 .clr-map__part--here .clr-part {
   filter: drop-shadow(0 0 3px var(--clr-amber)) drop-shadow(0 0 10px var(--clr-amber));
 }
-.clr-map__part:hover .clr-part, .clr-map__part:focus-visible .clr-part { opacity: 1 !important; }
+/* :focus, not :focus-visible: Chromium does not match :focus-visible on an SVG link. */
+.clr-map__part:hover .clr-part, .clr-map__part:focus .clr-part { opacity: 1 !important; }
 .clr-map__part:focus { outline: none; }
-.clr-map__part:focus-visible .clr-part {
+.clr-map__part:focus .clr-part {
   filter: drop-shadow(0 0 3px var(--clr-sky)) drop-shadow(0 0 10px var(--clr-sky));
 }
 .clr-map__caption { margin: 0; font-size: .72rem; line-height: 1.45; color: var(--clr-muted); }
