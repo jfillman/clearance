@@ -23,3 +23,7 @@ internal/web/static/assets/
 /tools/pyclient/pyclient
 /tools/releasenotes/releasenotes
 /tools/webui/webui
+# The docs copy `clearance docs mcp` embeds, written by `go run ./tools/docscorpus` before a release-style build.
+/internal/docsmcp/corpus/*
+!/internal/docsmcp/corpus/PLACEHOLDER.txt
+/tools/docscorpus/docscorpus

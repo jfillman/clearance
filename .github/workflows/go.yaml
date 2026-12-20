@@ -262,7 +262,12 @@ jobs:
       - run: go run ./tools/webui -verify
       - run: go run ./tools/webui
       - run: CLEARANCE_REQUIRE_UI_BUNDLE=1 go test -count=1 -run 'TestReleaseBundleIsTheUI|TestStaticFallbackAndEmbeddedBundle' -v ./internal/web
+      # The docs `clearance docs mcp` embeds (DOC-11, ADR 0014), as the Dockerfile copies them before go build.
+      - run: go run ./tools/docscorpus
+      - run: CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus -v ./internal/docsmcp
       - run: go build -trimpath -o "$RUNNER_TEMP/clearance" ./cmd/clearance
+      # The built binary answers an MCP client over stdio with the docs it embeds.
+      - run: CLEARANCE_DOCS_MCP_BINARY="$RUNNER_TEMP/clearance" go test -count=1 -run TestBinaryOverStdio -v ./internal/docsmcp
       # The binary serves the UI's entry page, not the placeholder.
       - run: |
           set -euo pipefail
