@@ -21,6 +21,7 @@
 {{- define "clearance.webName" -}}{{ include "clearance.fullname" . }}-web{{- end -}}
 {{- define "clearance.slackName" -}}{{ include "clearance.fullname" . }}-slack{{- end -}}
 {{- define "clearance.grcName" -}}{{ include "clearance.fullname" . }}-grc{{- end -}}
+{{- define "clearance.extauthzName" -}}{{ include "clearance.fullname" . }}-extauthz{{- end -}}
 {{- define "clearance.pgName" -}}{{ include "clearance.fullname" . }}-pg{{- end -}}
 
 {{- define "clearance.labels" -}}
@@ -867,6 +868,7 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- if and (not (include "clearance.plainOff" .)) (eq (int .Values.tls.port) (int .Values.service.port)) }}{{ fail "tls.port must differ from service.port while plain http is on (two Service ports cannot share a number)" }}{{ end }}
 {{- if not .Values.tls.plainHttp }}
 {{- range $c := list "web" "grc" }}{{ if index $.Values $c "enabled" }}{{ fail (printf "tls.plainHttp false is not supported with %s.enabled: that component calls the core and the api over plain http and has no CA setting yet" $c) }}{{ end }}{{ end }}
+{{- if and .Values.extauthz.enabled (not (.Values.extauthz.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with extauthz.enabled needs extauthz.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's certificate (docs/tls.md); clearance-extauthz calls the core over https" }}{{ end }}
 {{- if and .Values.slack.enabled (not (.Values.slack.tls | default dict).caConfigMap) }}{{ fail "tls.plainHttp false with slack.enabled needs slack.tls.caConfigMap: the name of a ConfigMap in this namespace holding the CA that signed the core's and the api's certificates (docs/tls.md); clearance-slack calls both over https" }}{{ end }}
 {{- range $c := list "core" "api" "web" "slack" }}{{ if (index $.Values.httpRoutes $c).enabled }}{{ fail (printf "tls.plainHttp false is not supported with httpRoutes.%s.enabled: the route's backend is the plain port (a BackendTLSPolicy is not rendered)" $c) }}{{ end }}{{ end }}
 {{- end }}
@@ -1003,4 +1005,19 @@ clearance.wholeNumber renders a size from values as a whole number. Helm reads a
 {{- define "clearance.pullSecrets" -}}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
+{{- end -}}
+
+{{/* clearance-extauthz (GW-3): its service account and principal at the core, and its image. */}}
+{{- define "clearance.extauthzSA" -}}
+{{- if .Values.extauthz.serviceAccount.create -}}{{ default (include "clearance.extauthzName" .) .Values.extauthz.serviceAccount.name }}{{- else -}}{{ required "extauthz.serviceAccount.name is required when extauthz.serviceAccount.create is false" .Values.extauthz.serviceAccount.name }}{{- end -}}
+{{- end -}}
+{{- define "clearance.extauthzPrincipal" -}}{{ .Release.Namespace }}/{{ include "clearance.extauthzSA" . }}{{- end -}}
+{{- define "clearance.extauthzImage" -}}
+{{- $repo := include "clearance.repo" (dict "ctx" . "repo" .Values.extauthz.image.repository "name" "clearance-extauthz") -}}
+{{- if .Values.extauthz.image.digest -}}
+{{- if not (regexMatch "^sha256:[0-9a-f]{64}$" .Values.extauthz.image.digest) -}}{{- fail "extauthz.image.digest is sha256:<64 hex>" -}}{{- end -}}
+{{- printf "%s@%s" $repo .Values.extauthz.image.digest -}}
+{{- else -}}
+{{- printf "%s:%s" $repo (default (printf "v%s" .Chart.AppVersion) .Values.extauthz.image.tag) -}}
+{{- end -}}
 {{- end -}}
