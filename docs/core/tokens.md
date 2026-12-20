@@ -73,10 +73,9 @@ A clear may also carry `{"reason": "..."}` (at most 4000 characters), recorded a
 
 ## The clearance token
 
-**Status: Built** (C-1). Not yet deployed: a deployment on v0.30.0 gets it with the first release that carries it, once the signing key
-exists ([install.md](../install.md#the-clearance-token-signing-key)). Nothing consumes a token yet: the Argo CD grant
-sync (G-ARGO-3), the Config Management Plugin (G-ARGO-4), the PreSync wait (G-ARGO-5) and the Terraform gate
-(G-TF-2) are the consumers.
+**Status: Built** (C-1), first released in v0.31.0 (v0.30.0 does not have it). It signs only once the signing key
+exists ([install.md](../install.md#the-clearance-token-signing-key)). The Argo CD grant sync (G-ARGO-3), the Config
+Management Plugin (G-ARGO-4), the PreSync wait (G-ARGO-5) and the Terraform gate (G-TF-2) are its consumers, all built.
 
 When the deployment gate clears a change (`deploy.clear`, by policy or when the last person needed approves), the
 core signs a short-lived token that says so and what it is bound to. Package `internal/token`; the gate's side is
