@@ -36,7 +36,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 592" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="evidence-chain-title evidence-chain-desc">
 <title id="evidence-chain-title">The evidence chain and an offline verify</title>
-<desc id="evidence-chain-desc">Every decision and outcome is a record. Each record carries the hash of the one before it, so the records form a chain. When the ledger is on, each record&#x27;s hash also goes into a transparency log, whose checkpoints are signed by the log key and countersigned by a witness that Clearance does not operate; the witness signs only a checkpoint consistent with the last one it saw. The clearance packet job writes an evidence packet with the records, an inclusion proof for each, the log keys, the witness policy and the change attestations, and, when the ledger is on, the witnessed checkpoint. With the ledger off the packet has no checkpoint and verify reports it as not checkpointed (exit 2). On a machine with no access to Clearance, clearance-verify checks the packet with the log keys, witness policy and trust root you give it. It exits 0 when every check passed, 1 when something failed, and 2 when nothing failed but something could not be established, or on a usage error.</desc>
+<desc id="evidence-chain-desc">Every recorded decision and outcome is a record. Each record carries the hash of the one before it, so the records form a chain. When the ledger is on, each record's hash also goes into a transparency log, whose checkpoints are signed by the log key and countersigned by a witness that Clearance does not operate; the witness signs only a checkpoint consistent with the last one it saw. The clearance packet job writes an evidence packet with the records, an inclusion proof for each, the log keys, the witness policy and the change attestations, and the witnessed checkpoint once there is one. With no witnessed checkpoint (the ledger off, or none yet) verify reports the packet as not checkpointed (exit 2). On a machine with no access to Clearance, clearance-verify checks the packet with the log keys, witness policy and trust root you give it. It exits 0 when every check passed, 1 when something failed, and 2 when nothing failed but something could not be established, or on a usage error.</desc>
 <defs>
 <marker id="m-evidence-chain-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-evidence-chain-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -68,8 +68,8 @@
 <rect x="148" y="220" width="79.28" height="32" rx="2" fill="#f2efe9"/>
 <text x="152" y="232" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">clearance</text>
 <text x="152" y="248" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">packet</text>
-<rect x="384.36" y="214" width="79.28" height="16" rx="2" fill="#f2efe9"/>
-<text x="424" y="226" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">LEDGER ON</text>
+<rect x="365.12" y="214" width="117.76" height="16" rx="2" fill="#f2efe9"/>
+<text x="424" y="226" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">ONCE WITNESSED</text>
 <!-- Boxes -->
 <path d="M48,104 A92,8 0 0 1 232,104 V184 A92,8 0 0 1 48,184 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
 <path d="M48,104 A92,8 0 0 0 232,104" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>

@@ -10,7 +10,7 @@
   zone with one arrow into the decision (a diamond has no fifth corner); "reported by the agent" is in the opt-in box.
   Checked against internal/gate/protected.go (ParseProtected, an empty list protects all, unprotected),
   internal/gate/protection.go (ProtectsApp, agent-reported pairs), internal/gate/service.go (DG-PROTECTED),
-  internal/gate/terraform.go (WorkspaceProtected), internal/providers/argocd/agent (opt-in annotation, the protected
+  internal/gate/terraform.go (the environment decides; the workspace changes nothing), internal/providers/argocd/agent (opt-in annotation, the protected
   label), charts/clearance-argocd-agent/templates/admission.yaml and charts/clearance/values.yaml
   (gate.protectedEnvironments). The PR for DOC-3 lists the lines.
   -->
@@ -39,7 +39,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="protection-title protection-desc">
 <title id="protection-title">Protection</title>
-<desc id="protection-desc">A target is protected in one of three ways. The core&#x27;s protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the protect annotation set to true, and the two sources add up. A Terraform workspace is protected when the policy or a repository&#x27;s clearance.yaml lists it. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks every write against the namespace&#x27;s grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.</desc>
+<desc id="protection-desc">A target is protected in one of three ways. The core's protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the protect annotation set to true, and the two sources add up. A Terraform change is decided the same way, by its environment: its workspace does not change the result. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks each create or update by the Argo CD application controller against the namespace's grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.</desc>
 <defs>
 <marker id="m-protection-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-protection-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -62,21 +62,18 @@
 <rect x="488" y="368" width="31.76" height="16" rx="2" fill="#f2efe9"/>
 <text x="492" y="380" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES</text>
 <!-- Boxes -->
-<rect x="48" y="96" width="272" height="88" rx="6" fill="#f2efe9"/>
-<rect x="48" y="96" width="272" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
-<text x="184" y="127.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Protected environments</text>
-<text x="184" y="144.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">cluster/env globs;</text>
-<text x="184" y="161.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">empty protects everything</text>
-<rect x="344" y="96" width="272" height="88" rx="6" fill="#f2efe9"/>
-<rect x="344" y="96" width="272" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
-<text x="480" y="118.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Opt-in</text>
-<text x="480" y="135.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">an Application with the protect</text>
-<text x="480" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">annotation: true;</text>
-<text x="480" y="169.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">reported by the agent</text>
-<rect x="640" y="96" width="272" height="88" rx="6" fill="#f2efe9"/>
-<rect x="640" y="96" width="272" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
-<text x="776" y="135.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform workspaces</text>
-<text x="776" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the policy, or clearance.yaml</text>
+<rect x="48" y="96" width="432" height="88" rx="6" fill="#f2efe9"/>
+<rect x="48" y="96" width="432" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="264" y="118.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Protected environments</text>
+<text x="264" y="135.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">cluster/env globs, for Argo CD</text>
+<text x="264" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and Terraform;</text>
+<text x="264" y="169.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">empty protects everything</text>
+<rect x="496" y="96" width="416" height="88" rx="6" fill="#f2efe9"/>
+<rect x="496" y="96" width="416" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="704" y="118.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Opt-in</text>
+<text x="704" y="135.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">an Application with the protect</text>
+<text x="704" y="152.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">annotation: true;</text>
+<text x="704" y="169.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">reported by the agent</text>
 <polygon points="480,248 576,300 480,352 384,300" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="480" y="304.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Protected?</text>
 <rect x="48" y="260" width="240" height="80" rx="6" fill="#f2efe9"/>
@@ -91,9 +88,10 @@
 <text x="480" y="452.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">held or cleared</text>
 <rect x="200" y="528" width="240" height="80" rx="6" fill="#f2efe9"/>
 <rect x="200" y="528" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
-<text x="320" y="555.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD</text>
-<text x="320" y="572.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plugin stamps or holds;</text>
-<text x="320" y="589.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">admission checks each write</text>
+<text x="320" y="548.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD</text>
+<text x="320" y="565.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plugin stamps or holds;</text>
+<text x="320" y="582.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">admission checks the controller&#x27;s</text>
+<text x="320" y="599.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">creates and updates</text>
 <rect x="520" y="528" width="240" height="80" rx="6" fill="#f2efe9"/>
 <rect x="520" y="528" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="640" y="555.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform</text>
