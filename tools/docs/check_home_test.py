@@ -65,6 +65,43 @@ class Home(unittest.TestCase):
         self.run_check(root, write=True)
         self.assertEqual(self.run_check(root), [])
 
+    def test_cap_order_and_more(self):
+        names = ["start/s%d.md" % i for i in range(3)] + ["m%d.md" % i for i in range(4)] + ["ai/x.md", "ai/y.md"]
+        root = self.tree("Intro.\n\n" + doors(), [(n, "operate", "2") for n in names if "/" not in n])
+        for sub in ("start", "ai"):
+            (root / sub).mkdir()
+        for n in names:
+            if "/" in n:
+                (root / n).write_text(FM % ("About " + n + ".", "operate", "2", "Title of " + n) + "\nBody.\n")
+        self.assertEqual(self.run_check(root, write=True), [])    # a link inside More is still one click from the door
+        text = (root / "index.md").read_text()
+        top, more = text.split("<details markdown><summary>More</summary>")
+        more = more.split("</details>")[0]
+        self.assertEqual(top.count("(start/s"), 3)
+        self.assertEqual(top.count("(m"), 2)                      # five links in all: start pages first, then the rest
+        self.assertEqual(top.count("- ["), 5)
+        self.assertEqual([l.split("](")[1].split(")")[0] for l in more.splitlines() if l.strip().startswith("- [")],
+                         ["m2.md", "m3.md", "ai/x.md", "ai/y.md"])   # the AI pages come last, under More
+        self.assertEqual(text.count("<details"), 1)               # only operate has more than five
+
+    def test_ai_pages_under_more_even_when_few(self):
+        root = self.tree("Intro.\n\n" + doors(), [("a.md", "audit", "2")])
+        (root / "ai").mkdir()
+        (root / "ai/p.md").write_text(FM % ("AI.", "audit", "2", "AI") + "\nBody.\n")
+        self.run_check(root, write=True)
+        top, more = (root / "index.md").read_text().split("<summary>More</summary>")
+        self.assertIn("(a.md)", top)
+        self.assertNotIn("ai/p.md", top)
+        self.assertIn("(ai/p.md)", more)
+
+    def test_a_page_missing_from_more_fails(self):
+        names = ["m%d.md" % i for i in range(7)]
+        root = self.tree("Intro.\n\n" + doors(), [(n, "operate", "2") for n in names])
+        self.run_check(root, write=True)
+        text = (root / "index.md").read_text()
+        (root / "index.md").write_text("\n".join(l for l in text.splitlines() if "(m6.md)" not in l) + "\n")
+        self.assertTrue(any("does not link m6.md" in x for x in self.run_check(root)))
+
     def test_missing_door(self):
         root = self.tree("Intro.\n")
         f = self.run_check(root)

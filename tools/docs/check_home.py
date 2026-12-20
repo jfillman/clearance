@@ -15,7 +15,9 @@ and in `mkdocs build`. Checked on every run:
 
   1. the home page has at most PROSE_MAX_WORDS words of prose (the diagram, the generated lists, link targets,
      comments and code are not prose);
-  2. every depth-2 page is linked from the door of each of its audiences, so it is one click from the home page;
+  2. every depth-2 page is linked from the door of each of its audiences, so it is one click from the home page (a link
+     inside a door's "More" block counts: it is one click to open More and one to follow the link, the same page on the
+     same screen); a door shows at most DOOR_MAX links, the five-minute pages first, and the AI pages sit under More;
      the set of depth-2 pages is derived from the front matter, so it stays true as pages are added;
   3. every marked list is the one the front matter produces.
 
@@ -30,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import check_pages  # noqa: E402
 
 PROSE_MAX_WORDS = 150
+DOOR_MAX = 5   # links a door shows before its "More"
 AUDIENCES = check_pages.AUDIENCES
 BEGIN = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*$", re.M)
 REGION = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*\n(.*?)^[ \t]*\[//\]: # \(doors:end\)[ \t]*$", re.S | re.M)
@@ -55,9 +58,28 @@ def depth2_pages(docs):
     return out
 
 
+def door_order(pages, audience):
+    """The pages of one door in display order: the five-minute pages (start/), then the other pages, then the AI pages
+    (ai/), each group in file name order."""
+    mine = [p for p in pages if audience in p[3]]
+    rank = lambda p: 0 if p[0].startswith("start/") else 2 if p[0].startswith("ai/") else 1
+    return sorted(mine, key=lambda p: (rank(p), p[0]))
+
+
 def door_list(pages, audience, indent=""):
-    lines = ["%s- [%s](%s): %s" % (indent, t, name, s) for name, t, s, aud in pages if audience in aud]
-    return "\n".join(lines) if lines else indent + "- Nothing at this depth yet."
+    """At most DOOR_MAX links, then the rest in a collapsed "More". The AI pages are always in More."""
+    mine = door_order(pages, audience)
+    if not mine:
+        return indent + "- Nothing at this depth yet."
+    shown = [p for p in mine if not p[0].startswith("ai/")][:DOOR_MAX]
+    more = [p for p in mine if p not in shown]
+    link = lambda p: "%s- [%s](%s): %s" % (indent, p[1], p[0], p[2])
+    lines = [link(p) for p in shown]
+    if more:
+        lines += ["", '%s<details markdown><summary>More</summary>' % indent, ""]
+        lines += [link(p) for p in more]
+        lines += ["", "%s</details>" % indent]
+    return "\n".join(lines)
 
 
 def regions(text):
