@@ -637,7 +637,7 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 		if json.Unmarshal(raw, &eb) == nil && eb.Error != "" {
 			msg = eb.Error
 		}
-		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint}
+		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint, Docs: eb.Docs}
 		if s == http.StatusTooManyRequests {
 			var waitable bool
 			ae.RetryAfter, waitable = retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock())

@@ -48,7 +48,7 @@ func (s *Server) readClearance(w http.ResponseWriter, r *http.Request) (*gate.Ch
 	var ge *gate.Error
 	switch {
 	case errors.As(err, &ge):
-		writeJSON(w, ge.Status, gate.ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint})
+		writeJSON(w, ge.Status, gate.BodyOf(ge))
 		return nil, nil, false
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "clearance read failed", "error", err.Error())
@@ -219,7 +219,7 @@ func (s *Server) listBreakglass(w http.ResponseWriter, r *http.Request) {
 	var ge *gate.Error
 	switch {
 	case errors.As(err, &ge):
-		writeJSON(w, ge.Status, gate.ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint})
+		writeJSON(w, ge.Status, gate.BodyOf(ge))
 		return
 	case err != nil:
 		s.log.ErrorContext(r.Context(), "break-glass read failed", "error", err.Error())

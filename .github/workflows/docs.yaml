@@ -30,6 +30,7 @@ jobs:
       - name: Check the pages' front matter, diagrams and the navigation titles
         run: |
           python tools/docs/check_pages_test.py
+          python tools/docs/hooks_errors_test.py
           python tools/docs/check_pages.py
       - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
       - name: Upload the site
