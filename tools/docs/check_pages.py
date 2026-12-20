@@ -38,17 +38,8 @@ COMPONENTS = ("overview", "core", "evidence", "gate", "terraform", "agent-path",
               "install", "trust", "sdk")
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
 KNOWN = REQUIRED + ("ids",)
-# Depth-2 pages that predate the leading-diagram rule (DOC-2). DOC-3 and DOC-5 empty this list; do not add to it.
-# Each pending page names the card that gives it its leading diagram (architect, 2026-12-20): DOC-3 draws the
-# diagrams and DOC-5, the five-minute pages, places one at the top of each of these.
-LEADING_DIAGRAM_PENDING = {
-    "agent-path.md": "DOC-5",
-    "deprecations.md": "DOC-5",
-    "quickstart-kind.md": "DOC-5",
-    "releasing.md": "DOC-5",
-    "tls.md": "DOC-5",
-    "verify-images.md": "DOC-5",
-}
+# Depth-2 pages that predate the leading-diagram rule (DOC-2). Empty since DOC-5 gave each its diagram; do not add to it.
+LEADING_DIAGRAM_PENDING = {}
 FIGURE = re.compile(r"<figure\b[^>]*\bclass=\"[^\"]*\bclr-diagram\b[^\"]*\"[^>]*>(.*?)</figure>", re.S)
 MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.S)

@@ -9,11 +9,21 @@ brief: >-
   narrow-only limits and CEL policy rules, and anything that fails to evaluate denies. A denial names a rule and
   a hint. Every decision is one evidence record, except a model call to a deployment with no model routes. A proposal section covers gateways that hold no session state.
 audience: [evaluate, author]
-depth: 2
+depth: 3
 component: agent-path
 ---
 
 # The agent path: what a gateway sends and what it gets back
+
+The five-minute version is [the agent path](start/the-agent-path.md); this page is the full contract.
+
+<figure class="clr-diagram" markdown>
+![The agent path: a gateway asks, Clearance decides and records, the gateway enforces](visuals/agent-path.svg)
+<figcaption>The agent path. Clearance is not the gateway: it answers and records, and the gateway enforces.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The gateway sends POST /access/v1/evaluation with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records the decision before it answers; if it cannot record, it answers 503 and nothing is decided. An allow returns decision true with a decision_id and the spend to apply; a deny returns false with a stable rule id, a message and a hint. The gateway enforces the answer and then reports the outcome.
+</details>
+</figure>
 
 Clearance decides and records; the gateway in front of an agent asks and enforces. This page is the contract between
 the two for the runtime: one HTTP route, the decision service behind it, and the record it writes. Any gateway that is
@@ -37,7 +47,7 @@ field, a wrong type or trailing data is a `400`):
 
 | Field | Meaning |
 |---|---|
-| `subject` | `type: principal`, an `id`, and `properties.kind` (`user` or `workload`) and `properties.tier_ceiling` (0 to 3). |
+| `subject` | `type: principal`, an `id`, and `properties.kind` (`user` or `workload`) `properties.tier_ceiling` (0 to 3) and, optional, `properties.acting_as`: who the caller acts as in the session (a run acts as its session's principal). The session-principal checks (for example `M002` on a model call) compare the session's principal with `acting_as`, or with the subject's `id` when `acting_as` is empty. |
 | `action.name` | One of `tool.call`, `session.spawn`, `session.open`, `model.call`. |
 | `resource` | `type` and `id`: a `tool` for `tool.call` and `session.spawn` (the spawn is the `run.spawn` tool), a `model` for `model.call`, an `agent` for `session.open`. |
 | `action.properties` | `args` (the tool's arguments, a JSON object), `est_tokens` (required for `model.call`), `limits`, `task_id`, `trigger`, and for a person's run `run` and `via`. |

@@ -15,6 +15,14 @@ component: trust
 
 # Verifying Clearance's images, offline and from a mirror
 
+<figure class="clr-diagram" markdown>
+![Trust and signing: four things are signed and each is checked by someone other than its signer](visuals/trust.svg)
+<figcaption>Images and charts are signed keyless by the release workflow; this page checks those signatures.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+Four things are signed, each checked by someone other than its signer. Images and charts are signed in the release workflow with Sigstore keyless signing, under the workflow GitHub identity, and you verify them with cosign, or offline with the release trusted_root.json and the signed images manifest by digest. The core signs the token and grant feed, the change attestations, and ledger checkpoints a witness countersigns.
+</details>
+</figure>
+
 Status: Built (OpenShift and KServe support). The release-side files are produced by the release workflow and are checked
 once a release carries them; the live mirror install is owed (see the end).
 
