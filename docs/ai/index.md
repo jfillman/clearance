@@ -1,12 +1,13 @@
 ---
-summary: "What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies and two copy-paste prompts."
+summary: "What an AI assistant can use to install and run Clearance: llms.txt, bundles by audience, Markdown copies, two copy-paste prompts and a skill."
 brief: >-
   These docs are written to be read by an assistant as well as a person. /llms.txt lists every page with its
   summary; /llms/<audience>.txt bundles the pages for one audience in one file; every page has a Markdown copy at
   the same address with .md. Two prompts are ready to paste: the install prompt has an assistant install the
   Clearance chart, asking before each change to a cluster and refusing production, and the docs prompt has it answer
-  only from a bundle, with a citation and the version, and say when the docs do not have the answer. A docs MCP
-  server and a skill are coming. This section is about using an assistant to run Clearance, not about Clearance
+  only from a bundle, with a citation and the version, and say when the docs do not have the answer. The
+  clearance-operator skill packages both prompts' rules, the operate pages and every error code for an assistant
+  that loads skills. A docs MCP server is coming. This section is about using an assistant to run Clearance, not about Clearance
   governing AI agents, which is the agent path.
 audience: [evaluate, operate]
 depth: 2
@@ -29,8 +30,9 @@ and recorded, is the product itself: see [the agent path](../agent-path.md) and 
 You paste a prompt into an assistant. The assistant reads the docs: /llms.txt, the index of every page; a bundle per
 audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it
 answers from those only, citing the page, or says the answer is not in the docs. With the install prompt it also acts
-on a test cluster you name, and each change waits for your yes; if you say the cluster is production, it stops. A docs
-MCP server and a skill are coming.
+on a test cluster you name, and each change waits for your yes; if you say the cluster is production, it stops. The
+clearance-operator skill carries the same rules and docs for an assistant that loads skills; a docs MCP server is
+coming.
 </details>
 </figure>
 
@@ -44,7 +46,7 @@ MCP server and a skill are coming.
 | [The install prompt](install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant, and by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) on a fresh kind cluster for each release (the core only) |
 | [The docs prompt](docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; scored by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) for each release: 37 questions across the four bundles |
 | A docs MCP server | | Let an assistant search the docs offline, from the `clearance` binary | Coming |
-| A skill | | Operating Clearance as a packaged skill | Coming |
+| [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md) |
 
 "Coming" items are planned and not built; nothing on this site depends on them.
 
@@ -56,6 +58,24 @@ MCP server and a skill are coming.
 - **To ask questions**, give an assistant the bundle for your role and paste [the docs prompt](docs-prompt.md). Pick
   the bundle by what you do: `evaluate` (deciding whether to use Clearance), `operate` (installing and running it),
   `author` (writing a gate or a provider), `audit` (checking evidence).
+- **To keep it at hand**, install [the operating skill](#the-operating-skill) in an assistant that loads skills: it
+  brings the install prompt's rules, the docs prompt's rules and the operate docs with it, so nothing needs pasting.
+
+## The operating skill
+
+`skills/clearance-operator/` in the repository is an Agent Skill in the open format: a short `SKILL.md` and a
+`references/` folder. The references are generated from these docs (the operate bundle, both prompts, the install,
+quickstart, image verification, product domain, upgrade and troubleshooting pages, and every
+[error and refusal code](../e/index.md)), and a check fails a pull request when they differ, so the skill says what
+these pages say. The release in its commands is left as a placeholder; the skill has the assistant take it from the
+live operate bundle or from you.
+
+To install it in Claude Code, copy the folder into `~/.claude/skills/` (for you) or `.claude/skills/` in a project;
+an assistant that reads the same format has its own skills folder. The skill holds the assistant to the install
+prompt's rules: it asks before every change to a cluster and stops at production.
+
+The `clearance docs mcp` command, which would serve these docs over MCP from the binary, is experimental and not in a
+release yet; the skill uses it only if your binary has it.
 
 ## What an assistant's answer is not
 

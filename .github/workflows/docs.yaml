@@ -10,6 +10,8 @@ name: docs
 # (tools/docs/hooks.py, DOC-7), prints each bundle's size, and fails when one is over 40,000 tokens (words x 1.35).
 # The docs evaluation's own tests (tools/docs/evals/evaluate_test.py: the question file, the scoring and the API backend
 # against a fake server) run here with no key; the evaluation itself runs in docs-eval.yaml.
+# The operating skill's references (skills/clearance-operator/references/) must be what tools/docs/skill_refs.py writes
+# from these docs (`make docs-skill` regenerates them), and its reading of the pages must give the built bundles.
 on:
   pull_request:
   push:
@@ -40,6 +42,10 @@ jobs:
           python tools/docs/split_reference.py words --sizes
           python tools/docs/hooks_test.py
           python tools/docs/evals/evaluate_test.py
+      - name: Check the operating skill's references are generated from these docs (make docs-skill)
+        run: |
+          python tools/docs/skill_refs_test.py
+          python tools/docs/skill_refs.py check
       - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)
         run: |
           set -o pipefail
@@ -47,6 +53,8 @@ jobs:
           test "$(grep -c 'llms bundle .* tokens' "$RUNNER_TEMP/build.log")" = 4
           test -s "$RUNNER_TEMP/site/llms.txt"
           for a in evaluate operate author audit; do test -s "$RUNNER_TEMP/site/llms/$a.txt"; done
+      - name: Check the skill's generator reads the pages as the build does (its bundles equal the built ones)
+        run: python tools/docs/skill_refs.py verify-site --site "$RUNNER_TEMP/site"
       - name: An oversized bundle fails the build (negative)
         run: |
           set -o pipefail

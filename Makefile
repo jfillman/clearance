@@ -35,3 +35,11 @@ docs-check:
 	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/check_pages_test.py
 	python3 tools/docs/check_pages.py
+	python3 tools/docs/skill_refs_test.py
+	python3 tools/docs/skill_refs.py check
+
+# The operating skill's references (skills/clearance-operator/references/) are generated from the docs; run this after
+# changing an operate page, a prompt under docs/ai/ or docs/errors.yaml, and commit the result (DOC-12).
+.PHONY: docs-skill
+docs-skill:
+	python3 tools/docs/skill_refs.py write

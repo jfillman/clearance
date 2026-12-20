@@ -6,12 +6,11 @@ exist only in the build, so the YAML is the one place to edit. The Go test inter
 step with the codes in the source.
 
 Registered under `hooks:` in mkdocs.yml. Python standard library plus PyYAML, which mkdocs itself requires (so this
-adds no package to tools/docs/requirements.txt).
+adds no package to tools/docs/requirements.txt). PyYAML is imported in load() only, so tools/docs/skill_refs.py can use
+the page functions with the standard library alone.
 """
 import json
 from pathlib import Path
-
-import yaml
 
 ERRORS_FILE = "errors.yaml"  # relative to docs_dir
 OUT_DIR = "e"
@@ -58,8 +57,15 @@ def front_matter(summary, brief, component):
 
 
 def load(path):
+    import yaml
+
     with open(path, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
+    return validate(path, doc)
+
+
+def validate(path, doc):
+    """The codes of a parsed errors.yaml, each with every required field; raises ValueError otherwise."""
     codes = doc.get("codes") if isinstance(doc, dict) else None
     if not codes:
         raise ValueError("%s: no codes" % path)
