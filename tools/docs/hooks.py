@@ -34,6 +34,7 @@ left after filling (a typo or a spacing variant), or any at all when the tag is 
 import html
 import logging
 import os
+import posixpath
 import re
 from pathlib import Path
 
@@ -79,7 +80,9 @@ def release_tag(root):
 
 
 REGISTRY = "ghcr.io/jfillman"  # where a release's images and charts are published; one place to change it
-_ANY_PLACEHOLDER = re.compile(r"\{\{\s*clearance[\w.-]*\s*\}\}", re.I)  # a known name, a typo or a spacing variant
+# A known name, a typo or a spacing variant ({{clearance_tag}}, {{ clearance tag }}, {{ clearance_ tag }}): any {{ }}
+# whose first word starts with "clearance" and no letter follows it ({{ steps.hold.outputs.clearance }} is not ours).
+_ANY_PLACEHOLDER = re.compile(r"\{\{\s*clearance(?![a-z])[^{}]*\}\}", re.I)
 
 
 def release_values(tag):
@@ -149,9 +152,30 @@ def figure_text(match):
     return "> Diagram: " + text if text else ""
 
 
+# Fenced code blocks (``` or ~~~, indented too, as inside an admonition) and inline code spans: examples of markup
+# that a reader needs as written, so the figure and drop rules below never touch them.
+_CODE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[^\n]*\n.*?^\1\2[ \t]*$|(`+)[^`\n].*?\3", re.S | re.M)
+
+
+def _outside_code(body, fn):
+    """Apply fn to the parts of body outside code blocks and inline code; code is kept as written."""
+    out, last = [], 0
+    for m in _CODE.finditer(body):
+        out.append(fn(body[last:m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(fn(body[last:]))
+    return "".join(out)
+
+
+def _convert(text):
+    text = _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", text)
+    return _DROP.sub("", text)  # a standalone <svg>, <script> or <style> outside a figure goes too
+
+
 def markdown_copy(source):
     front, body = split_front_matter(source)
-    return front + _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", body)
+    return front + _outside_code(body, _convert)
 
 
 def on_startup(command=None, dirty=None, **kwargs):
@@ -234,10 +258,29 @@ def build_llms_txt(pages, site_url, description, tag):
     return "\n".join(out)
 
 
+_REL_LINK = re.compile(r"(\]\()(?!(?:[a-z][a-z0-9+.-]*:|/|#))([^)\s]+)(\))", re.I)
+
+
+def absolute_links(body, site_url, src_uri):
+    """Rewrite a page's relative links (`(packet.md#x)`, `(../e/DG-X.md)`) as absolute URLs on the site.
+
+    A bundle is served from /llms/, so a link left relative would point under /llms/ instead of at the page.
+    """
+    base = posixpath.dirname(src_uri)
+
+    def fix(m):
+        target = m.group(2)
+        path, frag = (target.split("#", 1) + [""])[:2]
+        resolved = posixpath.normpath(posixpath.join(base, path)) if path else src_uri
+        return m.group(1) + site_url + resolved + ("#" + frag if frag else "") + m.group(3)
+
+    return _REL_LINK.sub(fix, body)
+
+
 def _entry(site_url, p, full):
     meta = f"Source: {page_url(site_url, p)} (depth {p['meta'].get('depth')})"
     if full:  # the page's own first heading titles it
-        return meta + "\n\n" + p["body"] + "\n"
+        return meta + "\n\n" + absolute_links(p["body"], site_url, p["src_uri"]) + "\n"
     summary = " ".join(str(p["meta"].get("summary", "")).split())
     return f"# {p['title']}\n\n{meta}\n\n{summary}\n\nFull page: {page_url(site_url, p)}\n"
 

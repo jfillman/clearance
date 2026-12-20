@@ -12,12 +12,19 @@ Every Markdown page under docs/ opens with YAML front matter holding:
 
 The navigation titles in mkdocs.yml carry no card id (OS-6, N-11, C-23 and the like).
 
+Diagrams (DOC-2, docs/visuals/STYLE.md): every `<figure class="clr-diagram">` holds an image of an SVG under
+docs/visuals/ with alt text, a <figcaption> and a text description (`<details class="clr-diagram-text">`), and every
+`depth: 2` page has one before its first `##` heading. The depth-2 pages written before the rule are listed in
+LEADING_DIAGRAM_PENDING until DOC-3 and DOC-5 give them their diagram; the list may only shrink (a listed page that
+has its diagram is a finding, so the entry is removed in the same change).
+
 Python standard library only. The front matter is read with a small parser for exactly the shapes used here
 (plain, quoted and folded `>` scalars, and flow lists); mkdocs itself reads the same text with PyYAML.
 
 Usage: tools/docs/check_pages.py [--docs docs] [--mkdocs mkdocs.yml]    exit 0 clean, 1 findings, 2 usage.
 """
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -31,8 +38,28 @@ COMPONENTS = ("overview", "core", "evidence", "gate", "terraform", "agent-path",
               "install", "trust", "sdk")
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
 KNOWN = REQUIRED + ("ids",)
+# Depth-2 pages that predate the leading-diagram rule (DOC-2). DOC-3 and DOC-5 empty this list; do not add to it.
+# Each pending page names the card that gives it its leading diagram (architect, 2026-12-20): DOC-3 draws the
+# diagrams and DOC-5, the five-minute pages, places one at the top of each of these.
+LEADING_DIAGRAM_PENDING = {
+    "agent-path.md": "DOC-5",
+    "deprecations.md": "DOC-5",
+    "quickstart-kind.md": "DOC-5",
+    "releasing.md": "DOC-5",
+    "tls.md": "DOC-5",
+    "verify-images.md": "DOC-5",
+}
+FIGURE = re.compile(r"<figure\b[^>]*\bclass=\"[^\"]*\bclr-diagram\b[^\"]*\"[^>]*>(.*?)</figure>", re.S)
+MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+HTML_IMAGE = re.compile(r"<img\b[^>]*>", re.S)
+FENCE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.S | re.M)
 # A card id: one to three capital letters, then dash-separated capitals or digits ending in a number (OS-6, N-11, G-TF-3).
 CARD_ID = re.compile(r"\b[A-Z]{1,4}(?:-[A-Z]{1,4})*-\d+\b")
+
+
+# A nav entry's key: a double- or single-quoted string (which may hold colons), or plain text up to the first
+# colon that ends the key (a colon followed by a space or the end of the line).
+NAV_KEY = re.compile(r"""^\s*-\s+("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^"'\s].*?)\s*:(?:\s|$)""")
 
 
 def words(text):
@@ -87,12 +114,98 @@ def parse_front_matter(text):
                 return None, "%s: a list must be on one line, like [a, b]" % key
             inner = value[1:-1].strip()
             out[key] = [unquote(x) for x in inner.split(",") if x.strip()] if inner else []
+        elif key in TEXT_FIELDS and _YAML_NONSTRING.match(value):
+            out[key] = _yaml_scalar(value)  # unquoted 42, true or null is not text in YAML; "42" (quoted) is
         else:
             out[key] = unquote(value)
     return out, None
 
 
-def check_page(path, text):
+# The fields that must be text, and the plain scalars YAML reads as something else (a number, a boolean, null).
+TEXT_FIELDS = ("summary", "brief")
+_YAML_NONSTRING = re.compile(
+    r"^(?:[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN)"
+    r"|true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO|on|On|ON|off|Off|OFF|null|Null|NULL|~)$")
+
+
+def _yaml_scalar(value):
+    low = value.lower()
+    if low in ("true", "yes", "on"):
+        return True
+    if low in ("false", "no", "off"):
+        return False
+    if low in ("null", "~"):
+        return None
+    try:
+        return float(value.replace("_", "")) if any(c in value for c in ".eE") and not value.startswith("0x") else int(value.replace("_", ""), 0)
+    except ValueError:
+        return float("nan")
+
+
+def without_code(text):
+    """The page with fenced code blocks blanked (kept as empty lines, so line numbers hold)."""
+    return FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
+def figures(path, body, docs=None):
+    """(findings, offsets): each clr-diagram figure checked; offsets are where the good ones start."""
+    findings, good = [], []
+    for m in FIGURE.finditer(body):
+        inner, line = m.group(1), body.count("\n", 0, m.start()) + 1
+        where = "%s:%d: diagram figure" % (path, line)
+        images = [(a, s) for a, s in MD_IMAGE.findall(inner)]
+        for tag in HTML_IMAGE.findall(inner):
+            src = re.search(r'\bsrc="([^"]*)"', tag)
+            alt = re.search(r'\balt="([^"]*)"', tag)
+            images.append((alt.group(1) if alt else "", src.group(1) if src else ""))
+        bad = len(findings)
+        if len(images) != 1:
+            findings.append("%s holds %d images (one SVG from docs/visuals/)" % (where, len(images)))
+        else:
+            alt, src = images[0]
+            target = Path(os.path.normpath(Path(path).parent / src))
+            if "://" in src or target.suffix != ".svg" or target.parent.name != "visuals" or (
+                    docs is not None and target.parent != Path(os.path.normpath(Path(docs) / "visuals"))):
+                findings.append("%s: %r is not an SVG under docs/visuals/" % (where, src))
+            elif docs is not None and not target.is_file():
+                findings.append("%s: %s does not exist" % (where, src))
+            if not alt.strip():
+                findings.append("%s: the image has no alt text" % where)
+        cap = re.search(r"<figcaption>(.*?)</figcaption>", inner, re.S)
+        if not cap or not cap.group(1).strip():
+            findings.append("%s has no <figcaption>" % where)
+        desc = re.search(r"<details\b[^>]*\bclass=\"[^\"]*\bclr-diagram-text\b[^\"]*\"[^>]*>(.*?)</details>", inner, re.S)
+        if not desc or words(re.sub(r"<summary>.*?</summary>|<[^>]+>", " ", desc.group(1))) < 10:
+            findings.append('%s has no text description (<details class="clr-diagram-text">, ten words or more)'
+                            % where)
+        if len(findings) == bad:
+            good.append(m.start())
+    return findings, good
+
+
+def check_figures(path, text, fm, docs=None):
+    findings = []
+    body = without_code(text)
+    figs, good = figures(path, body, docs)
+    findings += figs
+    name = Path(path).relative_to(docs).as_posix() if docs is not None else Path(path).name
+    if fm and name in LEADING_DIAGRAM_PENDING and fm.get("depth") != "2":
+        findings.append("%s: is no longer depth 2: remove it from LEADING_DIAGRAM_PENDING in tools/docs/check_pages.py"
+                        % path)
+    if fm and fm.get("depth") == "2":
+        h2 = re.search(r"^##[ \t]", body, re.M)
+        leads = any(h2 is None or g < h2.start() for g in good)
+        if name in LEADING_DIAGRAM_PENDING:
+            if leads:
+                findings.append("%s: has its leading diagram now: remove it from LEADING_DIAGRAM_PENDING in "
+                                "tools/docs/check_pages.py" % path)
+        elif not leads:
+            findings.append("%s: a depth: 2 page needs a diagram (<figure class=\"clr-diagram\">) before its first "
+                            "## heading (docs/visuals/STYLE.md)" % path)
+    return findings
+
+
+def check_page(path, text, docs=None):
     findings = []
     fm, err = parse_front_matter(text)
     if err:
@@ -107,6 +220,10 @@ def check_page(path, text):
         if v is None or v == "" or v == []:
             findings.append("%s: missing %s" % (path, key))
     summary, brief = fm.get("summary"), fm.get("brief")
+    for key, v in (("summary", summary), ("brief", brief)):
+        if key in fm and not isinstance(v, str):
+            kind = "a list" if isinstance(v, list) else "empty" if v is None else type(v).__name__
+            findings.append("%s: %s must be a string, not %s (quote it)" % (path, key, kind))
     if isinstance(summary, str) and summary and words(summary) > SUMMARY_MAX_WORDS:
         findings.append("%s: summary is %d words, the limit is %d" % (path, words(summary), SUMMARY_MAX_WORDS))
     if isinstance(brief, str) and brief and words(brief) > BRIEF_MAX_WORDS:
@@ -134,7 +251,7 @@ def check_page(path, text):
             for i in ids:
                 if not CARD_ID.fullmatch(i):
                     findings.append("%s: %r is not a card id" % (path, i))
-    return findings
+    return findings + check_figures(path, text, fm, docs)
 
 
 def nav_titles(mkdocs_text):
@@ -145,12 +262,12 @@ def nav_titles(mkdocs_text):
         if re.match(r"^nav:\s*$", line):
             in_nav = True
             continue
-        if in_nav and line and not line.startswith((" ", "\t")):
+        if in_nav and line and not line.startswith((" ", "\t", "#")):
             break
         if in_nav:
-            m = re.match(r"^\s*-\s+(.*?):(?:\s+\S.*)?\s*$", line)
+            m = NAV_KEY.match(line)
             if m:
-                titles.append((n, m.group(1)))
+                titles.append((n, unquote(m.group(1))))
     return titles
 
 
@@ -180,8 +297,12 @@ def main(argv=None):
     findings = []
     pages = sorted(docs.rglob("*.md"))
     for p in pages:
-        findings += check_page(p.as_posix(), p.read_text(encoding="utf-8"))
+        findings += check_page(p.as_posix(), p.read_text(encoding="utf-8"), docs)
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))
+    names = {p.relative_to(docs).as_posix() for p in pages}
+    # A tree with none of the listed pages is not this repository's docs (a test's tree): nothing to compare.
+    for name in sorted(LEADING_DIAGRAM_PENDING.keys() - names if names & LEADING_DIAGRAM_PENDING.keys() else ()):
+        findings.append("tools/docs/check_pages.py: LEADING_DIAGRAM_PENDING names %s, which is not a page" % name)
     for f in findings:
         print(f)
     if findings:

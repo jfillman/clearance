@@ -45,6 +45,34 @@ class Hooks(unittest.TestCase):
         with self.assertRaises(ValueError):
             hooks.build_bundle("operate", pages, "https://x/", 500)
 
+    def test_code_examples_keep_their_markup(self):
+        src = ("---\nsummary: s\n---\n# T\n\n```html\n<figure class=\"clr-diagram\">\n<img alt=\"x\" src=\"a.svg\">\n"
+               "</figure>\n<script>keep()</script>\n```\n\n!!! note\n    ~~~\n    <svg>kept</svg>\n    ~~~\n\n"
+               "Inline `<style>p{}</style>` stays.\n\n<figure><img alt=\"Real\" src=\"b.svg\"></figure>\n<script>gone()</script>\n")
+        out = hooks.markdown_copy(src)
+        self.assertIn('<figure class="clr-diagram">', out)
+        self.assertIn("<script>keep()</script>", out)
+        self.assertIn("<svg>kept</svg>", out)
+        self.assertIn("`<style>p{}</style>`", out)
+        self.assertIn("> Diagram: Real", out)
+        self.assertNotIn("gone()", out)
+
+    def test_standalone_svg_script_style_dropped(self):
+        src = "---\nsummary: s\n---\n# T\n\n<svg><text>x</text></svg>\n<script>alert(1)</script>\n<style>p{}</style>\nkept\n"
+        out = hooks.markdown_copy(src)
+        for bad in ("<svg", "<script", "<style", "alert(1)"):
+            self.assertNotIn(bad, out)
+        self.assertIn("kept", out)
+
+    def test_bundle_links_are_absolute(self):
+        body = "See [p](packet.md#a), [e](../e/DG-X.md), [web](https://x.test/y), [top](#here) and [abs](/z.md)."
+        out = hooks.absolute_links(body, "https://docs.example/", "guide/verify.md")
+        self.assertIn("(https://docs.example/guide/packet.md#a)", out)
+        self.assertIn("(https://docs.example/e/DG-X.md)", out)
+        self.assertIn("(https://x.test/y)", out)
+        self.assertIn("(#here)", out)
+        self.assertIn("(/z.md)", out)
+
     def test_release_tag(self):
         os.environ.pop("CLEARANCE_RELEASE_TAG", None)
         self.assertEqual(hooks.release_tag("/nonexistent"), "main")
@@ -58,6 +86,15 @@ class Hooks(unittest.TestCase):
         text, _, _ = hooks.build_bundle("operate", [page("b.md", 2, ["operate"], 5)], "https://x/", 1000, "v1.2.3")
         self.assertIn("Clearance version: v1.2.3", text.split("\n---\n")[0])
 
+    def setUp(self):
+        self._registry = os.environ.pop("CLEARANCE_REGISTRY", None)  # the default registry, whatever the shell has
+
+    def tearDown(self):
+        if self._registry is not None:
+            os.environ["CLEARANCE_REGISTRY"] = self._registry
+        else:
+            os.environ.pop("CLEARANCE_REGISTRY", None)  # leave the shell as it was
+
     def test_fill_release(self):
         text = "chart {{ clearance_version }}, image {{ clearance_registry }}/clearance:{{ clearance_tag }}, {{ clearance_repo }}"
         self.assertEqual(hooks.fill_release(text, "v1.2.3"),
@@ -70,9 +107,14 @@ class Hooks(unittest.TestCase):
         for tag in ("main", "v1.2.3-rc.1", "1.2.3"):  # not a published release
             with self.assertRaises(ValueError):
                 hooks.fill_release("{{ clearance_tag }}", tag)
-        for typo in ("{{clearance_tag}}", "{{ clearance_tga }}", "{{ clearance-version }}", "{{  Clearance_tag }}"):
+        for typo in ("{{clearance_tag}}", "{{ clearance_tga }}", "{{ clearance-version }}", "{{  Clearance_tag }}",
+                     "{{ clearance tag }}", "{{ clearance_ tag }}", "{{ clearance }}"):
             with self.assertRaises(ValueError, msg=typo):
                 hooks.fill_release("x " + typo, "v1.2.3")
+
+    def test_registry_override(self):
+        os.environ["CLEARANCE_REGISTRY"] = "registry.example/team"
+        self.assertEqual(hooks.fill_release("{{ clearance_registry }}", "v1.2.3"), "registry.example/team")
 
     def test_fill_meta(self):
         meta = {"summary": "Install {{ clearance_tag }}", "audience": ["operate"], "depth": 2}

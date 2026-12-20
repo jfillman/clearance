@@ -1,0 +1,42 @@
+%% The evidence chain, the ledger and how a packet verifies offline.
+%% Checked against internal/evidence/evidence.go (Seal: seq, prev_hash, hash), docs/core.md (The evidence ledger),
+%% internal/verify/verify.go (packet files), internal/verify/cli.go (exit codes), docs/packet.md and docs/verify.md (What it checks; exit codes 0, 1, 2). The PR for DOC-2 lists the lines.
+flowchart TB
+  accTitle: The evidence chain and an offline verify
+  accDescr: Every recorded decision and outcome is a record. Each record carries the hash of the one before it, so the records form a chain. When the ledger is on, each record's hash also goes into a transparency log, whose checkpoints are signed by the log key and countersigned by a witness that Clearance does not operate; the witness signs only a checkpoint consistent with the last one it saw. The clearance packet job writes an evidence packet with the records, an inclusion proof for each, the log keys, the witness policy and the change attestations, and the witnessed checkpoint once there is one. With no witnessed checkpoint (the ledger off, or none yet) verify reports the packet as not checkpointed (exit 2). On a machine with no access to Clearance, clearance-verify checks the packet with the log keys, witness policy and trust root you give it. It exits 0 when every check passed, 1 when something failed, and 2 when nothing failed but something could not be established, or on a usage error.
+
+  subgraph inside ["IN CLEARANCE"]
+    direction LR
+    rec[("`**Records**
+    each names the hash
+    of the one before`")]:::record
+    log["`**The ledger**
+    a log of each
+    record's hash`"]
+    cp["`**Checkpoint**
+    signed by the log key`"]
+  end
+  subgraph outside ["OUTSIDE CLEARANCE"]
+    witness["`**A witness**
+    cosigns only a checkpoint
+    consistent with the last`"]
+  end
+  subgraph offline ["OFFLINE"]
+    direction LR
+    packet["`**Evidence packet**
+    records, proofs, log keys,
+    witness policy, checkpoint,
+    attestations`"]
+    verify["`**clearance-verify**
+    with your keys
+    and trust root`"]
+  end
+  rec -->|when the ledger is on| log --> cp
+  cp <-->|cosignature| witness
+  rec ==>|clearance packet| packet
+  cp ==>|once witnessed| packet
+  packet ==> verify
+  verify --> ok["`**0: every check passed**`"]:::clear
+  verify --> bad["`**1: something failed**`"]:::refusal
+  verify --> unknown["`**2: not established,
+  or a usage error**`"]:::hold

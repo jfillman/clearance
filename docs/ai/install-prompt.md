@@ -21,6 +21,18 @@ A prompt for an assistant that can run commands on your machine (Claude Code or 
 `{{ clearance_registry }}/clearance:{{ clearance_tag }}`), the release these docs were built for. It is for a test or
 evaluation cluster and stops if you say the cluster is production.
 
+<figure class="clr-diagram" markdown>
+![The install prompt: production stops it; otherwise read, verify, render, then each change waits for your yes, then install, check and report](../visuals/ai-install-prompt.svg)
+<figcaption>The install prompt's path. Nothing changes the cluster before your yes.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The assistant first asks which cluster and whether it is production; if it is, or the answer is unclear, it stops and
+runs nothing. Otherwise it reads the docs and checks the prerequisites, verifies the signatures of the chart and images
+with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that
+changes the cluster then waits for your yes. It installs one command at a time, runs the quickstart's checks and
+reports. A failed signature or a failed step stops it.
+</details>
+</figure>
+
 It offers two shapes:
 
 - **The quickstart, by hand**, on a throwaway kind cluster: everything [the quickstart](../quickstart-kind.md) does
@@ -45,7 +57,8 @@ R1. Production. First ask me which kubectl context to use and whether that clust
     values files, but run nothing against that cluster.
 R2. Ask before every change. Show every command before you run it, read-only ones too. Before each command
     that changes a cluster (create, apply, install, upgrade, helm test, delete, patch, label, rollout
-    restart, exec), say in one line what it changes and wait for my "yes". One yes covers one command, and
+    restart, exec, and an HTTP POST to Clearance such as the clear in step 4.6), say in one line what it
+    changes and wait for my "yes". One yes covers one command, and
     each such command runs on its own, not chained with others.
     Read-only commands (get, describe, logs, version, rollout status, wait, helm template, cosign verify)
     and a port-forward (a local tunnel: say when you start and stop it) need no yes. Objects that are not in
@@ -94,8 +107,8 @@ STEPS
    - Nothing of Clearance there yet (no namespace clearance, no helm release clearance; for shape A no
      namespace argocd). If there is, stop: an upgrade follows upgrade.md, not this prompt.
    - {{ clearance_registry }} is reachable (step 3 reaches it; the cluster's own pulls show at install).
-   - Shape B only: which Postgres. (a) an existing database: a Secret clearance-db in namespace clearance with
-     key uri; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
+   - Shape B only: which Postgres. (a) an existing database: I give its connection URI by file or stdin (R5),
+     and you create the Secret clearance-db (key uri) in step 5, after the namespace; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
      Postgres of the chart's install test, as in shape A. And which callers will reach the core (providers,
      verifiers, their namespaces); if none yet, use the install page's minimal example and say its
      identities are examples.
