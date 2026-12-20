@@ -17,7 +17,7 @@ component: evidence
 ![The evidence chain and an offline verify](../visuals/evidence-chain.svg)
 <figcaption>The evidence chain, and how a packet verifies on a machine that cannot reach Clearance.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-Each record carries the hash of the one before. With the ledger on, each hash goes into a transparency log whose checkpoints a witness countersigns. The packet job writes records, inclusion proofs, the checkpoint and attestations. clearance-verify checks the packet offline and exits 0, 1 or 2.
+Each record carries the hash of the one before. With the ledger on, each hash goes into a transparency log whose checkpoints a witness countersigns. The packet job writes records, inclusion proofs, the log keys, the witness policy and attestations, and the checkpoint when the ledger is on. clearance-verify checks the packet offline and exits 0, 1 or 2 (2 also for a usage error, and for a packet with no checkpoint).
 </details>
 </figure>
 
