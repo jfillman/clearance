@@ -112,13 +112,10 @@ func setBy(reasons []Reason, tier int) string {
 // render (a plan is not rendered; its digest is the subject).
 var checksPlanOK = checksOK[:2]
 
-// classifyPlan is Classify for a terraform-plan subject: the path rules, each resource change's tier, a plan that
-// changes nothing at tier 1, then -target or -replace one tier up with a floor of 2, then provenance and the checks.
-// The resource changes are the description's items (describe.go): a no-op or a read is not one.
-func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reasons []Reason) Classification {
-	s := req.Subject
-	pol.TTLDays = pol.planTTLDays() // a plan goes stale: it holds 24 hours, not the gitops week (G-TF-2)
-	protected := pol.WorkspaceProtected(*s.Workspace, req.Protected)
+// planTier is the tier a plan's description gives under pol, with the reasons that set it appended to reasons: each
+// resource change's tier, a plan that changes nothing at tier 1, then -target or -replace one tier up with a floor
+// of 2. Classify (classifyPlan) and Explain share it, so what a registration gives and what explain says cannot differ.
+func planTier(d *describe.Description, protected, targeted bool, pol Policy, reasons []Reason) ([]Reason, int) {
 	changed := 0
 	var replaced []string
 	for _, it := range d.Items {
@@ -134,9 +131,9 @@ func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reason
 		reasons = append(reasons, Reason{"the plan", "tf:no-change", 1})
 		tier = max(tier, 1)
 	}
-	if *s.Targeted || len(replaced) > 0 {
+	if targeted || len(replaced) > 0 {
 		up := min(3, max(2, tier+1))
-		if *s.Targeted {
+		if targeted {
 			reasons = append(reasons, Reason{"the plan", "tf:targeted", up})
 		}
 		for _, a := range replaced {
@@ -144,6 +141,17 @@ func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reason
 		}
 		tier = up
 	}
+	return reasons, tier
+}
+
+// classifyPlan is Classify for a terraform-plan subject: the path rules, each resource change's tier, a plan that
+// changes nothing at tier 1, then -target or -replace one tier up with a floor of 2, then provenance and the checks.
+// The resource changes are the description's items (describe.go): a no-op or a read is not one.
+func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reasons []Reason) Classification {
+	s := req.Subject
+	pol.TTLDays = pol.planTTLDays() // a plan goes stale: it holds 24 hours, not the gitops week (G-TF-2)
+	protected := pol.WorkspaceProtected(*s.Workspace, req.Protected)
+	reasons, tier := planTier(d, protected, *s.Targeted, pol, reasons)
 	if req.ProposerKind == "unknown" {
 		return unknownProposer(req, pol, tier, reasons, "the PR looks like an agent's but Clearance has no record of opening it")
 	}
