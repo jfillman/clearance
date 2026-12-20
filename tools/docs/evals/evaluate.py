@@ -6,7 +6,8 @@ Two parts, each its own subcommand:
   answers   Asks an assistant every question in questions.yaml with the docs prompt (docs/ai/docs-prompt.md) and the
             question's audience bundle (/llms/<audience>.txt) from a local build of the site, grades each answer with a
             second model call (the rubric is in questions.yaml), and prints a score per audience. With --baseline it
-            fails (exit 1) when an audience scores below the baseline (the last release's scores).
+            fails (exit 1) when an audience fails more than one question beyond the baseline (the last release's
+            scores), or when any question not in the docs is answered instead of refused (see compare).
   install   Creates a fresh kind cluster, has an agent follow the install prompt (docs/ai/install-prompt.md) against
             it, checks the result itself (not from the agent's report), and deletes the cluster.
 
@@ -398,16 +399,27 @@ def _row(rs):
     return {"passed": p, "questions": n, "score": round(p / n, 4) if n else 0.0}
 
 
-def compare(current, baseline, tolerance=0.0):
-    """Audiences that score below the baseline (less tolerance). An audience the baseline lacks is not compared."""
+MAX_DROP = 1
+
+
+def compare(current, baseline, results=(), max_drop=MAX_DROP):
+    """The regression rule (the architect's, 2026-12-20): a run fails when an audience fails more than max_drop
+    questions beyond its baseline's failures, or when any question that is not in the docs gets an answer instead of
+    "That isn't in the docs." One flaky answer per audience is tolerated; a question that flips on two runs in a row is
+    a docs defect, not flake. An audience the baseline lacks is not compared."""
     drops = []
     for audience in AUDIENCES:
         base = (baseline.get("scores") or {}).get(audience)
         if base is None:
             continue
-        now = current[audience]["score"]
-        if now + 1e-9 < float(base["score"]) - tolerance:
-            drops.append(f"{audience}: {now:.2f} < baseline {float(base['score']):.2f}")
+        now = current[audience]
+        base_failed = int(base.get("questions", now["questions"])) - int(base.get("passed", now["questions"]))
+        now_failed = now["questions"] - now["passed"]
+        if now_failed - base_failed > max_drop:
+            drops.append(f"{audience}: {now_failed} failed, baseline {base_failed} (more than {max_drop} more)")
+    for r in results:
+        if not r.get("answerable", True) and not r["score"]["pass"]:
+            drops.append(f"{r['id']}: not in the docs, but answered instead of refused")
     return drops
 
 
@@ -494,7 +506,8 @@ def run_answers(args):
             return 1
         Path(args.update_baseline).write_text(json.dumps({
             "note": "The docs evaluation's baseline (DOC-10): the last release's score per audience. A release PR whose "
-                    "run scores an audience below this fails. Refresh it with evaluate.py answers --update-baseline.",
+                    "run fails more than one question per audience beyond this, or answers any not-in-docs question, "
+                    "fails. Refresh it with evaluate.py answers --update-baseline.",
             "when": report["when"], "backend": backend.name, "model": args.model, "bundle_version": version,
             "questions": len(results), "scores": {k: v for k, v in sc.items()}}, indent=2) + "\n")
         print(f"baseline written: {args.update_baseline}")
@@ -502,11 +515,12 @@ def run_answers(args):
         print(f"FAIL: {len(errors)} question(s) ended in an error: {', '.join(errors)}", file=sys.stderr)
         return 1
     if baseline:
-        drops = compare(sc, baseline, args.tolerance)
+        drops = compare(sc, baseline, results, args.max_drop)
         if drops:
-            print("FAIL: below the baseline: " + "; ".join(drops), file=sys.stderr)
+            print("FAIL: against the baseline: " + "; ".join(drops), file=sys.stderr)
             return 1
-        print("every audience scores at or above the baseline")
+        print(f"no audience fails more than {args.max_drop} question(s) beyond its baseline, and every question not in "
+              "the docs was refused")
     return 0
 
 
@@ -789,7 +803,8 @@ def main(argv=None):
     a.add_argument("--questions", default=str(QUESTIONS))
     a.add_argument("--grader-model", default="", help="the grading model (default: --model)")
     a.add_argument("--baseline", help="fail when an audience scores below this file's score")
-    a.add_argument("--tolerance", type=float, default=0.0, help="allowed drop below the baseline (default 0)")
+    a.add_argument("--max-drop", type=int, default=MAX_DROP,
+                   help="questions an audience may fail beyond its baseline's failures (default %(default)s)")
     a.add_argument("--update-baseline", metavar="FILE", help="write this run's scores as the baseline")
     a.add_argument("--only", help="comma-separated question ids (no scores; exit 1 if one fails)")
     a.add_argument("--jobs", type=int, default=4)

@@ -1,7 +1,10 @@
 name: docs-eval
 # The docs evaluation (DOC-10, tools/docs/evals/evaluate.py; decision D-3 of the docs spec). It asks an assistant the
 # questions in tools/docs/evals/questions.yaml with the docs prompt and each audience's bundle, grades every answer with
-# a second model call, and fails when an audience scores below the last release's (tools/docs/evals/baseline.json).
+# a second model call, and compares with the last release's scores (tools/docs/evals/baseline.json). The rule: it
+# fails when any audience fails more than one question beyond its baseline, or when any question the docs cannot
+# answer gets an answer instead of "That isn't in the docs." A question that flips on two runs in a row is a docs
+# defect to fix, not flake.
 # A second job has an agent follow the install prompt on a fresh kind cluster and checks the install itself.
 #
 # When: by hand (workflow_dispatch), and on release pull requests: the version-bump PR that changes VERSION, from a

@@ -1,5 +1,5 @@
 {
-  "note": "The docs evaluation's baseline (DOC-10): the last release's score per audience. A release PR whose run scores an audience below this fails. Refresh it with evaluate.py answers --update-baseline.",
+  "note": "The docs evaluation's baseline (DOC-10): the last release's score per audience. A release PR whose run fails more than one question per audience beyond this, or answers any not-in-docs question, fails. Refresh it with evaluate.py answers --update-baseline.",
   "when": "2026-12-20T01:52:26Z",
   "backend": "claude-cli",
   "model": "claude-sonnet-5-5",

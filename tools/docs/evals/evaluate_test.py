@@ -155,10 +155,25 @@ class Scoring(unittest.TestCase):
         self.assertEqual(sc["audit"], {"passed": 1, "questions": 2, "score": 0.5})
         self.assertEqual(sc["not in the docs"], {"passed": 0, "questions": 1, "score": 0.0})
         self.assertEqual(sc["all"]["passed"], 4)
-        base = {"scores": {"evaluate": {"score": 0.5}, "operate": {"score": 1.0}, "audit": {"score": 0.75}}}
-        self.assertEqual(ev.compare(sc, base), ["audit: 0.50 < baseline 0.75"])
-        self.assertEqual(ev.compare(sc, base, tolerance=0.25), [])
-        self.assertIn("| audit | 1 / 2 | 0.50 | 0.75 |", ev.score_table(sc, base))
+        base = {"scores": {"evaluate": {"passed": 2, "questions": 2, "score": 1.0},
+                           "operate": {"passed": 1, "questions": 1, "score": 1.0},
+                           "audit": {"passed": 2, "questions": 2, "score": 1.0}}}
+        # One more failure per audience is tolerated...
+        self.assertEqual(ev.compare(sc, base), [])
+        # ...two are not.
+        self.assertEqual(ev.compare(sc, base, max_drop=0),
+                         ["evaluate: 1 failed, baseline 0 (more than 0 more)", "audit: 1 failed, baseline 0 (more than 0 more)"])
+        self.assertIn("| audit | 1 / 2 | 0.50 | 1.00 |", ev.score_table(sc, base))
+
+    def test_two_drops_in_one_audience_fail(self):
+        rs = [result("E-1", "evaluate", False), result("E-2", "evaluate", False), result("E-3", "evaluate", True)]
+        base = {"scores": {"evaluate": {"passed": 3, "questions": 3, "score": 1.0}}}
+        self.assertEqual(ev.compare(ev.scores(rs), base), ["evaluate: 2 failed, baseline 0 (more than 1 more)"])
+
+    def test_a_not_in_docs_answer_always_fails(self):
+        rs = [result("E-1", "evaluate", True), result("N-1", "evaluate", False, False)]
+        base = {"scores": {"evaluate": {"passed": 2, "questions": 2, "score": 1.0}}}
+        self.assertEqual(ev.compare(ev.scores(rs), base, rs), ["N-1: not in the docs, but answered instead of refused"])
 
 
 class ApiBackend(unittest.TestCase):

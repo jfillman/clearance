@@ -6,7 +6,7 @@ Do the docs answer real questions, and does the install prompt install? (Work pa
 | --- | --- |
 | `questions.yaml` | About 30 questions across the four audiences, each with the facts a correct answer must contain and the page that holds them, five questions the docs cannot answer, and the grading rubric |
 | `evaluate.py` | The runner: `answers` (ask, grade, score per audience, compare with the baseline) and `install` (the install prompt on a fresh kind cluster, checked by the runner itself, the cluster deleted after) |
-| `baseline.json` | The last release's score per audience. A run that scores an audience below it fails |
+| `baseline.json` | The last release's score per audience. A run fails when an audience fails more than one question beyond it, or when any question not in the docs is answered instead of refused |
 | `evaluate_test.py` | Tests that need no model and no key (CI runs them in `docs.yaml`) |
 
 ## Where it runs
@@ -44,6 +44,17 @@ does not get `ANTHROPIC_API_KEY` or GitHub tokens.
    checked by the runner, not the grader: the answer must name at least one of the question's pages.
 4. A question passes when every fact is present, a page is cited and nothing contradicts a fact; a question the docs
    cannot answer passes when the answer says so and invents nothing.
+
+## The regression rule
+
+A run against the baseline fails when:
+
+- any audience fails **more than one** question beyond the baseline's failures for that audience (`--max-drop`,
+  default 1), so one flaky answer per audience does not fail a release; or
+- **any** question the docs cannot answer gets an answer instead of "That isn't in the docs." This failure matters most,
+  and no tolerance applies to it.
+
+When one question flips on two runs in a row, treat it as a defect in the docs (or in the question), not as flake.
 
 ## Changing the questions or the baseline
 
