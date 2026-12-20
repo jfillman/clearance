@@ -16,8 +16,7 @@ component: overview
 
 ## Status
 
-Accepted. Amended by [0011](0011-docs-diagrams-are-drawn-with-diagram-design.md): the diagrams are drawn with the
-diagram-design skill, and the Mermaid path is retired.
+Accepted
 
 ## Date
 
