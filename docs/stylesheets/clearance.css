@@ -208,3 +208,11 @@
 @media screen and (max-width: 44.9375em) {
   .md-typeset h1 { font-size: 2.1em; }
 }
+
+/* DOC-4: the home page's role doors (docs/index.md, tools/docs/check_home.py). Kept in one block, after everything else. */
+.md-typeset .grid.cards.clr-doors > ul > li { background-color: var(--clr-raised); border-color: var(--clr-rule); }
+.md-typeset .grid.cards.clr-doors > ul > li:hover { border-color: var(--clr-green); box-shadow: none; }
+.md-typeset .grid.cards.clr-doors li li { margin-bottom: .5em; }
+.md-typeset .grid.cards.clr-doors li li a { font-weight: 600; }
+.md-typeset .md-button--primary { background-color: var(--clr-green-text); border-color: var(--clr-green-text); color: var(--clr-paper); }
+.md-typeset .md-button--primary:hover { background-color: var(--clr-green); border-color: var(--clr-green); color: var(--clr-paper); }

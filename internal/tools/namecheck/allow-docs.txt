@@ -7,7 +7,7 @@ docs/core.md 2
 docs/evidence.md 1
 docs/gate.md 61
 docs/grc-push.md 1
-docs/index.md 2
+docs/index.md 1
 docs/install-argocd-plugin.md 4
 docs/product-domain.md 14
 docs/upgrade.md 4
