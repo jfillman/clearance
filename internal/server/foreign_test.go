@@ -1,0 +1,341 @@
+package server_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/server"
+)
+
+// The foreign profile (GW-2, ADR 0009): a plain AuthZEN 1.0 request from a provider registered with profile foreign.
+
+const edgePrincipal = "edgePrincipal/gateway/clearance"
+
+const foreignProviders = `[{"name": "autopilot-gateway", "version": "0.3.27", "principals": ["autopilot-system/clearance"],
+  "definitions": true},
+ {"name": "mcp-edge", "version": "1.0.0", "principals": ["edgePrincipal/gateway/clearance"], "profile": "foreign",
+  "subjects": ["spiffe://example.org/ns/agents/sa/*", "agent:*"]}]`
+
+// The bot has no tool-call, GitHub or pull-request budget at all: natively it could do nothing (R009), and the foreign
+// profile, which does not evaluate the budgets, decides on the rest.
+const botYAML = `name: bot
+description: "A session agent behind a foreign gateway."
+kind: session
+identity: { type: workload, serviceAccount: agents/bot, subjects: ["agent:bot-1"] }
+profile:
+  tierCeiling: T1
+  tools: [catalog.read, chat.recv, human.request]
+  models: [claude-sonnet-5]
+  network: clearance
+  compute: small
+  limits: { ttlMinutes: 1, toolCalls: 0, githubCalls: 0, openPrs: 0, modelTokens: 0, children: 0 }
+`
+
+const twinYAML = `name: twin
+description: "Claims the same identity as the bot."
+kind: session
+identity: { type: delegated, subjects: ["agent:twin", "agent:bot-1"] }
+profile:
+  tierCeiling: T0
+  tools: [chat.recv]
+  models: [claude-sonnet-5]
+  network: clearance
+  compute: small
+  limits: { ttlMinutes: 1, toolCalls: 1, githubCalls: 0, openPrs: 0, modelTokens: 0, children: 0 }
+`
+
+func foreignFixture(t *testing.T) *fixture {
+	t.Helper()
+	dir := t.TempDir()
+	for name, doc := range map[string]string{"bot": botYAML, "twin": twinYAML} {
+		if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := server.ParseProviders(foreignProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(t, "")
+	cfg.Providers, cfg.AgentsDir = ps, dir
+	return newFixture(t, cfg)
+}
+
+// call is a Hub-shaped AuthZEN request: subject, the MCP method as the action, the tool as the resource, no context.now.
+func foreignCall(subject, tool string, extra map[string]any) map[string]any {
+	req := map[string]any{"subject": map[string]any{"type": "identity", "id": subject},
+		"action":   map[string]any{"name": "tools/call"},
+		"resource": map[string]any{"type": "tool", "id": tool}, "context": map[string]any{"agent": "x"}}
+	for k, v := range extra {
+		req["action"].(map[string]any)["properties"] = map[string]any{k: v}
+	}
+	return req
+}
+
+const botSpiffeID = "spiffe://example.org/ns/agents/sa/bot"
+
+func foreignCtx(a answer) map[string]any { return a.body["context"].(map[string]any) }
+
+func lastForeign(t *testing.T, f *fixture) map[string]any {
+	t.Helper()
+	recs := f.records()
+	if len(recs) == 0 {
+		t.Fatal("nothing recorded")
+	}
+	return recs[len(recs)-1]
+}
+
+func TestAForeignCallResolvesItsAgentAndIsDecidedAndRecorded(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))
+	a.want(t, 200, "")
+	if a.body["decision"] != true || a.body["decision_id"] == nil {
+		t.Fatal(a.body)
+	}
+	r := lastForeign(t, f)
+	if r["profile"] != "foreign" || r["agent"] != "bot" || r["principal"] != botSpiffeID || r["tool"] != "chat.recv" ||
+		r["decision"] != "allow" || r["outcome_state"] != "not-observed" || r["args_complete"] != true {
+		t.Fatal(r)
+	}
+	if r["session"] != nil || r["task_id"] != nil {
+		t.Fatal("a foreign decision has no session", r)
+	}
+	if c := r["caller"].(map[string]any); c["provider"] != "mcp-edge" || c["principal"] != edgePrincipal {
+		t.Fatal(c)
+	}
+	ver, cl := anyStrings(r["verified"]), anyStrings(r["claimed"])
+	for _, k := range []string{"agent", "caller", "profile", "skipped_rules", "outcome_state"} {
+		if !slices.Contains(ver, k) {
+			t.Errorf("%s is not verified: %v", k, ver)
+		}
+	}
+	for _, k := range []string{"principal", "args_complete"} { // what the gateway asserted
+		if !slices.Contains(cl, k) || slices.Contains(ver, k) {
+			t.Errorf("%s is not claimed: %v %v", k, ver, cl)
+		}
+	}
+}
+
+func TestEverySessionStateRuleIsRecordedAsSkipped(t *testing.T) {
+	f := foreignFixture(t)
+	// The bot's definition has toolCalls 0: R009 would refuse every native call. It is skipped, not evaluated.
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))
+	if a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	var got []string
+	for _, e := range lastForeign(t, f)["skipped_rules"].([]any) {
+		m := e.(map[string]any)
+		if m["reason"] != "foreign-profile" || m["name"] == "" {
+			t.Fatal(m)
+		}
+		got = append(got, m["rule"].(string))
+	}
+	if want := []string{"R004", "R005", "R009", "R010", "R011"}; !slices.Equal(got, want) {
+		t.Fatalf("skipped %v, want %v", got, want)
+	}
+}
+
+func TestAnIdentityInTheDefinitionsSubjectsResolves(t *testing.T) {
+	f := foreignFixture(t)
+	// agent:bot-1 is listed by bot and by twin: more than one agent is known by it, and neither is guessed.
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall("agent:bot-1", "chat.recv", nil))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "ambiguous-agent" {
+		t.Fatal(a.status, a.body)
+	}
+	if r := lastForeign(t, f); r["decision"] != "deny" || r["reason"] != "ambiguous-agent" || r["agent"] != nil {
+		t.Fatal(r)
+	}
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall("agent:twin", "chat.recv", nil))
+	if a.body["decision"] != true || lastForeign(t, f)["agent"] != "twin" {
+		t.Fatal(a.body)
+	}
+}
+
+func TestAnUnknownAgentIsDeniedAndRecorded(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall("agent:nobody", "chat.recv", nil))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "unknown-agent" || a.body["decision_id"] == nil {
+		t.Fatal(a.status, a.body)
+	}
+	r := lastForeign(t, f)
+	if r["decision"] != "deny" || r["reason"] != "unknown-agent" || r["principal"] != "agent:nobody" || r["profile"] != "foreign" {
+		t.Fatal(r)
+	}
+}
+
+func TestAnIdentityTheProviderMayNotAssertIsDenied(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall("spiffe://example.org/ns/other/sa/bot", "chat.recv", nil))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "subject-not-permitted" {
+		t.Fatal(a.status, a.body)
+	}
+	if lastForeign(t, f)["reason"] != "subject-not-permitted" {
+		t.Fatal("not recorded")
+	}
+}
+
+func TestAnUnparsableForeignRequestAnswers200Deny(t *testing.T) {
+	f := foreignFixture(t)
+	for name, body := range map[string]string{
+		"not json": "this is not json", "empty": "", "an array": "[]", "no subject id": `{"subject":{"type":"x"},"action":{"name":"tools/call"},"resource":{"id":"a"}}`,
+		"no action": `{"subject":{"id":"agent:twin"},"resource":{"id":"a"}}`, "args a string": `{"subject":{"id":"agent:twin"},"action":{"name":"tools/call","properties":{"args":"x"}},"resource":{"id":"a"}}`,
+		"trailing data": `{"subject":{"id":"agent:twin"},"action":{"name":"tools/call"},"resource":{"id":"a"}} {}`,
+	} {
+		before := len(f.records())
+		a := f.do("POST", "/access/v1/evaluation", edgePrincipal, body)
+		if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "unparsable-request" {
+			t.Errorf("%s: %d %v", name, a.status, a.body)
+		}
+		if len(f.records()) != before+1 {
+			t.Errorf("%s: not recorded", name)
+		}
+	}
+	if r := lastForeign(t, f); r["tool"] != "foreign.unparsable" || r["decision"] != "deny" {
+		t.Fatal(r)
+	}
+}
+
+func TestAForeignAuthenticationFailureStaysAnErrorStatus(t *testing.T) {
+	f := foreignFixture(t)
+	f.do("POST", "/access/v1/evaluation", "", "{}").want(t, 401, "a bearer token is required")
+	f.do("POST", "/access/v1/evaluation", "someone/else", "{}").want(t, 403, "")
+}
+
+func TestAnUnsupportedActionIsDenied(t *testing.T) {
+	f := foreignFixture(t)
+	req := foreignCall(botSpiffeID, "chat.recv", nil)
+	req["action"] = map[string]any{"name": "tools/list"}
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "unsupported-action" {
+		t.Fatal(a.status, a.body)
+	}
+}
+
+func TestThePolicyStillDecidesAForeignCall(t *testing.T) {
+	f := foreignFixture(t)
+	// A tool the definition does not grant: R006, by name as the reason, with the rule's own fields.
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "metrics.query", map[string]any{"args": map[string]any{"promql": "up"}}))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["rule"] != "R006" || foreignCtx(a)["reason"] != "tool-not-permitted" {
+		t.Fatal(a.status, a.body)
+	}
+	if r := lastForeign(t, f); r["rule"] != "R006" || r["reason"] != "tool-not-permitted" || r["agent"] != "bot" {
+		t.Fatal(r)
+	}
+	// An unregistered tool is R003. Arguments a tool needs are checked (R008), from action.properties or context.
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "no.such.tool", nil))
+	if foreignCtx(a)["rule"] != "R003" {
+		t.Fatal(a.body)
+	}
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "catalog.read", nil))
+	if foreignCtx(a)["rule"] != "R008" {
+		t.Fatal(a.body)
+	}
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "catalog.read", map[string]any{"args": map[string]any{"query": "x"}}))
+	if a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	req := foreignCall(botSpiffeID, "catalog.read", nil)
+	req["context"] = map[string]any{"args": map[string]any{"query": "x"}}
+	if a = f.do("POST", "/access/v1/evaluation", edgePrincipal, req); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+}
+
+func TestATruncatedBodyDeniesAnyRuleThatNeedsTheArguments(t *testing.T) {
+	f := foreignFixture(t)
+	req := foreignCall(botSpiffeID, "catalog.read", nil)
+	req["action"].(map[string]any)["properties"] = map[string]any{"args_truncated": true}
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
+		t.Fatal(a.status, a.body)
+	}
+	if r := lastForeign(t, f); r["args_complete"] != false || r["reason"] != "args-truncated" {
+		t.Fatal(r)
+	}
+	// A tool that takes no arguments has none to miss; the record still says the body was partial.
+	req = foreignCall(botSpiffeID, "chat.recv", map[string]any{"args_truncated": true})
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	if a.body["decision"] != true || lastForeign(t, f)["args_complete"] != false {
+		t.Fatal(a.body)
+	}
+}
+
+func TestACallThatNeedsAPersonIsRefusedAsApprovalRequired(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "human.request", map[string]any{"args": map[string]any{"question": "ok?"}}))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "approval-required" {
+		t.Fatal(a.status, a.body)
+	}
+	if r := lastForeign(t, f); r["decision"] != "deny" || r["reason"] != "approval-required" || r["result"] == "allowed" {
+		t.Fatal(r)
+	}
+}
+
+func TestTheNativeProfileIsUnchangedBesideAForeignProvider(t *testing.T) {
+	f := foreignFixture(t)
+	// The native provider still gets a 400 for a request it cannot send, and a plain foreign body is not native.
+	f.do("POST", "/access/v1/evaluation", gw, foreignCall(botSpiffeID, "chat.recv", nil)).want(t, 400, "")
+	a := f.evaluate(prOpenAllowed, nil)
+	if a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	if r := lastForeign(t, f); r["profile"] != nil || r["skipped_rules"] != nil || slices.Contains(anyStrings(r["verified"]), "principal") == false {
+		t.Fatal("a native record changed", r)
+	}
+}
+
+func TestTheDiscoveryDocumentNeedsNoAuthentication(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("GET", "/.well-known/authzen-configuration", "", nil)
+	a.want(t, 200, "")
+	if a.ctype != "application/json" && !strings.HasPrefix(a.ctype, "application/json") {
+		t.Fatal(a.ctype)
+	}
+	pdp, _ := a.body["policy_decision_point"].(string)
+	if !strings.HasPrefix(pdp, "http://127.0.0.1:") || a.body["access_evaluation_endpoint"] != pdp+"/access/v1/evaluation" {
+		t.Fatal(a.body)
+	}
+	if n := len(f.records()); n != 0 {
+		t.Fatal("discovery recorded", n)
+	}
+}
+
+func TestForeignProvidersAreRegisteredStrictly(t *testing.T) {
+	for name, tc := range map[string]struct{ json, want string }{
+		"a foreign provider names subjects":          {`[{"name":"a","version":"1","principals":["x"],"profile":"foreign"}]`, "needs subjects"},
+		"subjects need foreign":                      {`[{"name":"a","version":"1","principals":["x"],"subjects":["agent:*"]}]`, "subjects belong to profile"},
+		"a profile is native or foreign":             {`[{"name":"a","version":"1","principals":["x"],"profile":"other"}]`, "profile is"},
+		"every identity is not a grant":              {`[{"name":"a","version":"1","principals":["x"],"profile":"foreign","subjects":["*"]}]`, "not an empty glob"},
+		"an assurance provider asks for no decision": {`[{"name":"a","version":"1","class":"assurance","keys":["k"],"profile":"foreign"}]`, "no profile"},
+	} {
+		if _, err := server.ParseProviders(tc.json); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := server.ParseProviders(`[{"name":"a","version":"1","principals":["x"],"profile":"native"}]`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestForeignRecordsVerifyAndValidateAgainstTheSchema(t *testing.T) {
+	f := foreignFixture(t)
+	for _, c := range []struct {
+		subject, tool string
+		extra         map[string]any
+	}{
+		{botSpiffeID, "chat.recv", nil},
+		{botSpiffeID, "chat.recv", map[string]any{"args_truncated": true}},
+		{botSpiffeID, "metrics.query", nil},
+		{botSpiffeID, "human.request", map[string]any{"args": map[string]any{"question": "?"}}},
+		{"agent:nobody", "chat.recv", nil},
+	} {
+		f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(c.subject, c.tool, c.extra)).want(t, 200, "")
+	}
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, "{").want(t, 200, "")
+	f.evaluate(prOpenAllowed, nil)
+	validate(t, f.records())
+}

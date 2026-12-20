@@ -332,6 +332,26 @@ suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, su
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
 content.
 
+## The foreign-profile fields (revision 10: GW-2, OC-1)
+
+Optional fields, additive (`x-clearance-revision` is 10; the `schema` string is unchanged, so a record is still
+`clearance.evidence/v1`), one revision for the foreign profile ([core.md](core.md#the-foreign-profile-gw-2)) and for
+trace correlation:
+
+| Field | Group | On | Tag |
+|---|---|---|---|
+| `profile` | decision | a decision made for a gateway registered with `profile: foreign`; absent on a native one | verified |
+| `skipped_rules` | decision | the same: `[{rule, name, reason}]`, each rule not evaluated because it reads a gateway's session (`reason: foreign-profile`) | verified |
+| `args_complete` | decision | the same: `false` when the gateway sent a partial body (a rule that needs the arguments then denies) | claimed |
+| `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
+| `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
+| `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
+
+On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
+the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `trace_id`, `span_id`
+and `business_ref` are claimed and never feed a rule or a control assertion. This revision declares them; the core does not
+yet read them from a request.
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field

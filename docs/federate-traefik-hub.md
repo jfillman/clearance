@@ -199,37 +199,32 @@ spec:
             body: '{{ .Decision | toJson }}'   # Clearance's context: rule id and hint
 ```
 
-Where it fails today:
+Where it failed, and what the foreign profile (GW-2, [core.md](core.md#the-foreign-profile-gw-2)) changed:
 
 1. **Discovery.** Traefik documents `pdpEndpoint` as the PDP's AuthZEN configuration endpoint (its example is
    OpenFGA's `/.well-known/authzen-configuration/<store>`), which is AuthZEN 1.0 §9 metadata. Hub reads
    `access_evaluation_endpoint` from it (inferred from the spec: Traefik does not say which field it reads). The
-   core serves no `/.well-known/authzen-configuration`, so Hub cannot find `/access/v1/evaluation`.
-2. **The request.** The core's evaluation is AuthZEN-shaped but strict. It requires `subject.type: principal` with
-   `properties.kind` and `properties.tier_ceiling`, `context.now`, and the gateway's session state for the rules
-   that read it. Traefik's mapping has `subject.type` and `subject.id` but no `subject.properties`, and its roots
-   (`token`, `request`, `params`) give no clock. Hub's default MCP mapping (`subject.type: identity`, `action.name:
-   tools/call`, `context.agent` as a string) is refused outright. `premise_test.go` pins both.
-3. **Authentication.** The core accepts only a registered provider's bearer token. Hub sends static headers from a
-   Secret and does not refresh them, so the only fit is a long-lived token. That breaks Clearance's rule of
-   audience-bound projected tokens.
-4. **Failure behaviour.** A 400 from the core is a PDP error to Hub, which answers 500, not the deny response. So
-   denials would not be structured even if the request got through.
+   core now serves `/.well-known/authzen-configuration` without authentication.
+2. **The request.** The core's native evaluation is AuthZEN-shaped but strict: it requires `subject.type: principal` with
+   `properties.kind` and `properties.tier_ceiling`, `context.now`, and the gateway's session state. Traefik's mapping
+   has `subject.type` and `subject.id` but no `subject.properties`, and its roots (`token`, `request`, `params`) give no
+   clock. A provider registered with `profile: foreign` is decided without them: the agent's kind and tier come from
+   its definition, the clock is the core's, and the session rules are skipped and recorded as such. Hub's default MCP
+   mapping (`subject.type: identity`, `action.name: tools/call`, `context.agent` as a string) decides.
+   `premise_test.go` pins both shapes, deciding under the foreign profile and still refused by the native one.
+3. **Authentication. Still open.** The core accepts only a registered provider's bearer token. Hub sends static headers
+   from a Secret and does not refresh them, so the only fit is a long-lived token. That breaks Clearance's rule of
+   audience-bound projected tokens. Client-certificate authentication (ADR 0009 decision 2) is not built yet.
+4. **Failure behaviour.** A 400 from the core was a PDP error to Hub, which answers 500, not the deny response. For a
+   foreign provider every refusal, an unparsable request included, is now a 200 with `decision: false`, so the
+   denial is structured.
 
 What does work: the response. `{"decision": bool, "context": {...}}` is the AuthZEN 1.0 shape. If Hub tolerates the
 extra top-level `decision_id` and `record` fields (Unverified), `.Decision` in `onDenyResponse` would render
 Clearance's rule id and hint.
 
-Closing the gap is a core change and a separate package. It would add three things:
-
-- a foreign-PEP evaluation profile: plain AuthZEN 1.0 subject, action and resource; the subject's tier and kind
-  resolved by the core from its directory; the clock taken from the core; no session state, so session rules are
-  skipped and recorded as such;
-- `/.well-known/authzen-configuration` metadata;
-- an authentication path Hub can use, such as mTLS by `clientConfig.tls` or a short-lived token Hub can refresh.
-
-[ADR 0009](adr/0009-foreign-enforcement-points.md) records the design for it. This package did not build it. The core's server and its gate were being changed in parallel, and the card's done
-bar is the recorded-format test.
+What remains is item 3: an authentication path Hub can use, such as mTLS by `clientConfig.tls` or a short-lived token Hub
+can refresh. [ADR 0009](adr/0009-foreign-enforcement-points.md) records the design.
 
 ## Sources
 

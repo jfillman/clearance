@@ -296,7 +296,7 @@ func (s *Server) mountServices() {
 func unauthenticated(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" || r.URL.Path == "/v1/statement-keys" ||
-		r.URL.Path == "/v1/ledger/keys" || r.URL.Path == "/v1/ledger/vkeys"):
+		r.URL.Path == "/v1/ledger/keys" || r.URL.Path == "/v1/ledger/vkeys" || r.URL.Path == "/.well-known/authzen-configuration"):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/github/webhook":
 		return true // the payload's HMAC signature authenticates it (githubapp.App.Accept)

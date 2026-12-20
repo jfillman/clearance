@@ -43,6 +43,21 @@
         ],
         "type": "object"
       },
+      "AuthzenConfiguration": {
+        "properties": {
+          "access_evaluation_endpoint": {
+            "type": "string"
+          },
+          "policy_decision_point": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_evaluation_endpoint",
+          "policy_decision_point"
+        ],
+        "type": "object"
+      },
       "BackdateRefusal": {
         "properties": {
           "affected_receipts": {
@@ -412,6 +427,9 @@
               "$ref": "#/components/schemas/DecideProblem"
             },
             "type": "array"
+          },
+          "reason": {
+            "type": "string"
           },
           "rule": {
             "type": "string"
@@ -5524,6 +5542,57 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/authzen-configuration": {
+      "get": {
+        "operationId": "getAuthzenConfiguration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthzenConfiguration"
+                }
+              }
+            },
+            "description": "the metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is not valid (strict decoding, or a field the route refuses)"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "hosted-recorder mode: the core records and makes no decisions (code not-in-this-mode)"
+          }
+        },
+        "security": [],
+        "summary": "AuthZEN 1.0 PDP metadata (policy_decision_point, access_evaluation_endpoint) for a gateway to find POST /access/v1/evaluation by. No authentication. The URLs name where the request arrived.",
+        "x-clearance-auth": "none",
+        "x-clearance-max-body": 65536
+      }
+    },
     "/access/v1/evaluation": {
       "post": {
         "operationId": "evaluate",
@@ -5624,7 +5693,7 @@
             "bearer": []
           }
         ],
-        "summary": "Decide one AuthZEN access evaluation (tool.call, session.spawn, session.open, model.call) and record the decision in the evidence chain, sealed by the core. The answer carries decision_id, the record's seq, for the outcome route.",
+        "summary": "Decide one AuthZEN access evaluation (tool.call, session.spawn, session.open, model.call) and record the decision in the evidence chain, sealed by the core. The answer carries decision_id, the record's seq, for the outcome route. A provider registered with profile foreign sends a plain AuthZEN 1.0 request instead (ForeignRequest: subject.id the agent's identity, action.name tools/call, resource.id the tool, no context.now) and every refusal of it, an unparsable request included, is a 200 with decision false and a reason code in context.reason, not a 400 (docs/core.md, The foreign profile).",
         "x-clearance-auth": "provider",
         "x-clearance-max-body": 8388608
       }

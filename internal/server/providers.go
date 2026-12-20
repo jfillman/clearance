@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/observe"
 	"github.com/jfillman/clearance/internal/pycompat"
@@ -68,6 +69,12 @@ type Provider struct {
 	// A provider whose routes are sync.entries, whose kinds are audit.event alone and which has no definitions, targets or
 	// protection is an appender and nothing else: it cannot ask for a decision or write any other record.
 	Routes []string `json:"routes,omitempty"`
+	// Profile is the request profile of POST /access/v1/evaluation: "" or "native" (the gateway keeps session state and
+	// sends it) or "foreign" (a gateway that keeps none: a plain AuthZEN 1.0 request, ADR 0009).
+	Profile string `json:"profile,omitempty"`
+	// Subjects are a foreign provider's globs of the agent identities it may assert (subject.id of an evaluation); any
+	// other identity is denied. Required with profile foreign, and only then.
+	Subjects []string `json:"subjects,omitempty"`
 }
 
 // The provider classes.
@@ -81,6 +88,12 @@ const RouteSyncEntries = "sync.entries"
 
 // MaxRecipientKeys is how many keys an assurance provider registers (a key in use and the ones being rotated).
 const MaxRecipientKeys = 8
+
+// Foreign reports whether the provider asks for decisions with the foreign profile (ADR 0009).
+func (p *Provider) Foreign() bool { return p.Profile == decide.ProfileForeign }
+
+// mayAssert says whether the provider may name identity as the agent it speaks for.
+func (p *Provider) mayAssert(identity string) bool { return pycompat.MatchAny(identity, p.Subjects) }
 
 // Assurance reports whether the provider is an assurance provider (a recipient of packets).
 func (p *Provider) Assurance() bool { return p.Class == ClassAssurance }
@@ -149,6 +162,13 @@ func ParseProviders(v string) ([]Provider, error) {
 			}
 			seen[p.Name] = true
 			continue
+		case p.Profile != "" && p.Profile != decide.ProfileNative && p.Profile != decide.ProfileForeign:
+			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: profile is %q or %q", i, decide.ProfileNative, decide.ProfileForeign)
+		case p.Foreign() && len(p.Subjects) == 0:
+			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: profile %q needs subjects: the globs of the agent identities it "+
+				"may assert (a foreign gateway with none could name no agent)", i, decide.ProfileForeign)
+		case !p.Foreign() && len(p.Subjects) > 0:
+			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: subjects belong to profile %q", i, decide.ProfileForeign)
 		case len(p.Keys) > 0:
 			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: keys are an assurance provider's (class %q)", i, ClassAssurance)
 		case len(p.Principals) == 0:
@@ -158,6 +178,12 @@ func ParseProviders(v string) ([]Provider, error) {
 		case p.Conformance != "" && !evidence.ConformanceRx.MatchString(p.Conformance):
 			return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: conformance %q is <suite>/v<n>[@YYYY-MM-DD], e.g. clearance-conformance/v1@2026-11-03",
 				i, p.Conformance)
+		}
+		for _, g := range p.Subjects {
+			if g == "" || g == "*" {
+				return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: subjects names globs of the agent identities the provider may "+
+					"assert, not an empty glob or \"*\" (every identity)", i)
+			}
 		}
 		for _, g := range p.Principals {
 			if g == "" {
@@ -228,6 +254,8 @@ func checkAssurance(i int, p *Provider) error {
 			"it reads a packet under the credential a subscriber gave it", i)
 	case p.Kinds != nil || p.Definitions || len(p.Targets) > 0 || len(p.Protection) > 0 || p.IntentCapture != "" || p.Conformance != "":
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider takes name, version and keys only", i)
+	case p.Profile != "" || len(p.Subjects) > 0:
+		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider asks for no decision: it has no profile or subjects", i)
 	case len(p.Routes) > 0:
 		return fmt.Errorf("CLEARANCE_PROVIDERS[%d]: an assurance provider has no routes: it is not an appender", i)
 	case len(p.Keys) == 0 || len(p.Keys) > MaxRecipientKeys:

@@ -36,7 +36,8 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 
 | Route | Who may call | What it does |
 |---|---|---|
-| `POST /access/v1/evaluation` | a registered provider | Decide one AuthZEN 1.0 access evaluation (`tool.call`, `session.spawn`, `session.open`, `model.call`) and record the decision, sealed by the core. |
+| `POST /access/v1/evaluation` | a registered provider | Decide one AuthZEN 1.0 access evaluation (`tool.call`, `session.spawn`, `session.open`, `model.call`) and record the decision, sealed by the core. A provider registered with `profile: foreign` sends a plain AuthZEN request instead and always gets a 200 ([the foreign profile](#the-foreign-profile-gw-2)). |
+| `GET /.well-known/authzen-configuration` | anyone | AuthZEN 1.0 PDP metadata: `policy_decision_point` and `access_evaluation_endpoint`, the URLs of the request that asked (the scheme is `https` for a TLS request or one a proxy forwarded with `X-Forwarded-Proto: https`). Beta. See [the foreign profile](#the-foreign-profile-gw-2). |
 | `POST /v1/decisions/{id}/outcome` | the provider that asked for the decision | The call's result, effect (a pull request's receipt) and receipt, once per allowed decision. |
 | `POST /v1/records` | a registered provider | One of the provider's own records: `session.open`, `run.launch`, `run.delete`, `run.finish`, `human.answer`, `session.freeze`, `session.end`, `trigger.hold`, `trigger.release`, `tool.call` (an outage read, `coverage-unavailable`), `deploy.outcome` (with `release: {id}`, and the gate sets the named change's `outcome`: [gate.md](gate.md#the-release-record-join-g-argo-6-built)), `deploy.exception`, `deploy.degraded` (the last two checked and acted on by the gate, C-6: [gate.md](gate.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)), `federated.decision` (another gateway's PDP decision, observed by a federated source such as the [Traefik Hub adapter](federate-traefik-hub.md); Unverified), and, for a provider registered for them, the observation kinds `observation`, `assessment`, `resolution`, `observation.health` ([evidence.md](evidence.md#observations-clearanceevidencev11-o-1)) and `grc.push`, `grc.report` (what the [GRC push](grc-push.md) sent to a hub; claimed). A record that names its own event (`source.event_id`) is de-duplicated: a repeat answers `200` with the first record's reference and `duplicate: true`. |
 | `PUT /v1/definitions` | the provider registered with `definitions: true` | The provider's whole set of cluster-pinned agent definitions replaces the core's; its optional `bundled` list is the definitions that ship with the provider itself. The core decides each pin and records each change once (`definition.load`, `definition.unload`, `definition.reject`). |
@@ -96,6 +97,66 @@ A JSON array (at most 64 KiB), strictly decoded. Without it no caller may evalua
   record the provider writes as `provider.conformance`, the field the v1 schema reserved. Records written before
   the field was set, and the core's own records, have none. The registration says it; the core does not run the
   suite.
+- `profile` is `native` (the default) or `foreign`: the request profile of `POST /access/v1/evaluation` for this
+  provider ([the foreign profile](#the-foreign-profile-gw-2)). `subjects` are the globs of the agent identities a
+  `foreign` provider may assert as `subject.id`; it is required with `foreign` (and `*` is refused: that would be every
+  identity), and refused without it. An assurance provider has neither. Beta.
+
+### The foreign profile (GW-2)
+
+Beta; [ADR 0009](adr/0009-foreign-enforcement-points.md) is the design. A gateway that keeps no session state, and
+cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.0 policy enforcement point), asks
+`POST /access/v1/evaluation` with a plain AuthZEN request. The provider is registered with `"profile": "foreign"` and
+`subjects`; the decision function is the one the native profile uses.
+
+```json
+{"subject": {"type": "identity", "id": "spiffe://example.org/ns/agents/sa/bot"},
+ "action": {"name": "tools/call", "properties": {"args": {"query": "up"}, "args_truncated": false}},
+ "resource": {"type": "tool", "id": "catalog.read"},
+ "context": {"agent": "anything the gateway maps"}}
+```
+
+- **The request** is read leniently: `subject.type` is any string and is not used, a field the core does not know is
+  ignored, there is no `context.now`. `subject.id`, `action.name` and `resource.id` are required. `action.name` is
+  `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
+  `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
+  (same two places) says the gateway sent only part of them.
+- **The agent.** `subject.id` is the agent's identity as the gateway verified it, and the record says the gateway
+  asserted it (`principal` is claimed; the verified `caller` names the gateway). It must match one of the provider's
+  `subjects` globs. The core resolves it to a loaded agent definition: a SPIFFE ID `spiffe://<trust-domain>/ns/<ns>/sa/<sa>`
+  to the definition whose `identity.serviceAccount` is `<ns>/<sa>`, and any other identity to the definition whose
+  `identity.subjects` (a new optional list of exact strings, [schema](../schemas/agent-definition.schema.json)) lists it.
+  No definition, or two, is a deny (`unknown-agent`, `ambiguous-agent`). The agent's kind, tier ceiling, tools, repository
+  and path scope and profile sections come from the definition; the clock is the core's.
+- **What is not evaluated.** The rules that read a gateway's session are skipped: `R004` (session expiry), `R005`
+  (breaker), `R009` (tool-call budget), `R010` (GitHub budget) and `R011` (pull-request budget). The record lists each
+  in `skipped_rules` with the reason `foreign-profile`. Tiers, tripwires, tool grants, path, repository, service and
+  field scope, policy bundles and their documents apply as for any call. A bundle's own rule that reads session state
+  reads a session with the definition's limits and nothing used.
+- **A call that needs a person is refused**, as `approval-required`: a gateway that cannot wait cannot hold the call.
+  Today that is `human.request`, the tool that waits for a person's answer.
+- **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
+  reads a repository, writes files or targets an environment), the decision is a deny, `args-truncated`. The record's
+  `args_complete` says `false` either way.
+- **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
+  `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request
+  the core cannot parse (`unparsable-request`). The `reason` is one of `unparsable-request`, `unsupported-action`,
+  `subject-not-permitted`, `unknown-agent`, `ambiguous-agent`, `args-truncated`, `approval-required`, `not-recorded` (the
+  decision could not be recorded, so it is a deny), or the name of the rule that refused (`tool-not-permitted`,
+  `above-ceiling`, ...), which also gives `rule` (`R006`). An authentication failure stays 401 or 403: it is not a
+  decision, and the gateway's own fail-closed setting applies. The answer carries `decision_id` and `record` as the
+  native one does; `context.spend` is empty.
+- **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (a refusal's code),
+  `args_complete` (claimed: the gateway's statement), `outcome_state: not-observed` (the gateway sees only the request)
+  and no session or task. Every refusal is recorded, an unknown agent and an unparsable request included
+  (`tool: foreign.unparsable`). The new fields are evidence-schema revision 10
+  ([evidence.md](evidence.md#the-foreign-profile-fields-revision-10-gw-2-oc-1)).
+- **Discovery.** `GET /.well-known/authzen-configuration` needs no authentication and answers
+  `{"policy_decision_point": "https://<host>", "access_evaluation_endpoint": "https://<host>/access/v1/evaluation"}`
+  for the host the request named. It is not cached (`Cache-Control: no-store`).
+- **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2) and the
+  `clearance-extauthz` adapter. A foreign gateway authenticates as any provider does, with a workload token the core
+  accepts.
 
 ### Decisions, outcomes and records
 

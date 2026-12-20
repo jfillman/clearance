@@ -191,7 +191,10 @@ type EvaluationResponse struct {
 
 // DecisionContext explains the decision.
 type DecisionContext struct {
-	Rule     string    `json:"rule,omitempty"` // empty on an allow
+	Rule string `json:"rule,omitempty"` // empty on an allow
+	// Reason is a refusal's code for a foreign caller (ReasonUnknownAgent, ..., or the refusing rule's name). Never set
+	// for the native profile.
+	Reason   string    `json:"reason,omitempty"`
 	Name     string    `json:"name,omitempty"`
 	Message  string    `json:"message"`
 	Hint     string    `json:"hint,omitempty"`
