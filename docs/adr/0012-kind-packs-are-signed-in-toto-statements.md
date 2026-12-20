@@ -1,5 +1,5 @@
 ---
-summary: "A kind pack is signed as a DSSE in-toto Statement v1 with predicate type https://clearancehq.dev/kind-pack/v1 whose one subject is the pack file's sha256; stock cosign can sign one."
+summary: "Kind packs are signed as DSSE in-toto Statement v1, predicate type kind-pack/v1, one subject: the pack file's sha256. Stock cosign signs them."
 brief: >-
   The core loads third-party subject kinds from packs, so it needs one signing format that it verifies and that
   authors can produce with tools they already have. A pack's Sigstore bundle sits beside it as
