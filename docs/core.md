@@ -1,3 +1,19 @@
+---
+summary: "Reference for the Go core, the single clearance binary: subcommands, API routes, configuration, tokens, attestations, ledger, sync, decision engine, policy bundles and store."
+brief: >-
+  The core is one static Go binary that decides and records, enforces nothing and holds no session; it replaced
+  the Python package in 0.30.0. The page covers every subcommand and the core's routes, among them POST
+  /access/v1/evaluation, POST /v1/records and the gate's /v1/clearances routes, then configuration and metrics.
+  It describes fresh sign-in, the clearance token (built; its consumers are still being added), change
+  attestations (keyless tested against fakes only), the evidence ledger with its witness and key rotation, the
+  sync sender and receiver, and the hosted-recorder mode. It ends with the CEL decision engine, policy bundles,
+  database and workload authentication, other issuers' key sets, the Postgres store with its one writer and
+  chain-suspect state, and building and testing. A KMS signer is not built.
+audience: [operate, author, audit]
+depth: 3
+component: core
+---
+
 # The Go core (`clearance`)
 
 **Status: Built and deployed.** The Go core is the only Clearance there is. It was written in this repository (R-1
@@ -59,6 +75,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | `GET /v1/protection` | the agent that reports a cluster (its own cluster, and the static list), or an admin; any other provider 403 | The pairs each cluster reported, how old each report is and whether it is stale (older than 15 minutes). Staleness is shown only: the core keeps acting on the last report. |
 | `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's rendered manifests, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Publishing declared targets in the provider protocol](provider-protocol.md#publishing-declared-targets). |
 | `POST /v1/definitions/review` | a verifier, a person, or a delegate naming one | Would Clearance load this agent definition, and how much more may its agent do (the definition-change tier). Stateless, unrecorded. |
+| `POST /v1/clearance-policy/explain` | a person, or a delegate naming one (the readers of `GET /v1/clearance-policy`) | Beta. What the baseline tier rules make of a change description (`manifest-tree` or `terraform-plan`): the tier and every rule that set one, with what each fired on. Stateless: nothing is registered, recorded or cleared, and a hosted recorder answers 501; not `GET /v1/policy/explain`, which dry-runs an agent's tool call. A repository's `clearance.yaml`, the changed paths, the proposer and the checks are not part of it. Another kind is `DG-UNBOUND` until kind packs load. [change-description.md](change-description.md#explain-lint-and-test-beta). |
 | `POST /v1/provenance` | a verifier | The agent-identity and agent-scope verdicts for a pull request, recorded as `provenance.verify`. |
 | `POST /v1/github/webhook` | GitHub (HMAC signature, no bearer token) | The Clearance GitHub App ([provenance-app.md](provenance-app.md)). |
 | `GET /healthz`, `GET /readyz` | anyone | Up; the store answers and the policy is loaded. `/readyz` also reports `indexes` `{warm, revocations, receipts, failed_attempts}`: the packet routes answer 503 until the indexes they rely on are read, but the core stays ready ([assurance.md](assurance.md#revocation)). |

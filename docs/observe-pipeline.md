@@ -1,4 +1,19 @@
-# The observation pipeline (O-2)
+---
+summary: "The pipeline that turns raw audit and cloud events into assessments, change transactions and exceptions for the evidence record."
+brief: >-
+  The observation pipeline, internal/observe/pipeline, takes raw events a collector reads, such as Kubernetes
+  audit events or CloudTrail records, and produces what the evidence record holds: an assessment per surviving
+  event, one change transaction per change, and one exception per thing that needs a person. It reads no cluster
+  and calls no API; a collector supplies the events and backs the lookups, then posts the results through POST
+  /v1/records. The stages are Normalize, Scope, Noise, Attribute, Classify and Correlate. The page describes
+  each stage, operations on monitoring, the cost limit and failing closed, and replaying recorded events.
+audience: [author, operate]
+depth: 3
+component: observe
+ids: [O-2]
+---
+
+# The observation pipeline
 
 The pipeline turns the raw events a collector reads (Kubernetes audit events, CloudTrail records) into the things the
 evidence record holds: an assessment per surviving event, one change transaction per change, one exception per thing

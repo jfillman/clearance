@@ -33,7 +33,7 @@ func pack() map[string]any {
 			map[string]any{"name": "db:grant", "types": []any{"grant.*"}, "when": "true", "tier": 3, "class": []any{"privilege"}},
 		},
 		"changeRules": []any{
-			map[string]any{"name": "db:targeted", "when": "change.subject.facts.targeted", "raise": 1, "floor": 2},
+			map[string]any{"name": "db:targeted", "when": "has(change.subject.facts.targeted) && change.subject.facts.targeted", "raise": 1, "floor": 2},
 			map[string]any{"name": "db:many", "when": "size(change.items) > 50", "tier": 2},
 		},
 		"consistency": []any{map[string]any{"name": "db:engine", "expr": "has(change.subject.facts.engine)", "message": "the engine is named"}},
@@ -102,7 +102,7 @@ func TestTheKindSchemaMatchesTheParser(t *testing.T) {
 		"the example pack":              pack(),
 		"manifest-tree":                 builtin(ManifestTree, nil),
 		"terraform-plan":                builtin(TerraformPlan, nil),
-		"a first-party name":            with(func(m map[string]any) { m["name"] = "dev.clearance.db-migration" }),
+		"a first-party name":            with(func(m map[string]any) { m["name"] = "dev.clearancehq.db-migration" }),
 		"a star with defaultTier 2":     with(func(m map[string]any) { m["defaultTier"] = 2; m["itemTypes"] = []any{map[string]any{"type": "*"}} }),
 		"terraform-plan v2 on merkle/1": builtin(TerraformPlan, func(m map[string]any) { m["version"] = 2; m["root"] = "merkle/1" }),
 		"no rules":                      with(func(m map[string]any) { delete(m, "itemRules"); delete(m, "changeRules"); delete(m, "consistency") }),

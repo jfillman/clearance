@@ -1,4 +1,21 @@
-# The Traefik Hub adapter (C-9)
+---
+summary: "An unverified adapter that reads Traefik Hub's Transparency Log records into Clearance's evidence, and why Hub cannot yet use Clearance as its decision point."
+brief: >-
+  Traefik Labs announced the Sovereign Trust Plane as three capabilities in Traefik Hub. The adapter reads Hub's
+  Transparency Logs records in the format Traefik Labs publishes and writes them as federated.decision records
+  on the runtime boundary, with only the provider and timestamp verified and the rest claimed. It is built and
+  tested against that published format, but no record from a running Hub has been read, so it is Unverified; the
+  live check waits for a Hub licence with the Transparency Logs feature or a partner. The second half, using
+  Clearance as Hub's policy decision point, is also unverified, and today the answer is no: Hub cannot use
+  Clearance's evaluation endpoint without changes on Clearance's side. The page covers the record format,
+  running it, what is not verified, and its sources.
+audience: [evaluate, author]
+depth: 3
+component: agent-path
+ids: [C-9]
+---
+
+# The Traefik Hub adapter
 
 **Status: Unverified.** The adapter is built and tested against the record format Traefik Labs publishes, but no
 record from a running Traefik Hub has been read yet. The live check waits for a Hub licence with the Transparency

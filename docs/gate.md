@@ -1,3 +1,19 @@
+---
+summary: "The deployment gate: tiers, who clears, enforcement, outage policy, exceptions and the Argo CD agent. Mostly reviewed design; its status line is under review."
+brief: >-
+  The page keeps the deployment gate's design as reviewed on 2026-10-31 and adds sections headed Built as pieces
+  landed, so most of it is design history. Its opening status line is dated v0.30.0 and is out of date; it is
+  under review, and the split of this page (DOC-6) takes it. A change gets tier 0 to 3 from the rendered diff.
+  Tiers 0 and 1 clear by policy; tier 2 needs one owner-group person; tier 3 needs two people, one from an
+  outside group, never the proposer or a source author. A holding change expires after seven days and a new head
+  supersedes it. Built sections cover the clearance token, protected environments and the outage policy,
+  exceptions, break-glass, the signed grant feed, the Argo CD agent, the grant-expiry webhook and the Terraform
+  plan subject. Several live checks are listed as not yet run.
+audience: [author, operate]
+depth: 3
+component: gate
+---
+
 # The deployment gate (Clearances): design pass, 2026-10-31
 
 Status (v0.30.0): **phase 1a built** (the gate's core, v0.19.0; in Go since R-1c), fed by the CI system's
@@ -1810,7 +1826,7 @@ A change carries one or more of the six, sorted, in `operational_class`; `class_
 deny, expire, revoke, answer, outcome, exception and degraded records), verified (the core computes them from the diff
 it holds) and stored on the change, so a record says which mapping computed it.
 
-**The mapping is data**: `internal/gate/opclass.json`, embedded, versioned. It holds the Kubernetes kinds, field
+**The mapping is data**: `internal/opclass/opclass.json`, embedded, versioned. It holds the Kubernetes kinds, field
 pointers (`securityContext`, `secretKeyRef`, `volumeClaimTemplates`, ...), path globs and Terraform resource-type
 globs, each with its classes. Changing it bumps `version`; the tier rules (classify.go, terraform.go) are untouched.
 A changed or added or removed object of a kind the mapping does not name is `availability` (the fallback): a

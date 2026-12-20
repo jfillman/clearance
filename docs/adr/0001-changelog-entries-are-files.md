@@ -1,3 +1,17 @@
+---
+summary: "Decision: each pull request adds its changelog entry as one file under changes/, so parallel pull requests no longer conflict."
+brief: >-
+  Pull requests used to add a line under Unreleased in CHANGELOG.md, so parallel pull requests conflicted and an
+  old branch merged after a release could write into a section that had already shipped. The decision is that a
+  pull request adds its entry as one file, changes/section/short-name.md, where the section is one of breaking,
+  added, changed, deprecated, removed, fixed or security. The file holds the entry as it should read. Nobody
+  edits CHANGELOG.md or the Unreleased heading in a feature pull request, and a test enforces it. The release PR
+  generates the version's section from the waiting files and deletes them.
+audience: [author]
+depth: 3
+component: overview
+---
+
 # 0001. Changelog entries are one file per change
 
 ## Status

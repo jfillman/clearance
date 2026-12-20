@@ -1,3 +1,17 @@
+---
+summary: "Reference for the person CLI, clearance or clr: sign in, read, clear and deny, plus operator commands for upgrade, chain, restore and support."
+brief: >-
+  The person commands in the one clearance binary call the read API with your own ID token, so the API sees you,
+  never a delegate, and shows what a portal's Clearance pages would. Writes (clear, deny, resolve, break-glass)
+  go to the core with the same token. The page covers installing the clr alias, configuration, signing in, the
+  command list, and the exit codes. It also documents operator commands: upgrade check, chain verify and chain
+  clear-suspect, restore verify and support-bundle (both beta), and trust-root build. It ends with examples, the
+  writes in detail, and the server side of the API.
+audience: [operate]
+depth: 3
+component: api-cli-web
+---
+
 # The person CLI (`clearance`, alias `clr`)
 
 Using Clearance without a portal: sign in, read, and write. It is the existing `clearance` binary
@@ -273,6 +287,22 @@ A run that reaches a verdict ends with `PASS: ...` or `FAIL: ...`. A policy file
 | 0 | the chain verifies and every witness holds the database's checkpoint (or, with `--no-witness`, the chain verifies and the database holds no witnessed checkpoint) |
 | 1 | a finding (recorded, or not recorded when the marker write failed), a check that could not be confirmed, a bad record, markers that cannot be read, or an error reading the policy or the database (no verdict line then) |
 | 2 | usage error: no `--dsn` and no `$CLEARANCE_DSN`, neither or both of `--witness-policy` and `--no-witness`, a stray argument, or a `--timeout` that is not positive |
+
+## `clearance kinds lint` and `clearance gate test` (beta)
+
+**Beta**: both run on files, offline, with no core and no sign-in. See [the change description](change-description.md#explain-lint-and-test-beta).
+
+```
+clearance kinds lint <pack.json>...
+clearance gate test --kind <pack.json> --input <description.json>
+```
+
+`kinds lint` checks each pack against `schemas/kind.schema.json`, compiles the CEL of every rule with the kind library,
+checks each rule's `class` against the operational classes, and runs the pack's fixture tests. It prints one block per
+pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
+to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
+built-in kind it prints the bound items only: those tiers are the core's code, and
+`POST /v1/clearance-policy/explain` gives them.
 
 ## `clearance support-bundle` (beta)
 

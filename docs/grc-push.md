@@ -1,4 +1,19 @@
-# GRC push, Vanta first (P-4)
+---
+summary: "clearance-grc pushes a summary of each production change and a daily coverage report to a GRC hub, Vanta first, as evidence items linking back."
+brief: >-
+  clearance-grc sends a summary of each production change, and a daily coverage report, to a GRC hub as evidence
+  items that link back to Clearance, which keeps the signed record. Because a Vanta sync replaces the whole set,
+  anything a push leaves out is deleted there, so clearance-grc never sends a set it cannot vouch for; every
+  guard against a short set, such as a failed read, a bad filter or a cap, is tested. The page lists every field
+  sent, the hub contract, configuration, how to run it against a Vanta sandbox, testing against the mock, and
+  known limits. It is built against a fake Vanta and has not been run against a real tenant.
+audience: [operate, audit]
+depth: 3
+component: trust
+ids: [P-4]
+---
+
+# GRC push, Vanta first
 
 `clearance-grc` sends a **summary** of each production change, and a daily **coverage report**, to a GRC hub as evidence items
 that link back to Clearance. The signed record stays in Clearance; the hub holds a pointer, never a copy.

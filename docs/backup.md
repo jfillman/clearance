@@ -1,4 +1,19 @@
-# Backup, restore and the support bundle (N-11)
+---
+summary: "What a Clearance deployment must back up, how to restore and check a restore before the core starts, a restore drill, and the support bundle."
+brief: >-
+  The PostgreSQL database is the evidence: it holds the hash-chained records, so back it up first. The page
+  lists each thing to back up, where it lives as a chart value or Secret, why, and what is lost without it: the
+  database, the token signing key, the attestation key when it is a static key, and the ledger's log key.
+  Restoring is followed by clearance restore verify, which checks the restore before the core starts on it; a
+  restore drill lets you rehearse the whole procedure. The last section covers the support bundle for a support
+  case. Restore verify and support-bundle are beta, so their flags and output may change in a minor release.
+audience: [operate]
+depth: 3
+component: install
+ids: [N-11]
+---
+
+# Backup, restore and the support bundle
 
 What a Clearance deployment must back up, how to restore it and check the restore before the core starts on it, a
 restore drill to rehearse that, and the support bundle for a support case.

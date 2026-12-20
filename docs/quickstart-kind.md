@@ -1,3 +1,19 @@
+---
+summary: "A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it."
+brief: >-
+  One script, hack/quickstart-kind.sh, creates a throwaway kind cluster and installs Argo CD, a Postgres, the
+  Clearance core and the clearance-cmp plugin. It makes a stand-in OIDC issuer and signs one token for
+  alice@example.test, so a laptop needs no real sign-in. It protects one Application, guestbook, which opts in
+  with the plugin name and the prod environment. The plugin renders it, hashes the tree and registers it; a tree
+  nobody has cleared in a protected environment holds for a person. You clear it as that person and the sync
+  goes through. Running the script again resumes where it stopped, and the cleanup argument deletes the cluster.
+  It needs kind, kubectl, helm 3.14 or later, openssl, curl, python3 and a container runtime with about 4 CPUs
+  and 8 GiB of memory.
+audience: [evaluate, operate]
+depth: 2
+component: install
+---
+
 # Quickstart: a protected Argo CD Application on kind
 
 About ten minutes, on a laptop, with nothing but containers: a throwaway [kind](https://kind.sigs.k8s.io/) cluster with

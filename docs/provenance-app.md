@@ -1,3 +1,18 @@
+---
+summary: "The Clearance GitHub App: check runs on pull requests, GitHub's deployment protection rule, and clearance register. Design pass, phases 1 to 2b built."
+brief: >-
+  Clearance decides whether a pull request is the one its agent opened and whether it stays inside that agent's
+  scope. The provenance App is Clearance's own GitHub App: a customer installs it, Clearance receives the
+  webhooks itself, posts its own check runs and answers GitHub's deployment protection rules from the deployment
+  gate. It is kept apart from the agents' App that opens pull requests, so the App that attests has no write
+  permission on contents, and it can replace a team's CI check. The page keeps the design as reviewed, then
+  records what is built: phase 1 check runs, phase 2a the protection rule, and phase 2b clearance register, the
+  CI step that registers what a workflow deploys. It runs self-hosted today.
+audience: [operate, author]
+depth: 3
+component: gate
+---
+
 # The Clearance provenance App: design pass, 2026-11-01
 
 Status (v0.26.1): **built**, phases 1 (v0.21.0), 2a (v0.22.0) and 2b (v0.23.0), and running as a

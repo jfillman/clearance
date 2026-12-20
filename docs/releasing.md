@@ -1,3 +1,18 @@
+---
+summary: "The maintainer procedure for cutting a release from main with a release PR and tag, and for cutting a patch release from a release branch."
+brief: >-
+  A release is a vX.Y.Z tag pushed by a maintainer. For a release from main, a release PR changes only VERSION,
+  the Python client's version file, CHANGELOG.md and the changes directory; the changelog tool writes the
+  version's section and deletes the waiting entries. After it merges and main's CI is green, the maintainer tags
+  that commit and pushes the tag. The release workflow checks that the tag, VERSION and the changelog section
+  agree, that no entry is left in changes, and that the commit is on main. A patch line carries patch releases
+  for an older minor from a protected release/X.Y branch cut from the X.Y.0 tag; fixes land on main first and
+  are cherry-picked.
+audience: [author]
+depth: 2
+component: install
+---
+
 # Cutting a release, and a patch release line
 
 A release is a `vX.Y.Z` tag pushed by a maintainer. `.github/workflows/release.yaml` publishes it (what it publishes:

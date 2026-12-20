@@ -1,3 +1,17 @@
+---
+summary: "Decision: while the core is 0.x, anything added or changed to a stable item makes a minor release; only fixes make a patch."
+brief: >-
+  Before 1.0, semantic versioning promises nothing, yet consumers need to know what a bump can contain, and
+  patch releases are what operators apply without reading. While the core is 0.x, a release is a minor when
+  anything was added or a stable item changed, meaning any added or changed changelog entry. It is a patch only
+  for fixes and security entries with no new surface. A breaking change to a stable item is a minor, with a
+  breaking entry and a note in the upgrade page; patch releases never break a stable item. Beta items may change
+  in any minor, and internal items carry no promise. From 1.0 a breaking change to a stable item is a major.
+audience: [author, operate]
+depth: 3
+component: install
+---
+
 # 0007. Semantic versioning while the version is 0.x
 
 ## Status

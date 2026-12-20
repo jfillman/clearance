@@ -1,4 +1,20 @@
-# The verification statement and the hosted verify page (P-3)
+---
+summary: "The verification statement and its hosted public verify page: one word, VERIFIED to REVOKED, with seven checks behind it, issued from one packet."
+brief: >-
+  A subscriber can hand a reviewer one link. The page says one word, VERIFIED, INCOMPLETE, FAILED, SUPERSEDED or
+  REVOKED, and behind a click shows seven checks, each run now with what it proves and does not. The statement
+  behind it is a signed, immutable public summary of one packet that anyone can check with clearance verify
+  --statement. The public route is the first Clearance route reachable without an identity, so it ships off,
+  with verifyPage.enabled false, until a security review pass signs it off. The page covers guardrails, issuing
+  a statement, configuration, offline checking, the format, what a statement publishes, keys over time, and
+  known limits. The hosted proof on a production hostname is a later gate.
+audience: [audit, operate]
+depth: 3
+component: trust
+ids: [P-3]
+---
+
+# The verification statement and the hosted verify page
 
 A subscriber hands a prospect, a carrier or a reviewer one link. The page at that link says one word, **VERIFIED**,
 **INCOMPLETE**, **FAILED**, **SUPERSEDED** or **REVOKED**, in one colour, and behind a click shows seven checks, each run

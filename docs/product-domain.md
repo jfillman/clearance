@@ -1,4 +1,20 @@
-# The product domain (N-7)
+---
+summary: "The product domain setting that derives Clearance's API group, labels, annotations and attestation type, and how a running install migrates to clearancehq.dev."
+brief: >-
+  Clearance still carries the names of the platform it was built in: the ClearanceGrant API group, the gate's
+  label and annotation prefix and the change-attestation predicate type. The chosen product domain,
+  clearancehq.dev, replaces them. One setting, the product domain, derives every name; no chart or program takes
+  a default, so every install must name its domain. A new install names clearancehq.dev. An existing install
+  names the legacy domain and keeps its names until it migrates. The migration runs in three reversible steps:
+  both CRD groups side by side, then the new group primary, then the new group only. Verifiers accept the legacy
+  predicate type forever, because signed packets already carry it. A test guards against new legacy names.
+audience: [operate]
+depth: 3
+component: install
+ids: [N-7]
+---
+
+# The product domain
 
 Clearance still carries the names of the platform it was built in: the ClearanceGrant API group and the gate's label and
 annotation prefix `clearance.hangar.io`, and the change-attestation predicate type
@@ -66,7 +82,7 @@ From the domain `D` (`clearance product-domain names --domain D` prints them):
 | API group of the ClearanceGrant CRD | `clearance.hangar.io` | `D` (`clearancegrants.clearance.example`) |
 | Gate label and annotation prefix | `clearance.hangar.io/` | `D/` (`clearance.example/rendered`, `/active`, ...) |
 | Change-attestation predicate type | `https://clearance.hangarplatform.dev/change-attestation/v1` | `https://D/change-attestation/v1` |
-| Reserved first-party kind prefix (SDK) | `dev.clearance.` (the SDK-1 placeholder) | the reverse of `D` plus a dot (`example.clearance.`) |
+| Reserved first-party kind prefix (SDK) | `dev.clearance.` (the legacy prefix; the default domain gives `dev.clearancehq.`) | the reverse of `D` plus a dot (`example.clearance.`) |
 | The SDK-1 schemas' `$id` base (from the compiled-in default only) | `https://clearance.hangarplatform.dev/schemas/` | `https://D/schemas/` |
 | Admission policies | `clearance-protected-writes`, `clearance-argocd-limits`, `clearance-grant-writer` | the same names with `.D` appended |
 

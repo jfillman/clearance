@@ -151,6 +151,16 @@
 .md-footer-meta { background-color: var(--clr-paper-2); }
 .md-footer { border-top: 1px solid var(--clr-rule); }
 
+/* The card-id label under a page title (front matter `ids`, rendered by overrides/partials/content.html). */
+.md-typeset .clr-ids {
+  margin: -.4rem 0 1.2rem;
+  font-family: var(--clr-mono);
+  font-size: .62rem;
+  letter-spacing: .04em;
+  color: var(--clr-soft);
+}
+.md-typeset .clr-ids code { background: none; padding: 0 .2em; color: var(--clr-muted); border: 1px solid var(--clr-rule); }
+
 /* Phones: keep the serif H1 in proportion. */
 @media screen and (max-width: 44.9375em) {
   .md-typeset h1 { font-size: 2.1em; }
