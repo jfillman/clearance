@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Install shapes: the core alone, and OpenShift</title>
+  <!--
+  Install shapes: the core alone, and OpenShift (the Argo CD plugin is install-argocd.html, split out for the
+  skill's budget). Source of docs/visuals/install-shapes.svg. Drawn with diagram-design (profile clearance-docs);
+  type: deployment. Checked against charts/clearance (templates/core.yaml, api.yaml, cnpg.yaml, web.yaml,
+  exposure.yaml; values.yaml), charts/clearance-argocd-agent (values-openshift-gitops.yaml), docs/install.md and
+  docs/install-openshift.md. The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Deployment · Install</p>
+    <h1>Install shapes: the core alone, and OpenShift</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="install-shapes-title install-shapes-desc">
+<title id="install-shapes-title">Install shapes: the core alone, and OpenShift</title>
+<desc id="install-shapes-desc">Two of the three ways to install Clearance; the third, with the Argo CD plugin, is the next diagram. The core alone, from the clearance chart: one core replica, the one writer of the evidence chain, and an api of two replicas that only reads, both on Postgres, which is your own or a CloudNativePG cluster; providers and people call them with a projected service-account token; a web UI, a Slack service and a GRC push are optional and off by default. OpenShift, a draft not yet run on a cluster: the same charts with podSecurity.ids platform, so the restricted-v2 SCC assigns the user ids and no custom SCC is needed; a Route instead of an Ingress; the plugin added through the ArgoCD resource of OpenShift GitOps; and NetworkPolicies that allow DNS on ports 53 and 5353.</desc>
+<defs>
+<marker id="m-install-shapes-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-install-shapes-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-install-shapes-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="24" y="72" width="656" height="312" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="64" width="223" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">THE CORE ALONE: CHART clearance</text>
+<rect x="704" y="72" width="232" height="312" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="716" y="64" width="121" height="16" rx="2" fill="#f2efe9"/>
+<text x="722" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">OPENSHIFT: DRAFT</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M232,136 L296,136" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-shapes-arrow)"/>
+<path d="M232,176 L256,176 Q264,176 264,184 L264,248 Q264,256 272,256 L296,256" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-shapes-arrow)"/>
+<path d="M232,312 L296,312" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-shapes-arrow)"/>
+<path d="M440,136 L536,136" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-shapes-arrow)"/>
+<path d="M440,280 L536,280" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-shapes-arrow)"/>
+<!-- Arrow labels -->
+<rect x="444.4" y="110" width="87.2" height="16" rx="2" fill="#f2efe9"/>
+<text x="488" y="122" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">READ-WRITE</text>
+<rect x="448.36" y="254" width="79.28" height="16" rx="2" fill="#f2efe9"/>
+<text x="488" y="266" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">READ-ONLY</text>
+<!-- Boxes -->
+<rect x="48" y="104" width="184" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="104" width="184" height="96" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="140" y="139.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Providers, people</text>
+<text x="140" y="156.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a projected token,</text>
+<text x="140" y="173.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">audience clearance</text>
+<rect x="296" y="104" width="144" height="96" rx="6" fill="#f2efe9"/>
+<rect x="296" y="104" width="144" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="368" y="130.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance core</text>
+<text x="368" y="147.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">one replica,</text>
+<text x="368" y="164.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the one writer</text>
+<text x="368" y="181.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">of the chain</text>
+<rect x="296" y="232" width="144" height="112" rx="6" fill="#f2efe9"/>
+<rect x="296" y="232" width="144" height="112" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="368" y="275.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance api</text>
+<text x="368" y="292.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">two replicas,</text>
+<text x="368" y="309.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">reads only</text>
+<path d="M536,112 A60,8 0 0 1 656,112 V336 A60,8 0 0 1 536,336 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M536,112 A60,8 0 0 0 656,112" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="596" y="215.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres</text>
+<text x="596" y="232.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">yours, or</text>
+<text x="596" y="249.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CloudNativePG</text>
+<rect x="48" y="264" width="184" height="80" rx="6" fill="#f2efe9"/>
+<rect x="48" y="264" width="184" height="80" rx="6" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="140" y="299.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Web UI, Slack, GRC</text>
+<text x="140" y="316.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">optional, off by default</text>
+<rect x="720" y="96" width="200" height="64" rx="6" fill="#f2efe9"/>
+<rect x="720" y="96" width="200" height="64" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="820" y="115.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The same charts</text>
+<text x="820" y="132.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">no custom SCC</text>
+<text x="820" y="149.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">podSecurity.ids: platform</text>
+<rect x="720" y="168" width="200" height="56" rx="6" fill="#f2efe9"/>
+<rect x="720" y="168" width="200" height="56" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="820" y="191.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">A Route</text>
+<text x="820" y="208.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">instead of an Ingress</text>
+<rect x="720" y="232" width="200" height="72" rx="6" fill="#f2efe9"/>
+<rect x="720" y="232" width="200" height="72" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="820" y="255.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">OpenShift GitOps</text>
+<text x="820" y="272.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plugin goes in</text>
+<text x="820" y="289.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the ArgoCD resource</text>
+<rect x="720" y="312" width="200" height="56" rx="6" fill="#f2efe9"/>
+<rect x="720" y="312" width="200" height="56" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="820" y="335.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">NetworkPolicy</text>
+<text x="820" y="352.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">DNS on 53 and 5353</text>
+<!-- Key -->
+<line x1="40" y1="408" x2="920" y2="408" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="436" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="424" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="436" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="163" y="424" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#838b93" stroke-width="1" stroke-dasharray="4,2"/>
+<text x="199" y="436" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Optional</text>
+<rect x="265" y="424" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="301" y="436" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<path d="M429,426 A10,3 0 0 1 449,426 V438 A10,3 0 0 1 429,438 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M429,426 A10,3 0 0 0 449,426" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="461" y="436" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Record</text>
+<path d="M514,432 H542" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-install-shapes-arrow)"/>
+<text x="550" y="436" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

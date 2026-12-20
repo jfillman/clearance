@@ -21,7 +21,7 @@ The five-minute version is [the agent path](start/the-agent-path.md); this page 
 ![The agent path: a gateway asks, Clearance decides and records, the gateway enforces](visuals/agent-path.svg)
 <figcaption>The agent path. Clearance is not the gateway: it answers and records, and the gateway enforces.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-The gateway sends POST /access/v1/evaluation with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records the decision before it answers; if it cannot record, it answers 503 and nothing is decided. An allow returns decision true with a decision_id and the spend to apply; a deny returns false with a stable rule id, a message and a hint. The gateway enforces the answer and then reports the outcome.
+The gateway sends POST /access/v1/evaluation with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records the decision before it answers (a model call to a deployment with no model routes is denied first, and not recorded); if it cannot record, it answers 503 and nothing is decided. An allow returns decision true with a decision_id and the spend to apply; a deny returns false with a stable rule id, a message and a hint. The gateway enforces the answer: only on decision true does it run the call, and then it reports the outcome.
 </details>
 </figure>
 

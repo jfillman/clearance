@@ -17,7 +17,7 @@ component: agent-path
 ![The agent path: a gateway asks, Clearance decides and records, the gateway enforces](../visuals/agent-path.svg)
 <figcaption>The agent path. Clearance is not the gateway: it answers and records, and the gateway enforces.</figcaption>
 <details class="clr-diagram-text"><summary>The diagram in words</summary>
-The gateway sends the request with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records before answering (except a model call to a deployment with no model routes, which is not recorded). An allow returns decision true with a decision_id and spend; a deny returns false with a rule and a hint. The gateway enforces, then reports the outcome.
+The gateway sends the request with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records before answering (except a model call to a deployment with no model routes, which is not recorded). An allow returns decision true with a decision_id and spend; a deny returns false with a rule and a hint. The gateway enforces: only on decision true does it run the call, and then it reports the outcome.
 </details>
 </figure>
 
