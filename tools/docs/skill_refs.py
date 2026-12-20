@@ -220,6 +220,8 @@ def _page_copy(p, url):
 
 
 def errors_reference(codes, url):
+    # The text stays as written in errors.yaml, not HTML-escaped: an assistant reads this file raw, and the site's
+    # escaping (hooks_errors.esc) would show it entities such as &lt;name&gt; for <name>.
     out = [NOTE.format(src="docs/errors.yaml"), "\n# Clearance error and refusal codes\n\n",
            "Every code Clearance raises, from docs/errors.yaml (the source of the pages at %se/<CODE>/). Find the "
            "code in the error or refusal (a refusal body carries it in `rule` or `error`, and the page's address in "
@@ -232,8 +234,7 @@ def errors_reference(codes, url):
         out.append("## %s\n\n%s\n\n" % (heading, about))
         for e in sorted(grouped[prefix], key=lambda x: x["code"]):
             out.append("### %s\n\n- Where you see it: %s\n- What it means: %s\n- The usual cause: %s\n- The fix: %s\n"
-                       "- Page: %s%s/%s/\n\n" % (e["code"], hooks_errors.esc(e["where"]), hooks_errors.esc(e["meaning"]),
-                                                 hooks_errors.esc(e["cause"]), hooks_errors.esc(e["fix"]), url,
+                       "- Page: %s%s/%s/\n\n" % (e["code"], e["where"], e["meaning"], e["cause"], e["fix"], url,
                                                  hooks_errors.OUT_DIR, e["code"]))
     return "".join(out).rstrip("\n") + "\n"
 

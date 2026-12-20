@@ -28,7 +28,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 401, with max_age and age in the body
 - What it means: The person's sign-in is older than this action allows, or no sign-in time was sent.
-- The usual cause: A write by a person (clear, deny, break glass, resolution and the like) needs a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_\* settings.
+- The usual cause: A write by a person (clear, deny, break glass, resolution and the like) needs a recent sign-in. The limit is set by the CLEARANCE_FRESH_AUTH_* settings.
 - The fix: Sign in again (clearance login), then repeat the action.
 - Page: https://docs.clearancehq.dev/e/DG-AUTH-NOT-FRESH/
 
@@ -204,8 +204,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 400 or 403
 - What it means: The action needs a person and the caller is not one.
-- The usual cause: The principal is a service account, or an on-behalf-of value does not name a person as user:&lt;name&gt;.
-- The fix: Call as a signed-in person, or name the person as user:&lt;name&gt; through a delegate.
+- The usual cause: The principal is a service account, or an on-behalf-of value does not name a person as user:<name>.
+- The fix: Call as a signed-in person, or name the person as user:<name> through a delegate.
 - Page: https://docs.clearancehq.dev/e/DG-PERSON/
 
 ### DG-PERSON-ALLOWED
@@ -285,7 +285,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 - Where you see it: HTTP 409
 - What it means: The change is not in a state that allows this.
 - The usual cause: The change has expired, is already decided, or needs no person. A break-glass window may already be closed, or an outcome already recorded.
-- The fix: Read the change (GET /v1/clearances/&lt;id&gt;) and act on its state. An expired change is registered again by a new push.
+- The fix: Read the change (GET /v1/clearances/<id>) and act on its state. An expired change is registered again by a new push.
 - Page: https://docs.clearancehq.dev/e/DG-STATE/
 
 ### DG-SUBJECT
@@ -340,7 +340,7 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 403 on registering a change
 - What it means: A verifier registered a change for an app that is not its own.
-- The usual cause: A verifier running as app-&lt;app&gt;-cicd may register manifest-tree changes for that app only.
+- The usual cause: A verifier running as app-<app>-cicd may register manifest-tree changes for that app only.
 - The fix: Register from the app's own pipeline. CLEARANCE_VERIFIER_APP_BINDING=off turns the check off.
 - Page: https://docs.clearancehq.dev/e/DG-VERIFIER-APP/
 
@@ -376,7 +376,7 @@ Problems found when an agent definition is reviewed or pinned.
 
 - Where you see it: a problem in an agent definition review
 - What it means: A workload agent's service account is not the one Clearance expects.
-- The usual cause: A workload agent must run as &lt;run namespace&gt;/&lt;agent name&gt;, and identity.serviceAccount says otherwise or is empty.
+- The usual cause: A workload agent must run as <run namespace>/<agent name>, and identity.serviceAccount says otherwise or is empty.
 - The fix: Set identity.serviceAccount to the value the message names.
 - Page: https://docs.clearancehq.dev/e/DF-IDENTITY/
 
@@ -385,7 +385,7 @@ Problems found when an agent definition is reviewed or pinned.
 - Where you see it: a problem in an agent definition review
 - What it means: The runtime image is not acceptable.
 - The usual cause: It is a placeholder digest, it is not pinned by digest, or it is not from an allowed runtime source.
-- The fix: Pick a runtime from the catalog (GET /v1/runtimes), or pin &lt;registry&gt;/&lt;repo&gt;@sha256:&lt;64 hex&gt; from an allowed source. Leave runtime.image out for an agent that runs in a person's MCP client.
+- The fix: Pick a runtime from the catalog (GET /v1/runtimes), or pin <registry>/<repo>@sha256:<64 hex> from an allowed source. Leave runtime.image out for an agent that runs in a person's MCP client.
 - Page: https://docs.clearancehq.dev/e/DF-IMAGE/
 
 ### DF-MODEL
@@ -534,7 +534,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-DEP-CHART-FETCH
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-FETCH: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-FETCH: <summary>
 - What it means: The chart's tag resolved on the remote but the fetch then failed.
 - The usual cause: Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render.
 - The fix: Check the chart host; retry.
@@ -542,7 +542,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-DEP-CHART-UNREACHABLE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-UNREACHABLE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-DEP-CHART-UNREACHABLE: <summary>
 - What it means: `git` or the chart's host could not be reached to resolve the tag, and the fetch failed.
 - The usual cause: Something the render needs is unavailable (git or the chart's host). Not the Application's doing and not a decision. With last-known-good turned on, it may be answered by the last cleared render.
 - The fix: Check the chart host and egress.
@@ -550,7 +550,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-BUSY
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-BUSY: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-BUSY: <summary>
 - What it means: Every render slot (`CLEARANCE_CMP_MAX_RENDERS`) stayed busy for the render's whole wall time.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Raise `CLEARANCE_CMP_MAX_RENDERS` or the repo-server's resources; check for slow renders.
@@ -558,7 +558,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-CONFIG
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-CONFIG: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-CONFIG: <summary>
 - What it means: A sidecar setting is missing or malformed (including `CLEARANCE_CHART_REPOS` unset).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Run `doctor`; fix the named setting.
@@ -566,7 +566,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-CORE-RESPONSE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-CORE-RESPONSE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-CORE-RESPONSE: <summary>
 - What it means: The core answered something the plugin cannot read.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Check `CLEARANCE_URL` points at the core, not a proxy page.
@@ -574,7 +574,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-INTERNAL
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-INTERNAL: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-INTERNAL: <summary>
 - What it means: The plugin's own failure with no more specific code: its scratch files, writing the output, an unexpected error.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Check the pod's `/tmp` (full, read-only); report it if it persists.
@@ -582,7 +582,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-PANIC
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-PANIC: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-PANIC: <summary>
 - What it means: The plugin panicked (a bug); it was recovered.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Report it with the detail line.
@@ -590,7 +590,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-SANDBOX
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-SANDBOX: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-SANDBOX: <summary>
 - What it means: `CLEARANCE_CMP_NETNS=require` and the private network namespace cannot be created, or `CLEARANCE_CMP_FS_SANDBOX=require` and Landlock is unavailable, or (at start) the render steps' processes cannot be contained (`PR_SET_CHILD_SUBREAPER` refused, `/proc` unreadable).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Fix the seccomp profile or the kernel, or set `try`.
@@ -598,7 +598,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-TIMEOUT
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TIMEOUT: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TIMEOUT: <summary>
 - What it means: The render ran out of time: its wall time (`CLEARANCE_CMP_RENDER_TIMEOUT`), or the time left before the core's reserved call.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Check egress to the chart repository; see `CLEARANCE_CMP_RENDER_TIMEOUT` and `CLEARANCE_CMP_CALL_TIMEOUT`.
@@ -606,7 +606,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-TOKEN
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOKEN: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOKEN: <summary>
 - What it means: The token file could not be read; nothing was sent.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Check the projected token volume; `doctor` `token`.
@@ -614,7 +614,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-TOOL
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-TOOL: <summary>
 - What it means: `helm`, `kustomize` or `git` could not be started, or was killed by a signal (out of memory).
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Check the image and the container's memory limit.
@@ -622,7 +622,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-FAULT-WAIT-IMAGE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-WAIT-IMAGE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-FAULT-WAIT-IMAGE: <summary>
 - What it means: A change is held for people but `CLEARANCE_WAIT_IMAGE` is not set, so no wait Job.
 - The usual cause: A fault of the plugin or its sidecar: not the Application's doing and not a decision. With last-known-good turned on, a fault before the decision may be answered by the last cleared render.
 - The fix: Set `CLEARANCE_WAIT_IMAGE`; the `hold:` line links the change.
@@ -630,7 +630,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-BY-CORE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>
 - What it means: The core refused the registration (4xx): the token's audience, not a verifier, a bad request.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: See the messages below; `doctor` `core-auth`.
@@ -638,7 +638,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-DEGRADED
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: <summary>
 - What it means: The change is in degraded mode, not cleared.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
@@ -646,7 +646,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-DENIED
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: <summary>
 - What it means: The change is denied.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
@@ -654,7 +654,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-EXCEPTION
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: <summary>
 - What it means: The change is under a deploy exception, not cleared.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
@@ -662,7 +662,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-EXPIRED
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: <summary>
 - What it means: The change's clearance expired.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link; clear it again.
@@ -670,7 +670,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-OUTAGE-HOLD
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>
 - What it means: The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Restore the core; `doctor` `core`.
@@ -678,7 +678,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-STATE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: <summary>
 - What it means: The change is in another state that does not sync.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
@@ -686,7 +686,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-REFUSED-SUPERSEDED
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>
 - What it means: A newer change replaced it.
 - The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
 - The fix: Sync the newer commit.
@@ -694,7 +694,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-FETCH
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-FETCH: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-FETCH: <summary>
 - What it means: The chart's tag does not exist on its repository (or no lookup ran and the clone failed).
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Check `chartRevision`; the sidecar has no git credential.
@@ -702,7 +702,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-HELM
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-HELM: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-HELM: <summary>
 - What it means: `helm template` failed on the chart and values.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the chart or values; vendor dependencies under `charts/`.
@@ -710,7 +710,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-KUSTOMIZE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-KUSTOMIZE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-KUSTOMIZE: <summary>
 - What it means: `kustomize build` failed.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the kustomization; keep bases in the repository.
@@ -718,7 +718,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-LIMIT-CPU
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-CPU: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-CPU: <summary>
 - What it means: A render step used more CPU time than `CLEARANCE_CMP_RENDER_MAX_CPU`.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix a runaway template, or raise the setting.
@@ -726,7 +726,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-LIMIT-MEMORY
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-MEMORY: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-MEMORY: <summary>
 - What it means: A render step needed more memory than `CLEARANCE_CMP_RENDER_MAX_MEMORY`.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Raise the setting (and the container's memory limit), or shrink the render.
@@ -734,7 +734,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-LIMIT-OUTPUT
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-OUTPUT: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-OUTPUT: <summary>
 - What it means: A step's output, or the rendered manifests, went over `CLEARANCE_CMP_RENDER_MAX_OUTPUT`.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Shrink the render, or raise the setting.
@@ -742,7 +742,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-LIMIT-TEMP
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-TEMP: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-LIMIT-TEMP: <summary>
 - What it means: The render's scratch space, or one file in it, went over `CLEARANCE_CMP_RENDER_MAX_TEMP`.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Shrink the chart repository's checkout, or raise the setting.
@@ -750,7 +750,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-PARAMS
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-PARAMS: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-PARAMS: <summary>
 - What it means: A plugin parameter (`PARAM_*`) or Argo CD variable is missing or malformed.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the Application's `plugin.parameters`.
@@ -758,7 +758,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-REFUSED
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-REFUSED: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-REFUSED: <summary>
 - What it means: A source the platform does not allow, or a symlink or path that leaves its repository.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the source or list it in `CLEARANCE_CHART_REPOS`.
@@ -766,7 +766,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-REVISION
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-REVISION: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-REVISION: <summary>
 - What it means: `ARGOCD_APP_REVISION` is not a full commit, or the source repository has no owner/name.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Refresh the Application.
@@ -774,7 +774,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-SOURCES
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-SOURCES: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-SOURCES: <summary>
 - What it means: Generic mode: the Application's sources do not render, or use a feature the plugin refuses. Generic mode does not tell an unreachable host from a bad source.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the source, or leave the app ungated.
@@ -782,7 +782,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 ### CMP-RENDER-TREE
 
-- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-TREE: &lt;summary&gt;
+- Where you see it: Argo CD's ComparisonError for the Application, first line CMP-RENDER-TREE: <summary>
 - What it means: The render cannot be hashed: no objects, too many, a duplicate, an ambiguous YAML scalar.
 - The usual cause: The Application's inputs do not render as given. The same inputs would fail the same way, so the plugin never falls back to an earlier render.
 - The fix: Fix the render; quote the scalar.
