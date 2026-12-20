@@ -314,10 +314,10 @@ def cmd_anchors(args):
 def cmd_links(args):
     old = {n: old_lines_of(n, args.old_ref) for n in PLANS}
     maps = {n: old_anchor_pages(n, old[n]) for n in PLANS}
-    pat = re.compile(r"(\]\((?:\.\./)*)(gate|core)\.md#([^)\s]+)")
+    pat = re.compile(r"(\]\((?:\.\./|docs/)*)(gate|core)\.md#([^)\s]+)")
     changed = 0
-    for path in sorted(DOCS.rglob("*.md")):
-        rel = path.relative_to(DOCS)
+    for path in sorted(DOCS.rglob("*.md")) + [Path("README.md"), Path("register/README.md")]:
+        rel = path.relative_to(DOCS) if path.is_relative_to(DOCS) else path
         if rel.parts[0] in ("gate", "core") or str(rel) in ("gate.md", "core.md"):
             continue
         fence, out = False, []
