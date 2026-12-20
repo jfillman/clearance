@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import skill_refs  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+FAMILY = "Han" + "gar"  # built, not written: namecheck scans this file too
+RX_SRC = (ROOT / skill_refs.NAMECHECK).read_text(encoding="utf-8")
 SKILL = ROOT / skill_refs.SKILL_DIR
 
 ERRORS = """# a comment
@@ -43,6 +45,9 @@ def tiny_root(tmp):
                                     "{{ clearance_tag }}."))
     (docs / "other.md").write_text(page("Other", "# Other\n\nauthor only", audience="[author]"))
     (docs / "errors.yaml").write_text(ERRORS)
+    nc = root / skill_refs.NAMECHECK
+    nc.parent.mkdir(parents=True, exist_ok=True)
+    nc.write_text(RX_SRC)  # the pattern is read from namecheck's source
     return root
 
 
@@ -105,6 +110,43 @@ class Generate(unittest.TestCase):
             self.assertFalse((refs / "stray.md").exists())
 
 
+class Omission(unittest.TestCase):
+    def test_a_page_naming_a_family_product_is_omitted_and_linked_live(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tiny_root(tmp)
+            (root / "docs" / "upgrade.md").write_text(page("Up", "# Up\n\nRuns on the %s platform." % FAMILY))
+            names = skill_refs.write(root)
+            self.assertNotIn("pages/upgrade.md", names)
+            self.assertIn("pages/install.md", names)
+            refs = root / skill_refs.SKILL_DIR / skill_refs.REFS
+            self.assertFalse((refs / "pages" / "upgrade.md").exists())
+            index = (refs / "pages" / "README.md").read_text()
+            self.assertIn("<https://docs.example.test/upgrade/>", index)
+            self.assertIn("`install.md`", index)
+            self.assertNotIn(FAMILY, index)
+            self.assertEqual(skill_refs.omitted_pages(root), [("upgrade.md", "https://docs.example.test/upgrade/")])
+            self.assertEqual(skill_refs.check(root), [])
+
+    def test_staleness_is_still_detected_when_a_page_becomes_omitted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = tiny_root(tmp)
+            skill_refs.write(root)
+            self.assertEqual(skill_refs.check(root), [])
+            (root / "docs" / "upgrade.md").write_text(page("Up", "# Up\n\nSee %s.io." % FAMILY.lower()))
+            found = skill_refs.check(root)
+            self.assertTrue(any("pages/upgrade.md: not generated" in f for f in found), found)
+            self.assertTrue(any("pages/README.md: differs" in f for f in found), found)
+
+    def test_live_url(self):
+        self.assertEqual(skill_refs.live_url("a/b.md", "https://x/"), "https://x/a/b/")
+        self.assertEqual(skill_refs.live_url("a/index.md", "https://x/"), "https://x/a/")
+        self.assertEqual(skill_refs.live_url("index.md", "https://x/"), "https://x/")
+
+    def test_pattern_is_read_from_namecheck(self):
+        rx = skill_refs.family_names(ROOT)
+        self.assertTrue(rx.search("see %s.io" % FAMILY.lower()) and rx.search("the %s platform" % FAMILY) and not rx.search(FAMILY.lower() + "s"))
+
+
 class TheSkill(unittest.TestCase):
     def test_committed_references_are_current(self):
         self.assertEqual(skill_refs.check(ROOT), [])
@@ -126,6 +168,12 @@ class TheSkill(unittest.TestCase):
             self.assertTrue((SKILL / ref).is_file(), ref)
         generated = {"references/" + n for n in skill_refs.references(ROOT)}
         self.assertEqual(generated - named, set(), "SKILL.md names every reference")
+
+    def test_skill_md_links_the_live_page_of_each_omitted_page(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        for src, url in skill_refs.omitted_pages(ROOT):
+            self.assertIn(url, text, src)
+            self.assertNotIn("references/pages/" + src, text)
 
     def test_only_release_placeholders_are_left(self):
         for name, text in skill_refs.references(ROOT).items():

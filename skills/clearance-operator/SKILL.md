@@ -40,10 +40,10 @@ it names; prefer it and say so.
 
 | Task | Read |
 | --- | --- |
-| Install on kind (the quickstart by hand) or the core on a test cluster | `references/install-prompt.md`, then the pages its step 1 names: `references/pages/install.md`, `references/pages/verify-images.md`, `references/pages/quickstart-kind.md`, `references/pages/product-domain.md`; for the Argo CD plugin fetch <https://docs.clearancehq.dev/install-argocd-plugin.md> |
+| Install on kind (the quickstart by hand) or the core on a test cluster | `references/install-prompt.md`, then the pages its step 1 names: `references/pages/install.md`, `references/pages/verify-images.md`, `references/pages/quickstart-kind.md`, and the live page <https://docs.clearancehq.dev/product-domain/> (`references/pages/README.md` lists every page not copied); for the Argo CD plugin fetch <https://docs.clearancehq.dev/install-argocd-plugin.md> |
 | An error or refusal code | `references/errors.md` (every code: where you see it, meaning, cause, fix, its page `/e/<CODE>/`) |
 | A symptom without a code (a stuck sync, a core that will not start, `/readyz` 503) | `references/pages/troubleshooting.md`, then the page its table points to |
-| Upgrading, rolling back, version skew | `references/pages/upgrade.md`; check the version being left and the one being installed |
+| Upgrading, rolling back, version skew | the live page <https://docs.clearancehq.dev/upgrade/> (not copied; see `references/pages/README.md`); check the version being left and the one being installed |
 | Any other operator question | `references/operate-bundle.md` (the operate pages; long reference pages as summary plus link) |
 
 For a troubleshooting answer, give the cause and the fix from the page, the command to confirm it when the page shows
