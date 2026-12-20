@@ -235,7 +235,7 @@ func (t *Trust) Verify(pack, bundle []byte) (Signer, error) {
 	types := []string{PackPredicateType}
 	var why []string
 	for _, k := range t.keys {
-		_, err := attest.VerifyArtifact(bundle, digest, types, attest.VerifyOptions{Keys: k.keys})
+		_, err := attest.VerifyArtifact(bundle, digest, types, attest.VerifyOptions{Keys: k.keys, KeyIDOptional: true})
 		if err == nil {
 			return k.signer, nil
 		}

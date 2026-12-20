@@ -43,6 +43,10 @@ type VerifyOptions struct {
 	// PredicateTypes are predicate types accepted beside product.AcceptedPredicateTypes (the legacy type and the
 	// compiled-in default's): a configured product domain's (CLEARANCE_PRODUCT_DOMAIN, N-7).
 	PredicateTypes []string
+	// KeyIDOptional accepts a static-key signature that names no key id (cosign writes none) when Keys holds exactly
+	// one key: the signature is checked against that key. Without it, or with several keys, such a signature is
+	// refused. Only VerifyArtifact's callers set it (a kind pack, signed by an author with stock cosign).
+	KeyIDOptional bool
 }
 
 // Result is what a good bundle says.
@@ -124,6 +128,11 @@ func verifyEnvelope(raw []byte, opts VerifyOptions) ([]byte, *Result, error) {
 		}
 		kid := env.Signatures[0].KeyID
 		pub, ok := opts.Keys[kid]
+		if !ok && kid == "" && opts.KeyIDOptional && len(opts.Keys) == 1 {
+			for id, k := range opts.Keys {
+				kid, pub, ok = id, k, true
+			}
+		}
 		if !ok {
 			return nil, nil, token.ErrUnknownKey
 		}

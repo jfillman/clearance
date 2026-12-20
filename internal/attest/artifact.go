@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -13,6 +14,8 @@ import (
 // sha256 and whose predicate type says what the file is (a kind pack: SDK-2). The envelope, the signature, the
 // keyless identity and Rekor's entry are checked exactly as Verify checks a change attestation's; only the statement
 // differs, because its predicate is not a change's.
+
+var lowerHex64 = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // ArtifactStatement is the statement of an artifact attestation. Its predicate is kept as written: the verifier reads
 // the subject and the predicate type, never the predicate.
@@ -31,8 +34,9 @@ type ArtifactResult struct {
 
 // VerifyArtifact checks a bundle that signs a file: the envelope and signature as Verify checks them (opts.Keys for
 // a static key; opts.Trust or Roots and RekorKey, with Identity and Issuer, for a keyless certificate), then that the
-// statement is an in-toto Statement v1 of one of predicateTypes whose subjects name digest ("sha256:<hex>"), and that
-// its predicate is a JSON object. Any failure is an error.
+// statement is an in-toto Statement v1 of one of predicateTypes with exactly one subject, whose digest is digest
+// ("sha256:<64 lowercase hex>", compared exactly: an uppercase spelling of the same hash is refused), and that its
+// predicate is a JSON object. One signature covers one file. Any failure is an error.
 func VerifyArtifact(raw []byte, digest string, predicateTypes []string, opts VerifyOptions) (*ArtifactResult, error) {
 	if len(predicateTypes) == 0 {
 		return nil, errors.New("attest: no predicate type to accept")
@@ -56,19 +60,17 @@ func VerifyArtifact(raw []byte, digest string, predicateTypes []string, opts Ver
 		return nil, errors.New("attest: the predicate is not a JSON object")
 	}
 	alg, hex, ok := strings.Cut(digest, ":")
-	if !ok || alg == "" || hex == "" {
-		return nil, fmt.Errorf("attest: %q is not <alg>:<hex>", digest)
+	if !ok || alg != "sha256" || !lowerHex64.MatchString(hex) {
+		return nil, fmt.Errorf("attest: %q is not sha256:<64 lowercase hex>", digest)
 	}
-	named := false
-	for _, sub := range st.Subject {
-		if sub.Name == "" || len(sub.Digest) == 0 {
-			return nil, errors.New("attest: a subject needs a name and a digest")
-		}
-		if sub.Digest[alg] == hex {
-			named = true
-		}
+	if len(st.Subject) != 1 {
+		return nil, fmt.Errorf("attest: the statement names %d subjects; an artifact attestation names exactly one", len(st.Subject))
 	}
-	if !named {
+	sub := st.Subject[0]
+	if sub.Name == "" || len(sub.Digest) == 0 {
+		return nil, errors.New("attest: a subject needs a name and a digest")
+	}
+	if sub.Digest[alg] != hex {
 		return nil, fmt.Errorf("attest: the statement does not name subject %s", digest)
 	}
 	return &ArtifactResult{Result: res, PredicateType: st.PredicateType}, nil
