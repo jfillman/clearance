@@ -71,5 +71,8 @@ plugins:
   - techdocs-core
 hooks:
   - tools/docs/hooks_errors.py
+  - tools/docs/hooks_map.py
 extra_css:
   - stylesheets/clearance.css
+extra_javascript:
+  - javascripts/clr-map.js

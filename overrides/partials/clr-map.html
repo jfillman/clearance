@@ -1,0 +1,40 @@
+{#-
+  The "you are here" map (DOC-13): the overview of Clearance, small, with the part this page is about (front matter
+  `component`) highlighted and the others dimmed. The parts, their areas and their pages come from
+  docs/visuals/components.yaml and docs/visuals/overview.svg through tools/docs/hooks_map.py (config.extra.clr_map).
+
+  Inline SVG: no network and no diagram script. Each part is a link to its page, so it takes keyboard focus; the
+  current one carries aria-current="location". On a phone the SVG gives way to a strip of part names (clearance.css).
+  javascripts/clr-map.js only previews a part's summary in the caption on hover and focus.
+
+  To draw it large (the home page, DOC-4): {% set clr_map_size = "large" %} before including this partial.
+-#}
+{% set m = config.extra.clr_map %}
+{% if m %}
+{% set here_id = page.meta.component if page and page.meta and page.meta.component in m.by_id else "overview" %}
+{% set here = m.by_id[here_id] %}
+{% set size = clr_map_size | d("small") %}
+<nav class="clr-map clr-map--{{ size }}{% if here_id != 'overview' %} clr-map--has-here{% endif %}" aria-label="You are here" data-here="{{ here_id }}">
+  <p class="clr-map__sr">{{ here.text }}</p>
+  <svg class="clr-map__svg" viewBox="{{ m.viewbox }}" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Map of Clearance: each part links to its page">
+    <g class="clr-map__flows" aria-hidden="true">
+      {% for f in m.flows %}<path class="clr-map__flow clr-map__flow--{{ f.kind }}" d="{{ f.d }}"/>{% endfor %}
+    </g>
+    {% for p in m.drawn %}
+    {% set is_here = p.id == here_id %}
+    <a class="clr-map__part{% if is_here %} clr-map__part--here{% endif %}" href="{{ base_url }}/{{ p.url }}" data-part="{{ p.id }}" data-label="{{ p.label }}" data-summary="{{ p.summary }}" aria-label="{{ p.label }}: {{ p.summary }}{% if is_here %} (this page's part){% endif %}"{% if is_here %} aria-current="location"{% endif %}>
+      <title>{{ p.label }}: {{ p.summary }}</title>
+      <rect x="{{ p.x }}" y="{{ p.y }}" width="{{ p.w }}" height="{{ p.h }}" rx="6"/>
+      {% set est = p.short | length * 21 %}
+      <text x="{{ p.cx }}" y="{{ p.cy }}" text-anchor="middle" dominant-baseline="central"{% if est > p.w - 24 %} textLength="{{ p.w - 24 }}" lengthAdjust="spacingAndGlyphs"{% endif %}>{{ p.short }}</text>
+    </a>
+    {% endfor %}
+  </svg>
+  <ol class="clr-map__strip">
+    {% for p in m.drawn %}
+    <li><a href="{{ base_url }}/{{ p.url }}" data-part="{{ p.id }}"{% if p.id == here_id %} class="clr-map__strip--here" aria-current="location"{% endif %} title="{{ p.label }}: {{ p.summary }}">{{ p.short }}</a></li>
+    {% endfor %}
+  </ol>
+  <p class="clr-map__caption" aria-hidden="true"><span class="clr-map__here-label">You are here:</span> <span class="clr-map__caption-text" data-default="{{ here.label }} — {{ here.summary }}">{{ here.label }} — {{ here.summary }}</span></p>
+</nav>
+{% endif %}

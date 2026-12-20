@@ -208,3 +208,86 @@
 @media screen and (max-width: 44.9375em) {
   .md-typeset h1 { font-size: 2.1em; }
 }
+
+/* The "you are here" map (DOC-13, overrides/partials/clr-map.html): the overview, small, above the page title; the
+   page's part in amber (the hold-short colour of the mark), the others dimmed. On a phone, a strip of part names. */
+.clr-map { display: flex; align-items: center; gap: 1rem; margin: 0 0 .6rem; }
+.clr-map__sr {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.clr-map__svg { flex: 0 0 auto; width: 16rem; max-width: 45%; height: auto; display: block; overflow: visible; }
+.clr-map--large .clr-map__svg { width: 100%; max-width: 46rem; }
+.clr-map--large { flex-direction: column; align-items: stretch; }
+.clr-map__flow { fill: none; stroke: var(--clr-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.clr-map__flow--rec { stroke-dasharray: 1 3; stroke-linecap: round; }
+.md-typeset .clr-map__part, .md-typeset .clr-map__part:hover { text-decoration: none; }
+.clr-map__part rect {
+  fill: var(--clr-raised);
+  stroke: var(--clr-muted);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  transition: opacity .15s, stroke .15s;
+}
+.clr-map__part text {
+  font-family: var(--clr-sans);
+  font-size: 34px;
+  font-weight: 600;
+  fill: var(--clr-ink);
+  pointer-events: none;
+}
+.clr-map--has-here .clr-map__part:not(.clr-map__part--here) { opacity: .5; }
+.clr-map__part--here rect { fill: var(--clr-amber-soft); stroke: var(--clr-amber); stroke-width: 2.5; }
+.clr-map__part:hover, .clr-map__part:focus-visible { opacity: 1 !important; }
+.clr-map__part:hover rect { stroke: var(--clr-ink); }
+.clr-map__part:focus { outline: none; }
+.clr-map__part:focus-visible rect { stroke: var(--clr-sky); stroke-width: 3; }
+.clr-map__caption { margin: 0; font-size: .72rem; line-height: 1.45; color: var(--clr-muted); }
+.clr-map__here-label {
+  display: block;
+  font-size: .62rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--clr-amber);
+}
+.clr-map__caption-text { color: var(--clr-ink); }
+.md-typeset ol.clr-map__strip { display: none; }
+@media screen and (max-width: 44.9375em) {
+  .clr-map { display: block; margin-bottom: .4rem; }
+  .clr-map__svg { display: none; }
+  .md-typeset ol.clr-map__strip, [dir] .md-typeset ol.clr-map__strip {
+    display: flex;
+    gap: .3rem;
+    flex-wrap: wrap;
+    margin: 0 0 .3rem;
+    padding: 0;
+    list-style: none;
+  }
+  [dir] .md-typeset ol.clr-map__strip > li { margin: 0; padding: 0; flex: 0 0 auto; }
+  .md-typeset .clr-map__strip li::before { content: none; }
+  .md-typeset .clr-map__strip a {
+    display: block;
+    padding: .1rem .4rem;
+    font-size: .62rem;
+    text-decoration: none;
+    white-space: nowrap;
+    color: var(--clr-muted);
+    border: 1px solid var(--clr-rule);
+    border-radius: .2rem;
+  }
+  .md-typeset .clr-map__strip a.clr-map__strip--here {
+    color: var(--clr-ink);
+    font-weight: 600;
+    background: var(--clr-amber-soft);
+    border-color: var(--clr-amber);
+  }
+  .clr-map__here-label { display: inline; }
+}
