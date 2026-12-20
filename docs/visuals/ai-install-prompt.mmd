@@ -1,0 +1,37 @@
+%% The install prompt's steps: read, check, verify, render, install with a yes per change, check, report.
+%% Checked against docs/ai/install-prompt.md (rules R1 to R7, steps 1 to 7), docs/verify-images.md (Online),
+%% docs/install.md and docs/quickstart-kind.md. The PR for DOC-9 lists the lines.
+flowchart LR
+  accTitle: The install prompt, step by step
+  accDescr: The assistant first asks which cluster and whether it is production; if it is, it stops. Otherwise it reads the docs, checks the prerequisites and says what is missing, verifies the signatures of the chart and images with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that changes the cluster then waits for your yes. It installs, runs the quickstart's checks (on kind the whole hold and clear of one Application) and reports what passed and what it did not check. A failed signature or check stops it.
+
+  prod{"`**Production?**`"}
+  stop["`**Stop**
+  nothing is run`"]:::refusal
+  read["`**Read and check**
+  the docs, the prerequisites`"]
+  verify["`**Verify**
+  cosign, then pin
+  by digest`"]
+  render["`**Render**
+  helm template,
+  shown to you`"]
+  ask["`**Hold**
+  each change waits
+  for your yes`"]:::hold
+  install["`**Install**
+  one command at a time`"]
+  checks["`**Checks and report**
+  the quickstart's checks`"]:::clear
+  fail["`**Stop on a failure**
+  a signature or a check`"]:::refusal
+
+  prod -->|yes or unclear| stop
+  prod -->|no, a test cluster| read
+  read --> verify
+  verify --> render
+  render --> ask
+  ask ==> install
+  install ==> checks
+  verify -->|fails| fail
+  install -->|fails| fail

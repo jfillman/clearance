@@ -21,6 +21,18 @@ A prompt for an assistant that can run commands on your machine (Claude Code or 
 `{{ clearance_registry }}/clearance:{{ clearance_tag }}`), the release these docs were built for. It is for a test or
 evaluation cluster and stops if you say the cluster is production.
 
+<figure class="clr-diagram" markdown>
+![The install prompt: production stops it; otherwise read, verify, render, then each change waits for your yes, then install, check and report](../visuals/ai-install-prompt.svg)
+<figcaption>The install prompt's path. Nothing changes the cluster before your yes.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The assistant first asks which cluster and whether it is production; if it is, or the answer is unclear, it stops and
+runs nothing. Otherwise it reads the docs and checks the prerequisites, verifies the signatures of the chart and images
+with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that
+changes the cluster then waits for your yes. It installs one command at a time, runs the quickstart's checks and
+reports. A failed signature or a failed step stops it.
+</details>
+</figure>
+
 It offers two shapes:
 
 - **The quickstart, by hand**, on a throwaway kind cluster: everything [the quickstart](../quickstart-kind.md) does

@@ -22,30 +22,16 @@ Clearance or answer questions about it. This page lists what is there for it to 
 This is about *using an assistant to run Clearance*. *Clearance governing AI agents*, where every agent call is decided
 and recorded, is the product itself: see [the agent path](../agent-path.md) and [the deployment gate](../gate.md).
 
-<figure class="clr-diagram" role="group" aria-labelledby="ai-fig-caption" aria-describedby="ai-fig-desc">
-<svg viewBox="0 0 720 260" width="100%" style="max-width:720px" role="img" aria-labelledby="ai-fig-caption" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" font-family="inherit" font-size="13">
-<rect x="10" y="95" width="110" height="60" rx="6"/>
-<text x="65" y="130" text-anchor="middle" fill="currentColor" stroke="none">You</text>
-<rect x="190" y="95" width="140" height="60" rx="6"/>
-<text x="260" y="122" text-anchor="middle" fill="currentColor" stroke="none">An assistant</text>
-<text x="260" y="140" text-anchor="middle" fill="currentColor" stroke="none" font-size="11">with a prompt pasted in</text>
-<path d="M120 125 H190"/><path d="M182 120 L190 125 L182 130"/>
-<rect x="400" y="10" width="310" height="110" rx="6"/>
-<text x="415" y="32" fill="currentColor" stroke="none" font-weight="600">Reads: the docs</text>
-<text x="415" y="54" fill="currentColor" stroke="none">/llms.txt, the index of every page</text>
-<text x="415" y="74" fill="currentColor" stroke="none">/llms/&lt;audience&gt;.txt, one file per audience</text>
-<text x="415" y="94" fill="currentColor" stroke="none">&lt;page&gt;.md, a Markdown copy of every page</text>
-<text x="415" y="112" fill="currentColor" stroke="none" opacity="0.7">Coming: a docs MCP server and a skill</text>
-<rect x="400" y="150" width="310" height="100" rx="6" stroke-dasharray="5 4"/>
-<text x="415" y="172" fill="currentColor" stroke="none" font-weight="600">Acts on: your test cluster</text>
-<text x="415" y="194" fill="currentColor" stroke="none">install prompt: asks before every change,</text>
-<text x="415" y="214" fill="currentColor" stroke="none">verifies signatures, never weakens a setting,</text>
-<text x="415" y="234" fill="currentColor" stroke="none">stops at a production cluster</text>
-<path d="M330 115 L400 70"/><path d="M391 71 L400 70 L396 78"/>
-<path d="M330 135 L400 195"/><path d="M391 194 L400 195 L397 186"/>
-</svg>
-<figcaption id="ai-fig-caption">What an assistant uses, and what it may touch.</figcaption>
-<p id="ai-fig-desc" class="clr-diagram-text">You paste a prompt into an assistant. The assistant reads the docs: /llms.txt (the index of every page), a bundle per audience at /llms/&lt;audience&gt;.txt, and the Markdown copy of any page at its address with .md; a docs MCP server and a skill are coming. With the install prompt it also acts on a cluster you name, a test cluster only: it asks before every change, verifies the image and chart signatures, never weakens a setting, and stops if you say the cluster is production.</p>
+<figure class="clr-diagram" markdown>
+![An assistant with a prompt reads the docs, and with the install prompt acts on a test cluster only after your yes](../visuals/ai-assistant.svg)
+<figcaption>What an assistant uses, and what it may touch.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+You paste a prompt into an assistant. The assistant reads the docs: /llms.txt, the index of every page; a bundle per
+audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it
+answers from those only, citing the page, or says the answer is not in the docs. With the install prompt it also acts
+on a test cluster you name, and each change waits for your yes; if you say the cluster is production, it stops. A docs
+MCP server and a skill are coming.
+</details>
 </figure>
 
 ## What is available

@@ -17,6 +17,16 @@ ids: [DOC-9]
 A prompt for asking an assistant about Clearance with the docs as its only source. Attach (or paste) one bundle,
 then the prompt, then your questions:
 
+<figure class="clr-diagram" markdown>
+![A question and a bundle: answered from the bundle with a citation and the version, or "That isn't in the docs"](../visuals/ai-docs-prompt.svg)
+<figcaption>The docs prompt answers from the bundle or says it cannot.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+You give an assistant one bundle and a question. If the bundle answers it, the assistant answers from the bundle only,
+cites each page by its Source address and names the Clearance version the bundle was built for. If the bundle does
+not answer it, the assistant says "That isn't in the docs" and names the closest page, instead of guessing.
+</details>
+</figure>
+
 | Your role | Bundle |
 | --- | --- |
 | Deciding whether to use Clearance | [`/llms/evaluate.txt`](https://docs.clearancehq.dev/llms/evaluate.txt) |
