@@ -499,6 +499,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `password` | `iam` mints a token per connection instead of reading a password from the DSN, with the pinned CA and the refusals of [core.md](core.md#database-authentication); the connection stays read-only |
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
+| `CLEARANCE_API_SESSION_READERS` | none | principal globs: the `session-reader` role, a gateway that reads the evidence of the tasks it opened (`GET /v1/evidence`, `/v1/evidence/{seq}`, `/v1/evidence/counts`) and nothing else; `*` or a glob with no literal character is refused at start-up (GW-6) |
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
 | `CLEARANCE_API_FEED_READERS` | none | `<principal glob>=<cluster>` pairs, comma-separated: the grant feed's readers (C-1) |
 | `CLEARANCE_ADMINS` | none | principal globs (`user:<login>`), the core's own list: `GET /v1/whoami` reports `admin` from it (the chart sets it for both) |
@@ -801,14 +802,39 @@ foreign workloads by public issuer. Roles are principal globs in config:
 | `notifier` | `CLEARANCE_API_NOTIFIERS` (clearance-slack) | every change of the gate as a list, the change counts and the stream's clearance events, whole scope; no change by id, no token, no evidence record |
 | `auditor` | `CLEARANCE_API_AUDITORS` | every read, including definitions' full instructions and the chain check |
 | `observer` | `CLEARANCE_API_OBSERVATION_READERS` (a machine poller) | `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health`, `/v1/exceptions`, whole scope, redacted like a person; nothing else (O-5) |
+| `session-reader` | `CLEARANCE_API_SESSION_READERS` (a gateway) | `GET /v1/evidence`, `/v1/evidence/{seq}` and `/v1/evidence/counts` for the tasks it opened; nothing else ([below](#the-session-reader-role-gw-6)) |
 | `feed` | `CLEARANCE_API_FEED_READERS` (a grant-sync agent) | its clusters' grant feed and the changes on them, with their tokens; nothing else (C-1) |
 
 A machine principal may hold more than one machine role (a portal's backend can be a `notifier` and an `observer`). Each
-route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`; a route that admits none
+route takes the first role it admits, in the order `auditor`, `feed`, `notifier`, `observer`, `session-reader`; a route that admits none
 of them refuses the principal by its first (0.41.3). When the refused route is an observation read and the caller is
 not a person, the 403 also names the list that admits it: `a notifier may not call getCoverage; a machine poller also
 needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
 `observer`; listing one there changes nothing.
+
+### The session-reader role (GW-6)
+
+A gateway that opens sessions scores its own runs from `GET /v1/evidence?session=<id>`. Without this role a machine could
+read evidence only as an auditor (every record) or as a delegate naming a person. `CLEARANCE_API_SESSION_READERS`
+(chart: `api.sessionReaders`) lists principal globs, as `CLEARANCE_API_AUDITORS` does, and a principal that matches one
+may read:
+
+- **only the records whose `task_id` belongs to a task its own principal opened.** A task is opened by the first
+  `session.open` record of that `task_id`; the role keys on that record's verified `caller.principal`
+  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-10-gw-6)), not on the claimed `principal`. It is the
+  task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
+  opened is not, even when the person it ran for (`principal`) is the same;
+- **not a record with no `task_id`.** A refused `session.open` and a call made with no live session carry no `task_id`, so
+  no task owns them and this role does not see them (an auditor does). A record written before the core recorded
+  `caller` has no owner either;
+- **through three routes:** `listEvidence`, `getEvidence` (a record outside its tasks is a 404) and `countEvidence`
+  (`by=cost` and `scope` are refused with a 403: they are the cost and the observation reads). Every other route, the
+  change, person, cost and observation reads included, is a 403 for this role, and it may not name a person in the
+  on-behalf-of header.
+
+A principal that is also an `auditor` keeps the auditor's read. A person is never a session reader. A glob of `*`, or one
+with no literal character (`?`, `[ab]`), would admit every caller or nearly so, and the api refuses to start with it
+(`api.sessionReaders` is refused at render too).
 
 A record's visibility is decided by its session's owner and agent, so a person never sees another team's agents'
 sessions through a filter.

@@ -20,7 +20,9 @@ const (
 	RoleNotifier = "notifier"
 	RoleFeed     = "feed"     // a grant-sync agent: the cleared changes and their tokens, for its clusters only
 	RoleObserver = "observer" // CLEARANCE_API_OBSERVATION_READERS: a machine poller of the observation reads (O-5)
-	RoleAny      = "any"      // no token asked (the contract, the keys)
+	// RoleSessionReader is CLEARANCE_API_SESSION_READERS (GW-6): a gateway reading the evidence of the tasks it opened.
+	RoleSessionReader = "session-reader"
+	RoleAny           = "any" // no token asked (the contract, the keys)
 	// RoleSync is any authenticated caller of a mirrored-stream read (C-25): the route admits it and the handler checks the
 	// caller against the stream's registered principals (or CLEARANCE_ADMINS) before it reads a row.
 	RoleSync = "sync"
@@ -71,6 +73,9 @@ var NotifierCountRoles = append(slices.Clone(PersonRoles), RoleNotifier)
 // configured machine poller.
 var ObservationRoles = []string{RolePerson, RoleDelegate, RoleAuditor, RoleObserver}
 
+// EvidenceRoles are the roles of the evidence reads (list, by seq, counts): every person read, and a session reader.
+var EvidenceRoles = append(slices.Clone(PersonRoles), RoleSessionReader)
+
 // Viewer is who is reading and what they may see (api.py Viewer).
 //
 //	auditor   every read (CLEARANCE_API_AUDITORS)
@@ -82,6 +87,9 @@ var ObservationRoles = []string{RolePerson, RoleDelegate, RoleAuditor, RoleObser
 //	          only), redacted like a person's view but whole-scope, and no token (G5: a notification service reads who
 //	          waits on whom without naming each person); no evidence record, no change by id, no clearance token
 //	observer  CLEARANCE_API_OBSERVATION_READERS: coverage, observations, observation health and exceptions, whole scope; nothing else
+//	session-reader  CLEARANCE_API_SESSION_READERS: the evidence records of the tasks whose first session.open record has this
+//	          principal as its verified caller (every session spawned under the task included); a record with no task_id
+//	          (a refused open, a call with no live session) is not visible; the list, by seq and the counts, nothing else
 //	feed      CLEARANCE_API_FEED_READERS: the changes on its clusters, with their tokens (the grant feed); nothing else
 type Viewer struct {
 	Role   string
@@ -98,6 +106,9 @@ type Viewer struct {
 func (v *Viewer) FeedOf(cluster string) bool {
 	return v.Role == RoleFeed && (in(v.Clusters, "*") || (cluster != "" && in(v.Clusters, cluster)))
 }
+
+// SessionReader is whether the viewer reads only the tasks its own principal opened (GW-6).
+func (v *Viewer) SessionReader() bool { return v.Role == RoleSessionReader }
 
 // All is whether the viewer sees every record (an auditor).
 func (v *Viewer) All() bool { return v.Role == RoleAuditor }
@@ -127,6 +138,8 @@ type Ownership interface {
 // Access resolves a caller to a Viewer (api.py Access).
 type Access struct {
 	Delegates, Notifiers, Auditors []string // principal globs (fnmatchcase)
+	// SessionReaders are principal globs that read the evidence of the tasks they opened (GW-6).
+	SessionReaders []string
 	// ObservationReaders are principal globs that read the observation reads (coverage, observations, observation
 	// health, exceptions) and nothing else.
 	ObservationReaders []string
@@ -187,6 +200,9 @@ func (a *Access) ViewerFor(ctx context.Context, p authn.Principal, onBehalfOf st
 	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.ObservationReaders) {
 		held = append(held, &Viewer{Role: RoleObserver, Person: p.ID})
 	}
+	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.SessionReaders) {
+		held = append(held, &Viewer{Role: RoleSessionReader, Person: p.ID})
+	}
 	if len(held) == 0 {
 		return nil, errorf(403, "%s is not a person, delegate, notifier or auditor", p.ID)
 	}
@@ -231,4 +247,29 @@ func allowed(role string, roles []string) bool {
 		}
 	}
 	return false
+}
+
+// ValidateSessionReaders refuses a CLEARANCE_API_SESSION_READERS entry that would match every caller or most of them:
+// a glob with no literal character (`*`, `?*`, `[ab]`) names no gateway. Fail closed at start-up.
+func ValidateSessionReaders(globs []string) error {
+	for _, g := range globs {
+		literal := false
+		for i := 0; i < len(g); i++ {
+			switch g[i] {
+			case '*', '?':
+			case '[':
+				if j := strings.IndexByte(g[i+1:], ']'); j >= 0 { // a class: its members are not literal
+					i += j + 1
+				} else {
+					literal = true // an unclosed [ is a literal in fnmatch
+				}
+			default:
+				literal = true
+			}
+		}
+		if !literal {
+			return fmt.Errorf("CLEARANCE_API_SESSION_READERS entry %q has no literal characters: name the gateway's principal, not a pattern that matches any", g)
+		}
+	}
+	return nil
 }
