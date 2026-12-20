@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/jfillman/clearance/client"
@@ -150,9 +151,16 @@ func (r *Runner) queue(ctx context.Context, req client.RecordRequest) error {
 		return err
 	}
 	// Only this report's own outcome is the caller's: recorded (nil), refused for good, or not reached yet (nil: it
-	// waits on disk). Another report's refusal is in rejected/ and in what Flush returns.
+	// waits on disk). Another report's refusal is in rejected/ (and in the error of the Flush that refused it); it is
+	// not this report's, and a gate's decision does not depend on it.
 	out, _ := r.flush(ctx)
-	return out[name]
+	if err, done := out[name]; done {
+		return err
+	}
+	if r.box.rejected(name) { // another flush, running at the same time, reached it first and it was refused
+		return fmt.Errorf("gate: the core refused report %s (moved to %s/)", name, outboxRejected)
+	}
+	return nil
 }
 
 // degraded puts a deploy.degraded report in the outbox (not sent here: the core was just unreachable) for a change the
@@ -197,8 +205,8 @@ func descriptionDestination(d *Description) (map[string]any, error) {
 // Flush sends the outbox's reports in the order they were written. A report the core recorded (or had recorded:
 // a replay is de-duplicated on its source.event_id) leaves the outbox; one it refused for good (a 4xx other than
 // 429) moves to rejected/ and the error names it; an outage, a rate limit or ctx ending stops the flush and leaves
-// the rest for the next one. Run flushes at its start and whenever the core answers again after an outage; a gate
-// should also flush at start and from time to time.
+// the rest for the next one. Run flushes at its start, whenever the core answers again after an outage and, briefly,
+// before it returns; a gate should also flush at start and from time to time.
 func (r *Runner) Flush(ctx context.Context) error {
 	_, err := r.flush(ctx)
 	return err
@@ -217,7 +225,15 @@ func (r *Runner) flush(ctx context.Context) (map[string]error, error) {
 	var errs []error
 	for _, name := range names {
 		req, err := r.box.read(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // another flush sent it after this one listed it
+		}
 		if err != nil {
+			if errors.Is(err, errUnreadable) { // it never will be read: keep it for a person, out of the way
+				if rerr := r.box.reject(name); rerr != nil {
+					err = errors.Join(err, rerr)
+				}
+			}
 			out[name] = err
 			errs = append(errs, err)
 			continue

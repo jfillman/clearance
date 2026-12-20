@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -321,7 +322,7 @@ func TestOutboxOrderAndRecovery(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, outboxTmp+"y")); err != nil {
 		t.Fatal("a young temporary file was removed")
 	}
-	// Two runners on one directory: the second's counter is behind the first's, and neither overwrites the other.
+	// Two runners on one directory: both number their reports 13 to 15, and neither overwrites the other.
 	a, _ := openOutbox(dir)
 	b, _ := openOutbox(dir)
 	for i := 0; i < 3; i++ {
@@ -336,7 +337,7 @@ func TestOutboxOrderAndRecovery(t *testing.T) {
 		t.Fatalf("%d reports, want 18", len(all))
 	}
 
-	// A rejected report keeps its number taken: a new report is numbered after it.
+	// A rejected report keeps its number taken: a new report is numbered after it (15, in rejected/, is the highest).
 	all, _ := o2.pending()
 	if err := o2.reject(all[len(all)-1]); err != nil {
 		t.Fatal(err)
@@ -345,8 +346,67 @@ func TestOutboxOrderAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	o3, _ := openOutbox(dir)
-	if o3.next != 19 {
+	if o3.next != 16 {
 		t.Fatalf("next %d", o3.next)
+	}
+}
+
+// Two runners that opened one empty directory start at the same seq. Once the first's report has left (sent or
+// refused), the second's report of that seq must neither take its place in rejected/ nor be removed by its send.
+func TestOutboxNamesAreNeverReused(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := openOutbox(dir)
+	b, _ := openOutbox(dir)
+	ra, err := a.put(client.RecordRequest{Kind: "deploy.exception"}, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.reject(ra); err != nil {
+		t.Fatal(err)
+	}
+	rb, err := b.put(client.RecordRequest{Kind: "deploy.exception"}, "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sa, _ := outboxSeq(ra); rb == ra || sa != 1 {
+		t.Fatalf("names %s and %s", ra, rb)
+	}
+	if err := b.reject(rb); err != nil {
+		t.Fatal(err)
+	}
+	rej, _ := os.ReadDir(filepath.Join(dir, outboxRejected))
+	if len(rej) != 2 {
+		t.Fatalf("%d reports in rejected/, want 2", len(rej))
+	}
+	// A sent report of seq 2 is removed; the other runner's seq 2 stays pending.
+	sa, _ := a.put(client.RecordRequest{Kind: "deploy.exception"}, "a")
+	sb, _ := b.put(client.RecordRequest{Kind: "deploy.exception"}, "b")
+	if err := a.remove(sa); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := b.pending(); len(left) != 1 || left[0] != sb {
+		t.Fatalf("pending %v, want [%s]", left, sb)
+	}
+}
+
+// A pending file that is not a report never will be: a flush moves it to rejected/ and goes on.
+func TestOutboxUnreadableReportMovesAside(t *testing.T) {
+	dir := t.TempDir()
+	o, _ := openOutbox(dir)
+	bad := fmt.Sprintf("%020d-%016x%s", 1, 0, outboxExt)
+	if err := os.WriteFile(filepath.Join(dir, bad), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Runner{box: o}
+	out, err := r.flush(context.Background())
+	if err == nil || out[bad] == nil {
+		t.Fatalf("flush: %v %v", out, err)
+	}
+	if !o.rejected(bad) {
+		t.Fatal("the unreadable report is not in rejected/")
+	}
+	if left, _ := o.pending(); len(left) != 0 {
+		t.Fatalf("pending %v", left)
 	}
 }
 
@@ -483,5 +543,37 @@ func TestKeyCache(t *testing.T) {
 	now = now.Add(keyTTL)
 	if _, _, _ = k.get(ctx, 0); fetches != 3 {
 		t.Fatalf("an old set was kept: %d", fetches)
+	}
+}
+
+// The outage rule is judged on what the core said last, at every answer: a change that moved from tier 2 to tier 3
+// and back to tier 2 is tier 2 again, and its own outage action is back with it.
+func TestOutageUsesTheLatestTier(t *testing.T) {
+	ch := &Change{State: "holding", Tier: 2, Outage: string(OutageHold)}
+	ans := func(tier int) *client.WaitAnswer {
+		return &client.WaitAnswer{ClearanceAnswer: client.ClearanceAnswer{State: "holding", Tier: tier}}
+	}
+	for _, c := range []struct {
+		last         *client.WaitAnswer
+		tier         int
+		action       string
+		wantedAction string
+	}{
+		{nil, 2, string(OutageHold), "registration"},
+		{ans(3), 3, "", "re-classified"},
+		{ans(2), 2, string(OutageHold), "back at its registered tier"},
+	} {
+		_, tier, action := latest(ch, c.last)
+		if tier != c.tier || action != c.action {
+			t.Fatalf("%s: tier %d action %q, want %d %q", c.wantedAction, tier, action, c.tier, c.action)
+		}
+	}
+	// The sequence 2, 3, 2: the last answer decides, whatever came before it.
+	var tier int
+	for _, a := range []*client.WaitAnswer{ans(2), ans(3), ans(2)} {
+		_, tier, _ = latest(ch, a)
+	}
+	if tier != 2 {
+		t.Fatalf("tier %d after 2, 3, 2", tier)
 	}
 }

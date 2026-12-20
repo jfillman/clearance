@@ -36,7 +36,8 @@ type Config struct {
 	// Core is the client's options: BaseURL, Token (a sign-in from this package), Provider (required: the registered
 	// provider the gate's reports are written as), and the outage policy's timeouts, retries and breaker.
 	Core ClientOptions
-	// OutboxDir is the durable outbox's directory, required: it must exist and be writable. It cannot be disabled.
+	// OutboxDir is the durable outbox's directory, required: it must exist and be writable. It cannot be disabled. It
+	// must outlive the job (a volume, or a CI cache the next run restores): a report not sent yet waits only there.
 	OutboxDir string
 	// Issuer is the tokens' iss the gate accepts; default DefaultIssuer.
 	Issuer string
@@ -166,6 +167,7 @@ func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, e
 func (r *Runner) wait(ctx context.Context, id, known string, stop func(since time.Time, last *client.WaitAnswer) bool) (*client.WaitAnswer, time.Time, error) {
 	var since time.Time
 	var last *client.WaitAnswer
+	var tokenErr error
 	for n := 0; ; {
 		var a *client.WaitAnswer
 		var err error
@@ -177,10 +179,15 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 		} else {
 			a, err = r.core.Wait(ctx, id, known, client.MaxWait)
 		}
+		// A response that came back is classified before ctx is looked at: a 429 or an answer that did not decode
+		// means the core was reached, even when ctx ended just after it, so no outage is reported for it.
+		if errors.Is(err, client.ErrRateLimited) || errors.Is(err, client.ErrBadResponse) {
+			since = time.Time{} // the core answered: it is reachable, and the change is still what it said
+		}
 		switch {
 		case err == nil:
 			n = 0
-			last = a
+			last, tokenErr = a, nil
 			if !since.IsZero() {
 				since = time.Time{}
 				_ = r.Flush(ctx)
@@ -190,7 +197,7 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 			}
 			continue // the long-poll ended with nothing new: a timeout is not a decision
 		case ctx.Err() != nil:
-			return nil, since, fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
+			return nil, since, noDecision(ctx, tokenErr)
 		case errors.Is(err, client.ErrCoreUnavailable):
 			if since.IsZero() {
 				since = r.now()
@@ -199,17 +206,25 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 				return nil, since, nil
 			}
 		case errors.Is(err, client.ErrRateLimited) || errors.Is(err, client.ErrBadResponse):
-			since = time.Time{} // the core answered: it is reachable, and the change is still what it said
 		case errors.Is(err, client.ErrToken):
-			// the gate's own credential failed: nothing was sent, and nothing is known about the core
+			tokenErr = err // the gate's own credential failed: nothing was sent, and nothing is known about the core
 		default:
 			return nil, time.Time{}, err // a 4xx: the change is unknown or not this caller's
 		}
 		if !pause(ctx, n) {
-			return nil, since, fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
+			return nil, since, noDecision(ctx, tokenErr)
 		}
 		n++
 	}
+}
+
+// noDecision is ErrNoDecision for a wait ctx ended, naming the gate's own credential failure when that was the last
+// thing that stopped it (a broken token file is then visible, not just a timeout).
+func noDecision(ctx context.Context, tokenErr error) error {
+	if tokenErr != nil {
+		return fmt.Errorf("%w: %w (last attempt: %w)", ErrNoDecision, ctx.Err(), tokenErr)
+	}
+	return fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
 }
 
 // pause waits before retry n: 100 ms doubling to 5 s, with jitter. False when ctx ended.
@@ -233,7 +248,30 @@ func pause(ctx context.Context, n int) bool {
 // under the rule is applied as a degraded Grant and a deploy.degraded allow report is put in the outbox; a held change
 // whose ctx ends while the core is still unreachable gets a deploy.degraded deny report. A held change returns
 // ErrNoDecision when ctx ends: nothing may land.
+//
+// Before it returns, Run tries once more, for a few seconds and whether or not ctx has ended, to send what the outbox
+// holds (a deploy.degraded report of this run included); what it cannot send stays in OutboxDir, which must
+// outlive the job for the report to reach the core (docs/gate-sdk.md).
 func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
+	res, err := r.run(ctx, g)
+	r.finalFlush(ctx)
+	return res, err
+}
+
+// finalFlushWait bounds Run's last flush.
+var finalFlushWait = 5 * time.Second
+
+// finalFlush is a bounded, best-effort Flush that runs even when ctx has ended; nothing to send costs one ReadDir.
+func (r *Runner) finalFlush(ctx context.Context) {
+	if names, err := r.box.pending(); err != nil || len(names) == 0 {
+		return
+	}
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalFlushWait)
+	defer cancel()
+	_ = r.Flush(fctx) // best effort: a report not sent waits in the outbox for the next Run or Flush
+}
+
+func (r *Runner) run(ctx context.Context, g Gate) (*Result, error) {
 	_ = r.Flush(ctx) // replay at start; whatever cannot be sent stays for the next flush
 	d, err := g.Describe(ctx)
 	if err != nil {
@@ -259,13 +297,8 @@ func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
 	}
 	allowed, tier := false, ch.Tier
 	ans, since, err := r.wait(ctx, ch.ID, known, func(_ time.Time, last *client.WaitAnswer) bool {
-		state, action := ch.State, ch.Outage
-		if last != nil {
-			state = last.State
-			if last.Tier != ch.Tier { // re-classified since it registered: its own action was for the old tier
-				tier, action = last.Tier, ""
-			}
-		}
+		var state, action string
+		state, tier, action = latest(ch, last)
 		// Only a change the core has not refused may land under the rule: holding, or cleared with no token read yet.
 		allowed = (state == "holding" || state == "cleared") && r.outageAction(tier, action) == OutageAllowAndRecord
 		return allowed
@@ -297,6 +330,19 @@ func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error) {
 	res.Proceed = true
 	res.Grant = &Grant{ChangeID: ch.ID, Tier: ans.Tier, Claims: claims, Token: ans.Token}
 	return r.apply(ctx, g, res)
+}
+
+// latest is what the core last said of a change: its state and tier from the last answer (the registration's when
+// there was none), and the change's own outage action, which holds only for the tier it was registered at.
+func latest(ch *Change, last *client.WaitAnswer) (state string, tier int, action string) {
+	state, tier, action = ch.State, ch.Tier, ch.Outage
+	if last != nil {
+		state, tier = last.State, last.Tier
+		if tier != ch.Tier {
+			action = "" // re-classified since it registered: its own action was for the other tier
+		}
+	}
+	return state, tier, action
 }
 
 func (r *Runner) apply(ctx context.Context, g Gate, res *Result) (*Result, error) {

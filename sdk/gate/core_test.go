@@ -265,6 +265,28 @@ func TestCoreOutage(t *testing.T) {
 	}
 }
 
+// A one-shot job: the core cannot be read after the registration, so the change lands under allow-and-record, and the
+// core takes reports again by the time the gate is done. Run sends the deploy.degraded report before it returns, so
+// a job whose outbox does not outlive it still records it.
+func TestRunSendsItsDegradedReportBeforeItReturns(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	proxy := coretest.NewProxy(t, core.URL)
+	r := runner(t, proxy.URL, "", nil)
+	proxy.Drop(func(r *http.Request) bool { return r.Method == http.MethodGet })
+	g := tree(head('b'), "pass")
+	res, err := r.Run(ctxFor(t, 10*time.Second), g)
+	if err != nil || !res.Applied || !g.grant.Degraded {
+		t.Fatalf("allow-and-record: %+v %v", res, err)
+	}
+	if n := pendingReports(t, r); len(n) != 0 {
+		t.Fatalf("outbox %v: Run returned with its report unsent", n)
+	}
+	recs := devRecords(t, core.URL, "deploy.degraded")
+	if len(recs) != 1 || recs[0]["decision"] != "allow" {
+		t.Fatalf("records %v", recs)
+	}
+}
+
 // A JWKS rotation: the core restarts with a new signing key. The gate's cached key set does not hold the new key
 // id, so it refetches once and verifies; a token signed with the retired key no longer verifies.
 func TestJWKSRotation(t *testing.T) {

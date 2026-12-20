@@ -111,8 +111,8 @@ failures, as package `client` documents it). When the core is still unreachable:
 only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`. An action the gate does not know holds.
 
 Only a change the core has not refused may land under the rule: one it last said was `holding`, or `cleared` with the
-token not read yet. When the core re-classified the change while it held (its tier changed since registration), the
-new tier's configured action applies.
+token not read yet. The tier is the one the core last gave: when it re-classified the change while it held, the new
+tier's configured action applies (and the change's own action again once it is back at its registered tier).
 
 - **allow-and-record**: `Run` puts a `deploy.degraded` report with `decision: allow` in the outbox first (if it cannot,
   nothing lands), then calls `Apply` with a `Grant` whose `Degraded` is true and whose `Claims` are nil.
@@ -124,22 +124,32 @@ The report's outage window is from the first failure the gate saw to the moment 
 
 ## The outbox
 
-Every report is written to the outbox before it is sent: one file per report (`<seq>.json`, a counter that only
-grows), written to a temporary file, fsynced, linked into place and the directory fsynced. `New` fails when `OutboxDir` is
-empty, missing, not a directory or not writable. There is no option to turn it off.
+Every report is written to the outbox before it is sent: one file per report (`<seq>-<nonce>.json`: a counter that only
+grows and a random nonce), written to a temporary file, fsynced, linked into place and the directory fsynced. `New` fails
+when `OutboxDir` is empty, missing, not a directory or not writable. There is no option to turn it off.
 
-`Flush` sends the reports in the order they were written. `Run` flushes at its start and whenever the core answers
-again after an outage, and each exception helper flushes after queueing; a long-running gate should also flush at
-start and from time to time. A report leaves the outbox once the core recorded it. Each report carries its own
+**`OutboxDir` must outlive the job.** A report waits there until the core has it, and the one that matters most, the
+`deploy.degraded` report of a change applied under allow-and-record, is made exactly when the core cannot be reached.
+On a one-shot CI runner, put `OutboxDir` on a volume or in a CI cache that the next run of the same gate restores; a
+directory on the runner's ephemeral disk loses every report not yet sent when the job ends. The path itself must be
+durable too: create it (and fsync its parent) before `New`; `New` fsyncs the directory and tries its parent, but a
+parent it cannot open is not an error.
+
+`Flush` sends the reports in the order they were written. `Run` flushes at its start, whenever the core answers again
+after an outage, and once more before it returns (for a few seconds at most, even when its context has ended, and
+only when the outbox holds something); each exception helper flushes after queueing; a long-running gate should also
+flush at start and from time to time. A report leaves the outbox once the core recorded it. Each report carries its own
 `source.event_id` (with `source.name`, the provider), so a report the core recorded before a crash removed its file is
 recorded once: the core answers the replay with the first record ([evidence.md](evidence.md)). A report the core
 refuses for good (a 4xx other than 429) is moved to `rejected/` in the outbox, kept for a person, and named in the
-error; the reports after it still go. An outage, a rate limit or the context ending stops the flush and leaves the
-rest for the next one. The flushes `Run` makes return nothing to its caller: a refused report is then found in
-`rejected/`, or in the error of the next `Flush`, which a gate should call and log.
+error of that flush; the reports after it still go. A pending file that does not decode as a report is moved there
+too. An outage, a rate limit or the context ending stops the flush and leaves the rest for the next one. The flushes
+`Run` makes return nothing to its caller, and a later `Flush` does not name a report already moved: watch `rejected/`
+(a file there is a report the core will never have), and log the error of every `Flush` the gate calls itself.
 
-Two runners may share one outbox directory: a report's file is linked into place only under a name no other file
-has, so neither overwrites the other's reports, though their reports interleave.
+Two runners may share one outbox directory: names carry a random nonce and a file is linked into place only under a
+name no other file has, so neither overwrites or removes the other's reports, pending or rejected, though their
+reports interleave.
 
 ## Reports
 
@@ -154,8 +164,8 @@ has, so neither overwrites the other's reports, though their reports interleave.
 environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
 and what the core does with them are in [gate.md](gate.md#exceptions-deployexception). A helper returns nil once the
 report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
-refused it. Only the report's own outcome is returned: an older report the core refuses during the same flush is moved
-to `rejected/` and named by `Flush`, not by this call.
+refused it. Only the report's own outcome is returned (also when another flush, running at the same time, sent it): an older
+report the core refuses during the same flush is moved to `rejected/`, not named by this call.
 
 ## Tokens and the grant feed
 
