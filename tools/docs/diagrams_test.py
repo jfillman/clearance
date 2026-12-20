@@ -92,6 +92,12 @@ class ExtractSvg(unittest.TestCase):
         self.assertEqual(diagrams.extract_svg(page, "x"),
                          '<svg viewBox="0 0 1 1"><svg x="0"><rect/></svg><circle/></svg>')
 
+    def test_a_closing_tag_in_a_comment_does_not_end_the_drawing(self):
+        page = ('<body><svg viewBox="0 0 100 50"><title>t</title><desc>d</desc><!-- </svg> and <svg> --><rect/></svg>'
+                "</body>")
+        self.assertEqual(diagrams.extract_svg(page, "x"),
+                         '<svg viewBox="0 0 100 50"><title>t</title><desc>d</desc><!-- </svg> and <svg> --><rect/></svg>')
+
     def test_two_drawings_fail(self):
         with self.assertRaises(diagrams.Fail):
             diagrams.extract_svg("<svg></svg><svg></svg>", "x")
@@ -122,6 +128,16 @@ class PostProcess(unittest.TestCase):
     def test_a_colour_outside_the_palette_fails(self):
         with self.assertRaises(diagrams.Fail):
             diagrams.post_process(self.svg('<rect fill="#ff00ff"/>'), "d-x", self.light, self.dark, self.fonts, "x")
+
+    def test_a_colour_in_a_style_of_the_drawing_fails(self):
+        with self.assertRaises(diagrams.Fail):
+            diagrams.post_process(self.svg("<style>rect{fill:#ff00ff}</style><rect/>"), "d-x", self.light,
+                                  self.dark, self.fonts, "x")
+
+    def test_a_palette_colour_in_a_style_becomes_a_variable(self):
+        out = diagrams.post_process(self.svg("<style>rect{fill:#2e8b57}</style><rect/>"), "d-x", self.light,
+                                    self.dark, self.fonts, "x")
+        self.assertIn("rect{fill:var(--clr-green)}", out)
 
     def test_no_title_or_description_fails(self):
         with self.assertRaises(diagrams.Fail):

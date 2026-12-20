@@ -36,7 +36,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 960" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="agent-path-title agent-path-desc">
 <title id="agent-path-title">The agent path</title>
-<desc id="agent-path-desc">Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. The core records the decision before it answers; if the record cannot be written it answers 503 and nothing is decided. A model call to a deployment with no model routes is denied and records nothing, so its answer has no decision_id. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces it, and after an allowed call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.</desc>
+<desc id="agent-path-desc">Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. A model call to a deployment with no model routes is denied before anything is recorded, so its answer has no decision_id. Any other decision is recorded before it is answered; if the record cannot be written the core answers 503 and nothing is decided. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces the answer. Only on decision true does it run the call, and after that call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.</desc>
 <defs>
 <marker id="m-agent-path-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-agent-path-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -48,29 +48,33 @@
 <line x1="160" y1="104" x2="160" y2="888" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
 <line x1="500" y1="104" x2="500" y2="888" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
 <line x1="820" y1="104" x2="820" y2="888" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
-<rect x="136" y="400" width="388" height="272" rx="4" fill="none" stroke="#838b93" stroke-width="1"/>
-<rect x="136" y="400" width="40" height="16" rx="2" fill="#f2efe9" stroke="#838b93" stroke-width="1"/>
-<text x="156" y="412" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
-<text x="184" y="412" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">[recorded]</text>
-<line x1="144" y1="512" x2="516" y2="512" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="148" y="532" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">[the record fails]</text>
-<line x1="144" y1="584" x2="516" y2="584" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
-<text x="148" y="604" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">[a model call, no routes]</text>
+<rect x="136" y="344" width="388" height="297" rx="4" fill="none" stroke="#838b93" stroke-width="1"/>
+<rect x="136" y="344" width="40" height="16" rx="2" fill="#f2efe9" stroke="#838b93" stroke-width="1"/>
+<text x="156" y="356" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<text x="184" y="356" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">[a model call, no routes]</text>
+<line x1="144" y1="428" x2="516" y2="428" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="148" y="448" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">[recorded]</text>
+<line x1="144" y1="569" x2="516" y2="569" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="148" y="589" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">[the record fails]</text>
+<rect x="136" y="657" width="388" height="163" rx="4" fill="none" stroke="#838b93" stroke-width="1"/>
+<rect x="136" y="657" width="40" height="16" rx="2" fill="#f2efe9" stroke="#838b93" stroke-width="1"/>
+<text x="156" y="669" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">OPT</text>
+<text x="184" y="669" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">[decision: true]</text>
 <!-- Arrows (drawn before the boxes) -->
-<path d="M496,656 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M496,412 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
 <path d="M160,176 H496" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
 <path d="M508,208 H536 Q544,208 544,216 V224 Q544,232 536,232 H510" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
 <path d="M508,288 H536 Q544,288 544,296 V304 Q544,312 536,312 H510" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
-<path d="M504,380 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
-<path d="M496,464 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
-<path d="M496,568 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
-<path transform="translate(0,88)" d="M168,596 H196 Q204,596 204,604 V612 Q204,620 196,620 H170" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
-<path transform="translate(0,88)" d="M160,672 H496" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
-<path transform="translate(0,88)" d="M504,704 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
-<path transform="translate(0,88)" d="M160,768 H496" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow-open)"/>
+<path d="M504,501 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
+<path d="M496,553 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M496,625 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<path transform="translate(0,92)" d="M168,596 H196 Q204,596 204,604 V612 Q204,620 196,620 H170" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path transform="translate(0,92)" d="M160,672 H496" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path transform="translate(0,92)" d="M504,704 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
+<path transform="translate(0,104)" d="M160,768 H496" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow-open)"/>
 <!-- Arrow labels -->
-<rect x="496" y="176" width="8" height="488" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
-<rect transform="translate(0,88)" x="496" y="672" width="8" height="48" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
+<rect x="496" y="176" width="8" height="457" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
+<rect transform="translate(0,92)" x="496" y="672" width="8" height="48" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
 <rect x="168" y="119" width="353.6" height="55" rx="2" fill="#f2efe9"/>
 <text x="172" y="134" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">tool.call, model.call, session.open,</text>
 <text x="172" y="151" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">session.spawn: POST /access/v1/evaluation</text>
@@ -83,29 +87,29 @@
 <text x="556" y="296" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Decide</text>
 <text x="556" y="313" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">a pure function of the request</text>
 <text x="556" y="330" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">and the loaded policy</text>
-<rect x="548" y="340" width="188" height="38" rx="2" fill="#f2efe9"/>
-<text x="552" y="355" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">decision record</text>
-<text x="552" y="372" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">written before the answer</text>
-<rect x="168" y="424" width="298.16" height="38" rx="2" fill="#f2efe9"/>
-<text x="172" y="439" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: true  decision_id, spend</text>
-<text x="172" y="456" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: false  rule id, message, hint</text>
-<rect x="168" y="616" width="226" height="38" rx="2" fill="#f2efe9"/>
-<text x="172" y="631" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: false  not recorded</text>
-<text x="172" y="648" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">no decision_id in the answer</text>
-<rect x="168" y="545" width="260.96" height="21" rx="2" fill="#f2efe9"/>
-<text x="172" y="560" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">503  not recorded: nothing decided</text>
-<rect transform="translate(0,88)" x="212" y="589" width="159.2" height="21" rx="2" fill="#f2efe9"/>
-<text transform="translate(0,88)" x="216" y="604" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Enforce: run the call</text>
-<rect transform="translate(0,88)" x="168" y="615" width="238.64" height="55" rx="2" fill="#f2efe9"/>
-<text transform="translate(0,88)" x="172" y="630" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">after an allowed call:</text>
-<text transform="translate(0,88)" x="172" y="647" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/decisions/{id}/outcome</text>
-<text transform="translate(0,88)" x="172" y="664" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">result, effect, usage</text>
-<rect transform="translate(0,88)" x="548" y="664" width="166.4" height="38" rx="2" fill="#f2efe9"/>
-<text transform="translate(0,88)" x="552" y="679" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">outcome record</text>
-<text transform="translate(0,88)" x="552" y="696" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">linked to the decision</text>
-<rect transform="translate(0,88)" x="168" y="728" width="320.48" height="38" rx="2" fill="#f2efe9"/>
-<text transform="translate(0,88)" x="172" y="743" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/records</text>
-<text transform="translate(0,88)" x="172" y="760" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">session.open, run.launch, session.end, ...</text>
+<rect x="548" y="461" width="188" height="38" rx="2" fill="#f2efe9"/>
+<text x="552" y="476" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">decision record</text>
+<text x="552" y="493" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">written before the answer</text>
+<rect x="168" y="513" width="298.16" height="38" rx="2" fill="#f2efe9"/>
+<text x="172" y="528" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: true  decision_id, spend</text>
+<text x="172" y="545" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: false  rule id, message, hint</text>
+<rect x="168" y="372" width="226" height="38" rx="2" fill="#f2efe9"/>
+<text x="172" y="387" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: false  not recorded</text>
+<text x="172" y="404" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">no decision_id in the answer</text>
+<rect x="168" y="602" width="260.96" height="21" rx="2" fill="#f2efe9"/>
+<text x="172" y="617" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">503  not recorded: nothing decided</text>
+<rect transform="translate(0,92)" x="212" y="589" width="159.2" height="21" rx="2" fill="#f2efe9"/>
+<text transform="translate(0,92)" x="216" y="604" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Enforce: run the call</text>
+<rect transform="translate(0,92)" x="168" y="615" width="238.64" height="55" rx="2" fill="#f2efe9"/>
+<text transform="translate(0,92)" x="172" y="630" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">after an allowed call:</text>
+<text transform="translate(0,92)" x="172" y="647" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/decisions/{id}/outcome</text>
+<text transform="translate(0,92)" x="172" y="664" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">result, effect, usage</text>
+<rect transform="translate(0,92)" x="548" y="664" width="166.4" height="38" rx="2" fill="#f2efe9"/>
+<text transform="translate(0,92)" x="552" y="679" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">outcome record</text>
+<text transform="translate(0,92)" x="552" y="696" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">linked to the decision</text>
+<rect transform="translate(0,104)" x="168" y="728" width="320.48" height="38" rx="2" fill="#f2efe9"/>
+<text transform="translate(0,104)" x="172" y="743" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/records</text>
+<text transform="translate(0,104)" x="172" y="760" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">session.open, run.launch, session.end, ...</text>
 <!-- Boxes -->
 <rect x="40" y="40" width="240" height="64" rx="6" fill="#f2efe9"/>
 <rect x="40" y="40" width="240" height="64" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>

@@ -188,8 +188,8 @@ def post_process(svg, svg_id, light, dark, fonts_dir, origin):
     def repl(m):
         return mapping.get(norm_colour(m.group(0)), m.group(0))
     svg = COLOUR_RX.sub(repl, svg)
-    drawing = re.sub(r"<style\b.*?</style>", "", svg, flags=re.S)
-    stray = sorted(set(COLOUR_RX.findall(drawing)))
+    # The whole drawing is checked, an author's own <style> included: the palette block is added below, after this.
+    stray = sorted(set(COLOUR_RX.findall(svg)))
     if stray:
         raise Fail("%s: colours outside the palette in the drawing: %s (use a --clr-* colour from "
                    "docs/visuals/diagram-style.md)" % (origin, ", ".join(stray)))
@@ -214,13 +214,16 @@ def post_process(svg, svg_id, light, dark, fonts_dir, origin):
 
 def extract_svg(html, origin):
     """The one top-level <svg> element of a diagram-design HTML page, exactly as written there."""
-    starts = [m.start() for m in re.finditer(r"<svg\b", html)]
+    # Tags are matched in a copy with each comment blanked (same length, so the offsets hold): a comment may hold
+    # "</svg>" or "<svg" and is not markup. The element returned is cut from the original, comments kept.
+    text = re.sub(r"<!--.*?-->", lambda m: " " * len(m.group(0)), html, flags=re.S)
+    starts = [m.start() for m in re.finditer(r"<svg\b", text)]
     if not starts:
         raise Fail("%s: no <svg> element" % origin)
     depth, i, start = 0, starts[0], starts[0]
     tag = re.compile(r"<(/?)svg\b[^>]*?(/?)>")
     while True:
-        m = tag.search(html, i)
+        m = tag.search(text, i)
         if not m:
             raise Fail("%s: the <svg> element is not closed" % origin)
         if m.group(1):
@@ -230,7 +233,7 @@ def extract_svg(html, origin):
         i = m.end()
         if depth == 0:
             break
-    if re.search(r"<svg\b", html[i:]):
+    if re.search(r"<svg\b", text[i:]):
         raise Fail("%s: more than one top-level <svg> element: a diagram source holds one drawing" % origin)
     return html[start:i]
 

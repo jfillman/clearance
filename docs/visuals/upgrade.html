@@ -37,7 +37,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 856" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="upgrade-title upgrade-desc">
 <title id="upgrade-title">Upgrade, rollback and version skew</title>
-<desc id="upgrade-desc">Before an upgrade, clearance upgrade check compares the running install with the target; it exits 0 when nothing blocks, 1 when something does, and 2 on a usage error, and it names any release on the way that cannot be rolled back, so you take a backup first. A provider the new core would refuse is upgraded before the core. The new core applies its schema migrations at start, forward only, each in one transaction under the writer lock. To roll back, start the older core: it accepts a newer schema as long as it is at least the schema's min_core, which holds across expand migrations; a contract migration raises min_core, so the older core refuses to start with schema_requires_newer_core and the way back is to restore the pre-upgrade backup. Between versions, a provider names itself in the Clearance-Provider header; a version outside the range the core accepts for that program gets HTTP 412 provider_version_unsupported, and a request with no header, from a program not in the table, or with a version that is not X.Y.Z, is not checked.</desc>
+<desc id="upgrade-desc">Before an upgrade, clearance upgrade check compares the running install with the target; it exits 0 when nothing blocks, 1 when something does, and 2 on a usage error, and it names any release on the way that cannot be rolled back; before such a release you take a backup, ahead of the provider and core upgrades. A provider the new core would refuse is upgraded before the core. The new core applies its schema migrations at start, forward only, each in one transaction under the writer lock. To roll back, start the older core: it accepts a newer schema as long as it is at least the schema's min_core, which holds across expand migrations; a contract migration raises min_core, so the older core refuses to start with schema_requires_newer_core and the way back is to restore the pre-upgrade backup. Between versions, a provider names itself in the Clearance-Provider header; a version outside the range the core accepts for that program gets HTTP 412 provider_version_unsupported, and a request with no header, from a program not in the table, or with a version that is not X.Y.Z, is not checked.</desc>
 <defs>
 <marker id="m-upgrade-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-upgrade-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -59,7 +59,7 @@
 <path d="M296,548 L352,548" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
 <path d="M168,608 L168,648" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
 <path d="M288,696 L352,696" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
-<path d="M568,176 L568,656" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M448,176 L448,264 Q448,272 440,272 L288,272" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
 <path d="M788,184 L788,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
 <path d="M788,352 L788,408" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow-heavy)"/>
 <path d="M664,292 L660,292 Q652,292 652,300 L652,592 Q652,600 660,600 L664,600" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
@@ -113,7 +113,8 @@
 <rect x="352" y="656" width="240" height="80" rx="6" fill="#f2efe9"/>
 <rect x="352" y="656" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="472" y="691.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Restore the backup</text>
-<text x="472" y="708.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">never a downgrade</text>
+<text x="472" y="708.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">taken before the upgrade,</text>
+<text x="472" y="725.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">never a downgrade</text>
 <rect x="664" y="104" width="248" height="80" rx="6" fill="#f2efe9"/>
 <rect x="664" y="104" width="248" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="788" y="131.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Provider header</text>

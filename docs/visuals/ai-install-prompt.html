@@ -35,7 +35,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ai-install-prompt-title ai-install-prompt-desc">
 <title id="ai-install-prompt-title">The install prompt, step by step</title>
-<desc id="ai-install-prompt-desc">The assistant first asks which cluster and whether it is production; if it is, it stops. Otherwise it reads the docs, checks the prerequisites and says what is missing, verifies the signatures of the chart and images with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that changes the cluster then waits for your yes. It installs, runs the quickstart's checks (on kind the whole hold and clear of one Application) and reports what passed and what it did not check. A failed signature or check stops it.</desc>
+<desc id="ai-install-prompt-desc">The assistant first asks which cluster and whether it is production; if it is, if it shares anything with production, or if the answer is unclear, it stops. Otherwise it reads the docs, checks the prerequisites and says what is missing, verifies the signatures of the chart and images with cosign and pins them by digest, and renders the install with helm template for you to read. Each command that changes the cluster then waits for your yes. It installs, then runs the quickstart's checks (on kind the whole hold and clear of one Application). When the checks pass it reports what passed and what it did not check. A failed signature, a failed install command or a failed check stops it and shows the error.</desc>
 <defs>
 <marker id="m-ai-install-prompt-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-ai-install-prompt-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -52,9 +52,12 @@
 <path d="M560,416 L680,416" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-install-prompt-arrow-heavy)"/>
 <path d="M850,376 L850,312" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-install-prompt-arrow)"/>
 <path d="M780,456 L780,520" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-install-prompt-arrow-heavy)"/>
+<path d="M680,560 L560,560" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-install-prompt-arrow-heavy)"/>
+<path d="M880,560 L910,560 Q918,560 918,552 L918,280 Q918,272 910,272 L880,272" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-install-prompt-arrow)"/>
 <!-- Arrow labels -->
-<rect x="148" y="200" width="118.40" height="16" rx="2" fill="#f2efe9"/>
-<text x="152" y="212" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES OR UNCLEAR</text>
+<rect x="148" y="196" width="102.24" height="32" rx="2" fill="#f2efe9"/>
+<text x="152" y="208" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES, SHARED,</text>
+<text x="152" y="224" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">OR UNCLEAR</text>
 <rect x="252" y="92" width="87.68" height="32" rx="2" fill="#f2efe9"/>
 <text x="256" y="104" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">NO, A TEST</text>
 <text x="256" y="120" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">CLUSTER</text>
@@ -62,9 +65,12 @@
 <text x="792" y="204" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">FAILS</text>
 <rect x="858" y="336" width="49.28" height="16" rx="2" fill="#f2efe9"/>
 <text x="862" y="348" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">FAILS</text>
+<rect x="858" y="480" width="49.28" height="16" rx="2" fill="#f2efe9"/>
+<text x="862" y="492" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">FAILS</text>
 <!-- Boxes -->
 <polygon points="140,64 240,128 140,192 40,128" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
-<text x="140" y="131.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Production?</text>
+<text x="140" y="122.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Production?</text>
+<text x="140" y="139.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or shares with it?</text>
 <rect x="40" y="232" width="200" height="80" rx="6" fill="#f2efe9"/>
 <rect x="40" y="232" width="200" height="80" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
 <rect x="218" y="241" width="14" height="3" rx="1" fill="#b23b2e"/>
@@ -104,10 +110,15 @@
 <text x="780" y="410.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Install</text>
 <text x="780" y="427.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">one command at a time</text>
 <rect x="680" y="520" width="200" height="80" rx="6" fill="#f2efe9"/>
-<rect x="680" y="520" width="200" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
-<path d="M860,531 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="780" y="554.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Checks and report</text>
+<rect x="680" y="520" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="780" y="554.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Checks</text>
 <text x="780" y="571.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the quickstart&#x27;s checks</text>
+<rect x="360" y="520" width="200" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="520" width="200" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M540,531 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="460" y="546.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Report</text>
+<text x="460" y="563.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">what passed and what</text>
+<text x="460" y="580.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">was not checked</text>
 <!-- Key -->
 <line x1="40" y1="648" x2="920" y2="648" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
 <text x="40" y="676" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>

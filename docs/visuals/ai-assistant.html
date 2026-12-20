@@ -35,7 +35,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ai-assistant-title ai-assistant-desc">
 <title id="ai-assistant-title">What an assistant can use</title>
-<desc id="ai-assistant-desc">You paste a prompt into an assistant. The assistant reads the docs: llms.txt, the index of every page; a bundle per audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it answers from those only, citing the page. With the install prompt it also acts on a test cluster you name, and only after you say yes to each change; it stops if you say the cluster is production. A docs MCP server and a skill are coming.</desc>
+<desc id="ai-assistant-desc">You paste a prompt into an assistant. The assistant reads the docs: llms.txt, the index of every page; a bundle per audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it answers from those only, citing the page. With the install prompt it also acts on a test cluster you name, and only after you say yes to each change; it stops if you say the cluster is production or shares anything with production, or if your answer is unclear. A docs MCP server and a skill are coming.</desc>
 <defs>
 <marker id="m-ai-assistant-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-ai-assistant-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -50,8 +50,9 @@
 <path d="M480,312 L480,360" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow-heavy)"/>
 <path d="M380,184 L380,200 Q380,208 372,208 L168,208 Q160,208 160,216 L160,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
 <!-- Arrow labels -->
-<rect x="190" y="200" width="149.12" height="16" rx="2" fill="#f2efe9"/>
-<text x="194" y="212" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YOU SAY PRODUCTION</text>
+<rect x="190" y="192" width="164.8" height="32" rx="2" fill="#f2efe9"/>
+<text x="194" y="204" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">PRODUCTION, SHARES</text>
+<text x="194" y="220" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">ANYTHING, OR UNCLEAR</text>
 <!-- Boxes -->
 <rect x="40" y="104" width="240" height="80" rx="6" fill="#f2efe9"/>
 <rect x="40" y="104" width="240" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
