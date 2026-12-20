@@ -1,0 +1,51 @@
+%% Upgrade, rollback and version skew.
+%% Checked against internal/upgrade/upgrade.go and cmd/clearance/upgrade.go (upgrade check), internal/store/pg/migrate.go
+%% (migration kinds, Guard, min_core), internal/compat (the provider range), internal/server/version.go (412) and
+%% docs/upgrade.md. The PR for DOC-3 lists the lines.
+%%{init: {"flowchart": {"wrappingWidth": 240}}}%%
+flowchart TB
+  accTitle: Upgrade, rollback and version skew
+  accDescr: Before an upgrade, clearance upgrade check compares the running install with the target; it exits 0 when nothing blocks, 1 when something does, and 2 on a usage error, and it names any release on the way that cannot be rolled back, so you take a backup first. A provider the new core would refuse is upgraded before the core. The new core applies its schema migrations at start, forward only, each in one transaction under the writer lock. To roll back, start the older core: it accepts a newer schema as long as it is at least the schema's min_core, which holds across expand migrations; a contract migration raises min_core, so the older core refuses to start with schema_requires_newer_core and the way back is to restore the pre-upgrade backup. Between versions, a provider names itself in the Clearance-Provider header; a version outside the range the core accepts for that program gets HTTP 412 provider_version_unsupported, and a request with no header, from a program not in the table, or with a version that is not X.Y.Z, is not checked.
+
+  check["`**clearance upgrade check**
+  0 nothing blocks, 1 blocked,
+  2 usage`"]
+  backup["`**Backup**
+  before a no-rollback release`"]
+  prov["`**Providers first**
+  any the new core would refuse`"]
+  core["`**New core starts**
+  migrations forward only,
+  under the writer lock`"]
+  rb{"`**Roll back?**
+  older core: is it at least
+  the schema's min_core?`"}
+  ok["`**Starts**
+  only expand migrations since`"]:::clear
+  refuse["`**Refuses to start**
+  schema_requires_newer_core:
+  a contract migration since`"]:::refusal
+  restore["`**Restore the backup**
+  never a downgrade`"]
+
+  check ==> prov ==> core
+  check -->|names no-rollback releases| backup
+  core --> rb
+  rb -->|yes| ok
+  rb -->|no| refuse --> restore
+  backup --> restore
+
+  subgraph skew ["VERSION SKEW: PROVIDER AND CORE"]
+    direction TB
+    hdr["`**Clearance-Provider header**
+    program/version`"]
+    range{"`**In the core's range
+    for that program?**`"}
+    pass["`**Served**`"]:::clear
+    r412["`**412**
+    provider_version_unsupported`"]:::refusal
+    hdr --> range
+    range ==>|yes, or no header, not in
+    the table, or not X.Y.Z| pass
+    range -->|no| r412
+  end
