@@ -1270,6 +1270,7 @@ type errorBody struct {
 	Code  string `json:"code"`
 	Rule  string `json:"rule"`
 	Hint  string `json:"hint"`
+	Docs  string `json:"docs"`
 }
 
 // -- GET /v1/clearances/{change_id}, GET /v1/keys --------------------------------------------------------------
