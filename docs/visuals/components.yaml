@@ -37,7 +37,7 @@ parts:
   - id: evidence
     label: Evidence
     short: Evidence
-    page: evidence.md
+    page: start/evidence-and-packets.md
     about: "the evidence, the hash-chained record of every decision and outcome, with the ledger, receipts, statements, attestations and sync built on it"
     summary: the hash-chained records, the ledger and what is built on them
     paths: [internal/evidence, internal/ledger, internal/receipt, internal/statement, internal/attest, internal/attestor,
@@ -46,7 +46,7 @@ parts:
   - id: gate
     label: Deployment gate
     short: Gate
-    page: gate.md
+    page: start/the-deployment-gate.md
     about: "the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent"
     summary: the deployment gate and the Argo CD plugin
     paths: [internal/gate, internal/argosrc, internal/targets, charts/clearance-argocd-agent, providers/argocd,
@@ -61,7 +61,7 @@ parts:
   - id: agent-path
     label: Agent path
     short: Agent path
-    page: agent-path.md
+    page: start/the-agent-path.md
     about: "the agent path: what an AI agent gateway asks the core before a call, and the outcome it reports after"
     summary: what an AI agent gateway asks and reports
     paths: [internal/boundary, internal/authn, internal/federate, internal/docscope, internal/profile]
@@ -85,7 +85,7 @@ parts:
   - id: install
     label: Install
     short: Install
-    page: install.md
+    page: start/installing.md
     about: "install, which puts Clearance in place with charts, images, upgrades and releases"
     summary: charts, images, upgrades and releases
     paths: [charts/clearance, internal/upgrade, internal/compat, internal/release, internal/deprecation, internal/product,
@@ -101,7 +101,7 @@ parts:
   - id: sdk
     label: SDK
     short: SDK
-    page: change-description.md
+    page: gate-sdk.md
     about: "the SDK, which gives the core its kinds, providers and conformance tests"
     summary: kinds, providers and conformance tests
     # "providers (other than argocd)": providers/argocd and internal/providers/argocd are the gate's.

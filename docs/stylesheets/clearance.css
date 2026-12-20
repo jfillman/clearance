@@ -305,3 +305,7 @@
 }
 .md-typeset .clr-life-panel p { margin: .3em 0; }
 .md-typeset .clr-life-panel .clr-life-name { font-weight: 600; }
+
+/* The Copy-as-Markdown row (DOC-7) sits between the map and the title: keep it one slim line, not a 45 px band. */
+.md-typeset .clr-copy-md { margin: 0 0 .4rem; }
+.md-typeset .clr-copy-md .md-button { margin: 0; padding: .2em .8em; font-size: .7rem; line-height: 1.4; }
