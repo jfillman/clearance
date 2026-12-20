@@ -12,11 +12,11 @@ func TestAPISessionReadersRenderOnlyWhenSet(t *testing.T) {
 	if _, ok := api(render(t, base...))["CLEARANCE_API_SESSION_READERS"]; ok {
 		t.Error("CLEARANCE_API_SESSION_READERS is rendered with api.sessionReaders unset")
 	}
-	on := render(t, append(base, "--set", "api.sessionReaders={gateways/one,gateways/two-*}")...)
-	if got := api(on)["CLEARANCE_API_SESSION_READERS"]; got != "gateways/one,gateways/two-*" {
+	on := render(t, append(base, "--set", "api.sessionReaders={gateways/one,gateways/two-*,[a]b/*}")...)
+	if got := api(on)["CLEARANCE_API_SESSION_READERS"]; got != "gateways/one,gateways/two-*,[a]b/*" {
 		t.Errorf("CLEARANCE_API_SESSION_READERS = %q", got)
 	}
-	for _, bad := range []string{"{*}", "{?}", "{**}", "{gateways/one,*}"} {
+	for _, bad := range []string{"{*}", "{?}", "{**}", "{[ab]}", "{[a-z]*}", "{?[ab]*}", "{gateways/one,*}"} {
 		if _, err := helm(t, append(base, "--set", "api.sessionReaders="+bad)...); err == nil {
 			t.Errorf("api.sessionReaders=%s rendered", bad)
 		}
