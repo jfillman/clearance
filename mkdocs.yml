@@ -89,13 +89,12 @@ not_in_nav: |
   /adr/
   /e/*
   /visuals/index.md
-# The diagram sources and their shared config are rendered at authoring time (docs/visuals/STYLE.md); only the SVGs
-# are published.
+  /visuals/diagram-style.md
+# The diagram sources (diagram-design HTML pages) are rendered at authoring time (docs/visuals/STYLE.md); only the
+# SVGs are published.
 exclude_docs: |
-  /visuals/*.mmd
-  /visuals/*.json
+  /visuals/*.html
   /visuals/*.yaml
-  /visuals/theme.css
 theme:
   name: material
   font: false
