@@ -100,8 +100,8 @@ func objectItem(o ObjectChange) (describe.Item, bool) {
 	return it, true
 }
 
-// itemObject is the object an item describes: objectItem's inverse.
-func itemObject(it describe.Item) ObjectChange {
+// ItemObject is the object an item describes: objectItem's inverse.
+func ItemObject(it describe.Item) ObjectChange {
 	i := strings.LastIndexByte(it.Type, '/')
 	o := ObjectChange{APIVersion: it.Type[:max(i, 0)], Kind: pointerUnescape.Replace(it.Type[i+1:]), Op: itemObjectOps[it.Op],
 		Fields: append([]string{}, it.Fields...), Images: strings1(it.Attrs["images"]), Digest: it.Hash}
@@ -183,8 +183,8 @@ func planItems(rs []Resource) []describe.Item {
 	return out
 }
 
-// itemResource is the resource change an item describes: planItems' inverse.
-func itemResource(it describe.Item) Resource {
+// ItemResource is the resource change an item describes: planItems' inverse.
+func ItemResource(it describe.Item) Resource {
 	r := Resource{Address: it.ID, Type: it.Type, Actions: strings1(it.Attrs["actions"]), Fields: append([]string(nil), it.Fields...)}
 	if len(r.Actions) == 0 { // a description from elsewhere names only the op
 		r.Actions = map[string][]string{describe.OpCreate: {"create"}, describe.OpUpdate: {"update"},
