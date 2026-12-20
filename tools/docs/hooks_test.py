@@ -45,6 +45,18 @@ class Hooks(unittest.TestCase):
         with self.assertRaises(ValueError):
             hooks.build_bundle("operate", pages, "https://x/", 500)
 
+    def test_code_examples_keep_their_markup(self):
+        src = ("---\nsummary: s\n---\n# T\n\n```html\n<figure class=\"clr-diagram\">\n<img alt=\"x\" src=\"a.svg\">\n"
+               "</figure>\n<script>keep()</script>\n```\n\n!!! note\n    ~~~\n    <svg>kept</svg>\n    ~~~\n\n"
+               "Inline `<style>p{}</style>` stays.\n\n<figure><img alt=\"Real\" src=\"b.svg\"></figure>\n<script>gone()</script>\n")
+        out = hooks.markdown_copy(src)
+        self.assertIn('<figure class="clr-diagram">', out)
+        self.assertIn("<script>keep()</script>", out)
+        self.assertIn("<svg>kept</svg>", out)
+        self.assertIn("`<style>p{}</style>`", out)
+        self.assertIn("> Diagram: Real", out)
+        self.assertNotIn("gone()", out)
+
     def test_standalone_svg_script_style_dropped(self):
         src = "---\nsummary: s\n---\n# T\n\n<svg><text>x</text></svg>\n<script>alert(1)</script>\n<style>p{}</style>\nkept\n"
         out = hooks.markdown_copy(src)

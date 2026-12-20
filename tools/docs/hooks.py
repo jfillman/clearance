@@ -97,10 +97,30 @@ def figure_text(match):
     return "> Diagram: " + text if text else ""
 
 
+# Fenced code blocks (``` or ~~~, indented too, as inside an admonition) and inline code spans: examples of markup
+# that a reader needs as written, so the figure and drop rules below never touch them.
+_CODE = re.compile(r"^([ \t]*)(`{3,}|~{3,})[^\n]*\n.*?^\1\2[ \t]*$|(`+)[^`\n].*?\3", re.S | re.M)
+
+
+def _outside_code(body, fn):
+    """Apply fn to the parts of body outside code blocks and inline code; code is kept as written."""
+    out, last = [], 0
+    for m in _CODE.finditer(body):
+        out.append(fn(body[last:m.start()]))
+        out.append(m.group(0))
+        last = m.end()
+    out.append(fn(body[last:]))
+    return "".join(out)
+
+
+def _convert(text):
+    text = _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", text)
+    return _DROP.sub("", text)  # a standalone <svg>, <script> or <style> outside a figure goes too
+
+
 def markdown_copy(source):
     front, body = split_front_matter(source)
-    body = _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", body)
-    return front + _DROP.sub("", body)  # a standalone <svg>, <script> or <style> outside a figure goes too
+    return front + _outside_code(body, _convert)
 
 
 def on_startup(command=None, dirty=None, **kwargs):
