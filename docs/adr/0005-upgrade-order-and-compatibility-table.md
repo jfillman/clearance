@@ -1,3 +1,17 @@
+---
+summary: "Decision: upgrade the core first, then providers and plugins, with compatibility kept as data in a table embedded in the binary."
+brief: >-
+  The core, its providers and the Argo CD plugin are released and upgraded independently, so a cluster runs a
+  mix. A newer provider can send something an older core refuses; an older provider against a newer core is the
+  case the core keeps working. The rule is to upgrade the core first and providers and plugins after, except
+  that a provider a new core would refuse is upgraded first to a version both accept. Compatibility is data, not
+  prose: internal/compat/compat.json records per release its schema version, minimum core and no-rollback flag,
+  and per provider program the accepted range. It is embedded in the binary and published as a release asset.
+audience: [author, operate]
+depth: 3
+component: install
+---
+
 # 0005. Upgrade order and the compatibility table
 
 ## Status

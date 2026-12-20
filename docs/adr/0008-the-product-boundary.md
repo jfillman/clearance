@@ -1,3 +1,18 @@
+---
+summary: "Decision: the core depends on no downstream platform or product and is consumed only through what a release publishes; a namecheck test enforces it."
+brief: >-
+  A product other teams install must build, install and run without any repository, cluster, chart or service of
+  the platform it grew up in. The core depends on nothing downstream; downstream software consumes it only
+  through released images, charts, published APIs and contracts, and generated clients. Two mechanisms hold the
+  line: the namecheck test fails on any new platform name in a tracked file beyond a per-file count, with
+  separate allow lists for code and for docs that may only shrink, and new API groups, labels and annotations
+  derive from internal/product rather than a literal domain. The family's colours, type and styling stay; they
+  are branding, not a dependency.
+audience: [author]
+depth: 3
+component: overview
+---
+
 # 0008. The product boundary
 
 ## Status

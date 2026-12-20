@@ -1,3 +1,18 @@
+---
+summary: "Decision: an item is removed only after public deprecation of at least 90 days and two minor releases, with warnings, a metric and headers meanwhile."
+brief: >-
+  Operators script against flags, routes, fields and chart values, so removing one without notice breaks them at
+  upgrade time. A flag, route, parameter, field or setting is removed only after it has been deprecated in
+  public for at least 90 days and at least two minor releases, whichever is longer. The deprecating release
+  carries a changes/deprecated entry and a row with an id D-short-name in the deprecations page. A deprecated
+  item keeps working: it logs one warning per process, increments clearance_deprecated_use_total, and an HTTP
+  route answers with the Deprecation, Sunset and Link headers. A test holds the registry in internal/deprecation
+  and the table to the same ids.
+audience: [author, operate]
+depth: 3
+component: install
+---
+
 # 0003. Deprecation policy
 
 ## Status

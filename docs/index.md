@@ -1,3 +1,18 @@
+---
+summary: "Clearance decides whether a change may proceed and records every decision in a hash-chained evidence chain; it enforces nothing itself."
+brief: >-
+  Clearance is change assurance in the path of every change. It has two boundaries. At runtime, an AI agent
+  gateway asks the decision service before a tool call, model call, session open or spawn, enforces the answer
+  and reports the outcome. At deployment, a gate decides whether a change may land in a protected environment:
+  changes are tiered 0 to 3 from the rendered diff and cleared by policy or by named people. Every decision and
+  outcome is one record in a hash-chained evidence chain stored in Postgres with a single writer. A denial
+  carries a stable rule id and a fix hint. Clearance installs on its own, as one Go binary, and also ships a
+  read API, a CLI, a web UI server, a Slack service and a GitHub App.
+audience: [evaluate]
+depth: 1
+component: overview
+---
+
 # Clearance
 
 Clearance is change assurance in the path of every change. It decides and records; it is not a gateway and enforces

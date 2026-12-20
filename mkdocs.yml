@@ -5,46 +5,49 @@ site_description: >-
   deployment decided and recorded
 nav:
   - Home: index.md
-  - Quickstart on kind (ten minutes): quickstart-kind.md
-  - Installing (image and Helm chart): install.md
-  - Installing on OpenShift (OS-6): install-openshift.md
-  - Verifying images, offline and from a mirror: verify-images.md
-  - What a release publishes and what is stable: consumers.md
-  - Cutting a release and a patch release line: releasing.md
-  - The agent path (what a gateway sends and gets back): agent-path.md
-  - The Go core (clearance): core.md
-  - Installing the Argo CD plugin (clearance-cmp): install-argocd-plugin.md
-  - Upgrading, rolling back and version skew (N-6): upgrade.md
-  - Deprecations: deprecations.md
-  - The read API and the write path (clearance-api): clearance-api.md
-  - TLS to the core and the API: tls.md
-  - The person CLI (clearance, clr): cli.md
-  - Backup, restore and the support bundle (N-11): backup.md
-  - Slack (clearance-slack): slack.md
-  - The web UI server (clearance web): web.md
-  - The deployment gate (Clearances): gate.md
-  - The group directory file (OS-13): directory.md
-  - The Terraform gate in plain CI: terraform-gate.md
-  - The change description and subject kinds (clearance.kind/v1): change-description.md
-  - The product domain (N-7) and its migration: product-domain.md
-  - The evidence record (clearance.evidence/v1): evidence.md
-  - The sync protocol and its verifier (C-23): sync.md
-  - The evidence packet (C-5): packet.md
-  - Verifying a packet offline (C-4): verify.md
-  - Assurance providers and receipts (P-1): assurance.md
-  - The sampling call (P-2): sampling.md
-  - The verification statement and the hosted verify page (P-3): statement.md
-  - GRC push, Vanta first (P-4): grc-push.md
-  - The provider protocol and conformance: provider-protocol.md
-  - The observation pipeline (O-2): observe-pipeline.md
-  - The Kubernetes audit collector (O-3): observe-k8s.md
-  - Operator runbook, kube-apiserver audit flags (O-3): observe-k8s-runbook.md
-  - The AWS collector (O-4): observe-aws.md
-  - The provenance App (design pass): provenance-app.md
-  - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
-  - Architecture decisions: adr/README.md
-
-# The ADR pages stay out of the nav (the index lists them all). They still build, so links keep working.
+  - Evaluate:
+      - Quickstart on kind in ten minutes: quickstart-kind.md
+      - The agent path, what a gateway sends and gets back: agent-path.md
+      - What a release publishes and what is stable: consumers.md
+      - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
+  - Install and operate:
+      - Installing with the image and Helm chart: install.md
+      - Installing on OpenShift: install-openshift.md
+      - Installing the Argo CD plugin: install-argocd-plugin.md
+      - Upgrading, rolling back and version skew: upgrade.md
+      - TLS to the core and the API: tls.md
+      - Backup, restore and the support bundle: backup.md
+      - The product domain and its migration: product-domain.md
+      - The group directory file: directory.md
+      - Slack: slack.md
+      - The web UI server: web.md
+      - The observation pipeline: observe-pipeline.md
+      - The Kubernetes audit collector: observe-k8s.md
+      - Operator runbook, kube-apiserver audit flags: observe-k8s-runbook.md
+      - The AWS collector: observe-aws.md
+  - Write a gate:
+      - The deployment gate: gate.md
+      - The Terraform gate in plain CI: terraform-gate.md
+      - The change description and subject kinds: change-description.md
+      - The provider protocol and conformance: provider-protocol.md
+      - The provenance GitHub App: provenance-app.md
+  - Audit:
+      - The evidence record: evidence.md
+      - The sync protocol and its verifier: sync.md
+      - The evidence packet: packet.md
+      - Verifying a packet offline: verify.md
+      - Verifying images, offline and from a mirror: verify-images.md
+      - Assurance providers and receipts: assurance.md
+      - The sampling call: sampling.md
+      - The verification statement and the hosted verify page: statement.md
+      - GRC push, Vanta first: grc-push.md
+  - Reference:
+      - The Go core: core.md
+      - The read API and the write path: clearance-api.md
+      - The person CLI: cli.md
+      - Deprecations: deprecations.md
+      - Cutting a release and a patch release line: releasing.md
+      - Architecture decisions: adr/README.md
 not_in_nav: |
   /adr/
 theme:
@@ -52,6 +55,7 @@ theme:
   font: false
   logo: assets/clearance-mark.svg
   favicon: assets/clearance-mark.svg
+  custom_dir: overrides
 plugins:
   - techdocs-core
 extra_css:

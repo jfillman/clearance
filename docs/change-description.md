@@ -1,4 +1,20 @@
-# The change description and subject kinds (SDK-1)
+---
+summary: "The one shape for describing any change, the clearance.kind/v1 format for subject kinds as data, the root functions and the golden vectors."
+brief: >-
+  A subject kind is what a change binds to: a rendered manifest tree, a saved Terraform plan or a database
+  migration. SDK-1 gives a change one shape, the change description, whatever its kind, and makes a kind a
+  document of a schema and CEL, never an executable. The page defines the description, the versioned root
+  functions available to rules, canonicalization with golden test vectors, and the clearance.kind/v1 format.
+  Today the core tiers only its two built-in kinds, manifest-tree and terraform-plan, through the description.
+  Loading kinds from signed policy bundles, the Go gate SDK, conformance per kind, the generic CLI gate and the
+  CEL library are not built yet, so a third party cannot add a kind.
+audience: [author]
+depth: 3
+component: sdk
+ids: [SDK-1]
+---
+
+# The change description and subject kinds
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy

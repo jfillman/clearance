@@ -1,4 +1,20 @@
-# The group directory file (OS-13)
+---
+summary: "How the gate learns each person's groups and each app's owner, from a Backstage catalog or one YAML file; with neither, nobody can clear."
+brief: >-
+  The gate decides who may clear a tier 2 or tier 3 change from three lookups: a person's groups, an app's owner
+  group and the apps a person owns. The group directory serves them in one of two kinds: backstage, reading a
+  Backstage catalog, or file, one YAML file with the clearance.directory/v1 schema for an install with no
+  Backstage. With neither, nobody is in any group and no one can clear a tier 2 or 3 change. The approver rules
+  are the same either way: the owner or outside group, never the proposer or a source author, never twice. The
+  page covers settings, the file, changes as evidence, where an owner comes from, an app with no owner, and
+  doctor checks.
+audience: [operate, author]
+depth: 3
+component: gate
+ids: [OS-13]
+---
+
+# The group directory file
 
 Status: Built. The live check on a test cluster is pending.
 

@@ -1,4 +1,20 @@
-# The sync protocol (C-23)
+---
+summary: "The wire protocol and verifier library for a core to hold records someone else wrote: registered appenders, mirrored streams and the receive setting."
+brief: >-
+  A Clearance core can hold records that someone else wrote. The protocol has three generic, off-by-default
+  parts: a registered appender that posts batches of claimed events with idempotency keys to POST
+  /v1/sync/entries; a mirrored stream, a verified verbatim copy of another chain posted to /v1/sync/records and
+  /v1/sync/checkpoints; and a receive setting that turns both on. A central collector for several self-hosted
+  installs is one use. The page specifies each route, the receivers, limits, back-pressure, errors, the sender
+  and the exported pkg/syncverify verifier, so the receiver, the sender and anything in front of a receiver
+  check the same rules.
+audience: [author, audit]
+depth: 3
+component: evidence
+ids: [C-23]
+---
+
+# The sync protocol
 
 A Clearance core can hold records that someone else wrote. This page is the wire contract of that, and the library that
 checks it. Three generic ideas, each off by default and each useful to a self-hosted install on its own:

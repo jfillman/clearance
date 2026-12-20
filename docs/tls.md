@@ -1,3 +1,18 @@
+---
+summary: "How to serve the core and the API over https from cert-manager certificates, and how callers verify them. Off by default."
+brief: >-
+  Callers send a projected service-account token as a bearer token, and over plain http anything that can watch
+  pod traffic can replay it for up to an hour. The core and the API can serve https beside plain http, and
+  callers can verify them. Enabling tls adds a second https listener from a certificate and key file; setting
+  plainHttp to false removes the plain listener and the Service and probes use https only. Certificates are re-
+  read when they change, so a cert-manager renewal needs no restart, and a bad pair keeps the last good
+  certificate. The page also covers the grant-expiry webhook's certificate, the client side, a rollout order
+  that interrupts no gate, and the known limits. With tls disabled the chart renders exactly what it did before.
+audience: [operate]
+depth: 2
+component: core
+---
+
 # TLS between Clearance and its callers
 
 Callers of the core and clearance-api send a projected service-account token (audience `clearance`, one hour) as a bearer

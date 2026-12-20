@@ -1,3 +1,19 @@
+---
+summary: "How to install the Clearance core and read API from the image and Helm chart on Kubernetes 1.27 or newer, with every value and sizing."
+brief: >-
+  Clearance needs a Kubernetes cluster 1.27 or newer and a Postgres database. The chart runs the core as exactly
+  one Recreate replica holding Postgres's writer lock, and clearance-api as two read-only replicas. Pods are
+  hardened and a default-deny NetworkPolicy is rendered. Secrets are always references: the DSN, the signing key
+  and the GitHub App key are Secrets you create, and productDomain is required, so the chart refuses to render
+  without it. The page gives a minimal install, a separate witness chart for the evidence ledger, every chart
+  value, the token signing key, hosted-recorder mode, measured start-time and write sizing, upgrade behaviour,
+  detecting tampering with chain-suspect, and the one-writer rule. helm test verifies the chain read-only.
+  OpenShift and the Argo CD plugin have their own pages.
+audience: [operate]
+depth: 3
+component: install
+---
+
 # Installing Clearance
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart

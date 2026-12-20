@@ -1,3 +1,18 @@
+---
+summary: "The contract for Clearance's evidence record, clearance.evidence/v1 and v1.1: its schema, the chain rule, observation kinds and versioning rule."
+brief: >-
+  Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
+  hash-chained log, and the Go core is the one writer. This page is the record's contract: the chain rule, the
+  full record schema published at schemas/evidence.schema.json, the flight recorder fields, the v1.1 observation
+  kinds, the operational class, the surface of a person's write, and the audit.event, sync.stream.register,
+  sync.accepted and sync.refused records. It also gives the versioning rule, how rows written before the schema
+  froze are projected, and a record check run on a live deployment. The ledger and checkpointed assurance state
+  are described in the core page; record signing is a later package.
+audience: [audit, author]
+depth: 3
+component: evidence
+---
+
 # The evidence record: clearance.evidence/v1 and v1.1
 
 Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
