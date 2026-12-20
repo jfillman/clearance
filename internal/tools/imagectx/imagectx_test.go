@@ -77,7 +77,7 @@ func buildStage(t *testing.T, repo, file string) (copies, targets []string) {
 					continue
 				}
 				f := strings.Fields(cmd)
-				if last := f[len(f)-1]; strings.HasPrefix(last, "./") {
+				if last := f[len(f)-1]; last == "." || strings.HasPrefix(last, "./") {
 					targets = append(targets, last)
 				}
 			}
@@ -136,12 +136,24 @@ func TestImageContextsCoverGoDeps(t *testing.T) {
 	readInputs(t, repo)
 	for _, file := range dockerfiles(t, repo) {
 		t.Run(file, func(t *testing.T) {
+			// An image whose program is its own Go module (a go.mod beside its Dockerfile, tools/clearance-docs) is checked
+			// the same way from that module's directory: its targets are relative to it, and its packages are its own.
+			modDir, modPath := ".", module
+			if d := filepath.Dir(file); d != "." {
+				if b, err := os.ReadFile(filepath.Join(repo, d, "go.mod")); err == nil {
+					m := regexp.MustCompile(`(?m)^module\s+(\S+)`).FindSubmatch(b)
+					if m == nil {
+						t.Fatalf("%s/go.mod names no module", d)
+					}
+					modDir, modPath = d, string(m[1])
+				}
+			}
 			copies, targets := buildStage(t, repo, file)
 			// go.mod and go.sum are copied by every Dockerfile first; the stage reads them whatever else it copies.
-			copies = append(copies, "go.mod", "go.sum")
+			copies = append(copies, filepath.ToSlash(filepath.Join(modDir, "go.mod")), filepath.ToSlash(filepath.Join(modDir, "go.sum")))
 			args := append([]string{"list", "-deps", "-json=ImportPath,Dir,GoFiles,EmbedFiles"}, targets...)
 			cmd := exec.Command("go", args...)
-			cmd.Dir = repo
+			cmd.Dir = filepath.Join(repo, modDir)
 			cmd.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0", "GOFLAGS=-mod=readonly")
 			raw, err := cmd.Output()
 			if err != nil {
@@ -158,7 +170,7 @@ func TestImageContextsCoverGoDeps(t *testing.T) {
 				if err := dec.Decode(&p); err != nil {
 					t.Fatal(err)
 				}
-				if p.ImportPath != module && !strings.HasPrefix(p.ImportPath, module+"/") {
+				if p.ImportPath != modPath && !strings.HasPrefix(p.ImportPath, modPath+"/") {
 					continue
 				}
 				rel, err := filepath.Rel(repo, p.Dir)

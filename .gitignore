@@ -23,3 +23,7 @@ internal/web/static/assets/
 /tools/pyclient/pyclient
 /tools/releasenotes/releasenotes
 /tools/webui/webui
+# The docs copy clearance-docs embeds, written by `go run ./gen` in tools/clearance-docs before a release-style build.
+/tools/clearance-docs/internal/docsmcp/corpus/*
+!/tools/clearance-docs/internal/docsmcp/corpus/PLACEHOLDER.txt
+/tools/clearance-docs/clearance-docs

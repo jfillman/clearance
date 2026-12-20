@@ -1,0 +1,4 @@
+This directory is where a release-style build puts the copy of the docs that `clearance-docs mcp` serves:
+`go run ./tools/docscorpus` (or `make docs-corpus`) writes docs/**/*.md, docs/errors.yaml, schemas/*.schema.json and
+VERSION here before `go build`. The copy is not committed (.gitignore); a plain `go build` embeds only this file, and
+`clearance-docs mcp` then says the docs are not built in. See docs/adr/0014-docs-mcp-embeds-a-generated-copy.md.
