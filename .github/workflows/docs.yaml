@@ -3,7 +3,8 @@ name: docs
 # Packages are pinned in tools/docs/requirements.txt. A push to main also publishes the built site to
 # GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds. tools/docs/check_pages.py runs first: every
 # page needs its front matter (summary, brief, audience, depth, component) and no navigation title carries a card id;
-# every diagram figure has its caption and text description, and every depth-2 page leads with one.
+# tools/docs/check_home.py: the home page has at most 150 words of prose and every depth-2 page is one click from a role
+# door; every diagram figure has its caption and text description, and every depth-2 page leads with one.
 # Each page's component is a part in docs/visuals/components.yaml, every part is named by a page, and every code
 # directory is placed in a part (the "you are here" map, DOC-13).
 # tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed diagram-design
@@ -39,6 +40,8 @@ jobs:
           python tools/docs/hooks_errors_test.py
           python tools/docs/hooks_map_test.py
           python tools/docs/check_pages.py
+          python tools/docs/check_home_test.py
+          python tools/docs/check_home.py
           python tools/docs/life_of_a_change.py check
           python tools/docs/split_reference.py words --sizes
           python tools/docs/hooks_test.py
