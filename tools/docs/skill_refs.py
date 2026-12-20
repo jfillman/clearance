@@ -139,8 +139,20 @@ def site_url(mkdocs_text):
 
 
 def _h1(body):
-    m = re.search(r"^#[ \t]+(.+?)[ \t]*#*[ \t]*$", body, re.M)
+    """MkDocs's title from the page: a level-1 heading only when it is the page's first block (an HTML comment or
+    anything else before it means no title, as in mkdocs.structure.pages._ExtractTitleTreeprocessor)."""
+    m = re.match(r"\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\n|$)", body)
     return m.group(1).strip() if m else None
+
+
+def _file_title(uri):
+    """MkDocs's title for a page with no nav title and no heading: its file name (its folder's, for an index)."""
+    parts = uri.split("/")
+    name = parts[-1].rsplit(".", 1)[0]
+    if name in ("index", "README") and len(parts) > 1:
+        name = parts[-2]
+    name = name.replace("-", " ").replace("_", " ")
+    return name[:1].upper() + name[1:]
 
 
 def sources(docs):
@@ -176,7 +188,7 @@ def pages(root, tag=None):
             raise ValueError("%s: %s" % (uri, err))
         copy = hooks.markdown_copy(text)
         body = hooks.split_front_matter(copy)[1].strip()
-        records.append({"src_uri": uri, "title": titles.get(uri) or _h1(body) or uri, "meta": meta or {},
+        records.append({"src_uri": uri, "title": titles.get(uri) or _h1(body) or _file_title(uri), "meta": meta or {},
                         "copy": copy, "body": body})
     return hooks.ordered_pages(records, [u for u, _ in order]), site_url(mk)
 

@@ -79,6 +79,17 @@ class Parse(unittest.TestCase):
         self.assertEqual(skill_refs.nav(mk), [("index.md", "Home"), ("a/b.md", "A: quoted")])
 
 
+class Titles(unittest.TestCase):
+    def test_only_a_first_block_heading_is_the_title(self):
+        self.assertEqual(skill_refs._h1("\n# Real title\n\nText.\n"), "Real title")
+        self.assertIsNone(skill_refs._h1("<!-- a note -->\n\n# Style Guide\n"))
+        self.assertIsNone(skill_refs._h1("Text first.\n\n# Later\n"))
+
+    def test_with_no_heading_the_title_is_the_file_name_as_mkdocs_makes_it(self):
+        self.assertEqual(skill_refs._file_title("visuals/diagram-style.md"), "Diagram style")
+        self.assertEqual(skill_refs._file_title("gate/index.md"), "Gate")
+
+
 class Generate(unittest.TestCase):
     def test_write_then_check_then_stale(self):
         with tempfile.TemporaryDirectory() as tmp:
