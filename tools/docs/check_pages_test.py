@@ -5,6 +5,7 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -156,11 +157,15 @@ class CheckPages(unittest.TestCase):
         f = check_pages.check_page("p.md", page(depth="3") + FIGURE.replace("visuals/x.svg", "img/x.png"))
         self.assertIn("not an SVG under docs/visuals/", f[0])
 
+    def test_the_pending_map_is_empty(self):
+        self.assertEqual(check_pages.LEADING_DIAGRAM_PENDING, {})
+
     def test_pending_pages_may_only_shrink(self):
-        name = sorted(check_pages.LEADING_DIAGRAM_PENDING)[0]
-        self.assertEqual(check_pages.check_page(name, page(depth="2") + "## S\n"), [])
-        f = check_pages.check_page(name, page(depth="2") + FIGURE + "## S\n")
-        self.assertIn("remove it from LEADING_DIAGRAM_PENDING", f[0])
+        name = "pending.md"
+        with mock.patch.dict(check_pages.LEADING_DIAGRAM_PENDING, {name: "DOC-X"}):
+            self.assertEqual(check_pages.check_page(name, page(depth="2") + "## S\n"), [])
+            f = check_pages.check_page(name, page(depth="2") + FIGURE + "## S\n")
+            self.assertIn("remove it from LEADING_DIAGRAM_PENDING", f[0])
 
     def test_main_on_a_tree(self):
         with tempfile.TemporaryDirectory() as d:
