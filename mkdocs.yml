@@ -46,11 +46,13 @@ nav:
       - The Go core: core.md
       - The read API and the write path: clearance-api.md
       - The person CLI: cli.md
+      - Error and refusal codes: e/index.md
       - Deprecations: deprecations.md
       - Cutting a release and a patch release line: releasing.md
       - Architecture decisions: adr/README.md
 not_in_nav: |
   /adr/
+  /e/*
 theme:
   name: material
   font: false
@@ -59,5 +61,7 @@ theme:
   custom_dir: overrides
 plugins:
   - techdocs-core
+hooks:
+  - tools/docs/hooks_errors.py
 extra_css:
   - stylesheets/clearance.css

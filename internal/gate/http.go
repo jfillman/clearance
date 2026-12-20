@@ -10,9 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/httpjson"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -40,6 +42,48 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/breakglass/{id}/close", h.closeBreakglass)
 	mux.HandleFunc("POST /v1/observations/{seq}/resolution", h.setResolution)
 	mux.HandleFunc("POST /v1/observations/resolutions", h.setResolutions)
+	mux.HandleFunc("POST /v1/clearance-policy/explain", h.explain)
+}
+
+// explain is POST /v1/clearance-policy/explain (SDK-9): a change description in, its tier and every rule that set one
+// out. A person, or a delegate naming one, as for the policy read; stateless, nothing is registered or recorded.
+func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
+	p, ok := authn.From(r.Context())
+	if !ok {
+		httpjson.Write(w, http.StatusUnauthorized, map[string]any{"error": "a bearer token is required"})
+		return
+	}
+	if !p.IsPerson() && !(r.Header.Get(vocab.Get().OnBehalfOfHeader) != "" && pycompat.MatchAny(p.ID, h.Svc.Config.Delegates)) {
+		httpjson.Write(w, http.StatusForbidden, map[string]any{"error": p.ID + " is neither a person nor a delegate acting for one"})
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, MaxRegisterBody+1))
+	if err != nil {
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: "the body could not be read", Rule: "DG-DESCRIPTION"})
+		return
+	}
+	if len(raw) > MaxRegisterBody {
+		httpjson.Write(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "body too large"})
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var doc any
+	if err := dec.Decode(&doc); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: "the body is one JSON change description", Rule: "DG-DESCRIPTION", Hint: "send one clearance.change-description/v1 JSON document"})
+		return
+	}
+	d, err := describe.Parse(doc)
+	if err != nil {
+		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: err.Error(), Rule: "DG-DESCRIPTION", Hint: "the body is a clearance.change-description/v1 (docs/change-description.md)"})
+		return
+	}
+	out, err := h.Svc.Explain(d)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	httpjson.Write(w, http.StatusOK, out)
 }
 
 func (h *Handler) openBreakglass(w http.ResponseWriter, r *http.Request) {
@@ -203,10 +247,10 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	case errors.As(err, &br):
 		httpjson.Write(w, http.StatusBadRequest, map[string]any{"error": br.Message})
 	case errors.As(err, &ge):
-		httpjson.Write(w, ge.Status, ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint})
+		httpjson.Write(w, ge.Status, BodyOf(ge))
 	case errors.As(err, &fa):
 		body := ErrorBody{Error: fa.Error(), Rule: RuleAuthNotFresh, MaxAge: fa.MaxAge.String(),
-			Hint: "Sign in again (clearance login), then repeat the action."}
+			Hint: "Sign in again (clearance login), then repeat the action.", Docs: DocsURL(RuleAuthNotFresh)}
 		if !fa.Missing {
 			body.Age = fa.Age.Round(time.Second).String()
 		}
@@ -224,7 +268,30 @@ func (h *Handler) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// ErrorBody is a gate refusal's JSON: {"error", "rule", "hint"}.
+// DocsBase is where every refusal and error code has a page: DocsBase + <code> + "/" (docs/errors.yaml, DOC-8).
+const DocsBase = "https://docs.clearancehq.dev/e/"
+
+// CodePrefixes are the prefixes of the codes that have a page: DG- (the gate), DF- (agent definition review), PK-
+// (packets and receipts) and CMP- (the Argo CD plugin). internal/tools/errorcodes builds its extraction from this list,
+// so the two cannot drift. The decide engine's rule ids (R007) have pages too, but are not refusal codes of this shape.
+var CodePrefixes = []string{"DG-", "DF-", "PK-", "CMP-"}
+
+// DocsURL is the page of a refusal code (DG-UNBOUND), or "" for a rule that is not one of the documented codes.
+func DocsURL(rule string) string {
+	for _, p := range CodePrefixes {
+		if strings.HasPrefix(rule, p) {
+			return DocsBase + rule + "/"
+		}
+	}
+	return ""
+}
+
+// BodyOf is the refusal body of a gate *Error, with the docs URL of its rule.
+func BodyOf(ge *Error) ErrorBody {
+	return ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint, Docs: DocsURL(ge.Rule)}
+}
+
+// ErrorBody is a gate refusal's JSON: {"error", "rule", "hint"} and, when the rule has a page, "docs" (its URL).
 type ErrorBody struct {
 	Error string `json:"error"`
 	Rule  string `json:"rule"`
@@ -232,6 +299,8 @@ type ErrorBody struct {
 	// MaxAge and Age (Go durations) are on a DG-AUTH-NOT-FRESH refusal: the limit and the sign-in's age ("" when none was sent).
 	MaxAge string `json:"max_age,omitempty"`
 	Age    string `json:"age,omitempty"`
+	// Docs is the URL of the page that explains Rule (what it means, the usual cause and the fix); absent when the rule has none.
+	Docs string `json:"docs,omitempty"`
 }
 
 // PersonBody is server.py _body: at most 64 KiB (413), empty is {}, not JSON is 400, a non-object is {}.
