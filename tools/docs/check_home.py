@@ -47,8 +47,11 @@ def depth2_pages(docs):
             continue
         body = text.split("\n---\n", 1)[-1]
         h = HEADING.search(check_pages.without_code(body))
-        out.append((p.relative_to(docs).as_posix(), h.group(1) if h else p.stem, fm.get("summary", ""),
-                    fm.get("audience") or []))
+        name = p.relative_to(docs).as_posix()
+        title = h.group(1) if h else p.stem
+        if name.startswith("start/"):
+            title += " in five minutes"  # as in the nav, so it never repeats a reference page's title
+        out.append((name, title, fm.get("summary", ""), fm.get("audience") or []))
     return out
 
 
