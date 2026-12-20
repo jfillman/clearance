@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Clearance at a glance: its parts and how a change flows through them</title>
+  <!--
+  What Clearance is: the overview map. Source of docs/visuals/overview.svg (tools/docs/diagrams.py render).
+  Drawn with the diagram-design skill, profile clearance-docs (docs/visuals/diagram-style.md); type: architecture.
+  The map's contract (DOC-13, DOC-4): each of the eleven parts is <g id="part-ID" class="clr-part" data-part="ID">
+  with a <title>, ids from docs/visuals/components.yaml. Its picture may change; its ids and classes may not.
+  Facts as in the hand-drawn map reviewed for DOC-3; parts and code from docs/visuals/components.yaml.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · The overview map</p>
+    <h1>What Clearance is</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 696" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="overview-title overview-desc">
+<title id="overview-title">Clearance at a glance: its parts and how a change flows through them</title>
+<desc id="overview-desc">Clearance decides whether a change may proceed and records every decision; it enforces nothing. Four parts bring changes to the core. On the agent path an AI agent gateway asks the core before a call and reports the outcome. The deployment gate, with the Argo CD plugin and agent, registers a change, which is tiered and held or cleared. Terraform and CI gates hold, release and report a plan through the core. Observe collectors send what they see in Kubernetes and AWS. The core decides, and is the one writer of the evidence chain in Postgres. It writes every decision and outcome as a record in the evidence part: the hash chain, the ledger, receipts, statements, attestations and sync. Trust signs and verifies, and makes evidence packets from those records that verify offline. Below, the SDK gives the core its kinds, providers and conformance tests; the API, CLI and web read from the core; and Install puts it all in place with charts, images, upgrades and releases.</desc>
+<defs>
+<marker id="m-overview-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-overview-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-overview-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<g id="part-overview" class="clr-part" data-part="overview">
+<title>Clearance: the whole picture: the whole of Clearance</title>
+<rect x="20" y="20" width="920" height="604" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="32" y="12" width="228" height="16" rx="2" fill="#f2efe9"/>
+<text x="38" y="24" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">CLEARANCE: THE WHOLE PICTURE</text>
+<text x="40" y="54" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">decides whether a change may proceed and records every decision; it enforces nothing</text>
+</g>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M280,120 L420,120" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M280,220 L420,220" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M280,320 L420,320" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M280,420 L420,420" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M620,120 L700,120" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-overview-arrow-record)"/>
+<path d="M810,244 L810,300" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M160,520 L160,500 Q160,492 168,492 L462,492 Q470,492 470,484 L470,460" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M520,520 L520,460" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<path d="M810,520 L810,500 Q810,492 802,492 L578,492 Q570,492 570,484 L570,460" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-overview-arrow)"/>
+<!-- Arrow labels -->
+<rect x="292.44" y="94" width="95.12" height="16" rx="2" fill="#f2efe9"/>
+<text x="340" y="106" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">ASK, REPORT</text>
+<line x1="384" y1="112" x2="384" y2="128" stroke="#b9791f" stroke-width="2"/>
+<line x1="389" y1="112" x2="389" y2="128" stroke="#b9791f" stroke-width="2"/>
+<line x1="394" y1="112" x2="394" y2="128" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<line x1="399" y1="112" x2="399" y2="128" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<rect x="304.32" y="194" width="71.36" height="16" rx="2" fill="#f2efe9"/>
+<text x="340" y="206" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">REGISTER</text>
+<line x1="384" y1="212" x2="384" y2="228" stroke="#b9791f" stroke-width="2"/>
+<line x1="389" y1="212" x2="389" y2="228" stroke="#b9791f" stroke-width="2"/>
+<line x1="394" y1="212" x2="394" y2="228" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<line x1="399" y1="212" x2="399" y2="228" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<rect x="284.52" y="294" width="110.96" height="16" rx="2" fill="#f2efe9"/>
+<text x="340" y="306" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">HOLD, RELEASE</text>
+<line x1="384" y1="312" x2="384" y2="328" stroke="#b9791f" stroke-width="2"/>
+<line x1="389" y1="312" x2="389" y2="328" stroke="#b9791f" stroke-width="2"/>
+<line x1="394" y1="312" x2="394" y2="328" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<line x1="399" y1="312" x2="399" y2="328" stroke="#b9791f" stroke-width="2" stroke-dasharray="4,2"/>
+<rect x="288.48" y="394" width="103.04" height="16" rx="2" fill="#f2efe9"/>
+<text x="340" y="406" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">OBSERVATIONS</text>
+<rect x="628.28" y="96" width="63.44" height="16" rx="2" fill="#f2efe9"/>
+<text x="660" y="108" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">RECORDS</text>
+<rect x="818" y="264" width="63.44" height="16" rx="2" fill="#f2efe9"/>
+<text x="822" y="276" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">PACKETS</text>
+<rect x="300.36" y="452" width="79.28" height="32" rx="2" fill="#f2efe9"/>
+<text x="340" y="464" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">KINDS,</text>
+<text x="340" y="480" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">PROVIDERS</text>
+<rect x="528" y="500" width="47.6" height="16" rx="2" fill="#f2efe9"/>
+<text x="532" y="512" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">READS</text>
+<rect x="624.32" y="468" width="71.36" height="16" rx="2" fill="#f2efe9"/>
+<text x="660" y="480" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">INSTALLS</text>
+<!-- Boxes -->
+<g id="part-agent-path" class="clr-part" data-part="agent-path">
+<title>Agent path: what an AI agent gateway asks and reports</title>
+<rect x="40" y="80" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="80" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="107.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Agent path</text>
+<text x="160" y="124.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">an AI gateway asks before</text>
+<text x="160" y="141.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a call and reports the outcome</text>
+</g>
+<g id="part-gate" class="clr-part" data-part="gate">
+<title>Deployment gate: the deployment gate and the Argo CD plugin</title>
+<rect x="40" y="180" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="180" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="207.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Deployment gate</text>
+<text x="160" y="224.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">tiers and holds; the Argo CD</text>
+<text x="160" y="241.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">plugin and agent</text>
+</g>
+<g id="part-terraform" class="clr-part" data-part="terraform">
+<title>Terraform and CI gates: Terraform and other CI gates</title>
+<rect x="40" y="280" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="280" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="307.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform and CI gates</text>
+<text x="160" y="324.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">hold, release, report; the HCP</text>
+<text x="160" y="341.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">run task; the register action</text>
+</g>
+<g id="part-observe" class="clr-part" data-part="observe">
+<title>Observe: collectors that observe changes made outside the gate</title>
+<rect x="40" y="380" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="380" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="407.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Observe</text>
+<text x="160" y="424.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">collectors: Kubernetes audit</text>
+<text x="160" y="441.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and AWS</text>
+</g>
+<g id="part-core" class="clr-part" data-part="core">
+<title>Core: decides and records: the one writer of the evidence chain</title>
+<rect x="420" y="80" width="200" height="380" rx="6" fill="#f2efe9"/>
+<rect x="420" y="80" width="200" height="380" rx="6" fill="#fbfaf7" stroke="#1b1f24" stroke-width="2"/>
+<text x="520" y="231.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core</text>
+<text x="520" y="248.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the decision service,</text>
+<text x="520" y="265.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">change descriptions,</text>
+<text x="520" y="282.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and the one writer of</text>
+<text x="520" y="299.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the evidence chain</text>
+<text x="520" y="316.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">(Postgres)</text>
+<text x="520" y="384" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">DESCRIBE</text>
+<text x="520" y="404" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">DECIDE</text>
+<text x="520" y="424" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">RECORD</text>
+</g>
+<g id="part-evidence" class="clr-part" data-part="evidence">
+<title>Evidence: the hash-chained records, the ledger and what is built on them</title>
+<path d="M700,88 A110,8 0 0 1 920,88 V236 A110,8 0 0 1 700,236 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M700,88 A110,8 0 0 0 920,88" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="810" y="144.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Evidence</text>
+<text x="810" y="161.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the hash chain, the ledger,</text>
+<text x="810" y="178.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">receipts, statements,</text>
+<text x="810" y="195.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">attestations, sync</text>
+</g>
+<g id="part-trust" class="clr-part" data-part="trust">
+<title>Trust: signing, verification and evidence packets</title>
+<rect x="700" y="300" width="220" height="160" rx="6" fill="#f2efe9"/>
+<rect x="700" y="300" width="220" height="160" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="810" y="358.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Trust</text>
+<text x="810" y="375.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">signing, offline verify,</text>
+<text x="810" y="392.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">packets, provenance,</text>
+<text x="810" y="409.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">witness</text>
+</g>
+<g id="part-sdk" class="clr-part" data-part="sdk">
+<title>SDK: kinds, providers and conformance tests</title>
+<rect x="40" y="520" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="520" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="547.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">SDK</text>
+<text x="160" y="564.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">kinds, providers, conformance,</text>
+<text x="160" y="581.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">vocabulary</text>
+</g>
+<g id="part-api-cli-web" class="clr-part" data-part="api-cli-web">
+<title>API, CLI and web: the read API, the CLI, the web UI and Slack</title>
+<rect x="420" y="520" width="200" height="80" rx="6" fill="#f2efe9"/>
+<rect x="420" y="520" width="200" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="520" y="547.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">API, CLI and web</text>
+<text x="520" y="564.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">read API, CLI,</text>
+<text x="520" y="581.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">web UI, Slack</text>
+</g>
+<g id="part-install" class="clr-part" data-part="install">
+<title>Install: charts, images, upgrades and releases</title>
+<rect x="700" y="520" width="220" height="80" rx="6" fill="#f2efe9"/>
+<rect x="700" y="520" width="220" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="810" y="547.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Install</text>
+<text x="810" y="564.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">charts, images, upgrade,</text>
+<text x="810" y="581.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">releases</text>
+</g>
+<!-- Key -->
+<line x1="40" y1="644" x2="920" y2="644" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="672" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="660" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="672" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<path d="M177,662 A10,3 0 0 1 197,662 V674 A10,3 0 0 1 177,674 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M177,662 A10,3 0 0 0 197,662" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="209" y="672" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Record</text>
+<path d="M272,668 H300" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-overview-arrow)"/>
+<text x="308" y="672" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M391,668 H419" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-overview-arrow-record)"/>
+<text x="427" y="672" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Writes a record</text>
+<path d="M548,668 H576" fill="none" stroke="#5b6570" stroke-width="1.5"/>
+<line x1="555" y1="660" x2="555" y2="676" stroke="#b9791f" stroke-width="2"/>
+<line x1="560" y1="660" x2="560" y2="676" stroke="#b9791f" stroke-width="2"/>
+<line x1="565" y1="660" x2="565" y2="676" stroke="#b9791f" stroke-width="2" stroke-dasharray="3,2"/>
+<line x1="570" y1="660" x2="570" y2="676" stroke="#b9791f" stroke-width="2" stroke-dasharray="3,2"/>
+<text x="584" y="672" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">May hold here</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

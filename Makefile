@@ -23,8 +23,9 @@ build-release: web-ui
 	CLEARANCE_REQUIRE_UI_BUNDLE=1 go test -count=1 -run TestReleaseBundleIsTheUI ./internal/web
 	go build -trimpath -o clearance ./cmd/clearance
 
-# The docs' diagrams (docs/visuals/STYLE.md). docs-diagrams re-renders the sources that changed (Mermaid through npx:
-# Node at authoring time only); docs-check is what the docs CI job runs, standard-library Python only.
+# The docs' diagrams (docs/visuals/STYLE.md). docs-diagrams re-renders the sources that changed (diagram-design HTML
+# sources with the standard library; Mermaid through npx, Node at authoring time only); docs-check is what the docs CI
+# job runs, standard-library Python only.
 .PHONY: docs-diagrams
 docs-diagrams:
 	python3 tools/docs/diagrams.py render
