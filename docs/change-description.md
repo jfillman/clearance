@@ -18,10 +18,10 @@ ids: [SDK-1]
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Built (SDK-9, beta):** the CEL library,
-`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-2, beta):** kinds
-loaded from signed packs, their signers, rule evaluation for a registered change, kind-qualified protection,
-`tiers.N.items` overrides and the `kind` record field ([Kind packs](#kind-packs-sdk-2-beta)). **Not built yet:**
-conformance per kind (SDK-4); the generic CLI gate (SDK-8).
+`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-3, beta):** the Go
+gate SDK ([gate-sdk.md](gate-sdk.md)). **Built (SDK-2, beta):** kinds loaded from signed packs, their signers, rule
+evaluation for a registered change, kind-qualified protection, `tiers.N.items` overrides and the `kind` record field
+([Kind packs](#kind-packs-sdk-2-beta)). **Not built yet:** conformance per kind (SDK-4); the generic CLI gate (SDK-8).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this

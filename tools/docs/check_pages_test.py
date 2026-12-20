@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Tests for check_pages.py: the negative cases (a 40-word summary, a card id in a navigation title)."""
+"""Tests for check_pages.py: the negative cases (a 40-word summary, a card id in a navigation title, a depth-2 page
+with no leading diagram)."""
 import re
 import sys
 import tempfile
@@ -15,12 +16,22 @@ brief: >-
   A short brief that
   wraps across lines.
 audience: [operate, audit]
-depth: 2
+depth: 3
 component: core
 ids: [OS-6]
 ---
 # Title
 '''
+
+
+FIGURE = """<figure class="clr-diagram" markdown>
+![The life of a change](visuals/x.svg)
+<figcaption>The life of a change.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+A change is described, held or cleared, applied, reported, and recorded at every step.
+</details>
+</figure>
+"""
 
 
 def page(**over):
@@ -76,6 +87,47 @@ class CheckPages(unittest.TestCase):
     def test_nav_clean_and_scoped_to_nav(self):
         mk = "site_name: x\nnav:\n  - Home: index.md\n  - Group:\n      - The core: a.md\nextra:\n  - Thing (X-1): y\n"
         self.assertEqual(check_pages.check_nav("mkdocs.yml", mk), [])
+
+    def test_depth_2_without_a_leading_diagram_fails(self):
+        f = check_pages.check_page("p.md", page(depth="2") + "Intro.\n\n## First section\n")
+        self.assertEqual(len(f), 1, f)
+        self.assertIn("needs a diagram", f[0])
+
+    def test_depth_2_with_the_diagram_after_the_first_section_fails(self):
+        text = page(depth="2") + "Intro.\n\n## First section\n\n" + FIGURE
+        self.assertIn("needs a diagram", check_pages.check_page("p.md", text)[0])
+
+    def test_depth_2_with_a_leading_diagram_passes(self):
+        text = page(depth="2") + "Intro.\n\n" + FIGURE + "\n## First section\n"
+        self.assertEqual(check_pages.check_page("p.md", text), [])
+
+    def test_a_figure_in_a_code_block_does_not_count(self):
+        text = page(depth="2") + "```html\n" + FIGURE + "```\n\n## First section\n"
+        self.assertIn("needs a diagram", check_pages.check_page("p.md", text)[0])
+
+    def test_depth_3_needs_no_diagram(self):
+        self.assertEqual(check_pages.check_page("p.md", page(depth="3") + "## Section\n"), [])
+
+    def test_a_figure_without_caption_description_or_alt_fails(self):
+        bare = '<figure class="clr-diagram" markdown>\n![](visuals/x.svg)\n</figure>\n'
+        f = check_pages.check_page("p.md", page(depth="3") + bare)
+        self.assertEqual(len(f), 3, f)
+        self.assertTrue(any("alt text" in x for x in f))
+        self.assertTrue(any("figcaption" in x for x in f))
+        self.assertTrue(any("text description" in x for x in f))
+        # And a figure that is not good does not satisfy the depth-2 rule.
+        self.assertTrue(any("needs a diagram" in x
+                            for x in check_pages.check_page("p.md", page(depth="2") + bare + "## S\n")))
+
+    def test_a_figure_of_an_image_outside_visuals_fails(self):
+        f = check_pages.check_page("p.md", page(depth="3") + FIGURE.replace("visuals/x.svg", "img/x.png"))
+        self.assertIn("not an SVG under docs/visuals/", f[0])
+
+    def test_pending_pages_may_only_shrink(self):
+        name = sorted(check_pages.LEADING_DIAGRAM_PENDING)[0]
+        self.assertEqual(check_pages.check_page(name, page(depth="2") + "## S\n"), [])
+        f = check_pages.check_page(name, page(depth="2") + FIGURE + "## S\n")
+        self.assertIn("remove it from LEADING_DIAGRAM_PENDING", f[0])
 
     def test_main_on_a_tree(self):
         with tempfile.TemporaryDirectory() as d:
