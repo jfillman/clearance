@@ -35,6 +35,11 @@ KNOWN = REQUIRED + ("ids",)
 CARD_ID = re.compile(r"\b[A-Z]{1,4}(?:-[A-Z]{1,4})*-\d+\b")
 
 
+# A nav entry's key: a double- or single-quoted string (which may hold colons), or plain text up to the first
+# colon that ends the key (a colon followed by a space or the end of the line).
+NAV_KEY = re.compile(r"""^\s*-\s+("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^"'\s].*?)\s*:(?:\s|$)""")
+
+
 def words(text):
     return len(text.split())
 
@@ -107,6 +112,9 @@ def check_page(path, text):
         if v is None or v == "" or v == []:
             findings.append("%s: missing %s" % (path, key))
     summary, brief = fm.get("summary"), fm.get("brief")
+    for key, v in (("summary", summary), ("brief", brief)):
+        if v is not None and not isinstance(v, str):
+            findings.append("%s: %s must be a string, not a list" % (path, key))
     if isinstance(summary, str) and summary and words(summary) > SUMMARY_MAX_WORDS:
         findings.append("%s: summary is %d words, the limit is %d" % (path, words(summary), SUMMARY_MAX_WORDS))
     if isinstance(brief, str) and brief and words(brief) > BRIEF_MAX_WORDS:
@@ -145,12 +153,12 @@ def nav_titles(mkdocs_text):
         if re.match(r"^nav:\s*$", line):
             in_nav = True
             continue
-        if in_nav and line and not line.startswith((" ", "\t")):
+        if in_nav and line and not line.startswith((" ", "\t", "#")):
             break
         if in_nav:
-            m = re.match(r"^\s*-\s+(.*?):(?:\s+\S.*)?\s*$", line)
+            m = NAV_KEY.match(line)
             if m:
-                titles.append((n, m.group(1)))
+                titles.append((n, unquote(m.group(1))))
     return titles
 
 

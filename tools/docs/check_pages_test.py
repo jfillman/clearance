@@ -77,6 +77,33 @@ class CheckPages(unittest.TestCase):
         mk = "site_name: x\nnav:\n  - Home: index.md\n  - Group:\n      - The core: a.md\nextra:\n  - Thing (X-1): y\n"
         self.assertEqual(check_pages.check_nav("mkdocs.yml", mk), [])
 
+    def test_list_summary_or_brief_fails(self):
+        for key in ("summary", "brief"):
+            f = check_pages.check_page("p.md", page(**{key: "[one, two]"}))
+            self.assertTrue(any(key + " must be a string" in x for x in f), (key, f))
+
+    def test_quoted_and_folded_text_stay_valid(self):
+        text = page(summary="'It''s: a short one.'")
+        self.assertEqual(check_pages.check_page("p.md", text), [])
+        self.assertEqual(check_pages.check_page("p.md", GOOD.replace(">-", "|")), [])
+
+    def test_nav_card_id_in_quoted_title_with_colon(self):
+        mk = 'nav:\n  - "Verify: the gate (G-TF-3)": a.md\n  - \'Other: thing (OS-6)\': b.md\n  - "Fine: title": c.md\n'
+        f = check_pages.check_nav("mkdocs.yml", mk)
+        self.assertEqual(len(f), 2, f)
+        self.assertIn("G-TF-3", f[0])
+        self.assertIn("OS-6", f[1])
+
+    def test_nav_scan_continues_past_column_zero_comment(self):
+        mk = "nav:\n  - Home: index.md\n# a comment at column zero\n  - Verify (G-TF-3): b.md\ntheme:\n  - X (Y-1): z\n"
+        f = check_pages.check_nav("mkdocs.yml", mk)
+        self.assertEqual(len(f), 1, f)
+        self.assertIn("G-TF-3", f[0])
+
+    def test_nav_titles_parse_whole_keys(self):
+        mk = 'nav:\n  - "A: b": x.md\n  - Plain Title: y.md\n  - Group:\n      - c.md\n'
+        self.assertEqual([t for _, t in check_pages.nav_titles(mk)], ["A: b", "Plain Title", "Group"])
+
     def test_main_on_a_tree(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
