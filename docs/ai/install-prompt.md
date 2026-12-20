@@ -107,8 +107,8 @@ STEPS
    - Nothing of Clearance there yet (no namespace clearance, no helm release clearance; for shape A no
      namespace argocd). If there is, stop: an upgrade follows upgrade.md, not this prompt.
    - {{ clearance_registry }} is reachable (step 3 reaches it; the cluster's own pulls show at install).
-   - Shape B only: which Postgres. (a) an existing database: a Secret clearance-db in namespace clearance with
-     key uri; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
+   - Shape B only: which Postgres. (a) an existing database: I give its connection URI by file or stdin (R5),
+     and you create the Secret clearance-db (key uri) in step 5, after the namespace; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
      Postgres of the chart's install test, as in shape A. And which callers will reach the core (providers,
      verifiers, their namespaces); if none yet, use the install page's minimal example and say its
      identities are examples.
