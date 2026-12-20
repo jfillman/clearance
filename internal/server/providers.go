@@ -92,8 +92,20 @@ const MaxRecipientKeys = 8
 // Foreign reports whether the provider asks for decisions with the foreign profile (ADR 0009).
 func (p *Provider) Foreign() bool { return p.Profile == decide.ProfileForeign }
 
-// mayAssert says whether the provider may name identity as the agent it speaks for.
-func (p *Provider) mayAssert(identity string) bool { return pycompat.MatchAny(identity, p.Subjects) }
+// mayAssert says whether the provider may name identity as the agent it speaks for: a glob of its subjects matches, and
+// for a SPIFFE ID, that glob's trust domain is the identity's (CheckSubjectGlob makes it literal).
+func (p *Provider) mayAssert(identity string) bool {
+	td := decide.TrustDomainOf(identity)
+	for _, g := range p.Subjects {
+		if !pycompat.Match(identity, g) {
+			continue
+		}
+		if td == "" || decide.TrustDomainOf(g) == td {
+			return true
+		}
+	}
+	return false
+}
 
 // Assurance reports whether the provider is an assurance provider (a recipient of packets).
 func (p *Provider) Assurance() bool { return p.Class == ClassAssurance }
@@ -180,9 +192,8 @@ func ParseProviders(v string) ([]Provider, error) {
 				i, p.Conformance)
 		}
 		for _, g := range p.Subjects {
-			if g == "" || g == "*" {
-				return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: subjects names globs of the agent identities the provider may "+
-					"assert, not an empty glob or \"*\" (every identity)", i)
+			if err := decide.CheckSubjectGlob(g); err != nil {
+				return nil, fmt.Errorf("CLEARANCE_PROVIDERS[%d]: subjects: %v", i, err)
 			}
 		}
 		for _, g := range p.Principals {
