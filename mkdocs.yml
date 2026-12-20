@@ -6,11 +6,16 @@ site_description: >-
 nav:
   - Home: index.md
   - Evaluate:
+      - What Clearance is: start/what-is-clearance.md
+      - The agent path in five minutes: start/the-agent-path.md
       - Quickstart on kind in ten minutes: quickstart-kind.md
-      - The agent path, what a gateway sends and gets back: agent-path.md
+      - The agent path in full, what a gateway sends and gets back: agent-path.md
       - What a release publishes and what is stable: consumers.md
       - The Traefik Hub adapter (Unverified): federate-traefik-hub.md
   - Install and operate:
+      - Installing in five minutes: start/installing.md
+      - Upgrading in five minutes: start/upgrading.md
+      - Troubleshooting by symptom: start/troubleshooting.md
       - Installing with the image and Helm chart: install.md
       - Installing on OpenShift: install-openshift.md
       - Installing the Argo CD plugin: install-argocd-plugin.md
@@ -26,12 +31,15 @@ nav:
       - Operator runbook, kube-apiserver audit flags: observe-k8s-runbook.md
       - The AWS collector: observe-aws.md
   - Write a gate:
+      - The deployment gate in five minutes: start/the-deployment-gate.md
+      - Tiers and approvals in five minutes: start/tiers-and-approvals.md
       - The deployment gate: gate.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
       - The provider protocol and conformance: provider-protocol.md
       - The provenance GitHub App: provenance-app.md
   - Audit:
+      - The evidence chain and packets in five minutes: start/evidence-and-packets.md
       - The evidence record: evidence.md
       - The sync protocol and its verifier: sync.md
       - The evidence packet: packet.md

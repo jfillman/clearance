@@ -15,6 +15,14 @@ component: overview
 
 # Deprecations
 
+<figure class="clr-diagram" markdown>
+![Upgrade, rollback and version skew: check, upgrade providers, upgrade the core, and the way back](visuals/upgrade.svg)
+<figcaption>Deprecations are how a removal reaches an upgrade: announced in a release, removed no sooner than 90 days and two minor releases later.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+Before an upgrade, clearance upgrade check compares the running install with the target release and names any release on the way that cannot be rolled back, so you take a backup first. A provider the new core would refuse is upgraded before the core, which applies its schema migrations at start, forward only. To roll back, start the older core, or restore the backup after a contract migration.
+</details>
+</figure>
+
 Clearance removes a flag, route, parameter, field or setting only after it has been deprecated in public.
 
 ## Policy

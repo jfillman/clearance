@@ -385,6 +385,25 @@ writes.
 | 1 | an input could not be read or was refused (a bad option or time, a PEM that is not a valid chain or key), or the output could not be written (the file, or stdout with `--out -`); the message is on stderr as `trust-root build: ...`. A write to a pipe whose reader has closed ends the process with SIGPIPE instead (Go's behaviour for a broken pipe on stdout), so no exit code of 1 is returned there |
 | 2 | usage error: bad flags, a stray argument, or no `--fulcio` or no `--rekor` |
 
+## `clearance register` (CI step)
+
+Registers a deployment with the [deployment gate](gate.md) from a CI job and prints one line, `<id> <state> tier <n>`
+(plus `cleared_by` when policy or a person cleared it). It sends once and does not wait. It needs `--app`, `--env`,
+`--cluster` and `--after` (a directory of the rendered manifests at this commit); `--before` is the same at the commit
+before. `--url` (or `CLEARANCE_URL`) is the core's address, and the token is the CI job's OIDC token for `--audience`
+(default `clearance`), `CLEARANCE_ID_TOKEN` in GitLab CI, or `--token-file`. `--dry-run` prints the request body and
+stops. Its exit codes are its own, and are not the table below ([the gate flow](gate.md) shows all three gate commands):
+
+| Code | Meaning |
+|---|---|
+| 0 | the change is cleared (and with `--dry-run`, the body was printed) |
+| 1 | denied, or refused by the core (a 4xx or 5xx, with its rule), or Clearance could not be reached |
+| 2 | bad input: a missing or malformed flag, an `--after` with no manifests, no `--url` or `CLEARANCE_URL`, no token |
+| 3 | holding for people: the line `holding for people: <n> from <group>` follows the state line |
+
+The `register` GitHub Action treats 3 as a pass, because the deployment protection rule keeps the deploy job waiting
+until people clear the change ([source: `cmd/clearance/register.go`](https://github.com/jfillman/clearance/blob/main/cmd/clearance/register.go)).
+
 ## Exit codes
 
 | Code | Meaning |

@@ -504,8 +504,10 @@ helm test clearance -n clearance --logs
   verify stops it from starting rather than being extended. Read the progress from
   `/readyz` through a port-forward.
 - **The api rolls.** One new pod at a time, never below `minAvailable`.
-- **Schema.** The core creates its tables with `CREATE ... IF NOT EXISTS` and changes nothing else, so an upgrade
-  needs no migration step. Check the release notes for any that does.
+- **Schema.** The schema is versioned with forward-only migrations. The new core applies the ones the database lacks at
+  start, under the writer lock, each in one transaction, and a core older than the schema's `min_core` refuses to start.
+  There is no migration step to run; the release notes say which releases cannot be rolled back
+  ([upgrade.md](upgrade.md#the-schema)).
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
   nothing. Add the line and run it again ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)).

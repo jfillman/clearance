@@ -43,7 +43,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 | --- | --- | --- |
 | Ask first | Every action is evaluated before it runs | Every change is registered before it lands |
 | Act only on yes | Only on `decision: true` | Only on `state: cleared`, only the cleared digest |
-| Fail closed | No answer, a timeout or a 5xx is a deny | No answer leaves the change held; nothing lands |
+| Fail closed | No answer, a timeout or a 5xx is a deny | No answer: follow the outage policy ([step 7](#the-deployment-role)). Tiers 0 and 1 are allow-and-record by default, tiers 2 and 3 and any tier you do not know are held; nothing uncleared lands at tier 2 or 3 |
 | Exactly once | One action per allowed decision | One apply per cleared change |
 | Report what happened | One outcome per allowed decision | One `deploy.outcome` per applied change, with the applied digest |
 | Identify yourself | Authenticate as a registered provider principal | The same, and be a verifier |
