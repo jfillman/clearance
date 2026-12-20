@@ -7,7 +7,7 @@ depth-3 page that holds the reference. The block is written between two markers 
 drift; with JavaScript off it reads as a numbered list, and docs/javascripts/life-of-a-change.js turns it into
 buttons and a panel.
 
-  life_of_a_change.py write    put the block between the markers in docs/index.md and docs/gate.md
+  life_of_a_change.py write    put the block between the markers in docs/gate.md
   life_of_a_change.py check    fail when a page's block is not the generated one, or a link's page or anchor is missing
 
 Python standard library only. Run it from the repository root.
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from split_reference import anchors_of, front_matter_split  # noqa: E402
 
 DOCS = Path("docs")
-PAGES = ("index.md", "gate.md")
+PAGES = ("gate.md",)
 BEGIN, END = "<!-- life-of-a-change:begin (tools/docs/life_of_a_change.py) -->", "<!-- life-of-a-change:end -->"
 
 # (name, summary, brief, link text, link target relative to docs/). Checked against internal/gate/service.go,

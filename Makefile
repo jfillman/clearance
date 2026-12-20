@@ -35,6 +35,8 @@ docs-check:
 	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/check_pages_test.py
 	python3 tools/docs/check_pages.py
+	python3 tools/docs/check_home_test.py
+	python3 tools/docs/check_home.py
 
 # The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), copied into tools/clearance-docs/internal/docsmcp/corpus
 # (ignored by git) for the next build of that separate module to embed.
