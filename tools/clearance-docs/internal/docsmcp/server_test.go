@@ -251,18 +251,18 @@ func TestEmbeddedCorpus(t *testing.T) {
 }
 
 // TestBinaryOverStdio: DOC-11 Done-when 1 and 3 against a built binary, as an assistant runs it. Set
-// CLEARANCE_DOCS_MCP_BINARY to a clearance built after tools/clearance-docs/gen; run it with the network off (on Linux
+// CLEARANCE_DOCS_MCP_BINARY to a clearance-docs binary built after go run ./gen; run it with the network off (on Linux
 // `unshare -rn`, on macOS sandbox-exec with (deny network*)) to show every tool answers offline.
 func TestBinaryOverStdio(t *testing.T) {
 	bin := os.Getenv("CLEARANCE_DOCS_MCP_BINARY")
 	if bin == "" {
-		t.Skip("set CLEARANCE_DOCS_MCP_BINARY to a release-style clearance binary")
+		t.Skip("set CLEARANCE_DOCS_MCP_BINARY to a release-style clearance-docs binary")
 	}
 	bin, err := filepath.Abs(bin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(bin, "docs", "mcp")
+	cmd := exec.Command(bin, "mcp")
 	cmd.Stderr = os.Stderr
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "v0"}, nil).
 		Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
