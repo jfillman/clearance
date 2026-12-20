@@ -310,12 +310,29 @@ are schemas and CEL, checked by `kinds.Parse` exactly as above.
 
 ### Signing a pack
 
-The pack's Sigstore bundle sits beside it, at `<pack>.sigstore.json`. It is a DSSE envelope over an in-toto Statement
-v1 whose predicate type is `https://clearancehq.dev/kind-pack/v1`, whose subject's `sha256` is the digest of the pack
-file's bytes, and whose predicate is a JSON object (`{}` is enough). The core verifies it with the same code as
-`clearance attest verify`: a signature by a listed public key, or a Fulcio certificate whose identity and issuer match a
-listed keyless signer exactly, with its Rekor entry, under the configured trusted root. No public Sigstore root is
-built in, so a keyless signer needs `CLEARANCE_KIND_TRUSTED_ROOT`.
+The format is [ADR 0012](adr/0012-kind-packs-are-signed-in-toto-statements.md). The pack's Sigstore bundle sits
+beside it, at `<pack>.sigstore.json`. The bundle is a DSSE envelope over an in-toto Statement v1 with these parts:
+- the predicate type `https://clearancehq.dev/kind-pack/v1`;
+- **exactly one subject**, whose `sha256` is the digest of the pack file's bytes in lowercase hex;
+- a predicate that is a JSON object (`{}` is enough).
+
+The core verifies it with the same code as `clearance attest verify`. It accepts a signature by a listed public key,
+or a Fulcio certificate whose identity and issuer exactly match a listed keyless signer, with its Rekor entry, under
+the configured trusted root. No public Sigstore root is built in, so a keyless signer needs
+`CLEARANCE_KIND_TRUSTED_ROOT`.
+
+With stock cosign (CI checks these commands against the release `tools/install-cosign.sh` pins) and a key pair from
+`cosign generate-key-pair`:
+
+```sh
+digest=$(sha256sum pack.json | cut -d' ' -f1)
+printf '{"_type": "https://in-toto.io/Statement/v1", "subject": [{"name": "pack.json", "digest": {"sha256": "%s"}}], "predicateType": "https://clearancehq.dev/kind-pack/v1", "predicate": {}}' "$digest" > statement.json
+cosign attest-blob --key cosign.key --statement statement.json --bundle pack.json.sigstore.json \
+  --use-signing-config=false --tlog-upload=false --yes
+```
+
+List the signer as `{"publicKeyFile": "cosign.pub"}`. Pass `--statement` rather than `--predicate`/`--type`:
+cosign then writes a Statement v0.1, which the core refuses.
 
 ### Configuration
 
@@ -329,9 +346,11 @@ built in, so a keyless signer needs `CLEARANCE_KIND_TRUSTED_ROOT`.
 name (a built-in kind's, or any under `dev.clearancehq.` or `dev.clearance.`), two kinds with the same name, or a kind
 `kinds.Parse` refuses. A `source:` entry follows the policy bundle rule: a source that does not answer within
 `CLEARANCE_BUNDLE_SOURCE_WAIT` leaves its kinds unloaded (a change of one is refused `DG-UNBOUND`, never cleared), and
-the core keeps fetching it. After the start the core re-reads every entry each minute: a pack that verifies and parses
-replaces its last good copy; one that does not, or a set whose names would collide, is logged and the last good set
-stays in force.
+the core keeps fetching it. After the start the core re-reads every entry each minute. A pack that verifies and
+parses replaces its last good copy. A pack that does not, or a set whose names would collide, is logged and the last
+good set stays in force. **A rollback is refused:** a validly signed pack that holds a lower `version` of a kind than
+the one in force is logged and not taken. The same version under another digest is a re-release and is taken. A
+restart loads whatever the entries hold, so a pack you replace with an older one takes effect only at the next start.
 
 ### Registering a change of a pack kind
 
@@ -354,7 +373,16 @@ before anything is written, then tiers it in this order:
 
 The decision's reasons list every rule that fired, and the change keeps `firing`: each rule with its tier and its
 operational classes. Those classes are the record's `operational_class`. The token's `subjects.kind` is the kind's
-name and `tree_root` its root. `POST /v1/clearance-policy/explain` answers for a loaded kind the same way.
+name, `tree_root` its root and `target.cluster` the scope.
+
+**A gate pins its kind and its cluster.** The root covers the items and the facts, but not the kind's name. So a
+submitter could register the same items under another loaded kind with looser rules. The gate that applies the
+change must check that the token names the kind it applies and the scope it applies to: `token.Expect` `Kind` and
+`Cluster`, which the Go gate SDK's `VerifyToken` sets from its description.
+
+A verifier running in `app-<app>-cicd` registers described changes for its own app only (`DG-VERIFIER-APP`), as it
+does manifest trees. A change registered again is re-tiered under the pack in force at that moment, and its `kind`,
+`firing` and `description` are this evaluation's. `POST /v1/clearance-policy/explain` answers for a loaded kind the same way.
 
 ### Item overrides in clearance.yaml
 
