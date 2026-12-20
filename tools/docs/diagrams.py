@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the docs' diagrams and check that every SVG is the rendering of its committed source (ADR 0010, 0011).
+"""Render the docs' diagrams and check that every SVG is the rendering of its committed source (ADR 0010, 0013).
 
   diagrams.py render [NAME ...] [--force]   re-render the diagrams in docs/visuals (Python standard library only)
   diagrams.py check                         CI: every SVG is the rendering of its source (standard library only)
