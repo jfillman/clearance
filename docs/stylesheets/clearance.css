@@ -32,6 +32,11 @@
   --clr-amber: #b9791f;
   --clr-amber-soft: #f4e6c9;
   --clr-sky: #2e7ba6;
+  /* The diagram set's soft tints and the refusal red (docs/visuals/STYLE.md), from the family's status colours. */
+  --clr-green-soft: #dcf0e4;
+  --clr-sky-soft: #dcedf6;
+  --clr-red: #b23b2e;
+  --clr-red-soft: #f6deda;
 }
 @media (prefers-color-scheme: dark) {
 :root {
@@ -48,6 +53,10 @@
   --clr-amber: #e8a33d;
   --clr-amber-soft: #3a2c15;
   --clr-sky: #6fb2d9;
+  --clr-green-soft: #16281f;
+  --clr-sky-soft: #152530;
+  --clr-red: #d9776a;
+  --clr-red-soft: #301a17;
 }
 }
 
@@ -160,6 +169,40 @@
   color: var(--clr-soft);
 }
 .md-typeset .clr-ids code { background: none; padding: 0 .2em; color: var(--clr-muted); border: 1px solid var(--clr-rule); }
+
+/* Diagrams (docs/visuals/STYLE.md): a figure, its caption, and its text description behind a disclosure. */
+.md-typeset figure.clr-diagram { margin: 1.6em 0; display: block; }
+.md-typeset figure.clr-diagram img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+.md-typeset figure.clr-diagram figcaption {
+  margin: .8em auto 0;
+  max-width: 40rem;
+  font-size: .72rem;
+  font-style: normal;
+  color: var(--clr-muted);
+}
+.md-typeset figure.clr-diagram details.clr-diagram-text {
+  margin: .4em auto 0;
+  max-width: 40rem;
+  font-size: .72rem;
+  text-align: left;
+  color: var(--clr-ink);
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+.md-typeset figure.clr-diagram details.clr-diagram-text > summary {
+  padding: 0;
+  background: none;
+  font-size: .72rem;
+  font-weight: 500;
+  color: var(--clr-green-text);
+  cursor: pointer;
+  text-align: center;
+}
+.md-typeset figure.clr-diagram details.clr-diagram-text > summary::before,
+.md-typeset figure.clr-diagram details.clr-diagram-text > summary::after { display: none; }
+.md-typeset figure.clr-diagram details.clr-diagram-text[open] > summary { margin-bottom: .4em; }
 
 /* Phones: keep the serif H1 in proportion. */
 @media screen and (max-width: 44.9375em) {
