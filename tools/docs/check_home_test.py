@@ -15,7 +15,7 @@ def doors(lists=None):
     lists = lists or {}
     out = ""
     for a in check_home.AUDIENCES:
-        out += "- **%s**\n\n    <!-- doors:begin %s -->\n%s\n    <!-- doors:end -->\n\n" % (a, a, lists.get(a, ""))
+        out += "- **%s**\n\n    [//]: # (doors:begin %s)\n%s\n    [//]: # (doors:end)\n\n" % (a, a, lists.get(a, ""))
     return out
 
 

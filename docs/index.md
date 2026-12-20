@@ -35,12 +35,12 @@ Clearance decides whether a change may proceed and records every decision; it en
 
     See what it does and try it.
 
-    <!-- doors:begin evaluate -->
-    - [The agent path: what a gateway sends and what it gets back](agent-path.md)
-      The contract between a gateway and Clearance's runtime decision route: what the gateway sends, what it gets back, and the record written.
-    - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md)
-      A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
-    <!-- doors:end -->
+    [//]: # (doors:begin evaluate)
+
+    - [The agent path: what a gateway sends and what it gets back](agent-path.md): The contract between a gateway and Clearance's runtime decision route: what the gateway sends, what it gets back, and the record written.
+    - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md): A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
+
+    [//]: # (doors:end)
 
 - **Operate**
 
@@ -48,16 +48,14 @@ Clearance decides whether a change may proceed and records every decision; it en
 
     Install it, run it, upgrade it.
 
-    <!-- doors:begin operate -->
-    - [Deprecations](deprecations.md)
-      The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
-    - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md)
-      A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
-    - [TLS between Clearance and its callers](tls.md)
-      How to serve the core and the API over https from cert-manager certificates, and how callers verify them. Off by default.
-    - [Verifying Clearance's images, offline and from a mirror](verify-images.md)
-      How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
-    <!-- doors:end -->
+    [//]: # (doors:begin operate)
+
+    - [Deprecations](deprecations.md): The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
+    - [Quickstart: a protected Argo CD Application on kind](quickstart-kind.md): A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
+    - [TLS between Clearance and its callers](tls.md): How to serve the core and the API over https from cert-manager certificates, and how callers verify them. Off by default.
+    - [Verifying Clearance's images, offline and from a mirror](verify-images.md): How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
+
+    [//]: # (doors:end)
 
 - **Author**
 
@@ -65,16 +63,14 @@ Clearance decides whether a change may proceed and records every decision; it en
 
     Write a gate, a kind or a provider.
 
-    <!-- doors:begin author -->
-    - [The agent path: what a gateway sends and what it gets back](agent-path.md)
-      The contract between a gateway and Clearance's runtime decision route: what the gateway sends, what it gets back, and the record written.
-    - [Deprecations](deprecations.md)
-      The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
-    - [The Go gate SDK (`sdk/gate`, SDK-3)](gate-sdk.md)
-      The Go gate SDK, sdk/gate (beta): what a gate implements, and the registration, waiting, verification, outage rule and outbox it gets.
-    - [Cutting a release, and a patch release line](releasing.md)
-      The maintainer procedure for cutting a release from main with a release PR and tag, and for cutting a patch release from a release branch.
-    <!-- doors:end -->
+    [//]: # (doors:begin author)
+
+    - [The agent path: what a gateway sends and what it gets back](agent-path.md): The contract between a gateway and Clearance's runtime decision route: what the gateway sends, what it gets back, and the record written.
+    - [Deprecations](deprecations.md): The policy for removing a flag, route, field or setting, and the table of deprecated items with replacements and earliest removal dates.
+    - [The Go gate SDK (`sdk/gate`, SDK-3)](gate-sdk.md): The Go gate SDK, sdk/gate (beta): what a gate implements, and the registration, waiting, verification, outage rule and outbox it gets.
+    - [Cutting a release, and a patch release line](releasing.md): The maintainer procedure for cutting a release from main with a release PR and tag, and for cutting a patch release from a release branch.
+
+    [//]: # (doors:end)
 
 - **Audit**
 
@@ -82,10 +78,11 @@ Clearance decides whether a change may proceed and records every decision; it en
 
     Verify the evidence, offline.
 
-    <!-- doors:begin audit -->
-    - [Verifying Clearance's images, offline and from a mirror](verify-images.md)
-      How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
-    <!-- doors:end -->
+    [//]: # (doors:begin audit)
+
+    - [Verifying Clearance's images, offline and from a mirror](verify-images.md): How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
+
+    [//]: # (doors:end)
 
 </div>
 

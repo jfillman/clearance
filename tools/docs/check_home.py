@@ -3,11 +3,11 @@
 
 docs/index.md has four role doors (Material grid cards), one per audience: evaluate, operate, author, audit. Each
 door lists the depth-2 pages whose front matter `audience` names it, with the page's `summary`. The list sits between
-two marker comments:
+two marker lines (Markdown comments, `[//]: # (...)`, which Python-Markdown drops from the output):
 
-  <!-- doors:begin evaluate -->
+  [//]: # (doors:begin evaluate)
   ...generated...
-  <!-- doors:end -->
+  [//]: # (doors:end)
 
 `check_home.py --write` regenerates every marked list from the front matter; the plain run fails when a list is stale.
 The lists are committed Markdown, not built by a hook, so they read the same in TechDocs (which drops mkdocs hooks)
@@ -31,8 +31,8 @@ import check_pages  # noqa: E402
 
 PROSE_MAX_WORDS = 150
 AUDIENCES = check_pages.AUDIENCES
-BEGIN = re.compile(r"^([ \t]*)<!-- doors:begin (\w+) -->[ \t]*$", re.M)
-REGION = re.compile(r"^([ \t]*)<!-- doors:begin (\w+) -->[ \t]*\n(.*?)^[ \t]*<!-- doors:end -->[ \t]*$", re.S | re.M)
+BEGIN = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*$", re.M)
+REGION = re.compile(r"^([ \t]*)\[//\]: # \(doors:begin (\w+)\)[ \t]*\n(.*?)^[ \t]*\[//\]: # \(doors:end\)[ \t]*$", re.S | re.M)
 LINK = re.compile(r"\[([^\]]*)\]\(([^)\s]+)\)")
 HEADING = re.compile(r"^# (.+?)\s*$", re.M)
 
@@ -53,7 +53,7 @@ def depth2_pages(docs):
 
 
 def door_list(pages, audience, indent=""):
-    lines = ["%s- [%s](%s)\n%s  %s" % (indent, t, name, indent, s) for name, t, s, aud in pages if audience in aud]
+    lines = ["%s- [%s](%s): %s" % (indent, t, name, s) for name, t, s, aud in pages if audience in aud]
     return "\n".join(lines) if lines else indent + "- Nothing at this depth yet."
 
 
@@ -64,7 +64,8 @@ def regions(text):
 def render(text, pages):
     def sub(m):
         ind = m.group(1)
-        return "%s<!-- doors:begin %s -->\n%s\n%s<!-- doors:end -->" % (ind, m.group(2), door_list(pages, m.group(2), ind), ind)
+        # Blank lines around the list: Markdown ends the paragraph at the comment only with them.
+        return "%s[//]: # (doors:begin %s)\n\n%s\n\n%s[//]: # (doors:end)" % (ind, m.group(2), door_list(pages, m.group(2), ind), ind)
     return REGION.sub(sub, text)
 
 
@@ -73,7 +74,7 @@ def prose(text):
     body = text.split("\n---\n", 1)[-1] if text.startswith("---") else text
     body = check_pages.without_code(body)
     body = REGION.sub("", body)
-    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    body = re.sub(r"<!--.*?-->|^\[//\]: #.*$", "", body, flags=re.S | re.M)
     body = check_pages.FIGURE.sub("", body)
     body = re.sub(r"<[^>]+>", " ", body)
     body = LINK.sub(lambda m: m.group(1), body)
@@ -94,7 +95,7 @@ def check(docs, text=None, write=False):
     doors = {a for _, a in regions(text)}
     for a in AUDIENCES:
         if a not in doors:
-            findings.append("%s: no door for %s (<!-- doors:begin %s -->)" % (index, a, a))
+            findings.append("%s: no door for %s ([//]: # (doors:begin %s))" % (index, a, a))
     for _, a in regions(text):
         if a not in AUDIENCES:
             findings.append("%s: door %r is not an audience (one of %s)" % (index, a, ", ".join(AUDIENCES)))
