@@ -455,10 +455,12 @@ last-known-good setting decide what syncs ([install-argocd-plugin.md](install-ar
 
 ## The support bundle
 
-**Not built.** A command that collects the versions, `doctor` output and the logs a support request needs (N-11) does not exist
-yet, so this guide has nothing to run. Until it does, collect by hand and redact: `helm list -A`, `helm get values` (never a
-Secret), `oc -n clearance get pods -o wide`, the pods' logs, `clearance-cmp doctor` from the repo-server sidecar, and
-`clearance coverage`. Do not attach a Secret, a token or a DSN.
+**Built, beta, on `main` and not yet in a release** (v0.75.0 does not have it). `clearance support-bundle` (N-11) writes one
+`tar.gz` with the versions, the settings' names (never their values), the `doctor directory` check and the recent error
+lines of a log you pipe in ([the CLI](cli.md#clearance-support-bundle-beta), [backup.md](backup.md#the-support-bundle)). It does
+not collect the cluster side, so also collect by hand and redact: `helm list -A`, `helm get values` (never a Secret),
+`oc -n clearance get pods -o wide`, the pods' logs, `clearance-cmp doctor` from the repo-server sidecar, and `clearance coverage`.
+On a release before it, collect all of that by hand. Do not attach a Secret, a token or a DSN.
 
 ## Sizing on a shared GPU node
 
