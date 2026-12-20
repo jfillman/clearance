@@ -70,5 +70,6 @@ plugins:
   - techdocs-core
 hooks:
   - tools/docs/hooks_errors.py
+  - tools/docs/hooks.py
 extra_css:
   - stylesheets/clearance.css
