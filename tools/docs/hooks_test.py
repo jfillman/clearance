@@ -92,6 +92,8 @@ class Hooks(unittest.TestCase):
     def tearDown(self):
         if self._registry is not None:
             os.environ["CLEARANCE_REGISTRY"] = self._registry
+        else:
+            os.environ.pop("CLEARANCE_REGISTRY", None)  # leave the shell as it was
 
     def test_fill_release(self):
         text = "chart {{ clearance_version }}, image {{ clearance_registry }}/clearance:{{ clearance_tag }}, {{ clearance_repo }}"
