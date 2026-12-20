@@ -43,6 +43,7 @@ nav:
           - Opt-in order of operations, crashes and RBAC: gate/annotation-safety.md
       - The Terraform gate in plain CI: terraform-gate.md
       - The change description and subject kinds: change-description.md
+      - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
       - The provenance GitHub App: provenance-app.md
   - Audit:
@@ -93,6 +94,7 @@ plugins:
   - techdocs-core
 hooks:
   - tools/docs/hooks_errors.py
+  - tools/docs/hooks.py
 extra_css:
   - stylesheets/clearance.css
 extra_javascript:

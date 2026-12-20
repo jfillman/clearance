@@ -3,8 +3,8 @@
 // dispatch, imports no MCP or model-provider SDK, and carries no Hangar vocabulary: Hangar's policy is a bundle a
 // deployment loads (CLEARANCE_BUNDLES) and its names are configuration (internal/vocab, CLEARANCE_ENV_*).
 //
-// The core is the module's non-test Go source under internal/, cmd/ and client/, its embedded data files, and the
-// Python client it publishes (clients/python/src). Comments are not code or data: they may say where a port came
+// The core is the module's non-test Go source under internal/, cmd/, client/ and sdk/ (the gate SDK, SDK-3), its
+// embedded data files, and the Python client it publishes (clients/python/src). Comments are not code or data: they may say where a port came
 // from. Tests and the test-support packages (a directory ending in "test": decidetest, vocabtest, deftest,
 // storetest) hold the lab deployment's values, which is what they test against.
 package boundary
@@ -26,7 +26,7 @@ import (
 
 const root = "../.."
 
-var coreDirs = []string{"internal", "cmd", "client"}
+var coreDirs = []string{"internal", "cmd", "client", "sdk"}
 
 // ---- what the core contains ---------------------------------------------------------------------------------------
 
@@ -206,14 +206,20 @@ func TestTheHangarNamesCheckSeesWhatItShould(t *testing.T) {
 	if strings.Join(hit, "|") != "a glidepath.runs.list call|airframe" {
 		t.Errorf("hits %q", hit)
 	}
-	n := 0
+	n, sdk := 0, 0
 	for _, rel := range coreFiles(t) {
 		if strings.HasSuffix(rel, ".go") {
 			n++
+			if strings.HasPrefix(rel, "sdk/") {
+				sdk++
+			}
 		}
 	}
 	if n <= 100 {
 		t.Errorf("only %d core Go files", n)
+	}
+	if sdk < 5 { // the gate SDK is core too (SDK-3)
+		t.Errorf("only %d Go files under sdk/", sdk)
 	}
 	for f := range hangarDataExceptions {
 		if _, err := os.Stat(filepath.Join(root, f)); err != nil {
@@ -338,7 +344,7 @@ func goList(t *testing.T, args ...string) []string {
 }
 
 func TestTheCoreImportsNoMCPOrModelSDK(t *testing.T) {
-	deps := goList(t, "-deps", "-f", "{{.ImportPath}}", "./cmd/...", "./internal/...", "./client/...")
+	deps := goList(t, "-deps", "-f", "{{.ImportPath}}", "./cmd/...", "./internal/...", "./client/...", "./sdk/...")
 	if len(deps) < 50 {
 		t.Fatalf("go list -deps saw %d packages", len(deps))
 	}
