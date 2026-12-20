@@ -100,7 +100,9 @@ caller's context ends a wait without the core: the error is then `ErrNoDecision`
 ## The outage rule
 
 The client's outage policy comes first (`ClientOptions`: 250 ms per attempt, one retry, a breaker after five
-failures, as package `client` documents it). When the core is still unreachable:
+failures, as package `client` documents it). A 429, an answer that does not decode, and a 503 with a `Retry-After` (the
+core is busy and wrote nothing) are answers, not an outage: the gate waits and asks again, and the rule below does not
+start. When the core is still unreachable:
 
 | The gate knows | Action |
 | --- | --- |

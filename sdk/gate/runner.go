@@ -135,12 +135,13 @@ func (r *Runner) register(ctx context.Context, d *Description, p Provenance) (*C
 				_ = r.Flush(ctx) // the core is back: send what waited
 			}
 			return ch, time.Time{}, nil
+		case busy(err):
+			since = time.Time{} // the core answered (busy, it wrote nothing): it is reachable
 		case ctx.Err() != nil:
 			return nil, since, fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
 		case !errors.Is(err, client.ErrCoreUnavailable):
 			return nil, time.Time{}, err
-		}
-		if since.IsZero() {
+		case since.IsZero():
 			since = r.now()
 		}
 		if !pause(ctx, n) {
@@ -181,7 +182,7 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 		}
 		// A response that came back is classified before ctx is looked at: a 429 or an answer that did not decode
 		// means the core was reached, even when ctx ended just after it, so no outage is reported for it.
-		if errors.Is(err, client.ErrRateLimited) || errors.Is(err, client.ErrBadResponse) {
+		if errors.Is(err, client.ErrRateLimited) || errors.Is(err, client.ErrBadResponse) || busy(err) {
 			since = time.Time{} // the core answered: it is reachable, and the change is still what it said
 		}
 		switch {
@@ -198,6 +199,7 @@ func (r *Runner) wait(ctx context.Context, id, known string, stop func(since tim
 			continue // the long-poll ended with nothing new: a timeout is not a decision
 		case ctx.Err() != nil:
 			return nil, since, noDecision(ctx, tokenErr)
+		case busy(err): // a 503 with Retry-After: the core answered that it is busy, which is not an outage
 		case errors.Is(err, client.ErrCoreUnavailable):
 			if since.IsZero() {
 				since = r.now()
@@ -225,6 +227,13 @@ func noDecision(ctx context.Context, tokenErr error) error {
 		return fmt.Errorf("%w: %w (last attempt: %w)", ErrNoDecision, ctx.Err(), tokenErr)
 	}
 	return fmt.Errorf("%w: %w", ErrNoDecision, ctx.Err())
+}
+
+// busy is the core's 503 with a Retry-After: it is reachable and shed the request before acting on it. The client
+// has already waited it out within its retries; it is an answer, not an outage, so the outage rule does not start.
+func busy(err error) bool {
+	var u *client.UnavailableError
+	return errors.As(err, &u) && u.RetryAfter > 0
 }
 
 // pause waits before retry n: 100 ms doubling to 5 s, with jitter. False when ctx ended.

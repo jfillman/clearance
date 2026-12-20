@@ -608,3 +608,13 @@ func TestRefusedReportThatCannotBeMoved(t *testing.T) {
 		t.Fatalf("pending %v", left)
 	}
 }
+
+// A busy core (503 with Retry-After) answered: it is not an outage. A 503 without one, or a transport failure, is.
+func TestBusyIsNotAnOutage(t *testing.T) {
+	if !busy(fmt.Errorf("register: %w", &client.UnavailableError{Status: 503, RetryAfter: time.Second})) {
+		t.Fatal("a 503 with Retry-After is not busy")
+	}
+	if busy(&client.UnavailableError{Status: 503}) || busy(errors.New("dial tcp: refused")) {
+		t.Fatal("an outage is busy")
+	}
+}
