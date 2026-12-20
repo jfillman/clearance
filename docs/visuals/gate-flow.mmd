@@ -4,7 +4,7 @@
 %% docs/terraform-gate.md. The PR for DOC-3 lists the lines.
 flowchart LR
   accTitle: The gate flow with exit codes
-  accDescr: Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate's first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied, refused or unreachable, and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.
+  accDescr: Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate's first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied, refused or unreachable, and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, 2 on bad input or a missing URL or token, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.
 
   subgraph argo ["ARGO CD: THE PRESYNC WAIT JOB"]
     direction LR
@@ -39,12 +39,16 @@ flowchart LR
     is this the cleared plan?`"]
     rel0["`**0** apply it`"]:::clear
     rel1["`**1** do not apply`"]:::refusal
+    rel2["`**2** bad input, no URL
+    or no token`"]
     hold ==>|0 cleared| release
     hold --> h3
     hold --> h1
     hold --> h2
     release ==>|digest matches| rel0
-    release -->|anything else| rel1
+    release -->|refused, unreachable
+    or another plan| rel1
+    release --> rel2
   end
 
   subgraph ci ["CI: CLEARANCE REGISTER"]

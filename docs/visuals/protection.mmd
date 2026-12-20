@@ -6,7 +6,7 @@
 %% (gate.protectedEnvironments). The PR for DOC-3 lists the lines.
 flowchart TB
   accTitle: Protection
-  accDescr: A target is protected in one of three ways. The core's protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the protect annotation set to true, and the two sources add up. A Terraform workspace is protected when the policy or a repository's clearance.yaml lists it. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks every write against the namespace's grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.
+  accDescr: A target is protected in one of three ways. The core's protected environments list, CLEARANCE_PROTECTED_ENVIRONMENTS, names cluster and environment globs, and when it is empty every environment is protected. The Argo CD agent reports the applications that opted in with the protect annotation set to true, and the two sources add up. A Terraform workspace is protected when the request's protected flag is true, which is the default, or the policy or a repository's clearance.yaml lists it. A caller cannot say a change is unprotected: protected false is refused. A change to an unprotected target is cleared at tier 0 with the reason unprotected, and recorded. A change to a protected target is tiered and held or cleared. Then it is enforced: in Argo CD, the plugin stamps each cleared object and adds a PreSync wait Job to a held change, and an admission policy on namespaces labelled protected checks every write against the namespace's grant, warning by default and denying with gate.enforce; in Terraform, release refuses a plan that is not the cleared one, and the HCP Terraform run task fails a change that is not cleared.
 
   list["`**Protected environments**
   cluster/env globs;
@@ -15,7 +15,9 @@ flowchart TB
   an Application with the
   protect annotation: true`"]
   ws["`**Terraform workspaces**
-  the policy, or clearance.yaml`"]
+  the request's protected flag
+  (default true), the policy,
+  or clearance.yaml`"]
   q{"`**Protected?**`"}
   unprot["`**Cleared at tier 0**
   reason unprotected,

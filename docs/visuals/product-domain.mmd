@@ -25,7 +25,8 @@ flowchart TB
   done["`**Done**
   retire: removed, then done`"]
 
-  name ==> core ==> s1
+  name ==>|running install| core ==> s1
+  name -->|new install| s3
   s1 ==>|both grant sets present| s2
   s2 ==>|legacyOnlyObjects is 0| s3
   s3 ==> done
