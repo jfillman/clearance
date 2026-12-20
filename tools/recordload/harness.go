@@ -376,13 +376,54 @@ func (h *harness) startCore(ctx context.Context) error {
 	})
 }
 
-// startWitness starts the witness and waits until it answers.
+// startWitness starts the witness and waits until it answers. It first waits for the old witness to exit and for its
+// address to be free: at high rates the load's own connections take ports from the range the address was picked from,
+// and a witness started onto a taken port ends at once with "bind: address already in use" (a 1600/s run, 2026-12-17).
+// A witness that still ends before it answers is started again, within the minute.
 func (h *harness) startWitness(ctx context.Context) error {
-	var err error
-	if h.witness, err = startProc("witness", h.witnessBin, nil, h.witnessEnv, h.witnessLog); err != nil {
-		return err
+	deadline := time.Now().Add(time.Minute)
+	if old := h.witness; old != nil {
+		select {
+		case <-old.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Until(deadline)):
+			return errors.New("the old witness did not exit")
+		}
 	}
-	for deadline := time.Now().Add(time.Minute); ; {
+	for {
+		if err := waitFree(ctx, strings.TrimPrefix(h.witnessURL, "http://"), deadline); err != nil {
+			return err
+		}
+		var err error
+		if h.witness, err = startProc("witness", h.witnessBin, nil, h.witnessEnv, h.witnessLog); err != nil {
+			return err
+		}
+		err = h.awaitWitness(ctx, deadline)
+		if err == nil || h.witness.alive() == nil || time.Now().After(deadline) {
+			return err
+		}
+		logf("the witness ended as it started (%v): starting it again", err)
+	}
+}
+
+// waitFree waits until addr can be listened on, so a program started on it can bind it.
+func waitFree(ctx context.Context, addr string, deadline time.Time) error {
+	for {
+		l, err := net.Listen("tcp", addr)
+		if err == nil {
+			return l.Close()
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("the witness's address %s is not free: %w", addr, err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// awaitWitness waits until the witness answers its health check.
+func (h *harness) awaitWitness(ctx context.Context, deadline time.Time) error {
+	for {
 		if err := h.witness.alive(); err != nil {
 			return err
 		}

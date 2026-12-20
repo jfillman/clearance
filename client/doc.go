@@ -21,7 +21,9 @@
 // Four kinds, told apart with errors.Is and errors.As, none of them a deny (a deny is a result):
 //
 //   - ErrCoreUnavailable (*UnavailableError): the breaker is open, the connection failed, an attempt timed out, or
-//     the core answered 5xx. The caller's outage policy acts on it.
+//     the core answered 5xx. The caller's outage policy acts on it. A 503 with Retry-After is the core busy before it
+//     acted (its writes in flight were full): it is waited out and sent again like a 429 and does not move the breaker;
+//     past the retries the *UnavailableError carries RetryAfter, and a sender keeps the record and sends it again then.
 //   - *APIError: a 4xx; the request is wrong or not allowed. Not retried, does not move the breaker. The exception is
 //     429 (errors.Is(err, ErrRateLimited)): the sender is over a rate and the core did not act, so any call is sent
 //     again after its Retry-After, within Options.Retries and the caller's deadline; past them the *APIError carries
