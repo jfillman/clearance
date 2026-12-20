@@ -22,6 +22,9 @@ checked in CI, so it says what the docs say. Answer and act from it, not from me
 3. **Never get around a check.** A deny, a hold or a refusal fails closed on purpose. Say what the docs say it
    costs; propose no workaround the docs do not describe.
 4. **Claim only what an output showed.** Say plainly what you did not check.
+5. **Every task, not only installs.** Show each command that changes a cluster, a release or a file and wait for a
+   "yes" to it; give every kubectl call `--context <ctx>` and every helm call `--kube-context <ctx>`; never print,
+   echo or paste a secret, a token or a key.
 
 ## The release placeholders
 
