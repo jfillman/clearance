@@ -78,7 +78,7 @@ func (h *Handler) explain(w http.ResponseWriter, r *http.Request) {
 		httpjson.Write(w, http.StatusBadRequest, ErrorBody{Error: err.Error(), Rule: "DG-DESCRIPTION", Hint: "the body is a clearance.change-description/v1 (docs/change-description.md)"})
 		return
 	}
-	out, err := h.Svc.Explain(d)
+	out, err := h.Svc.Explain(r.Context(), d)
 	if err != nil {
 		h.fail(w, err)
 		return
