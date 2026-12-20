@@ -1,9 +1,9 @@
 ---
 summary: "The contract for Clearance's evidence record, clearance.evidence/v1 and v1.1: its schema, the chain rule, observation kinds and versioning rule."
 brief: >-
-  Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
-  hash-chained log, and the Go core is the one writer. This page is the record's contract: the chain rule, the
-  full record schema published at schemas/evidence.schema.json, the flight recorder fields, the v1.1 observation
+  Every decision Clearance makes, except a model call to a deployment without model routes, and every event a
+  registered provider reports, is one evidence record in one hash-chained log, and the Go core is the one
+  writer. This page is the record's contract: the chain rule, the full record schema published at schemas/evidence.schema.json, the flight recorder fields, the v1.1 observation
   kinds, the operational class, the surface of a person's write, and the audit.event, sync.stream.register,
   sync.accepted and sync.refused records. It also gives the versioning rule, how rows written before the schema
   froze are projected, and a record check run on a live deployment. The ledger and checkpointed assurance state
@@ -15,8 +15,8 @@ component: evidence
 
 # The evidence record: clearance.evidence/v1 and v1.1
 
-Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
-hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
+Every decision Clearance makes, except a model call to a deployment without model routes (it has no record,
+`decision_id: null`), and every event a registered provider reports, is one evidence record in one hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
 the schema froze are read, and the record check on records from a live deployment.
 
 Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](#observations-clearanceevidencev11-o-1)). The schema is published at

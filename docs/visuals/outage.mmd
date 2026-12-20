@@ -5,7 +5,7 @@
 %% policy; Degraded-mode reports). The PR for DOC-3 lists the lines.
 flowchart TB
   accTitle: Outage behaviour by tier
-  accDescr: While a deployment-gate provider cannot reach the core, the outage policy decides by tier. The platform baseline lets tiers 0 and 1 through and records them, allow-and-record, and holds tiers 2 and 3 until the core is back; a tier the provider cannot know is held. A repository's clearance.yaml may only tighten this, moving tier 0 or 1 to hold. In the Argo CD plugin, a tree that was cleared, is still within its expiry and whose action is allow-and-record is served from the plugin's cache; anything else is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs. A change already held keeps its PreSync wait Job retrying every 5 seconds until its deadline. A provider is to report what it did, once the core answers, as a deploy.degraded record; the plugin does not post it yet. Separately, while the evidence ledger cannot checkpoint, a tier 3 change whose approvals are in waits for the evidence, unless CLEARANCE_LEDGER_TIER3_WAIT is false.
+  accDescr: While a deployment-gate provider cannot reach the core, the outage policy decides by tier. The platform baseline lets tiers 0 and 1 through and records them, allow-and-record, and holds tiers 2 and 3 until the core is back; a tier the provider cannot know is held. A repository's clearance.yaml may only tighten this, moving tier 0 or 1 to hold. In the Argo CD plugin, a tree that was cleared, is still within its expiry and whose action is allow-and-record is served from the plugin's cache; with CLEARANCE_CMP_LAST_KNOWN_GOOD on, a render that faults before the decision is served from the last-known-good store on the same terms, the cache entry's expiry being the bound, since that store has no lifetime of its own; anything else is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs. A change already held keeps its PreSync wait Job retrying every 5 seconds until its deadline. A provider is to report what it did, once the core answers, as a deploy.degraded record; the plugin does not post it yet. Separately, while the evidence ledger cannot checkpoint, a tier 3 change whose approvals are in waits for the evidence, unless CLEARANCE_LEDGER_TIER3_WAIT is false.
 
   down["`**The core is unreachable**`"]:::actor
   t01["`**Tier 0 and 1**
@@ -36,12 +36,16 @@ flowchart TB
   down --> waitjob
   yaml -->|tightens| t01
   t01 --> cache
+  lkg -->|stored render| cache
   cache ==>|yes, within
   its expiry| served
   cache -->|no| ohold
   t23 --> ohold
   tu --> ohold
   served -.-> degraded
+  lkg["`**A render faults
+  before the decision**
+  last-known-good is on`"]:::actor
   ledger["`**The ledger cannot
   checkpoint**`"]:::actor
   t3wait["`**Tier 3 waits**

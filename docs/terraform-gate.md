@@ -71,7 +71,7 @@ waits (`GET /v1/clearances/{id}/wait`, 60 s long-polls). It prints `<id> <state>
 | --- | --- |
 | 0 | cleared (policy or people) |
 | 3 | holding: with `--no-wait`, or `--wait-timeout` passed |
-| 1 | denied, expired, superseded, refused by the core, or Clearance unreachable |
+| 1 | denied, expired, superseded, refused by the core, or Clearance unreachable **when registering** (once the change is registered, a core that restarts or cannot be reached during the wait is retried every 2 seconds until the wait ends, then exit 3) |
 | 2 | usage: a missing flag, an unreadable plan, a plan the gate would refuse |
 
 Flags: `--plan` (required), `--json`, `--workspace` (default `default`), `--binary` (default `terraform`), `--app`,
