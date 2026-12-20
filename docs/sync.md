@@ -204,7 +204,7 @@ never that Clearance decided anything. `pkg/syncverify` registers the kind and i
 chart `sync.receive.enabled`); off, the path is a `404` like any the core does not serve, and every setting below with the
 receiver off is refused (it would silently do nothing).
 
-**Registering an appender.** An appender is an entry of `CLEARANCE_PROVIDERS` ([core.md](core.md#registered-providers-clearance_providers))
+**Registering an appender.** An appender is an entry of `CLEARANCE_PROVIDERS` ([core.md](core/binary-api.md#registered-providers-clearance_providers))
 with `"routes": ["sync.entries"]` and `"kinds": ["audit.event"]`; the principal globs are the callers allowed to act as it.
 Either one without the other is refused at start (the route takes that kind only, and nothing else accepts the kind). A
 provider whose only grants are those two is an appender and nothing else: it cannot ask for a decision or write a record
@@ -744,7 +744,7 @@ counted and never recorded. The entries route does this ([below](#the-entries-re
 ## The sender
 
 A core sends its own chain with `CLEARANCE_SYNC_SEND=true` (chart `sync.send.enabled`; settings in
-[core.md](core.md#the-sync-sender-c-26)). It is off by default, and a `CLEARANCE_SYNC_SEND_*` setting with it off is an
+[core.md](core/ledger-keys.md#the-sync-sender-c-26)). It is off by default, and a `CLEARANCE_SYNC_SEND_*` setting with it off is an
 error, not a no-op. The package is `internal/syncsend`; it reads the chain, never writes it, and runs in its own goroutine,
 so it can neither slow nor block a decision or a record write.
 
