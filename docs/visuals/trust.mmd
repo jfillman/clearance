@@ -5,7 +5,7 @@
 %% internal/verify (cli.go, doc.go) and internal/kinds/kinds.go (packs). The PR for DOC-3 lists the lines.
 flowchart LR
   accTitle: Trust and signing
-  accDescr: Four things are signed, each checked by someone other than its signer. Images and charts are signed in the release workflow with Sigstore keyless signing, under the workflow's GitHub identity; you verify them with cosign, offline with the release's trusted_root.json, and match each image to the signed images manifest by digest. The clearance token and the grant feed are signed by the core with its ES256 key; the core publishes the public keys at GET /v1/keys, and the Argo CD agent verifies the feed with them before it writes a grant. Change attestations are signed by the core, keyless through Fulcio and logged in Rekor, or with a static key in a lab; ledger checkpoints are signed by the log key and cosigned by a witness Clearance does not operate. The evidence packet carries the attestations and the witnessed checkpoint, and clearance-verify checks them offline with the keys and trust root you give it; a key it can only take from the packet is reported as self-vouched. Signed packs are not built yet.
+  accDescr: Four things are signed, each checked by someone other than its signer. Images and charts are signed in the release workflow with Sigstore keyless signing, under the workflow's GitHub identity; you verify them with cosign, offline with the release's trusted_root.json, and match each image to the signed images manifest by digest. The clearance token and the grant feed are signed by the core with its ES256 key; the core publishes the public keys at GET /v1/keys, and the Argo CD agent verifies the feed with them before it writes a grant. Change attestations are signed by the core, keyless through Fulcio and logged in Rekor, or with a static key in a lab; ledger checkpoints are signed by the log key and cosigned by a witness Clearance does not operate. The evidence packet carries the attestations and, once one is witnessed, the checkpoint, and clearance-verify checks them offline with the keys and trust root you give it; a key it can only take from the packet is reported as self-vouched. Signed packs are not built yet.
 
   subgraph ev ["EVIDENCE"]
     direction LR
@@ -16,8 +16,8 @@ flowchart LR
     the log key, cosigned
     by a witness`"]
     packet[("`**Evidence packet**
-    attestations, checkpoint,
-    records`")]:::record
+    attestations, checkpoint
+    (once witnessed), records`")]:::record
     verify["`**clearance-verify**
     offline, with your keys
     and trust root`"]
