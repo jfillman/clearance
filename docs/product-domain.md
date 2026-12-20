@@ -3,8 +3,8 @@ summary: "The product domain setting that derives Clearance's API group, labels,
 brief: >-
   Clearance still carries the names of the platform it was built in: the ClearanceGrant API group, the gate's
   label and annotation prefix and the change-attestation predicate type. The chosen product domain,
-  clearancehq.dev, replaces them. One setting, the product domain, derives every name; no chart or program takes
-  a default, so every install must name its domain. A new install names clearancehq.dev. An existing install
+  clearancehq.dev, replaces them. One setting, the product domain, derives every name; no chart takes a default, so every install must name
+  its domain, except that a custom grantAPI needs none. The CLIs, if unset, fall back to the built-in domain. A new install names clearancehq.dev. An existing install
   names the legacy domain and keeps its names until it migrates. The migration runs in three reversible steps:
   both CRD groups side by side, then the new group primary, then the new group only. Verifiers accept the legacy
   predicate type forever, because signed packets already carry it. A test guards against new legacy names.

@@ -18,7 +18,7 @@ component: overview
 Every picture in these docs should read as one set: the same marks mean the same thing on every page, in the same
 colours, type and line weights, in light and dark. This page is the rule book for anyone adding or changing one. The
 diagrams are drawn with the [diagram-design](https://github.com/cathrynlavery/diagram-design) skill
-([ADR 0011](../adr/0011-docs-diagrams-are-drawn-with-diagram-design.md)); how to draw one, and the pipeline that turns
+([ADR 0013](../adr/0013-docs-diagrams-are-drawn-with-diagram-design.md)); how to draw one, and the pipeline that turns
 its source into the SVG the site shows, are at the end.
 
 <figure class="clr-diagram" markdown>
@@ -177,7 +177,7 @@ file at the repository root tells the skill to use it.
 
 Diagrams are drawn from committed sources and rendered to SVG when they are written, so the site loads no diagram
 script and works with no network ([ADR 0010](../adr/0010-diagrams-are-rendered-from-committed-sources.md),
-[ADR 0011](../adr/0011-docs-diagrams-are-drawn-with-diagram-design.md)).
+[ADR 0013](../adr/0013-docs-diagrams-are-drawn-with-diagram-design.md)).
 
 | File in `docs/visuals/` | What it is |
 | --- | --- |

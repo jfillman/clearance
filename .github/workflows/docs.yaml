@@ -6,6 +6,8 @@ name: docs
 # every diagram figure has its caption and text description, and every depth-2 page leads with one.
 # tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed diagram-design
 # source (it renders each source again and compares the hashes the render stamps; docs/visuals/STYLE.md).
+# The build also writes /llms.txt, a Markdown copy of every page and the four bundles /llms/<audience>.txt
+# (tools/docs/hooks.py, DOC-7), prints each bundle's size, and fails when one is over 40,000 tokens (words x 1.35).
 on:
   pull_request:
   push:
@@ -32,7 +34,21 @@ jobs:
           python tools/docs/check_pages_test.py
           python tools/docs/hooks_errors_test.py
           python tools/docs/check_pages.py
-      - run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+          python tools/docs/hooks_test.py
+      - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)
+        run: |
+          set -o pipefail
+          mkdocs build --strict --site-dir "$RUNNER_TEMP/site" 2>&1 | tee "$RUNNER_TEMP/build.log"
+          test "$(grep -c 'llms bundle .* tokens' "$RUNNER_TEMP/build.log")" = 4
+          test -s "$RUNNER_TEMP/site/llms.txt"
+          for a in evaluate operate author audit; do test -s "$RUNNER_TEMP/site/llms/$a.txt"; done
+      - name: An oversized bundle fails the build (negative)
+        run: |
+          set -o pipefail
+          if CLEARANCE_BUNDLE_TOKEN_LIMIT=3000 mkdocs build --strict --site-dir "$RUNNER_TEMP/site-neg" 2>&1 | tee "$RUNNER_TEMP/neg.log"; then
+            echo "::error::a bundle over its limit did not fail the build"; exit 1
+          fi
+          grep -q "OVER LIMIT" "$RUNNER_TEMP/neg.log" || { echo "::error::the limited build failed, but not on the bundle limit"; exit 1; }
       - name: Upload the site
         if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

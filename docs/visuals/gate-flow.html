@@ -37,7 +37,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 592" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="gate-flow-title gate-flow-desc">
 <title id="gate-flow-title">The gate flow with exit codes</title>
-<desc id="gate-flow-desc">Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate&#x27;s first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied, refused or unreachable, and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.</desc>
+<desc id="gate-flow-desc">Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate's first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied or refused, or Clearance is unreachable when it registers (once the plan is holding, a core outage while it waits is retried, and when the wait timeout ends it exits 3), and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, 2 on bad input or a missing URL or token, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.</desc>
 <defs>
 <marker id="m-gate-flow-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-gate-flow-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -95,9 +95,10 @@
 <rect x="456" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
 <rect x="456" y="172" width="148" height="88" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
 <rect x="582" y="181" width="14" height="3" rx="1" fill="#b23b2e"/>
-<text x="530" y="203.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Denied</text>
-<text x="530" y="220.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refused or</text>
-<text x="530" y="237.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">unreachable</text>
+<text x="530" y="195.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Denied</text>
+<text x="530" y="212.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refused, or</text>
+<text x="530" y="229.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">unreachable at</text>
+<text x="530" y="246.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">registration</text>
 <rect x="616" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
 <rect x="616" y="172" width="148" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="690" y="203.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Bad input</text>
@@ -109,7 +110,10 @@
 <line x1="906" y1="178" x2="906" y2="188" stroke="#b9791f" stroke-width="1.5"/>
 <line x1="910" y1="178" x2="910" y2="188" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
 <line x1="914" y1="178" x2="914" y2="188" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
-<text x="850" y="220.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Still holding</text>
+<text x="850" y="195.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Still holding</text>
+<text x="850" y="212.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">when the wait ends;</text>
+<text x="850" y="229.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a core outage while</text>
+<text x="850" y="246.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">waiting is retried</text>
 <rect x="40" y="272" width="240" height="88" rx="6" fill="#f2efe9"/>
 <rect x="40" y="272" width="240" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
 <text x="160" y="303.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform: release</text>
@@ -124,8 +128,13 @@
 <rect x="456" y="272" width="148" height="88" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
 <rect x="582" y="281" width="14" height="3" rx="1" fill="#b23b2e"/>
 <text x="530" y="311.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Do not apply</text>
-<text x="530" y="328.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">anything else</text>
-<text x="690" y="320" fill="#838b93" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not used</text>
+<text x="530" y="328.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refused, unreachable</text>
+<text x="530" y="345.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or another plan</text>
+<rect x="616" y="272" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="616" y="272" width="148" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="690" y="303.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Bad input</text>
+<text x="690" y="320.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">no URL</text>
+<text x="690" y="337.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or no token</text>
 <text x="850" y="320" fill="#838b93" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not used</text>
 <rect x="40" y="372" width="240" height="104" rx="6" fill="#f2efe9"/>
 <rect x="40" y="372" width="240" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>

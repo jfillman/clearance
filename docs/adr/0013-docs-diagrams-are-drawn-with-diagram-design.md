@@ -13,7 +13,7 @@ depth: 3
 component: overview
 ---
 
-# 0011. Docs diagrams are drawn with diagram-design
+# 0013. Docs diagrams are drawn with diagram-design
 
 ## Status
 

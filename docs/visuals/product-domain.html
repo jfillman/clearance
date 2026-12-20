@@ -38,7 +38,7 @@
     <div class="diagram-container">
 <svg viewBox="0 0 960 848" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="product-domain-title product-domain-desc">
 <title id="product-domain-title">The product-domain migration</title>
-<desc id="product-domain-desc">Every program and chart needs the product domain named; none is assumed. A new install names its domain and goes straight to step 3. A running install keeps its legacy names until it moves in steps, each its own release. First the core and api take the new domain, and a packet signed before still verifies, because verifiers accept the legacy attestation type forever. Step 1: the new grant CRD beside the old, the agent writes every grant to both groups, objects keep the old stamp. Move on when product-domain.json shows both grant sets. Step 2: objects are stamped with both, and the new group is the agent&#x27;s primary; sync every protected application. Move on when legacyOnlyObjects is 0. Step 3: objects carry the new stamp only, and the agent removes the old grants and then the old CRD, checking before each delete that no object is stamped only with the old domain and no admission policy reads the old grants. Each step rolls back to the one before by setting the step back.</desc>
+<desc id="product-domain-desc">Every program and chart needs the product domain named; none is assumed. A new install names its domain and goes straight to step 3. A running install keeps its legacy names until it moves in steps, each its own release. First the core and api take the new domain, and a packet signed before still verifies, because verifiers accept the legacy attestation type forever. Step 1: the new grant CRD beside the old, the agent writes every grant to both groups, objects keep the old stamp. Move on when the grants in both API groups match, compared by hand. Step 2: objects are stamped with both, and the new group is the agent's primary; sync every protected application. Move on when legacyOnlyObjects is 0. Step 3: objects carry the new stamp only, and the agent removes the old grants and then the old CRD, checking before each delete that no object is stamped only with the old domain and no admission policy reads the old grants. Each step rolls back to the one before by setting the step back.</desc>
 <defs>
 <marker id="m-product-domain-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
 <marker id="m-product-domain-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
@@ -54,10 +54,11 @@
 <path d="M480,648 L480,688" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
 <path d="M320,448 L304,448 Q296,448 296,440 L296,328 Q296,320 304,320 L320,320" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
 <path d="M320,608 L288,608 Q280,608 280,600 L280,488 Q280,480 288,480 L320,480" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M320,72 L170,72 Q162,72 162,80 L162,624 Q162,632 170,632 L320,632" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
 <!-- Arrow labels -->
-<rect x="488" y="376" width="103.04" height="32" rx="2" fill="#f2efe9"/>
-<text x="492" y="388" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">BOTH GRANT</text>
-<text x="492" y="404" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">SETS PRESENT</text>
+<rect x="488" y="376" width="126.08" height="32" rx="2" fill="#f2efe9"/>
+<text x="492" y="388" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">GRANTS MATCH IN</text>
+<text x="492" y="404" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">BOTH, BY HAND</text>
 <rect x="488" y="520" width="142.64" height="32" rx="2" fill="#f2efe9"/>
 <text x="492" y="532" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">legacyOnlyObjects</text>
 <text x="492" y="548" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">IS 0</text>
@@ -65,6 +66,10 @@
 <text x="284" y="388" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.04em">ROLL BACK</text>
 <rect x="192.72" y="536" width="79.28" height="16" rx="2" fill="#f2efe9"/>
 <text x="268" y="548" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.04em">ROLL BACK</text>
+<rect x="488" y="132" width="125.12" height="16" rx="2" fill="#f2efe9"/>
+<text x="492" y="144" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">RUNNING INSTALL</text>
+<rect x="114.8" y="200" width="94.4" height="16" rx="2" fill="#f2efe9"/>
+<text x="119" y="212" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">NEW INSTALL</text>
 <!-- Boxes -->
 <rect x="320" y="40" width="320" height="80" rx="6" fill="#f2efe9"/>
 <rect x="320" y="40" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
