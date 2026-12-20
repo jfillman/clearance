@@ -7,5 +7,6 @@
   kind and tiers it by the kind's rules (a rule that errors at run time gives tier 3); `clearance.yaml` takes
   `tiers.2.items` and `tiers.3.items`, which only raise; `CLEARANCE_PROTECTED_ENVIRONMENTS` entries may name a kind
   (`<kind glob>:<cluster glob>/<env glob>`); every `deploy.*` record about a change carries `kind`
-  `{name, pack_version, pack_digest}` (evidence revision 10), and the Go client's `Change` gains `kind`, `description` and `firing`. Nothing changes for an install that sets none of the new
+  `{name, pack_version, pack_digest}` (evidence revision 10), and the Go client's `Change` (and so `sdk/gate`'s) gains `kind`, `description` and `firing`; `sdk/gate`'s
+  `Expect` gains `Kind`, which pins the subject kind a token is for. Nothing changes for an install that sets none of the new
   settings.
