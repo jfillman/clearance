@@ -25,8 +25,8 @@ jobs:
       - run: pip install -r tools/docs/requirements.txt
       - name: Check that every diagram SVG matches its source
         run: |
-          python tools/docs/diagrams_test.py
           python tools/docs/diagrams.py check
+          python tools/docs/diagrams_test.py
       - name: Check the pages' front matter, diagrams and the navigation titles
         run: |
           python tools/docs/check_pages_test.py

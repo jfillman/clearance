@@ -31,7 +31,7 @@ docs-diagrams:
 
 .PHONY: docs-check
 docs-check:
-	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/diagrams.py check
+	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/check_pages_test.py
 	python3 tools/docs/check_pages.py
