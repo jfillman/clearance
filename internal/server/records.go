@@ -502,11 +502,26 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The writes in flight (SC-9): a slot is taken before the lookup and the append, or the write is refused 503 with
+	// Retry-After within the wait, with nothing written.
+	release, admitted := s.admitRecord(w, r, prov.Name)
+	if !admitted {
+		return
+	}
+	defer release()
 	var rec store.Record
 	if source, id, keyed := eventKey(ev); keyed {
 		// The provider's own event id: de-duplicate (O-1, closes R-9). The lock makes the check and the write one step.
-		s.eventMu.Lock()
+		// Its wait ends with the request's context: a request that gave up while it waited leaves without a lookup.
+		if err := s.eventMu.Lock(r.Context()); err != nil {
+			gaveUp(w)
+			return
+		}
 		defer s.eventMu.Unlock()
+		if r.Context().Err() != nil {
+			gaveUp(w)
+			return
+		}
 		prior, err := s.opt.Store.EventRecord(r.Context(), prov.Name, body.Kind, source, id)
 		switch {
 		case err == nil:

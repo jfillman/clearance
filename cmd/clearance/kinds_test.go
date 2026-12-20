@@ -1,0 +1,95 @@
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func testPack(expectTier int) map[string]any {
+	desc := map[string]any{
+		"subject":     map[string]any{"kind": "io.example.db", "version": 1, "rootFn": "merkle/1", "root": strings.Repeat("0", 64)},
+		"target":      map[string]any{"environment": "prod"},
+		"items":       []any{map[string]any{"type": "table", "id": "public.users", "op": "delete"}},
+		"source":      map[string]any{"repo": "example/m", "commit": strings.Repeat("a", 40)},
+		"describedBy": map[string]any{"provider": "example"},
+	}
+	return map[string]any{
+		"apiVersion": "clearance.kind/v1", "name": "io.example.db", "version": 1, "root": "merkle/1", "defaultTier": 1,
+		"itemTypes": []any{map[string]any{"type": "table"}},
+		"itemRules": []any{map[string]any{"name": "db:drop", "types": []any{"table"}, "when": "item.op == 'delete'", "tier": 3, "class": []any{"data-integrity"}}},
+		"tests":     []any{map[string]any{"name": "a drop", "description": desc, "expect": map[string]any{"tier": expectTier, "rules": []any{"db:drop"}}}},
+	}
+}
+
+func writeJSON(t *testing.T, name string, v any) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	b, _ := json.Marshal(v)
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestKindsLint(t *testing.T) {
+	for _, n := range []string{"manifest-tree", "terraform-plan"} {
+		code, out, errw := runCLI("kinds", "lint", "../../internal/kinds/builtin/"+n+".json")
+		if code != 0 || !strings.Contains(out, n+" version 1") || !strings.Contains(out, "CEL               ok") {
+			t.Errorf("%s: %d %q %q", n, code, out, errw)
+		}
+	}
+	code, out, errw := runCLI("kinds", "lint", writeJSON(t, "good.json", testPack(3)))
+	if code != 0 || !strings.Contains(out, "fixture tests     1 run, 1 passed") {
+		t.Fatalf("a good pack: %d %q %q", code, out, errw)
+	}
+	// A wrong expectation fails, and says what differed.
+	code, out, _ = runCLI("kinds", "lint", writeJSON(t, "bad.json", testPack(2)))
+	if code != 1 || !strings.Contains(out, "FAIL") || !strings.Contains(out, "expected tier 2, got tier 3") {
+		t.Fatalf("a wrong expectation: %d %q", code, out)
+	}
+	// CEL that does not compile fails.
+	p := testPack(3)
+	p["itemRules"].([]any)[0].(map[string]any)["when"] = "item.op =="
+	if code, out, _ = runCLI("kinds", "lint", writeJSON(t, "cel.json", p)); code != 1 || !strings.Contains(out, "db:drop") {
+		t.Fatalf("bad CEL: %d %q", code, out)
+	}
+	// One failing pack among good ones is exit 1; no argument is a usage error.
+	if code, _, _ = runCLI("kinds", "lint", writeJSON(t, "g.json", testPack(3)), writeJSON(t, "b.json", testPack(1))); code != 1 {
+		t.Fatal(code)
+	}
+	if code, _, _ = runCLI("kinds", "lint"); code != 2 {
+		t.Fatal(code)
+	}
+}
+
+func TestGateTest(t *testing.T) {
+	pack := testPack(3)
+	desc := pack["tests"].([]any)[0].(map[string]any)["description"]
+	k, in := writeJSON(t, "k.json", pack), writeJSON(t, "d.json", desc)
+	code, out, errw := runCLI("gate", "test", "--kind", k, "--input", in)
+	if code != 0 || !strings.Contains(out, "tier 3  table public.users") || !strings.Contains(out, "fired db:drop (tier 3), class data-integrity") || !strings.Contains(out, "change tier 3") {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	// A description the kind does not bind is refused.
+	d := desc.(map[string]any)
+	d["items"] = []any{map[string]any{"type": "view", "id": "v", "op": "create"}}
+	if code, out, _ = runCLI("gate", "test", "--kind", k, "--input", writeJSON(t, "d2.json", d)); code != 1 || !strings.Contains(out, "DG-UNBOUND") {
+		t.Fatalf("%d %q", code, out)
+	}
+	// A built-in kind binds, and says its tiers are not evaluated here.
+	tf := "../../internal/kinds/builtin/manifest-tree.json"
+	md := map[string]any{
+		"subject": map[string]any{"kind": "manifest-tree", "version": 1, "rootFn": "tree/1", "root": strings.Repeat("a", 64)},
+		"target":  map[string]any{"environment": "prod"}, "items": []any{map[string]any{"type": "v1/Secret", "id": "a/b", "op": "create"}},
+		"source": map[string]any{"repo": "e/w", "commit": strings.Repeat("b", 40)}, "describedBy": map[string]any{"provider": "t"},
+	}
+	if code, out, _ = runCLI("gate", "test", "--kind", tf, "--input", writeJSON(t, "m.json", md)); code != 0 || !strings.Contains(out, "not evaluated") {
+		t.Fatalf("%d %q", code, out)
+	}
+	if code, _, _ = runCLI("gate", "test", "--kind", k); code != 2 {
+		t.Fatal(code)
+	}
+}

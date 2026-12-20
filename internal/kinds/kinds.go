@@ -4,8 +4,9 @@
 //
 // SDK-1 defines the format, parses it strictly, checks what can be checked without CEL (Parse), and binds a
 // description to a kind (Bind): an item type the kind does not list, or an op that is not create, update, delete
-// or replace, is refused DG-UNBOUND, never given the default tier. Loading packs from a signed policy bundle,
-// compiling and running the CEL rules, and the trust rules are SDK-2; the CEL library is SDK-9. Not built yet.
+// or replace, is refused DG-UNBOUND, never given the default tier. SDK-9 adds the CEL library (internal/kinds/cel):
+// Parse compiles every rule with it and refuses a kind whose CEL does not compile, and Evaluate and RunTests run a
+// kind's rules over a description. Loading packs from a signed file and the trust rules are SDK-2, not built yet.
 //
 // The built-in kinds, manifest-tree and terraform-plan, are embedded first-party kinds (builtin/*.json). Their tiers
 // are still the core's Go (internal/gate), which the kind says with "builtin": true; SDK-6 moves Terraform's into
@@ -25,10 +26,13 @@ import (
 	"strings"
 	"sync"
 
+	gocel "github.com/google/cel-go/cel"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/describe"
+	kcel "github.com/jfillman/clearance/internal/kinds/cel"
+	"github.com/jfillman/clearance/internal/opclass"
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/schemas"
@@ -38,9 +42,9 @@ import (
 const APIVersion = "clearance.kind/v1"
 
 // FirstPartyPrefix is the reverse-DNS prefix reserved for first-party kinds (refinement 2): the reversed product
-// domain, compiled in, from internal/product (N-7), the same setting the schema base URL comes from. Until the owner
-// sets the domain (Y-55) it is the legacy placeholder dev.clearance.; SDK-2's loader takes the running install's
-// product.Names for its trust check.
+// domain, compiled in, from internal/product (N-7), the same setting the schema base URL comes from: dev.clearancehq.
+// for the default domain. The earlier placeholder, dev.clearance. (product.LegacyKindPrefix), is the prefix of an
+// install that names the legacy domain; SDK-2's loader takes the running install's product.Names for its trust check.
 var FirstPartyPrefix = product.Default().KindPrefix()
 
 // The built-in kinds: named before kinds were data, so their names are not reverse-DNS, and reserved.
@@ -170,11 +174,14 @@ type Compiled struct {
 	Kind
 	facts *jsonschema.Schema
 	attrs []*jsonschema.Schema // per ItemTypes entry; nil: no attrs
+	// The compiled CEL, one program per rule, in the order of ItemRules, ChangeRules and Consistency.
+	itemProgs, changeProgs, checkProgs []gocel.Program
 }
 
 // Parse decodes a clearance.kind/v1 document strictly (unknown fields refused) and checks it: the name, the root
-// function, the item types and their globs, the schemas, the tiers, and the shape of every rule. CEL is not
-// compiled here (SDK-2).
+// function, the item types and their globs, the schemas, the tiers, and the shape of every rule, and compiles every
+// rule's CEL with the library of internal/kinds/cel: a kind whose CEL does not compile, or is not a boolean, is
+// refused, naming the kind, the rule and the error.
 func Parse(raw []byte) (*Compiled, error) {
 	// One document, nothing after it.
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -218,6 +225,9 @@ func Parse(raw []byte) (*Compiled, error) {
 	}
 	return compile(k)
 }
+
+// celEnv is the CEL environment of every rule, built once (the library holds no state).
+var celEnv = sync.OnceValues(kcel.Env)
 
 var publishedKindSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.KindV1))
@@ -364,16 +374,36 @@ func compile(k Kind) (*Compiled, error) {
 		names[n] = true
 		return nil
 	}
-	cel := func(e, where string) error {
+	env, err := celEnv()
+	if err != nil {
+		return nil, malformed("the CEL environment: %v", err)
+	}
+	// cel checks an expression's length, then compiles it with the library and keeps the program: a rule that does
+	// not compile, or does not give a boolean, refuses the kind.
+	cel := func(e, rule, where string) (gocel.Program, error) {
 		if strings.TrimSpace(e) == "" || pycompat.Len(e) > MaxCEL {
-			return malformed("%s is a CEL expression of at most %d characters", where, MaxCEL)
+			return nil, malformed("%s is a CEL expression of at most %d characters", where, MaxCEL)
 		}
-		return nil
+		ast, iss := env.Compile(e)
+		if iss.Err() != nil {
+			return nil, malformed("kind %s, rule %s (%s): the CEL does not compile: %v", k.Name, rule, where, iss.Err())
+		}
+		if t := ast.OutputType(); !t.IsExactType(gocel.BoolType) && !t.IsExactType(gocel.DynType) {
+			return nil, malformed("kind %s, rule %s (%s): the CEL is a %s, a rule is a boolean", k.Name, rule, where, t)
+		}
+		prg, err := kcel.Program(env, ast)
+		if err != nil {
+			return nil, malformed("kind %s, rule %s (%s): %v", k.Name, rule, where, err)
+		}
+		return prg, nil
 	}
 	classes := func(cs []string, where string) error {
 		for _, cl := range cs {
 			if !classRx.MatchString(cl) {
 				return malformed("%s.class names operational classes (I-1)", where)
+			}
+			if !opclass.Valid(cl) {
+				return malformed("%s.class %s is not an operational class (%s)", where, pycompat.Repr(cl), strings.Join(opclass.Classes(), ", "))
 			}
 		}
 		return nil
@@ -383,9 +413,11 @@ func compile(k Kind) (*Compiled, error) {
 		if err := name(r.Name, where); err != nil {
 			return nil, err
 		}
-		if err := cel(r.When, where+".when"); err != nil {
+		prg, err := cel(r.When, r.Name, where+".when")
+		if err != nil {
 			return nil, err
 		}
+		c.itemProgs = append(c.itemProgs, prg)
 		if r.Tier == nil || *r.Tier < 0 || *r.Tier > 3 {
 			return nil, malformed("%s.tier is 0 to 3", where)
 		}
@@ -403,9 +435,11 @@ func compile(k Kind) (*Compiled, error) {
 		if err := name(r.Name, where); err != nil {
 			return nil, err
 		}
-		if err := cel(r.When, where+".when"); err != nil {
+		prg, err := cel(r.When, r.Name, where+".when")
+		if err != nil {
 			return nil, err
 		}
+		c.changeProgs = append(c.changeProgs, prg)
 		switch {
 		case (r.Tier == nil) == (r.Raise == nil):
 			return nil, malformed("%s sets a tier or a raise, one of them", where)
@@ -427,9 +461,11 @@ func compile(k Kind) (*Compiled, error) {
 		if err := name(ch.Name, where); err != nil {
 			return nil, err
 		}
-		if err := cel(ch.Expr, where+".expr"); err != nil {
+		prg, err := cel(ch.Expr, ch.Name, where+".expr")
+		if err != nil {
 			return nil, err
 		}
+		c.checkProgs = append(c.checkProgs, prg)
 		if strings.TrimSpace(ch.Message) == "" {
 			return nil, malformed("%s.message says what is inconsistent", where)
 		}

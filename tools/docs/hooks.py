@@ -173,7 +173,8 @@ def on_page_markdown(markdown, page, config, files, **kwargs):
         markdown = fill_release(markdown, tag, page.file.src_uri)
         for key in list(page.meta):
             page.meta[key] = fill_meta(page.meta[key], tag, f"{page.file.src_uri} front matter {key}")
-        source = fill_release(Path(page.file.abs_src_path).read_text(encoding="utf-8"), tag, page.file.src_uri)
+        # content_string also serves generated pages (the /e/ error pages from hooks_errors.py have no file on disk).
+        source = fill_release(page.file.content_string, tag, page.file.src_uri)
     except ValueError as exc:
         raise BuildFailure(str(exc))
     copy = markdown_copy(source)

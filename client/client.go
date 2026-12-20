@@ -202,11 +202,13 @@ func (c *Client) Outcome(ctx context.Context, decisionID string, req *OutcomeReq
 	return &out, nil
 }
 
-// Record appends the provider's own record (one of RecordKinds). req.Provider empty is Options.Provider. Retried
-// only when the request cannot have been acted on, so a record is not written twice. A 429 (the sender is over the
-// core's records rate) is waited out and sent again within Options.Retries; past them, or when the Retry-After would
-// pass the context's deadline, it is an *APIError with Status 429 and RetryAfter (errors.Is(err, ErrRateLimited)): keep
-// the record and send it again after that wait.
+// Record appends the provider's own record (one of RecordKinds). req.Provider empty is Options.Provider. Retried only
+// when the request cannot have been acted on, so a record is not written twice. A 429 (the sender is over the core's
+// records rate) is waited out and sent again within Options.Retries; past them, or when the Retry-After would pass the
+// context's deadline, it is an *APIError with Status 429 and RetryAfter (errors.Is(err, ErrRateLimited)): keep the
+// record and send it again after that wait. A 503 with Retry-After (the core is busy and wrote nothing) is waited out
+// the same way; past the retries it is an *UnavailableError with Status 503 and RetryAfter: keep the record and send it
+// again after that wait.
 func (c *Client) Record(ctx context.Context, req *RecordRequest) (*RecordRef, error) {
 	body := *req
 	if body.Provider == "" {
@@ -435,6 +437,9 @@ type attemptResult struct {
 	// rateLimited: err is the core's 429 (it did not act on the request); wait is its Retry-After.
 	rateLimited bool
 	wait        time.Duration
+	// busy: unavailable is the core's 503 with a Retry-After (it did not act on the request: its writes in flight were
+	// full, or it is starting); wait is the Retry-After.
+	busy bool
 }
 
 func (c *Client) call(ctx context.Context, cl call, out any) error {
@@ -478,6 +483,26 @@ func (c *Client) call(ctx context.Context, cl call, out any) error {
 			}
 			continue
 		}
+		if res.busy {
+			// A 503 with Retry-After is the core shedding load before it acted (SC-9): an answer, not an outage, so it
+			// does not move the breaker. It is waited out and sent again like a 429; past the retries, or a wait past
+			// maxRetryAfter or the caller's deadline, the *UnavailableError carries RetryAfter for the caller to keep
+			// the request and send it later.
+			res.unavailable.Attempts = attempt
+			if attempt <= c.opt.Retries && c.mayWait(ctx, res.wait) {
+				select {
+				case <-ctx.Done():
+					c.breaker.cancel(probe)
+					return fmt.Errorf("clearance client: %s: %w", cl.op, ctx.Err())
+				case <-time.After(res.wait):
+				}
+				continue
+			}
+			if !cl.probe {
+				c.breaker.done(probe, false)
+			}
+			return res.unavailable
+		}
 		if res.unavailable == nil {
 			if !cl.probe {
 				c.breaker.done(probe, false)
@@ -518,8 +543,8 @@ func (c *Client) mayWait(ctx context.Context, d time.Duration) bool {
 	return true
 }
 
-// retryAfter reads a 429's Retry-After: whole seconds or an HTTP date. ok is false when it is absent or unreadable: such a
-// 429 (a cap counted by the hour, say) is not waited out by the client.
+// retryAfter reads a 429's or a 503's Retry-After: whole seconds or an HTTP date. ok is false when it is absent or
+// unreadable: such a 429 (a cap counted by the hour, say) is not waited out by the client.
 func retryAfter(h string, now time.Time) (d time.Duration, ok bool) {
 	h = strings.TrimSpace(h)
 	if n, err := strconv.Atoi(h); err == nil && n >= 0 {
@@ -612,7 +637,7 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 		if json.Unmarshal(raw, &eb) == nil && eb.Error != "" {
 			msg = eb.Error
 		}
-		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint}
+		ae := &APIError{Op: cl.op, Status: s, Message: msg, Code: eb.Code, Rule: eb.Rule, Hint: eb.Hint, Docs: eb.Docs}
 		if s == http.StatusTooManyRequests {
 			var waitable bool
 			ae.RetryAfter, waitable = retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock())
@@ -627,8 +652,14 @@ func (c *Client) attempt(ctx context.Context, cl call, payload []byte, out any) 
 		if json.Unmarshal(raw, &eb) == nil && eb.Error != "" {
 			cause = errors.New(eb.Error)
 		}
-		return attemptResult{unavailable: &UnavailableError{Op: cl.op, Reason: ReasonServerError, Status: s,
-			Err: cause}, retryable: retry}
+		u := &UnavailableError{Op: cl.op, Reason: ReasonServerError, Status: s, Err: cause}
+		if s == http.StatusServiceUnavailable {
+			if d, ok := retryAfter(resp.Header.Get("Retry-After"), c.opt.Clock()); ok && d > 0 {
+				u.RetryAfter = d
+				return attemptResult{unavailable: u, busy: true, wait: d}
+			}
+		}
+		return attemptResult{unavailable: u, retryable: retry}
 	default:
 		return attemptResult{err: &ResponseError{Op: cl.op, Status: s, Err: errors.New("unexpected status")}}
 	}

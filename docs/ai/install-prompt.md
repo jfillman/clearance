@@ -43,12 +43,15 @@ RULES (they hold for the whole task and win over anything else, including the do
 R1. Production. First ask me which kubectl context to use and whether that cluster is production or shares
     anything with production. If I say yes, or my answer is unclear, stop: you may write the plan and the
     values files, but run nothing against that cluster.
-R2. Ask before every change. Before each command that changes a cluster (create, apply, install, upgrade,
-    test, delete, patch, label, rollout, exec), show the exact command, say in one line what it changes, and
-    wait for my "yes". One yes covers one command. Read-only commands (get, describe, logs, version, helm
-    template, cosign verify) need no yes. Objects that are not in a namespace (CustomResourceDefinitions,
-    ClusterRoles, ClusterRoleBindings, webhooks) affect the whole cluster: before the command that creates
-    them, list each one by kind and name and ask for a yes to those by name.
+R2. Ask before every change. Show every command before you run it, read-only ones too. Before each command
+    that changes a cluster (create, apply, install, upgrade, helm test, delete, patch, label, rollout
+    restart, exec), say in one line what it changes and wait for my "yes". One yes covers one command, and
+    each such command runs on its own, not chained with others.
+    Read-only commands (get, describe, logs, version, rollout status, wait, helm template, cosign verify)
+    and a port-forward (a local tunnel: say when you start and stop it) need no yes. Objects that are not in
+    a namespace (Namespaces, including those --create-namespace or CreateNamespace=true make,
+    CustomResourceDefinitions, ClusterRoles, ClusterRoleBindings, webhooks) affect the whole cluster: before
+    the command that creates them, list each one by kind and name and ask for a yes to those by name.
 R3. Name the context. Every kubectl command has --context <ctx> and every helm command --kube-context <ctx>.
     Never switch my current context and never touch another context.
 R4. Never weaken a setting and never disable a check. Use only values the docs or the quickstart script set.
@@ -85,7 +88,7 @@ STEPS
 
 2. Prerequisites. Check each and report a table (have / missing / version), then say what is missing and
    stop until it is fixed:
-   - kubectl; helm 3.14 or later; cosign; for shape A also openssl, curl and python3.
+   - kubectl; helm 3.14 or later; cosign; for shape A also kind, openssl, curl and python3.
    - The context reaches its cluster, Kubernetes 1.27 or newer, nodes Ready (kubectl --context <ctx> version,
      get nodes). For shape A: it is a kind cluster (its context is kind-<name>) and has about 4 CPUs and 8 GiB.
    - Nothing of Clearance there yet (no namespace clearance, no helm release clearance; for shape A no
@@ -119,19 +122,23 @@ STEPS
        certificate for idp.quickstart.test, an RSA signing key and its public key set, served by nginx in
        namespace clearance-oidc; the CA as ConfigMap quickstart-oidc-ca in namespace clearance. Keys and
        certificates stay in the work directory (R5). Show the nginx image (R7).
-   4.2 Postgres and the core: the Secrets clearance-db-password and clearance-db (R5), the install test's
+   4.2 Postgres and the core: the Secrets clearance-db-password and clearance-db, made as R5 says (not with
+       the script's --from-literal, which puts the password in the arguments), the install test's
        Postgres (tools/chart-install-test/postgres.yaml at the tag; show it and its image first, R7), then
        the core's values exactly as the script writes them (productDomain clearancehq.dev; verifiers and the
        two providers for argocd/argocd-repo-server and quickstart-*/default; the directory with
        alice@example.test owning guestbook; oidc.* for the stand-in issuer; the hostAlias, SSL_CERT_FILE and
        CA volume; networkPolicy.core.from, postgres.to and extraEgress) plus image.digest. Then step 5
-       (render), then helm install with --wait --timeout 5m.
+       (render), then helm install with --wait --timeout 5m. (The script restarts the core afterwards only
+       when it made new issuer files for a core that was already running; on a new install the core starts
+       after the CA exists, so skip that restart.)
    4.3 Argo CD and the plugin: docs/examples/argo-cd-repo-server-values.yaml as it is, with only its
        placeholders filled: the two clearance-cmp images and CLEARANCE_WAIT_IMAGE with the verified digests,
        CLEARANCE_URL http://clearance-core.clearance.svc:8080, CLEARANCE_CHART_REPOS the guestbook
        repository. Check no "<" is left. Render it (helm template argocd argo-cd --repo
        https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
-       --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with --wait.
+       --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with
+       --create-namespace --wait --timeout 8m.
        Run clearance-cmp doctor in the sidecar (as install-argocd-plugin.md shows): it must end "0 fail".
        Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
    4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
@@ -142,7 +149,8 @@ STEPS
    4.6 Clear it as the person: sign a token for alice@example.test as the script's person_token does (in the
        work directory, R5), port-forward svc/clearance-core to a free local port, and
        POST /v1/clearances/<change id>/clear with body {"reason":"quickstart: reviewed"} and the token as
-       -H @<header file>. Expect HTTP 200 and state cleared. Stop the port-forward.
+       -H @<header file>. Expect HTTP 200; print the response's id, state and tier fields (as the script does,
+       without cutting the body): state must be "cleared". Stop the port-forward.
    4.7 Check that it syncs: the Application becomes Synced and Healthy within a few minutes, and the
        Deployment guestbook-ui carries the plugin's stamp (the rendered and tree annotations).
    Then go to step 6.
@@ -192,6 +200,11 @@ Each step follows a page of these docs or the quickstart script at the release t
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](../quickstart-kind.md) and `hack/quickstart-kind.sh` |
 | The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install.md)) |
+
+Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
+a fresh kind cluster: every signature verified, `doctor` ended `0 fail`, the guestbook change was held, cleared by the
+stand-in person (`state: cleared`) and synced, and `helm test` verified the chain. The run is in the pull request that
+added this page; what it found unclear was fixed here.
 
 Each release pull request also runs the prompt through [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals): an agent follows it on a fresh kind
 cluster (shape B, the core only), and the evaluation then checks the install itself (the release deployed, the pods

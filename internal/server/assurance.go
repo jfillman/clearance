@@ -247,7 +247,7 @@ func packetPath(id string) string { return "/v1/packets/" + id }
 func gateFail(w http.ResponseWriter, err error) bool {
 	var ge *gate.Error
 	if errors.As(err, &ge) {
-		writeJSON(w, ge.Status, gate.ErrorBody{Error: ge.Message, Rule: ge.Rule, Hint: ge.Hint})
+		writeJSON(w, ge.Status, gate.BodyOf(ge))
 		return true
 	}
 	return false

@@ -115,6 +115,9 @@ type Options struct {
 	// RecordsLimit is POST /v1/records' per-sender rate (SC-5); the zero value is no limit. Over it a write is 429 with
 	// Retry-After and writes nothing.
 	RecordsLimit RecordsLimit
+	// RecordsInflight bounds POST /v1/records' writes in flight (SC-9); the zero value is no bound. With the slots full
+	// past its wait, a write is 503 with Retry-After and writes nothing.
+	RecordsInflight RecordsInflight
 	// DevRecords serves GET /v1/dev/records (DevRecordsPath): the chain, for another package's tests to read what
 	// the core recorded. `clearance core --memory --insecure-dev-auth` only; not in the contract (clearance-api is
 	// the reader of a kept chain).
@@ -149,7 +152,10 @@ type Server struct {
 
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
-	eventMu sync.Mutex
+	// Its wait ends with the request's context (SC-9): a request that gave up leaves without a lookup.
+	eventMu ctxMutex
+	// admission bounds the POST /v1/records writes in the lookup and the append at once (SC-9).
+	admission *admission
 	// recordsLimit is the per-sender bucket of POST /v1/records (nil: no limit); rejected counts its refusals.
 	recordsLimit *senderLimiter
 	rejected     recordsRejected
@@ -231,6 +237,10 @@ func New(ctx context.Context, opt Options) (*Server, error) {
 	if opt.RecordsLimit.PerSecond > 0 {
 		s.recordsLimit = newSenderLimiter(opt.RecordsLimit.PerSecond, opt.RecordsLimit.Burst)
 	}
+	if err := opt.RecordsInflight.Check(); err != nil {
+		return nil, fmt.Errorf("server: RecordsInflight: %w", err)
+	}
+	s.admission = newAdmission(opt.RecordsInflight)
 	var err error
 	if opt.SyncReceive != nil { // before anything that starts a goroutine: a refused setting leaves nothing running
 		if s.sync, err = newSyncReceiver(*opt.SyncReceive); err != nil {
