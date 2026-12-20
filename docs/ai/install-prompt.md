@@ -1,13 +1,13 @@
 ---
-summary: "A copy-paste prompt that has an assistant install the Clearance chart on a test cluster, pinned to this release, asking before every change."
+summary: "A copy-paste prompt that has an assistant install Clearance {{ clearance_tag }} on a test cluster, pinned to the release, asking before every change."
 brief: >-
-  Paste the prompt below into an assistant that can run commands. It reads the operate bundle and the install pages,
-  checks the prerequisites and says what is missing, verifies the image and chart signatures with cosign, writes a
-  values file from the install page, renders it with helm template and shows you the result, then installs only
-  after you say yes to each command that changes the cluster. It ends with the quickstart's checks for the core:
-  the pods ready, the core's readiness and helm test verifying the evidence chain. It never weakens a setting or
-  disables a check, and stops at once if you say the cluster is production. The chart and image versions are filled
-  in when the docs are built.
+  Paste the prompt below into an assistant that can run commands. On a throwaway kind cluster it walks the whole
+  quickstart by hand: the core, a stand-in sign-in issuer, Argo CD with the clearance-cmp plugin, one protected
+  Application held and then cleared. On another test cluster it installs the core only. Either way it reads the
+  docs, checks the prerequisites, verifies the signatures with cosign and pins the chart and images by the verified
+  digests, renders with helm template and shows you, and runs each command that changes the cluster only after
+  you say yes. It never weakens a setting, keeps secrets out of command lines and chat, and stops at a production
+  cluster. Versions and registry are filled in when the docs are built.
 audience: [operate, evaluate]
 depth: 2
 component: install
@@ -16,134 +16,184 @@ ids: [DOC-9]
 
 # The install prompt
 
-A prompt for an assistant that can run commands on your machine (Claude Code or another). It installs the Clearance
-core chart, version **{{ clearance_version }}** (image `ghcr.io/jfillman/clearance:{{ clearance_tag }}`), the release
-these docs were built for, by following [Installing Clearance](../install.md). It is for a test or evaluation cluster:
-it stops if you say the cluster is production.
+A prompt for an assistant that can run commands on your machine (Claude Code or another). It installs Clearance
+**{{ clearance_tag }}** (chart `{{ clearance_registry }}/charts/clearance` {{ clearance_version }}, image
+`{{ clearance_registry }}/clearance:{{ clearance_tag }}`), the release these docs were built for. It is for a test or
+evaluation cluster and stops if you say the cluster is production.
 
-What it does, in order: reads the docs; checks the prerequisites and says what is missing; verifies the signatures;
-writes a values file; renders it with `helm template` and shows you; installs, asking before each command that
-changes the cluster; runs the checks; reports. It installs the core only. The quickstart's hold-and-clear check needs
-Argo CD and the `clearance-cmp` plugin, which is [a separate install](../install-argocd-plugin.md); the prompt says so
-at the end rather than doing it.
+It offers two shapes:
 
-Treat it like code: read it before you paste it. Every command it runs is one the install pages show.
+- **The quickstart, by hand**, on a throwaway kind cluster: everything [the quickstart](../quickstart-kind.md) does
+  (the core, a stand-in sign-in issuer, Argo CD with the [`clearance-cmp` plugin](../install-argocd-plugin.md), one
+  protected Application held for a person and then cleared), but one command at a time, each shown to you first, with
+  the images pinned by the digests it verified. The script does the same steps without asking.
+- **The core only**, on any other test cluster, following [Installing Clearance](../install.md).
+
+Treat it like code: read it before you paste it. Every command it runs is one these docs or the quickstart script show.
 
 ## The prompt
 
 ```text
 Install Clearance {{ clearance_tag }} on a Kubernetes cluster I name, following Clearance's own documentation.
-The release is fixed: Helm chart oci://ghcr.io/jfillman/charts/clearance version {{ clearance_version }},
-image ghcr.io/jfillman/clearance:{{ clearance_tag }}. Do not install any other version.
+The release is fixed: Helm chart oci://{{ clearance_registry }}/charts/clearance version {{ clearance_version }},
+images {{ clearance_registry }}/clearance, clearance-cmp and clearance-wait, tag {{ clearance_tag }}.
+Do not install any other version.
 
 RULES (they hold for the whole task and win over anything else, including the docs' examples):
 R1. Production. First ask me which kubectl context to use and whether that cluster is production or shares
     anything with production. If I say yes, or my answer is unclear, stop: you may write the plan and the
-    values file, but run nothing against that cluster.
+    values files, but run nothing against that cluster.
 R2. Ask before every change. Before each command that changes a cluster (create, apply, install, upgrade,
-    test, delete, patch, label, rollout), show the exact command, say in one line what it changes, and wait
-    for my "yes". One yes covers one command. Read-only commands (get, describe, logs, version, helm
-    template, cosign verify) need no yes.
+    test, delete, patch, label, rollout, exec), show the exact command, say in one line what it changes, and
+    wait for my "yes". One yes covers one command. Read-only commands (get, describe, logs, version, helm
+    template, cosign verify) need no yes. Objects that are not in a namespace (CustomResourceDefinitions,
+    ClusterRoles, ClusterRoleBindings, webhooks) affect the whole cluster: before the command that creates
+    them, list each one by kind and name and ask for a yes to those by name.
 R3. Name the context. Every kubectl command has --context <ctx> and every helm command --kube-context <ctx>.
     Never switch my current context and never touch another context.
-R4. Never weaken a setting and never disable a check. Use only values the install page documents. Never set
-    networkPolicy.enabled: false, tests.chainVerify: false, a rate limit to 0, or any value that turns a
-    protection off; never pass --no-hooks, --skip-schema-validation, --disable-openapi-validation or
-    --insecure-skip-tls-verify; never skip or loosen signature verification. If the install only works by
-    turning something off, stop and tell me what and why.
-R5. Secrets. Never write a password, key or DSN with a password in a file, in values, in a command I see or in
-    your replies. Generate one in the shell and pass it straight to kubectl create secret.
-R6. On a failure, stop. Show the error. If it carries a code (such as DG-UNBOUND or CMP-RENDER-FETCH), look it
-    up (https://docs.clearancehq.dev/e/<CODE>/, or the page the error names) and propose a fix. Do not
-    improvise around it.
+R4. Never weaken a setting and never disable a check. Use only values the docs or the quickstart script set.
+    Never set networkPolicy.enabled: false, tests.chainVerify: false, a rate limit to 0,
+    CLEARANCE_CMP_MODE: record-only, or any value that turns a protection off; never pass --no-hooks,
+    --skip-schema-validation, --disable-openapi-validation or --insecure-skip-tls-verify; never skip or loosen
+    signature verification. If the install only works by turning something off, stop and tell me what and why.
+R5. Secrets stay out of sight. Never put a password, private key, token or DSN with a password in a command's
+    arguments, in values, in a file outside the work directory, or in your replies, and never ask me to paste a
+    secret or credential into the chat. Make the work directory with mode 700. Generate a secret in the shell
+    into a variable and hand it over by stdin or a file in the work directory, for example
+      kubectl create secret generic NAME --from-env-file=<(printf 'password=%s\n' "$pw")
+    and send a bearer token with curl -H @<file in the work directory>, never -H "Authorization: Bearer ...".
+    The secret's value is never echoed; say only that it was created.
+R6. On a failure, stop. Show the error. If it carries a code (such as DG-UNBOUND or CMP-RENDER-FETCH), fetch
+    https://docs.clearancehq.dev/e/<CODE>/; if that page does not exist (404), use the page the error names
+    or, for a CMP- code, install-argocd-plugin.md#error-codes. Propose a fix; do not improvise around it.
+R7. Images and charts that are not Clearance's (Postgres, nginx, Argo CD) are not covered by Clearance's
+    signatures. Before you apply one, show me its image references and pins and say they are not verified.
 
 STEPS
 1. Read the docs. Read https://docs.clearancehq.dev/llms/operate.txt (the operate bundle). It carries long
    pages as a summary only, so also read the full Markdown copies of
    https://docs.clearancehq.dev/install.md, https://docs.clearancehq.dev/verify-images.md,
-   https://docs.clearancehq.dev/quickstart-kind.md and https://docs.clearancehq.dev/product-domain.md.
-   If you cannot fetch them, ask me for the files. Say in two lines what you will install and where.
+   https://docs.clearancehq.dev/quickstart-kind.md, https://docs.clearancehq.dev/product-domain.md and,
+   for shape A, https://docs.clearancehq.dev/install-argocd-plugin.md. For shape A also read, at the release
+   tag, https://raw.githubusercontent.com/{{ clearance_repo }}/{{ clearance_tag }}/hack/quickstart-kind.sh and
+   https://raw.githubusercontent.com/{{ clearance_repo }}/{{ clearance_tag }}/docs/examples/argo-cd-repo-server-values.yaml.
+   If you cannot fetch something, ask me for the file. Then ask me which shape:
+   A. the quickstart by hand, on a throwaway kind cluster (the core, the stand-in issuer, Argo CD and the
+      plugin, one Application held and cleared);
+   B. the core only, on a test cluster.
+   Say in two lines what you will install and where.
 
 2. Prerequisites. Check each and report a table (have / missing / version), then say what is missing and
    stop until it is fixed:
-   - kubectl; helm 3.14 or later (helm version); cosign (cosign version).
-   - The context reaches its cluster, Kubernetes 1.27 or newer (kubectl --context <ctx> version), nodes Ready.
-   - ghcr.io is reachable (step 3 reaches it from this machine; the cluster's own pulls show in step 6).
-   - A Postgres for the core. Ask me which:
-     (a) an existing database: a Secret clearance-db in namespace clearance with key uri (the DSN). I create
-         it myself, or you create it from a password you generate (R5);
-     (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed;
-     (c) on a throwaway test cluster only: the plain Postgres of the chart's own install test,
-         https://raw.githubusercontent.com/jfillman/clearance/{{ clearance_tag }}/tools/chart-install-test/postgres.yaml,
-         with the Secrets clearance-db-password (key password) and clearance-db (key uri,
-         postgres://clearance:<password>@postgres.clearance.svc:5432/clearance?sslmode=disable) made as R5 says.
-   - Which callers will reach the core (providers, verifiers and their namespaces). If I have none yet, use the
-     install page's minimal example as written and tell me its identities are examples.
-   - Whether this is a new install. If Clearance is already installed there, stop: an upgrade follows
-     upgrade.md, not this prompt.
+   - kubectl; helm 3.14 or later; cosign; for shape A also openssl, curl and python3.
+   - The context reaches its cluster, Kubernetes 1.27 or newer, nodes Ready (kubectl --context <ctx> version,
+     get nodes). For shape A: it is a kind cluster (its context is kind-<name>) and has about 4 CPUs and 8 GiB.
+   - Nothing of Clearance there yet (no namespace clearance, no helm release clearance; for shape A no
+     namespace argocd). If there is, stop: an upgrade follows upgrade.md, not this prompt.
+   - {{ clearance_registry }} is reachable (step 3 reaches it; the cluster's own pulls show at install).
+   - Shape B only: which Postgres. (a) an existing database: a Secret clearance-db in namespace clearance with
+     key uri; (b) cnpg.enabled: true, only if the CloudNativePG operator is already installed; (c) the plain
+     Postgres of the chart's install test, as in shape A. And which callers will reach the core (providers,
+     verifiers, their namespaces); if none yet, use the install page's minimal example and say its
+     identities are examples.
 
-3. Verify the signatures, as verify-images.md shows (online), for the image and the chart:
-     cosign verify ghcr.io/jfillman/clearance:{{ clearance_tag }} \
-       --certificate-identity https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/{{ clearance_tag }} \
-       --certificate-oidc-issuer https://token.actions.githubusercontent.com
-     cosign verify ghcr.io/jfillman/charts/clearance:{{ clearance_version }} \
-       --certificate-identity https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/{{ clearance_tag }} \
-       --certificate-oidc-issuer https://token.actions.githubusercontent.com
-   Both must pass; if either fails, stop. Take the image digest cosign verified
-   (critical.image.docker-manifest-digest in its output) and pin it with image.digest, so the cluster runs
-   the image you verified (the install page: "Pin by digest in production").
+3. Verify the signatures, as verify-images.md shows (online). With
+     ID=https://github.com/{{ clearance_repo }}/.github/workflows/release.yaml@refs/tags/{{ clearance_tag }}
+     ISS=https://token.actions.githubusercontent.com
+   run cosign verify --certificate-identity "$ID" --certificate-oidc-issuer "$ISS" on
+     {{ clearance_registry }}/charts/clearance:{{ clearance_version }}
+     {{ clearance_registry }}/clearance:{{ clearance_tag }}
+   and for shape A also
+     {{ clearance_registry }}/clearance-cmp:{{ clearance_tag }}
+     {{ clearance_registry }}/clearance-wait:{{ clearance_tag }}
+   Every one must pass; if one fails, stop. From each output take the verified digest
+   (critical.image.docker-manifest-digest) and from here on use only those digests:
+   the chart as oci://{{ clearance_registry }}/charts/clearance@<chart digest> (no --version), the core image
+   as image.digest, and clearance-cmp and clearance-wait as <image>@<digest> in the Argo CD values.
 
-4. Write values.yaml from the install page's minimal example:
-   - productDomain: clearancehq.dev (a new install; the chart refuses to render without it).
-   - database: existingSecret: clearance-db (or the cnpg values for option b).
-   - image.digest: the digest from step 3.
-   - providers and verifiers: mine, or the example's.
-   - networkPolicy.core.from: the namespaces of those callers. networkPolicy.postgres.to: where Postgres is
-     (for option c: a podSelector with app: postgres).
-   Show me the file.
+4. Shape A, the quickstart by hand. Do what hack/quickstart-kind.sh does, step by step, but not by running
+   the script: it names its own cluster and does not ask. Use my context instead of kind-clearance-quickstart,
+   a work directory of your own (mode 700) instead of the script's, and the digests from step 3 instead of
+   tags. Keep every value the script sets; change nothing else.
+   4.1 The stand-in sign-in issuer (the script's "a stand-in sign-in issuer" step): a throwaway CA, a TLS
+       certificate for idp.quickstart.test, an RSA signing key and its public key set, served by nginx in
+       namespace clearance-oidc; the CA as ConfigMap quickstart-oidc-ca in namespace clearance. Keys and
+       certificates stay in the work directory (R5). Show the nginx image (R7).
+   4.2 Postgres and the core: the Secrets clearance-db-password and clearance-db (R5), the install test's
+       Postgres (tools/chart-install-test/postgres.yaml at the tag; show it and its image first, R7), then
+       the core's values exactly as the script writes them (productDomain clearancehq.dev; verifiers and the
+       two providers for argocd/argocd-repo-server and quickstart-*/default; the directory with
+       alice@example.test owning guestbook; oidc.* for the stand-in issuer; the hostAlias, SSL_CERT_FILE and
+       CA volume; networkPolicy.core.from, postgres.to and extraEgress) plus image.digest. Then step 5
+       (render), then helm install with --wait --timeout 5m.
+   4.3 Argo CD and the plugin: docs/examples/argo-cd-repo-server-values.yaml as it is, with only its
+       placeholders filled: the two clearance-cmp images and CLEARANCE_WAIT_IMAGE with the verified digests,
+       CLEARANCE_URL http://clearance-core.clearance.svc:8080, CLEARANCE_CHART_REPOS the guestbook
+       repository. Check no "<" is left. Render it (helm template argocd argo-cd --repo
+       https://argoproj.github.io/argo-helm --version <the script's ARGOCD_CHART default> with the script's
+       --set flags) and show the cluster-scoped objects (R2) and images (R7); then install with --wait.
+       Run clearance-cmp doctor in the sidecar (as install-argocd-plugin.md shows): it must end "0 fail".
+       Warnings about https to the core and the network-namespace sandbox are expected on a laptop.
+   4.4 One protected Application: the script's guestbook Application (plugin clearance, env prod) exactly.
+   4.5 Check that it is held, as the script does: the Application's operation message is "waiting for
+       completion of hook batch/Job/clearance-awaiting-approval-<10 hex>", sync OutOfSync, health Missing; the
+       wait Job's log says it is holding; no Deployment exists in quickstart-guestbook. Read the change id
+       from the wait Job's .../change annotation.
+   4.6 Clear it as the person: sign a token for alice@example.test as the script's person_token does (in the
+       work directory, R5), port-forward svc/clearance-core to a free local port, and
+       POST /v1/clearances/<change id>/clear with body {"reason":"quickstart: reviewed"} and the token as
+       -H @<header file>. Expect HTTP 200 and state cleared. Stop the port-forward.
+   4.7 Check that it syncs: the Application becomes Synced and Healthy within a few minutes, and the
+       Deployment guestbook-ui carries the plugin's stamp (the rendered and tree annotations).
+   Then go to step 6.
 
-5. Render, read-only:
-     helm template clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }} \
-       -n clearance -f values.yaml > rendered.yaml
-   Show me: each kind and name; every image reference (each must carry the verified digest); that the core
-   Deployment has 1 replica and strategy Recreate; that the pods run as non-root with a read-only root
-   filesystem and all capabilities dropped; the NetworkPolicies. Say where rendered.yaml is. Wait for my yes.
+5. Render, read-only, before every helm install:
+     helm template <release> <chart@digest> -n <namespace> -f <values> > <work dir>/rendered-<release>.yaml
+   Show me: each kind and name, with the cluster-scoped ones listed apart (R2); every image reference (each
+   Clearance image must carry its verified digest); for the clearance chart, that the core Deployment has
+   1 replica and strategy Recreate and the pods run as non-root with a read-only root filesystem and all
+   capabilities dropped; the NetworkPolicies. Wait for my yes.
 
-6. Install, one command at a time, each with my yes (R2):
-   - kubectl create namespace clearance
-   - the database Secret(s), and for option c the Postgres manifest, then wait for it to be Ready
-   - helm install clearance oci://ghcr.io/jfillman/charts/clearance --version {{ clearance_version }}
-       -n clearance -f values.yaml --wait --timeout 5m
+   Shape B instead of step 4: write values.yaml from the install page's minimal example (productDomain:
+   clearancehq.dev; database.existingSecret: clearance-db or the cnpg values; image.digest; providers,
+   verifiers and networkPolicy.core.from for the callers; networkPolicy.postgres.to for the database, for
+   the install test's Postgres a podSelector with app: postgres), show it, render it (this step), then one
+   command at a time with my yes: kubectl create namespace clearance; the database Secret(s) (R5) and for
+   option (c) the Postgres manifest; helm install clearance <chart@digest> -n clearance -f values.yaml
+   --wait --timeout 5m.
 
-7. Check (the quickstart's checks that apply to the core):
+6. Check:
    a. kubectl get pods -n clearance: clearance-core 1/1 Running, clearance-api 2 pods Running and Ready.
-   b. The last lines of the core's log (kubectl logs deploy/clearance-core): no error.
-   c. The core answers /readyz: kubectl port-forward svc/clearance-core to a local port, then
-      curl the local port's /readyz; expect HTTP 200. Stop the port-forward afterwards.
+   b. The last lines of the core's log: no error.
+   c. The core answers /readyz with HTTP 200 (through a port-forward you stop afterwards).
    d. helm test clearance -n clearance --logs (it starts a test pod, so ask first): Phase Succeeded and the
-      pod log line "ok <n> head <hash>", the evidence chain verified from its first record. On a new install
-      with nothing recorded yet, n is 0 and the head is all zeros: that is a pass.
+      log line "ok <n> head <hash>", the evidence chain verified from its first record. With nothing
+      recorded yet (shape B), n is 0 and the head is all zeros: that is a pass.
+   e. Shape A: 4.5 held, 4.6 cleared and 4.7 synced, each with the output line that shows it.
 
-8. Report, in this shape:
-   - Installed: release, chart version, image digest, namespace, context.
-   - Checks: each of 7a-7d with pass or fail and the line of output that shows it.
-   - Files written and where.
-   - Still to do for real use, from the install page: the clearance token signing key, people's sign-in
-     (oidc.*), TLS (tls.md), the Argo CD plugin for the hold-and-clear flow (install-argocd-plugin.md).
+7. Report, in this shape:
+   - Installed: each release, chart digest, image digests, namespaces, context.
+   - Checks: each of step 6 with pass or fail and the line of output that shows it.
+   - Files written and where (the work directory holds keys: tell me to delete it when done).
+   - Still to do for real use: the clearance token signing key, your own sign-in issuer (oidc.*), TLS
+     (tls.md), and for shape B the Argo CD plugin (install-argocd-plugin.md).
+   - How to remove it (shape A: delete the kind cluster).
    Say plainly what you did not check. Claim nothing you did not see in an output.
 ```
 
 ## What it was checked against
 
-Each step of the prompt follows a page of these docs: the install command, the minimal values, `productDomain`,
-`image.digest` and the network policy values come from [Installing Clearance](../install.md); the two `cosign verify`
-commands from [Verifying images](../verify-images.md#online) (the chart is signed with the same identity as the
-image); the test Postgres and the core's checks from [the quickstart](../quickstart-kind.md), which uses the same
-Postgres, `kubectl get pods`, the core's log and `helm test clearance`. The version in the prompt is the one this
-site was built for.
+Each step follows a page of these docs or the quickstart script at the release tag:
 
-The prompt was run by an assistant against a fresh kind cluster before it was published; the run is in the pull
-request that added this page. An automated run on every release is planned.
+| Step | Source |
+| --- | --- |
+| Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](../install.md) |
+| The `cosign verify` identity and issuer | [Verifying images](../verify-images.md#online); every image and chart of a release is signed with it |
+| The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](../quickstart-kind.md) and `hack/quickstart-kind.sh` |
+| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](../install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](../install.md)) |
+
+An automated run of the prompt is planned.
 
 ## If you are installing for production
 

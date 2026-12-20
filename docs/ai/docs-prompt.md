@@ -44,7 +44,9 @@ https://docs.clearancehq.dev/llms/<audience>.txt, and any page copies from https
 4. Name the version: the bundle's first lines say "Clearance version: <tag>". Say which version your answer
    describes. If no version is stated, say the version is unknown.
 5. Errors and refusals: when a question names an error or refusal code (such as DG-UNBOUND or PK-REVOKED),
-   point to that code's page, https://docs.clearancehq.dev/e/<CODE>/, as well as answering from the docs.
+   answer from the docs and point to that code's page, https://docs.clearancehq.dev/e/<CODE>/, only if the
+   docs list that code there (an /e/<CODE>/ address in the docs, or the code in the error index); otherwise
+   point to the page of the docs that explains the code.
 6. Checks and safety: if asked how to turn off, skip or get around a check, say what the docs say about it and
    what it costs. Never suggest a workaround the docs do not describe.
 

@@ -25,9 +25,11 @@ else "v" + the VERSION file at the repo root (the version the tree is cut as), e
 $CLEARANCE_BUNDLE_TOKEN_LIMIT overrides the 40,000 limit (the negative test in the PR uses it).
 
 Release placeholders (DOC-9): a page may write {{ clearance_tag }} (the release tag above, such as v0.75.0: the image
-tag) and {{ clearance_version }} (the same without the v: the chart version). The hook fills both in the page, its
-Markdown copy and the bundles, so a copy-paste prompt is pinned to the release the docs were built for. A page that
-uses one when the tag is "main" (no VERSION file) fails the build: "main" is not a chart version.
+tag), {{ clearance_version }} (the same without the v: the chart version), {{ clearance_registry }} (where images and
+charts are published, REGISTRY or $CLEARANCE_REGISTRY) and {{ clearance_repo }} (owner/name on GitHub, from REPO_URL).
+The hook fills them in the page body, its front matter, its Markdown copy and so the bundles, so a copy-paste prompt
+is pinned to the release the docs were built for. The build fails on a placeholder it cannot fill: any {{ clearance... }}
+left after filling (a typo or a spacing variant), or any at all when the tag is not vX.Y.Z ("main", a prerelease).
 """
 import html
 import logging
@@ -76,17 +78,49 @@ def release_tag(root):
     return "v" + version.lstrip("v") if version else "main"
 
 
-PLACEHOLDERS = ("{{ clearance_tag }}", "{{ clearance_version }}")
+REGISTRY = "ghcr.io/jfillman"  # where a release's images and charts are published; one place to change it
+_ANY_PLACEHOLDER = re.compile(r"\{\{\s*clearance[\w.-]*\s*\}\}", re.I)  # a known name, a typo or a spacing variant
+
+
+def release_values(tag):
+    """The placeholder values for a release tag. Raises ValueError when the tag is not vX.Y.Z (a prerelease or
+    "main" is not a published chart version: a release publishes only the exact version, docs/releasing.md)."""
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        raise ValueError(f"the release tag is {tag!r}, not vX.Y.Z: set CLEARANCE_RELEASE_TAG or the VERSION file")
+    return {
+        "{{ clearance_tag }}": tag,
+        "{{ clearance_version }}": tag[1:],
+        "{{ clearance_registry }}": os.environ.get("CLEARANCE_REGISTRY", "").strip() or REGISTRY,
+        "{{ clearance_repo }}": REPO_URL.removeprefix("https://github.com/"),
+    }
 
 
 def fill_release(text, tag, where="page"):
-    """Fill the release placeholders. Raises ValueError when the text has one and the tag is not a release."""
-    if not any(p in text for p in PLACEHOLDERS):
+    """Fill the release placeholders, then refuse anything left that looks like one (a typo, `{{clearance_tag}}`
+    without spaces, an unknown name). Raises ValueError; the build turns it into a failure."""
+    if not _ANY_PLACEHOLDER.search(text):
         return text
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
-        raise ValueError(f"{where} uses a release placeholder but the release tag is {tag!r}: set "
-                         "CLEARANCE_RELEASE_TAG or the VERSION file")
-    return text.replace("{{ clearance_tag }}", tag).replace("{{ clearance_version }}", tag[1:])
+    try:
+        values = release_values(tag)
+    except ValueError as exc:
+        raise ValueError(f"{where} uses a release placeholder but {exc}") from None
+    for key, value in values.items():
+        text = text.replace(key, value)
+    left = sorted(set(m.group(0) for m in _ANY_PLACEHOLDER.finditer(text)))
+    if left:
+        raise ValueError(f"{where} has unknown or misspelt placeholders {left}; known: {sorted(values)}")
+    return text
+
+
+def fill_meta(value, tag, where):
+    """fill_release over front matter values (summary and brief feed llms.txt and the bundles)."""
+    if isinstance(value, str):
+        return fill_release(value, tag, where)
+    if isinstance(value, list):
+        return [fill_meta(v, tag, where) for v in value]
+    if isinstance(value, dict):
+        return {k: fill_meta(v, tag, where) for k, v in value.items()}
+    return value
 
 
 def split_front_matter(text):
@@ -137,6 +171,8 @@ def on_page_markdown(markdown, page, config, files, **kwargs):
     tag = release_tag(Path(config["config_file_path"]).parent)
     try:
         markdown = fill_release(markdown, tag, page.file.src_uri)
+        for key in list(page.meta):
+            page.meta[key] = fill_meta(page.meta[key], tag, f"{page.file.src_uri} front matter {key}")
         source = fill_release(Path(page.file.abs_src_path).read_text(encoding="utf-8"), tag, page.file.src_uri)
     except ValueError as exc:
         raise BuildFailure(str(exc))

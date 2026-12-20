@@ -59,12 +59,28 @@ class Hooks(unittest.TestCase):
         self.assertIn("Clearance version: v1.2.3", text.split("\n---\n")[0])
 
     def test_fill_release(self):
-        text = "chart {{ clearance_version }}, image {{ clearance_tag }}"
-        self.assertEqual(hooks.fill_release(text, "v1.2.3"), "chart 1.2.3, image v1.2.3")
+        text = "chart {{ clearance_version }}, image {{ clearance_registry }}/clearance:{{ clearance_tag }}, {{ clearance_repo }}"
+        self.assertEqual(hooks.fill_release(text, "v1.2.3"),
+                         "chart 1.2.3, image ghcr.io/jfillman/clearance:v1.2.3, jfillman/clearance")
         self.assertEqual(hooks.fill_release("no placeholder", "main"), "no placeholder")
-        with self.assertRaises(ValueError):  # "main" is not a chart version
-            hooks.fill_release(text, "main")
+        self.assertEqual(hooks.fill_release("{{ steps.hold.outputs.clearance }}", "main"),
+                         "{{ steps.hold.outputs.clearance }}")  # a GitHub Actions expression is not ours
 
+    def test_fill_release_refuses(self):
+        for tag in ("main", "v1.2.3-rc.1", "1.2.3"):  # not a published release
+            with self.assertRaises(ValueError):
+                hooks.fill_release("{{ clearance_tag }}", tag)
+        for typo in ("{{clearance_tag}}", "{{ clearance_tga }}", "{{ clearance-version }}", "{{  Clearance_tag }}"):
+            with self.assertRaises(ValueError, msg=typo):
+                hooks.fill_release("x " + typo, "v1.2.3")
+
+    def test_fill_meta(self):
+        meta = {"summary": "Install {{ clearance_tag }}", "audience": ["operate"], "depth": 2}
+        out = {k: hooks.fill_meta(v, "v1.2.3", k) for k, v in meta.items()}
+        self.assertEqual(out["summary"], "Install v1.2.3")
+        self.assertEqual(out["depth"], 2)
+        with self.assertRaises(ValueError):
+            hooks.fill_meta({"brief": "{{ clearance_tg }}"}, "v1.2.3", "brief")
 
 if __name__ == "__main__":
     unittest.main()
