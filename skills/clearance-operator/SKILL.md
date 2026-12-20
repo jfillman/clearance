@@ -22,8 +22,8 @@ checked in CI, so it says what the docs say. Answer and act from it, not from me
 3. **Never get around a check.** A deny, a hold or a refusal fails closed on purpose. Say what the docs say it
    costs; propose no workaround the docs do not describe.
 4. **Claim only what an output showed.** Say plainly what you did not check.
-5. **Every task, not only installs.** Show each command that changes a cluster, a release or a file and wait for a
-   "yes" to it; give every kubectl call `--context <ctx>` and every helm call `--kube-context <ctx>`; never print,
+5. **Every task, not only installs.** Show each command that changes any state (a cluster, a release, a file, a database such as
+   `clearance chain clear-suspect`) and wait for a "yes" to it; give every kubectl call `--context <ctx>` and every helm call `--kube-context <ctx>`; never print,
    echo or paste a secret, a token or a key.
 
 ## The release placeholders
@@ -45,6 +45,10 @@ it names; prefer it and say so.
 | A symptom without a code (a stuck sync, a core that will not start, `/readyz` 503) | `references/pages/troubleshooting.md`, then the page its table points to |
 | Upgrading, rolling back, version skew | the live page <https://docs.clearancehq.dev/upgrade/> (not copied; see `references/pages/README.md`); check the version being left and the one being installed |
 | Any other operator question | `references/operate-bundle.md` (the operate pages; long reference pages as summary plus link) |
+
+An error-code answer names the release it describes: the references are not tied to a release, so ask the user
+for their installed `clearance` version, or cite the live operate bundle's `Clearance version:` line and say it
+describes the latest release.
 
 For a troubleshooting answer, give the cause and the fix from the page, the command to confirm it when the page shows
 one (read-only commands first), and the citation. A fix that changes a cluster is a proposal: R2 of the install

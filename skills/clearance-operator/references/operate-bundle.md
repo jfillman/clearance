@@ -773,8 +773,8 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 
 `skills/clearance-operator/` in the repository is an Agent Skill in the open format: a short `SKILL.md` and a
 `references/` folder. The references are generated from these docs (the operate bundle, both prompts, the install,
-quickstart, image verification, product domain, upgrade and troubleshooting pages, and every
-[error and refusal code](https://docs.clearancehq.dev/e/index.md)), and a check fails a pull request when they differ, so the skill says what
+quickstart, image verification and troubleshooting pages, and every [error and refusal code](https://docs.clearancehq.dev/e/index.md); the
+product domain and upgrade pages are not copied, the skill links their live pages), and a check fails a pull request when they differ, so the skill says what
 these pages say. The release in its commands is left as a placeholder; the skill has the assistant take it from the
 live operate bundle or from you.
 
@@ -839,7 +839,8 @@ R2. Ask before every change. Show every command before you run it, read-only one
     a namespace (Namespaces, including those --create-namespace or CreateNamespace=true make,
     CustomResourceDefinitions, ClusterRoles, ClusterRoleBindings, webhooks) affect the whole cluster: before
     the command that creates them, list each one by kind and name and ask for a yes to those by name.
-R3. Name the context. Every kubectl command has --context <ctx> and every helm command --kube-context <ctx>.
+R3. Name the context. Every kubectl command has --context <ctx> and every helm command --kube-context <ctx>,
+    client-only ones included (check versions with kubectl --context <ctx> version, not --client alone).
     Never switch my current context and never touch another context.
 R4. Never weaken a setting and never disable a check. Use only values the docs or the quickstart script set.
     Never set networkPolicy.enabled: false, tests.chainVerify: false, a rate limit to 0,

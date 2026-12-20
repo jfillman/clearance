@@ -79,6 +79,8 @@ def _scalar(raw, where):
         return raw[1:-1].replace("''", "'")
     if raw[:1] in (">", "|", "[", "{", "&", "*", "!"):
         raise ValueError("%s: %r is a YAML shape skill_refs.py does not read; write it on one line" % (where, raw))
+    if raw.startswith("#"):
+        return ""  # a comment, not a value: validate then rejects the field as blank
     return re.split(r"\s+#", raw, maxsplit=1)[0].rstrip()
 
 
@@ -230,7 +232,8 @@ def errors_reference(codes, url):
         out.append("## %s\n\n%s\n\n" % (heading, about))
         for e in sorted(grouped[prefix], key=lambda x: x["code"]):
             out.append("### %s\n\n- Where you see it: %s\n- What it means: %s\n- The usual cause: %s\n- The fix: %s\n"
-                       "- Page: %s%s/%s/\n\n" % (e["code"], e["where"], e["meaning"], e["cause"], e["fix"], url,
+                       "- Page: %s%s/%s/\n\n" % (e["code"], hooks_errors.esc(e["where"]), hooks_errors.esc(e["meaning"]),
+                                                 hooks_errors.esc(e["cause"]), hooks_errors.esc(e["fix"]), url,
                                                  hooks_errors.OUT_DIR, e["code"]))
     return "".join(out).rstrip("\n") + "\n"
 

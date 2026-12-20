@@ -74,6 +74,18 @@ class Parse(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cannot read"):
             skill_refs.parse_errors("codes:\n  - code: X\n     fix: indented wrong\n")
 
+    def test_blank_and_comment_only_fields_are_rejected(self):
+        import hooks_errors
+        base = "codes:\n  - code: X\n    component: c\n    where: w\n    meaning: m\n    cause: c\n"
+        doc = skill_refs.parse_errors(base + "    fix: # TODO\n")
+        with self.assertRaisesRegex(ValueError, "X has no fix"):
+            hooks_errors.validate("errors.yaml", doc)
+        with self.assertRaisesRegex(ValueError, "cannot read"):  # a bare `fix:` is refused by the parser itself
+            skill_refs.parse_errors(base + "    fix:\n")
+        with self.assertRaisesRegex(ValueError, "X has no component"):
+            hooks_errors.validate("e.yaml", {"codes": [{"code": "X", "component": None, "where": "w",
+                                                        "meaning": "m", "cause": "c", "fix": "f"}]})
+
     def test_nav(self):
         mk = 'nav:\n  - Home: index.md\n  - Group:\n      - "A: quoted": a/b.md\n  - Ext: https://x\ntheme: x\n'
         self.assertEqual(skill_refs.nav(mk), [("index.md", "Home"), ("a/b.md", "A: quoted")])

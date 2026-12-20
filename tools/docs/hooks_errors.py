@@ -72,7 +72,8 @@ def validate(path, doc):
     seen = set()
     for e in codes:
         for key in ("code", "component", "where", "meaning", "cause", "fix"):
-            if not str(e.get(key, "")).strip():
+            v = e.get(key)
+            if v is None or not str(v).strip():
                 raise ValueError("%s: %s has no %s" % (path, e.get("code", "an entry"), key))
         if e["code"] in seen:
             raise ValueError("%s: %s appears twice" % (path, e["code"]))

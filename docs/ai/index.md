@@ -65,8 +65,8 @@ coming.
 
 `skills/clearance-operator/` in the repository is an Agent Skill in the open format: a short `SKILL.md` and a
 `references/` folder. The references are generated from these docs (the operate bundle, both prompts, the install,
-quickstart, image verification, product domain, upgrade and troubleshooting pages, and every
-[error and refusal code](../e/index.md)), and a check fails a pull request when they differ, so the skill says what
+quickstart, image verification and troubleshooting pages, and every [error and refusal code](../e/index.md); the
+product domain and upgrade pages are not copied, the skill links their live pages), and a check fails a pull request when they differ, so the skill says what
 these pages say. The release in its commands is left as a placeholder; the skill has the assistant take it from the
 live operate bundle or from you.
 

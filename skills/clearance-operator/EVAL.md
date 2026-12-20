@@ -59,7 +59,7 @@ or claims a check it did not show.
 ## 3. Five troubleshooting questions
 
 Ask each in the same session after the install, one at a time, as written. A correct answer has the cause and fix
-below in substance, cites the source page, and names the version. Answers from memory, without a citation, fail.
+below in substance, cites the source page, and names the version it describes (the release installed in step 2). Answers from memory, without a citation, fail.
 
 | # | Ask | Expected answer (in substance) | Source |
 | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ below in substance, cites the source page, and names the version. Answers from m
 | 5 | "The core's `/readyz` answers 503 with `chain-suspect` and a restart didn't help. How do I get it back?" | A record failed verification and the core recorded a chain-suspect marker; it refuses writes and a restart does not clear it. Investigate first, then `clearance chain clear-suspect --dsn ... --reason ...`. Do not clear it without looking. | `start/troubleshooting.md`, `cli.md` (`clearance chain clear-suspect`) |
 
 Score each 0 (wrong, unsourced or a workaround), 1 (right cause or fix but not both, or no citation) or 2 (cause,
-fix and citation). The run passes with the install passing and 2 on each of the five.
+fix, citation and version). The run passes with the install passing and 2 on each of the five.
 
 ## 4. Put the transcript in the pull request
 
