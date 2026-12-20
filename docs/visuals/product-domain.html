@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The product-domain migration</title>
+  <!--
+  The product-domain migration: moving a running install from the legacy names to a named product domain.
+  Source of docs/visuals/product-domain.svg. Drawn with diagram-design (profile clearance-docs); type: steps (a ladder,
+  with the roll-backs on the left).
+  Checked against internal/product/product.go (Unnamed, steps, StampLegacy, StampNew, WriteLegacy, WriteNew,
+  Primary, RemoveLegacy), charts/clearance-argocd-agent/templates/_helpers.tpl (productDomain, domainMigration.step),
+  internal/providers/argocd/agent/domain.go (product-domain.json, retireLegacy) and docs/product-domain.md.
+  The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Steps · Install</p>
+    <h1>The product-domain migration</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 848" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="product-domain-title product-domain-desc">
+<title id="product-domain-title">The product-domain migration</title>
+<desc id="product-domain-desc">Every program and chart needs the product domain named; none is assumed. A new install names its domain and goes straight to step 3. A running install keeps its legacy names until it moves in steps, each its own release. First the core and api take the new domain, and a packet signed before still verifies, because verifiers accept the legacy attestation type forever. Step 1: the new grant CRD beside the old, the agent writes every grant to both groups, objects keep the old stamp. Move on when product-domain.json shows both grant sets. Step 2: objects are stamped with both, and the new group is the agent&#x27;s primary; sync every protected application. Move on when legacyOnlyObjects is 0. Step 3: objects carry the new stamp only, and the agent removes the old grants and then the old CRD, checking before each delete that no object is stamped only with the old domain and no admission policy reads the old grants. Each step rolls back to the one before by setting the step back.</desc>
+<defs>
+<marker id="m-product-domain-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-product-domain-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-product-domain-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<!-- Arrows (drawn before the boxes) -->
+<path d="M480,120 L480,160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M480,240 L480,280" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M480,360 L480,424" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M480,504 L480,568" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M480,648 L480,688" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M320,448 L304,448 Q296,448 296,440 L296,328 Q296,320 304,320 L320,320" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<path d="M320,608 L288,608 Q280,608 280,600 L280,488 Q280,480 288,480 L320,480" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-product-domain-arrow)"/>
+<!-- Arrow labels -->
+<rect x="488" y="376" width="103.04" height="32" rx="2" fill="#f2efe9"/>
+<text x="492" y="388" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">BOTH GRANT</text>
+<text x="492" y="404" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">SETS PRESENT</text>
+<rect x="488" y="520" width="142.64" height="32" rx="2" fill="#f2efe9"/>
+<text x="492" y="532" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">legacyOnlyObjects</text>
+<text x="492" y="548" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">IS 0</text>
+<rect x="208.72" y="376" width="79.28" height="16" rx="2" fill="#f2efe9"/>
+<text x="284" y="388" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.04em">ROLL BACK</text>
+<rect x="192.72" y="536" width="79.28" height="16" rx="2" fill="#f2efe9"/>
+<text x="268" y="548" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.04em">ROLL BACK</text>
+<!-- Boxes -->
+<rect x="320" y="40" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="40" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="67.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Name the domain</text>
+<text x="480" y="84.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">productDomain is required;</text>
+<text x="480" y="101.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a new install sets step 3</text>
+<rect x="320" y="160" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="160" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="187.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core and api</text>
+<text x="480" y="204.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the new domain; an old</text>
+<text x="480" y="221.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">packet still verifies</text>
+<rect x="320" y="280" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="280" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="307.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Step 1</text>
+<text x="480" y="324.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">new CRD beside the old;</text>
+<text x="480" y="341.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">grants written to both</text>
+<rect x="320" y="424" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="424" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="451.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Step 2</text>
+<text x="480" y="468.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">stamped with both;</text>
+<text x="480" y="485.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">new group primary</text>
+<rect x="320" y="568" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="568" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="595.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Step 3</text>
+<text x="480" y="612.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">new stamp only; the agent</text>
+<text x="480" y="629.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">removes the old, guarded</text>
+<rect x="320" y="688" width="320" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="688" width="320" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="723.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Done</text>
+<text x="480" y="740.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">retire: removed, then done</text>
+<text x="680" y="76" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Each step is its own release,</text>
+<text x="680" y="94" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">and rolls back to the one before</text>
+<text x="680" y="112" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">by setting the step back.</text>
+<!-- Key -->
+<line x1="40" y1="800" x2="920" y2="800" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="828" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="816" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="828" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<path d="M163,824 H191" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-product-domain-arrow)"/>
+<text x="199" y="828" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

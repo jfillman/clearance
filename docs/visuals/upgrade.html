@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Upgrade, rollback and version skew</title>
+  <!--
+  Upgrade, rollback and version skew. Source of docs/visuals/upgrade.svg.
+  Drawn with diagram-design (profile clearance-docs); type: flowchart, two zones (twelve boxes: the skill's faithful,
+  zoned level for a redrawn source).
+  Checked against internal/upgrade/upgrade.go and cmd/clearance/upgrade.go (upgrade check), internal/store/pg/migrate.go
+  (migration kinds, Guard, min_core), internal/compat (the provider range), internal/server/version.go (412) and
+  docs/upgrade.md. The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · Install</p>
+    <h1>Upgrade, rollback and version skew</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 856" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="upgrade-title upgrade-desc">
+<title id="upgrade-title">Upgrade, rollback and version skew</title>
+<desc id="upgrade-desc">Before an upgrade, clearance upgrade check compares the running install with the target; it exits 0 when nothing blocks, 1 when something does, and 2 on a usage error, and it names any release on the way that cannot be rolled back, so you take a backup first. A provider the new core would refuse is upgraded before the core. The new core applies its schema migrations at start, forward only, each in one transaction under the writer lock. To roll back, start the older core: it accepts a newer schema as long as it is at least the schema&#x27;s min_core, which holds across expand migrations; a contract migration raises min_core, so the older core refuses to start with schema_requires_newer_core and the way back is to restore the pre-upgrade backup. Between versions, a provider names itself in the Clearance-Provider header; a version outside the range the core accepts for that program gets HTTP 412 provider_version_unsupported, and a request with no header, or from a program not in the table, is not checked.</desc>
+<defs>
+<marker id="m-upgrade-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-upgrade-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-upgrade-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="24" y="72" width="592" height="688" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="36" y="64" width="148" height="16" rx="2" fill="#f2efe9"/>
+<text x="42" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">UPGRADE AND ROLLBACK</text>
+<rect x="640" y="72" width="296" height="688" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="652" y="64" width="223" height="16" rx="2" fill="#f2efe9"/>
+<text x="658" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">VERSION SKEW: PROVIDER AND CORE</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M288,136 L400,136" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M168,192 L168,232" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow-heavy)"/>
+<path d="M168,312 L168,352" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow-heavy)"/>
+<path d="M168,448 L168,488" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M296,548 L352,548" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M168,608 L168,648" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M288,696 L352,696" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M568,176 L568,656" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M788,184 L788,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<path d="M788,352 L788,408" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow-heavy)"/>
+<path d="M664,292 L660,292 Q652,292 652,300 L652,592 Q652,600 660,600 L664,600" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-upgrade-arrow)"/>
+<!-- Arrow labels -->
+<rect x="296.44" y="110" width="95.12" height="16" rx="2" fill="#f2efe9"/>
+<text x="344" y="122" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">NO-ROLLBACK</text>
+<rect x="308.12" y="522" width="31.76" height="16" rx="2" fill="#f2efe9"/>
+<text x="324" y="534" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">YES</text>
+<rect x="176" y="620" width="23.84" height="16" rx="2" fill="#f2efe9"/>
+<text x="180" y="632" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">NO</text>
+<rect x="796" y="372" width="31.76" height="16" rx="2" fill="#f2efe9"/>
+<text x="800" y="384" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES</text>
+<rect x="622.16" y="438" width="23.84" height="16" rx="2" fill="#f2efe9"/>
+<text x="642" y="450" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end" letter-spacing="0.04em">NO</text>
+<!-- Boxes -->
+<rect x="48" y="96" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="96" width="240" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="131.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance upgrade check</text>
+<text x="168" y="148.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">0 nothing blocks, 1 blocked,</text>
+<text x="168" y="165.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">2 usage</text>
+<rect x="400" y="96" width="192" height="80" rx="6" fill="#f2efe9"/>
+<rect x="400" y="96" width="192" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="496" y="123.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Backup</text>
+<text x="496" y="140.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">before a no-rollback</text>
+<text x="496" y="157.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">release</text>
+<rect x="48" y="232" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="48" y="232" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="267.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Providers first</text>
+<text x="168" y="284.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">any the new core would refuse</text>
+<rect x="48" y="352" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="352" width="240" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="387.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">New core starts</text>
+<text x="168" y="404.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">migrations forward only,</text>
+<text x="168" y="421.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">under the writer lock</text>
+<polygon points="168,488 296,548 168,608 40,548" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="168" y="535.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Roll back?</text>
+<text x="168" y="552.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">older core at least</text>
+<text x="168" y="569.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the schema&#x27;s min_core?</text>
+<rect x="352" y="508" width="192" height="80" rx="6" fill="#f2efe9"/>
+<rect x="352" y="508" width="192" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M524,519 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="448" y="535.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Starts</text>
+<text x="448" y="552.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">only expand</text>
+<text x="448" y="569.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">migrations since</text>
+<rect x="48" y="648" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="48" y="648" width="240" height="96" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="266" y="657" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="168" y="683.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Refuses to start</text>
+<text x="168" y="700.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a contract migration since</text>
+<text x="168" y="717.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">schema_requires_newer_core</text>
+<rect x="352" y="656" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="352" y="656" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="472" y="691.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Restore the backup</text>
+<text x="472" y="708.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">never a downgrade</text>
+<rect x="664" y="104" width="248" height="80" rx="6" fill="#f2efe9"/>
+<rect x="664" y="104" width="248" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="788" y="131.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Provider header</text>
+<text x="788" y="148.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Clearance-Provider:</text>
+<text x="788" y="165.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">program/version</text>
+<polygon points="788,232 912,292 788,352 664,292" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="788" y="279.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">In range?</text>
+<text x="788" y="296.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the core&#x27;s range</text>
+<text x="788" y="313.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">for that program</text>
+<rect x="664" y="408" width="248" height="96" rx="6" fill="#f2efe9"/>
+<rect x="664" y="408" width="248" height="96" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M892,419 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="788" y="434.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Served</text>
+<text x="788" y="451.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">in range, or no header,</text>
+<text x="788" y="468.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or a program not</text>
+<text x="788" y="485.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">in the table</text>
+<rect x="664" y="560" width="248" height="80" rx="6" fill="#f2efe9"/>
+<rect x="664" y="560" width="248" height="80" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="890" y="569" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="788" y="595.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">HTTP 412</text>
+<text x="788" y="612.98" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">provider_version_unsupported</text>
+<!-- Key -->
+<line x1="40" y1="784" x2="920" y2="784" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="812" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="800" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<polygon points="177,800 191,808 177,816 163,808" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="199" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Decision</text>
+<rect x="265" y="800" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="301" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+<rect x="348" y="800" width="28" height="16" rx="3" fill="#f6deda" stroke="#b23b2e" stroke-width="1.5"/>
+<text x="384" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Refusal</text>
+<path d="M443,808 H471" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-upgrade-arrow)"/>
+<text x="479" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M551,808 H579" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-upgrade-arrow-heavy)"/>
+<text x="587" y="812" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Cleared path</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Outage behaviour by tier</title>
+  <!--
+  What the deployment gate does with a change while the core cannot be reached, by tier.
+  Source of docs/visuals/outage.svg. Drawn with diagram-design (profile clearance-docs); type: flowchart.
+  Against the Mermaid source: tier 2 and 3 and an unknown tier are one box (the same hold); clearance.yaml is a note
+  on tier 0 and 1, not a box; the ledger's tier 3 wait is one box in its own zone (the skill's nine-box budget).
+  Checked against internal/gate/outage.go (DefaultOutage, OutageFor, tightenOutage), providers/argocd/cmp/cmp.go and
+  rendercache.go (the outage policy in the plugin; outageHold), providers/argocd/wait/main.go (retry, deadline),
+  internal/ledger/service.go and internal/gate/service.go (the tier 3 evidence wait) and docs/gate.md (The outage
+  policy; Degraded-mode reports). The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · The deployment gate</p>
+    <h1>Outage behaviour by tier</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 748" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="outage-title outage-desc">
+<title id="outage-title">Outage behaviour by tier</title>
+<desc id="outage-desc">While a deployment-gate provider cannot reach the core, the outage policy decides by tier. The platform baseline lets tiers 0 and 1 through and records them, allow-and-record, and holds tiers 2 and 3 until the core is back; a tier the provider cannot know is held. A repository&#x27;s clearance.yaml may only tighten this, moving tier 0 or 1 to hold. In the Argo CD plugin, a tree that was cleared, is still within its expiry and whose action is allow-and-record is served from the plugin&#x27;s cache; anything else is an outage hold, CMP-REFUSED-OUTAGE-HOLD, and nothing syncs. A change already held keeps its PreSync wait Job retrying every 5 seconds until its deadline. A provider is to report what it did, once the core answers, as a deploy.degraded record; the plugin does not post it yet. Separately, while the evidence ledger cannot checkpoint, a tier 3 change whose approvals are in waits for the evidence, unless CLEARANCE_LEDGER_TIER3_WAIT is false.</desc>
+<defs>
+<marker id="m-outage-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-outage-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-outage-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="656" y="280" width="280" height="184" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="668" y="272" width="162" height="16" rx="2" fill="#f2efe9"/>
+<text x="674" y="284" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">SEPARATELY: THE LEDGER</text>
+<line x1="64" y1="84" x2="64" y2="152" stroke="#838b93" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="40" y="56" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">clearance.yaml</text>
+<text x="40" y="74" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">may move tier 0 or 1 to hold, never loosen</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M410,96 L410,116 Q410,124 402,124 L168,124 Q160,124 160,132 L160,152" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M480,96 L480,152" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M550,96 L550,116 Q550,124 558,124 L792,124 Q800,124 800,132 L800,152" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M160,232 L160,272" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M160,384 L160,432" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-outage-arrow-heavy)"/>
+<path d="M280,328 L312,328 Q320,328 320,336 L320,464 Q320,472 328,472 L360,472" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M480,232 L480,432" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-outage-arrow)"/>
+<path d="M160,512 L160,552" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#m-outage-arrow-record)"/>
+<!-- Arrow labels -->
+<rect x="168" y="392" width="95.12" height="32" rx="2" fill="#f2efe9"/>
+<text x="172" y="404" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">YES, WITHIN</text>
+<text x="172" y="420" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">ITS EXPIRY</text>
+<rect x="328" y="392" width="23.84" height="16" rx="2" fill="#f2efe9"/>
+<text x="332" y="404" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">NO</text>
+<!-- Boxes -->
+<rect x="340" y="40" width="280" height="56" rx="6" fill="#f2efe9"/>
+<rect x="340" y="40" width="280" height="56" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="480" y="72.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The core is unreachable</text>
+<rect x="40" y="152" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="152" width="240" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M260,163 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="160" y="187.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tier 0 and 1</text>
+<text x="160" y="204.98" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">allow-and-record</text>
+<rect x="360" y="152" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="152" width="240" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="578" y1="158" x2="578" y2="168" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="582" y1="158" x2="582" y2="168" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="586" y1="158" x2="586" y2="168" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="590" y1="158" x2="590" y2="168" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="480" y="187.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tier 2, 3 or unknown</text>
+<text x="480" y="204.98" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">hold</text>
+<rect x="680" y="152" width="240" height="96" rx="6" fill="#f2efe9"/>
+<rect x="680" y="152" width="240" height="96" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="898" y1="158" x2="898" y2="168" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="902" y1="158" x2="902" y2="168" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="906" y1="158" x2="906" y2="168" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="910" y1="158" x2="910" y2="168" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="800" y="187.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">A change already held</text>
+<text x="800" y="204.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">its wait Job retries every</text>
+<text x="800" y="221.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">5 s until its deadline</text>
+<polygon points="160,272 280,328 160,384 40,328" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="315.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cached?</text>
+<text x="160" y="332.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">cleared, in the</text>
+<text x="160" y="349.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">plugin&#x27;s cache</text>
+<rect x="40" y="432" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="432" width="240" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M260,443 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="160" y="467.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Served</text>
+<text x="160" y="484.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the cleared render</text>
+<rect x="360" y="432" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="432" width="240" height="80" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="578" y="441" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="480" y="459.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Outage hold</text>
+<text x="480" y="476.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">nothing syncs</text>
+<text x="480" y="493.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CMP-REFUSED-OUTAGE-HOLD</text>
+<path d="M40,560 A120,8 0 0 1 280,560 V640 A120,8 0 0 1 40,640 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M40,560 A120,8 0 0 0 280,560" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="160" y="582.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Degraded report</text>
+<text x="160" y="599.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">once the core answers;</text>
+<text x="160" y="616.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not posted by the plugin yet</text>
+<text x="160" y="633.98" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">deploy.degraded</text>
+<rect x="672" y="304" width="248" height="144" rx="6" fill="#f2efe9"/>
+<rect x="672" y="304" width="248" height="144" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="898" y1="310" x2="898" y2="320" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="902" y1="310" x2="902" y2="320" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="906" y1="310" x2="906" y2="320" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="910" y1="310" x2="910" y2="320" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="796" y="329.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Tier 3 waits</text>
+<text x="796" y="346.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">while the ledger cannot</text>
+<text x="796" y="363.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">checkpoint, a tier 3 change</text>
+<text x="796" y="380.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">with its approvals in waits</text>
+<text x="796" y="397.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">for the evidence, unless</text>
+<text x="796" y="414.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">this is false:</text>
+<text x="796" y="431.48" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">CLEARANCE_LEDGER_TIER3_WAIT</text>
+<!-- Key -->
+<line x1="40" y1="672" x2="920" y2="672" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="700" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="688" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="124" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<polygon points="262,688 276,696 262,704 248,696" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="284" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Decision</text>
+<rect x="350" y="688" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="386" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Hold</text>
+<rect x="425" y="688" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="461" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+<rect x="508" y="688" width="28" height="16" rx="3" fill="#f6deda" stroke="#b23b2e" stroke-width="1.5"/>
+<text x="544" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Refusal</text>
+<path d="M607,690 A10,3 0 0 1 627,690 V702 A10,3 0 0 1 607,702 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M607,690 A10,3 0 0 0 627,690" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="639" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Record</text>
+<path d="M692,696 H720" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-outage-arrow)"/>
+<text x="728" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M800,696 H828" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-outage-arrow-heavy)"/>
+<text x="836" y="700" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Cleared path</text>
+<path d="M88,724 H116" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-outage-arrow-record)"/>
+<text x="124" y="728" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Writes a record</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

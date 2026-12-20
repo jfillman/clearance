@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The agent path</title>
+  <!--
+  The agent path: what an AI agent gateway sends to the decision service and what it gets back.
+  Source of docs/visuals/agent-path.svg. Drawn with diagram-design (profile clearance-docs); type: sequence.
+  Checked against internal/server/routes.go (evaluate, recordOutcome, appendRecord), internal/server/evaluation.go,
+  internal/server/outcome.go, internal/server/server.go (caller), internal/authn, internal/decide/types.go and
+  docs/agent-path.md. The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Sequence · The agent path</p>
+    <h1>The agent path</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 872" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="agent-path-title agent-path-desc">
+<title id="agent-path-title">The agent path</title>
+<desc id="agent-path-desc">Clearance is not the gateway: an AI agent gateway asks it and enforces the answer. Before a tool call, a model call, a session open or a spawn, the gateway sends POST /access/v1/evaluation, an AuthZEN request with the subject, the action, the resource and a context, with its bearer token. The core checks the token, by TokenReview or a key set, and that the caller is a registered provider. The decision is a pure function of the request and the loaded policy. The core records the decision before it answers; if the record cannot be written it answers 503 and nothing is decided. An allow comes back as decision true with a decision_id and the spend the gateway must apply; a deny as decision false with a stable rule id, a message and a fix hint. The gateway enforces it, and after an allowed call it reports what happened with POST /v1/decisions/{id}/outcome, which is recorded and linked to the decision. Session and run events go to POST /v1/records.</desc>
+<defs>
+<marker id="m-agent-path-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-agent-path-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-agent-path-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+<marker id="m-agent-path-arrow-open" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8" fill="none" stroke="#5b6570" stroke-width="1.5"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<line x1="160" y1="104" x2="160" y2="800" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<line x1="500" y1="104" x2="500" y2="800" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<line x1="820" y1="104" x2="820" y2="800" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="136" y="400" width="388" height="184" rx="4" fill="none" stroke="#838b93" stroke-width="1"/>
+<rect x="136" y="400" width="40" height="16" rx="2" fill="#f2efe9" stroke="#838b93" stroke-width="1"/>
+<text x="156" y="412" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+<text x="184" y="412" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">[recorded]</text>
+<line x1="144" y1="512" x2="516" y2="512" stroke="#838b93" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="148" y="532" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace">[the record fails]</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M160,176 H496" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M508,208 H536 Q544,208 544,216 V224 Q544,232 536,232 H510" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M508,288 H536 Q544,288 544,296 V304 Q544,312 536,312 H510" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M504,380 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
+<path d="M496,464 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M496,568 H160" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M168,596 H196 Q204,596 204,604 V612 Q204,620 196,620 H170" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M160,672 H496" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<path d="M504,704 H820" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
+<path d="M160,768 H496" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow-open)"/>
+<!-- Arrow labels -->
+<rect x="496" y="176" width="8" height="400" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
+<rect x="496" y="672" width="8" height="48" fill="#e8e3da" stroke="#5b6570" stroke-width="1"/>
+<rect x="168" y="119" width="353.6" height="55" rx="2" fill="#f2efe9"/>
+<text x="172" y="134" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">tool.call, model.call, session.open,</text>
+<text x="172" y="151" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">session.spawn: POST /access/v1/evaluation</text>
+<text x="172" y="168" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">subject, action, resource, context; bearer token</text>
+<rect x="552" y="201" width="108.8" height="21" rx="2" fill="#f2efe9"/>
+<text x="556" y="216" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Who is calling</text>
+<text x="556" y="233" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">bearer token: TokenReview or a</text>
+<text x="556" y="250" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">key set; a registered provider</text>
+<rect x="552" y="281" width="51.2" height="21" rx="2" fill="#f2efe9"/>
+<text x="556" y="296" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Decide</text>
+<text x="556" y="313" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">a pure function of the request</text>
+<text x="556" y="330" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">and the loaded policy</text>
+<rect x="548" y="340" width="188" height="38" rx="2" fill="#f2efe9"/>
+<text x="552" y="355" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">decision record</text>
+<text x="552" y="372" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">written before the answer</text>
+<rect x="168" y="424" width="298.16" height="38" rx="2" fill="#f2efe9"/>
+<text x="172" y="439" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: true  decision_id, spend</text>
+<text x="172" y="456" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">decision: false  rule id, message, hint</text>
+<rect x="168" y="545" width="260.96" height="21" rx="2" fill="#f2efe9"/>
+<text x="172" y="560" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">503  not recorded: nothing decided</text>
+<rect x="212" y="589" width="159.2" height="21" rx="2" fill="#f2efe9"/>
+<text x="216" y="604" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">Enforce: run the call</text>
+<rect x="168" y="615" width="238.64" height="55" rx="2" fill="#f2efe9"/>
+<text x="172" y="630" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">after an allowed call:</text>
+<text x="172" y="647" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/decisions/{id}/outcome</text>
+<text x="172" y="664" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">result, effect, usage</text>
+<rect x="548" y="664" width="166.4" height="38" rx="2" fill="#f2efe9"/>
+<text x="552" y="679" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">outcome record</text>
+<text x="552" y="696" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="start">linked to the decision</text>
+<rect x="168" y="728" width="320.48" height="38" rx="2" fill="#f2efe9"/>
+<text x="172" y="743" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">POST /v1/records</text>
+<text x="172" y="760" fill="#1b1f24" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start">session.open, run.launch, session.end, ...</text>
+<!-- Boxes -->
+<rect x="40" y="40" width="240" height="64" rx="6" fill="#f2efe9"/>
+<rect x="40" y="40" width="240" height="64" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="160" y="67.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">AI agent gateway</text>
+<text x="160" y="84.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">asks, then enforces</text>
+<rect x="380" y="40" width="240" height="64" rx="6" fill="#f2efe9"/>
+<rect x="380" y="40" width="240" height="64" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="500" y="67.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Clearance core</text>
+<text x="500" y="84.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">decides and records</text>
+<path d="M720,48 A100,8 0 0 1 920,48 V96 A100,8 0 0 1 720,96 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M720,48 A100,8 0 0 0 920,48" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="820" y="80.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Evidence chain</text>
+<!-- Key -->
+<line x1="40" y1="824" x2="920" y2="824" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="852" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="840" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="124" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<rect x="248" y="840" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="284" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<path d="M328,842 A10,3 0 0 1 348,842 V854 A10,3 0 0 1 328,854 Z" fill="#dcedf6" stroke="#2e7ba6" stroke-width="1.5"/>
+<path d="M328,842 A10,3 0 0 0 348,842" fill="none" stroke="#2e7ba6" stroke-width="1.5"/>
+<text x="360" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Record</text>
+<path d="M412,848 H440" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-agent-path-arrow)"/>
+<text x="448" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M521,848 H549" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow)"/>
+<text x="557" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Reply</text>
+<path d="M603,848 H631" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-dasharray="5,4" marker-end="url(#m-agent-path-arrow-open)"/>
+<text x="639" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">No reply</text>
+<path d="M705,848 H733" fill="none" stroke="#2e7ba6" stroke-width="1.5" stroke-dasharray="2,4" stroke-linecap="round" marker-end="url(#m-agent-path-arrow-record)"/>
+<text x="741" y="852" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Writes a record</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The gate flow with exit codes</title>
+  <!--
+  The gate flow as a caller sees it, with each command's exit codes. Source of docs/visuals/gate-flow.svg.
+  Drawn with diagram-design (profile clearance-docs); type: matrix (one row per command, one column per exit code),
+  so that the same number reads differently down each column.
+  Checked against cmd/clearance/register.go (exit codes, register), cmd/clearance/terraform.go (holdWith, release),
+  register/action.yml (3 is a pass), providers/argocd/wait/main.go (clearance-wait) and docs/gate.md,
+  docs/terraform-gate.md. The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Matrix · The deployment gate</p>
+    <h1>The gate flow with exit codes</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 592" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="gate-flow-title gate-flow-desc">
+<title id="gate-flow-title">The gate flow with exit codes</title>
+<desc id="gate-flow-desc">Three commands ask the deployment gate about a change, and each answers with an exit code. clearance register, run in CI, registers the change once and does not wait; it exits 0 when the change is cleared, 3 when it is holding for people, which the register action treats as a pass because the deployment protection rule keeps the deploy job waiting, 1 when it is denied, refused or Clearance is unreachable, and 2 on bad input or a missing URL or token. clearance hold, the Terraform gate&#x27;s first step, registers the plan and may wait; it exits 0 when the plan is cleared, 3 when it is still holding, 1 when it is denied, refused or unreachable, and 2 on bad input or a missing URL or token; clearance release then exits 0 only when the plan to apply is the cleared one, and 1 otherwise. clearance-wait, the PreSync Job the Argo CD plugin adds to a held change, polls the core until the change is decided; it exits 0 when cleared, 1 when denied, expired or superseded or when the core refuses the wait, 2 when the change is still holding at its deadline, 24 hours by default, or the core reports chain-suspect, and 3 on a usage error; while the core is unreachable it retries every 5 seconds. The same number does not mean the same thing in every command.</desc>
+<defs>
+<marker id="m-gate-flow-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-gate-flow-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-gate-flow-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<text x="370" y="56" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">EXIT 0</text>
+<text x="530" y="56" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">EXIT 1</text>
+<text x="690" y="56" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">EXIT 2</text>
+<text x="850" y="56" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.12em">EXIT 3</text>
+<text x="40" y="56" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">COMMAND</text>
+<!-- Arrows (drawn before the boxes) -->
+<!-- Arrow labels -->
+<!-- Boxes -->
+<rect x="40" y="72" width="240" height="88" rx="6" fill="#f2efe9"/>
+<rect x="40" y="72" width="240" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="103.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CI: register</text>
+<text x="160" y="120.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance register:</text>
+<text x="160" y="137.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">once, never waits</text>
+<rect x="296" y="72" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="296" y="72" width="148" height="88" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M424,83 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="370" y="120.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cleared</text>
+<rect x="456" y="72" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="456" y="72" width="148" height="88" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="582" y="81" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="530" y="103.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Denied</text>
+<text x="530" y="120.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refused or</text>
+<text x="530" y="137.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">unreachable</text>
+<rect x="616" y="72" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="616" y="72" width="148" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="690" y="103.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Bad input</text>
+<text x="690" y="120.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">no URL</text>
+<text x="690" y="137.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or no token</text>
+<rect x="776" y="72" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="776" y="72" width="148" height="88" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="902" y1="78" x2="902" y2="88" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="906" y1="78" x2="906" y2="88" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="910" y1="78" x2="910" y2="88" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="914" y1="78" x2="914" y2="88" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="850" y="103.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Holding</text>
+<text x="850" y="120.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">for people; the</text>
+<text x="850" y="137.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">action passes it</text>
+<rect x="40" y="172" width="240" height="88" rx="6" fill="#f2efe9"/>
+<rect x="40" y="172" width="240" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="203.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform: hold</text>
+<text x="160" y="220.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance hold: registers</text>
+<text x="160" y="237.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the plan, may wait</text>
+<rect x="296" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="296" y="172" width="148" height="88" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M424,183 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="370" y="211.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cleared</text>
+<text x="370" y="228.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">then release</text>
+<rect x="456" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="456" y="172" width="148" height="88" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="582" y="181" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="530" y="203.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Denied</text>
+<text x="530" y="220.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refused or</text>
+<text x="530" y="237.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">unreachable</text>
+<rect x="616" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="616" y="172" width="148" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="690" y="203.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Bad input</text>
+<text x="690" y="220.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">no URL</text>
+<text x="690" y="237.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or no token</text>
+<rect x="776" y="172" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="776" y="172" width="148" height="88" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="902" y1="178" x2="902" y2="188" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="906" y1="178" x2="906" y2="188" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="910" y1="178" x2="910" y2="188" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="914" y1="178" x2="914" y2="188" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="850" y="220.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Still holding</text>
+<rect x="40" y="272" width="240" height="88" rx="6" fill="#f2efe9"/>
+<rect x="40" y="272" width="240" height="88" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="303.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Terraform: release</text>
+<text x="160" y="320.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance release: is this</text>
+<text x="160" y="337.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the cleared plan?</text>
+<rect x="296" y="272" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="296" y="272" width="148" height="88" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M424,283 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="370" y="311.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Apply it</text>
+<text x="370" y="328.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the digest matches</text>
+<rect x="456" y="272" width="148" height="88" rx="6" fill="#f2efe9"/>
+<rect x="456" y="272" width="148" height="88" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="582" y="281" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="530" y="311.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Do not apply</text>
+<text x="530" y="328.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">anything else</text>
+<text x="690" y="320" fill="#838b93" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not used</text>
+<text x="850" y="320" fill="#838b93" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">not used</text>
+<rect x="40" y="372" width="240" height="104" rx="6" fill="#f2efe9"/>
+<rect x="40" y="372" width="240" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="160" y="394.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD: wait</text>
+<text x="160" y="411.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance-wait, the PreSync</text>
+<text x="160" y="428.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Job: polls while held; core</text>
+<text x="160" y="445.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">unreachable: retry every 5 s;</text>
+<text x="160" y="462.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">deadline 24 h by default</text>
+<rect x="296" y="372" width="148" height="104" rx="6" fill="#f2efe9"/>
+<rect x="296" y="372" width="148" height="104" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M424,383 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="370" y="428.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Cleared</text>
+<rect x="456" y="372" width="148" height="104" rx="6" fill="#f2efe9"/>
+<rect x="456" y="372" width="148" height="104" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="582" y="381" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="530" y="402.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Denied</text>
+<text x="530" y="419.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">expired, superseded;</text>
+<text x="530" y="436.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or the core</text>
+<text x="530" y="453.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">refuses the wait</text>
+<rect x="616" y="372" width="148" height="104" rx="6" fill="#f2efe9"/>
+<rect x="616" y="372" width="148" height="104" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="742" y1="378" x2="742" y2="388" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="746" y1="378" x2="746" y2="388" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="750" y1="378" x2="750" y2="388" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="754" y1="378" x2="754" y2="388" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="690" y="411.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Still holding</text>
+<text x="690" y="428.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">at its deadline,</text>
+<text x="690" y="445.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or chain-suspect</text>
+<rect x="776" y="372" width="148" height="104" rx="6" fill="#f2efe9"/>
+<rect x="776" y="372" width="148" height="104" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="850" y="428.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Usage error</text>
+<text x="40" y="508" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">The same number does not mean the same thing in every command.</text>
+<!-- Key -->
+<line x1="40" y1="528" x2="920" y2="528" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="556" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="544" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="556" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="163" y="544" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="199" y="556" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Hold</text>
+<rect x="239" y="544" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="275" y="556" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+<rect x="322" y="544" width="28" height="16" rx="3" fill="#f6deda" stroke="#b23b2e" stroke-width="1.5"/>
+<text x="358" y="556" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Refusal</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

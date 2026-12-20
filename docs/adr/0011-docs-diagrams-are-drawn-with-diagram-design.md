@@ -43,8 +43,9 @@ orthogonal connectors, and two checkers (`self_check.py`, `verify_geometry.py`) 
 - `tools/docs/diagrams.py check` renders every HTML source again and fails when the SVG differs, besides the hash
   checks of 0010. CI does not run the skill: the skill's checkers and a look at each picture in light and dark are
   run by the author, and the pull request carries their output.
-- The Mermaid path (the `.mmd` sources, `mermaid.json`, `theme.css`, `classes.mmd`, `render_mermaid.mjs`) is
-  retired once no diagram uses it.
+- The Mermaid path (the `.mmd` sources, `mermaid.json`, `theme.css`, `classes.mmd`, `render_mermaid.mjs`) and the
+  hand-drawn SVGs are retired: every SVG in `docs/visuals/` has a `NAME.html` source, and `check` fails an SVG with
+  none.
 
 What stays from 0010: committed sources beside their SVGs; the site loads no diagram script and works offline; one SVG
 serves light and dark through the site's variables; a colour outside the palette fails the render; every figure has
@@ -57,5 +58,5 @@ its alt text, caption and full text description; each source names the code it w
 - The skill's complexity budget (nine boxes, twelve arrows) applies: a picture over it is split into an overview and a
   detail, or what is left out is listed under "Not drawn" in its text description.
 - Each SVG embeds Geist Mono as well as Geist (about 60 KB in all).
-- Rendering needs no Node; previewing a source as the skill does (`export_png.py`) needs Playwright, at authoring time
+- Rendering and checking need no Node and no browser; previewing a source as the skill does (`export_png.py`) needs Playwright, at authoring time
   only.

@@ -1,33 +1,28 @@
 #!/usr/bin/env python3
-"""Render the docs' diagrams and check that every SVG is the rendering of its committed source (DOC-2).
+"""Render the docs' diagrams and check that every SVG is the rendering of its committed source (ADR 0010, 0011).
 
-  diagrams.py render [NAME ...] [--force]   re-render the diagrams in docs/visuals (authoring time; needs Node for
-                                            Mermaid sources, through npx, never for the site build)
-  diagrams.py check                         CI: every SVG matches its source (Python standard library only)
+  diagrams.py render [NAME ...] [--force]   re-render the diagrams in docs/visuals (Python standard library only)
+  diagrams.py check                         CI: every SVG is the rendering of its source (standard library only)
 
-Sources live beside the SVG they render to, in docs/visuals/:
+Each diagram is drawn with the diagram-design skill (docs/visuals/STYLE.md, the clearance-docs profile in
+docs/visuals/diagram-style.md) and committed as its source, beside the SVG it renders to:
 
-  NAME.html  a diagram drawn with the diagram-design skill (ADR 0011): a self-contained HTML page holding one inline
-             <svg>. Render takes that <svg> element as it is, with the standard library (no browser, no Node), and
-             applies only the post-processing below; check renders it again and compares, so the SVG is exactly the
-             drawing in the HTML
-  NAME.mmd   a Mermaid source, rendered to NAME.svg by the pinned Mermaid CLI (MERMAID_CLI below) with the shared
-             config (mermaid.json), theme CSS (theme.css) and node classes (classes.mmd)
-  NAME.svg   with no source beside it: a hand-drawn SVG. Render checks its colours and restamps it
+  NAME.html  a diagram-design page holding one inline <svg>. Render takes that <svg> element as it is and changes
+             only what post_process below changes, so the SVG is exactly the drawing in the HTML.
 
-Render post-processes every SVG the same way: each light-palette colour becomes `var(--clr-NAME)`, and one style
-block (`<style id="clr-palette">`) defines those variables for light and, under `prefers-color-scheme: dark`, for
-dark, from docs/stylesheets/clearance.css. So one file follows the reader's theme whether it is loaded with <img> or
-inlined. A colour outside the palette in the drawing fails the render.
+post_process: each light-palette colour becomes `var(--clr-NAME)`; one style block (`<style id="clr-palette">`)
+embeds the fonts and defines those variables for light and, under `prefers-color-scheme: dark`, for dark, from
+docs/stylesheets/clearance.css; the root gets an id and a size from its viewBox. So one file follows the reader's
+theme whether it is loaded with <img> or inlined. A colour outside the palette in the drawing fails the render.
 
 Each SVG's first line is a stamp:
 
   <!-- clearance-diagram v1 source=NAME.html inputs=sha256:... svg=sha256:... ... -->
 
-`inputs` hashes what the SVG was rendered from (the source, the shared config, theme and classes, the palette, the
-renderer version and this pipeline's version); `svg` hashes the rest of the file. `check` recomputes both, so it
-fails when a source (or the palette, or the config) changed and was not re-rendered, when an SVG was edited by hand
-after rendering, and when a source has no SVG or an SVG no source and no hand-drawn stamp. It needs no Node.
+`inputs` hashes what the SVG was rendered from (the source, the palette, the renderer and this pipeline's version);
+`svg` hashes the rest of the file. `check` recomputes both and renders every source again, so it fails when a source
+(or the palette) changed and was not re-rendered, when an SVG was edited by hand, when a source has no SVG, and when
+an SVG has no source.
 
 Exit 0 clean, 1 findings, 2 usage or a render that failed.
 """
@@ -35,28 +30,20 @@ import argparse
 import base64
 import hashlib
 import json
-import os
 import re
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-# The pinned renderer. Bumping it (or PIPELINE) changes every inputs hash: re-render all and commit the result.
-MERMAID_CLI = "@mermaid-js/mermaid-cli@12.2.0"
-# This file's post-processing version: bump when post_process or the palette block changes what it writes.
-PIPELINE = "1"
+# This file's version: bump when post_process or the palette block changes what it writes, then re-render all.
+PIPELINE = "2"
+# The renderer: the <svg> element is taken from the HTML as it is (extract_svg below).
+RENDERER = "html-svg-extract 1"
 STAMP_RX = re.compile(r"^<!-- clearance-diagram v1 source=(\S+) inputs=sha256:([0-9a-f]{64}) svg=sha256:([0-9a-f]{64})"
                       r"(?: [^\n]*)? -->$")
-HAND_DRAWN = "hand-drawn"
-SHARED = ("mermaid.json", "theme.css", "classes.mmd")
-# The fonts embedded in each SVG for its labels (an SVG loaded with <img> cannot use the page's fonts): Geist for
-# names and prose, and in a diagram-design source Geist Mono for technical labels (record kinds, routes, exit codes).
-FONTS = (("Geist", 400, "geist-latin-400-normal.woff2"), ("Geist", 600, "geist-latin-600-normal.woff2"))
-FONTS_HTML = FONTS + (("Geist Mono", 400, "geist-mono-latin-400-normal.woff2"),)
-# The renderer of a diagram-design source: the <svg> element is taken from the HTML as it is (extract_svg below).
-HTML_RENDERER = "html-svg-extract 1"
+# The fonts embedded in each SVG (an SVG loaded with <img> cannot use the page's fonts): Geist for names and prose,
+# Geist Mono for technical labels (record kinds, routes, exit codes). A diagram uses only these weights.
+FONTS = (("Geist", 400, "geist-latin-400-normal.woff2"), ("Geist", 600, "geist-latin-600-normal.woff2"),
+         ("Geist Mono", 400, "geist-mono-latin-400-normal.woff2"))
 COLOUR_RX = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\([^)]*\)|\bhsla?\([^)]*\)")
 
 
@@ -94,14 +81,9 @@ def sha(*parts):
 
 
 def inputs_hash(visuals, source, light, dark):
-    """What an SVG was rendered from. source is NAME.html, NAME.mmd, or HAND_DRAWN."""
-    parts = [b"pipeline " + PIPELINE.encode(), palette_bytes(light, dark)]
-    if source.endswith(".html"):
-        parts += [b"renderer " + HTML_RENDERER.encode(), (visuals / source).read_bytes()]
-    elif source != HAND_DRAWN:
-        parts += [b"renderer " + MERMAID_CLI.encode(), (visuals / source).read_bytes()]
-        parts += [(visuals / s).read_bytes() for s in SHARED]
-    return sha(*parts)
+    """What an SVG was rendered from: its NAME.html source, the palette, the renderer and pipeline versions."""
+    return sha(b"pipeline " + PIPELINE.encode(), palette_bytes(light, dark), b"renderer " + RENDERER.encode(),
+               (visuals / source).read_bytes())
 
 
 def split_stamp(text):
@@ -112,23 +94,16 @@ def split_stamp(text):
 
 def stamp(source, inputs, body):
     svg = hashlib.sha256(body.encode()).hexdigest()
-    how = ("hand-drawn: edit this file, then run make docs-diagrams" if source == HAND_DRAWN else
-           "rendered by tools/docs/diagrams.py: edit %s, not this file" % source)
-    return "<!-- clearance-diagram v1 source=%s inputs=sha256:%s svg=sha256:%s %s -->\n%s" % (
-        source, inputs, svg, how, body)
+    return ("<!-- clearance-diagram v1 source=%s inputs=sha256:%s svg=sha256:%s rendered by tools/docs/diagrams.py: "
+            "edit %s, not this file -->\n%s" % (source, inputs, svg, source, body))
+
+
+def diagram_sources(visuals):
+    """{name: source path} for every diagram source (NAME.html) in docs/visuals."""
+    return {p.stem: p for p in sorted(visuals.glob("*.html"))}
 
 
 # ---- check -----------------------------------------------------------------------------------------------------
-
-def diagram_sources(visuals):
-    """{name: source path} for every diagram source in docs/visuals: NAME.html or NAME.mmd."""
-    out = {}
-    for p in sorted(list(visuals.glob("*.html")) + [p for p in visuals.glob("*.mmd") if p.name not in SHARED]):
-        if p.stem in out:
-            raise Fail("%s and %s: a diagram has one source" % (out[p.stem], p))
-        out[p.stem] = p
-    return out
-
 
 def check(visuals, css, fonts_dir=None):
     light, dark = palette(css.read_text(encoding="utf-8"))
@@ -139,37 +114,35 @@ def check(visuals, css, fonts_dir=None):
     for name in sorted(set(sources) - set(svgs)):
         findings.append("%s: no %s.svg beside it: run `make docs-diagrams`" % (sources[name], name))
     for name, path in sorted(svgs.items()):
+        if name not in sources:
+            findings.append("%s: no %s.html beside it: every diagram is drawn from a diagram-design source "
+                            "(docs/visuals/STYLE.md)" % (path, name))
+            continue
         m, body = split_stamp(path.read_text(encoding="utf-8"))
         if not m:
             findings.append("%s: no clearance-diagram stamp on its first line: render it with `make docs-diagrams`"
                             % path)
             continue
         source, inputs, svg = m.groups()
-        if source == HAND_DRAWN:
-            if name in sources:
-                findings.append("%s: stamped hand-drawn but %s is beside it" % (path, sources[name].name))
-                continue
-        elif name not in sources or source != sources[name].name:
+        if source != sources[name].name:
             findings.append("%s: stamped from %s, which is not the source beside it" % (path, source))
             continue
         if inputs_hash(visuals, source, light, dark) != inputs:
-            what = "its source, the shared config or the palette changed" if source != HAND_DRAWN else \
-                "the palette or the pipeline changed"
-            findings.append("%s: out of date with %s (%s since it was rendered): run `make docs-diagrams`"
-                            % (path, source, what))
+            findings.append("%s: out of date with %s (the source, the palette or the pipeline changed since it was "
+                            "rendered): run `make docs-diagrams`" % (path, source))
         if hashlib.sha256(body.encode()).hexdigest() != svg:
             findings.append("%s: edited after it was rendered (the file does not hash to its stamp): edit %s and "
-                            "run `make docs-diagrams`" % (path, source if source != HAND_DRAWN else "it"))
-        elif source.endswith(".html"):
-            # A diagram-design source renders with the standard library, so check renders it again: the SVG must be
-            # exactly the drawing in the HTML, whatever the stamp says.
-            try:
-                fresh = render_html(visuals / source, name, light, dark, fonts_dir)
-            except Fail as e:
-                findings.append("%s: %s" % (path, e))
-                continue
-            if fresh != body:
-                findings.append("%s: not the rendering of %s: run `make docs-diagrams`" % (path, source))
+                            "run `make docs-diagrams`" % (path, source))
+            continue
+        # The render needs only the standard library, so check renders the source again: the SVG must be exactly
+        # the drawing in the HTML, whatever the stamp says.
+        try:
+            fresh = render_html(visuals / source, name, light, dark, fonts_dir)
+        except Fail as e:
+            findings.append("%s: %s" % (path, e))
+            continue
+        if fresh != body:
+            findings.append("%s: not the rendering of %s: run `make docs-diagrams`" % (path, source))
     return findings
 
 
@@ -195,35 +168,26 @@ def norm_colour(c):
     return c
 
 
-def palette_style(svg_id, light, dark, fonts_dir, fonts=FONTS):
+def palette_style(svg_id, light, dark, fonts_dir):
     def block(p):
         return "".join("--clr-%s:%s;" % kv for kv in p.items())
     faces = "".join(
         '@font-face{font-family:"%s";font-weight:%d;font-style:normal;src:url(data:font/woff2;base64,%s) '
         'format("woff2");}' % (fam, w, base64.b64encode((fonts_dir / f).read_bytes()).decode())
-        for fam, w, f in fonts)
+        for fam, w, f in FONTS)
     sel = "#" + svg_id
     return ('<style id="clr-palette">%s%s{%scolor-scheme:light dark;}'
             "@media (prefers-color-scheme: dark){%s{%s}}</style>" % (faces, sel, block(light), sel, block(dark)))
 
 
-def post_process(svg, svg_id, light, dark, fonts_dir, origin, mermaid=True):
-    """The rendered SVG with palette variables, the palette block, a sized root, and no stray colours."""
+def post_process(svg, svg_id, light, dark, fonts_dir, origin):
+    """The drawing with palette variables, the palette block and a sized root; a stray colour fails."""
     mapping = light_hex_to_var(light)
-    # Mermaid's own font embedding (Geist here) is replaced by the palette block's, which this pipeline controls.
-    svg = re.sub(r'<style class="[^"]*font[^"]*">.*?</style>', "", svg, flags=re.S)
-    svg = re.sub(r'<style id="clr-palette">.*?</style>', "", svg, flags=re.S)
     svg = svg.replace("\r\n", "\n")
 
     def repl(m):
         return mapping.get(norm_colour(m.group(0)), m.group(0))
     svg = COLOUR_RX.sub(repl, svg)
-    if mermaid:
-        # Unused effects Mermaid always defines (the drop shadows of its "neo" look) carry their own colours.
-        svg = re.sub(r"<filter\b[^>]*>.*?</filter>", "", svg, flags=re.S)
-        svg = re.sub(r"<defs>\s*</defs>", "", svg)
-    # Colours left in the drawing (outside style blocks) are a finding; Mermaid's stylesheet keeps rules for
-    # elements a flowchart never draws, and those are left alone.
     drawing = re.sub(r"<style\b.*?</style>", "", svg, flags=re.S)
     stray = sorted(set(COLOUR_RX.findall(drawing)))
     if stray:
@@ -241,10 +205,8 @@ def post_process(svg, svg_id, light, dark, fonts_dir, origin, mermaid=True):
     new_root = re.sub(r'\sstyle="[^"]*"', "", new_root)
     new_root = re.sub(r'\sid="[^"]*"', "", new_root)
     new_root = new_root.replace("<svg", '<svg id="%s" width="%d" height="%d"' % (svg_id, w, h), 1)
-    fonts = FONTS if mermaid else FONTS_HTML
-    svg = svg.replace(root, new_root + palette_style(svg_id, light, dark, fonts_dir, fonts), 1)
-    for need, why in (("<title", "a title (<title> first in the <svg>; accTitle: in a Mermaid source)"),
-                      ("<desc", "a description (<desc>; accDescr: in a Mermaid source)")):
+    svg = svg.replace(root, new_root + palette_style(svg_id, light, dark, fonts_dir), 1)
+    for need, why in (("<title", "a title (<title>, first in the <svg>)"), ("<desc", "a description (<desc>)")):
         if need not in svg:
             raise Fail("%s: no %s" % (origin, why))
     return svg.strip() + "\n"
@@ -274,108 +236,34 @@ def extract_svg(html, origin):
 
 
 def render_html(src, name, light, dark, fonts_dir):
-    """The SVG body (without the stamp) of a diagram-design source: its <svg>, through post_process only."""
+    """The SVG body (without the stamp) of a source: its <svg>, through post_process only."""
     svg = extract_svg(src.read_text(encoding="utf-8"), src)
-    return post_process(svg, "d-" + name, light, dark, fonts_dir, src, mermaid=False)
-
-
-def mermaid_config(visuals, light):
-    cfg = json.loads((visuals / "mermaid.json").read_text(encoding="utf-8"))
-
-    def sub(v):
-        if isinstance(v, dict):
-            return {k: sub(x) for k, x in v.items()}
-        if isinstance(v, str) and v.startswith("clr-") and v[4:] in light:
-            return light[v[4:]]
-        return v
-    cfg = sub(cfg)
-    cfg["themeCSS"] = (visuals / "theme.css").read_text(encoding="utf-8")
-    return cfg
-
-
-def with_classes(visuals, source_text, light):
-    """The source with the shared node classes appended, their clr-NAME colours as light hex."""
-    classes = (visuals / "classes.mmd").read_text(encoding="utf-8")
-    classes = re.sub(r"\bclr-([a-z0-9-]+)\b", lambda m: light.get(m.group(1), m.group(0)), classes)
-    return source_text.rstrip("\n") + "\n" + classes
+    return post_process(svg, "d-" + name, light, dark, fonts_dir, src)
 
 
 def render(visuals, css, fonts_dir, names, force):
     light, dark = palette(css.read_text(encoding="utf-8"))
-    all_sources = diagram_sources(visuals)
-    html = sorted(p for p in all_sources.values() if p.suffix == ".html")
-    sources = sorted(p for p in all_sources.values() if p.suffix == ".mmd")
-    hand = sorted(p for p in visuals.glob("*.svg") if p.stem not in all_sources)
-    if names:
-        html = [p for p in html if p.stem in names]
-        sources = [p for p in sources if p.stem in names]
-        hand = [p for p in hand if p.stem in names]
-    for src in html:
-        out = visuals / (src.stem + ".svg")
+    sources = diagram_sources(visuals)
+    unknown = sorted(set(names) - set(sources))
+    if unknown:
+        raise Fail("no source for %s in %s" % (", ".join(unknown), visuals))
+    for name, src in sorted(sources.items()):
+        if names and name not in names:
+            continue
+        out = visuals / (name + ".svg")
         new = stamp(src.name, inputs_hash(visuals, src.name, light, dark),
-                    render_html(src, src.stem, light, dark, fonts_dir))
+                    render_html(src, name, light, dark, fonts_dir))
         if force or not out.exists() or out.read_text(encoding="utf-8") != new:
             out.write_text(new, encoding="utf-8")
-            print("rendered %s -> %s" % (src, out))
-    todo = []
-    for src in sources:
-        out = visuals / (src.stem + ".svg")
-        inputs = inputs_hash(visuals, src.name, light, dark)
-        if not force and out.exists():
-            m, body = split_stamp(out.read_text(encoding="utf-8"))
-            if m and m.group(2) == inputs and hashlib.sha256(body.encode()).hexdigest() == m.group(3):
-                continue
-        text = src.read_text(encoding="utf-8")
-        for need in ("accTitle:", "accDescr"):
-            if need not in text:
-                raise Fail("%s: needs %s (the SVG's title and text description)" % (src, need))
-        todo.append((src, out, inputs))
-    for p in hand:
-        m, body = split_stamp(p.read_text(encoding="utf-8"))
-        svg_id = "d-" + p.stem
-        new = stamp(HAND_DRAWN, inputs_hash(visuals, HAND_DRAWN, light, dark),
-                    post_process(body, svg_id, light, dark, fonts_dir, p))
-        if new != p.read_text(encoding="utf-8"):
-            p.write_text(new, encoding="utf-8")
-            print("restamped %s (hand-drawn)" % p)
-    if not todo:
-        if sources:
-            print("diagrams: every Mermaid source is current")
-        return
-    if not shutil.which("npx"):
-        raise Fail("rendering Mermaid sources needs Node (npx): install Node, or render on a machine that has it")
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        font_css = tmp / "fonts.css"
-        font_css.write_text("".join(
-            '@font-face{font-family:"%s";font-weight:%d;font-style:normal;src:url(data:font/woff2;base64,%s) '
-            'format("woff2");}\n' % (fam, w, base64.b64encode((fonts_dir / f).read_bytes()).decode())
-            for fam, w, f in FONTS))
-        jobs = []
-        for src, out, _ in todo:
-            inp = tmp / src.name
-            inp.write_text(with_classes(visuals, src.read_text(encoding="utf-8"), light), encoding="utf-8")
-            jobs.append({"id": "d-" + src.stem, "input": str(inp), "output": str(tmp / (src.stem + ".raw.svg"))})
-        spec = tmp / "jobs.json"
-        spec.write_text(json.dumps({"config": mermaid_config(visuals, light), "fontCss": str(font_css),
-                                    "jobs": jobs}))
-        script = Path(__file__).resolve().parent / "render_mermaid.mjs"
-        r = subprocess.run(["npx", "-y", "-p", MERMAID_CLI, "node", str(script), str(spec)])
-        if r.returncode != 0:
-            raise Fail("the Mermaid render failed (exit %d)" % r.returncode)
-        for (src, out, inputs), job in zip(todo, jobs):
-            raw = Path(job["output"]).read_text(encoding="utf-8")
-            body = post_process(raw, job["id"], light, dark, fonts_dir, src)
-            out.write_text(stamp(src.name, inputs, body), encoding="utf-8")
             print("rendered %s -> %s" % (src, out))
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("render", help="re-render the diagrams (needs Node for Mermaid sources only)")
+    r = sub.add_parser("render", help="re-render the diagrams")
     r.add_argument("names", nargs="*", help="only these diagrams (file names without extension)")
-    r.add_argument("--force", action="store_true", help="re-render sources whose SVG is already current")
+    r.add_argument("--force", action="store_true", help="rewrite SVGs that are already current")
     sub.add_parser("check", help="fail when an SVG is not the rendering of its committed source")
     ap.add_argument("--root", default=None, help="the repository root (default: this file's)")
     args = ap.parse_args(argv)
@@ -388,9 +276,7 @@ def main(argv=None):
     try:
         if args.cmd == "render":
             render(visuals, css, fonts, set(args.names), args.force)
-            findings = check(visuals, css, fonts)
-        else:
-            findings = check(visuals, css, fonts)
+        findings = check(visuals, css, fonts)
     except Fail as e:
         print("diagrams: %s" % e, file=sys.stderr)
         return 2
