@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>What an assistant can use</title>
+  <!--
+  What an assistant can use to install and run Clearance, and what it may touch. Source of docs/visuals/ai-assistant.svg.
+  Drawn with diagram-design (profile clearance-docs); type: flowchart.
+  Checked against tools/docs/hooks.py (llms.txt, /llms/<audience>.txt, the .md copies), docs/ai/install-prompt.md
+  (rules R1 and R2) and docs/ai/docs-prompt.md. The PR for DOC-9 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Flowchart · AI assistants</p>
+    <h1>What an assistant can use</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ai-assistant-title ai-assistant-desc">
+<title id="ai-assistant-title">What an assistant can use</title>
+<desc id="ai-assistant-desc">You paste a prompt into an assistant. The assistant reads the docs: llms.txt, the index of every page; a bundle per audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it answers from those only, citing the page. With the install prompt it also acts on a test cluster you name, and only after you say yes to each change; it stops if you say the cluster is production or shares anything with production, or if your answer is unclear. A docs MCP server and a skill are coming.</desc>
+<defs>
+<marker id="m-ai-assistant-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-ai-assistant-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<!-- Arrows (drawn before the boxes) -->
+<path d="M280,144 L360,144" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
+<path d="M600,144 L680,144" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
+<path d="M800,184 L800,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
+<path d="M480,184 L480,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
+<path d="M480,312 L480,360" fill="none" stroke="#5b6570" stroke-width="3" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow-heavy)"/>
+<path d="M380,184 L380,200 Q380,208 372,208 L168,208 Q160,208 160,216 L160,232" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-ai-assistant-arrow)"/>
+<!-- Arrow labels -->
+<rect x="190" y="192" width="164.8" height="32" rx="2" fill="#f2efe9"/>
+<text x="194" y="204" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">PRODUCTION, SHARES</text>
+<text x="194" y="220" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="start" letter-spacing="0.04em">ANYTHING, OR UNCLEAR</text>
+<!-- Boxes -->
+<rect x="40" y="104" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="104" width="240" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="160" y="138.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">You</text>
+<text x="160" y="155.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">paste a prompt</text>
+<rect x="360" y="104" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="104" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="480" y="130.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">An assistant</text>
+<text x="480" y="147.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">with the install prompt</text>
+<text x="480" y="164.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or the docs prompt</text>
+<rect x="680" y="104" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="680" y="104" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="800" y="130.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The docs</text>
+<text x="800" y="147.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">llms.txt, the bundles,</text>
+<text x="800" y="164.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the .md copies</text>
+<rect x="680" y="232" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="680" y="232" width="240" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="800" y="258.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">An answer</text>
+<text x="800" y="275.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">cited to a page,</text>
+<text x="800" y="292.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">or not in the docs</text>
+<rect x="360" y="232" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="232" width="240" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="578" y1="238" x2="578" y2="248" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="582" y1="238" x2="582" y2="248" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="586" y1="238" x2="586" y2="248" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="590" y1="238" x2="590" y2="248" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="480" y="258.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hold</text>
+<text x="480" y="275.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">each change waits</text>
+<text x="480" y="292.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">for your yes</text>
+<rect x="360" y="360" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="360" y="360" width="240" height="80" rx="6" fill="#dcf0e4" stroke="#2e8b57" stroke-width="2"/>
+<path d="M580,371 l3,3 l7,-7" fill="none" stroke="#2e8b57" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="480" y="394.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Your test cluster</text>
+<text x="480" y="411.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">installed and checked</text>
+<rect x="40" y="232" width="240" height="80" rx="6" fill="#f2efe9"/>
+<rect x="40" y="232" width="240" height="80" rx="6" fill="#f6deda" stroke="#b23b2e" stroke-width="2"/>
+<rect x="258" y="241" width="14" height="3" rx="1" fill="#b23b2e"/>
+<text x="160" y="266.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Production</text>
+<text x="160" y="283.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">the install prompt stops</text>
+<!-- Key -->
+<line x1="40" y1="472" x2="920" y2="472" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="500" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="488" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="124" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<rect x="270" y="488" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="306" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="366" y="488" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="402" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Hold</text>
+<rect x="462" y="488" width="28" height="16" rx="3" fill="#dcf0e4" stroke="#2e8b57" stroke-width="1.5"/>
+<text x="498" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Clear</text>
+<rect x="565" y="488" width="28" height="16" rx="3" fill="#f6deda" stroke="#b23b2e" stroke-width="1.5"/>
+<text x="601" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Refusal</text>
+<path d="M681,496 H709" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-ai-assistant-arrow)"/>
+<text x="717" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+<path d="M810,496 H838" fill="none" stroke="#5b6570" stroke-width="3" marker-end="url(#m-ai-assistant-arrow-heavy)"/>
+<text x="846" y="500" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Cleared path</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

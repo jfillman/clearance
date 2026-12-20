@@ -4,8 +4,8 @@ name: docs
 # GitHub Pages (https://docs.clearancehq.dev/); a pull request only builds. tools/docs/check_pages.py runs first: every
 # page needs its front matter (summary, brief, audience, depth, component) and no navigation title carries a card id;
 # every diagram figure has its caption and text description, and every depth-2 page leads with one.
-# tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed source (it
-# compares the hashes the render stamps; no Node here, docs/visuals/STYLE.md).
+# tools/docs/diagrams.py check fails when an SVG in docs/visuals is not the rendering of its committed diagram-design
+# source (it renders each source again and compares the hashes the render stamps; docs/visuals/STYLE.md).
 # The build also writes /llms.txt, a Markdown copy of every page and the four bundles /llms/<audience>.txt
 # (tools/docs/hooks.py, DOC-7), prints each bundle's size, and fails when one is over 40,000 tokens (words x 1.35).
 # The docs evaluation's own tests (tools/docs/evals/evaluate_test.py: the question file, the scoring and the API backend
