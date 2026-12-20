@@ -22,7 +22,7 @@ manifests, hashes the tree, asks the Clearance core whether that tree is cleared
 holds the sync for people, or refuses). This page installs it on any Argo CD: the official `argo-cd` Helm chart or
 plain manifests. Nothing here depends on a particular platform.
 
-What the plugin is and how it decides is in [gate.md](gate.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built);
+What the plugin is and how it decides is in [gate.md](gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built);
 this page is the install, the settings, the checks and the failure modes.
 
 **What it gives you, and the guardrails on it.**
@@ -50,13 +50,13 @@ this page is the install, the settings, the checks and the failure modes.
 **The plugin alone does not stop a sync.** It renders, stamps and registers; a refusal shows as a `ComparisonError`
 and a held change as a PreSync wait, but `argocd app sync --strategy apply` skips hooks and a cleared render can be
 followed by a push. What refuses an object that no cleared grant lists is the admission policy and the Argo CD agent
-([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)). Install the plugin first, watch it, then
+([gate.md](gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)). Install the plugin first, watch it, then
 turn enforcement on.
 
 **Installing the admission policy.** The agent chart installs it: set `admission.enabled: true` and
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>` of Argo CD's application controller, for example
 `openshift-gitops/openshift-gitops-argocd-application-controller` on OpenShift GitOps). It renders in Warn; `gate.enforce:
-true` makes it Deny once the grant-expiry webhook enforces ([gate.md](gate.md#g-argo-2-the-grant-and-the-admission-policy-built)).
+true` makes it Deny once the grant-expiry webhook enforces ([gate.md](gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
 No separate installer step renders the policy.
 
 **What guards a render.** The chart and the kustomization are tenant input, so every `git`, `helm` and `kustomize` the
@@ -95,9 +95,9 @@ plugin runs is fenced in:
 
 | You need | Detail |
 |---|---|
-| **Argo CD 3.4 to 3.6** | Tested on every change under **Argo CD v3.4.6, v3.5.0, v3.5.7 and v3.6.2**: CI installs the image with the official `argo-cd` chart (10.2.2, 10.3.2, 10.11.7 and 10.18.2) and [the example values](examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](gate.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1, the versions Argo CD v3.5.0 runs, and the parity suite ([gate.md](gate.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), so on any minor other than 3.5 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
+| **Argo CD 3.4 to 3.6** | Tested on every change under **Argo CD v3.4.6, v3.5.0, v3.5.7 and v3.6.2**: CI installs the image with the official `argo-cd` chart (10.2.2, 10.3.2, 10.11.7 and 10.18.2) and [the example values](examples/argo-cd-repo-server-values.yaml) in a kind cluster, and checks that Helm, Kustomize and directory sources and the chart parameters sync and are Healthy, that a refusal, a plugin fault and a render error each show their own code, and that `/metrics` serves ([gate.md](gate/plugin.md#the-plugins-release-gates-w-34-f7), `cmp-conformance`). Other Argo CD versions are not tested. The image ships Helm v4.2.1 and kustomize v5.8.1, the versions Argo CD v3.5.0 runs, and the parity suite ([gate.md](gate/render-any-source.md#the-parity-suite)) compared its render with the repo-server's own of every Application on 3.5.0 clusters; the conformance job checks that the plugin works under each version, not that its render matches that version's own Helm. A render differs between Helm majors (a `null` in a values file, for one), so on any minor other than 3.5 run `clearance-cmp parity` against your Applications before you rely on the stamps for them. |
 | **A reachable Clearance core** | `CLEARANCE_URL`, an http(s) URL the repo-server pod can reach, ideally https terminated at a route. The core must run a release that has the deployment gate ([install.md](install.md)). The core's `NetworkPolicy` (`networkPolicy.core.from`) must allow the repo-server's namespace, and your own egress rules must let the repo-server pod reach the core and the chart repositories. |
-| **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](core.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](install.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](core.md#configuration)). |
+| **A verifier token** | The plugin registers changes, which only a **verifier** may do ([core.md](core/configuration.md#configuration), `CLEARANCE_VERIFIERS`). There is no secret to create: the plugin's identity is the **repo-server's service account**, and its credential is a *projected service-account token* with the audience `clearance` (the core's `CLEARANCE_AUDIENCE`), which the kubelet mints and rotates. The core authenticates it by TokenReview as `<namespace>/<serviceaccount>` ([install.md](install.md#install), "A caller's pod mounts its token"). So the one thing to do on the core is to list that principal as a verifier, for example `argocd/argocd-repo-server` (the chart names the account `<release>-repo-server`; the plain manifests `argocd-repo-server`). A repo-server on another cluster is a "foreign" caller: set `CLEARANCE_FOREIGN_ISSUER`, `_CLUSTER`, `_SERVICE_ACCOUNTS` and `_JWKS_URL` for one such cluster, or `CLEARANCE_FOREIGN_CLUSTERS` (chart `foreignClusters`) for several: the core trusts each cluster's issuer for only the service accounts that entry lists, and names the caller `<cluster>/<namespace>/<serviceaccount>`, for example `eks-prod/argocd-apps/argocd-apps-repo-server` ([core.md](core/configuration.md#configuration)). |
 | **The gitops repository** | Argo CD fetches it as the plugin's source, with its own credentials. The sidecar mounts **no** repository credential. The AppProject's `sourceRepos` must list it as for any Application. |
 | **The images** | `ghcr.io/jfillman/clearance-cmp:vX.Y.Z` (linux/amd64 and arm64, signed, with an SBOM; pin it by digest) and, for the PreSync wait, `ghcr.io/jfillman/clearance-wait:vX.Y.Z`. `doctor` is in the first release after 0.52.2. |
 | **A kernel with Landlock (recommended)** | For the filesystem sandbox that keeps the clearance token out of a render step's reach: Linux 5.13 or later with `landlock` among the active LSMs (`cat /sys/kernel/security/lsm` on the node, or `doctor`'s `fs-sandbox` line; Ubuntu's and Fedora's stock kernels enable it, check other node images), and a container seccomp profile that allows `landlock_create_ruleset`, `landlock_add_rule` and `landlock_restrict_self` (containerd's and Docker's `RuntimeDefault` do). Nothing to install. Without it renders still work, unprotected, and `doctor` warns. |
@@ -216,7 +216,7 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   namespace-scoped instance, set `argocd.namespace` to the instance's namespace and
   `argocd.applicationControllerServiceAccount` to `<namespace>/<instance>-argocd-application-controller`, and patch that
   instance's own `ArgoCD` resource. The admission policy exempts exactly that controller.
-- **Protecting an Application.** Use the [annotation opt-in](gate.md#annotation-opt-in-g-argo-10c-built)
+- **Protecting an Application.** Use the [annotation opt-in](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)
   (`optIn.enabled`, `clearance.<domain>/protect`): the agent switches the Application's source to the plugin. Without
   it, switch the Application's source to the plugin by hand, as in [Gating one Application](#gating-one-application).
 - **Run `doctor`** in the sidecar (`oc -n openshift-gitops exec deploy/openshift-gitops-repo-server -c clearance-cmp --
@@ -266,7 +266,7 @@ For an Argo CD installed and managed by the community [Argo CD Operator](https:/
 - **The wait Job's IDs.** The example leaves `CLEARANCE_POD_IDS` at its default (UID and GID 65532 for the PreSync wait
   Job). Set `CLEARANCE_POD_IDS=platform` on the sidecar and `podSecurity.ids: platform` on the agent chart if your
   cluster assigns the IDs.
-- **Protecting an Application.** As on OpenShift GitOps: the [annotation opt-in](gate.md#annotation-opt-in-g-argo-10c-built)
+- **Protecting an Application.** As on OpenShift GitOps: the [annotation opt-in](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)
   or [Gating one Application](#gating-one-application) by hand.
 - **Run `doctor`** in the sidecar (`kubectl -n argocd exec deploy/argocd-repo-server -c clearance-cmp -- clearance-cmp
   doctor`; the operator names the Deployment `<ArgoCD name>-repo-server`).
@@ -340,7 +340,7 @@ sees. Add it to `verifiers` on the core before the first render, or the first Ap
 ### Network namespace for the render steps (optional, recommended)
 
 `helm template`, `helm dependency build` and `kustomize` can run in a private network namespace so that a tenant chart
-cannot reach the repo-server pod's loopback ([gate.md](gate.md#parameters-and-settings), "Private network
+cannot reach the repo-server pod's loopback ([gate.md](gate/plugin-settings.md#parameters-and-settings), "Private network
 namespace"). It needs a container seccomp profile that allows `unshare`/`clone` with `CLONE_NEWUSER|CLONE_NEWNET`
 (`RuntimeDefault` does not). Without it the default (`CLEARANCE_CMP_NETNS=try`) renders without the namespace and says so
 once. `doctor` reports which you have.
@@ -477,10 +477,10 @@ parameter would not do, because parameters come from values a tenant writes.
 | `CLEARANCE_CMP_MAX_RENDERS` | no | `4` | Renders at once in this sidecar (1 to 64). Others wait for a slot, inside their wall time. A render answered by the pre-render cache takes no slot. The slots are lock files under `CLEARANCE_CMP_CACHE_DIR/slots`; if that cannot be written the bound is lost with a warning and the render goes on. |
 | `CLEARANCE_CA_FILE` | no | none | A PEM file of extra root certificates (besides the system roots) for an `https` `CLEARANCE_URL` signed by a private CA. A missing or empty file stops the plugin at start. See [tls.md](tls.md#client-side). |
 | `CLEARANCE_WAIT_CA_CONFIGMAP` | no | none | A ConfigMap (key `ca.crt`) in each destination namespace that the wait Job mounts at `/etc/clearance-ca/ca.crt` as its CA. Unset, the Job trusts the system roots only. |
-| `CLEARANCE_STATUS_URL` | no | none | The base URL the wait Job reads the core's `/readyz` from: the core's `<core name>-status` Service, which keeps its endpoints while the core is not ready, so the wait can stop at once with the chain-suspect reason ([gate.md](gate.md#the-presync-wait)). Passed to the wait Job as `CLEARANCE_STATUS_URL`. An http(s) URL; set the agent chart's `waitJob.statusURL` to the same value so the admission policy admits it. Unset, the wait reads `/readyz` through `CLEARANCE_URL`. |
+| `CLEARANCE_STATUS_URL` | no | none | The base URL the wait Job reads the core's `/readyz` from: the core's `<core name>-status` Service, which keeps its endpoints while the core is not ready, so the wait can stop at once with the chain-suspect reason ([gate.md](gate/plugin.md#the-presync-wait)). Passed to the wait Job as `CLEARANCE_STATUS_URL`. An http(s) URL; set the agent chart's `waitJob.statusURL` to the same value so the admission policy admits it. Unset, the wait reads `/readyz` through `CLEARANCE_URL`. |
 | `CLEARANCE_CMP_LAST_KNOWN_GOOD` | no | `off` | `on` turns on the [last-known-good](#last-known-good-optional-off-by-default) fallback for a plugin fault or an unreachable chart host. Exactly `off` or `on`; anything else stops the plugin at start. |
 | `CLEARANCE_ARGOCD_GLOB` | no | `3.5` | The glob matcher of a Directory source's `include` and `exclude`: `3.5` for Argo CD 3.2 to 3.5 (gobwas/glob v0.2.3), `3.6` for Argo CD 3.6 (v1.0.0). Set `3.6` when the plugin runs under Argo CD 3.6; the agent chart's `argocd.globEngine` renders it. `3.5` or `3.6`, trimmed; unset, empty or blank selects `3.5`; anything else stops the plugin at start. See [the differences](#prerequisites) above. |
-| `CLEARANCE_CMP_MODE` | no | `enforce` | `record-only` registers every render with the core and records the decision it would have taken (coverage `recorded-not-gated`), and never refuses a render or adds the PreSync wait Job; nothing is counted as cleared. Exactly `enforce` or `record-only`; anything else stops the plugin at start. `doctor` reports it as a warning while it is `record-only`. See [gate.md](gate.md#record-only-mode-os-3-built-live-check-pending). |
+| `CLEARANCE_CMP_MODE` | no | `enforce` | `record-only` registers every render with the core and records the decision it would have taken (coverage `recorded-not-gated`), and never refuses a render or adds the PreSync wait Job; nothing is counted as cleared. Exactly `enforce` or `record-only`; anything else stops the plugin at start. `doctor` reports it as a warning while it is `record-only`. See [gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending). |
 | `CLEARANCE_CMP_LINK_BASE` | no | none | The web UI's base URL: a refusal links `<base>/changes/<id>`. Unset, it links the core's record, `CLEARANCE_URL/v1/clearances/<id>`. An http(s) URL with no credentials, query or fragment. |
 | `CLEARANCE_PRODUCT_DOMAIN` | **yes** | none | The product domain (N-7, [product-domain.md](product-domain.md)). **Required, no default**: unset or blank, the plugin refuses every render (`CMP-FAULT-CONFIG`, exit 2) with the lines to add, serves no last-known-good render in its place, and stays up; `doctor` fails the setting. A new install: `clearancehq.dev` with `CLEARANCE_DOMAIN_STEP=3`. An existing install: the legacy domain by name, which writes the stamp under the legacy prefix only, as before ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)). Set, the stamp's prefixes follow `CLEARANCE_DOMAIN_STEP`. The same value as the agent's `productDomain`. |
 | `CLEARANCE_DOMAIN_STEP` | with a new domain | none | The migration step, `1`, `2` or `3` (unset: `1`; ignored with the legacy domain): `1` stamps the legacy prefix, `2` both, `3` the product domain's only. A new install writes `3`, as the agent chart's `domainMigration.step`. |
@@ -709,7 +709,7 @@ repoServer:
 ```
 
 For plain manifests, add the same container, env, mount and volume to the patch. A canary sidecar
-([gate.md](gate.md#rolling-out-a-plugin-release)) mounts the same `cmp-metrics` volume with the same setting: the store
+([gate.md](gate/plugin.md#rolling-out-a-plugin-release)) mounts the same `cmp-metrics` volume with the same setting: the store
 is the one thing the two sidecars share, and it is safe to (the lock and the `version` label), unlike `/tmp`. A canary
 of a release before this one records nothing. Run `doctor` in the plugin sidecar to check the directory (`metrics`).
 The port is any free one in the pod; the repo-server's own are 8081 and 8084.
@@ -809,7 +809,7 @@ spec:
 ```
 
 **Gating a canary on the alerts.** A release goes to the canary sidecar first (`clearance-canary`,
-[gate.md](gate.md#rolling-out-a-plugin-release)); its runs carry its own `version`, so the same series judge it beside
+[gate.md](gate/plugin.md#rolling-out-a-plugin-release)); its runs carry its own `version`, so the same series judge it beside
 the default sidecar's. Before **Promote**, after the canary app was hard-refreshed on the new image, take a soak window
 (an hour, or long enough for the canary to render a few dozen times; a pre-render cache hit counts as a render, so
 hard-refresh it more than once if it is quiet) and promote only when every one of these holds for `V`, the canary's
@@ -899,7 +899,7 @@ sources) instead of one chart, pass the original sources as one JSON string:
 ```
 
 Every repository named there must be on `CLEARANCE_CHART_REPOS` (or be the Application's own source). Run
-`clearance-cmp parity` ([gate.md](gate.md#the-parity-suite)) on your Applications first; it says which ones render
+`clearance-cmp parity` ([gate.md](gate/render-any-source.md#the-parity-suite)) on your Applications first; it says which ones render
 identically to Argo CD's own repo-server.
 
 ### From an ApplicationSet
@@ -967,7 +967,7 @@ the condition reads to false in that environment's generator entry; deleting the
 off for every environment the ApplicationSet generates). Removing `plugin.name` alone does not do it: the source would
 still point at the gitops repository with plugin parameters. The Application is then an ordinary Argo CD Application
 again and the plugin is never called for it. **If the admission policy is enforcing, remove the Application's protection
-first** ([gate.md](gate.md#annotation-opt-in-g-argo-10c-built)), or objects without a stamp are refused.
+first** ([gate.md](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)), or objects without a stamp are refused.
 
 For the whole cluster: no Application may name `clearance`; then delete the `clearance-cmp` container, the `cmp-tmp` and
 `clearance-token` volumes from the repo-server (reverse the values above) and let it roll. The core keeps its records;
@@ -1083,7 +1083,7 @@ The `detail:` line is the message in the code; these are the common ones, with t
 | `fetch the chart at <tag>: git clone: ...` | The tag does not exist, the repository is private (the sidecar has **no** git credential), or the pod cannot reach the host. | Check the tag; make the chart repository readable without a credential; check egress. |
 | `refused: value file <path> resolves outside the repository` / `refused: the chart: ...` / `refused: kustomize <dir>: ...` | A symlink leaves its repository. | Replace the link with a real file. |
 | `helm template: ...: <helm's message>` / `kustomize build: ...` | The chart or kustomization does not render. A dependency that is not under `charts/`, or a remote kustomize base, fails because renders run with the network off. | Fix the chart; vendor dependencies under `charts/`; keep kustomize bases in the repository. |
-| `unsupported by the Clearance plugin (source N): <feature>` | Generic mode refuses a source feature it cannot guarantee to match Argo CD (see [gate.md](gate.md#what-fails-closed)). | Change the source, or leave that Application ungated. |
+| `unsupported by the Clearance plugin (source N): <feature>` | Generic mode refuses a source feature it cannot guarantee to match Argo CD (see [gate.md](gate/render-any-source.md#what-fails-closed)). | Change the source, or leave that Application ungated. |
 | `the render holds no objects: nothing to clear` / `the render holds N objects, more than the gate's 2000` / `two objects of one identity once the destination namespace is set` | The tree cannot be hashed. | Fix the render. |
 | `<kind> "<name>" reads differently as YAML 1.1 (the hash) and YAML 1.2 (Argo CD) ...: refusing to stamp it` | A scalar such as `yes`, `1:30` or a bare `=` is ambiguous. | Quote it. |
 | `ARGOCD_APP_REVISION "<x>" is not a commit: the plugin registers the commit Argo CD syncs` | Argo CD gave the plugin something other than a full 40-character commit id. | Refresh the Application; the plugin registers the commit Argo CD syncs, so it needs the resolved id. |
@@ -1120,9 +1120,9 @@ The order is **settings before image**:
 3. Then pin the new image (by digest), and let the repo-server roll.
 4. **Hard-refresh every gated Application once the new sidecar is ready.** Argo CD's manifest cache is keyed by the
    source and its parameters, not by the sidecar's image, so an Application keeps the previous image's render until the
-   cache expires or it is refreshed ([gate.md](gate.md#rolling-out-a-plugin-release)).
+   cache expires or it is refreshed ([gate.md](gate/plugin.md#rolling-out-a-plugin-release)).
 5. To try a release on one Application before the rest, run it as a second sidecar under the canary plugin name
-   ([gate.md](gate.md#rolling-out-a-plugin-release)): the image ships `config-canary/plugin.yaml` for it.
+   ([gate.md](gate/plugin.md#rolling-out-a-plugin-release)): the image ships `config-canary/plugin.yaml` for it.
 
 **Rollback** is the reverse: re-pin the previous image digest, wait for the repo-server, hard-refresh the Applications.
 The plugin keeps no database and a schema is not involved; the core is not changed by a sidecar rollback. A setting the
@@ -1130,7 +1130,7 @@ old image does not know is ignored. If you rolled the **settings** forward (a ne
 
 ## What the plugin does not do
 
-From [gate.md](gate.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built) and "Rendering any source":
+From [gate.md](gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built) and "Rendering any source":
 
 - **It is not a control by itself.** It renders, hashes, registers and stamps. Refusal of an unstamped or ungranted object
   is the admission policy's; the PreSync wait is not a control (`argocd app sync --strategy apply` skips hooks).
@@ -1151,4 +1151,4 @@ From [gate.md](gate.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-ar
 - **The token is hidden from render steps only where the kernel has Landlock** (`fs-sandbox=on`); elsewhere the default
   renders without the sandbox, and says so.
 - Loopback in the pod is closed to renders only where the kernel allows the namespace; `git` and `helm pull` stay outside
-  it, and the plugin's own fetch is as wide as the repository you listed. See [gate.md](gate.md#parameters-and-settings).
+  it, and the plugin's own fetch is as wide as the repository you listed. See [gate.md](gate/plugin-settings.md#parameters-and-settings).

@@ -172,8 +172,9 @@ N-3 is not built. Until it is, the agent publishes what N-3's doctor check needs
  "checkedAt": "2026-11-28T12:00:00Z"}
 ```
 
-`legacyOnlyObjects` is null when the count could not be made (`error` says why). N-3's check per cluster is: at step 1,
-both grant sets present; before step 3, `legacyOnlyObjects` falling to 0 after the plugin moves to step 2; at step 3,
+`legacyOnlyObjects` is null when the count could not be made (`error` says why). The file reports no grant sets: it
+holds the domain, the step, the groups, the legacy CRD and the legacy-only count, and nothing about which grants exist.
+N-3's check per cluster is: before step 3, `legacyOnlyObjects` falling to 0 after the plugin moves to step 2; at step 3,
 `legacyCRDPresent` false.
 
 ### Rollbacks
@@ -229,8 +230,8 @@ change, with its own release before 1.0:
    Check that a packet signed before the change still verifies (`clearance verify` on an old packet; the unit test is
    `internal/attest/product_test.go`).
 4. **Step 1, per protected cluster.** Agent chart `productDomain: D`, `domainMigration.step: 1`. The installer renders
-   `D`'s policies for step 1. Wait until `product-domain.json` shows both grant sets (the agent logs no mirror error and
-   `D`'s grants match the legacy ones).
+   `D`'s policies for step 1. Wait until the agent logs no mirror error and `D`'s grants match the legacy ones (`product-domain.json` shows no
+   grant sets; it reports the step and the legacy-only count).
 5. **Step 2.** The plugin sidecar `CLEARANCE_PRODUCT_DOMAIN=D`, `CLEARANCE_DOMAIN_STEP=2`. The agent chart's step is 2,
    and `D`'s policies are rendered for step 2. Move observe-k8s's values to `D`. Sync every protected app once (the hard
    refresh re-stamps), until `legacyOnlyObjects` is 0.

@@ -200,7 +200,7 @@ the stream starts at an anchor), so a copy and its source compare as one string 
 
 Clears the chain-suspect markers after an investigation. When the core finds a bad record it records a marker and stays
 in the chain-suspect state; a restart does not clear it. This command is how an operator clears it, with a reason that
-is kept ([The store](core.md#the-store-internalstore)).
+is kept ([The store](core/store.md#the-store-internalstore)).
 
 ```
 clearance chain clear-suspect --dsn <dsn> --reason "<text>" [--by <name>]
@@ -360,7 +360,7 @@ where the core runs, with the core's log piped in, so the core's own values are 
 Builds a Sigstore TrustedRoot JSON document from public Fulcio chains and Rekor public keys, each with its validity
 window. `attest verify --trust-root`, cosign and your pipeline's verify steps read it. Everything in the input is public
 material; nothing is read from the environment and nothing is sent anywhere. The same inputs give the same bytes
-([Trusted root](core.md#trusted-root-c-2a)).
+([Trusted root](core/tokens.md#trusted-root-c-2a)).
 
 ```
 clearance trust-root build --fulcio <chain.pem>[,uri=..][,start=..][,end=..]... \
@@ -443,7 +443,7 @@ URLs.
 | `packet revoke <pk-id> <dl-id> --reason R [--yes]` | `POST /v1/packets/{id}/deliveries/{delivery}/revoke` (admin): the credential is refused from now on, for good; prints the revoked state, when and why ([assurance.md](assurance.md#revocation)) |
 | `packet revoke-key <recipient> <kid> --reason R [--as-of T [--backdate]] [--yes]` | `POST /v1/assurance/recipients/{recipient}/keys/{kid}/revoke` (admin): a receipt signed with the key is refused at submit; `verify` fails one the core recorded at or after `--as-of`. An `--as-of` more than 24 hours back needs `--backdate` and a confirmation that says how many recorded receipts it would fail |
 | `keys revoke <kid> --reason R [--yes]` | `POST /v1/keys/{kid}/revoke` (admin): revoke a retired token signing key; `GET /v1/keys` and the statement keys stop listing it, and the statements it signed that stood are printed (revoke and reissue each) |
-| `keys rotate --ledger [--emergency --reason R] [--yes]` | `POST /v1/ledger/keys/rotate` (admin): the ledger arm of the one key-rotation command; the core mints the next log key, publishes it with its `not_before` ahead by the rotation lead, and switches then with no restart. `--emergency` starts it now (a reason is required). `--ledger` is required until the token and attestation arms land ([core.md](core.md#rotating-the-log-key)) |
+| `keys rotate --ledger [--emergency --reason R] [--yes]` | `POST /v1/ledger/keys/rotate` (admin): the ledger arm of the one key-rotation command; the core mints the next log key, publishes it with its `not_before` ahead by the rotation lead, and switches then with no restart. `--emergency` starts it now (a reason is required). `--ledger` is required until the token and attestation arms land ([core.md](core/ledger-keys.md#rotating-the-log-key)) |
 | `receipt pull`, `receipt sign`, `receipt submit` | the recipient's side, no account: read a packet under a credential, sign a receipt with your own key, send it |
 | `receipt sample --packet pk-.. --seed S [--n --stratify] --out F` | the recipient's side: `GET /v1/packets/{id}/sample`, a sample of the packet's cleared changes with an inclusion proof per record ([sampling.md](sampling.md)); check it with `clearance verify --sample F --packet <dir> --sample-record R` |
 | `verify --statement F --statement-keys K --statement-issuer I --log-keys L --witness-policy W --independent-witness N --packet DIR --status S` | check a [verification statement](statement.md) offline: the seven checks, exit 0 only when every one ran and passed (a revoked or superseded statement exits 1; a missing input is NOT CHECKED, exit 2) |
@@ -470,7 +470,7 @@ the count, state, cause, note and seqs. Then it asks `[y/N]`. Rules:
 - A change that is not holding is refused before anything is sent.
 
 **A stale sign-in.** A deployment can require a recent sign-in for tier 2 and tier 3 clears and for break-glass
-([core.md](core.md#fresh-sign-in-and-the-surface-g3-g4)). The core answers `401` `DG-AUTH-NOT-FRESH`; the CLI exits 4
+([core.md](core/tokens.md#fresh-sign-in-and-the-surface-g3-g4)). The core answers `401` `DG-AUTH-NOT-FRESH`; the CLI exits 4
 with `sign in again (clearance login): your sign-in is 22m0s old; this action needs one at most 15m0s old`. The CLI
 holds the token for up to an hour, so run `clearance login` and repeat the command.
 

@@ -34,12 +34,46 @@ nothing about Autopilot or any other platform. Source: [github.com/jfillman/clea
 | **Runtime** | May this agent make this call, now, with this budget, and what happened? | Built and deployed: the decision service (tiers and tripwires, path and field scope, narrow-only limits, CEL policy rules, policy bundles) behind `POST /access/v1/evaluation`, which answers any registered gateway that sends its request profile ([the agent path](agent-path.md)), and the hash-chained evidence record, PR provenance for the agent gates. The gateway that asks and enforces (sessions and the run tree, budgets, tool dispatch, the model proxy, the human inbox, person controls) is the caller's own; Autopilot's is the one that exists today. |
 | **Deployment** | May this change land in a protected environment, and can we prove it did so under policy? | Core built ([the deployment gate](gate.md)): changes tiered 0 to 3 from the rendered diff, cleared by policy or by named people, a 7-day TTL, a new head supersedes, `deploy.*` records. Fed by a CI provider's gate check (an integration, advisory until you make it required) and by `clearance register`; answered to GitHub Actions deployments by the App's protection rule. Not built: admission (the pulled grant and the Kyverno policy), outcome records from the Argo CD and Terraform providers. |
 
+## The life of a change
+
+One change through the deployment gate, step by step; each step links to the reference for it ([the gate's pages](gate.md)).
+
+<figure class="clr-diagram" markdown>
+![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](visuals/life-of-a-change.svg)
+<figcaption>The life of a change at the deployment gate: every step writes a record. Choose a step below for what happens in it.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+A change is described when a CI check or the Argo CD plugin registers it, which writes deploy.request. Clearance gives
+it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once. Tiers 2 and 3, or a failed
+check, hold the change until the people the tier asks for clear it: the owner, and for tier 3 someone from outside the
+owner group. Either clear writes deploy.clear. A person may deny the change, its time to live (7 days by default) may pass, or a new head may
+supersede it, and policy denies some changes outright; these write deploy.deny or deploy.expire. A cleared change is
+applied by Argo CD, which syncs the stamped objects, its outcome is reported as deploy.outcome, and the core signs an
+attestation, deploy.attestation.
+</details>
+</figure>
+
+<!-- life-of-a-change:begin (tools/docs/life_of_a_change.py) -->
+<div class="clr-life" markdown="1">
+
+1. <strong class="clr-step-name">Describe</strong>: <span class="clr-step-summary">CI or the Argo CD plugin registers the change.</span> <span class="clr-step-brief">A CI check or the Argo CD plugin sends the change to the core: the rendered manifest tree and its objects, with the repo, pull request, head commit, app and environment. The core gives it a change id and writes deploy.request.</span> <span class="clr-step-link">[The change id and what a change is](gate/subjects.md#the-change-id)</span>
+2. <strong class="clr-step-name">Tier 0 to 3</strong>: <span class="clr-step-summary">The core gives the change a tier from what the rendered diff touches.</span> <span class="clr-step-brief">The tier is the highest of anything the change touches. Docs, tests and comments are tier 0; an image bump from a trusted registry with CI green, provenance confirmed and at most 400 changed lines is tier 1; runtime shape is tier 2; secrets, RBAC and the clearance.yaml itself are tier 3. Policy can also deny a change outright.</span> <span class="clr-step-link">[Tiers at the deployment boundary](gate/design.md#tiers-at-the-deployment-boundary)</span>
+3. <strong class="clr-step-name">Cleared by policy</strong>: <span class="clr-step-summary">Tier 0 or 1 is cleared at once when every check holds.</span> <span class="clr-step-brief">No person is asked. Tier 0 needs the render check to be ok; tier 1 needs CI green, provenance confirmed and the line limit. If a check fails the change becomes tier 2. The core writes deploy.clear.</span> <span class="clr-step-link">[Who clears, and how](gate/design.md#who-clears-and-how)</span>
+4. <strong class="clr-step-name">Hold</strong>: <span class="clr-step-summary">Tier 2 or 3, or a failed check, waits for people.</span> <span class="clr-step-brief">A holding change waits for the people its tier names. It expires after seven days by default, and a new head supersedes it. When a provider cannot reach the core, the outage policy says what it does with the change.</span> <span class="clr-step-link">[The state machine](gate/exceptions.md#the-state-machine)</span>
+5. <strong class="clr-step-name">Cleared by people</strong>: <span class="clr-step-summary">One owner for tier 2; for tier 3 two people, one from outside the owner group.</span> <span class="clr-step-brief">The people are never the proposer or anyone else behind the change, such as the authors and mergers of the source pull requests. Approvers are distinct people, never automation. Each clearance is a deploy.clear record.</span> <span class="clr-step-link">[Tier 3 approvers are people](gate/people.md#tier-3-approvers-are-people-c-14-built)</span>
+6. <strong class="clr-step-name">Refused</strong>: <span class="clr-step-summary">A person denies it, its time passes, or a new head supersedes it.</span> <span class="clr-step-brief">Policy also denies some changes outright. Each refusal is a record, deploy.deny or deploy.expire, and a refused change is not applied.</span> <span class="clr-step-link">[The state machine](gate/exceptions.md#the-state-machine)</span>
+7. <strong class="clr-step-name">Apply</strong>: <span class="clr-step-summary">Argo CD syncs the objects the plugin stamped with the grant.</span> <span class="clr-step-brief">The plugin stamps each rendered object with the tree and the grant; the agent makes the grant active; the admission policy admits a write to a protected namespace only under an active grant; and the PreSync wait holds a tree nobody cleared.</span> <span class="clr-step-link">[The Argo CD plugin and the PreSync wait](gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built)</span>
+8. <strong class="clr-step-name">Report</strong>: <span class="clr-step-summary">The outcome of the sync is reported to the core.</span> <span class="clr-step-brief">The Argo CD agent posts deploy.outcome for the sync, and the core signs a deploy.attestation bound to what was cleared. A Terraform plan reports its outcome through POST /v1/clearances/&#123;id&#125;/outcome.</span> <span class="clr-step-link">[The Argo CD agent](gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built)</span>
+9. <strong class="clr-step-name">The evidence chain</strong>: <span class="clr-step-summary">Every step is one record in the hash-chained evidence chain.</span> <span class="clr-step-brief">Describe, clear, deny, expire, outcome and attestation each append a record to the chain, and a verifier can check the chain offline from an evidence packet.</span> <span class="clr-step-link">[The evidence record](evidence.md)</span>
+
+</div>
+<!-- life-of-a-change:end -->
+
 ## What is where
 
 Clearance is one Go module and one binary, `clearance` ([core.md](core.md)).
 
 - **The decision service** (`internal/decide`, `internal/scope`, `internal/docscope`): the rules, core plus each
-  deployment's [policy bundles](core.md#policy-bundles). Anything that fails to evaluate denies.
+  deployment's [policy bundles](core/decisions-and-auth.md#policy-bundles). Anything that fails to evaluate denies.
 - **Definitions as a subject** (`internal/profile`, `internal/definitions`, `internal/review`): validating an agent
   definition, deciding each cluster pin, and tiering a definition change. The definitions themselves, their schema
   and the loader are Autopilot's.
