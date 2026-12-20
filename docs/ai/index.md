@@ -55,7 +55,7 @@ and recorded, is the product itself: see [the agent path](../agent-path.md) and 
 | `llms.txt` | [`/llms.txt`](https://docs.clearancehq.dev/llms.txt) | An index of every page, with its summary, by audience ([llmstxt.org](https://llmstxt.org/) layout) | Available |
 | Bundles by audience | `/llms/evaluate.txt`, `/llms/operate.txt`, `/llms/author.txt`, `/llms/audit.txt` | One file with the pages for one audience, short pages in full and long reference pages as a summary and a link; it opens with the release it was built for | Available |
 | Markdown copies | Any page's address with `.md`, such as `/install.md`; the **Copy as Markdown** button on every page | One page, as text, with each diagram replaced by its description | Available |
-| [The install prompt](install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; an automated run is coming |
+| [The install prompt](install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant; an automated run is coming |
 | [The docs prompt](docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; checked by hand with twelve questions; a scored evaluation is coming |
 | A docs MCP server | | Let an assistant search the docs offline, from the `clearance` binary | Coming |
 | A skill | | Operating Clearance as a packaged skill | Coming |
