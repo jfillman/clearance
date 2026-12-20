@@ -1,0 +1,1120 @@
+package gate // import "github.com/jfillman/clearance/sdk/gate"
+
+Package gate is the Go gate SDK (SDK-3): what a deployment gate needs to put a
+change through Clearance, so a gate author writes only what is particular to
+the gate. The author implements Gate (Describe and Provenance, and optionally
+Applier); the package owns everything protocol-shaped:
+
+  - the change description and its canonical hashing (the merkle/1 root,
+    item inclusion proofs), the reference implementation itself and not a copy,
+    held to the golden vectors in schemas/vectors;
+  - registering the change (POST /v1/clearances) and waiting on it (the
+    resumable long-poll), where a timeout or a lost connection is never a
+    decision;
+  - verifying the clearance token against the core's keys (GET /v1/keys, cached
+    and refetched once for an unknown key id) and verifying a signed grant feed
+    with the same keys;
+  - workload sign-in: a projected Kubernetes service-account token, GitHub
+    Actions OIDC, GitLab CI OIDC;
+  - the outage rule: the client's outage policy, then the gate's action for a
+    known tier and hold for an unknown one;
+  - a durable outbox for the gate's reports (deploy.exception, deploy.degraded):
+    one fsynced file per report, replayed in order, never disabled.
+
+A gate, end to end:
+
+    r, err := gate.New(gate.Config{
+    	Core:      gate.ClientOptions{BaseURL: url, Token: gate.ServiceAccountToken(""), Provider: "db-gate"},
+    	OutboxDir: "/var/lib/db-gate/outbox",
+    })
+    if err != nil {
+    	return err // no outbox, a bad URL, a looser outage table
+    }
+    res, err := r.Run(ctx, myGate) // flush the outbox, describe, register, wait, verify, Apply
+    switch {
+    case errors.Is(err, gate.ErrNoDecision): // ctx ended first: nothing was decided, nothing may land
+    case err != nil:                         // refused, malformed, or the token did not verify: nothing may land
+    case res.Proceed:                        // cleared (res.Grant.Claims), or allowed under the outage rule (res.Grant.Degraded)
+    default:                                 // decided, and not cleared: res.State says how
+    }
+
+The change description's types are aliases of the core's (internal/describe),
+and the client's types are aliases of package client's, so a value means the
+same thing on both sides. Until the core loads kind packs (SDK-2) it registers
+the two built-in kinds only: a description of manifest-tree or terraform-plan
+is registered through the request the core takes today, and any other kind is
+ErrKindNotRegistrable. docs/gate-sdk.md is the guide.
+
+Stability: Beta (docs/consumers.md): usable and kept working, but the exported
+API may change in a minor release with a CHANGELOG entry and no deprecation
+period.
+
+CONSTANTS
+
+const (
+	RootMerkle1 = describe.RootMerkle1
+	RootTree1   = describe.RootTree1
+	RootPlan1   = describe.RootPlan1
+
+	OpCreate  = describe.OpCreate
+	OpUpdate  = describe.OpUpdate
+	OpDelete  = describe.OpDelete
+	OpReplace = describe.OpReplace
+)
+    Root functions and item ops, as the description names them.
+
+const (
+	KindManifestTree  = "manifest-tree"
+	KindTerraformPlan = "terraform-plan"
+)
+    The built-in kinds the core registers today (internal/kinds).
+
+const DefaultGitLabTokenVariable = "CLEARANCE_ID_TOKEN"
+    DefaultGitLabTokenVariable is the CI variable a GitLab job's id_tokens entry
+    names by convention.
+
+const DefaultIssuer = "clearance"
+    DefaultIssuer is the clearance tokens' iss when the core sets no
+    CLEARANCE_TOKEN_ISSUER.
+
+const DefaultServiceAccountTokenPath = "/var/run/secrets/tokens/clearance"
+    DefaultServiceAccountTokenPath is where a projected, audience-bound
+    service-account token is mounted by convention.
+
+
+VARIABLES
+
+var (
+	ErrUnknownKey     = token.ErrUnknownKey
+	ErrSignature      = token.ErrSignature
+	ErrExpired        = token.ErrExpired
+	ErrReplay         = token.ErrReplay
+	ErrDigestMismatch = token.ErrDigestMismatch
+	ErrFeedReplay     = token.ErrFeedReplay
+	ErrFeedCluster    = token.ErrFeedCluster
+	ErrFeedIncomplete = token.ErrFeedIncomplete
+)
+    The verification errors, told apart with errors.Is. Every one of them means:
+    do not act on this token or feed.
+
+var ErrKindNotRegistrable = errors.New("gate: the core registers manifest-tree and terraform-plan changes only")
+    ErrKindNotRegistrable is a description of a kind the core cannot register
+    yet: until the core loads kind packs (SDK-2), POST /v1/clearances takes the
+    two built-in kinds only, manifest-tree and terraform-plan.
+
+var ErrNoDecision = errors.New("gate: no decision")
+    ErrNoDecision is a wait the caller's context ended before the core decided:
+    nothing was decided, and nothing may land. It wraps the context's error.
+
+
+FUNCTIONS
+
+func Canonical(v any) ([]byte, error)
+    Canonical is v's canonical JSON: keys sorted by code point, no whitespace,
+    floats as Python's repr, only quote, backslash and control characters
+    escaped (docs/change-description.md, Canonicalization).
+
+func CanonicalJSON(raw []byte) ([]byte, error)
+    CanonicalJSON is the canonical form of a JSON text, with its number literals
+    kept as written.
+
+func FactsDigest(facts map[string]any) (string, error)
+    FactsDigest is the merkle/1 facts digest F, hex (the digest of {} when there
+    are none).
+
+func ItemDigest(it Item) (string, error)
+    ItemDigest is an item's merkle/1 digest, hex.
+
+func Root(items []Item, facts map[string]any) (string, error)
+    Root is the merkle/1 root of items and facts: what a merkle/1 description's
+    subject.root must be.
+
+func VerifyItem(root string, it Item, inc Inclusion) error
+    VerifyItem checks an item's inclusion proof (Description.ProveItem) against
+    a merkle/1 root.
+
+
+TYPES
+
+type Applier interface {
+	Apply(ctx context.Context, g Grant) error
+}
+    Applier is optional: a Gate that also lands the change. Run calls Apply only
+    when the change may land: cleared with a verified token, or allowed by the
+    outage rule (Grant.Degraded).
+
+type Change = client.Change
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+type Claims = token.Claims
+    Claims are what a verified clearance token says.
+
+type ClearanceAnswer = client.ClearanceAnswer
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+type ClientOptions = client.Options
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+type Config struct {
+	// Core is the client's options: BaseURL, Token (a sign-in from this package), Provider (required: the registered
+	// provider the gate's reports are written as), and the outage policy's timeouts, retries and breaker.
+	Core ClientOptions
+	// OutboxDir is the durable outbox's directory, required: it must exist and be writable. It cannot be disabled. It
+	// must outlive the job (a volume, or a CI cache the next run restores): a report not sent yet waits only there.
+	OutboxDir string
+	// Issuer is the tokens' iss the gate accepts; default DefaultIssuer.
+	Issuer string
+	// Outage is the gate's action per tier while the core is unreachable. It may only tighten the baseline
+	// (allow-and-record for tiers 0 and 1, hold for 2 and 3): allow-and-record for tier 2 or 3 is refused. A change's
+	// own outage action from the core tightens it again.
+	Outage map[int]OutageAction
+	// Now is the clock (tests); default time.Now.
+	Now func() time.Time
+}
+    Config configures a Runner.
+
+type DescribedBy = describe.DescribedBy
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type Description = describe.Description
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type Destination struct {
+	Cluster     string
+	Environment string
+	Workspace   *Workspace
+}
+    Destination is where a report's change landed: a cluster and environment,
+    or for a Terraform plan, which has no cluster, the workspace. Never both.
+
+type Envelope = token.Envelope
+    Envelope is a DSSE envelope: a token as Feed.Match takes it.
+
+type Feed = token.Feed
+    Feed is a verified grant feed; FeedOptions are what VerifyFeed checks it
+    against (Issuer is filled from Config when empty; Cluster is required).
+
+type FeedOptions = token.FeedOptions
+    Token and grant-feed types: aliases of the core's (internal/token).
+
+type Gate interface {
+	// Describe is the change: its subject, target and items. A merkle/1 subject's root is the gate's to compute
+	// (Root); tree/1 and plan/1 roots are the digests the gate holds.
+	Describe(ctx context.Context) (Description, error)
+	// Provenance is who proposed the change and what checked it.
+	Provenance(ctx context.Context) (Provenance, error)
+}
+    Gate is what a gate author writes (refinement 11): what the change is,
+    and where it came from.
+
+type Grant struct {
+	ChangeID string // "" when the change was never registered
+	Tier     int    // -1 when the tier is unknown
+	// Claims are the verified token's claims; nil when Degraded.
+	Claims *Claims
+	// Token is the token as the core served it; nil when Degraded.
+	Token *TokenView
+	// Degraded is true when the core could not be reached and the outage rule allowed the change (allow-and-record):
+	// a deploy.degraded report is in the outbox.
+	Degraded bool
+}
+    Grant is what Apply gets: a cleared change and its verified token, or a
+    change the outage rule let through.
+
+type Inclusion = describe.Inclusion
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type Item = describe.Item
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type ObjectRef struct {
+	APIVersion, Kind, Namespace, Name string
+	Rendered                          string
+	Grant                             string
+}
+    ObjectRef is a Kubernetes object an exception names: its identity, and the
+    rendered hash and grant when known.
+
+type OutageAction string
+    OutageAction is what a gate does with a change while it cannot reach the
+    core (docs/gate.md, The outage policy).
+
+const (
+	// OutageAllowAndRecord lets the change land and records what was done (deploy.degraded) once the core answers.
+	OutageAllowAndRecord OutageAction = "allow-and-record"
+	// OutageHold lands nothing until the core is back.
+	OutageHold OutageAction = "hold"
+)
+type Provenance struct {
+	// Proposer is the principal that proposed the change (user:<name>); required.
+	Proposer string
+	// ProposerKind is person (the default), agent, system or unknown (docs/gate.md, Proposer kinds).
+	ProposerKind string
+	// ProvenanceReason and UnvouchedCommits: only with ProposerKind unknown (docs/gate.md, Unvouched commits).
+	ProvenanceReason string
+	UnvouchedCommits []string
+	// Source is the people behind the change: the source pull requests' authors and mergers and the promoter.
+	Source *SourcePeople
+	// Agent and TaskID name the agent and the run, when an agent proposed the change.
+	Agent  string
+	TaskID string
+	// Checks are the verifier's check results (ci, provenance, render, admission: docs/gate.md); nil sends none.
+	Checks map[string]string
+}
+    Provenance is what a registration says about where a change came from,
+    beside its description.
+
+type Report struct {
+	Principal   string
+	Target      string
+	Result      string
+	App         string
+	Destination Destination
+	ChangeID    string
+	Detail      string
+	DetectedAt  time.Time
+}
+    Report is what every exception carries: who made the change (Principal),
+    what it touched (Target, free text such as an object's path), what happened
+    (Result), the app when known, where it landed, and optionally the change it
+    concerns (ChangeID, ch-...), a Detail and when it was detected.
+
+type Result struct {
+	// Change is the change as last seen from the core; nil when it was never registered.
+	Change *Change
+	// State is the change's final state (cleared, denied, expired, superseded, exception, degraded), or "" when the
+	// outage rule decided.
+	State string
+	// Proceed says the change may land: cleared with a verified token, or allowed by the outage rule.
+	Proceed bool
+	// Grant is set when Proceed is.
+	Grant *Grant
+	// Applied says Apply ran and returned nil.
+	Applied bool
+}
+    Result is what Run decided.
+
+type Runner struct {
+	// Has unexported fields.
+}
+    Runner puts changes through the core for one gate. It is safe for concurrent
+    use.
+
+func New(cfg Config) (*Runner, error)
+    New checks cfg, opens the outbox and builds the client. It makes no call
+    to the core: call Flush (Run does) to send what a previous run left in the
+    outbox.
+
+func (r *Runner) DigestMismatch(ctx context.Context, rep Report, expected, observed string) error
+    DigestMismatch reports that what was applied is not what was cleared:
+    rep.ChangeID names the change, expected and observed are the two digests.
+    The core moves the change to exception and revokes its token.
+
+func (r *Runner) Drift(ctx context.Context, rep Report, addresses []string, objects []ObjectRef) error
+    Drift reports what drifted: Terraform addresses or Kubernetes objects (at
+    least one of them).
+
+func (r *Runner) Flush(ctx context.Context) error
+    Flush sends the outbox's reports in the order they were written. A report
+    the core recorded (or had recorded: a replay is de-duplicated on its
+    source.event_id) leaves the outbox; one it refused for good (a 4xx other
+    than 429) moves to rejected/ and the error names it; an outage, a rate limit
+    or ctx ending stops the flush and leaves the rest for the next one. Run
+    flushes at its start, whenever the core answers again after an outage and,
+    briefly, before it returns; a gate should also flush at start and from time
+    to time.
+
+func (r *Runner) OutOfBand(ctx context.Context, rep Report, objects []ObjectRef) error
+    OutOfBand reports live objects with no grant, or a hash no grant lists.
+
+func (r *Runner) Register(ctx context.Context, d *Description, p Provenance) (*Change, error)
+    Register describes nothing itself: it registers d with p through POST
+    /v1/clearances and returns the change. It retries through a core outage
+    until ctx ends (registering is idempotent).
+
+func (r *Runner) Run(ctx context.Context, g Gate) (*Result, error)
+    Run puts one change through: it sends what the outbox holds, describes the
+    change, registers it, waits for the core's decision, verifies the token
+    of a cleared change and, when g is an Applier, applies it. While the core
+    cannot be reached it follows the outage rule: an unknown tier is held;
+    a known tier gets OutageAction. A change allowed under the rule is applied
+    as a degraded Grant and a deploy.degraded allow report is put in the outbox;
+    a held change whose ctx ends while the core is still unreachable gets a
+    deploy.degraded deny report. A held change returns ErrNoDecision when ctx
+    ends: nothing may land.
+
+    Before it returns, Run tries once more, for a few seconds and whether or
+    not ctx has ended, to send what the outbox holds (a deploy.degraded report
+    of this run included); what it cannot send stays in OutboxDir, which must
+    outlive the job for the report to reach the core (docs/gate-sdk.md).
+
+func (r *Runner) UntracedApply(ctx context.Context, rep Report, actor string) error
+    UntracedApply reports a write no deploy.outcome explains, naming the
+    principal behind it.
+
+func (r *Runner) VerifyFeed(ctx context.Context, raw []byte, opts FeedOptions) (*Feed, error)
+    VerifyFeed checks a signed grant feed (the DSSE envelope's JSON, as GET
+    /v1/grant-feeds/{cluster} serves it) against the core's keys: the signature,
+    the issuer (opts.Issuer, or Config.Issuer when empty), the cluster, the
+    sequence within its epoch (opts.MinSeq, opts.Epoch: what the reader accepted
+    last) and freshness. Matching the tokens served beside it is Feed.Match.
+
+func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Description, tv *TokenView) (*Claims, error)
+    VerifyToken checks a clearance token, as the core served it for changeID,
+    against the core's keys and against what the gate described: the signature,
+    the issuer, expiry, the nonce (the one the core served beside it),
+    the change id, the commit, the target (scope, environment, app) and
+    the subject's root (tree_root for manifest-tree, plan_digest for
+    terraform-plan).
+
+func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, error)
+    Wait waits for changeID to leave the holding state and returns its answer,
+    with its token when it is cleared. Any transport failure or core outage is
+    waited out and the long-poll resumed; a long-poll that ends with no change
+    is asked again. Only the core decides: when ctx ends first the error is
+    ErrNoDecision.
+
+type Source = describe.Source
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type SourcePeople = client.SourcePeople
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+type Subject = describe.Subject
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type Target = describe.Target
+    The change description (SDK-1, schemas/change-description.schema.json,
+    docs/change-description.md): aliases of the core's own types, so a
+    Description has the core's methods (Validate, VerifyRoot, ProveItem,
+    Summarize, MarshalCanonical) and means what the core reads.
+
+type TokenSource = client.TokenSource
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+func GitHubActionsToken(audience string) TokenSource
+    GitHubActionsToken is a GitHub Actions job's OIDC ID token for audience,
+    fetched from the runner's token endpoint (ACTIONS_ID_TOKEN_REQUEST_URL and
+    _TOKEN; the job needs `permissions: id-token: write`). A token is kept until
+    a minute before its exp and fetched again after.
+
+func GitLabCIToken(variable string) TokenSource
+    GitLabCIToken is a GitLab CI job's OIDC ID token, read from the variable its
+    `id_tokens:` entry declares (with the audience the core expects). variable
+    "" is DefaultGitLabTokenVariable. An unset or empty variable is an error.
+
+func ServiceAccountToken(path string) TokenSource
+    ServiceAccountToken is a projected Kubernetes service-account token,
+    re-read on every request (the kubelet rotates it in place). path "" is
+    DefaultServiceAccountTokenPath.
+
+type TokenView = client.TokenView
+    The client's types the SDK's API uses: aliases of package client's, so the
+    example and any gate need import only this package.
+
+type Workspace struct {
+	Backend, Key, Name string
+}
+    Workspace is a Terraform workspace: backend type, state key, workspace name.
+
+
+==== github.com/jfillman/clearance/client.Change
+package client // import "github.com/jfillman/clearance/client"
+
+type Change struct {
+	ID           string `json:"id"`
+	App          string `json:"app"`
+	Env          string `json:"env"`
+	Cluster      string `json:"cluster"`
+	Repo         string `json:"repo"`
+	PR           int64  `json:"pr"`
+	Head         string `json:"head"`
+	Base         string `json:"base"`
+	Proposer     string `json:"proposer"`
+	ProposerKind string `json:"proposer_kind"`
+	// Enforcement is "record-only" on the answer to a record-only registration: State and Tier are what the change
+	// would have had, and no change was opened.
+	Enforcement string  `json:"enforcement,omitempty"`
+	Agent       *string `json:"agent"`
+	TaskID      *string `json:"task_id"`
+	// Source is the people behind the change as registered; nil for a change registered without them.
+	Source *SourcePeople `json:"source,omitempty"`
+	// AlsoBehind is who else is excluded from clearing it, added after the first registration. PeopleNotes counts the
+	// deploy.people records and RefusalNotes the deploy.refuse records written for the change, each bounded apart.
+	AlsoBehind       []BehindPerson    `json:"also_behind,omitempty"`
+	PeopleNotes      int               `json:"people_notes,omitempty"`
+	RefusalNotes     int               `json:"refusal_notes,omitempty"`
+	Owner            string            `json:"owner"`
+	Protected        bool              `json:"protected"`
+	TreeDigest       string            `json:"tree_digest"`
+	Subject          *ChangeSubject    `json:"subject"`
+	Paths            []string          `json:"paths"`
+	LinesChanged     int64             `json:"lines_changed"`
+	Objects          []ObjectChange    `json:"objects"`
+	Checks           map[string]string `json:"checks"`
+	PolicyVersion    string            `json:"policy_version"`
+	RepoPolicyDigest *string           `json:"repo_policy_digest"`
+	PolicyRef        string            `json:"policy_ref,omitempty"`
+	Admission        *Admission        `json:"admission,omitempty"`
+	Tier             int               `json:"tier"`
+	Reasons          []Reason          `json:"reasons"`
+	Requirement      *Requirement      `json:"requirement"`
+	State            string            `json:"state"`
+	CreatedAt        string            `json:"created_at"`
+	UpdatedAt        string            `json:"updated_at"`
+	ExpiresAt        string            `json:"expires_at"`
+	RegisteredBy     string            `json:"registered_by"`
+	Approvals        []Approval        `json:"approvals"`
+	ClearedBy        *string           `json:"cleared_by"`
+	DecidedAt        *string           `json:"decided_at"`
+	DenyReason       *string           `json:"deny_reason"`
+	DeniedBy         *string           `json:"denied_by"`
+	SupersededBy     *string           `json:"superseded_by"`
+	Deployments      []Deployment      `json:"deployments"`
+	Outcome          *ChangeOutcome    `json:"outcome,omitempty"`
+	Target           string            `json:"target"`
+	ObjectsCount     int               `json:"objects_count"`
+	PathsCount       int               `json:"paths_count"`
+	// Outage is allow-and-record or hold: what a provider does with the change while the core is unreachable.
+	Outage string `json:"outage,omitempty"`
+	// OperationalClass is what the change does, apart from its tier (I-1): one or more of availability, privilege,
+	// data-integrity, security-boundary, credential-exposure, or ["none"]; ClassMapping is the mapping version.
+	OperationalClass []string `json:"operational_class,omitempty"`
+	ClassMapping     string   `json:"class_mapping,omitempty"`
+	// Ended is the record that moved the change to degraded or exception.
+	Ended *Ended `json:"ended,omitempty"`
+	// EvidenceWait is set while an approved tier 3 change waits for evidence to be checkpointed (C-3).
+	EvidenceWait *EvidenceWait `json:"evidence_wait,omitempty"`
+}
+    Change is a change on record.
+
+
+==== github.com/jfillman/clearance/client.ClearanceAnswer
+package client // import "github.com/jfillman/clearance/client"
+
+type ClearanceAnswer struct {
+	ID         string  `json:"id"`
+	State      string  `json:"state"`
+	App        string  `json:"app"`
+	Env        string  `json:"env"`
+	Cluster    string  `json:"cluster"`
+	Repo       string  `json:"repo"`
+	PR         int64   `json:"pr"`
+	Head       string  `json:"head"`
+	TreeDigest string  `json:"tree_digest"`
+	Tier       int     `json:"tier"`
+	ClearedBy  *string `json:"cleared_by"`
+	TaskID     *string `json:"task_id"`
+	ExpiresAt  string  `json:"expires_at"`
+	// Outcome is what the deploy reported for the change (null before one did).
+	Outcome *ChangeOutcome `json:"outcome"`
+	Token   *TokenView     `json:"token"`
+}
+    ClearanceAnswer is a change's state and its live clearance token
+    (gate.ClearanceAnswer).
+
+
+==== github.com/jfillman/clearance/client.Options
+package client // import "github.com/jfillman/clearance/client"
+
+type Options struct {
+	// BaseURL is the core's URL (http://clearance-core.clearance-system:8080). A path prefix is kept.
+	BaseURL string
+	// Token gives the bearer token, asked for on every request. Nil sends none (only /healthz and /readyz work).
+	Token TokenSource
+	// Provider is the registered provider name RecordRequest.Provider defaults to.
+	Provider string
+	// ProviderVersion is this provider's release (X.Y.Z). With Provider set, every call carries it as
+	// `Clearance-Provider: <Provider>/<ProviderVersion>`, and a core whose compatibility table does not accept it refuses the
+	// call with 412 and code provider_version_unsupported (ErrProviderVersion). "" sends no header.
+	ProviderVersion string
+	// OnBehalfOfHeader is the header the core reads a delegate's person from; default DefaultOnBehalfOfHeader.
+	OnBehalfOfHeader string
+	// Timeout bounds each attempt (connect, send, the whole answer read). Default 250 ms.
+	Timeout time.Duration
+	// Retries is how many times a retryable failure is retried; default 1, negative is none.
+	Retries int
+	// RetryBackoff is the base wait before a retry: retry n waits a random time in [b/2, b] with b =
+	// RetryBackoff*2^(n-1), at most RetryBackoffMax ("equal jitter", so callers that failed together do not retry
+	// together). Zero, the default, retries at once (the gate's 250 ms outage policy). The caller's context bounds it.
+	RetryBackoff time.Duration
+	// RetryBackoffMax caps one wait; default 8 times RetryBackoff.
+	RetryBackoffMax time.Duration
+	// BreakerThreshold is how many consecutive unavailable calls open the breaker; default 5, negative is none.
+	BreakerThreshold int
+	// BreakerCooldown is how long an open breaker fails calls fast before one probe goes through; default 5 s.
+	BreakerCooldown time.Duration
+	// MaxResponseBytes caps an answer's body; default 4 MiB.
+	MaxResponseBytes int64
+	// StrictResponses restores strict response decoding: an answer with a field this client does not know is
+	// ErrBadResponse. Off by default, so a client keeps working against a newer core that has added fields to its
+	// answers. Either way a value of the wrong JSON type and data after the JSON value are
+	// ErrBadResponse; tolerance covers unknown fields only.
+	StrictResponses bool
+	// AllowUnknownFields is ignored.
+	//
+	// Deprecated: unknown response fields are now tolerated by default; see StrictResponses. The field remains so
+	// existing code that sets it still compiles.
+	AllowUnknownFields bool
+	// CAFile is a PEM file of extra root certificates (a private in-cluster CA) trusted besides the system roots, for
+	// an https BaseURL. "": the system roots only. The server is always verified; there is no skip. Ignored when
+	// HTTPClient is set (that client carries its own trust).
+	CAFile string
+	// HTTPClient is the transport. Default: a client of its own with keep-alives, no proxy from the environment
+	// and no redirects (a bearer token never follows one).
+	HTTPClient *http.Client
+	// UserAgent is sent as User-Agent; default "clearance-go-client".
+	UserAgent string
+	// Clock is the breaker's clock (tests); default time.Now.
+	Clock func() time.Time
+}
+    Options configure a Client. The zero value of each field is its default.
+
+
+==== github.com/jfillman/clearance/client.SourcePeople
+package client // import "github.com/jfillman/clearance/client"
+
+type SourcePeople struct {
+	Authors  []string `json:"authors,omitempty"`
+	Mergers  []string `json:"mergers,omitempty"`
+	Promoter string   `json:"promoter,omitempty"`
+}
+    SourcePeople is request.source: the openers of the source pull requests
+    a release bundles, the people who merged them and the promoter, each a
+    principal (user:<name>, as proposer). At most 64 authors and 64 mergers,
+    no duplicates. None of them, nor the proposer, can clear the change.
+
+
+==== github.com/jfillman/clearance/client.TokenSource
+package client // import "github.com/jfillman/clearance/client"
+
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+    TokenSource gives the bearer token for one request. The client asks for it
+    on every request (retries included), so a source that re-reads a rotating
+    credential, such as a projected service-account token, never sends a stale
+    one.
+
+func FileToken(path string) TokenSource
+    FileToken reads the token from path on every request: a projected
+    service-account token (/var/run/secrets/tokens/clearance, audience-bound)
+    that the kubelet rotates in place.
+
+func StaticToken(token string) TokenSource
+    StaticToken is a fixed token (tests and `clearance core
+    --insecure-dev-auth`, where the token is the principal).
+
+
+==== github.com/jfillman/clearance/client.TokenView
+package client // import "github.com/jfillman/clearance/client"
+
+type TokenView struct {
+	Nonce     string   `json:"nonce"`
+	KeyID     string   `json:"key_id"`
+	IssuedAt  string   `json:"issued_at"`
+	ExpiresAt string   `json:"expires_at"`
+	DSSE      Envelope `json:"dsse"`
+	JWT       string   `json:"jwt"`
+}
+    TokenView is a clearance token: the DSSE envelope, its JWT projection,
+    the nonce, the key and the validity (gate.TokenView). Verify it with
+    internal/token (or any DSSE / JWS ES256 verifier) against Keys.
+
+
+==== github.com/jfillman/clearance/internal/describe.DescribedBy
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type DescribedBy struct {
+	Provider string `json:"provider" contract:"required"`
+	Version  string `json:"version,omitempty"`
+}
+    DescribedBy names what described the change: the provider (a registered
+    gate, or CoreProvider) and its version.
+
+
+==== github.com/jfillman/clearance/internal/describe.Description
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Description struct {
+	Subject     Subject     `json:"subject" contract:"required"`
+	Target      Target      `json:"target" contract:"required"`
+	Items       []Item      `json:"items" contract:"required"`
+	Source      Source      `json:"source" contract:"required"`
+	DescribedBy DescribedBy `json:"describedBy" contract:"required"`
+}
+    Description is one change, described.
+
+func Parse(v any) (*Description, error)
+    Parse decodes a description strictly, as a request body is decoded (numbers
+    as json.Number; unknown fields refused), and validates it (Validate).
+    It does not bind the description to a kind: that is internal/kinds.
+
+func (d *Description) MarshalCanonical() ([]byte, error)
+    MarshalCanonical is the description's canonical JSON (internal/canon).
+    A nil Items is written as [], as the schema requires.
+
+func (d *Description) ProveItem(i int) (Inclusion, error)
+    ProveItem is the inclusion proof of d.Items[i] in d's merkle/1 root.
+    A description whose root is not its items' and facts' is ErrRootMismatch:
+    no proof is made against a root it would not verify against.
+
+func (d *Description) Summarize() Summary
+    Summarize derives the summary from the items.
+
+func (d *Description) Validate() error
+    Validate checks what a description must be whatever its kind: names and
+    formats, the ops, unique items, a root in the form its root function gives,
+    and canonical facts and attrs. It is what Parse runs; the core's own mapping
+    of a built-in kind (internal/gate) builds descriptions that pass it.
+
+func (d *Description) VerifyRoot() (computed bool, err error)
+    VerifyRoot checks the subject's root against its root function:
+    a merkle/1 root is recomputed from the items and facts and must match
+    (ErrRootMismatch); a tree/1 or plan/1 root is carried, and checked only for
+    its form, because it is the digest of something the description does not
+    hold. computed says which.
+
+
+==== github.com/jfillman/clearance/internal/describe.Inclusion
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Inclusion struct {
+	Index       uint64   `json:"index"`
+	Size        uint64   `json:"size"`
+	Path        []string `json:"path"`
+	FactsDigest string   `json:"factsDigest"`
+}
+    Inclusion proves one item is in a merkle/1 root: the item's leaf index among
+    the sorted digests, the tree size, the RFC 6962 audit path, and F, the facts
+    digest, which closes the root. A platform that enforces per item (admission)
+    checks one with VerifyItem against the cleared root, holding only the item
+    and the proof.
+
+
+==== github.com/jfillman/clearance/internal/describe.Item
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Item struct {
+	Type   string         `json:"type" contract:"required"`
+	ID     string         `json:"id" contract:"required"`
+	Op     string         `json:"op" contract:"required"`
+	Fields []string       `json:"fields,omitempty"`
+	Attrs  map[string]any `json:"attrs,omitempty"`
+	Hash   string         `json:"hash,omitempty"`
+}
+    Item is one thing the change creates, updates, deletes or replaces:
+    its type (as the kind's itemTypes name it), its id (unique per type in the
+    change), the op, the JSON pointers of what an update changes (names only,
+    never a value), the attributes the kind's schema declares for the type,
+    and the item's content hash (bare lowercase hex sha256, empty when the gate
+    has none).
+
+
+==== github.com/jfillman/clearance/internal/describe.Source
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Source struct {
+	Repo   string `json:"repo" contract:"required"`
+	Commit string `json:"commit" contract:"required"`
+	Base   string `json:"base,omitempty"`
+	PR     int64  `json:"pr,omitempty"`
+}
+    Source is where the change came from: the repository, the commit, the base
+    it is compared with, and the pull request (0 or absent: a pushed commit).
+
+
+==== github.com/jfillman/clearance/internal/describe.Subject
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Subject struct {
+	Kind    string         `json:"kind" contract:"required"`
+	Version int            `json:"version" contract:"required"`
+	RootFn  string         `json:"rootFn" contract:"required"`
+	Root    string         `json:"root" contract:"required"`
+	Facts   map[string]any `json:"facts,omitempty"`
+}
+    Subject is what the change binds to: its subject kind and that kind's
+    version, the root function the kind declares and the root it gives, and the
+    change-level facts the kind's subjectSchema declares (Terraform's workspace,
+    its versions, whether -target was used).
+
+
+==== github.com/jfillman/clearance/internal/describe.Summary
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Summary struct {
+	Create  int64    `json:"create"`
+	Update  int64    `json:"update"`
+	Delete  int64    `json:"delete"`
+	Replace int64    `json:"replace"`
+	Deleted []string `json:"deleted"`
+}
+    Summary is what the items say, counted by the core: one count per op and the
+    ids the change deletes (in item order). A caller never sends one.
+
+
+==== github.com/jfillman/clearance/internal/describe.Target
+package describe // import "github.com/jfillman/clearance/internal/describe"
+
+type Target struct {
+	Scope       string `json:"scope"`
+	Environment string `json:"environment" contract:"required"`
+	App         string `json:"app,omitempty"`
+}
+    Target is where the change lands: a scope (a cluster, an account,
+    a database; empty when the change has none, as a terraform-plan registered
+    without a cluster), the environment, and the application it belongs to
+    (whose owner group clears it), when there is one.
+
+
+==== github.com/jfillman/clearance/internal/token.Approval
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Approval struct {
+	Sub    string `json:"sub"`
+	Iss    string `json:"iss"`
+	Person string `json:"person"`
+	Via    string `json:"via,omitempty"`
+	Role   string `json:"role"`
+	At     string `json:"at"`
+	// Kind is "person" when the approval route checked the approver is a person, not automation (GATE-APPROVER-001).
+	// Approvals recorded before C-14 carry none.
+	Kind string `json:"kind,omitempty"`
+}
+    Approval is one person's approval: the IdP subject and issuer, the person,
+    and the delegate it came through.
+
+
+==== github.com/jfillman/clearance/internal/token.Claims
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Claims struct {
+	Type    string `json:"_type"`
+	Issuer  string `json:"iss"`
+	Subject string `json:"sub"` // the clearance (change) id
+	// IssuedAt and Expires are NumericDate seconds, as JWT has them.
+	IssuedAt int64 `json:"iat"`
+	Expires  int64 `json:"exp"`
+	// Nonce identifies this clearance's issuance: kept by the core with the clearance, the same across the
+	// token's refreshes, replaced when the change is cleared again, revoked when a new head supersedes it.
+	Nonce      string     `json:"nonce"`
+	Clearance  Clearance  `json:"clearance"`
+	Subjects   Subjects   `json:"subjects"`
+	Objects    []Object   `json:"objects"`
+	Target     Target     `json:"target"`
+	Tier       int        `json:"tier"`
+	Policy     Policy     `json:"policy"`
+	Provenance Provenance `json:"provenance"`
+	Approvals  []Approval `json:"approvals"`
+}
+    Claims are what a token says. Field order is the JSON order; the payload is
+    encoding/json of this struct.
+
+func Verify(ctx context.Context, raw []byte, keys KeySet, opts Options) (*Claims, error)
+    Verify checks a DSSE envelope (its JSON) against keys and opts and returns
+    its claims.
+
+func VerifyJWT(ctx context.Context, jwt string, keys KeySet, opts Options) (*Claims, error)
+    VerifyJWT checks the JWT projection against keys and opts and returns its
+    claims.
+
+func (c *Claims) Check() error
+    Check is what Issue and Verify require of the claims themselves.
+
+func (c *Claims) Covers(apiVersion, kind, namespace, name, rendered string) error
+    Covers says whether the claims list the object with this rendered hash: nil,
+    ErrNotCovered (not listed) or ErrDigestMismatch (listed with another hash).
+    What admission asks of a grant (G-ARGO-2).
+
+
+==== github.com/jfillman/clearance/internal/token.Clearance
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Clearance struct {
+	ID string `json:"id"`
+	// ClearedBy is "policy" (tiers 0 and 1 when the checks hold) or "people" (the requirement was met).
+	ClearedBy string `json:"cleared_by"`
+	DecidedAt string `json:"decided_at"`
+}
+    Clearance is the decision the token carries.
+
+
+==== github.com/jfillman/clearance/internal/token.Envelope
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Envelope struct {
+	PayloadType string      `json:"payloadType"`
+	Payload     string      `json:"payload"`
+	Signatures  []Signature `json:"signatures"`
+}
+    Envelope is a DSSE envelope.
+
+func ParseEnvelope(raw []byte) (*Envelope, error)
+    ParseEnvelope decodes a DSSE envelope strictly: size-capped, unknown fields
+    refused, the clearance payloadType, one to MaxSignatures signatures.
+
+func SignDSSE(ctx context.Context, s Signer, payloadType string, payload []byte) (Envelope, error)
+    SignDSSE signs payload as a DSSE envelope of payloadType with s: the one
+    signing path tokens, feeds, attestations and (P-1) acceptance receipts
+    share.
+
+func SignFeed(ctx context.Context, s Signer, f Feed) (Envelope, error)
+    SignFeed signs f (its entries sorted by change id first) as a DSSE envelope.
+
+
+==== github.com/jfillman/clearance/internal/token.Expect
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Expect struct {
+	ClearanceID string
+	TreeRoot    string
+	PlanDigest  string
+	Commit      string
+	Cluster     string
+}
+    Expect is what the caller knows the token must be bound to; empty fields are
+    not checked.
+
+
+==== github.com/jfillman/clearance/internal/token.Feed
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Feed struct {
+	Type    string `json:"_type"`
+	Issuer  string `json:"iss"`
+	Cluster string `json:"cluster"`
+	// Epoch names the database Seq counts in (the hash of the evidence chain's first record). A rebuilt or restored
+	// core has a new epoch and starts Seq again at 1; a reader keeps the epoch beside the highest seq it accepted:
+	// a new epoch is taken from seq 1, the same epoch with a lower seq is a replay (ErrFeedReplay).
+	Epoch string `json:"epoch"`
+	// Seq is the cluster's feed number within the epoch: one more than the feed it replaces, never reused. A reader
+	// keeps the highest it accepted and refuses a lower one of the same epoch.
+	Seq int64 `json:"seq"`
+	// IssuedAt and Expires are NumericDate seconds. The core re-signs a cluster's feed whenever one of its tokens is
+	// issued, re-issued or revoked, and at least every few minutes otherwise, so a reader holding an expired feed
+	// knows the core (or the path to it) is down, not that nothing changed.
+	IssuedAt int64 `json:"iat"`
+	Expires  int64 `json:"exp"`
+	// RecordsSeq is the evidence chain's last seq when the feed was signed (-1 on an empty chain): every deploy.*
+	// record at or below it is reflected in the entries.
+	RecordsSeq int64 `json:"records_seq"`
+	// Entries are the live tokens, by change id ascending.
+	Entries []FeedEntry `json:"entries"`
+}
+    Feed is the signed document: one cluster's live clearance tokens when the
+    core signed it.
+
+func VerifyFeed(raw []byte, keys KeySet, opts FeedOptions) (*Feed, error)
+    VerifyFeed checks a grant feed envelope (its JSON) against keys and opts and
+    returns the feed.
+
+func (f *Feed) Check() error
+    Check is what SignFeed and VerifyFeed require of the feed itself.
+
+func (f *Feed) Match(tokens map[string]Envelope) error
+    Match checks that tokens (by change id) are exactly the feed's entries:
+    one per entry, none more, each the issuance the entry names (its payload
+    digest). The tokens themselves are still each Verify's to check.
+
+
+==== github.com/jfillman/clearance/internal/token.FeedEntry
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type FeedEntry struct {
+	ChangeID string `json:"change_id"`
+	Nonce    string `json:"nonce"`
+	Expires  int64  `json:"exp"`
+	// PayloadSHA256 is the hex SHA-256 of the token's DSSE payload (the claims bytes as signed): it binds the entry
+	// to that exact issuance of the token, so a refreshed or altered token does not match.
+	PayloadSHA256 string `json:"payload_sha256"`
+}
+    FeedEntry is one live token of the feed.
+
+
+==== github.com/jfillman/clearance/internal/token.FeedOptions
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type FeedOptions struct {
+	Issuer  string
+	Cluster string
+	// MinSeq is the highest seq the reader accepted before (0: none): a feed below it is a replay. The same seq is
+	// the same feed read again, and is accepted.
+	MinSeq int64
+	// Epoch is the epoch MinSeq belongs to ("": it applies to every epoch, as before). A feed of another epoch is a
+	// rebuilt core's, whose seq starts again at 1: MinSeq does not apply to it.
+	Epoch  string
+	Now    func() time.Time // nil: time.Now
+	Leeway time.Duration    // 0: DefaultLeeway; negative: none
+}
+    FeedOptions are a feed verification's inputs. Issuer and Cluster are
+    required.
+
+
+==== github.com/jfillman/clearance/internal/token.KeySet
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type KeySet map[string]*ecdsa.PublicKey
+    KeySet is the verification keys by key id (GET /v1/keys).
+
+func ParseJWKS(raw []byte) (KeySet, error)
+    ParseJWKS reads a key set: P-256 ES256 signing keys only, each kid its
+    thumbprint (a kid that is not is refused, so a key set cannot alias one key
+    under another's id).
+
+func ParsePublicKeys(raw []byte) (KeySet, error)
+    ParsePublicKeys reads ECDSA P-256 public keys: one or more PKIX "PUBLIC KEY"
+    PEM blocks (as `openssl ec -pubout` writes them), or a JWKS (as GET /v1/keys
+    serves one). The result is by key id (the RFC 7638 thumbprint).
+
+
+==== github.com/jfillman/clearance/internal/token.NonceChecker
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type NonceChecker interface {
+	CheckNonce(ctx context.Context, c *Claims) error
+}
+    NonceChecker decides whether a verified token's nonce may be acted on: the
+    clearance's live nonce (the core), or one not seen before (a NonceCache).
+    It returns ErrReplay (wrapped) when not.
+
+
+==== github.com/jfillman/clearance/internal/token.Object
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Object struct {
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+	Rendered   string `json:"rendered"`
+	Changed    bool   `json:"changed"`
+	Op         string `json:"op"`
+}
+    Object is one rendered object of the change: its identity, its rendered
+    hash, and whether this change touches it.
+
+
+==== github.com/jfillman/clearance/internal/token.Options
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Options struct {
+	Issuer string
+	Now    func() time.Time // nil: time.Now
+	Leeway time.Duration    // 0: DefaultLeeway; negative: none
+	Expect Expect
+	Nonces NonceChecker // nil: replay is not checked (an offline grant-sync relies on the feed instead)
+}
+    Options are a verification's inputs. Issuer is required.
+
+
+==== github.com/jfillman/clearance/internal/token.Policy
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Policy struct {
+	Ref     string `json:"ref"`
+	Version string `json:"version"`
+	Engine  string `json:"engine"`
+	Verdict string `json:"verdict"`
+	Bundle  string `json:"bundle,omitempty"`
+}
+    Policy is the policy the change was decided under: the same group as
+    the deploy.* record's `policy` (C-8; clearance docs/gate.md "The policy
+    in the record"), so the token attests what the record says. Ref is the
+    tier policy (clearance.yaml@<commit>, clearance.yaml@sha256:<digest>
+    or baseline); Version the gate baseline plus the clearance.yaml digest;
+    Engine, Verdict and Bundle the offline admission result the verifier sent
+    (kyverno/<version>, pass | warn | fail | skipped | error, and the rule set
+    <repo>//<path>@<commit>), or "none" and "not-evaluated". The gate's own
+    decision is Clearance.ClearedBy and Tier, not a policy verdict.
+
+
+==== github.com/jfillman/clearance/internal/token.Provenance
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Provenance struct {
+	// Level is one of the evidence schema's: confirmed-agent, probable-agent, confirmed-human, unknown.
+	Level        string `json:"level"`
+	Check        string `json:"check,omitempty"` // the provenance check as the verifier reported it
+	Proposer     string `json:"proposer"`
+	ProposerKind string `json:"proposer_kind"`
+	Agent        string `json:"agent,omitempty"`
+	TaskID       string `json:"task_id,omitempty"`
+}
+    Provenance is who proposed the change and how sure Clearance is of it.
+
+
+==== github.com/jfillman/clearance/internal/token.Signature
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Signature struct {
+	KeyID string `json:"keyid"`
+	Sig   string `json:"sig"`
+}
+    Signature is one DSSE signature.
+
+
+==== github.com/jfillman/clearance/internal/token.Signer
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Signer interface {
+	KeyID() string
+	Public() *ecdsa.PublicKey
+	Sign(ctx context.Context, digest []byte) ([]byte, error)
+}
+    Signer signs a SHA-256 digest with ECDSA P-256 and returns the ASN.1 DER
+    signature. A file key (KeySigner) is the lab's; a KMS key is the same
+    interface (docs/core.md, The clearance token).
+
+
+==== github.com/jfillman/clearance/internal/token.Subjects
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Subjects struct {
+	Kind       string   `json:"kind"` // manifest-tree | terraform-plan
+	Repo       string   `json:"repo"`
+	PR         int64    `json:"pr"`
+	Commit     string   `json:"commit"`
+	Base       string   `json:"base,omitempty"`
+	TreeRoot   string   `json:"tree_root,omitempty"`
+	PlanDigest string   `json:"plan_digest,omitempty"`
+	Images     []string `json:"images"`
+}
+    Subjects are what the clearance is bound to. TreeRoot (a gitops change) or
+    PlanDigest (a Terraform plan, G-TF-1) is the binding; Commit and Images are
+    cross-references.
+
+
+==== github.com/jfillman/clearance/internal/token.Target
+package token // import "github.com/jfillman/clearance/internal/token"
+
+type Target struct {
+	Cluster string `json:"cluster"`
+	Env     string `json:"env"`
+	App     string `json:"app"`
+}
+    Target is where the change deploys.
+

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/server"
 )
@@ -334,6 +335,16 @@ func TestAnIdentityOfAnotherTrustDomainIsDeniedAndRecorded(t *testing.T) {
 
 func TestAStoreThatCannotRecordMakesTheDecisionADeny(t *testing.T) {
 	f := foreignFixture(t)
+	// The background index warm-up reads the store: let it finish before the store is swapped.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		a := f.do("GET", "/readyz", "", nil)
+		if ix, _ := a.body["indexes"].(map[string]any); ix != nil && ix["receipts"] == true && ix["revocations"] == true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the indexes never warmed", a.body)
+		}
+	}
 	f.core.Server.FailAtomicForTest("before")
 	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))
 	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "not-recorded" || a.body["decision_id"] != nil {
