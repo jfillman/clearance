@@ -332,6 +332,16 @@ spec:
               value: {{ .burst | int64 | toString | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.core.recordsInflight }}
+            {{- if not (eq (toString .max) "" "<nil>") }}
+            - name: CLEARANCE_RECORDS_INFLIGHT
+              value: {{ .max | int64 | toString | quote }}
+            {{- end }}
+            {{- with .wait }}
+            - name: CLEARANCE_RECORDS_INFLIGHT_WAIT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.gate.agentLogins }}
             - name: AGENT_LOGINS
               value: {{ include "clearance.csv" . | quote }}

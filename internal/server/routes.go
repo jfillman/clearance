@@ -193,7 +193,10 @@ var routeTable = []Route{
 		Responses: append([]Response{{200, "recorded", RecordRef{}},
 			{429, "the sender (the registered provider's principal) is over its records rate (CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST): " +
 				"nothing was written; the Retry-After header says in whole seconds when to send the same record again, and the error names the limit", ErrorResponse{}},
-			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
+			{501, "hosted-recorder mode: a deploy.exception, deploy.degraded or deploy.outcome record is acted on by the gate, which this mode does not run (code not-in-this-mode)", ErrorResponse{}},
+			{503, "with a Retry-After header: the core is busy (its concurrent write slots, CLEARANCE_RECORDS_INFLIGHT, stayed full for CLEARANCE_RECORDS_INFLIGHT_WAIT): " +
+				"nothing was written; send the same record again after Retry-After (whole seconds). Without Retry-After: the store could not record it: treat as unreachable (fail closed)", ErrorResponse{}}},
+			errs(400, 401, 403, 413)...),
 		serve: func(s *Server) http.HandlerFunc { return s.records },
 	},
 	{
@@ -413,6 +416,21 @@ var routeTable = []Route{
 		Responses: append([]Response{{200, "the pending key", LedgerKeyRotated{}}, {404, "the log key is not minted by the core", ErrorResponse{}},
 			{409, "a rotation is already pending, or the log holds the most keys it may", ErrorResponse{}}}, errs(400, 401, 403, 413, 503)...),
 		serve: func(s *Server) http.HandlerFunc { return s.rotateLedgerKey },
+	},
+	{
+		Method: "POST", Path: "/v1/clearance-policy/explain", OperationID: "explainClearancePolicy", Decides: true, Auth: AuthBearer,
+		MaxBody: gate.MaxRegisterBody,
+		Summary: "What the deployment gate's baseline rules make of a change description (beta): its tier and every rule " +
+			"that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description; another " +
+			"kind is DG-UNBOUND until kind packs load. Stateless: nothing is registered, recorded or cleared, and a " +
+			"repository's clearance.yaml, the changed paths, the proposer and the checks are not part of it. A person, " +
+			"or a delegate naming one. It is the deciding core's own baseline that answers, so a hosted recorder, which decides " +
+			"nothing, answers 501. This is not GET /v1/policy/explain, which dry-runs an agent's tool call.",
+		RequestNote: "a clearance.change-description/v1: {subject, target, items, source, describedBy}",
+		Responses: []Response{{200, "the tier and the rules that set it", gate.Explanation{}},
+			{400, "not a change description, or one the kind refuses to bind (DG-UNBOUND)", gate.ErrorBody{}},
+			errs(401)[0], {403, "the caller is neither a person nor a delegate naming one", ErrorResponse{}}, errs(413)[0], errs(412)[0],
+			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
 	},
 	{
 		Method: "POST", Path: "/v1/definitions/review", OperationID: "reviewDefinition", Auth: AuthBearer,

@@ -115,7 +115,8 @@ def on_nav(nav, config=None, files=None, **kwargs):
 
 
 def on_page_markdown(markdown, page, config, files, **kwargs):
-    source = Path(page.file.abs_src_path).read_text(encoding="utf-8")
+    # content_string also serves generated pages (the /e/ error pages from hooks_errors.py have no file on disk).
+    source = page.file.content_string
     copy = markdown_copy(source)
     page.meta["clr_markdown"] = copy
     _state["pages"].append({

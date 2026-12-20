@@ -25,6 +25,7 @@ jobs:
       - name: Check the pages' front matter and the navigation titles
         run: |
           python tools/docs/check_pages_test.py
+          python tools/docs/hooks_errors_test.py
           python tools/docs/check_pages.py
           python tools/docs/hooks_test.py
       - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)

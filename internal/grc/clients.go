@@ -175,8 +175,8 @@ func (l *Ledger) Write(ctx context.Context, r Record) (duplicate bool, err error
 	}
 	rec["destination"] = dest
 	body, _ := json.Marshal(map[string]any{"provider": l.Provider, "kind": r.Kind, "record": rec})
-	// A 429 (this sender is over the core's records rate) wrote nothing: wait its Retry-After and send the record again,
-	// until it is written or ctx ends (SC-5).
+	// A 429 (this sender is over the core's records rate) or a 503 with Retry-After (the core is busy) wrote nothing:
+	// wait its Retry-After and send the record again, until it is written or ctx ends (SC-5, SC-9).
 	for {
 		dup, wait, err := l.send(ctx, tok, body, r.Kind)
 		if wait == 0 {
@@ -192,8 +192,8 @@ func (l *Ledger) Write(ctx context.Context, r Record) (duplicate bool, err error
 	}
 }
 
-// send is one POST of a record. wait is set on a 429 only: how long the core asked the sender to wait (its Retry-After,
-// at least a second and at most a minute).
+// send is one POST of a record. wait is set on a 429 or a 503 with Retry-After only: how long the core asked the sender
+// to wait (its Retry-After, at least a second and at most a minute).
 func (l *Ledger) send(ctx context.Context, tok string, body []byte, kind string) (duplicate bool, wait time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.Core+"/v1/records", bytes.NewReader(body))
 	if err != nil {
@@ -212,8 +212,11 @@ func (l *Ledger) send(ctx context.Context, tok string, body []byte, kind string)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if resp.StatusCode == http.StatusTooManyRequests {
-		secs, perr := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+	// A 429, or a 503 with Retry-After (the core is busy, SC-9): nothing was written.
+	if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); resp.StatusCode == http.StatusTooManyRequests ||
+		(resp.StatusCode == http.StatusServiceUnavailable && ra != "") {
+		// Whole seconds only: an HTTP-date Retry-After (the core never sends one) falls back to 1 s, unlike the Go client.
+		secs, perr := strconv.Atoi(ra)
 		if perr != nil || secs < 1 {
 			secs = 1
 		}

@@ -51,6 +51,9 @@ type rateResult struct {
 	P50      float64        `json:"p50_ms"`
 	P99      float64        `json:"p99_ms"`
 	Max      float64        `json:"max_ms"`
+	// RefusedP99 is the p99 latency of the writes the core refused with an HTTP status (a busy 503, SC-9): how fast it
+	// sheds.
+	RefusedP99 float64 `json:"refused_p99_ms"`
 	// The ledger through the run.
 	Timeline        []stateAt `json:"ledger_timeline"`
 	MaxPending      int64     `json:"max_pending_records"`
@@ -241,9 +244,9 @@ func (r *report) markdown() string {
 	p("- machine: %s (the load, the core, the witness and PostgreSQL share it); PostgreSQL %s", r.Machine, r.Postgres)
 	p("- each rate runs %.0f s, the witness stopped for %.0f s from %.0f s; checkpoint interval %.0f s", r.RateSeconds, r.PauseForSeconds, r.PauseFromSeconds, r.CheckpointSeconds)
 	p("- one machine on one day\n\n## Writes (`POST /v1/records`)\n")
-	p("| records/s | sent | written | errors | achieved/s | p50 (ms) | p99 (ms) | max (ms) | most pending | current after the last answer (s) |\n|---|---|---|---|---|---|---|---|---|---|")
+	p("| records/s | sent | written | errors | achieved/s | p50 (ms) | p99 (ms) | max (ms) | refused p99 (ms) | most pending | current after the last answer (s) |\n|---|---|---|---|---|---|---|---|---|---|---|")
 	for _, m := range r.RateResults {
-		p("| %d | %d | %d | %s | %.2f | %.1f | %.1f | %.1f | %d | %.1f |", m.Rate, m.Sent, m.Written, errorsText(m.Errors), m.Achieved, m.P50, m.P99, m.Max, m.MaxPending, m.SettleSeconds)
+		p("| %d | %d | %d | %s | %.2f | %.1f | %.1f | %.1f | %.1f | %d | %.1f |", m.Rate, m.Sent, m.Written, errorsText(m.Errors), m.Achieved, m.P50, m.P99, m.Max, m.RefusedP99, m.MaxPending, m.SettleSeconds)
 	}
 	p("\nLatency counts from when a write was due. Ledger state, sampled once a second:\n")
 	for _, m := range r.RateResults {
