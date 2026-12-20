@@ -72,6 +72,9 @@ func OperationalClasses(c *Change, pol Policy) []string {
 		}
 	}
 	switch {
+	case c.Kind != nil && c.Kind.PackDigest != "":
+		// A kind loaded from a pack: the classes its fired rules name (kinds.Parse checked them against this list).
+		add(firedClasses(c.Firing))
 	case c.Subject != nil && c.Subject.Kind == KindDefinition:
 		// An agent definition's release: any change in what the agent may do is a change of privilege. The reasons
 		// carry review.Classify's changes, whose subject is "agent <name>: <field>". Provenance and tree notes, a
@@ -177,4 +180,7 @@ func stampClass(ev map[string]any, c *Change, pol Policy) {
 		classes, mapping = OperationalClasses(c, pol), OperationalClassMapping()
 	}
 	ev["operational_class"], ev["class_mapping"] = classes, mapping
+	if c.Kind != nil {
+		ev["kind"] = map[string]any{"name": c.Kind.Name, "pack_version": c.Kind.PackVersion, "pack_digest": c.Kind.PackDigest}
+	}
 }

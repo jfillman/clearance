@@ -17,11 +17,11 @@ ids: [SDK-1]
 # The change description and subject kinds
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
-vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy
-bundles and their trust rules, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
-(SDK-4); the generic CLI gate (SDK-8). **Built (SDK-9, beta):** the CEL library, `clearance kinds lint`,
-`clearance gate test` and `POST /v1/clearance-policy/explain`. Until SDK-2, the core tiers only its built-in kinds,
-`manifest-tree` and `terraform-plan`, and a third party cannot add one.
+vectors, and the built-in kinds tiered through the description. **Built (SDK-9, beta):** the CEL library,
+`clearance kinds lint`, `clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-2, beta):** kinds
+loaded from signed packs, their signers, rule evaluation for a registered change, kind-qualified protection,
+`tiers.N.items` overrides and the `kind` record field ([Kind packs](#kind-packs-sdk-2-beta)). **Not built yet:**
+conformance per kind (SDK-4); the generic CLI gate (SDK-8).
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
 migration. (Glidepath's **change kinds**, which pick the CI gates a pull request runs, are a different thing; this
@@ -184,7 +184,7 @@ standard library alone, written from this page. A vector is added, never changed
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load by SDK-2).
+  I-1's versioned list (checked at load).
 - **`changeRules`**: CEL over the whole description. They run after the item maximum and only raise it. A rule with
   `tier` makes the change at least that tier (1 to 3). The rules with `raise` that fire then lift it by their largest
   `raise`, to at least their largest `floor`, at most 3. Terraform's "`-target`: one tier up, at least 2" is
@@ -203,7 +203,7 @@ every rule, and rule names unique across the kind. It also compiles every rule's
 each `class` against the operational classes in `internal/opclass/opclass.json` (`availability`, `privilege`,
 `data-integrity`, `security-boundary`, `credential-exposure`, `model-change`; `none` is a result, not a class a rule
 names). A kind whose CEL does not compile, is not a boolean, or names another class is refused `DG-KIND`, naming the kind
-and the rule. Loading a kind from a signed pack and the trust rules for third-party signers are SDK-2.
+and the rule. A kind from a third party loads from a signed pack ([Kind packs](#kind-packs-sdk-2-beta)).
 
 ### The CEL library (beta)
 
@@ -283,8 +283,8 @@ than the order the caller sent. The caller's summary is still required and still
 An agent definition's release (`definition`) is not on the description. `review.Classify` tiers it as before.
 
 The evidence record's subject (`{kind, name, digests}`) is unchanged. For a built-in kind the root function is fixed
-by the kind and its version 1, so a record names it implicitly. The record field for the kind's version and pack
-digest is SDK-2's.
+by the kind and its version 1, so a record names it implicitly. A record of a built-in kind carries `kind`
+with an empty `pack_version` and `pack_digest`; a pack kind's carries its version and the pack's digest.
 
 ### Replaying a chain
 
@@ -301,3 +301,90 @@ change registered with a `clearance.yaml` or a provenance reason is skipped and 
 full. A change re-tiered under an older baseline shows as a difference to read, not as a mapping failure. The replay
 over hangar-dev's and hangar-prod's recorded changes is still owed. Then `clearance chain verify` over the same chain
 (SDK-1 writes nothing to it).
+
+## Kind packs (SDK-2, beta) {#kind-packs-sdk-2-beta}
+
+A third party adds a subject kind as a **kind pack**: one `clearance.kind/v1` document, or a JSON array of up to 100
+of them, signed with Sigstore. The core loads only packs a listed signer signed. A pack never carries code: its kinds
+are schemas and CEL, checked by `kinds.Parse` exactly as above.
+
+### Signing a pack
+
+The pack's Sigstore bundle sits beside it, at `<pack>.sigstore.json`. It is a DSSE envelope over an in-toto Statement
+v1 whose predicate type is `https://clearancehq.dev/kind-pack/v1`, whose subject's `sha256` is the digest of the pack
+file's bytes, and whose predicate is a JSON object (`{}` is enough). The core verifies it with the same code as
+`clearance attest verify`: a signature by a listed public key, or a Fulcio certificate whose identity and issuer match a
+listed keyless signer exactly, with its Rekor entry, under the configured trusted root. No public Sigstore root is
+built in, so a keyless signer needs `CLEARANCE_KIND_TRUSTED_ROOT`.
+
+### Configuration
+
+| Variable | Chart value | Meaning |
+|---|---|---|
+| `CLEARANCE_KIND_PACKS` | `gate.kindPacks` | Comma-separated entries: a pack file path, or `source:<name>`, a source of `CLEARANCE_BUNDLE_SOURCES` (the bundle at the same location with `.sigstore.json` appended). Unset: only the built-in kinds. |
+| `CLEARANCE_KIND_SIGNERS` | `gate.kindSigners` | A JSON list of `{"publicKeyFile": "<PEM>"}` or `{"identity": "...", "issuer": "..."}`, matched exactly (no patterns). Required with `CLEARANCE_KIND_PACKS`. |
+| `CLEARANCE_KIND_TRUSTED_ROOT` | `gate.kindTrustedRoot` | A Sigstore `trusted-root.json`; required with a keyless signer. |
+
+**The start fails** on a pack that has no bundle beside it, one no listed signer signed, one that claims a reserved
+name (a built-in kind's, or any under `dev.clearancehq.` or `dev.clearance.`), two kinds with the same name, or a kind
+`kinds.Parse` refuses. A `source:` entry follows the policy bundle rule: a source that does not answer within
+`CLEARANCE_BUNDLE_SOURCE_WAIT` leaves its kinds unloaded (a change of one is refused `DG-UNBOUND`, never cleared), and
+the core keeps fetching it. After the start the core re-reads every entry each minute: a pack that verifies and parses
+replaces its last good copy; one that does not, or a set whose names would collide, is logged and the last good set
+stays in force.
+
+### Registering a change of a pack kind
+
+`POST /v1/clearances` takes `description`, a change description (`schemas/change-description.schema.json`) of a
+loaded kind, in place of `subject`, `treeDigest`, `definition` and `objects`. `app`, `env`, `cluster` (`target.scope`),
+`repo`, `head`, `base` and `pr` may be left out and are taken from the description; when sent they must agree with it.
+A description of a built-in kind is refused: those still register in the request they always used. The core checks the
+root (`DG-DESCRIPTION`), binds every item (`DG-UNBOUND`), runs the kind's `consistency` rules (`DG-CONSISTENCY`), all
+before anything is written, then tiers it in this order:
+
+1. **Item rules**: each item's tier is the highest of the rules that fire on it, else `defaultTier` (reason
+   `default-tier`). A rule that errors at run time sets its item to tier 3.
+2. The **maximum** over the items.
+3. **Change rules**: `tier` sets a minimum; a rule that errors sets the change to tier 3. The reason names the rule
+   and says it could not be evaluated, with the error.
+4. **`raise` and `floor`** from the change rules that fired.
+5. **`clearance.yaml` overrides** (`tiers.2.items`, `tiers.3.items`): each only raises.
+6. **The core invariants**, as for every change: an unknown proposer, an agent's change at least tier 1, a tier-1
+   change needs its checks and provenance, and a change with no items and nothing that tiers it is tier 1 (`no-items`).
+
+The decision's reasons list every rule that fired, and the change keeps `firing`: each rule with its tier and its
+operational classes. Those classes are the record's `operational_class`. The token's `subjects.kind` is the kind's
+name and `tree_root` its root. `POST /v1/clearance-policy/explain` answers for a loaded kind the same way.
+
+### Item overrides in clearance.yaml
+
+```yaml
+tiers:
+  3:
+    items:
+      - kind: com.example.db-migration   # optional: every kind when left out
+        type: table                      # a glob over the item type
+        fields: ["/columns"]             # optional: JSON pointers; an item changing one, or a field under one
+```
+
+An entry that matches an item of a pack kind raises the change to at least that tier (reason
+`clearance.yaml:items:tiers.3`). It cannot lower anything, and it does not apply to the built-in kinds (their
+overrides are still `kinds`, `paths` and `fields`).
+
+### Protection
+
+`CLEARANCE_PROTECTED_ENVIRONMENTS` entries may name a kind: `<kind glob>:<cluster glob>/<env glob>`. An entry with no
+kind covers every kind, so an existing list means what it did. For a pack kind, `target.scope` is the cluster position
+and `target.environment` the env position; an empty scope matches only a `*` cluster glob.
+
+### The record
+
+Every `deploy.*` record about a change carries `kind` (verified, evidence revision 10): `{name, pack_version, pack_digest}`,
+the last two empty for a built-in kind. For a pack kind `pack_version` is the kind's `version` and `pack_digest` the
+`sha256:` of the pack file. The subject's `kind` is the kind's name. An agent definition's release carries no `kind`.
+
+### `clearance gate test` with a pack
+
+`clearance kinds lint <pack>` and `clearance gate test --kind <pack> --input <description>` take a multi-kind pack;
+`gate test` prints the pack's digest and picks the kind the description names. Neither checks a signature: they test
+a pack before it is signed.

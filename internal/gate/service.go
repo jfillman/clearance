@@ -129,6 +129,8 @@ type Service struct {
 	// approvals are all in waits instead of clearing (SettleEvidence clears it when the ledger recovers).
 	// nil: no ledger, nothing waits.
 	Evidence EvidenceGate
+	// Kinds are the kinds loaded from packs (SDK-2); nil: none, so a described change is refused DG-UNBOUND.
+	Kinds KindSource
 
 	mu      sync.Mutex
 	notify  Notifier
@@ -248,7 +250,7 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	// The classes are the core's own computation from the diff it holds, so they are verified; a change registered
 	// before I-1 has none stored and gets them computed from what it stores, under the baseline.
 	stampClass(ev, c, w.svc.Policy)
-	return w.recordVerified([]string{"operational_class", "class_mapping"}, func() store.Record { return w.append(ev) })
+	return w.recordVerified([]string{"operational_class", "class_mapping", "kind"}, func() store.Record { return w.append(ev) })
 }
 
 func (w *writer) settle(c *Change) {
@@ -323,8 +325,23 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, gerr("DG-PROTECTED", "protected: false is refused: Clearance decides which environments it protects",
 			"Drop the field; a change to an environment the deployment does not protect is cleared at tier 0 (unprotected).", 400)
 	}
-	req.Protected = s.ProtectsApp(ctx, req.Cluster, req.App, req.Env)
-	if s.Config.UnboundTree == UnboundRefuse && req.Kind() != KindTerraformPlan && Unbound(req.TreeDigest) {
+	if req.Description != nil {
+		// A described change (SDK-2): its kind must be loaded from a pack in force, and its root must be what its
+		// root function gives over its items and facts.
+		if req.loaded, err = s.loadedKind(req.Kind()); err != nil {
+			return nil, err
+		}
+		if _, rerr := req.Description.VerifyRoot(); rerr != nil {
+			return nil, gerr("DG-DESCRIPTION", "description: "+rerr.Error(), "compute subject.root with the kind's root function (docs/change-description.md)", 400)
+		}
+		// Bind and the consistency checks refuse here, before anything is written: a description the kind cannot
+		// bind is never a change, held, denied or cleared.
+		if _, berr := req.loaded.Evaluate(req.Description); berr != nil {
+			return nil, kindRefusal(berr)
+		}
+	}
+	req.Protected = s.ProtectsChange(ctx, req.Kind(), req.Cluster, req.App, req.Env)
+	if s.Config.UnboundTree == UnboundRefuse && req.treeKind() && Unbound(req.TreeDigest) {
 		return nil, gerr("DG-UNBOUND", "treeDigest is a placeholder, not the digest of the rendered tree",
 			"Send the manifest-tree digest of what will be applied (`clearance register` computes it; docs/gate.md, The manifest-tree digest).", 400)
 	}

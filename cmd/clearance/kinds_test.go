@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/kinds"
+	"github.com/jfillman/clearance/internal/kinds/kindstest"
 )
 
 func testPack(expectTier int) map[string]any {
@@ -91,5 +94,40 @@ func TestGateTest(t *testing.T) {
 	}
 	if code, _, _ = runCLI("gate", "test", "--kind", k); code != 2 {
 		t.Fatal(code)
+	}
+}
+
+// SDK-2 Done when 6: `clearance gate test` prints each item's tier and the rules that fired, with their classes, for
+// the SDK-2 test pack (internal/kinds/kindstest), as a one-kind file and as a pack of several kinds.
+func TestGateTestPrintsTheTestPacksTiersAndRules(t *testing.T) {
+	pack := kindstest.Pack(t)
+	dir := t.TempDir()
+	desc := kindstest.Description(t, "prod", map[string]any{"engine": "postgres"},
+		kindstest.Item{Type: "table", ID: "public.users", Op: "delete"}, kindstest.Item{Type: "index", ID: "users_email", Op: "create"},
+		kindstest.Item{Type: "table", ID: "public.orders", Op: "update", Fields: []string{"/columns/total"}})
+	in := writeJSON(t, "d.json", desc)
+	other := kindstest.Kind()
+	other["name"] = "com.example.other"
+	ob, _ := json.Marshal(other)
+	for name, raw := range map[string][]byte{"one kind": pack, "a pack of two": []byte("[" + string(ob) + "," + string(pack) + "]")} {
+		k := kindstest.Write(t, dir, strings.ReplaceAll(name, " ", "-")+".json", raw)
+		code, out, errw := runCLI("gate", "test", "--kind", k, "--input", in)
+		for _, want := range []string{
+			"pack " + k + " (" + kinds.PackDigest(raw) + ")",
+			"tier 3  table public.users", "fired db:drop (tier 3), class data-integrity",
+			"tier 2  index users_email", "fired db:index (tier 2), class availability",
+			"tier 1  table public.orders", "no rule fired: the kind's default tier",
+			"change rule db:no-window fired (tier 3)", "change tier 3",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: the output does not say %q:\n%s", name, want, out)
+			}
+		}
+		if code != 0 {
+			t.Fatalf("%s: %d %q", name, code, errw)
+		}
+		if code, out, _ := runCLI("kinds", "lint", k); code != 0 {
+			t.Errorf("%s: lint %d %s", name, code, out)
+		}
 	}
 }

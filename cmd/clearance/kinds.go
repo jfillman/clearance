@@ -42,38 +42,20 @@ func kindsLint(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			failed++
 			continue
 		}
-		k, err := kinds.Parse(raw)
+		docs, err := kinds.PackDocuments(raw)
 		if err != nil {
-			fmt.Fprintf(stdout, "FAIL %s\n  schema, CEL and classes: %v\n", path, err)
+			fmt.Fprintf(stdout, "FAIL %s: %v\n", path, err)
 			failed++
 			continue
 		}
-		rules := len(k.ItemRules) + len(k.ChangeRules) + len(k.Consistency)
-		results := k.RunTests()
-		bad := 0
-		for _, r := range results {
-			if !r.OK() {
-				bad++
+		packFailed := false
+		for _, doc := range docs {
+			if !lintKind(stdout, path, doc) {
+				packFailed = true
 			}
 		}
-		status := "ok  "
-		if bad > 0 {
-			status = "FAIL"
+		if packFailed {
 			failed++
-		}
-		fmt.Fprintf(stdout, "%s %s version %d (%s)\n", status, k.Name, k.Version, path)
-		fmt.Fprintf(stdout, "  schema            ok\n")
-		fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency)\n", rules, len(k.ItemRules), len(k.ChangeRules), len(k.Consistency))
-		fmt.Fprintf(stdout, "  classes           ok\n")
-		fmt.Fprintf(stdout, "  fixture tests     %d run, %d passed", len(results), len(results)-bad)
-		if k.Builtin {
-			fmt.Fprint(stdout, " (a built-in kind: its tiers are the core's code, not rules)")
-		}
-		fmt.Fprintln(stdout)
-		for _, r := range results {
-			if !r.OK() {
-				fmt.Fprintf(stdout, "    FAIL %s: %s\n", r.Name, r.Problem)
-			}
 		}
 	}
 	if failed > 0 {
@@ -83,11 +65,47 @@ func kindsLint(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// lintKind checks one kind of a pack and prints what it found; it says whether the kind passed.
+func lintKind(stdout io.Writer, path string, raw []byte) bool {
+	k, err := kinds.Parse(raw)
+	if err != nil {
+		fmt.Fprintf(stdout, "FAIL %s\n  schema, CEL and classes: %v\n", path, err)
+		return false
+	}
+	rules := len(k.ItemRules) + len(k.ChangeRules) + len(k.Consistency)
+	results := k.RunTests()
+	bad := 0
+	for _, r := range results {
+		if !r.OK() {
+			bad++
+		}
+	}
+	status := "ok  "
+	if bad > 0 {
+		status = "FAIL"
+	}
+	fmt.Fprintf(stdout, "%s %s version %d (%s)\n", status, k.Name, k.Version, path)
+	fmt.Fprintf(stdout, "  schema            ok\n")
+	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency)\n", rules, len(k.ItemRules), len(k.ChangeRules), len(k.Consistency))
+	fmt.Fprintf(stdout, "  classes           ok\n")
+	fmt.Fprintf(stdout, "  fixture tests     %d run, %d passed", len(results), len(results)-bad)
+	if k.Builtin {
+		fmt.Fprint(stdout, " (a built-in kind: its tiers are the core's code, not rules)")
+	}
+	fmt.Fprintln(stdout)
+	for _, r := range results {
+		if !r.OK() {
+			fmt.Fprintf(stdout, "    FAIL %s: %s\n", r.Name, r.Problem)
+		}
+	}
+	return bad == 0
+}
+
 // gateTest is `clearance gate test --kind <pack> --input <description>`: Bind and the kind's rules, in this process.
 func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gate test", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	kindFile := fs.String("kind", "", "the kind pack (a clearance.kind/v1 JSON file)")
+	kindFile := fs.String("kind", "", "the kind pack (a clearance.kind/v1 JSON file, or a JSON array of them)")
 	input := fs.String("input", "", "the change description (a clearance.change-description/v1 JSON file)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: clearance gate test --kind <pack.json> --input <description.json>")
@@ -108,9 +126,18 @@ func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	k, err := kinds.Parse(raw)
+	docs, err := kinds.PackDocuments(raw)
 	if err != nil {
 		return fail("%s: %v", *kindFile, err)
+	}
+	packDigest := kinds.PackDigest(raw)
+	var ks []*kinds.Compiled
+	for _, doc := range docs {
+		k, err := kinds.Parse(doc)
+		if err != nil {
+			return fail("%s: %v", *kindFile, err)
+		}
+		ks = append(ks, k)
 	}
 	raw, err = os.ReadFile(*input)
 	if err != nil {
@@ -125,6 +152,15 @@ func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	d, err := describe.Parse(doc)
 	if err != nil {
 		return fail("%s is not a change description: %v", *input, err)
+	}
+	k := ks[0]
+	for _, c := range ks {
+		if c.Name == d.Subject.Kind {
+			k = c
+		}
+	}
+	if len(ks) > 1 || !k.Builtin {
+		fmt.Fprintf(stdout, "pack %s (%s)\n", *kindFile, packDigest)
 	}
 	if err := k.Bind(d); err != nil {
 		fmt.Fprintf(stdout, "refused: %v\n", err)

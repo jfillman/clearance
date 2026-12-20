@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/kinds"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
@@ -96,11 +98,25 @@ type ChangeRequest struct {
 	// Subject is a saved Terraform plan (kind terraform-plan); nil for a manifest tree or a definition release,
 	// which treeDigest and objects (or definition) describe.
 	Subject *Subject
+	// Description is the change of a kind loaded from a pack (SDK-2): a clearance.change-description/v1 whose
+	// target and source are the request's app, env, cluster, repo, pr, head and base. nil for every other change.
+	Description *describe.Description
+	// loaded is the description's kind, set by Register from the kinds in force before it classifies.
+	loaded *kinds.Loaded
+}
+
+// treeKind says whether the change binds to a manifest tree (a manifest-tree change or a definition release), so
+// its treeDigest may be a placeholder.
+func (r ChangeRequest) treeKind() bool {
+	k := r.Kind()
+	return k == KindManifestTree || k == KindDefinition
 }
 
 // Kind is the subject's kind: terraform-plan, definition or manifest-tree.
 func (r ChangeRequest) Kind() string {
 	switch {
+	case r.Description != nil:
+		return r.Description.Subject.Kind
 	case r.Subject != nil:
 		return r.Subject.Kind
 	case r.Definition != nil:
@@ -125,6 +141,11 @@ func (r ChangeRequest) ID() string {
 		key, _ = json.Marshal([]string{KindTerraformPlan, r.Repo, s.Workspace.Backend, s.Workspace.Key, s.Workspace.Name, s.PlanDigest})
 	case s != nil && s.Kind == KindTerraformPlan:
 		key = []byte(fmt.Sprintf("%s#%d@%s", r.Repo, r.PR, r.Head))
+	case r.Description != nil:
+		// A kind's change is one description of one commit for one target: its kind and root are in its id, so a
+		// change described again with other items is another change.
+		ds := r.Description.Subject
+		key, _ = json.Marshal([]any{"change-description", ds.Kind, ds.Version, r.Repo, r.PR, r.Head, r.App, r.Env, r.Cluster, ds.Root})
 	default:
 		key, _ = json.Marshal([]any{"change", r.Repo, r.PR, r.Head, r.App, r.Env, r.Cluster})
 	}
@@ -139,7 +160,8 @@ const (
 )
 
 var requestKeys = setOf("enforcement", "app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposerKind", "provenanceReason", "unvouchedCommits", "source", "owner",
-	"protected", "treeDigest", "paths", "linesChanged", "objects", "checks", "policy", "policyCommit", "admission", "agent", "taskId", "definition", "subject")
+	"protected", "treeDigest", "paths", "linesChanged", "objects", "checks", "policy", "policyCommit", "admission", "agent", "taskId", "definition", "subject",
+	"description")
 var objectKeys = setOf("apiVersion", "kind", "namespace", "name", "op", "fields", "images", "digest", "values")
 var definitionKeys = setOf("name", "path", "old", "new")
 
@@ -177,6 +199,14 @@ func ParseRequest(v any) (ChangeRequest, error) {
 	if k := unknownKey(d, requestKeys); k != "" {
 		return ChangeRequest{}, bad("unknown field %s", pycompat.Repr(k))
 	}
+	var desc *describe.Description
+	if v := d["description"]; v != nil {
+		dd, err := parseDescription(d, v)
+		if err != nil {
+			return ChangeRequest{}, err
+		}
+		desc, d = dd.desc, dd.body
+	}
 	var plan *Subject
 	if v := d["subject"]; v != nil {
 		p, err := parsePlanSubject(v)
@@ -204,8 +234,8 @@ func ParseRequest(v any) (ChangeRequest, error) {
 		}
 		return str
 	}
-	r := ChangeRequest{Subject: plan}
-	r.App, r.Env, r.Cluster = s("app", nameRx, true, ""), s("env", nameRx, true, ""), s("cluster", nameRx, plan == nil, "")
+	r := ChangeRequest{Subject: plan, Description: desc}
+	r.App, r.Env, r.Cluster = s("app", nameRx, true, ""), s("env", nameRx, true, ""), s("cluster", nameRx, plan == nil && desc == nil, "")
 	r.Repo, r.Head = strings.ToLower(s("repo", repoRx, true, "")), s("head", shaRx, true, "")
 	r.Base = s("base", shaRx, false, "")
 	if err != nil {
@@ -253,7 +283,7 @@ func ParseRequest(v any) (ChangeRequest, error) {
 		}
 		r.Enforcement = str
 	}
-	r.TreeDigest = s("treeDigest", nil, plan == nil, "")
+	r.TreeDigest = s("treeDigest", nil, plan == nil && desc == nil, "")
 	if err != nil {
 		return r, err
 	}
@@ -262,6 +292,12 @@ func ParseRequest(v any) (ChangeRequest, error) {
 			return r, bad("treeDigest is the plan's digest (subject.planDigest) or absent")
 		}
 		r.TreeDigest = plan.PlanDigest
+	}
+	if desc != nil {
+		if r.TreeDigest != "" {
+			return r, bad("a described change binds to description.subject.root: send no treeDigest")
+		}
+		r.TreeDigest = desc.Subject.Root
 	}
 	if !treeRx.MatchString(r.TreeDigest) {
 		return r, bad("treeDigest is a sha256")
@@ -422,7 +458,56 @@ func ParseRequest(v any) (ChangeRequest, error) {
 	if plan != nil && (len(r.Objects) > 0 || r.Definition != nil) {
 		return r, bad("a terraform-plan change lists its resources in subject.resources, not objects or definition")
 	}
+	if desc != nil && (plan != nil || len(r.Objects) > 0 || r.Definition != nil) {
+		return r, bad("a described change lists its items in description.items, not subject, objects or definition")
+	}
 	return r, nil
+}
+
+type parsedDescription struct {
+	desc *describe.Description
+	body map[string]any
+}
+
+// parseDescription reads a request's description (SDK-2): a clearance.change-description/v1 of a kind loaded from a
+// pack. The request's app, env, cluster, repo, pr, head and base are the description's target and source: each may
+// be left out of the request (it is taken from the description) and, when sent, must be the description's. The
+// built-in kinds register in their own shapes (treeDigest and objects, or subject), never as a description.
+func parseDescription(d map[string]any, v any) (parsedDescription, error) {
+	desc, err := describe.Parse(v)
+	if err != nil {
+		return parsedDescription{}, gerr("DG-DESCRIPTION", "description: "+err.Error(), "send one clearance.change-description/v1 document", 400)
+	}
+	if _, builtin := kinds.BuiltinNames[desc.Subject.Kind]; builtin {
+		return parsedDescription{}, bad("description: a %s change registers in its own request shape, not as a description", desc.Subject.Kind)
+	}
+	body := make(map[string]any, len(d)+7)
+	for k, x := range d {
+		body[k] = x
+	}
+	from := map[string]any{"app": desc.Target.App, "env": desc.Target.Environment, "cluster": desc.Target.Scope,
+		"repo": desc.Source.Repo, "head": desc.Source.Commit, "base": desc.Source.Base}
+	for _, k := range sortedKeys(from) {
+		want := from[k].(string)
+		got, sent := body[k]
+		if !sent || got == nil {
+			if want != "" {
+				body[k] = want
+			}
+			continue
+		}
+		if g, isStr := got.(string); !isStr || (g != want && !(k == "repo" && strings.EqualFold(g, want))) {
+			return parsedDescription{}, bad("%s is the description's (%s): send it once, or the same", k, pycompat.Repr(want))
+		}
+	}
+	if got, sent := body["pr"]; sent && got != nil {
+		if n, isInt := pycompat.AsInt(got); !isInt || n != desc.Source.PR {
+			return parsedDescription{}, bad("pr is the description's source.pr (%d)", desc.Source.PR)
+		}
+	} else {
+		body["pr"] = json.Number(fmt.Sprint(desc.Source.PR))
+	}
+	return parsedDescription{desc, body}, nil
 }
 
 // parseProvenanceReason reads provenanceReason and unvouchedCommits (docs/gate.md, Unvouched commits). Each is
