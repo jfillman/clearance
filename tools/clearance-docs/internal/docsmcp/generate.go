@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// CorpusFiles lists the repository files `clearance docs mcp` serves, relative to root: every page under docs/, the
+// CorpusFiles lists the repository files `clearance-docs mcp` serves, relative to root: every page under docs/, the
 // error codes and the published schemas, and VERSION (the release the docs are cut for).
 func CorpusFiles(root string) ([]string, error) {
 	var files []string

@@ -49,6 +49,20 @@ jobs:
       - run: go test -race ./...
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+      # clearance-docs (DOC-11, ADR 0014) is its own Go module (tools/clearance-docs/go.mod), so the root `./...` above never
+      # reaches it: it holds the MCP SDK, which the core must not import (internal/boundary). Vet and test it here, then build
+      # it release-style: the docs copied in, the binary proven to embed them and to answer an MCP client over stdio.
+      - name: clearance-docs (separate module)
+        working-directory: tools/clearance-docs
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race ./...
+          test -z "$(gofmt -l .)"
+          go run ./gen
+          CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus -v ./internal/docsmcp
+          go build -trimpath -o "$RUNNER_TEMP/clearance-docs" .
+          CLEARANCE_DOCS_MCP_BINARY="$RUNNER_TEMP/clearance-docs" go test -count=1 -run TestBinaryOverStdio -v ./internal/docsmcp
       # The per-event latency bound (1 ms) is a timing check, so it runs without the race detector, which skips it.
       # It must pass here, not skip.
       - run: |
@@ -262,12 +276,7 @@ jobs:
       - run: go run ./tools/webui -verify
       - run: go run ./tools/webui
       - run: CLEARANCE_REQUIRE_UI_BUNDLE=1 go test -count=1 -run 'TestReleaseBundleIsTheUI|TestStaticFallbackAndEmbeddedBundle' -v ./internal/web
-      # The docs `clearance docs mcp` embeds (DOC-11, ADR 0014), as the Dockerfile copies them before go build.
-      - run: go run ./tools/docscorpus
-      - run: CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus -v ./internal/docsmcp
       - run: go build -trimpath -o "$RUNNER_TEMP/clearance" ./cmd/clearance
-      # The built binary answers an MCP client over stdio with the docs it embeds.
-      - run: CLEARANCE_DOCS_MCP_BINARY="$RUNNER_TEMP/clearance" go test -count=1 -run TestBinaryOverStdio -v ./internal/docsmcp
       # The binary serves the UI's entry page, not the placeholder.
       - run: |
           set -euo pipefail

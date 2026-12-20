@@ -404,17 +404,6 @@ stops. Its exit codes are its own, and are not the table below ([the gate flow](
 The `register` GitHub Action treats 3 as a pass, because the deployment protection rule keeps the deploy job waiting
 until people clear the change ([source: `cmd/clearance/register.go`](https://github.com/jfillman/clearance/blob/main/cmd/clearance/register.go)).
 
-## `clearance docs mcp` (experimental)
-
-```
-clearance docs mcp                   # an MCP server on stdio, for an AI assistant
-clearance docs mcp --print-config    # the JSON to add it to an assistant
-```
-
-Serves the docs built into the binary (its own release's pages, error codes and JSON schemas) with four read-only tools:
-`search_docs`, `get_page`, `get_schema` and `explain_code`. No network, no core. A binary from a plain `go build` has no
-docs built in and exits 1 saying so. See [the docs as an MCP server](ai/docs-mcp.md).
-
 ## Exit codes
 
 | Code | Meaning |

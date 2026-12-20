@@ -1,5 +1,5 @@
 # Release-style build helpers. A plain `go build ./cmd/clearance` needs none of this: it embeds the committed
-# placeholder UI and no docs. Released images carry the real UI and the docs (Dockerfile, release workflow).
+# placeholder UI. Released images carry the real one (Dockerfile, release workflow).
 
 # The pinned clearance-ui bundle (web-ui.lock) into internal/web/static, sha256-verified. Leaves the tree dirty
 # (index.html replaced, assets/ ignored); `make web-ui-clean` puts the placeholder back.
@@ -17,18 +17,10 @@ web-ui-clean:
 	git checkout -- internal/web/static/index.html
 	git clean -fdxq internal/web/static
 
-# The docs `clearance docs mcp` serves (DOC-11, ADR 0014), copied into internal/docsmcp/corpus (ignored by git) for the
-# next build to embed.
-.PHONY: docs-corpus
-docs-corpus:
-	go run ./tools/docscorpus
-
-# The release-style binary, and the tests that its embedded index.html is the UI's and not the placeholder and that
-# it embeds the docs.
+# The release-style binary, and the test that its embedded index.html is the UI's and not the placeholder.
 .PHONY: build-release
-build-release: web-ui docs-corpus
+build-release: web-ui
 	CLEARANCE_REQUIRE_UI_BUNDLE=1 go test -count=1 -run TestReleaseBundleIsTheUI ./internal/web
-	CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus ./internal/docsmcp
 	go build -trimpath -o clearance ./cmd/clearance
 
 # The docs' diagrams (docs/visuals/STYLE.md). docs-diagrams re-renders the diagram-design sources that changed;
@@ -43,3 +35,15 @@ docs-check:
 	python3 tools/docs/diagrams_test.py
 	python3 tools/docs/check_pages_test.py
 	python3 tools/docs/check_pages.py
+
+# The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), copied into tools/clearance-docs/internal/docsmcp/corpus
+# (ignored by git) for the next build of that separate module to embed.
+.PHONY: docs-corpus
+docs-corpus:
+	cd tools/clearance-docs && go run ./gen
+
+# The docs MCP server's release-style binary: its own Go module, built with the docs and tested for them.
+.PHONY: build-docs-mcp
+build-docs-mcp: docs-corpus
+	cd tools/clearance-docs && CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus ./internal/docsmcp
+	cd tools/clearance-docs && go build -trimpath -o clearance-docs .

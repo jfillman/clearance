@@ -1,10 +1,10 @@
-// Package docsmcp is `clearance docs mcp` (DOC-11, experimental): the docs of the binary's own release, served to an
+// Package docsmcp is `clearance-docs mcp` (DOC-11, experimental): the docs of the binary's own release, served to an
 // AI assistant as an MCP server on stdio. Read-only: the tools search and return pages, schemas and error codes held in
 // memory, and nothing here calls the core, a cluster or the network.
 //
 // The docs come from an fs.FS laid out like the repository: docs/**/*.md (each page with its DOC-1 front matter),
 // docs/errors.yaml (DOC-8) and schemas/*.schema.json. A release binary embeds a copy of those files (corpus.go,
-// tools/docscorpus); the tests read the repository itself.
+// tools/clearance-docs/gen); the tests read the repository itself.
 package docsmcp
 
 import (

@@ -13,9 +13,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const repoRoot = "../.."
+const repoRoot = "../../../.."
 
-// loadRepo reads the docs straight from the repository: the same files tools/docscorpus copies into a release build.
+// loadRepo reads the docs straight from the repository: the same files tools/clearance-docs/gen copies into a release build.
 func loadRepo(t *testing.T) *Index {
 	t.Helper()
 	idx, err := Load(os.DirFS(repoRoot), "")
@@ -212,7 +212,7 @@ func TestPageAddresses(t *testing.T) {
 	}
 }
 
-// TestGenerateCopiesTheCorpus: the copy tools/docscorpus makes loads to the same index as the repository.
+// TestGenerateCopiesTheCorpus: the copy tools/clearance-docs/gen makes loads to the same index as the repository.
 func TestGenerateCopiesTheCorpus(t *testing.T) {
 	dst := t.TempDir()
 	n, err := Generate(repoRoot, dst)
@@ -231,17 +231,17 @@ func TestGenerateCopiesTheCorpus(t *testing.T) {
 }
 
 // TestEmbeddedCorpus: with CLEARANCE_REQUIRE_DOCS_CORPUS=1 (the Dockerfile and CI's release-style job, after
-// tools/docscorpus), the corpus built into this test binary is the docs and not the placeholder.
+// tools/clearance-docs/gen), the corpus built into this test binary is the docs and not the placeholder.
 func TestEmbeddedCorpus(t *testing.T) {
 	fsys, ok := Embedded()
 	if os.Getenv("CLEARANCE_REQUIRE_DOCS_CORPUS") == "" {
 		if fsys == nil {
 			t.Fatal("no corpus directory embedded")
 		}
-		t.Skipf("set CLEARANCE_REQUIRE_DOCS_CORPUS=1 after go run ./tools/docscorpus (embedded: %v)", ok)
+		t.Skipf("set CLEARANCE_REQUIRE_DOCS_CORPUS=1 after go run ./gen (embedded: %v)", ok)
 	}
 	if !ok {
-		t.Fatal("the embedded corpus is the placeholder: run go run ./tools/docscorpus before building")
+		t.Fatal("the embedded corpus is the placeholder: run go run ./gen before building")
 	}
 	idx, err := Load(fsys, "")
 	if err != nil {
@@ -251,7 +251,7 @@ func TestEmbeddedCorpus(t *testing.T) {
 }
 
 // TestBinaryOverStdio: DOC-11 Done-when 1 and 3 against a built binary, as an assistant runs it. Set
-// CLEARANCE_DOCS_MCP_BINARY to a clearance built after tools/docscorpus; run it with the network off (on Linux
+// CLEARANCE_DOCS_MCP_BINARY to a clearance built after tools/clearance-docs/gen; run it with the network off (on Linux
 // `unshare -rn`, on macOS sandbox-exec with (deny network*)) to show every tool answers offline.
 func TestBinaryOverStdio(t *testing.T) {
 	bin := os.Getenv("CLEARANCE_DOCS_MCP_BINARY")

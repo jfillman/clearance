@@ -1,21 +1,21 @@
 ---
-summary: "clearance docs mcp (experimental): the docs of your binary's release as an MCP server on stdio, searchable by an assistant offline."
+summary: "clearance-docs mcp (experimental): the docs of a release as an MCP server on stdio, searchable by an assistant offline."
 brief: >-
-  clearance docs mcp runs a Model Context Protocol server on stdio that serves the docs built into the clearance
-  binary: the pages of its own release, every error and refusal code, and the published JSON schemas. An assistant
+  clearance-docs mcp runs a Model Context Protocol server on stdio that serves the docs built into the clearance-docs
+  binary: the pages of its release, every error and refusal code, and the published JSON schemas. An assistant
   gets four read-only tools: search_docs, get_page (at depth 1, 2 or 3), get_schema and explain_code. It needs no
-  network and cannot call a Clearance core or change anything. clearance docs mcp --print-config prints the JSON to
-  add it to an assistant. Release binaries and images carry the docs; a plain go build does not, and the command
+  network and cannot call a Clearance core or change anything. clearance-docs mcp --print-config prints the JSON to
+  add it to an assistant. The release image carries the docs; a plain go build or go install does not, and the program
   says so. The command is experimental: its tools and output may change in any release.
 audience: [operate, author]
 depth: 3
 component: api-cli-web
 ---
 
-# The docs as an MCP server: `clearance docs mcp` (experimental)
+# The docs as an MCP server: `clearance-docs mcp` (experimental)
 
-`clearance docs mcp` serves these docs to an AI assistant over the
-[Model Context Protocol](https://modelcontextprotocol.io/) (MCP), on stdio, from the `clearance` binary itself. The
+`clearance-docs mcp` serves these docs to an AI assistant over the
+[Model Context Protocol](https://modelcontextprotocol.io/) (MCP), on stdio, from the `clearance-docs` binary. The
 docs are those of the binary's own release, built in when the binary was built, so the answers match the version you
 run and nothing is fetched.
 
@@ -25,7 +25,7 @@ run and nothing is fetched.
 ## Add it to an assistant
 
 ```
-clearance docs mcp --print-config
+clearance-docs mcp --print-config
 ```
 
 prints the JSON most assistants read for an MCP server, with the path of the binary you ran:
@@ -34,15 +34,15 @@ prints the JSON most assistants read for an MCP server, with the path of the bin
 {
   "mcpServers": {
     "clearance-docs": {
-      "command": "/usr/local/bin/clearance",
-      "args": ["docs", "mcp"]
+      "command": "/usr/local/bin/clearance-docs",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
 Merge it into the assistant's MCP configuration. An assistant with a command line for this takes the same command and
-arguments; for Claude Code: `claude mcp add clearance-docs -- clearance docs mcp`.
+arguments; for Claude Code: `claude mcp add clearance-docs -- clearance-docs mcp`.
 
 ## The tools
 
@@ -64,10 +64,26 @@ a tool error that names what does exist.
 - [`docs/errors.yaml`](../e/index.md), the error and refusal codes.
 - The JSON schemas under `schemas/`.
 
-Release binaries and the release image carry them. A plain `go build ./cmd/clearance` does not: the copy is made by
-`make docs-corpus` (`go run ./tools/docscorpus`) before the build, as the Dockerfile and the release build do, and a
-binary built without it stops with `this binary was built without the docs`. Why the copy is made at build time is in
-[ADR 0014](../adr/0014-docs-mcp-embeds-a-generated-copy.md). The docs add about 2 MB to the binary.
+## Where to get it, and building it yourself
+
+`clearance-docs` is a separate program in its own Go module (`tools/clearance-docs`), not a subcommand of `clearance`: the
+`clearance` binary holds no MCP server and imports no MCP SDK, and that boundary is kept whole by shipping the server
+apart ([ADR 0014](../adr/0014-docs-mcp-embeds-a-generated-copy.md)). The release publishes it as the image
+`ghcr.io/jfillman/clearance-docs:vX.Y.Z`, with the docs of that release built in; to run it from the image:
+`docker run -i --rm ghcr.io/jfillman/clearance-docs:vX.Y.Z mcp`.
+
+The docs are copied in at build time, so a build you make yourself needs that step first:
+
+```
+make build-docs-mcp                   # from a clone: copies the docs in, then builds tools/clearance-docs/clearance-docs
+# or, by hand:
+cd tools/clearance-docs && go run ./gen && go build -o clearance-docs .
+```
+
+**`go install` builds without the docs.** `go install github.com/jfillman/clearance/tools/clearance-docs@vX.Y.Z` and a
+plain `go build` embed only a placeholder, because the docs live outside the module and are not committed into it. The
+program then stops with `this binary was built without the docs` and exits 1. Use the release image or the steps
+above. The docs add about 2 MB to the binary.
 
 ## Limits
 

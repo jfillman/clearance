@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/jfillman/clearance/internal/docsmcp"
+	"github.com/jfillman/clearance/tools/clearance-docs/internal/docsmcp"
 )
 
 func TestDocsMCPPrintConfig(t *testing.T) {
@@ -28,7 +28,7 @@ func TestDocsMCPPrintConfig(t *testing.T) {
 		t.Fatalf("%v: %s", err, out.String())
 	}
 	s, ok := cfg.MCPServers[docsmcp.ServerName]
-	if !ok || s.Command == "" || strings.Join(s.Args, " ") != "docs mcp" {
+	if !ok || s.Command == "" || strings.Join(s.Args, " ") != "mcp" {
 		t.Fatalf("config: %s", out.String())
 	}
 	if code := runDocsMCP(context.Background(), []string{"extra"}, &out, &errw); code != 2 {
@@ -36,7 +36,7 @@ func TestDocsMCPPrintConfig(t *testing.T) {
 	}
 }
 
-// A plain `go build` (this test binary included, unless tools/docscorpus ran) has only the placeholder: the command says
+// A plain `go build` (this test binary included, unless tools/clearance-docs/gen ran) has only the placeholder: the command says
 // so and exits 1 instead of serving nothing.
 func TestDocsMCPWithoutTheCorpus(t *testing.T) {
 	if _, ok := docsmcp.Embedded(); ok {

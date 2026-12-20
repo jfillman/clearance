@@ -7,9 +7,7 @@ brand
 charts
 clients
 contract
-# docs/ stays: tools/docscorpus copies its pages and error codes into the binary (clearance docs mcp); not its images.
-docs/visuals
-docs/assets
+docs
 register
 src
 testdata
