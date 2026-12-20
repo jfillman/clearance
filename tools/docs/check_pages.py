@@ -21,7 +21,7 @@ has its diagram is a finding, so the entry is removed in the same change).
 The parts (DOC-13): docs/visuals/components.yaml is the one list of the parts of Clearance. A page's `component` must
 be one of them; every part must be named by at least one page; each part's `page` (where the "you are here" map links
 it) must exist and be about that part; and every code directory of the repository must be in a part's `paths` or in
-`unplaced`, so a new package is placed on the map when it is added. A docs tree without its own components.yaml (a
+`excluded`, so a new package is placed on the map when it is added. A docs tree without its own components.yaml (a
 test's tree) is checked against this repository's list, and the whole-tree checks are skipped.
 
 Python standard library only. The front matter is read with a small parser for exactly the shapes used here
@@ -122,11 +122,11 @@ def parse_front_matter(text):
 
 
 def parse_components(text):
-    """The parts and the unplaced directories of a components.yaml, read with a small parser for exactly its shapes
-    (a `parts:` list of maps of scalars and flow lists, which may wrap over lines, and an `unplaced:` list of
-    scalars). Returns ({"parts": [dict, ...], "unplaced": [str, ...]}, error)."""
+    """The parts and the excluded directories of a components.yaml, read with a small parser for exactly its shapes
+    (a `parts:` list of maps of scalars and flow lists, which may wrap over lines, and an `excluded:` list of
+    scalars). Returns ({"parts": [dict, ...], "excluded": [str, ...]}, error)."""
     lines = [ln for ln in text.split("\n") if ln.strip() and not ln.lstrip().startswith("#")]
-    out = {"parts": [], "unplaced": []}
+    out = {"parts": [], "excluded": []}
     section, i = None, 0
     while i < len(lines):
         line = lines[i]
@@ -135,11 +135,11 @@ def parse_components(text):
         if top:
             section = top.group(1) if top.group(1) in out else None
             continue
-        if section == "unplaced":
+        if section == "excluded":
             m = re.match(r"^\s+-\s+(\S+)\s*$", line)
             if not m:
-                return None, "unplaced: %r is not `- dir`" % line.strip()
-            out["unplaced"].append(m.group(1))
+                return None, "excluded: %r is not `- dir`" % line.strip()
+            out["excluded"].append(m.group(1))
             continue
         if section != "parts":
             continue
@@ -213,10 +213,10 @@ def code_dirs(root):
 
 
 def check_placement(comps, dirs, where):
-    """A code directory in no part's paths and not in unplaced is a finding. A directory is placed when it, or a
-    directory above it, matches a part's path (a trailing * matches any suffix) or an unplaced entry; a directory
+    """A code directory in no part's paths and not in excluded is a finding. A directory is placed when it, or a
+    directory above it, matches a part's path (a trailing * matches any suffix) or an excluded entry; a directory
     that only holds placed directories (internal/, charts/, cmd/ ...) is looked into, not placed itself."""
-    patterns = [p for part in comps["parts"] for p in part.get("paths") or []] + list(comps["unplaced"])
+    patterns = [p for part in comps["parts"] for p in part.get("paths") or []] + list(comps["excluded"])
 
     def placed(d):
         return any(fnmatch.fnmatchcase(d, pat) for pat in patterns)
@@ -231,12 +231,42 @@ def check_placement(comps, dirs, where):
             continue
         parent = "/".join(parts[:-1])
         if (not parent or container(parent)) and not container(d):
-            findings.append("%s: the code directory %s is in no part's paths and not in unplaced: place it in a "
-                            "part (or, for the architect, under unplaced)" % (where, d))
+            findings.append("%s: the code directory %s is in no part's paths and not in excluded: place it in a "
+                            "part (or, for the architect, under excluded)" % (where, d))
     for pat in patterns:
         if pat.endswith("*") or pat in dirs:
             continue
         findings.append("%s: %s is listed but is not a directory of the repository" % (where, pat))
+    return findings
+
+
+PART_GROUP = re.compile(r"<g\b([^>]*)>(.*?)(?=<g\b|</svg>)", re.S)
+
+
+def check_overview(comps, svg_path):
+    """overview.svg keeps the map's contract: one `<g id="part-<id>" class="clr-part" data-part="<id>">` with a
+    <title> for every part (docs/visuals/STYLE.md, "The map on every page")."""
+    try:
+        svg = Path(svg_path).read_text(encoding="utf-8")
+    except OSError as e:
+        return ["%s: %s" % (svg_path, e)]
+    found = {}
+    for attrs, body in PART_GROUP.findall(svg):
+        gid = re.search(r'\bid="part-([^"]+)"', attrs)
+        if gid:
+            found[gid.group(1)] = (attrs, body)
+    findings = []
+    for pid in component_ids(comps):
+        if pid not in found:
+            findings.append('%s: no <g id="part-%s"> for the part %r (the map\'s contract)' % (svg_path, pid, pid))
+            continue
+        attrs, body = found[pid]
+        if not re.search(r'\bclass="[^"]*\bclr-part\b', attrs) or ('data-part="%s"' % pid) not in attrs:
+            findings.append('%s: part-%s needs class="clr-part" and data-part="%s"' % (svg_path, pid, pid))
+        if "<title" not in body:
+            findings.append("%s: part-%s has no <title>" % (svg_path, pid))
+    for pid in sorted(set(found) - set(component_ids(comps))):
+        findings.append("%s: part-%s is not a part in components.yaml" % (svg_path, pid))
     return findings
 
 
@@ -429,6 +459,7 @@ def main(argv=None):
             page_components[p.relative_to(docs).as_posix()] = fm["component"]
     if whole_tree:
         findings += check_parts(comps, comp_path.as_posix(), page_components, docs.as_posix())
+        findings += check_overview(comps, (comp_path.parent / "overview.svg").as_posix())
         root = Path(args.root) if args.root else docs.resolve().parent
         findings += check_placement(comps, code_dirs(root), comp_path.as_posix())
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))

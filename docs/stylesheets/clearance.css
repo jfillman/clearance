@@ -209,8 +209,10 @@
   .md-typeset h1 { font-size: 2.1em; }
 }
 
-/* The "you are here" map (DOC-13, overrides/partials/clr-map.html): the overview, small, above the page title; the
-   page's part in amber (the hold-short colour of the mark), the others dimmed. On a phone, a strip of part names. */
+/* The "you are here" map (DOC-13, overrides/partials/clr-map.html): the overview (visuals/overview.svg, inline),
+   small, above the page title; the page's part glows amber (the hold-short colour of the mark), the others dimmed.
+   It relies only on the overview's contract (.clr-part groups), not on its shapes or colours. On a phone, a strip of
+   part names. */
 .clr-map { display: flex; align-items: center; gap: 1rem; margin: 0 0 .6rem; }
 .clr-map__sr {
   position: absolute !important;
@@ -223,32 +225,21 @@
   white-space: nowrap;
   border: 0;
 }
-.clr-map__svg { flex: 0 0 auto; width: 16rem; max-width: 45%; height: auto; display: block; overflow: visible; }
+.clr-map__svg { flex: 0 0 auto; width: 20rem; max-width: 45%; height: auto; display: block; overflow: visible; }
 .clr-map--large .clr-map__svg { width: 100%; max-width: 46rem; }
 .clr-map--large { flex-direction: column; align-items: stretch; }
-.clr-map__flow { fill: none; stroke: var(--clr-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.clr-map__flow--rec { stroke-dasharray: 1 3; stroke-linecap: round; }
 .md-typeset .clr-map__part, .md-typeset .clr-map__part:hover { text-decoration: none; }
-.clr-map__part rect {
-  fill: var(--clr-raised);
-  stroke: var(--clr-muted);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-  transition: opacity .15s, stroke .15s;
+.clr-map__part { cursor: pointer; }
+.clr-map__part .clr-part { transition: opacity .15s, filter .15s; }
+.clr-map--has-here .clr-map__part:not(.clr-map__part--here) .clr-part { opacity: .35; }
+.clr-map__part--here .clr-part {
+  filter: drop-shadow(0 0 3px var(--clr-amber)) drop-shadow(0 0 10px var(--clr-amber));
 }
-.clr-map__part text {
-  font-family: var(--clr-sans);
-  font-size: 34px;
-  font-weight: 600;
-  fill: var(--clr-ink);
-  pointer-events: none;
-}
-.clr-map--has-here .clr-map__part:not(.clr-map__part--here) { opacity: .5; }
-.clr-map__part--here rect { fill: var(--clr-amber-soft); stroke: var(--clr-amber); stroke-width: 2.5; }
-.clr-map__part:hover, .clr-map__part:focus-visible { opacity: 1 !important; }
-.clr-map__part:hover rect { stroke: var(--clr-ink); }
+.clr-map__part:hover .clr-part, .clr-map__part:focus-visible .clr-part { opacity: 1 !important; }
 .clr-map__part:focus { outline: none; }
-.clr-map__part:focus-visible rect { stroke: var(--clr-sky); stroke-width: 3; }
+.clr-map__part:focus-visible .clr-part {
+  filter: drop-shadow(0 0 3px var(--clr-sky)) drop-shadow(0 0 10px var(--clr-sky));
+}
 .clr-map__caption { margin: 0; font-size: .72rem; line-height: 1.45; color: var(--clr-muted); }
 .clr-map__here-label {
   display: block;

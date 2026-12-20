@@ -155,16 +155,24 @@ parts:
     page: a.md
     paths: [internal/core,
             internal/decide]
-unplaced:
+excluded:
   - docs
 """
 
 
+OVERVIEW_SVG = """<svg xmlns="http://www.w3.org/2000/svg"><g id="flows"><path d="M0,0"/></g>
+<g id="part-overview" class="clr-part" data-part="overview"><title>Overview</title><rect/></g>
+<g id="part-core" class="clr-part" data-part="core"><title>Core</title><g><rect/></g></g>
+</svg>"""
+
+
 class Components(unittest.TestCase):
-    def tree(self, d, components=COMPONENTS_YAML, pages=None):
+    def tree(self, d, components=COMPONENTS_YAML, pages=None, overview=None):
+        overview = OVERVIEW_SVG if overview is None else overview
         root = Path(d)
         (root / "docs" / "visuals").mkdir(parents=True)
         (root / "docs" / "visuals" / "components.yaml").write_text(components)
+        (root / "docs" / "visuals" / "overview.svg").write_text(overview)
         for name, text in (pages or {"index.md": page(component="overview"), "a.md": GOOD}).items():
             (root / "docs" / name).write_text(text)
         for code in ("internal/core", "internal/decide/x"):
@@ -183,7 +191,7 @@ class Components(unittest.TestCase):
         self.assertEqual(check_pages.component_ids(comps), ("overview", "core"))
         self.assertEqual(comps["parts"][1]["paths"], ["internal/core", "internal/decide"])
         self.assertEqual(comps["parts"][1]["summary"], "decides; records")
-        self.assertEqual(comps["unplaced"], ["docs"])
+        self.assertEqual(comps["excluded"], ["docs"])
 
     def test_the_repository_list_is_the_default(self):
         self.assertIn("gate", check_pages.COMPONENTS)
@@ -245,6 +253,24 @@ class Components(unittest.TestCase):
             with redirect_stdout(out):
                 self.assertEqual(self.run_main(root), 1)
             self.assertIn("internal/gone is listed but is not a directory", out.getvalue())
+
+    def test_the_overview_contract(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad = OVERVIEW_SVG.replace("<title>Core</title>", "").replace(
+                '<g id="part-overview" class="clr-part"', '<g id="part-overview" class="x"')
+            root = self.tree(d, overview=bad)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("part-core has no <title>", out.getvalue())
+            self.assertIn('part-overview needs class="clr-part"', out.getvalue())
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, overview=OVERVIEW_SVG.replace('id="part-core"', 'id="part-kore"'))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("no <g id=\"part-core\">", out.getvalue())
+            self.assertIn("part-kore is not a part", out.getvalue())
 
 
 if __name__ == "__main__":

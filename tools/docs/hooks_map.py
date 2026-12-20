@@ -1,15 +1,21 @@
-"""MkDocs hook: the data for the "you are here" map at the top of every page (work package DOC-13).
+"""MkDocs hook: the "you are here" map at the top of every page (work package DOC-13).
 
 docs/visuals/components.yaml lists the parts of Clearance (the values a page's `component` may take), each with its
-label, summary, the page its area links to and its text equivalent. docs/visuals/overview.svg, the overview diagram,
-draws each part as the element id="part-<id>"; its first <rect> is the part's area. This hook reads both and puts the
-parts, with their areas and the site address of their pages, into `config.extra.clr_map`, which
-overrides/partials/clr-map.html draws as a small inline SVG (no network, no diagram script). The map follows the
-overview: move a part in overview.svg and the small map moves with it.
+label, summary, the page its area links to and its text equivalent. docs/visuals/overview.svg, the overview map, draws
+each part as `<g id="part-<id>" class="clr-part" data-part="<id>">` with a `<title>`: that element is the whole
+contract this hook relies on (not the picture's coordinates, colours or other ids), so the overview can be redrawn
+freely.
+
+The hook inlines overview.svg once per build, prepared for the page template (overrides/partials/clr-map.html):
+each part's group is wrapped in a link to the part's page (`__CLR_BASE__` stands for the page's base URL, which the
+template fills in), the picture's own embedded fonts are dropped (the site already loads them), and its role="img"
+becomes a group so the links are reachable. The template marks the page's part; clearance.css highlights it and dims
+the rest. No network, no diagram script.
 
 Registered under `hooks:` in mkdocs.yml. Python standard library plus PyYAML, which mkdocs itself requires.
 """
 import re
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import yaml
@@ -17,12 +23,11 @@ from mkdocs.exceptions import PluginError
 
 COMPONENTS_FILE = "visuals/components.yaml"  # relative to docs_dir
 OVERVIEW_FILE = "visuals/overview.svg"
-PART_RX = re.compile(r'<g id="part-([a-z0-9-]+)"[^>]*>(.*?)</g>', re.S)
-RECT_RX = re.compile(r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"')
-FLOWS_RX = re.compile(r'<g id="overview-flows">(.*?)</g>', re.S)
-PATH_RX = re.compile(r'<path class="(flow|rec)" d="([^"]+)"')
-# The area of the overview the small map shows: every part but the whole-picture banner at the top.
-MAP_TOP_MARGIN = 14
+SVG_NS = "http://www.w3.org/2000/svg"
+XLINK_NS = "http://www.w3.org/1999/xlink"
+BASE = "__CLR_BASE__"
+FONT_FACE = re.compile(r"@font-face\s*\{[^}]*\}")
+KEYS = ("id", "label", "short", "summary", "page", "about")
 
 
 def text_equivalent(part):
@@ -30,59 +35,105 @@ def text_equivalent(part):
     return "This page is about %s." % part["about"]
 
 
-def load(docs_dir):
+def _attr(text):
+    return text.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def inline_svg(svg_text, parts):
+    """overview.svg as one inline <svg> element, each part's group inside an <a> to its page. Raises PluginError
+    when a part has no `part-<id>` group with a <title>."""
+    ET.register_namespace("", SVG_NS)
+    ET.register_namespace("xlink", XLINK_NS)
+    try:
+        root = ET.fromstring(svg_text)  # the leading stamp comment is skipped by the parser
+    except ET.ParseError as e:
+        raise PluginError("hooks_map: %s does not parse: %s" % (OVERVIEW_FILE, e))
+    q = "{%s}" % SVG_NS
+    parent = {c: p for p in root.iter() for c in p}
+    groups = {g.get("id")[len("part-"):]: g for g in root.iter(q + "g") if (g.get("id") or "").startswith("part-")}
+    for part in parts:
+        g = groups.get(part["id"])
+        if g is None or g.find(q + "title") is None or g.get("data-part") != part["id"]:
+            raise PluginError('hooks_map: %s has no <g id="part-%s" data-part="%s"> with a <title> (the map\'s '
+                              "contract, docs/visuals/STYLE.md)" % (OVERVIEW_FILE, part["id"], part["id"]))
+        p = parent[g]
+        a = ET.Element(q + "a", {
+            "href": "%s/%s" % (BASE, part["url"]),
+            "class": "clr-map__part",
+            "data-part": part["id"],
+            "data-label": part["label"],
+            "data-summary": part["summary"],
+            "aria-label": "%s: %s" % (part["label"], part["summary"]),
+        })
+        p.insert(list(p).index(g), a)
+        p.remove(g)
+        a.append(g)
+    for k in ("role", "aria-labelledby", "aria-describedby", "width", "height"):
+        root.attrib.pop(k, None)
+    root.set("class", "clr-map__svg")
+    root.set("role", "group")
+    root.set("aria-label", "Map of Clearance: each part links to its page")
+    # The picture's own title and description are for the figure on its page; here the page's sentence says it.
+    for tag in ("title", "desc"):
+        for el in root.findall(q + tag):
+            root.remove(el)
+    for style in root.iter(q + "style"):
+        if style.text:
+            style.text = FONT_FACE.sub("", style.text)
+    return ET.tostring(root, encoding="unicode")
+
+
+def load(docs_dir, urls=None):
+    """The map's data: the parts (with their pages' site URLs, when `urls` maps page paths to them) and, with urls,
+    the inline SVG."""
     docs = Path(docs_dir)
     try:
         data = yaml.safe_load((docs / COMPONENTS_FILE).read_text(encoding="utf-8"))
         svg = (docs / OVERVIEW_FILE).read_text(encoding="utf-8")
     except OSError as e:
         raise PluginError("hooks_map: %s" % e)
-    areas = {}
-    for pid, body in PART_RX.findall(svg):
-        m = RECT_RX.search(body)
-        if m:
-            areas[pid] = tuple(float(v) for v in m.groups())
-    flows = []
-    m = FLOWS_RX.search(svg)
-    if m:
-        flows = [{"kind": k, "d": d} for k, d in PATH_RX.findall(m.group(1))]
     parts = []
     for p in data.get("parts") or []:
-        for key in ("id", "label", "short", "summary", "page", "about"):
+        for key in KEYS:
             if not p.get(key):
                 raise PluginError("hooks_map: %s: part %r has no %s" % (COMPONENTS_FILE, p.get("id"), key))
-        if p["id"] not in areas:
-            raise PluginError('hooks_map: %s has no area for part %r (id="part-%s" with a <rect>)'
-                              % (OVERVIEW_FILE, p["id"], p["id"]))
-        x, y, w, h = areas[p["id"]]
-        part = {k: p[k] for k in ("id", "label", "short", "summary", "page", "about")}
-        part.update(x=x, y=y, w=w, h=h, cx=x + w / 2, cy=y + h / 2, text=text_equivalent(p))
+        part = {k: p[k] for k in KEYS}
+        part["text"] = text_equivalent(p)
+        if urls is not None:
+            if part["page"] not in urls:
+                raise PluginError("hooks_map: part %r links %s, which is not a page of the site"
+                                  % (part["id"], part["page"]))
+            part["url"] = urls[part["page"]]
         parts.append(part)
-    drawn = [p for p in parts if p["id"] != "overview"]
-    x0 = min(p["x"] for p in drawn)
-    y0 = min(p["y"] for p in drawn) - MAP_TOP_MARGIN
-    x1 = max(p["x"] + p["w"] for p in drawn)
-    y1 = max(p["y"] + p["h"] for p in drawn)
-    return {
+    out = {
         "parts": parts,
         "by_id": {p["id"]: p for p in parts},
-        "drawn": drawn,
-        "flows": flows,
-        "viewbox": "%g %g %g %g" % (x0, y0, x1 - x0, y1 - y0),
+        # The phone strip lists the parts, not the whole (the overview part is the map's own title band).
+        "strip": [p for p in parts if p["id"] != "overview"],
     }
-
-
-def on_config(config, **kwargs):
-    config["extra"]["clr_map"] = load(config["docs_dir"])
-    return config
+    if urls is not None:
+        out["svg"] = inline_svg(svg, parts)
+    return out
 
 
 def on_files(files, config, **kwargs):
-    """Resolve each part's page to its address on the site; a page that is not in the build fails it."""
-    for part in config["extra"]["clr_map"]["parts"]:
-        f = files.get_file_from_path(part["page"])
-        if f is None or not f.is_documentation_page():
-            raise PluginError("hooks_map: part %r links %s, which is not a page of the site"
-                              % (part["id"], part["page"]))
-        part["url"] = f.url
+    urls = {f.src_uri: f.url for f in files.documentation_pages()}
+    config["extra"]["clr_map"] = load(config["docs_dir"], urls)
     return files
+
+
+def on_page_context(context, page, config, **kwargs):
+    """The map for this page: the inline SVG with the page's part marked and the links made relative to it."""
+    m = config["extra"].get("clr_map")
+    if not m:
+        return context
+    comp = (page.meta or {}).get("component")
+    here = comp if comp in m["by_id"] else "overview"
+    svg = m["svg"].replace(BASE, _attr(context.get("base_url") or "."))
+    if here != "overview":
+        svg = svg.replace('class="clr-map__part" data-part="%s"' % here,
+                          'class="clr-map__part clr-map__part--here" aria-current="location" data-part="%s"' % here,
+                          1)
+    context["clr_map_here"] = m["by_id"][here]
+    context["clr_map_svg"] = svg
+    return context
