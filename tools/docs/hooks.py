@@ -9,8 +9,9 @@ What a build writes next to the HTML:
   /<page>.md             a Markdown copy of every page at the same path with .md: front matter kept, any <figure>
                          replaced by its text (caption, alt text and description), so an assistant gets the words.
   /llms/<audience>.txt   a bundle per audience (evaluate, operate, author, audit): its pages in reading order (the
-                         navigation order), depth 1 and 2 before depth 3. A bundle stays under BUNDLE_TOKEN_LIMIT
-                         tokens (words x 1.35). One that would be over carries depth 3 pages as summary plus link;
+                         navigation order), depth 1 and 2 before depth 3, opening with the release it was built for.
+                         A bundle stays under BUNDLE_TOKEN_LIMIT tokens (words x 1.35). One that would be over
+                         carries depth 3 pages as summary plus link;
                          if it is still over, the build fails. There is no all-pages file.
 
 A "Copy as Markdown" button (overrides/partials/content.html, javascripts/copy-markdown.js) copies the same text; the
@@ -19,6 +20,11 @@ page carries it in a hidden textarea, so the button needs no request.
 The release tag the contract/ and schemas/ links point at: $CLEARANCE_RELEASE_TAG if set (a release build sets it),
 else "v" + the VERSION file at the repo root (the version the tree is cut as), else "main".
 $CLEARANCE_BUNDLE_TOKEN_LIMIT overrides the 40,000 limit (the negative test in the PR uses it).
+
+Release placeholders (DOC-9): a page may write {{ clearance_tag }} (the release tag above, such as v0.75.0: the image
+tag) and {{ clearance_version }} (the same without the v: the chart version). The hook fills both in the page, its
+Markdown copy and the bundles, so a copy-paste prompt is pinned to the release the docs were built for. A page that
+uses one when the tag is "main" (no VERSION file) fails the build: "main" is not a chart version.
 """
 import html
 import logging
@@ -67,6 +73,19 @@ def release_tag(root):
     return "v" + version.lstrip("v") if version else "main"
 
 
+PLACEHOLDERS = ("{{ clearance_tag }}", "{{ clearance_version }}")
+
+
+def fill_release(text, tag, where="page"):
+    """Fill the release placeholders. Raises ValueError when the text has one and the tag is not a release."""
+    if not any(p in text for p in PLACEHOLDERS):
+        return text
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        raise ValueError(f"{where} uses a release placeholder but the release tag is {tag!r}: set "
+                         "CLEARANCE_RELEASE_TAG or the VERSION file")
+    return text.replace("{{ clearance_tag }}", tag).replace("{{ clearance_version }}", tag[1:])
+
+
 def split_front_matter(text):
     """Return (front matter block including fences or '', body)."""
     if text.startswith("---\n"):
@@ -112,7 +131,12 @@ def on_nav(nav, config=None, files=None, **kwargs):
 
 
 def on_page_markdown(markdown, page, config, files, **kwargs):
-    source = Path(page.file.abs_src_path).read_text(encoding="utf-8")
+    tag = release_tag(Path(config["config_file_path"]).parent)
+    try:
+        markdown = fill_release(markdown, tag, page.file.src_uri)
+        source = fill_release(Path(page.file.abs_src_path).read_text(encoding="utf-8"), tag, page.file.src_uri)
+    except ValueError as exc:
+        raise BuildFailure(str(exc))
     copy = markdown_copy(source)
     page.meta["clr_markdown"] = copy
     _state["pages"].append({
@@ -178,11 +202,13 @@ def _entry(site_url, p, full):
     return f"# {p['title']}\n\n{meta}\n\n{summary}\n\nFull page: {page_url(site_url, p)}\n"
 
 
-def build_bundle(audience, pages, site_url, max_tokens):
+def build_bundle(audience, pages, site_url, max_tokens, tag=None):
     """Return (text, mode, tokens). Raises ValueError when even the reduced bundle is over max_tokens."""
     mine = [p for p in pages if audience in _as_list(p["meta"].get("audience"))]
     mine.sort(key=lambda p: int(p["meta"].get("depth", 3)))  # stable: nav order within a depth
     title = f"# Clearance documentation for the {audience} audience\n\n"
+    if tag:  # the docs prompt (docs/ai/docs-prompt.md) has the assistant name the version from this line
+        title += f"Clearance version: {tag} (these docs were built for this release; \"main\" means unreleased)\n\n"
     for mode in ("full", "depth 3 as summary"):
         text = title + "\n---\n\n".join(_entry(site_url, p, mode == "full" or int(p["meta"].get("depth", 3)) < 3)
                                          for p in mine)
@@ -212,7 +238,7 @@ def on_post_build(config=None, **kwargs):
     failures = []
     for audience in AUDIENCES:
         try:
-            text, mode, size = build_bundle(audience, pages, site_url, max_tokens)
+            text, mode, size = build_bundle(audience, pages, site_url, max_tokens, tag)
         except ValueError as exc:
             failures.append(str(exc))
             log.error("llms bundle %s: OVER LIMIT: %s", audience, exc)

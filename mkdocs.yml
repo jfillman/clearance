@@ -41,6 +41,10 @@ nav:
       - The sampling call: sampling.md
       - The verification statement and the hosted verify page: statement.md
       - GRC push, Vanta first: grc-push.md
+  - Using Clearance with AI:
+      - What an assistant can use: ai/index.md
+      - The install prompt: ai/install-prompt.md
+      - The docs prompt: ai/docs-prompt.md
   - Reference:
       - The Go core: core.md
       - The read API and the write path: clearance-api.md

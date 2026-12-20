@@ -54,6 +54,17 @@ class Hooks(unittest.TestCase):
         finally:
             del os.environ["CLEARANCE_RELEASE_TAG"]
 
+    def test_bundle_names_the_version(self):
+        text, _, _ = hooks.build_bundle("operate", [page("b.md", 2, ["operate"], 5)], "https://x/", 1000, "v1.2.3")
+        self.assertIn("Clearance version: v1.2.3", text.split("\n---\n")[0])
+
+    def test_fill_release(self):
+        text = "chart {{ clearance_version }}, image {{ clearance_tag }}"
+        self.assertEqual(hooks.fill_release(text, "v1.2.3"), "chart 1.2.3, image v1.2.3")
+        self.assertEqual(hooks.fill_release("no placeholder", "main"), "no placeholder")
+        with self.assertRaises(ValueError):  # "main" is not a chart version
+            hooks.fill_release(text, "main")
+
 
 if __name__ == "__main__":
     unittest.main()
