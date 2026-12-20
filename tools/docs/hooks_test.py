@@ -45,6 +45,22 @@ class Hooks(unittest.TestCase):
         with self.assertRaises(ValueError):
             hooks.build_bundle("operate", pages, "https://x/", 500)
 
+    def test_standalone_svg_script_style_dropped(self):
+        src = "---\nsummary: s\n---\n# T\n\n<svg><text>x</text></svg>\n<script>alert(1)</script>\n<style>p{}</style>\nkept\n"
+        out = hooks.markdown_copy(src)
+        for bad in ("<svg", "<script", "<style", "alert(1)"):
+            self.assertNotIn(bad, out)
+        self.assertIn("kept", out)
+
+    def test_bundle_links_are_absolute(self):
+        body = "See [p](packet.md#a), [e](../e/DG-X.md), [web](https://x.test/y), [top](#here) and [abs](/z.md)."
+        out = hooks.absolute_links(body, "https://docs.example/", "guide/verify.md")
+        self.assertIn("(https://docs.example/guide/packet.md#a)", out)
+        self.assertIn("(https://docs.example/e/DG-X.md)", out)
+        self.assertIn("(https://x.test/y)", out)
+        self.assertIn("(#here)", out)
+        self.assertIn("(/z.md)", out)
+
     def test_release_tag(self):
         os.environ.pop("CLEARANCE_RELEASE_TAG", None)
         self.assertEqual(hooks.release_tag("/nonexistent"), "main")

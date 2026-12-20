@@ -26,6 +26,7 @@ $CLEARANCE_BUNDLE_TOKEN_LIMIT overrides the 40,000 limit (the negative test in t
 import html
 import logging
 import os
+import posixpath
 import re
 from pathlib import Path
 
@@ -98,7 +99,8 @@ def figure_text(match):
 
 def markdown_copy(source):
     front, body = split_front_matter(source)
-    return front + _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", body)
+    body = _FIGURE.sub(lambda m: "\n" + figure_text(m) + "\n", body)
+    return front + _DROP.sub("", body)  # a standalone <svg>, <script> or <style> outside a figure goes too
 
 
 def on_startup(command=None, dirty=None, **kwargs):
@@ -174,10 +176,29 @@ def build_llms_txt(pages, site_url, description, tag):
     return "\n".join(out)
 
 
+_REL_LINK = re.compile(r"(\]\()(?!(?:[a-z][a-z0-9+.-]*:|/|#))([^)\s]+)(\))", re.I)
+
+
+def absolute_links(body, site_url, src_uri):
+    """Rewrite a page's relative links (`(packet.md#x)`, `(../e/DG-X.md)`) as absolute URLs on the site.
+
+    A bundle is served from /llms/, so a link left relative would point under /llms/ instead of at the page.
+    """
+    base = posixpath.dirname(src_uri)
+
+    def fix(m):
+        target = m.group(2)
+        path, frag = (target.split("#", 1) + [""])[:2]
+        resolved = posixpath.normpath(posixpath.join(base, path)) if path else src_uri
+        return m.group(1) + site_url + resolved + ("#" + frag if frag else "") + m.group(3)
+
+    return _REL_LINK.sub(fix, body)
+
+
 def _entry(site_url, p, full):
     meta = f"Source: {page_url(site_url, p)} (depth {p['meta'].get('depth')})"
     if full:  # the page's own first heading titles it
-        return meta + "\n\n" + p["body"] + "\n"
+        return meta + "\n\n" + absolute_links(p["body"], site_url, p["src_uri"]) + "\n"
     summary = " ".join(str(p["meta"].get("summary", "")).split())
     return f"# {p['title']}\n\n{meta}\n\n{summary}\n\nFull page: {page_url(site_url, p)}\n"
 
