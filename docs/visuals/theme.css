@@ -1,0 +1,7 @@
+.edge-thickness-normal { stroke-width: 1.5px; }
+.edge-thickness-thick { stroke-width: 3px; }
+.edge-pattern-dotted { stroke-dasharray: 2 4; stroke-linecap: round; }
+.edge-pattern-dashed { stroke-dasharray: 6 4; }
+.edgeLabel text, .edgeLabel tspan { fill: var(--clr-muted); font-size: 12px; }
+.cluster-label text, .cluster-label tspan { fill: var(--clr-muted); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+.node .label text, .node .label tspan { fill: var(--clr-ink); }

@@ -11,6 +11,9 @@
 // Verification is offline: Verify and VerifyJWT need the core's public keys (KeySet, from GET /v1/keys) and
 // nothing else. Replay and invalidation are the NonceChecker's: the core keeps each token's nonce with its
 // clearance (a new head on the change's pull request revokes it), and a one-shot consumer can keep a NonceCache.
+//
+// Types of this package that sdk/gate aliases (and the types they reach) are part of sdk/gate's Beta API
+// (docs/consumers.md): sdk/gate/testdata/api.golden guards them, and a change to one is a change to that API.
 package token
 
 import (
