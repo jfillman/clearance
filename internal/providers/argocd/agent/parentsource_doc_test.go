@@ -13,12 +13,12 @@ import (
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 )
 
-// docExample is the yaml block that follows marker in docs/gate.md.
+// docExample is the yaml block that follows marker in docs/gate/annotation-parent.md.
 func docExample(t *testing.T, doc, marker string) string {
 	t.Helper()
 	i := strings.Index(doc, "<!-- parent-source example: "+marker+" -->")
 	if i < 0 {
-		t.Fatalf("docs/gate.md has no %s example", marker)
+		t.Fatalf("docs/gate/annotation-parent.md has no %s example", marker)
 	}
 	rest := doc[i:]
 	start := strings.Index(rest, "```yaml\n")
@@ -71,10 +71,10 @@ func checkValue(t *testing.T, v string, source json.RawMessage) {
 	sameRaw(t, string(srcs[0]), string(source))
 }
 
-// TestParentSourceDocExamples (CF-19, done-when 3): the examples in docs/gate.md pass the agent's own parser. The
+// TestParentSourceDocExamples (CF-19, done-when 3): the examples in docs/gate/annotation-parent.md pass the agent's own parser. The
 // ApplicationSet's templatePatch is rendered as Argo CD's goTemplate would, with the two functions it uses.
 func TestParentSourceDocExamples(t *testing.T) {
-	raw, err := os.ReadFile("../../../../docs/gate.md")
+	raw, err := os.ReadFile("../../../../docs/gate/annotation-parent.md")
 	if err != nil {
 		t.Fatal(err)
 	}
