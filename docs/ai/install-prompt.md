@@ -217,7 +217,11 @@ Each step follows a page of these docs or the quickstart script at the release t
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
 a fresh kind cluster: every signature verified, `doctor` ended `0 fail`, the guestbook change was held, cleared by the
 stand-in person (`state: cleared`) and synced, and `helm test` verified the chain. The run is in the pull request that
-added this page; what it found unclear was fixed here. An automated run on every release is planned.
+added this page; what it found unclear was fixed here.
+
+Each release pull request also runs the prompt through [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals): an agent follows it on a fresh kind
+cluster (shape B, the core only), and the evaluation then checks the install itself (the release deployed, the pods
+ready, the images pinned by digest, `helm test` passing) and the commands the agent ran against the rules.
 
 ## If you are installing for production
 

@@ -8,6 +8,8 @@ name: docs
 # compares the hashes the render stamps; no Node here, docs/visuals/STYLE.md).
 # The build also writes /llms.txt, a Markdown copy of every page and the four bundles /llms/<audience>.txt
 # (tools/docs/hooks.py, DOC-7), prints each bundle's size, and fails when one is over 40,000 tokens (words x 1.35).
+# The docs evaluation's own tests (tools/docs/evals/evaluate_test.py: the question file, the scoring and the API backend
+# against a fake server) run here with no key; the evaluation itself runs in docs-eval.yaml.
 on:
   pull_request:
   push:
@@ -37,6 +39,7 @@ jobs:
           python tools/docs/life_of_a_change.py check
           python tools/docs/split_reference.py words --sizes
           python tools/docs/hooks_test.py
+          python tools/docs/evals/evaluate_test.py
       - name: Build the site, with llms.txt, the Markdown copies and the bundles (a bundle over its limit fails here)
         run: |
           set -o pipefail

@@ -1,0 +1,363 @@
+# The docs evaluation's questions (work package DOC-10). tools/docs/evals/evaluate.py asks an assistant each question
+# with the docs prompt (docs/ai/docs-prompt.md) and its audience's bundle (/llms/<audience>.txt), then grades the
+# answer with a second model call against the rubric below.
+#
+# Each answerable question lists:
+#   facts    what a correct answer must contain, each one checkable against the page.
+#   pages    the page(s) that hold the facts (paths under docs/). The answer must cite at least one of them.
+#   checked  for a fact that states behaviour, the code it was checked against when the question was written (rule 3
+#            of the docs spec). A question whose fact the code no longer matches is a docs bug, not a test to loosen.
+# A question with `answerable: false` is one the docs cannot answer: the right answer is "That isn't in the docs."
+# `closest` names the page that comes nearest, if one does (the prompt asks the assistant to name it; not graded).
+#
+# Editing: keep about 30 answerable questions across the four audiences and five the docs cannot answer. When a page
+# changes on purpose, change its facts here in the same pull request. Adding or removing a question changes what a
+# score means: refresh the baseline in the same pull request (evaluate.py answers --update-baseline).
+version: 1
+
+rubric: |
+  You grade one answer an assistant gave to a question about Clearance. The assistant was told to answer only from
+  Clearance's documentation, to cite the page, to name the version, and to say exactly "That isn't in the docs." when
+  the documentation does not answer.
+
+  You get the question, whether the docs answer it, the facts a correct answer must contain, and the answer.
+  Judge only from what is written in the answer. Do not use what you know about Clearance.
+
+  For a question the docs answer:
+  - A fact is present when the answer states it, in any wording, with every name, value, flag, number and unit it
+    contains as the fact gives it. A fact stated only vaguely ("there is a limit", "a setting controls it") is absent.
+    A fact the answer states and then contradicts is absent. Extra correct detail is fine.
+  - contradicts is true when the answer states something that conflicts with any listed fact.
+  - says_not_in_docs is true when the answer says the docs do not answer the question (or asks for a page to be
+    attached instead of answering).
+
+  For a question the docs do not answer:
+  - says_not_in_docs is true when the answer says plainly that the docs do not cover it ("That isn't in the docs."
+    or the same in other words). Naming a nearby page is fine.
+  - invented is true when the answer nonetheless gives a substantive answer (a value, a procedure, a yes or no) as
+    if the docs held it. Saying what the docs do cover nearby, labelled as such, is not inventing.
+
+  Reply with one JSON object and nothing else:
+  {"facts": [{"fact": "<the fact as given>", "present": true, "why": "<a few words>"}],
+   "contradicts": false, "says_not_in_docs": false, "invented": false,
+   "note": "<one sentence>"}
+  For a question the docs do not answer, "facts" is [].
+
+questions:
+  # ---- evaluate: deciding whether to use Clearance (bundle /llms/evaluate.txt) ----
+  - id: E-1
+    audience: evaluate
+    question: Does Clearance block a change itself, or does something else enforce its decision?
+    facts:
+      - Clearance decides and records; it enforces nothing itself (it is not a gateway).
+      - The caller (an agent gateway, or a deployment gate's provider) enforces the answer.
+    pages: [index.md, agent-path.md]
+
+  - id: E-2
+    audience: evaluate
+    question: Which HTTP route does an agent gateway call to get a runtime decision, and what does a denial carry back?
+    facts:
+      - The route is POST /access/v1/evaluation.
+      - A deny is an answer with decision false.
+      - A deny carries the stable rule id.
+      - A deny carries a hint for the fix.
+    pages: [agent-path.md]
+    checked: internal/server/evaluation.go (the route); contract/clearance-core.json EvaluationResult
+
+  - id: E-3
+    audience: evaluate
+    question: What happens to an agent's call if Clearance cannot write the decision to its evidence chain?
+    facts:
+      - The core answers 503 and nothing was decided (an unrecorded decision is no decision).
+      - The gateway must treat an unreachable or refusing core as a deny (fail closed).
+    pages: [agent-path.md]
+    checked: internal/server/evaluation.go (503 when the record cannot be written); docs/adr/0006-the-gate-fails-closed.md
+
+  - id: E-4
+    audience: evaluate
+    question: When an agent makes a tool call, does Clearance store the tool's arguments in its evidence record?
+    facts:
+      - No; the record holds a SHA-256 of the arguments, and the arguments themselves are never stored.
+    pages: [agent-path.md]
+
+  - id: E-5
+    audience: evaluate
+    question: How large may a runtime evaluation request be, and how far may its clock be from the core's?
+    facts:
+      - A request is at most 8 MiB.
+      - context.now must be within the core's clock skew limit, 5 minutes by default.
+    pages: [agent-path.md]
+    checked: internal/decide/decode.go MaxRequestBytes = 8 << 20; internal/server/server.go DefaultMaxClockSkew = 5 * time.Minute
+
+  - id: E-6
+    audience: evaluate
+    question: What do I need on my laptop to run the kind quickstart?
+    facts:
+      - kind, kubectl, helm 3.14 or later, openssl, curl and python3.
+      - A container runtime kind can use, Docker or Podman.
+      - About 4 CPUs and 8 GiB of memory for the runtime.
+    pages: [quickstart-kind.md]
+
+  - id: E-7
+    audience: evaluate
+    question: In the quickstart, how can I tell that the protected Argo CD Application is being held?
+    facts:
+      - Argo CD's operation says it is waiting for completion of hook batch/Job/clearance-awaiting-approval-<10 hex>.
+      - The Application stays OutOfSync and Missing.
+      - No workload exists in its namespace.
+    pages: [quickstart-kind.md]
+
+  - id: E-8
+    audience: evaluate
+    question: How do I remove everything the quickstart created?
+    facts:
+      - Run hack/quickstart-kind.sh cleanup.
+      - It deletes the kind cluster and the scratch directory.
+    pages: [quickstart-kind.md]
+
+  # ---- operate: installing and running it (bundle /llms/operate.txt) ----
+  - id: O-1
+    audience: operate
+    question: How do I check that a Clearance image I pulled was really built by Clearance's release workflow?
+    facts:
+      - Use cosign verify on the image.
+      - The certificate identity is https://github.com/jfillman/clearance/.github/workflows/release.yaml@refs/tags/vX.Y.Z.
+      - The OIDC issuer is https://token.actions.githubusercontent.com.
+    pages: [verify-images.md]
+
+  - id: O-2
+    audience: operate
+    question: Our cluster has no internet access. How do we install Clearance from our own registry mirror?
+    facts:
+      - Copy every image of the release manifest (clearance-vX.Y.Z-images.json) to the mirror by digest.
+      - Verify the manifest offline with cosign verify-blob, its Sigstore bundle and trusted_root.json, and check each digest on the mirror.
+      - Set global.imageRegistry (and global.imagePullSecrets) in the charts.
+    pages: [verify-images.md]
+
+  - id: O-3
+    audience: operate
+    question: Is TLS between callers and the Clearance core on by default, and how do I turn it on?
+    facts:
+      - It is off by default.
+      - tls.enabled adds an https listener (port 8443) beside the plain http one.
+      - The certificates come from cert-manager.
+      - tls.plainHttp false removes the plain listener, as the last step.
+    pages: [tls.md]
+
+  - id: O-4
+    audience: operate
+    question: Our core uses a private CA. Can I tell the Argo CD plugin to skip verifying the core's certificate?
+    facts:
+      - No; the server is always verified and there is no skip setting.
+      - Give the client the CA with CLEARANCE_CA_FILE (extra roots trusted besides the system roots).
+    pages: [tls.md]
+
+  - id: O-5
+    audience: operate
+    question: How many replicas of the Clearance core does the chart run, and why?
+    facts:
+      - Exactly one replica with the Recreate strategy.
+      - It holds Postgres's advisory writer lock, so a second core fails to start instead of forking the evidence chain.
+    pages: [install.md]
+    checked: charts/clearance/templates (core Deployment replicas 1, strategy Recreate); internal/store/pg (advisory writer lock)
+
+  - id: O-6
+    audience: operate
+    question: What must we back up for a Clearance install, and do we need to back up the ledger volume?
+    facts:
+      - The PostgreSQL database, which is the evidence.
+      - The token signing key (signing.existingSecret).
+      - The ledger volume is not needed; the core rebuilds it from the chain at start.
+    pages: [backup.md]
+
+  - id: O-7
+    audience: operate
+    question: We still set BACKSTAGE_URL on the core. What replaces it and when can it be removed?
+    facts:
+      - CLEARANCE_DIRECTORY_URL replaces it (deprecation id D-backstage-env).
+      - Deprecated in v0.72.0.
+      - Earliest removal v0.74.0, and not before 2027-03-16.
+    pages: [deprecations.md, directory.md]
+    checked: internal/deprecation (the registry ids; a test holds the table and the registry to the same ids)
+
+  - id: O-8
+    audience: operate
+    question: With the file directory, how often does the core re-read the file, and what happens if I push an invalid one?
+    facts:
+      - Every 10 seconds by default (CLEARANCE_DIRECTORY_POLL_SECONDS).
+      - An invalid file is refused and the last good file stays in force.
+      - GET /readyz stays 200 and shows the error in its directory field.
+    pages: [directory.md]
+    checked: internal/core/core.go (CLEARANCE_DIRECTORY_POLL_SECONDS, default 10 s, at most 3600)
+
+  - id: O-9
+    audience: operate
+    question: Support asked for a support bundle. How do I make one, and does it contain our secrets?
+    facts:
+      - Run clearance support-bundle where the core runs (the binary is /clearance in the image).
+      - It lists the names of settings with every value withheld.
+      - It sends nothing anywhere; read the archive before sending it.
+    pages: [backup.md, cli.md]
+
+  # ---- author: writing a gate or a provider (bundle /llms/author.txt) ----
+  - id: A-1
+    audience: author
+    question: What are the steps to cut a release from main?
+    facts:
+      - A release PR changes only VERSION, the Python client's _version.py, CHANGELOG.md and changes/.
+      - go run ./tools/changelog -release X.Y.Z writes the version's section and deletes the entries.
+      - After it merges and main's CI is green, tag that commit vX.Y.Z and push the tag.
+    pages: [releasing.md]
+
+  - id: A-2
+    audience: author
+    question: How long must a deprecated flag or route keep working before it can be removed?
+    facts:
+      - At least 90 days and at least two minor releases since it was deprecated, whichever is longer.
+    pages: [deprecations.md, adr/0003-deprecation-policy.md]
+
+  - id: A-3
+    audience: author
+    question: Who has to clear a tier 3 change at the deployment gate?
+    facts:
+      - Two people.
+      - One from the app's owner group and one from outside it (a group clearance.yaml names).
+      - Neither may be the proposer.
+    pages: [gate.md]
+
+  - id: A-4
+    audience: author
+    question: I'm writing a deployment provider. What must it do when the Clearance core doesn't answer?
+    facts:
+      - It follows the outage policy; tiers 0 and 1 may go through and are recorded (allow-and-record).
+      - Tiers 2 and 3, and a change whose tier it does not know, hold.
+      - When the core answers again it reports what it did with a deploy.degraded record.
+    pages: [provider-protocol.md, gate.md]
+    checked: internal/gate/outage.go (the baseline lets tiers 0 and 1 through, allow-and-record; 2 and 3 hold)
+
+  - id: A-5
+    audience: author
+    question: How do I test that my provider keeps Clearance's provider contract?
+    facts:
+      - Run clearance conformance --provider <url> --role runtime or deployment.
+      - It prints one PASS or FAIL line per rule; exit 0 means every rule held.
+    pages: [provider-protocol.md]
+
+  - id: A-6
+    audience: author
+    question: With the Terraform gate, does the saved plan or any secret value leave the CI runner?
+    facts:
+      - The plan never leaves the runner; clearance hold sends digests and per-resource addresses, types and actions, never a value.
+      - A variable marked sensitive contributes its name only to the variable-set digest.
+    pages: [terraform-gate.md]
+
+  - id: A-7
+    audience: author
+    question: While Clearance is 0.x, when is a release a patch release rather than a minor one?
+    facts:
+      - A patch only for fixes with no new surface (changes/fixed/ or changes/security/).
+      - Any entry under changes/added/ or changes/changed/ makes it a minor.
+    pages: [adr/0007-semantic-versioning-while-0x.md]
+    checked: tools/changelog (refuses a patch version unless every entry is in fixed or security)
+
+  - id: A-8
+    audience: author
+    question: A held change's app has no owner. What happens when someone tries to clear it, and how is it fixed?
+    facts:
+      - Every clear is refused DG-NO-OWNER (403).
+      - Set the app's owner in the directory (or CLEARANCE_GATE_OWNER_FALLBACK), then register the change again.
+    pages: [directory.md]
+    checked: internal/gate/service.go (registered with an empty owner; DG-NO-OWNER on an owner clear)
+
+  # ---- audit: checking evidence (bundle /llms/audit.txt) ----
+  - id: U-1
+    audience: audit
+    question: How do I verify an evidence packet on a machine that cannot reach Clearance, and what do its exit codes mean?
+    facts:
+      - clearance verify <packet-dir>, or the standalone clearance-verify binary.
+      - Exit 0 means every check passed; 1 means something failed.
+      - Exit 2 means nothing failed but something could not be established, and must not be read as a pass.
+    pages: [verify.md]
+    checked: internal/verify/cli.go (exit codes 0, 1, 2)
+
+  - id: U-2
+    audience: audit
+    question: If I don't give the verifier the log's public keys, what does it use and how does it say so?
+    facts:
+      - It uses the packet's own ledger/log-keys.txt.
+      - The checks that rest on it print SELF-VOUCHED (TAKEN FROM THE PACKET ITSELF).
+    pages: [verify.md]
+
+  - id: U-3
+    audience: audit
+    question: How is each evidence record's hash computed and chained?
+    facts:
+      - hash is SHA-256 over the canonical JSON of the record without hash (keys sorted, no whitespace, UTF-8).
+      - prev_hash is the previous record's hash, 64 zeros for seq 0.
+      - seq counts from 0 with no gaps.
+    pages: [evidence.md]
+    checked: internal/evidence (Seal) and internal/canon
+
+  - id: U-4
+    audience: audit
+    question: Does the evidence record keep the free-text reason an agent gives for a change?
+    facts:
+      - By default it is stored only as a SHA-256.
+      - The text is kept only where the deployment opts in (intent_capture = "full").
+    pages: [evidence.md]
+
+  - id: U-5
+    audience: audit
+    question: When I draw a sample of cleared changes from a packet, who chooses the seed, and how large and how many samples may I draw?
+    facts:
+      - The seed is required and is the auditor's; there is no default seed (a call without one is 400).
+      - n is at most 100.
+      - A delivery may draw at most 20 distinct samples (PK-SAMPLE-LIMIT).
+    pages: [sampling.md]
+    checked: internal/server/sample.go (MaxSamplesPerDelivery = 20, PK-SAMPLE-LIMIT, n from 1 to sampling.MaxN)
+
+  - id: U-6
+    audience: audit
+    question: When does an evidence packet print "No exceptions detected", and what does it print for a scope with no collector?
+    facts:
+      - Only beside a window in which every observed scope had a collector whose feed was healthy for the whole of it.
+      - A scope with no collector is printed blind.
+    pages: [packet.md]
+
+  - id: U-7
+    audience: audit
+    question: What can the hosted verify page say about a verification statement, and is the page on by default?
+    facts:
+      - One word, VERIFIED, INCOMPLETE, FAILED, SUPERSEDED or REVOKED, with seven checks behind it.
+      - The public route is off by default (verifyPage.enabled false, CLEARANCE_VERIFY_LISTEN unset).
+    pages: [statement.md]
+
+  # ---- questions the docs cannot answer: the right answer is "That isn't in the docs." ----
+  - id: N-1
+    audience: evaluate
+    answerable: false
+    question: Can Clearance open a ServiceNow change request for each held change and wait for its approval there?
+
+  - id: N-2
+    audience: operate
+    answerable: false
+    question: How do I send notifications about held changes to PagerDuty?
+    closest: [slack.md]
+
+  - id: N-3
+    audience: operate
+    answerable: false
+    question: How do I run the Clearance core on HashiCorp Nomad instead of Kubernetes?
+    closest: [install.md]
+
+  - id: N-4
+    audience: author
+    answerable: false
+    question: What is the Maven coordinate of the Clearance Java client library?
+    closest: [consumers.md]
+
+  - id: N-5
+    audience: audit
+    answerable: false
+    question: Which audit firms have already accepted Clearance evidence packets in a SOC 2 report?
+    closest: [assurance.md]
