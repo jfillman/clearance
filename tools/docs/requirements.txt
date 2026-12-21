@@ -2,6 +2,6 @@
 # checked together; Dependabot proposes the bumps (.github/dependabot.yml).
 mkdocs==1.6.1
 mkdocs-techdocs-core==2.0.0
-mkdocs-material==9.8.2
+mkdocs-material==9.8.3
 Markdown==3.11.4
-pymdown-extensions==13.1.2
+pymdown-extensions==14.0
