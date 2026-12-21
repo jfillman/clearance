@@ -37,6 +37,14 @@ docs-check:
 	python3 tools/docs/check_pages.py
 	python3 tools/docs/check_home_test.py
 	python3 tools/docs/check_home.py
+	python3 tools/docs/skill_refs_test.py
+	python3 tools/docs/skill_refs.py check
+
+# The operating skill's references (skills/clearance-operator/references/) are generated from the docs; run this after
+# changing an operate page, a prompt under docs/ai/ or docs/errors.yaml, and commit the result (DOC-12).
+.PHONY: docs-skill
+docs-skill:
+	python3 tools/docs/skill_refs.py write
 
 # The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), copied into tools/clearance-docs/internal/docsmcp/corpus
 # (ignored by git) for the next build of that separate module to embed.
