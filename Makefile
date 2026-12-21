@@ -45,3 +45,15 @@ docs-check:
 .PHONY: docs-skill
 docs-skill:
 	python3 tools/docs/skill_refs.py write
+
+# The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), copied into tools/clearance-docs/internal/docsmcp/corpus
+# (ignored by git) for the next build of that separate module to embed.
+.PHONY: docs-corpus
+docs-corpus:
+	cd tools/clearance-docs && go run ./gen
+
+# The docs MCP server's release-style binary: its own Go module, built with the docs and tested for them.
+.PHONY: build-docs-mcp
+build-docs-mcp: docs-corpus
+	cd tools/clearance-docs && CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus ./internal/docsmcp
+	cd tools/clearance-docs && go build -trimpath -o clearance-docs .

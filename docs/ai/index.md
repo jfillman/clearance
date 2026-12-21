@@ -7,7 +7,8 @@ brief: >-
   Clearance chart, asking before each change to a cluster and refusing production, and the docs prompt has it answer
   only from a bundle, with a citation and the version, and say when the docs do not have the answer. The
   clearance-operator skill packages both prompts' rules, the operate pages and every error code for an assistant
-  that loads skills. A docs MCP server is coming. This section is about using an assistant to run Clearance, not about Clearance
+  that loads skills; clearance-docs mcp (experimental), a separate program, serves the docs of a release over MCP,
+  offline. This section is about using an assistant to run Clearance, not about Clearance
   governing AI agents, which is the agent path.
 audience: [evaluate, operate]
 depth: 2
@@ -45,7 +46,7 @@ coming.
 | Markdown copies | Any page's address with `.md`, such as `/install.md`; the **Copy as Markdown** button on every page | One page, as text, with each diagram replaced by its description | Available |
 | [The install prompt](install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant, and by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) on a fresh kind cluster for each release (the core only) |
 | [The docs prompt](docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; scored by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) for each release: 37 questions across the four bundles |
-| A docs MCP server | | Let an assistant search the docs offline, from the `clearance` binary | Coming |
+| [`clearance-docs mcp`](docs-mcp.md) | `clearance-docs mcp --print-config` | An MCP server on stdio, in its own image and binary (not the `clearance` binary): an assistant searches the docs of your release offline, reads pages, schemas and error codes | Experimental |
 | [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and the first run is pending |
 
 "Coming" items are planned and not built; nothing on this site depends on them.
@@ -55,6 +56,8 @@ coming.
 - **To try Clearance** with no assistant at all, the [quickstart](../quickstart-kind.md) is one script.
 - **To have an assistant install it**, one command at a time with your yes, paste [the install prompt](install-prompt.md). It works from the docs of the
   release this site was built for.
+- **To let an assistant look things up itself**, add [`clearance-docs mcp`](docs-mcp.md) to it: the docs of the
+  release you run, offline.
 - **To ask questions**, give an assistant the bundle for your role and paste [the docs prompt](docs-prompt.md). Pick
   the bundle by what you do: `evaluate` (deciding whether to use Clearance), `operate` (installing and running it),
   `author` (writing a gate or a provider), `audit` (checking evidence).
