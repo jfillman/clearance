@@ -311,5 +311,29 @@ class Components(unittest.TestCase):
             self.assertIn("part-kore is not a part", out.getvalue())
 
 
+    def test_a_title_after_a_nested_group_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            svg = OVERVIEW_SVG.replace("<title>Core</title><g><rect/></g>", "<g><rect/></g><title>Core</title>")
+            root = self.tree(d, overview=svg)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 0, out.getvalue())
+
+    def test_a_missing_components_file_named_on_the_command_line_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d)
+            with mock.patch("sys.stderr", new=io.StringIO()):
+                self.assertEqual(check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml"),
+                                                   "--root", str(root), "--components", str(root / "missing.yaml")]), 2)
+
+    def test_a_listed_directory_that_exists_but_git_did_not_list_is_placed(self):
+        comps, err = check_pages.parse_components(COMPONENTS_YAML)
+        self.assertIsNone(err)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "docs").mkdir()
+            self.assertEqual(check_pages.check_placement(comps, {"internal/core", "internal/decide"}, "c.yaml", d), [])
+            self.assertIn("docs is listed but is not a directory",
+                          " ".join(check_pages.check_placement(comps, {"internal/core", "internal/decide"}, "c.yaml")))
+
 if __name__ == "__main__":
     unittest.main()

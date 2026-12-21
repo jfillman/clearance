@@ -35,6 +35,7 @@ import os
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 SUMMARY_MAX_WORDS = 25
@@ -231,7 +232,7 @@ def code_dirs(root):
     return dirs
 
 
-def check_placement(comps, dirs, where):
+def check_placement(comps, dirs, where, root=None):
     """A code directory in no part's paths and not in excluded is a finding. A directory is placed when it, or a
     directory above it, matches a part's path (a trailing * matches any suffix) or an excluded entry; a directory
     that only holds placed directories (internal/, charts/, cmd/ ...) is looked into, not placed itself."""
@@ -253,36 +254,40 @@ def check_placement(comps, dirs, where):
             findings.append("%s: the code directory %s is in no part's paths and not in excluded: place it in a "
                             "part (or, for the architect, under excluded)" % (where, d))
     for pat in patterns:
-        if pat.endswith("*") or pat in dirs:
+        # A listed directory that git ls-files did not show (a copy with no .git skips hidden directories such as
+        # .github) still counts when it exists on disk.
+        if pat.endswith("*") or pat in dirs or (root is not None and (Path(root) / pat).is_dir()):
             continue
         findings.append("%s: %s is listed but is not a directory of the repository" % (where, pat))
     return findings
 
 
-PART_GROUP = re.compile(r"<g\b([^>]*)>(.*?)(?=<g\b|</svg>)", re.S)
-
-
 def check_overview(comps, svg_path):
     """overview.svg keeps the map's contract: one `<g id="part-<id>" class="clr-part" data-part="<id>">` with a
-    <title> for every part (docs/visuals/STYLE.md, "The map on every page")."""
+    <title> child for every part (docs/visuals/STYLE.md, "The map on every page"), wherever the title sits among the
+    group's children, as tools/docs/hooks_map.py reads it."""
     try:
-        svg = Path(svg_path).read_text(encoding="utf-8")
-    except OSError as e:
+        root = ET.parse(svg_path).getroot()
+    except (OSError, ET.ParseError) as e:
         return ["%s: %s" % (svg_path, e)]
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
     found = {}
-    for attrs, body in PART_GROUP.findall(svg):
-        gid = re.search(r'\bid="part-([^"]+)"', attrs)
-        if gid:
-            found[gid.group(1)] = (attrs, body)
+    for g in root.iter():
+        gid = g.get("id") or ""
+        if local(g.tag) == "g" and gid.startswith("part-"):
+            found[gid[len("part-"):]] = g
     findings = []
     for pid in component_ids(comps):
         if pid not in found:
             findings.append('%s: no <g id="part-%s"> for the part %r (the map\'s contract)' % (svg_path, pid, pid))
             continue
-        attrs, body = found[pid]
-        if not re.search(r'\bclass="[^"]*\bclr-part\b', attrs) or ('data-part="%s"' % pid) not in attrs:
+        g = found[pid]
+        if "clr-part" not in (g.get("class") or "").split() or g.get("data-part") != pid:
             findings.append('%s: part-%s needs class="clr-part" and data-part="%s"' % (svg_path, pid, pid))
-        if "<title" not in body:
+        if not any(local(c.tag) == "title" for c in g):
             findings.append("%s: part-%s has no <title>" % (svg_path, pid))
     for pid in sorted(set(found) - set(component_ids(comps))):
         findings.append("%s: part-%s is not a part in components.yaml" % (svg_path, pid))
@@ -466,6 +471,9 @@ def main(argv=None):
         print("check_pages: %s or %s not found (run from the repository root)" % (docs, mk), file=sys.stderr)
         return 2
     comp_path = Path(args.components) if args.components else docs / COMPONENTS_FILE
+    if args.components and not comp_path.is_file():
+        print("check_pages: %s not found" % comp_path, file=sys.stderr)
+        return 2
     whole_tree = comp_path.is_file()
     comps, err = load_components(comp_path if whole_tree else REPO_COMPONENTS)
     if err:
@@ -484,7 +492,7 @@ def main(argv=None):
         findings += check_parts(comps, comp_path.as_posix(), page_components, docs.as_posix())
         findings += check_overview(comps, (comp_path.parent / "overview.svg").as_posix())
         root = Path(args.root) if args.root else docs.resolve().parent
-        findings += check_placement(comps, code_dirs(root), comp_path.as_posix())
+        findings += check_placement(comps, code_dirs(root), comp_path.as_posix(), root)
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))
     names = {p.relative_to(docs).as_posix() for p in pages}
     # A tree with none of the listed pages is not this repository's docs (a test's tree): nothing to compare.
