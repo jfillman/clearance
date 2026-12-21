@@ -4,6 +4,8 @@
 
 Source: https://docs.clearancehq.dev/quickstart-kind.md (depth 2)
 
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
 # Quickstart: a protected Argo CD Application on kind
 
 
@@ -117,6 +119,8 @@ its stable code in the Application's `ComparisonError`: look it up in the
 
 Source: https://docs.clearancehq.dev/start/installing.md (depth 2)
 
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
 # Installing Clearance
 
 
@@ -193,6 +197,8 @@ run on an OpenShift cluster. A full values file is `docs/examples/openshift/clea
 ---
 
 Source: https://docs.clearancehq.dev/start/upgrading.md (depth 2)
+
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
 
 # Upgrading Clearance
 
@@ -303,6 +309,8 @@ kubectl -n argocd get application shop -o jsonpath='{.status.conditions[?(@.type
 
 Source: https://docs.clearancehq.dev/tls.md (depth 2)
 
+This page is about the core, which decides whether each change may proceed and is the one writer of the evidence chain.
+
 # TLS between Clearance and its callers
 
 
@@ -395,6 +403,8 @@ Rollback: set `tls.plainHttp: true` (and the clients' URLs back to http); then `
 
 Source: https://docs.clearancehq.dev/start/the-deployment-gate.md (depth 2)
 
+This page is about the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent.
+
 # The deployment gate
 
 
@@ -455,6 +465,8 @@ because the deployment protection rule keeps the deploy job waiting.
 
 Source: https://docs.clearancehq.dev/start/tiers-and-approvals.md (depth 2)
 
+This page is about the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent.
+
 # Tiers and approvals
 
 
@@ -512,6 +524,8 @@ Use `clearance changes deny c-123 --reason ...` to refuse it. Tier 3 asks for a 
 
 Source: https://docs.clearancehq.dev/gate.md (depth 2)
 
+This page is about the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent.
+
 # The deployment gate
 
 The deployment gate decides whether a change may land in a protected environment, and records the decision. The
@@ -561,6 +575,8 @@ moves you to the page that holds the section now. That move needs JavaScript; wi
 ---
 
 Source: https://docs.clearancehq.dev/start/evidence-and-packets.md (depth 2)
+
+This page is about the evidence, the hash-chained record of every decision and outcome, with the ledger, receipts, statements, attestations and sync built on it.
 
 # The evidence chain and packets
 
@@ -617,6 +633,8 @@ On a live install, use `--dsn "$CLEARANCE_DSN"` in place of `--file`. Run on the
 ---
 
 Source: https://docs.clearancehq.dev/verify-images.md (depth 2)
+
+This page is about trust, which signs and verifies, and makes evidence packets that verify offline.
 
 # Verifying Clearance's images, offline and from a mirror
 
@@ -797,6 +815,8 @@ change a cluster and waits for you. If the docs and the code disagree, the code 
 ---
 
 Source: https://docs.clearancehq.dev/ai/install-prompt.md (depth 2)
+
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
 
 # The install prompt
 

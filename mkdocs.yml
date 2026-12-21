@@ -107,8 +107,10 @@ plugins:
 hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py
+  - tools/docs/hooks_map.py
 extra_css:
   - stylesheets/clearance.css
 extra_javascript:
   - javascripts/reference-anchors.js
   - javascripts/life-of-a-change.js
+  - javascripts/clr-map.js

@@ -156,6 +156,20 @@ The path is relative to the page (`visuals/...` from a page in `docs/`). `tools/
 `clr-diagram` figure for the one SVG from `docs/visuals/`, its alt text, the caption and a description of ten words
 or more, and fails a `depth: 2` page with no such figure before its first `##` heading.
 
+## The map on every page
+
+The overview map (`overview.svg`) is also shown small at the top of every page, as "you are here": the page's
+`component` glows amber, the other parts are dimmed, and a caption reads `You are here: <part> — <summary>`.
+`tools/docs/hooks_map.py` inlines the overview into each page and wraps each part in a link to its page; it relies on
+one contract only, so the picture can be redrawn freely:
+
+- every part in `components.yaml` is one `<g id="part-<id>" class="clr-part" data-part="<id>">` holding a `<title>`;
+- nothing else about the picture (coordinates, colours, other ids) is relied on.
+
+`check_pages.py` and the build fail when the contract is broken. Each part's link takes keyboard focus; screen readers
+and the Markdown copies get the sentence `This page is about <about>.` from `components.yaml`. On a phone the map
+becomes a strip of the parts' `short` names. A page about the whole (`component: overview`) highlights nothing.
+
 ## Drawing a diagram
 
 Diagrams are drawn with the [diagram-design](https://github.com/cathrynlavery/diagram-design) skill for Claude Code;

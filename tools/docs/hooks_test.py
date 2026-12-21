@@ -26,6 +26,17 @@ class Hooks(unittest.TestCase):
         self.assertNotIn("NOISE", out)
         self.assertNotIn("<figure", out)
 
+    def test_the_map_sentence_opens_the_copy(self):
+        config = {"extra": {"clr_map": {"by_id": {
+            "gate": {"id": "gate", "text": "This page is about the deployment gate."},
+            "overview": {"id": "overview", "text": "This page is about the whole of Clearance."}}}}}
+        src = "---\ncomponent: gate\n---\n# T\n\nBody.\n"
+        here = hooks.here_text(config, {"component": "gate"})
+        self.assertEqual(hooks.markdown_copy(src, here),
+                         "---\ncomponent: gate\n---\nThis page is about the deployment gate.\n\n# T\n\nBody.\n")
+        self.assertIsNone(hooks.here_text(config, {"component": "overview"}))
+        self.assertIsNone(hooks.here_text({}, {"component": "gate"}))
+
     def test_tokens(self):
         self.assertEqual(hooks.tokens("a b c d"), 5)  # 4 x 1.35 = 5.4, nearest
 

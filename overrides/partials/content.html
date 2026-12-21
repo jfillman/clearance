@@ -1,8 +1,10 @@
 {#-
-  Material's partials/content.html with one addition: a small label of the page's card ids (front matter `ids`)
-  directly under the page title, and a "Copy as Markdown" button (DOC-7) whose text sits in a hidden textarea
-  (set by tools/docs/hooks.py), so the button makes no request. It is Material's documented override mechanism (theme.custom_dir).
+  Material's partials/content.html with three additions: the "you are here" map before the title
+  (partials/clr-map.html, DOC-13); a small label of the page's card ids (front matter `ids`) directly under the page
+  title; and a "Copy as Markdown" button (DOC-7) whose text sits in a hidden textarea (set by tools/docs/hooks.py), so
+  the button makes no request. It is Material's documented override mechanism (theme.custom_dir).
 -#}
+{% include "partials/clr-map.html" %}
 {% include "partials/tags.html" %}
 {% include "partials/actions.html" %}
 {% set clr_has_h1 = "\u003ch1" in page.content %}

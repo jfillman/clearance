@@ -4,6 +4,8 @@ Source: https://docs.clearancehq.dev/quickstart-kind.md
 
 Summary: A ten-minute script that builds a kind cluster with Argo CD, the Clearance core and the plugin, holds one Application's sync, then clears it.
 
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
 # Quickstart: a protected Argo CD Application on kind
 
 

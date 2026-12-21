@@ -176,6 +176,26 @@ def fill(text, tag):
     return text
 
 
+def here_texts(docs):
+    """{component id: the map's text equivalent} as tools/docs/hooks_map.py makes it ("This page is about <about>."),
+    read from docs/visuals/components.yaml without PyYAML (each part's `id:` and its double-quoted `about:`). The
+    overview part is left out: a page about the whole gets no sentence (hooks.here_text)."""
+    path = docs / "visuals" / "components.yaml"
+    if not path.is_file():
+        return {}
+    out, cur = {}, None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"\s*-\s+id:\s*(\S+)\s*$", line)
+        if m:
+            cur = m.group(1)
+            continue
+        m = re.match(r'\s+about:\s*"(.*)"\s*$', line)
+        if m and cur:
+            out[cur] = "This page is about %s." % m.group(1)
+    out.pop("overview", None)
+    return out
+
+
 def pages(root, tag=None):
     """The page records hooks.py collects in on_page_markdown, in hooks.ordered_pages order."""
     docs = root / "docs"
@@ -183,14 +203,17 @@ def pages(root, tag=None):
     order = nav(mk)
     titles = dict(order)
     records = []
+    here = here_texts(docs)
     for uri, text in sources(docs).items():
         text = fill(text, tag)
         meta, err = check_pages.parse_front_matter(text)
         if err:
             raise ValueError("%s: %s" % (uri, err))
-        copy = hooks.markdown_copy(text)
+        copy = hooks.markdown_copy(text, here.get((meta or {}).get("component")))
         body = hooks.split_front_matter(copy)[1].strip()
-        records.append({"src_uri": uri, "title": titles.get(uri) or _h1(body) or _file_title(uri), "meta": meta or {},
+        # The title comes from the page as written, not its copy, which may open with the map's sentence.
+        plain = hooks.split_front_matter(hooks.markdown_copy(text))[1].strip()
+        records.append({"src_uri": uri, "title": titles.get(uri) or _h1(plain) or _file_title(uri), "meta": meta or {},
                         "copy": copy, "body": body})
     return hooks.ordered_pages(records, [u for u, _ in order]), site_url(mk)
 
