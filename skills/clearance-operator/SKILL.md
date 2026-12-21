@@ -54,12 +54,13 @@ For a troubleshooting answer, give the cause and the fix from the page, the comm
 one (read-only commands first), and the citation. A fix that changes a cluster is a proposal: R2 of the install
 prompt applies to it too.
 
-## The docs MCP server (experimental, not yet released)
+## The docs MCP server (experimental)
 
-`clearance docs mcp` is a planned command of the `clearance` binary that serves these same docs to an assistant
-offline, over MCP. It is experimental and not in a release yet. If the user's `clearance` binary has it
-(`clearance docs mcp --help` succeeds) and the user has added it as an MCP server, you may search the docs with it;
-otherwise use the references here and the live site. Do not install anything to get it.
+`clearance-docs mcp` is a separate program (not the `clearance` binary) that serves the docs of one release to an
+assistant offline, over MCP; it ships as the image `ghcr.io/jfillman/clearance-docs:<tag>` with the docs built in
+(<https://docs.clearancehq.dev/ai/docs-mcp/>). It is experimental. If the user has added it as an MCP server, you may
+search the docs with it, and say which release its docs are for; otherwise use the references here and the live site.
+Do not install anything to get it.
 
 ## Where the docs live
 

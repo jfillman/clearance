@@ -6,8 +6,7 @@ brief: >-
   the same address with .md. Two prompts are ready to paste: the install prompt has an assistant install the
   Clearance chart, asking before each change to a cluster and refusing production, and the docs prompt has it answer
   only from a bundle, with a citation and the version, and say when the docs do not have the answer. The
-  clearance-operator skill packages both prompts' rules, the operate pages and every error code for an assistant
-  that loads skills; clearance-docs mcp (experimental), a separate program, serves the docs of a release over MCP,
+  clearance-operator skill packages both prompts' rules, the operate pages and every error code; clearance-docs mcp (experimental), a separate program, serves the docs of a release over MCP,
   offline. This section is about using an assistant to run Clearance, not about Clearance
   governing AI agents, which is the agent path.
 audience: [evaluate, operate]
@@ -32,8 +31,8 @@ You paste a prompt into an assistant. The assistant reads the docs: /llms.txt, t
 audience at /llms/&lt;audience&gt;.txt; and the Markdown copy of any page at its address with .md. With the docs prompt it
 answers from those only, citing the page, or says the answer is not in the docs. With the install prompt it also acts
 on a test cluster you name, and each change waits for your yes; if you say the cluster is production or shares anything with production, or your answer is unclear, it stops. The
-clearance-operator skill carries the same rules and docs for an assistant that loads skills; a docs MCP server is
-coming.
+clearance-operator skill carries the same rules and docs for an assistant that loads skills, and clearance-docs mcp, a
+separate program, serves the docs of a release over MCP, offline (experimental).
 </details>
 </figure>
 
@@ -77,8 +76,8 @@ To install it in Claude Code, copy the folder into `~/.claude/skills/` (for you)
 an assistant that reads the same format has its own skills folder. The skill holds the assistant to the install
 prompt's rules: it asks before every change to a cluster and stops at production.
 
-The `clearance docs mcp` command, which would serve these docs over MCP from the binary, is experimental and not in a
-release yet; the skill uses it only if your binary has it.
+[`clearance-docs mcp`](docs-mcp.md), a separate program that serves these docs over MCP offline, is experimental; the
+skill uses it only if you have added it as an MCP server.
 
 ## What an assistant's answer is not
 
