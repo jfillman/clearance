@@ -4,6 +4,8 @@ Source: https://docs.clearancehq.dev/ai/install-prompt.md
 
 Summary: A copy-paste prompt that has an assistant install Clearance {{ clearance_tag }} on a test cluster, pinned to the release, asking before every change.
 
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
 # The install prompt
 
 A prompt for an assistant that can run commands on your machine (Claude Code or another). It installs Clearance

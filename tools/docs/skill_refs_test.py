@@ -102,6 +102,17 @@ class Titles(unittest.TestCase):
         self.assertEqual(skill_refs._file_title("gate/index.md"), "Gate")
 
 
+class HereText(unittest.TestCase):
+    def test_here_texts_match_the_map(self):
+        try:
+            sys.path.insert(0, str(ROOT / "tools" / "docs"))
+            import hooks_map
+        except ImportError:
+            self.skipTest("mkdocs and PyYAML not installed (the docs CI job has them)")
+        want = {p["id"]: p["text"] for p in hooks_map.load(ROOT / "docs")["parts"] if p["id"] != "overview"}
+        self.assertEqual(skill_refs.here_texts(ROOT / "docs"), want)
+
+
 class Generate(unittest.TestCase):
     def test_write_then_check_then_stale(self):
         with tempfile.TemporaryDirectory() as tmp:

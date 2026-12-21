@@ -118,6 +118,8 @@ excluded:
   - brand
   - changes
   - docs
+  # The operating skill (DOC-12): generated from the docs (tools/docs/skill_refs.py), like docs/ itself.
+  - skills
   - hack
   - overrides
   - testdata

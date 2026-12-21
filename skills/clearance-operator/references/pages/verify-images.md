@@ -4,6 +4,8 @@ Source: https://docs.clearancehq.dev/verify-images.md
 
 Summary: How to check the keyless Sigstore signatures on Clearance's images and charts online, offline from release assets, and from a registry mirror.
 
+This page is about trust, which signs and verifies, and makes evidence packets that verify offline.
+
 # Verifying Clearance's images, offline and from a mirror
 
 
