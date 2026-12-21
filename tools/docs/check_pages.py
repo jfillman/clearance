@@ -7,7 +7,7 @@ Every Markdown page under docs/ opens with YAML front matter holding:
   brief      the five-minute version, at most 150 words
   audience   one or more of evaluate, operate, author, audit
   depth      1, 2 or 3
-  component  the part of Clearance the page is about (COMPONENTS below)
+  component  the part of Clearance the page is about: a part `id` in docs/visuals/components.yaml
   ids        optional: card ids shown as a small label under the title
 
 The navigation titles in mkdocs.yml carry no card id (OS-6, N-11, C-23 and the like).
@@ -18,24 +18,32 @@ docs/visuals/ with alt text, a <figcaption> and a text description (`<details cl
 LEADING_DIAGRAM_PENDING until DOC-3 and DOC-5 give them their diagram; the list may only shrink (a listed page that
 has its diagram is a finding, so the entry is removed in the same change).
 
+The parts (DOC-13): docs/visuals/components.yaml is the one list of the parts of Clearance. A page's `component` must
+be one of them; every part must be named by at least one page; each part's `page` (where the "you are here" map links
+it) must exist and be about that part; and every code directory of the repository must be in a part's `paths` or in
+`excluded`, so a new package is placed on the map when it is added. A docs tree without its own components.yaml (a
+test's tree) is checked against this repository's list, and the whole-tree checks are skipped.
+
 Python standard library only. The front matter is read with a small parser for exactly the shapes used here
 (plain, quoted and folded `>` scalars, and flow lists); mkdocs itself reads the same text with PyYAML.
 
-Usage: tools/docs/check_pages.py [--docs docs] [--mkdocs mkdocs.yml]    exit 0 clean, 1 findings, 2 usage.
+Usage: tools/docs/check_pages.py [--docs docs] [--mkdocs mkdocs.yml] [--components FILE] [--root DIR]    exit 0 clean, 1 findings, 2 usage.
 """
 import argparse
+import fnmatch
 import os
 import re
+import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 SUMMARY_MAX_WORDS = 25
 BRIEF_MAX_WORDS = 150
 AUDIENCES = ("evaluate", "operate", "author", "audit")
 DEPTHS = ("1", "2", "3")
-# The fixed list of parts a page may be about (DOC-13).
-COMPONENTS = ("overview", "core", "evidence", "gate", "terraform", "agent-path", "observe", "api-cli-web",
-              "install", "trust", "sdk")
+COMPONENTS_FILE = Path("visuals") / "components.yaml"  # under the docs directory
+REPO_COMPONENTS = Path(__file__).resolve().parents[2] / "docs" / COMPONENTS_FILE
 REQUIRED = ("summary", "brief", "audience", "depth", "component")
 KNOWN = REQUIRED + ("ids",)
 # Depth-2 pages that predate the leading-diagram rule (DOC-2). Empty since DOC-5 gave each its diagram; do not add to it.
@@ -133,6 +141,179 @@ def _yaml_scalar(value):
         return float("nan")
 
 
+def parse_components(text):
+    """The parts and the excluded directories of a components.yaml, read with a small parser for exactly its shapes
+    (a `parts:` list of maps of scalars and flow lists, which may wrap over lines, and an `excluded:` list of
+    scalars). Returns ({"parts": [dict, ...], "excluded": [str, ...]}, error)."""
+    lines = [ln for ln in text.split("\n") if ln.strip() and not ln.lstrip().startswith("#")]
+    out = {"parts": [], "excluded": []}
+    section, i = None, 0
+    while i < len(lines):
+        line = lines[i]
+        i += 1
+        top = re.match(r"^([A-Za-z_]\w*):\s*(.*)$", line)
+        if top:
+            section = top.group(1) if top.group(1) in out else None
+            continue
+        if section == "excluded":
+            m = re.match(r"^\s+-\s+(\S+)\s*$", line)
+            if not m:
+                return None, "excluded: %r is not `- dir`" % line.strip()
+            out["excluded"].append(m.group(1))
+            continue
+        if section != "parts":
+            continue
+        m = re.match(r"^\s+(-\s+)?([A-Za-z_][\w-]*):\s*(.*)$", line)
+        if not m:
+            return None, "parts: %r is not `key: value`" % line.strip()
+        if m.group(1):
+            out["parts"].append({})
+        elif not out["parts"]:
+            return None, "parts: %r comes before the first `- id:`" % line.strip()
+        key, value = m.group(2), m.group(3).strip()
+        if value.startswith("["):
+            while value.count("[") > value.count("]") and i < len(lines):
+                value += " " + lines[i].strip()
+                i += 1
+            if not value.endswith("]"):
+                return None, "parts: %s: the list is not closed" % key
+            inner = value[1:-1].strip()
+            out["parts"][-1][key] = [unquote(x) for x in inner.split(",") if x.strip()] if inner else []
+        else:
+            out["parts"][-1][key] = unquote(value)
+    for n, p in enumerate(out["parts"], 1):
+        if not p.get("id"):
+            return None, "parts: entry %d has no id" % n
+    return out, None
+
+
+def load_components(path):
+    """(components, error) for the components.yaml at `path`."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError as e:
+        return None, str(e)
+    comps, err = parse_components(text)
+    if err:
+        return None, "%s: %s" % (path, err)
+    return comps, None
+
+
+def component_ids(comps):
+    return tuple(p["id"] for p in comps["parts"])
+
+
+def _default_components():
+    comps, err = load_components(REPO_COMPONENTS)
+    return component_ids(comps) if comps else ()
+
+
+# The parts a page may be about (DOC-13), from this repository's docs/visuals/components.yaml.
+COMPONENTS = _default_components()
+
+
+def code_dirs(root):
+    """Every directory holding a file of the repository (git ls-files; a walk that skips hidden and build
+    directories when `root` is not a git checkout), as posix paths from `root`."""
+    root = Path(root)
+    try:
+        files = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True,
+                               text=True).stdout.split("\0")
+    except (OSError, subprocess.CalledProcessError):
+        files = []
+        for d, sub, names in os.walk(root):
+            sub[:] = [x for x in sub if not x.startswith(".") and x not in ("node_modules", "site", "__pycache__")]
+            files += [Path(d, n).relative_to(root).as_posix() for n in names]
+    dirs = set()
+    for f in files:
+        parts = f.split("/")[:-1]
+        for k in range(1, len(parts) + 1):
+            dirs.add("/".join(parts[:k]))
+    return dirs
+
+
+def check_placement(comps, dirs, where, root=None):
+    """A code directory in no part's paths and not in excluded is a finding. A directory is placed when it, or a
+    directory above it, matches a part's path (a trailing * matches any suffix) or an excluded entry; a directory
+    that only holds placed directories (internal/, charts/, cmd/ ...) is looked into, not placed itself."""
+    patterns = [p for part in comps["parts"] for p in part.get("paths") or []] + list(comps["excluded"])
+
+    def placed(d):
+        return any(fnmatch.fnmatchcase(d, pat) for pat in patterns)
+
+    def container(d):
+        return any(pat.startswith(d + "/") for pat in patterns)
+
+    findings = []
+    for d in sorted(dirs):
+        parts = d.split("/")
+        if any(placed("/".join(parts[:k])) for k in range(1, len(parts) + 1)):
+            continue
+        parent = "/".join(parts[:-1])
+        if (not parent or container(parent)) and not container(d):
+            findings.append("%s: the code directory %s is in no part's paths and not in excluded: place it in a "
+                            "part (or, for the architect, under excluded)" % (where, d))
+    for pat in patterns:
+        # A listed directory that git ls-files did not show (a copy with no .git skips hidden directories such as
+        # .github) still counts when it exists on disk.
+        if pat.endswith("*") or pat in dirs or (root is not None and (Path(root) / pat).is_dir()):
+            continue
+        findings.append("%s: %s is listed but is not a directory of the repository" % (where, pat))
+    return findings
+
+
+def check_overview(comps, svg_path):
+    """overview.svg keeps the map's contract: one `<g id="part-<id>" class="clr-part" data-part="<id>">` with a
+    <title> child for every part (docs/visuals/STYLE.md, "The map on every page"), wherever the title sits among the
+    group's children, as tools/docs/hooks_map.py reads it."""
+    try:
+        root = ET.parse(svg_path).getroot()
+    except (OSError, ET.ParseError) as e:
+        return ["%s: %s" % (svg_path, e)]
+
+    def local(tag):
+        return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+    found = {}
+    for g in root.iter():
+        gid = g.get("id") or ""
+        if local(g.tag) == "g" and gid.startswith("part-"):
+            found[gid[len("part-"):]] = g
+    findings = []
+    for pid in component_ids(comps):
+        if pid not in found:
+            findings.append('%s: no <g id="part-%s"> for the part %r (the map\'s contract)' % (svg_path, pid, pid))
+            continue
+        g = found[pid]
+        if "clr-part" not in (g.get("class") or "").split() or g.get("data-part") != pid:
+            findings.append('%s: part-%s needs class="clr-part" and data-part="%s"' % (svg_path, pid, pid))
+        if not any(local(c.tag) == "title" for c in g):
+            findings.append("%s: part-%s has no <title>" % (svg_path, pid))
+    for pid in sorted(set(found) - set(component_ids(comps))):
+        findings.append("%s: part-%s is not a part in components.yaml" % (svg_path, pid))
+    return findings
+
+
+def check_parts(comps, where, page_components, docs):
+    """Each part is named by a page, and its map link (`page`) is a page about that part."""
+    findings = []
+    ids = component_ids(comps)
+    if len(set(ids)) != len(ids):
+        findings.append("%s: a part id is listed twice" % where)
+    for part in comps["parts"]:
+        pid = part["id"]
+        if pid not in page_components.values():
+            findings.append("%s: no page names the part %r (a page with `component: %s`)" % (where, pid, pid))
+        target = part.get("page")
+        if not target:
+            findings.append("%s: part %r has no page for the map to link" % (where, pid))
+        elif target not in page_components:
+            findings.append("%s: part %r links %s, which is not a page under %s" % (where, pid, target, docs))
+        elif page_components[target] != pid:
+            findings.append("%s: part %r links %s, which is about %r" % (where, pid, target, page_components[target]))
+    return findings
+
+
 def without_code(text):
     """The page with fenced code blocks blanked (kept as empty lines, so line numbers hold)."""
     return FENCE.sub(lambda m: "\n" * m.group(0).count("\n"), text)
@@ -196,7 +377,8 @@ def check_figures(path, text, fm, docs=None):
     return findings
 
 
-def check_page(path, text, docs=None):
+def check_page(path, text, docs=None, components=None):
+    components = COMPONENTS if components is None else components
     findings = []
     fm, err = parse_front_matter(text)
     if err:
@@ -232,8 +414,9 @@ def check_page(path, text, docs=None):
     if depth and depth not in DEPTHS:
         findings.append("%s: depth %r is not one of %s" % (path, depth, ", ".join(DEPTHS)))
     comp = fm.get("component")
-    if comp and comp not in COMPONENTS:
-        findings.append("%s: unknown component %r (one of %s)" % (path, comp, ", ".join(COMPONENTS)))
+    if comp and comp not in components:
+        findings.append("%s: unknown component %r (a part in docs/visuals/components.yaml: %s)"
+                        % (path, comp, ", ".join(components)))
     ids = fm.get("ids")
     if ids is not None:
         if not isinstance(ids, list) or not ids:
@@ -279,16 +462,37 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--docs", default="docs")
     ap.add_argument("--mkdocs", default="mkdocs.yml")
+    ap.add_argument("--components", help="the parts list (default: DOCS/visuals/components.yaml)")
+    ap.add_argument("--root", help="the repository root for the code-directory check (default: the parent of DOCS)")
     args = ap.parse_args(argv)
     docs = Path(args.docs)
     mk = Path(args.mkdocs)
     if not docs.is_dir() or not mk.is_file():
         print("check_pages: %s or %s not found (run from the repository root)" % (docs, mk), file=sys.stderr)
         return 2
+    comp_path = Path(args.components) if args.components else docs / COMPONENTS_FILE
+    if args.components and not comp_path.is_file():
+        print("check_pages: %s not found" % comp_path, file=sys.stderr)
+        return 2
+    whole_tree = comp_path.is_file()
+    comps, err = load_components(comp_path if whole_tree else REPO_COMPONENTS)
+    if err:
+        print("check_pages: %s" % err, file=sys.stderr)
+        return 2
     findings = []
     pages = sorted(docs.rglob("*.md"))
+    page_components = {}
     for p in pages:
-        findings += check_page(p.as_posix(), p.read_text(encoding="utf-8"), docs)
+        text = p.read_text(encoding="utf-8")
+        findings += check_page(p.as_posix(), text, docs, component_ids(comps))
+        fm, _ = parse_front_matter(text)
+        if fm and isinstance(fm.get("component"), str):
+            page_components[p.relative_to(docs).as_posix()] = fm["component"]
+    if whole_tree:
+        findings += check_parts(comps, comp_path.as_posix(), page_components, docs.as_posix())
+        findings += check_overview(comps, (comp_path.parent / "overview.svg").as_posix())
+        root = Path(args.root) if args.root else docs.resolve().parent
+        findings += check_placement(comps, code_dirs(root), comp_path.as_posix(), root)
     findings += check_nav(mk.as_posix(), mk.read_text(encoding="utf-8"))
     names = {p.relative_to(docs).as_posix() for p in pages}
     # A tree with none of the listed pages is not this repository's docs (a test's tree): nothing to compare.

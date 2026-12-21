@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Tests for check_pages.py: the negative cases (a 40-word summary, a card id in a navigation title, a depth-2 page
-with no leading diagram)."""
+with no leading diagram, a component that is not a part, a part no page names, an unplaced code directory)."""
+import io
 import re
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest import mock
 from pathlib import Path
 
@@ -177,6 +179,161 @@ class CheckPages(unittest.TestCase):
             (root / "docs" / "b.md").write_text("# no front matter\n")
             self.assertEqual(check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml")]), 1)
 
+
+COMPONENTS_YAML = """# a comment
+version: 1
+parts:
+  - id: overview
+    label: Overview
+    page: index.md
+    paths: []
+  - id: core
+    label: Core
+    summary: "decides; records"
+    page: a.md
+    paths: [internal/core,
+            internal/decide]
+excluded:
+  - docs
+"""
+
+
+OVERVIEW_SVG = """<svg xmlns="http://www.w3.org/2000/svg"><g id="flows"><path d="M0,0"/></g>
+<g id="part-overview" class="clr-part" data-part="overview"><title>Overview</title><rect/></g>
+<g id="part-core" class="clr-part" data-part="core"><title>Core</title><g><rect/></g></g>
+</svg>"""
+
+
+class Components(unittest.TestCase):
+    def tree(self, d, components=COMPONENTS_YAML, pages=None, overview=None):
+        overview = OVERVIEW_SVG if overview is None else overview
+        root = Path(d)
+        (root / "docs" / "visuals").mkdir(parents=True)
+        (root / "docs" / "visuals" / "components.yaml").write_text(components)
+        (root / "docs" / "visuals" / "overview.svg").write_text(overview)
+        for name, text in (pages or {"index.md": page(component="overview"), "a.md": GOOD}).items():
+            (root / "docs" / name).write_text(text)
+        for code in ("internal/core", "internal/decide/x"):
+            (root / code).mkdir(parents=True)
+            (root / code / "f.go").write_text("package x\n")
+        (root / "mkdocs.yml").write_text("nav:\n  - A: a.md\n")
+        return root
+
+    def run_main(self, root):
+        return check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml"),
+                                 "--root", str(root)])
+
+    def test_parse(self):
+        comps, err = check_pages.parse_components(COMPONENTS_YAML)
+        self.assertIsNone(err)
+        self.assertEqual(check_pages.component_ids(comps), ("overview", "core"))
+        self.assertEqual(comps["parts"][1]["paths"], ["internal/core", "internal/decide"])
+        self.assertEqual(comps["parts"][1]["summary"], "decides; records")
+        self.assertEqual(comps["excluded"], ["docs"])
+
+    def test_the_repository_list_is_the_default(self):
+        self.assertIn("gate", check_pages.COMPONENTS)
+        self.assertIn("overview", check_pages.COMPONENTS)
+
+    def test_component_nonsense_fails(self):
+        f = check_pages.check_page("p.md", page(component="nonsense"))
+        self.assertEqual(len(f), 1)
+        self.assertIn("unknown component 'nonsense'", f[0])
+
+    def test_a_clean_tree_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.run_main(self.tree(d)), 0)
+
+    def test_a_part_no_page_names_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, pages={"index.md": page(component="overview"), "a.md": page(component="overview")})
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("no page names the part 'core'", out.getvalue())
+            self.assertIn("part 'core' links a.md, which is about 'overview'", out.getvalue())
+
+    def test_a_tree_component_list_is_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, pages={"index.md": page(component="overview"), "a.md": GOOD,
+                                       "b.md": page(component="gate")})
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("unknown component 'gate'", out.getvalue())
+
+    def test_a_missing_link_page_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, COMPONENTS_YAML.replace("page: a.md", "page: gone.md"))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("links gone.md, which is not a page", out.getvalue())
+
+    def test_an_unplaced_code_directory_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d)
+            (root / "internal" / "newpkg").mkdir()
+            (root / "internal" / "newpkg" / "f.go").write_text("package newpkg\n")
+            (root / "newtop").mkdir()
+            (root / "newtop" / "x.txt").write_text("x\n")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("internal/newpkg is in no part's paths", out.getvalue())
+            self.assertIn("newtop is in no part's paths", out.getvalue())
+            self.assertNotIn("internal/core is", out.getvalue())
+
+    def test_a_listed_path_that_is_gone_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, COMPONENTS_YAML.replace("internal/decide]", "internal/decide, internal/gone]"))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("internal/gone is listed but is not a directory", out.getvalue())
+
+    def test_the_overview_contract(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad = OVERVIEW_SVG.replace("<title>Core</title>", "").replace(
+                '<g id="part-overview" class="clr-part"', '<g id="part-overview" class="x"')
+            root = self.tree(d, overview=bad)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("part-core has no <title>", out.getvalue())
+            self.assertIn('part-overview needs class="clr-part"', out.getvalue())
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d, overview=OVERVIEW_SVG.replace('id="part-core"', 'id="part-kore"'))
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 1)
+            self.assertIn("no <g id=\"part-core\">", out.getvalue())
+            self.assertIn("part-kore is not a part", out.getvalue())
+
+
+    def test_a_title_after_a_nested_group_counts(self):
+        with tempfile.TemporaryDirectory() as d:
+            svg = OVERVIEW_SVG.replace("<title>Core</title><g><rect/></g>", "<g><rect/></g><title>Core</title>")
+            root = self.tree(d, overview=svg)
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(self.run_main(root), 0, out.getvalue())
+
+    def test_a_missing_components_file_named_on_the_command_line_fails(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = self.tree(d)
+            with mock.patch("sys.stderr", new=io.StringIO()):
+                self.assertEqual(check_pages.main(["--docs", str(root / "docs"), "--mkdocs", str(root / "mkdocs.yml"),
+                                                   "--root", str(root), "--components", str(root / "missing.yaml")]), 2)
+
+    def test_a_listed_directory_that_exists_but_git_did_not_list_is_placed(self):
+        comps, err = check_pages.parse_components(COMPONENTS_YAML)
+        self.assertIsNone(err)
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "docs").mkdir()
+            self.assertEqual(check_pages.check_placement(comps, {"internal/core", "internal/decide"}, "c.yaml", d), [])
+            self.assertIn("docs is listed but is not a directory",
+                          " ".join(check_pages.check_placement(comps, {"internal/core", "internal/decide"}, "c.yaml")))
 
 if __name__ == "__main__":
     unittest.main()

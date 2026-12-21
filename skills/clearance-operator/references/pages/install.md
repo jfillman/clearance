@@ -4,6 +4,8 @@ Source: https://docs.clearancehq.dev/install.md
 
 Summary: How to install the Clearance core and read API from the image and Helm chart on Kubernetes 1.27 or newer, with every value and sizing.
 
+This page is about install, which puts Clearance in place with charts, images, upgrades and releases.
+
 # Installing Clearance
 
 **Status: Built and deployed.** The image (`ghcr.io/jfillman/clearance`) and the Helm chart

@@ -173,9 +173,24 @@ def _convert(text):
     return _DROP.sub("", text)  # a standalone <svg>, <script> or <style> outside a figure goes too
 
 
-def markdown_copy(source):
+def markdown_copy(source, here=None):
+    """The page's Markdown copy. `here` is the "you are here" map's text equivalent for the page (DOC-13, "This page
+    is about ..."): it opens the body, as the map opens the page."""
     front, body = split_front_matter(source)
-    return front + _outside_code(body, _convert)
+    body = _outside_code(body, _convert)
+    if here:
+        body = here + "\n\n" + body.lstrip("\n")
+    return front + body
+
+
+def here_text(config, meta):
+    """The map's text equivalent for a page, from tools/docs/hooks_map.py (config extra clr_map); None when the map
+    is not built or the page is about the whole of Clearance (the map highlights nothing there)."""
+    m = ((config or {}).get("extra") or {}).get("clr_map") or {}
+    part = (m.get("by_id") or {}).get((meta or {}).get("component"))
+    if not part or part["id"] == "overview":
+        return None
+    return part["text"]
 
 
 def on_startup(command=None, dirty=None, **kwargs):
@@ -201,7 +216,7 @@ def on_page_markdown(markdown, page, config, files, **kwargs):
         source = fill_release(page.file.content_string, tag, page.file.src_uri)
     except ValueError as exc:
         raise BuildFailure(str(exc))
-    copy = markdown_copy(source)
+    copy = markdown_copy(source, here_text(config, page.meta))
     page.meta["clr_markdown"] = copy
     _state["pages"].append({
         "src_uri": page.file.src_uri,
