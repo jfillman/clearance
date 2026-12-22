@@ -16,6 +16,14 @@ component: install
 
 # Quickstart: a protected Argo CD Application on kind
 
+<figure class="clr-diagram" markdown>
+![The life of a change: describe, tier, hold or clear, apply, report, with a record at every step](visuals/life-of-a-change.svg)
+<figcaption>The life of a change, which the quickstart walks: the plugin registers it, it holds, you clear it, and the sync goes through.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+A change is described when the plugin registers it. Clearance gives it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once; tiers 2 and 3 hold until the people the tier asks for clear them. A cleared change is applied by Argo CD, its outcome is reported, and the core signs an attestation. Every step is a record in the evidence chain.
+</details>
+</figure>
+
 About ten minutes, on a laptop, with nothing but containers: a throwaway [kind](https://kind.sigs.k8s.io/) cluster with
 Argo CD, the Clearance core and the [`clearance-cmp` plugin](install-argocd-plugin.md). You protect one Argo CD
 Application, watch the plugin hold its sync, clear the change as a person, and watch the sync go through.

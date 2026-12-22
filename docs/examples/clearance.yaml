@@ -14,7 +14,7 @@ ttlDays: 3
 outage:
   1: hold
 workspaces:
-  protected: ["network/*", "prod"]
+  protected: ["network/*", "prod"]   # accepted, currently has no effect (issue 526)
   tiers:
     3: {types: ["aws_route53_*"]}
     2: {types: ["aws_vpc"]}
