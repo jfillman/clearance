@@ -30,8 +30,8 @@ var foreignVerified = func() map[string]bool {
 // foreignSession is the id of the session a foreign call is decided on. It is never recorded: the record has none.
 const foreignSession = "foreign-profile"
 
-// huge is a budget no foreign call can exhaust: the rules that read budgets are skipped, and this keeps them from
-// firing should one be evaluated.
+// huge is a budget no foreign call can exhaust: the core budget rules (R009-R011) still run against the synthetic
+// session of a foreign call, and this keeps them from firing.
 const huge = int64(1) << 62
 
 // foreignRefusal is a foreign refusal that no rule of the policy made.
@@ -213,8 +213,8 @@ func (s *Server) registry() *definitions.Registry {
 var tierNames = [...]string{"T0", "T1", "T2", "T3"}
 
 // foreignEvaluation is the native evaluation a foreign call is decided as: the agent's kind and tier from its
-// definition, the core's clock, and a session of the definition's own limits with nothing used. The session-state rules
-// (decide.ForeignSkippedRules) read it, so none can fire.
+// definition, the core's clock, and a synthetic session: the definition's tier ceiling, tools, models, network and compute, with unreachable budgets
+// and an expiry a day away. The session-state rules (decide.ForeignSkippedRules) read it and cannot fire on it.
 func foreignEvaluation(d *profile.AgentDefinition, fr *decide.ForeignRequest, now time.Time) (*decide.EvaluationRequest, error) {
 	profileRaw, err := marshalProfile(d.RawProfile)
 	if err != nil {

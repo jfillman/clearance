@@ -50,8 +50,9 @@ const (
 
 // foreignSkipped are the core rules that read the state of a gateway's session: whose session it is (R001: the decision's
 // session is made for the call, so the owner check would always pass), the session's expiry (R004), its breaker (R005)
-// and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session, so none of them
-// is evaluated; the record lists each.
+// and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session of its own, so the
+// core builds a synthetic one for it (server.foreignEvaluation) that none of them can fire on: they still run against
+// it, and the record lists each as skipped (it says what the call could not be held to, not that the rule did not run).
 var foreignSkipped = []string{"R001", "R004", "R005", "R009", "R010", "R011"}
 
 // SkippedRule is a rule a decision did not evaluate, and why.
@@ -241,10 +242,10 @@ func ArgsDigest(raw json.RawMessage) string {
 func Time(t time.Time) string { return iso(t) }
 
 // gatewayClaim is the string in context.gateway, or "" when there is none, it is not a string, it is empty or longer
-// than MaxGatewayClaim, or it holds a control character or invalid UTF-8.
+// than MaxGatewayClaim characters (runes, not bytes), or it holds a control character or invalid UTF-8.
 func gatewayClaim(raw json.RawMessage) string {
 	var v string
-	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == "" || len(v) > MaxGatewayClaim || !utf8.ValidString(v) {
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == "" || utf8.RuneCountInString(v) > MaxGatewayClaim || !utf8.ValidString(v) {
 		return ""
 	}
 	for _, c := range v {

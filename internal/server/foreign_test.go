@@ -438,6 +438,18 @@ func TestAForeignDecisionStoresTheGatewayItClaimsAndNothingReadsIt(t *testing.T)
 			t.Fatalf("gateway_claimed was stored for %v", bad)
 		}
 	}
+	// The limit is 512 characters, not bytes: 300 two-byte characters are kept, 513 are not.
+	req := foreignCall(botSpiffeID, "chat.recv", nil)
+	req["context"].(map[string]any)["gateway"] = strings.Repeat("é", 300)
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if r := lastForeign(t, f); r["gateway_claimed"] != strings.Repeat("é", 300) {
+		t.Fatalf("a 300-character gateway claim was not stored: %v", r["gateway_claimed"])
+	}
+	req["context"].(map[string]any)["gateway"] = strings.Repeat("é", 513)
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("a 513-character gateway claim was stored")
+	}
 	// The claim feeds no rule: the same call decided with, without and with another gateway gives the same decision,
 	// allowed or denied.
 	for _, tool := range []string{"chat.recv", "not.a.tool"} {
