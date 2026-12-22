@@ -48,7 +48,7 @@ binary refuses `--paths-from-git`, which only the Python command had (paths are 
 `before` and `after`). Pin a tag: the binary is exactly that tag's code.
 
 **What the change binds to.** `treeDigest` is the manifest-tree digest of `after`
-([docs/gate.md](../docs/gate.md#the-manifest-tree-digest-built)), the same value Glidepath's `clearance-gate-` check
+([docs/gate.md](../docs/gate/subjects.md#the-manifest-tree-digest-built)), the same value Glidepath's `clearance-gate-` check
 computes for the same render. `before` and `after` are directories; an `after` that is not a directory, or holds no
 manifests, is a usage error (exit 2) rather than a change bound to an empty tree.
 

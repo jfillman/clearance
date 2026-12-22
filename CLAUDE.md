@@ -44,6 +44,8 @@ run them locally only when your change touches charts, upgrades or the CMP plugi
 - Python client: `go run ./tools/pyclient` (CI runs `-check`).
 - Schema `$id`s: `go test ./schemas -update`, then regenerate the contract.
 - Chart golden files: `internal/tools/charttest/testdata`.
+- The operating skill's references: `make docs-skill` rewrites `skills/clearance-operator/references/` after a change
+  to an operate page, a prompt under `docs/ai/` or `docs/errors.yaml` (`make docs-check` fails when they are stale).
 
 ## Rules
 

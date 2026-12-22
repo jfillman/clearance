@@ -7,7 +7,7 @@ brief: >-
   function. Authentication uses workload tokens or client certificates, never a static bearer token, and an
   ext_authz adapter is a separate image so the core takes no Envoy dependency. The agent is resolved to a loaded
   definition, session-state rules are skipped and recorded as such, a call needing a person is denied as
-  approval-required, and every refusal is HTTP 200 with decision false. Accepted; implementation pending.
+  approval-required, and every policy refusal is HTTP 200 with decision false; an authentication failure stays 401 or 403. Accepted; implementation pending.
 audience: [author]
 depth: 3
 component: agent-path
@@ -109,3 +109,8 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`), never the request's host, and the route is 404 until it is
   set. A `subjects` glob (decision 3) begins with a literal `spiffe://<trust-domain>/`, and a SPIFFE ID is accepted only from
   a trust domain the matching glob names. The client certificate of decision 2 is the work package GW-5.
+- **2026-12-22, the asserting gateway (GW-2, #516).** Decisions 2 and 10 name the calling gateway's identity as a new
+  record field. It is `gateway_claimed`, an optional string in the same revision 10, next to `profile`: the core stores
+  the foreign request's `context.gateway` in it (a plain string of at most 512 characters; anything else is left out
+  and the decision is unchanged). It is claimed, never verified (the verified `caller` is the provider the core
+  authenticated), and it feeds no rule and no control assertion.

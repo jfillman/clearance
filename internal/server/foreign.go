@@ -140,6 +140,9 @@ func (s *Server) foreignAnswer(w http.ResponseWriter, r *http.Request, p authn.P
 	ev["outcome_state"] = decide.OutcomeNotObserved
 	if fr != nil {
 		ev["args_complete"] = !fr.ArgsTruncated
+		if fr.Gateway != "" {
+			ev["gateway_claimed"] = fr.Gateway // the gateway's own claim: claimed, read by no rule
+		}
 	}
 	if reason != "" {
 		ev["reason"] = reason

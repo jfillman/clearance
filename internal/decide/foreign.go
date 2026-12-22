@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -86,7 +88,15 @@ type ForeignRequest struct {
 	// gateway sent only part of them. Set by DecodeForeign.
 	Args          json.RawMessage `json:"-"`
 	ArgsTruncated bool            `json:"-"`
+
+	// Gateway is context.gateway when it is a short string, else "". It is the gateway's own claim about who it is:
+	// it is recorded (gateway_claimed) and never read by a rule. Set by DecodeForeign.
+	Gateway string `json:"-"`
 }
+
+// MaxGatewayClaim is the longest context.gateway the core records; a longer one, or one that is not a plain string,
+// is not recorded (the decision is unaffected: the field is evidence and feeds nothing).
+const MaxGatewayClaim = 512
 
 // ForeignEntity is a subject or a resource: a type, which the core does not need, and an id.
 type ForeignEntity struct {
@@ -104,6 +114,8 @@ type ForeignAction struct {
 type ForeignArgs struct {
 	Args          json.RawMessage `json:"args"`
 	ArgsTruncated *bool           `json:"args_truncated"`
+	// Gateway is context.gateway: the identity of the calling gateway as it says it (only context carries it).
+	Gateway json.RawMessage `json:"gateway"`
 }
 
 // ErrForeignUnparsable is the error of a request the core cannot read.
@@ -147,6 +159,7 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	if _, err := parseArgs(req.Args); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrForeignUnparsable, err)
 	}
+	req.Gateway = gatewayClaim(req.Context.Gateway)
 	return req, nil
 }
 
@@ -226,3 +239,18 @@ func ArgsDigest(raw json.RawMessage) string {
 
 // Time is how a record writes a decision's time: RFC 3339 UTC, to the second.
 func Time(t time.Time) string { return iso(t) }
+
+// gatewayClaim is the string in context.gateway, or "" when there is none, it is not a string, it is empty or longer
+// than MaxGatewayClaim, or it holds a control character or invalid UTF-8.
+func gatewayClaim(raw json.RawMessage) string {
+	var v string
+	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == "" || len(v) > MaxGatewayClaim || !utf8.ValidString(v) {
+		return ""
+	}
+	for _, c := range v {
+		if unicode.IsControl(c) {
+			return ""
+		}
+	}
+	return v
+}

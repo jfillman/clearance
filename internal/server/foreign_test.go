@@ -407,3 +407,52 @@ func TestForeignRecordsVerifyAndValidateAgainstTheSchema(t *testing.T) {
 	f.evaluate(prOpenAllowed, nil)
 	validate(t, f.records())
 }
+
+func TestAForeignDecisionStoresTheGatewayItClaimsAndNothingReadsIt(t *testing.T) {
+	f := foreignFixture(t)
+	const gw = "spiffe://example.org/ns/edge/sa/envoy"
+	withGW := foreignCall(botSpiffeID, "chat.recv", nil)
+	withGW["context"].(map[string]any)["gateway"] = gw
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, withGW).want(t, 200, "")
+	r := lastForeign(t, f)
+	if r["gateway_claimed"] != gw {
+		t.Fatal(r)
+	}
+	if cl, ver := anyStrings(r["claimed"]), anyStrings(r["verified"]); !slices.Contains(cl, "gateway_claimed") || slices.Contains(ver, "gateway_claimed") {
+		t.Errorf("gateway_claimed is not claimed: %v %v", ver, cl)
+	}
+	// Absent when the request has none, and when it is not a short plain string.
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil)).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("gateway_claimed is set without context.gateway")
+	}
+	for _, bad := range []any{42, map[string]any{"id": gw}, "", strings.Repeat("g", 513), "a\nb"} {
+		req := foreignCall(botSpiffeID, "chat.recv", nil)
+		req["context"].(map[string]any)["gateway"] = bad
+		a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+		a.want(t, 200, "")
+		if a.body["decision"] != true {
+			t.Fatalf("a malformed context.gateway changed the decision: %v", a.body)
+		}
+		if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+			t.Fatalf("gateway_claimed was stored for %v", bad)
+		}
+	}
+	// The claim feeds no rule: the same call decided with, without and with another gateway gives the same decision,
+	// allowed or denied.
+	for _, tool := range []string{"chat.recv", "not.a.tool"} {
+		var got []any
+		for _, g := range []any{nil, gw, "spiffe://other.example/ns/x/sa/y"} {
+			req := foreignCall(botSpiffeID, tool, nil)
+			if g != nil {
+				req["context"].(map[string]any)["gateway"] = g
+			}
+			a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+			rec := lastForeign(t, f)
+			got = append(got, [3]any{a.body["decision"], foreignCtx(a)["reason"], rec["rule"]})
+		}
+		if got[0] != got[1] || got[1] != got[2] {
+			t.Errorf("%s: the gateway claim changed the decision: %v", tool, got)
+		}
+	}
+}

@@ -3,11 +3,19 @@
 # in the same PR; a new mention is reworded, not added here.
 README.md 2
 docs/consumers.md 2
-docs/core.md 2
+docs/core/store.md 1
+docs/core/tokens.md 1
 docs/evidence.md 1
-docs/gate.md 61
+docs/gate/annotation-opt-in.md 11
+docs/gate/annotation-parent.md 13
+docs/gate/annotation-safety.md 2
+docs/gate/argo-agent.md 15
+docs/gate/argo-design.md 13
+docs/gate/plugin.md 1
+docs/gate/release-records.md 4
+docs/gate/render-any-source.md 2
 docs/grc-push.md 1
-docs/index.md 2
+docs/index.md 1
 docs/install-argocd-plugin.md 4
 docs/product-domain.md 14
 docs/upgrade.md 4

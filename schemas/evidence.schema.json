@@ -1406,6 +1406,13 @@
       "x-clearance-group": "decision",
       "description": "Revision 10 (GW-2): on a foreign-profile decision, whether the gateway sent the call's whole arguments. False when it sent a partial body; a rule that needs the arguments then denies (reason args-truncated). Claimed: it is the gateway's statement."
     },
+    "gateway_claimed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "x-clearance-group": "decision",
+      "description": "Revision 10 (GW-2): optional, on a foreign-profile decision, the identity of the calling gateway as the gateway said it in context.gateway (for example the certificate identity it presented to its own front end). Claimed, never verified: the verified caller is the provider the core authenticated. It is recorded for the auditor and feeds no rule or control assertion. Absent when the request carried none, or one that was not a short string."
+    },
     "outcome_state": {
       "enum": [
         "not-observed"
