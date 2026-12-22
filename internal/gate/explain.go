@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/jfillman/clearance/internal/describe"
@@ -26,8 +27,10 @@ const ExplainScope = "the baseline tier rules over the description's items and f
 // Explain tiers a change description under the baseline policy and says every rule that set a tier. Only a built-in
 // kind (manifest-tree, terraform-plan) is known to the core until kind packs load (SDK-2): any other kind is
 // DG-UNBOUND, and a description the kind cannot bind is DG-UNBOUND too, never given a tier. An environment the core
-// does not protect is tier 0, reason unprotected, as a registration would give it.
-func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
+// does not protect is tier 0, reason unprotected, as a registration would give it: protection is ProtectsTarget, the
+// same decision registration makes (the static list, the pairs the cluster's agent reported, and an unreadable store
+// counted as protected).
+func (s *Service) Explain(ctx context.Context, d *describe.Description) (*Explanation, error) {
 	if _, ok := kinds.BuiltinNames[d.Subject.Kind]; !ok {
 		return nil, gerr("DG-UNBOUND", fmt.Sprintf("%s is not a kind this core loads", d.Subject.Kind),
 			"this core tiers manifest-tree and terraform-plan", 400)
@@ -40,7 +43,7 @@ func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
 		return nil, gerr("DG-UNBOUND", err.Error(), "", 400)
 	}
 	out := &Explanation{Kind: d.Subject.Kind, Version: d.Subject.Version, Reasons: []Reason{}, Scope: ExplainScope}
-	if !s.Protects(d.Target.Scope, d.Target.Environment) {
+	if !s.ProtectsTarget(ctx, d.Target.Scope, d.Target.App, d.Target.Environment) {
 		out.Reasons = append(out.Reasons, Reason{d.Target.Scope + "/" + d.Target.Environment, "unprotected", 0})
 		return out, nil
 	}
