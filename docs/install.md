@@ -147,7 +147,7 @@ One replica only. The names below are examples.
 
 5. Check it. `/readyz` on the core shows `ledger.state: current` once a checkpoint is witnessed, and the core log has
    `ledger: checkpoint witnessed`. With `core.alerts.enabled`, `ClearanceLedgerStalled` fires if the witness stays away:
-   [Ledger alerts](core.md#ledger-alerts).
+   [Ledger alerts](core/ledger.md#ledger-alerts).
 
 Both charts' images are tagged `v` + the chart's appVersion (for example `v0.73.0`) unless you set `image.tag`.
 
@@ -165,7 +165,7 @@ the one step is to list the repo-server's service account (`<namespace>/<service
 
 ## Every value
 
-Each value becomes one of the variables in [core.md](core.md#configuration); an empty value leaves the variable
+Each value becomes one of the variables in [core.md](core/configuration.md#configuration); an empty value leaves the variable
 unset, so the core's default applies. Lists are joined with commas.
 
 ### Image
@@ -184,40 +184,40 @@ unset, so the core's default applies. Lists are joined with commas.
 | Value | Variable | Meaning |
 |---|---|---|
 | `productDomain` | `CLEARANCE_PRODUCT_DOMAIN` | **Required**, no default: the chart refuses to render while it is empty, and the error says what to add. A new install: `clearancehq.dev`. An existing install: the legacy domain by name, which keeps its names ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)). The core signs change attestations under it. Set the same value on the agent and observe-k8s charts. [product-domain.md](product-domain.md). |
-| `providers` | `CLEARANCE_PROVIDERS` | The registered providers, `{name, version, principals, kinds?, intent_capture?, definitions?, conformance?}` ([core.md](core.md#registered-providers-clearance_providers)). Without one nobody may evaluate or record. `definitions: true` (one provider at most) may publish its cluster-pinned agent definitions. |
+| `providers` | `CLEARANCE_PROVIDERS` | The registered providers, `{name, version, principals, kinds?, intent_capture?, definitions?, conformance?}` ([core.md](core/binary-api.md#registered-providers-clearance_providers)). Without one nobody may evaluate or record. `definitions: true` (one provider at most) may publish its cluster-pinned agent definitions. |
 | `verifiers` | `CLEARANCE_VERIFIERS` | Principal globs that may register changes and ask for provenance. |
 | `delegates` | `CLEARANCE_DELEGATES` | Principal globs that may act for a person they name. |
 | `admins` | `CLEARANCE_ADMINS` | `user:<login>` globs that may deny any held change and break glass (`POST /v1/breakglass`). |
-| `policy.bundles` | `CLEARANCE_BUNDLES` | Policy bundles, each `{name, configMap, key}` (key default `bundle.json`): a ConfigMap you manage, mounted for the core and the api at `/etc/clearance/bundles/<name>/` ([core.md](core.md#policy-bundles)). Default: the core rules only. |
+| `policy.bundles` | `CLEARANCE_BUNDLES` | Policy bundles, each `{name, configMap, key}` (key default `bundle.json`): a ConfigMap you manage, mounted for the core and the api at `/etc/clearance/bundles/<name>/` ([core.md](core/decisions-and-auth.md#policy-bundles)). Default: the core rules only. |
 | `policy.sources` | `CLEARANCE_BUNDLE_SOURCES` | Where each bundle source is read at start, by name: `{url, sendToken?, tokenAudience?, tokenExpirationSeconds?}` (with `sendToken` the pod sends a projected service-account token, of `tokenAudience` or else the API server's default audience, mounted at `/var/run/clearance/sources/<name>`), or `{configMap, key?}` (a file). |
-| `policy.sourceWait` | `CLEARANCE_BUNDLE_SOURCE_WAIT` | How long the start retries a source that does not answer before going on with its bundle degraded (default `10s`; [core.md](core.md#policy-bundles)). |
+| `policy.sourceWait` | `CLEARANCE_BUNDLE_SOURCE_WAIT` | How long the start retries a source that does not answer before going on with its bundle degraded (default `10s`; [core.md](core/decisions-and-auth.md#policy-bundles)). |
 | `policy.egress` | | NetworkPolicy egress rules for the core and the api to reach the sources (with `networkPolicy.enabled`). |
 | `policy.environments.*` | `CLEARANCE_ENV_*` | `lowerNames`, `lowerPrefixes`, `lowerProjectSuffixes`, `upperRepoPrefixes`: how arguments name an environment tier. |
-| `vocabulary.*` | `CLEARANCE_ON_BEHALF_OF_HEADER`, `_TRAILER_PREFIX`, `_RUN_IDENTITY_NAMESPACE`, `_BASELINE_DENY_PATHS`, `_BASELINE_DENY_FIELDS`, `_GATE_OUTSIDE_GROUPS`, `_GATE_OWNER_FALLBACK`, `_V0_PROVIDER` | The deployment's vocabulary ([core.md](core.md#configuration)); empty values keep the core's defaults. |
+| `vocabulary.*` | `CLEARANCE_ON_BEHALF_OF_HEADER`, `_TRAILER_PREFIX`, `_RUN_IDENTITY_NAMESPACE`, `_BASELINE_DENY_PATHS`, `_BASELINE_DENY_FIELDS`, `_GATE_OUTSIDE_GROUPS`, `_GATE_OWNER_FALLBACK`, `_V0_PROVIDER` | The deployment's vocabulary ([core.md](core/configuration.md#configuration)); empty values keep the core's defaults. |
 | `vocabulary.aiCoauthors` | `CLEARANCE_AI_COAUTHORS` | The AI co-author matchers (`<email>` or `Name <email>`). Unset (null): the core's default list; an empty list `[]` turns the check off (rendered as `none`). |
 | `audience` | `CLEARANCE_AUDIENCE` | Callers' token audience (default `clearance`). |
 | `gate.expireSeconds` | `CLEARANCE_EXPIRE_SECONDS` | How often expired changes are swept (60). |
-| `core.recordsInflight.max`, `core.recordsInflight.wait` | `CLEARANCE_RECORDS_INFLIGHT`, `CLEARANCE_RECORDS_INFLIGHT_WAIT` | `POST /v1/records`' writes in flight: slots in the duplicate lookup and the append (empty: `64`; `0` turns the bound off) and how long a write waits for one (empty: `2s`; at most `20s`). Without a slot a write is 503 with `Retry-After: 1` and writes nothing; the senders in this repository wait and send it again ([core.md](core.md#decisions-outcomes-and-records)). |
-| `core.recordsRateLimit.perSecond`, `core.recordsRateLimit.burst` | `CLEARANCE_RECORDS_RATE`, `CLEARANCE_RECORDS_BURST` | `POST /v1/records`' limit per authenticated sender: records a second (empty: `50`; `0` turns it off) and the burst (empty: `500`). Over it a write is 429 with `Retry-After` and writes nothing; the senders in this repository wait and send it again ([core.md](core.md#decisions-outcomes-and-records)). |
+| `core.recordsInflight.max`, `core.recordsInflight.wait` | `CLEARANCE_RECORDS_INFLIGHT`, `CLEARANCE_RECORDS_INFLIGHT_WAIT` | `POST /v1/records`' writes in flight: slots in the duplicate lookup and the append (empty: `64`; `0` turns the bound off) and how long a write waits for one (empty: `2s`; at most `20s`). Without a slot a write is 503 with `Retry-After: 1` and writes nothing; the senders in this repository wait and send it again ([core.md](core/binary-api.md#decisions-outcomes-and-records)). |
+| `core.recordsRateLimit.perSecond`, `core.recordsRateLimit.burst` | `CLEARANCE_RECORDS_RATE`, `CLEARANCE_RECORDS_BURST` | `POST /v1/records`' limit per authenticated sender: records a second (empty: `50`; `0` turns it off) and the burst (empty: `500`). Over it a write is 429 with `Retry-After` and writes nothing; the senders in this repository wait and send it again ([core.md](core/binary-api.md#decisions-outcomes-and-records)). |
 | `core.packetReadsPerHour` | `CLEARANCE_PACKET_READS_PER_HOUR` | Allowed reads of one packet delivery served and recorded an hour (empty: `60`; 1 to 100000). Past it a read is 429 and writes no record ([assurance.md](assurance.md)). |
 | `core.maxClockSkew` | `CLEARANCE_MAX_CLOCK_SKEW` | How far an evaluation's `context.now` may be from the core's clock, a Go duration (empty: `5m`; at most `24h`). The core refuses `0` (off) here: off is for `clearance core --memory` test cores. |
 | `core.verifyInterval` | `CLEARANCE_VERIFY_INTERVAL` | The wait between two background passes that re-verify the whole evidence chain, a Go duration (empty: `24h`; at least `1h`); it starts when a pass ends. The core starts from a signed checkpoint and verifies only the records after it; this pass is what finds a record edited in place. A clean pass changes nothing; if a pass finds a bad record, the core refuses every write (503) and `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":"..."}`. A restart does not clear that: the core refuses to start on a bad record the start's own check reaches, and otherwise starts in chain-suspect again from the stored marker, without the background pass, until an operator clears it ([core.md](core.md)). |
 | `gate.agentLogins` | `AGENT_LOGINS` | GitHub logins agents open PRs as (default none). |
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
-| `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `[<kind glob>:]<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](gate.md#protected-environments)). |
+| `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `[<kind glob>:]<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](gate/exceptions.md#protected-environments)). |
 | `gate.kindPacks` | `CLEARANCE_KIND_PACKS` | Signed kind packs to load: file paths (bundle at `<file>.sigstore.json`) or `source:<name>` ([change-description.md](change-description.md#kind-packs-sdk-2-beta)). Empty: only the built-in kinds. Needs `gate.kindSigners`. Beta. |
 | `gate.kindSigners` | `CLEARANCE_KIND_SIGNERS` | Who may sign a kind pack: `{publicKeyFile}` or `{identity, issuer}` entries, matched exactly. |
 | `gate.kindTrustedRoot` | `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` path, for keyless signers. |
 | `gate.breakglassMaxTTL` | `CLEARANCE_BREAKGLASS_MAX_TTL` | The longest break-glass window (empty: `4h`, the ceiling; at least `1m`). |
 | `gate.freshAuthTier2` | `CLEARANCE_FRESH_AUTH_TIER2` | The longest sign-in age that may clear a tier 2 change (Go duration, `1m` to `24h`; empty: no requirement). |
-| `gate.freshAuthTier3Breakglass` | `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | The same for clearing tier 3 and opening or closing break-glass (empty: tier 3 uses the tier 2 limit, break-glass none). [Freshness](core.md#fresh-sign-in-and-the-surface-g3-g4). |
+| `gate.freshAuthTier3Breakglass` | `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | The same for clearing tier 3 and opening or closing break-glass (empty: tier 3 uses the tier 2 limit, break-glass none). [Freshness](core/tokens.md#fresh-sign-in-and-the-surface-g3-g4). |
 | `gate.freshAuthDelegates` | `CLEARANCE_FRESH_AUTH_DELEGATES` | `exempt` (default) or `require`: a delegate-named person's write must forward the sign-in time. |
 | `gate.viasExtra` | `CLEARANCE_VIAS_EXTRA` | Surface names a write may claim beside `cli`, `web`, `slack`, `api` (the deployment's portal). |
 | `gate.delegatePersonAllowed` | `CLEARANCE_DELEGATE_PERSON_ALLOWED` | Globs (`user:<login>`) a person named by a delegate must match (empty: any). |
 | `gate.unknownClusterScopedTier` | `CLEARANCE_UNKNOWN_CLUSTER_TIER` | Tier (2 or 3) of a changed cluster-scoped object whose kind no table names. Default 2; set 3 on a platform that is mostly cluster-scoped configuration (OpenShift). |
 | `gate.trustedRegistries` | `CLEARANCE_TRUSTED_REGISTRIES` | Image prefixes, each ending in `/`, a tier-1 image bump may come from; others are tier 2. Empty: any registry (the product default). |
-| `gate.unboundTree` | `CLEARANCE_GATE_UNBOUND_TREE` | `flag` or `refuse`: a manifest-tree registration whose `treeDigest` is a placeholder (64 copies of one digit, or sha256 of nothing) is flagged `tree:unbound` and binds to its commit only, or refused `DG-UNBOUND`. Empty: `flag` (the default for one release, then `refuse` is planned; [gate.md](gate.md#the-manifest-tree-digest-built)). |
+| `gate.unboundTree` | `CLEARANCE_GATE_UNBOUND_TREE` | `flag` or `refuse`: a manifest-tree registration whose `treeDigest` is a placeholder (64 copies of one digit, or sha256 of nothing) is flagged `tree:unbound` and binds to its commit only, or refused `DG-UNBOUND`. Empty: `flag` (the default for one release, then `refuse` is planned; [gate.md](gate/subjects.md#the-manifest-tree-digest-built)). |
 | `agents.configMap` | `CLEARANCE_AGENTS_DIR` | A ConfigMap of bundled agent definitions, mounted at `/etc/clearance/agents`. |
 
 ### People and other identities
@@ -230,8 +230,8 @@ unset, so the core's default applies. Lists are joined with commas.
 | `foreignCluster.issuer`, `foreignCluster.cluster`, `foreignCluster.serviceAccounts`, `foreignCluster.jwksURL` | `CLEARANCE_FOREIGN_*` | Another cluster's workloads (a portal on another cluster); cluster and service accounts are required with an issuer. |
 | `foreignClusters[]` (`cluster`, `issuer`, `serviceAccounts`, `jwksURL`) | `CLEARANCE_FOREIGN_CLUSTERS` | Several other clusters, as a list (JSON in the variable); each needs all but `jwksURL`, the issuer must be `https`, and no two share an issuer or a name, nor repeat `foreignCluster`. |
 | `githubActions.audience`, `githubActions.allowed` | `CLEARANCE_GITHUB_OIDC_AUDIENCE`, `CLEARANCE_GITHUB_OIDC_ALLOWED` | GitHub Actions callers (`clearance register` in CI); off while the audience is empty. |
-| `ciIssuers[]` (`name`, `issuer`, `audience`, `allowed`; optional `jwksURL`, `repositoryClaim`, `refClaim`, `pipelineClaim`, `keyRefresh`, `keyMaxStale`) | `CLEARANCE_CI_ISSUERS` | Other CI systems whose OIDC tokens are trusted as a repository identity (GitLab CI first), as a list (JSON in the variable). `allowed` is required. A verified token is the principal `<name>:repo:<host>/<path>`; list it in `verifiers` to let it register. See [core.md](core.md) and [Register from GitLab CI](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run). |
-| `oidc.keyRefresh`, `oidc.keyMaxStale`; `foreignCluster.*` and `githubActions.*` the same; `foreignClusters[].keyRefresh`, `.keyMaxStale` | `CLEARANCE_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*`, `CLEARANCE_GITHUB_OIDC_KEY_*`, an entry's JSON fields | How each issuer's signing keys are kept: fetched again every `keyRefresh` (1m to 1h, default `5m`) by a timer, trusted at most `keyMaxStale` after the last good fetch (up to 24h, default `1h`), then that issuer's tokens are refused until a fetch succeeds; strings such as `5m` or `1h30m`; needs the issuer set ([core.md](core.md#signing-key-sets-of-the-other-issuers)). `/readyz` lists the state of every set. |
+| `ciIssuers[]` (`name`, `issuer`, `audience`, `allowed`; optional `jwksURL`, `repositoryClaim`, `refClaim`, `pipelineClaim`, `keyRefresh`, `keyMaxStale`) | `CLEARANCE_CI_ISSUERS` | Other CI systems whose OIDC tokens are trusted as a repository identity (GitLab CI first), as a list (JSON in the variable). `allowed` is required. A verified token is the principal `<name>:repo:<host>/<path>`; list it in `verifiers` to let it register. See [core.md](core.md) and [Register from GitLab CI](gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run). |
+| `oidc.keyRefresh`, `oidc.keyMaxStale`; `foreignCluster.*` and `githubActions.*` the same; `foreignClusters[].keyRefresh`, `.keyMaxStale` | `CLEARANCE_OIDC_KEY_*`, `CLEARANCE_FOREIGN_KEY_*`, `CLEARANCE_GITHUB_OIDC_KEY_*`, an entry's JSON fields | How each issuer's signing keys are kept: fetched again every `keyRefresh` (1m to 1h, default `5m`) by a timer, trusted at most `keyMaxStale` after the last good fetch (up to 24h, default `1h`), then that issuer's tokens are refused until a fetch succeeds; strings such as `5m` or `1h30m`; needs the issuer set ([core.md](core/decisions-and-auth.md#signing-key-sets-of-the-other-issuers)). `/readyz` lists the state of every set. |
 | `githubApp.enabled`, `githubApp.appId` | `CLEARANCE_GITHUB_APP_ID` | The Clearance GitHub App. |
 | `githubApp.existingSecret`, `githubApp.privateKeyKey`, `githubApp.webhookSecretKey` | `CLEARANCE_GITHUB_APP_KEY_FILE`, `..._WEBHOOK_SECRET_FILE` | The Secret and its keys, mounted read-only (mode 0400) at `/etc/clearance/github-app/`. |
 | `hcpRunTask.enabled`, `.existingSecret`, `.installations` | `CLEARANCE_HCP_RUN_TASK_CONFIG_FILE` | The HCP Terraform run task: one installation per organization, its HMAC key a key of the Secret, mounted at `/etc/clearance/hcp-run-task/` ([docs/terraform-gate.md](terraform-gate.md#the-hcp-terraform-run-task-g-tf-6-built-not-live-verified)). |
@@ -252,7 +252,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | Value | Meaning |
 |---|---|
 | `database.existingSecret`, `database.key` | The core's DSN (`CLEARANCE_DSN`), key `uri`. Default with `cnpg.enabled`: `<release>-pg-app`. With `externalSecrets.database.dsn`: `<release>-db`. With `database.auth: password`, one of the three is required; with `iam` the chart refuses all three. |
-| `database.auth`, `database.iam.provider`, `database.iam.region` | `password` (default) or `iam`: a token minted per connection and no stored password ([core.md](core.md#database-authentication)). With `iam`, the Secret-based values below are refused. |
+| `database.auth`, `database.iam.provider`, `database.iam.region` | `password` (default) or `iam`: a token minted per connection and no stored password ([core.md](core/decisions-and-auth.md#database-authentication)). With `iam`, the Secret-based values below are refused. |
 | `database.connection.{host,port,name,user,readerUser}`, `database.tls.caConfigMap` | `iam` only: the DSNs (`postgresql://<user>@<host>:<port>/<name>?sslmode=verify-full`, the api's with `readerUser`) and the ConfigMap (key `ca.pem`) that holds the pinned CA. `host`, `name`, `user` and `caConfigMap` are required; `readerUser` only while `api.enabled` (a core-only install needs no reader role). |
 | `database.reader.existingSecret`, `database.reader.key` | The api's read-only DSN (`CLEARANCE_API_DSN`). Default with the CNPG reader: `<release>-pg-reader`; otherwise the core's Secret, opened read-only (prefer a reader role). |
 | `cnpg.enabled`, `cnpg.instances`, `cnpg.imageName`, `cnpg.database`, `cnpg.owner`, `cnpg.storage.*`, `cnpg.resources` | A CloudNativePG `Cluster` named `<release>-pg` (needs the CNPG operator). |
@@ -278,8 +278,8 @@ unset, so the core's default applies. Lists are joined with commas.
 | `goMemLimit.{enabled,percent}` | true, 85 | Sets `GOMEMLIMIT` on every Go container (core, api, web, slack, grc) to `percent` of that container's own `resources.limits.memory`, computed in the chart (a whole number with a `Ki/Mi/Gi/Ti` or `K/M/G/T` suffix, or bytes); nothing is set for a container with no memory limit. Without it the Go runtime lets the heap reach about twice the live heap and returns freed memory to the OS lazily, so a pod's memory swings well above what it holds and can meet the OOM-killer; with it the collector works harder as the heap nears the limit. The limit also has to cover goroutine stacks and runtime overhead that `GOMEMLIMIT` does not count toward the heap goal, hence under 100%. |
 | `{core,api,web,slack,grc}.goMemLimit` | `""` | Overrides one container: a Go size such as `200MiB`, or `off` for no soft limit. A `GOMEMLIMIT` in the container's `extraEnv` wins over both: the chart then adds none of its own, so the container names it once. Prefer this field to `extraEnv`. The chart refuses a render in which any container's env names a variable twice (for example an `extraEnv` entry that repeats one the chart sets), because Kubernetes and Argo CD patch a container's env by name and a repeated name fails that patch. |
 | `core.metricsListen` | `""` (off) | `CLEARANCE_METRICS_LISTEN`: `host:port` of a separate listener for `/metrics` (Go runtime memory and goroutines, and the verify gauges `clearance_core_verify_records` and `clearance_core_verify_total_records`, which a scrape can follow while the chain is verified at start). **Unauthenticated numbers**: set it to `:PORT` only together with `networkPolicy.core.metricsFrom`. Set, the container declares a `metrics` port; with the default-deny policy on and no `metricsFrom`, nothing can reach it. The port must be a number (a named port such as `:http` fails the render). Details in [core.md](core.md). |
-| `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter` | `false`, `{}`, `50h` | Opt-in alerts on the evidence chain's health (Beta): a `PodMonitor` for the core pods and a `PrometheusRule` with `ClearanceChainSuspect` (critical) and `ClearanceChainVerificationStale` (warning: no clean background pass within `verifiedStaleAfter`; `for: 2h`, so a fresh core's first pass does not fire it), and, for the evidence ledger, `ClearanceLedgerStalled` (critical while tier 3 changes wait, else warning) and `ClearanceLedgerCheckpointFailing` (warning) ([Ledger alerts](core.md#ledger-alerts)). Needs the Prometheus Operator's CRDs; `labels` go on both objects (the operator's selectors). The chart refuses to render when `enabled` and `core.metricsListen` is empty, or when `verifiedStaleAfter` (one unit: `50h`, `3000m`) is not longer than `core.verifyInterval`. With alerts on, `core.verifyInterval` must be written in whole hours, minutes and seconds (`90m` or `1h30m`, not `1.5h`), which the chart can compare; the core itself accepts any Go duration. Details in [core.md](core.md). |
-| `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour` | `false`, `10`, `50` | Opt-in inside the opt-in (Beta; it needs `core.alerts.enabled`, the chart refuses otherwise): the warning `ClearanceExceptionSurge`, when the `deploy.exception` records of the last hour are above `factor` (above 0, at most 100) times the hourly average of the last 7 days and above `minPerHour`, for 30 minutes. It needs 7 days of Prometheus retention to mean anything. [Exception surge](core.md#exception-surge). |
+| `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter` | `false`, `{}`, `50h` | Opt-in alerts on the evidence chain's health (Beta): a `PodMonitor` for the core pods and a `PrometheusRule` with `ClearanceChainSuspect` (critical) and `ClearanceChainVerificationStale` (warning: no clean background pass within `verifiedStaleAfter`; `for: 2h`, so a fresh core's first pass does not fire it), and, for the evidence ledger, `ClearanceLedgerStalled` (critical while tier 3 changes wait, else warning) and `ClearanceLedgerCheckpointFailing` (warning) ([Ledger alerts](core/ledger.md#ledger-alerts)). Needs the Prometheus Operator's CRDs; `labels` go on both objects (the operator's selectors). The chart refuses to render when `enabled` and `core.metricsListen` is empty, or when `verifiedStaleAfter` (one unit: `50h`, `3000m`) is not longer than `core.verifyInterval`. With alerts on, `core.verifyInterval` must be written in whole hours, minutes and seconds (`90m` or `1h30m`, not `1.5h`), which the chart can compare; the core itself accepts any Go duration. Details in [core.md](core.md). |
+| `core.alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour` | `false`, `10`, `50` | Opt-in inside the opt-in (Beta; it needs `core.alerts.enabled`, the chart refuses otherwise): the warning `ClearanceExceptionSurge`, when the `deploy.exception` records of the last hour are above `factor` (above 0, at most 100) times the hourly average of the last 7 days and above `minPerHour`, for 30 minutes. It needs 7 days of Prometheus retention to mean anything. [Exception surge](core/configuration.md#exception-surge). |
 | `core.startupSeconds` | 300 | The startup probe's budget on `/healthz`; it does not bound the chain verification, which `/readyz` governs. The core listens first and answers `/healthz` (200) and `/readyz` (503, `{"state":"verifying","verified":N,"of":M}`) while it verifies the whole chain, so the probe passes once the process is up and a long chain no longer needs a long budget; readiness (`/readyz`) holds traffic until the verification ends. Raise it only for a slow start before the listener opens. |
 | `core.serviceAccount.{create,name,annotations}` | create | |
 | `core.{podAnnotations,podLabels,nodeSelector,tolerations,affinity,priorityClassName,hostAliases,extraEnv,extraVolumes,extraVolumeMounts}` | | |
@@ -312,7 +312,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `networkPolicy.web.idp.{to,ports}`, `.gateway.{to,ports}`, `.extraEgress` | none, `[443]`; none, `[8080]` | The web pod's egress to the people IdP and the gateway (peers, not host names), and extra rules. DNS, the api and the core are always allowed. |
 | `httpRoutes.web.{enabled,parentRefs,hostnames,matches}` | | An HTTPRoute to the web UI, every path. |
 | `rbac.authDelegator` | unset | Binds `system:auth-delegator` (TokenReview) to the core's and the api's service accounts: unset is bound with `auth.workload.mode: tokenreview`, not bound with `jwks`; `true` with `jwks` is refused. |
-| `auth.workload.mode`, `auth.workload.issuer`, `auth.workload.maxTokenAge`, `auth.workload.keyRefresh`, `auth.workload.keyMaxStale` | `tokenreview`, none, `1h`, `5m`, `1h` | `jwks` verifies callers' tokens locally against the cluster's own issuer keys, so the chart renders **no cluster-scoped object** and a namespace-scoped install authenticates callers. It needs `issuer` (this cluster's service-account issuer, exactly as in its tokens). The cost: a deleted pod's token is not refused until it expires, so tokens longer-lived than `maxTokenAge` are refused; an install that needs instant revocation stays on `tokenreview` ([core.md](core.md#workload-authentication)). The cluster's signing keys are fetched again every `keyRefresh` by a timer (no traffic needed) and trusted at most `keyMaxStale` after the last successful fetch, then no workload token is accepted until a fetch succeeds ([core.md](core.md#signing-key-refresh)). |
+| `auth.workload.mode`, `auth.workload.issuer`, `auth.workload.maxTokenAge`, `auth.workload.keyRefresh`, `auth.workload.keyMaxStale` | `tokenreview`, none, `1h`, `5m`, `1h` | `jwks` verifies callers' tokens locally against the cluster's own issuer keys, so the chart renders **no cluster-scoped object** and a namespace-scoped install authenticates callers. It needs `issuer` (this cluster's service-account issuer, exactly as in its tokens). The cost: a deleted pod's token is not refused until it expires, so tokens longer-lived than `maxTokenAge` are refused; an install that needs instant revocation stays on `tokenreview` ([core.md](core/decisions-and-auth.md#workload-authentication)). The cluster's signing keys are fetched again every `keyRefresh` by a timer (no traffic needed) and trusted at most `keyMaxStale` after the last successful fetch, then no workload token is accepted until a fetch succeeds ([core.md](core/decisions-and-auth.md#signing-key-refresh)). |
 
 The api is also given `CLEARANCE_CORE_URL` (the core's Service, where writes go) and the shared identity, Backstage,
 pack and definition variables above.
@@ -320,7 +320,7 @@ pack and definition variables above.
 ### Evidence ledger
 
 Off by default. The ledger needs a signing key, at least one witness and a volume; see [Install a witness](#install-a-witness)
-for the steps and [The evidence ledger](core.md#the-evidence-ledger-c-3) for what it does.
+for the steps and [The evidence ledger](core/ledger.md#the-evidence-ledger-c-3) for what it does.
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -402,7 +402,7 @@ also admit the caller (`networkPolicy.core.from` and `networkPolicy.api.from` ab
 
 ## The clearance token signing key
 
-The core signs a clearance token for every cleared change (C-1, [core.md](core.md#the-clearance-token)) with an
+The core signs a clearance token for every cleared change (C-1, [core.md](core/tokens.md#the-clearance-token)) with an
 ECDSA P-256 key you hold. The chart never creates the Secret and never renders a key; you make the key and the
 Secret yourself, outside the chart:
 
@@ -429,7 +429,7 @@ recorder: it keeps the evidence chain and ledger and takes records at the entrie
 token routes answer `501 not-in-this-mode`). It needs `ledger.enabled` with `ledger.key.source: minted`, `sync.receive.enabled`
 (with a provider that lists `sync.entries`, or `admins`), and no `signing.existingSecret`, `signing.kms`, `githubApp.enabled` or `hcpRunTask.enabled`; the chart refuses a
 render that lacks any of them, naming the key, as the core refuses to start. Chart checks (at render): the ledger, the minted key, `sync.receive.enabled`, and no signing key, GitHub App or run task; the receiver's own way-in rule (a provider that lists `sync.entries`, or `admins`) is a chart check of the receiver too, but `admins` alone only bootstraps: submitting entries needs a provider matching the caller's principal, with `routes` including `sync.entries` and `kinds` including `audit.event`. Core-only checks (at start): `--insecure-dev-auth`, which the chart never sets, and anything set through `core.extraEnv`. `database.auth` may be either value. See
-[core.md](core.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
+[core.md](core/ledger-keys.md#the-hosted-recorder-mode-c-21) and `ci/recorder-values.yaml`.
 
 ## Sizing: start time grows with the chain
 
@@ -462,7 +462,7 @@ cold cache will make them worse; run the script against your own database to siz
 ## Sizing: writes and the ledger's catch-up
 
 `tools/recordload` measures what one core takes in through `POST /v1/records`, and how fast the
-[evidence ledger](core.md#the-evidence-ledger-c-3) is `current` again after its witness was away. It runs a core with the
+[evidence ledger](core/ledger.md#the-evidence-ledger-c-3) is `current` again after its witness was away. It runs a core with the
 ledger on, a `clearance-witness` and PostgreSQL on one machine. The `record-load` workflow runs it weekly. The targets it is held to:
 
 | Target | Evaluated |
@@ -507,8 +507,10 @@ helm test clearance -n clearance --logs
   verify stops it from starting rather than being extended. Read the progress from
   `/readyz` through a port-forward.
 - **The api rolls.** One new pod at a time, never below `minAvailable`.
-- **Schema.** The core creates its tables with `CREATE ... IF NOT EXISTS` and changes nothing else, so an upgrade
-  needs no migration step. Check the release notes for any that does.
+- **Schema.** The schema is versioned with forward-only migrations. The new core applies the ones the database lacks at
+  start, under the writer lock, each in one transaction, and a core older than the schema's `min_core` refuses to start.
+  There is no migration step to run; the release notes say which releases cannot be rolled back
+  ([upgrade.md](upgrade.md#the-schema)).
 - **Read the notes first.** A minor version may change a value's meaning; the CHANGELOG says so under the release. From
   0.75.0 the chart refuses to render without `productDomain`: an upgrade with it unset fails in `helm upgrade` and changes
   nothing. Add the line and run it again ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install)).
@@ -522,7 +524,7 @@ every write, `/readyz` answers 503 `{"state":"chain-suspect","seq":N,"reason":".
 the insert fails (it is logged at error level) the core refuses writes until it stops, and a restart can then start writable.
 A core rolled back to a release before this one ignores the marker too. Two settings make that worth something:
 
-- **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core.md#the-evidence-ledger-c-3)). Its witness
+- **Turn on the evidence ledger** (`ledger.enabled`, [The evidence ledger](core/ledger.md#the-evidence-ledger-c-3)). Its witness
   countersigns the chain's root, so a rewrite of the chain that keeps every hash link valid (a consistent rewrite) is refused at a
   start from genesis, and found by the first background pass after a start from a verified checkpoint, whenever it falls within the size the witnesses countersigned. Without the ledger nothing outside the database sees such a
   rewrite.

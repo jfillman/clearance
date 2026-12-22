@@ -72,7 +72,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | listClearances | `GET /v1/clearances` | **ported**; adds `cluster`, and `cluster=<c>&state=cleared` is the grant feed (C-1, below); adds `awaiting=me` ([below](#reads-for-the-person-cli)) |
 | countClearances | `GET /v1/clearances/counts` | **ported** |
 | getClearance | `GET /v1/clearances/{id}` | **ported**; adds `token` (C-1) and `attestation` (C-2: the digest, backend and Rekor index of the signed change attestation, or `null`) |
-| (new) getClearanceAttestation | `GET /v1/clearances/{id}/attestation` | **new** (C-2): the change's attestation as a Sigstore bundle, for `clearance attest verify`; 404 until a deploy reports an applied outcome ([core.md](core.md#change-attestations)) |
+| (new) getClearanceAttestation | `GET /v1/clearances/{id}/attestation` | **new** (C-2): the change's attestation as a Sigstore bundle, for `clearance attest verify`; 404 until a deploy reports an applied outcome ([core.md](core/tokens.md#change-attestations)) |
 | (new) whoami | `GET /v1/whoami` | **new**: who the token is and what the api resolves it to ([below](#reads-for-the-person-cli)) |
 | (new) verifyClearanceAttestation | `GET /v1/clearances/{id}/attestation/verify` | **new**: the stored bundle verified server-side ([below](#change-history-and-attestations)) |
 | (new) listChangeRecords | `GET /v1/clearances/{id}/records` | **new**: one change's `deploy.*` records in chain order ([below](#change-history-and-attestations)) |
@@ -83,13 +83,13 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | getContract | `GET /v1/contract` | **ported**; an OpenAPI 3.1 document since C-10, naming `x-clearance-core` (`CLEARANCE_CORE_URL`) and `x-clearance-gateway` |
 | (healthz, readyz) | `GET /healthz`, `/readyz` | **ported**; readyz checks the database |
 | (new) listDefinitions | `GET /v1/definitions` | **new**: the definitions Clearance holds, api.py's agent view without the gateway's `hold` |
-| (new) listExceptions | `GET /v1/exceptions` | **new** (C-6): the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception, O-5; redacted below) ([gate.md](gate.md#the-packets-exceptions)) |
+| (new) listExceptions | `GET /v1/exceptions` | **new** (C-6): the packet's exceptions: every `deploy.exception` (`kind=` out-of-band, drift, untraced-apply, digest-mismatch, attempted-refused, monitoring-protection), `deploy.degraded`, `breakglass.open`, `breakglass.close`, and every `coverage-unavailable` record; `tool`, `kind`, `app`, `since`, `until`, `limit`, `after`; newest first, cursor `seq`; (every signed-in person, a delegate for one, an auditor and an observation reader see every exception, O-5; redacted below) ([gate.md](gate/exceptions.md#the-packets-exceptions)) |
 | (new) listObservations | `GET /v1/observations` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): a scope's `observation` records (`kind=assessment`, `resolution` (every edit of one is a record of its own: the history) or `observation.verification` for those); `scope` required, `source`, `since`, `until`, `limit`, `after`; newest first, cursor `seq` |
 | (new) listObservationHealth | `GET /v1/observations/health` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): a scope's `observation.health` and `observation.audit-gap` records, same parameters |
 | (new) getCoverage | `GET /v1/coverage` | **new** (O-1), any signed-in person, a delegate for one, or an auditor (O-5): the three-part coverage statement of a scope and window ([below](#observations-and-the-coverage-statement-o-1)) |
 | (new) listTargets | `GET /v1/targets` | **new** (the Map), any signed-in person, a delegate for one, or an auditor: the declared target registry, the union of every source's published set ([below](#the-coverage-map-and-the-target-registry)) |
 | (new) getMap | `GET /v1/map` | **new** (the Map), same readers: the coverage map in one read, the registry joined with the records ([below](#the-coverage-map-and-the-target-registry)) |
-| (new) getLedgerKeys, getLedgerVKeys | `GET /v1/ledger/keys`, `GET /v1/ledger/vkeys` | **new** (C-19): the evidence ledger's log public keys, from `clearance_ledger_keys` (the core mints the key; [core.md](core.md#keys)); public; `503 {"error":"ledger key not minted"}` until there is one |
+| (new) getLedgerKeys, getLedgerVKeys | `GET /v1/ledger/keys`, `GET /v1/ledger/vkeys` | **new** (C-19): the evidence ledger's log public keys, from `clearance_ledger_keys` (the core mints the key; [core.md](core/ledger.md#keys)); public; `503 {"error":"ledger key not minted"}` until there is one |
 | (new) getKeys | `GET /v1/keys` | **new** (C-1): the clearance token verification keys, a JWKS, from `clearance_signing_keys`; public |
 | (new) getGrantFeed | `GET /v1/grant-feeds/{cluster}` | **new** (C-10): the cluster's **signed** grant feed, for grant-sync (below) |
 | (new) listInstallations | `GET /v1/github/installations` | **new** (C-10): the GitHub App's installations as the records name them |
@@ -112,7 +112,7 @@ one; no token, or a user the allowlist refuses, is 401. Resolving an observation
 | `GET /v1/observations/health` | auditor | person, delegate, auditor, observer |
 | `GET /v1/exceptions` | person, delegate, auditor (a person: only their own runs, agents and apps) | person, delegate, auditor, observer: every exception |
 | `POST /v1/observations/{seq}/resolution` (core) | admin, or a delegate naming an admin | unchanged |
-| `POST /v1/observations/resolutions` (core, bulk, up to 200; [gate.md](gate.md#bulk-resolution)) | n/a | admin, or a delegate naming an admin |
+| `POST /v1/observations/resolutions` (core, bulk, up to 200; [gate.md](gate/exceptions.md#bulk-resolution)) | n/a | admin, or a delegate naming an admin |
 
 **What a person reads.** The coverage statement carries no record bodies. The observation lists return the records, and
 a person gets each record's `state_change` with the value of every secret-bearing key (`password`, `secret*`, `token`,
@@ -160,7 +160,7 @@ stops produces a blind window. A window that starts before the feed's first heal
 stretch before it. `TestCoverageIsBlindForAScopeWhoseHealthRecordIsStale` runs this on memory and on Postgres.
 
 A person sets a resolution on the **core**, not here (clearance-api writes nothing):
-`POST /v1/observations/{seq}/resolution` ([gate.md](gate.md#a-persons-resolution-of-an-observation-o-5)); the coverage
+`POST /v1/observations/{seq}/resolution` ([gate.md](gate/exceptions.md#a-persons-resolution-of-an-observation-o-5)); the coverage
 statement reads the newest resolution record about an observation. The same route resolves a gate `deploy.exception`
 (out-of-band, drift, untraced-apply, digest-mismatch), scoped to its destination; `GET /v1/observations?kind=resolution`
 lists those too, under the exception's cluster or workspace scope.
@@ -377,7 +377,7 @@ path in between trimmed or replayed. This route serves one document the core sig
 ```
 
 The format, how the core keeps it fresh, and the reader's algorithm are in
-[gate.md, The signed grant feed](gate.md#the-signed-grant-feed-c-10-built). clearance-api holds no key: it serves the
+[gate.md, The signed grant feed](gate/release-records.md#the-signed-grant-feed-c-10-built). clearance-api holds no key: it serves the
 row the core wrote (`clearance_feeds`), the envelope and the tokens it lists side by side, so a reader never pairs a
 feed with tokens re-issued after it. 404 until the core has signed a feed for the cluster (its first token there).
 
@@ -460,7 +460,7 @@ and still apply when they act. An admin is listed only if they also qualify as a
 change, but clearing is the groups'. A person's token, or a delegate naming one, is needed (an auditor or a machine is
 400). `next` pages as the list does; the filter reads the holding changes the viewer sees a page at a time (at most 2000
 per request, and holding changes are few), so it is the same on the in-memory and Postgres stores. The gate's rule also leaves out a change the person is
-behind: the proposer, a source author or merger, or the promoter (a change's `source`, [gate.md](gate.md#the-people-behind-a-change-built)).
+behind: the proposer, a source author or merger, or the promoter (a change's `source`, [gate.md](gate/people.md#the-people-behind-a-change-built)).
 A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifier registered one and omit it otherwise.
 
 ```json
@@ -496,7 +496,7 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | Variable | Default | |
 |---|---|---|
 | `CLEARANCE_API_DSN` | (required) | the read-only role's DSN |
-| `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `password` | `iam` mints a token per connection instead of reading a password from the DSN, with the pinned CA and the refusals of [core.md](core.md#database-authentication); the connection stays read-only |
+| `CLEARANCE_DB_AUTH`, `CLEARANCE_DB_IAM_PROVIDER`, `CLEARANCE_DB_IAM_REGION`, `CLEARANCE_DB_SSL_ROOT_CERT_FILE` | `password` | `iam` mints a token per connection instead of reading a password from the DSN, with the pinned CA and the refusals of [core.md](core/decisions-and-auth.md#database-authentication); the connection stays read-only |
 | `CLEARANCE_API_AUDITORS` | none | principal globs: every read, the chain check, `full=1` |
 | `CLEARANCE_API_NOTIFIERS` | none | principal globs: the notifier role |
 | `CLEARANCE_API_OBSERVATION_READERS` | none | principal globs: the `observer` role, machine pollers that read `GET /v1/coverage`, `/v1/observations`, `/v1/observations/health` and `/v1/exceptions` (whole scope, redacted like a person) and nothing else (O-5) |
@@ -511,8 +511,8 @@ A change's reads carry `source` (`{authors, mergers, promoter}`) when the verifi
 | `CLEARANCE_API_PPROF_LISTEN` | unset (off) | a loopback IP literal `host:port` (`127.0.0.1:6060` or `[::1]:6060`; not `localhost`, which depends on the pod's `/etc/hosts`, and not an IPv4-mapped address) serving the pprof profiles; any other address stops the api at start. Never on the service port ([heap profile](#reading-a-heap-profile)) |
 | `CLEARANCE_API_COVERAGE_WAIT_SECONDS` | 3 | how long a coverage read past the concurrency limit waits for a slot before the 503 (0 to 10; 0 refuses at once) |
 | `CLEARANCE_API_COVERAGE_CACHE_SECONDS` | 0 (off) | reuse a coverage answer this long (0 to 300); a reused answer carries `Age` |
-| `CLEARANCE_BUNDLES`, `CLEARANCE_BUNDLE_SOURCES`, `CLEARANCE_BUNDLE_SOURCE_WAIT`, `CLEARANCE_ENV_*` | none | the policy bundles the core runs ([core.md](core.md#policy-bundles)), for `/v1/policy` and the explainer; loaded as the core loads them: a source that does not answer leaves the bundle degraded (named in `/readyz` `degraded`, still 200) until it answers |
-| `CLEARANCE_ON_BEHALF_OF_HEADER`, `CLEARANCE_V0_PROVIDER` and the rest of the vocabulary | core.md | the header a delegate names a person in, the provider v0-draft rows are projected with ([core.md](core.md#configuration)) |
+| `CLEARANCE_BUNDLES`, `CLEARANCE_BUNDLE_SOURCES`, `CLEARANCE_BUNDLE_SOURCE_WAIT`, `CLEARANCE_ENV_*` | none | the policy bundles the core runs ([core.md](core/decisions-and-auth.md#policy-bundles)), for `/v1/policy` and the explainer; loaded as the core loads them: a source that does not answer leaves the bundle degraded (named in `/readyz` `degraded`, still 200) until it answers |
+| `CLEARANCE_ON_BEHALF_OF_HEADER`, `CLEARANCE_V0_PROVIDER` and the rest of the vocabulary | core.md | the header a delegate names a person in, the provider v0-draft rows are projected with ([core.md](core/configuration.md#configuration)) |
 | `CLEARANCE_API_ATTEST_KEY` | none | the attestation signing key's **public** half (PEM) or the core's JWKS: verifies static-key attestations |
 | `CLEARANCE_API_ATTEST_TRUST_ROOT`, `CLEARANCE_API_ATTEST_IDENTITY`, `CLEARANCE_API_ATTEST_ISSUER` | none | keyless: a Sigstore `trusted-root.json` (or Fulcio's root and intermediates as PEM, with `CLEARANCE_API_ATTEST_REKOR_KEY`) and the identity and OIDC issuer the certificate must name; the same inputs as `clearance attest verify` |
 | `CLEARANCE_API_ATTEST_REKOR_URL` | none | Rekor's public URL, for "open in Rekor" links (`/v1/attestation-config`). The chart: `api.attest.*`, files in an existing ConfigMap mounted at `/etc/clearance/attest-trust` |
@@ -559,7 +559,7 @@ Built for a portal's change detail and attestation views. All reads; every one i
   is full, pass it as `after`. A person reads them redacted like an exception (secret-bearing `state_change` keys); an
   auditor as stored.
 - `GET /v1/clearances/{id}` gains `request: {seq, hash}`, the change's first `deploy.request` (the record
-  `POST /v1/clearances` wrote when it registered the change; the `request` the release log carries, [gate.md](gate.md#the-release-record-join-g-argo-6-built)),
+  `POST /v1/clearances` wrote when it registered the change; the `request` the release log carries, [gate.md](gate/release-records.md#the-release-record-join-g-argo-6-built)),
   or `null`.
 - `GET /v1/attestations[?app&env&since&until&limit&after]`: the attestations of the changes you may see, newest first,
   `since`/`until` bounding when they were signed, cursor `record_seq`. An item: `change_id, app, env, cluster, release_id`
@@ -715,13 +715,13 @@ The second boundary ([gate.md](gate.md)). Writes are gateway routes: `POST /v1/c
 change (a **verifier's** token, like `/v1/provenance`: the `clearance-gate-` check), `POST /v1/clearances/{id}/clear`
 and `POST /v1/clearances/{id}/deny` `{reason}` are people's, through the delegate model. Refusals carry `DG-*` rules
 (`DG-PROPOSER` 403, `DG-TWICE` 409, `DG-FILLED` 409, `DG-FORBIDDEN` 403, `DG-STATE` 409, `DG-REASON` 400,
-`DG-APPROVER-AUTOMATION` 403 and `DG-APPROVER-SAME` 409 (the approver is automation, or the same subject as another approval: [gate.md](gate.md#tier-3-approvers-are-people-c-14-built)), `DG-UNKNOWN` 404, `DG-OFF` 404; `DG-POLICY` and `DG-PROVENANCE` deny the change by policy).
+`DG-APPROVER-AUTOMATION` 403 and `DG-APPROVER-SAME` 409 (the approver is automation, or the same subject as another approval: [gate.md](gate/people.md#tier-3-approvers-are-people-c-14-built)), `DG-UNKNOWN` 404, `DG-OFF` 404; `DG-POLICY` and `DG-PROVENANCE` deny the change by policy).
 
 A verifier that registers `proposerKind: unknown` may say why with `provenanceReason` (optional, sent only with
 `unknown`): `unvouched-commits` (the change also carries commits no merged pull request contains, listed in
 `unvouchedCommits`, 1 to 250 distinct 40-hex commits) holds it at tier 3 for one owner-group and one outside-group
 person; `unrecorded-agent` (it looks like an agent's and Clearance has no record of an agent opening it), or no reason,
-denies it with `DG-PROVENANCE`. Anything else about the two fields is a 400. [gate.md](gate.md#unvouched-commits-built)
+denies it with `DG-PROVENANCE`. Anything else about the two fields is a 400. [gate.md](gate/people.md#unvouched-commits-built)
 has the rules and the threat reasoning; `schemas/change-request.schema.json` has the shape.
 
 Reads here: `GET /v1/clearances` (filters `app`, `env`, `state` holding|cleared|denied|expired|superseded, `repo`, `pr`,
@@ -771,7 +771,7 @@ recorded):
   adding, changing or removing one is tier **2**, with a reason such as `profile.<section>`: "changed; Clearance does
   not read this section". Removing one is tier 2 too, since the section may have been a restriction. Sections are
   compared as canonical JSON, so the order of keys is not a change. For a section a policy bundle names in
-  [`profile_sections`](core.md#policy-bundles), the `apps` list is read: a new app is tier **3**, and one fewer is
+  [`profile_sections`](core/decisions-and-auth.md#policy-bundles), the `apps` list is read: a new app is tier **3**, and one fewer is
   tier **1** while the list still names an app. Removing the section, emptying the list or dropping the `apps` key is
   tier **2**, and so is a change between a missing `apps` and an empty one, since the bundle may read any of them as no
   limit. A change to any other field of the section is tier **2**; an `apps` that is not a list of strings is such a

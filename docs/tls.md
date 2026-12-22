@@ -15,6 +15,14 @@ component: core
 
 # TLS between Clearance and its callers
 
+<figure class="clr-diagram" markdown>
+![Install shapes: the core alone, with the Argo CD plugin, and on OpenShift](visuals/install-shapes.svg)
+<figcaption>The parts that call each other with a service-account token: the core, the api, the plugin and the agent. TLS protects those calls.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The core is one writer and the api reads, both on Postgres. Providers and people call them with a projected service-account token. With the Argo CD plugin, a sidecar of the repo-server registers each change with the core, and an agent chart reads cleared grants from the api. OpenShift uses the same charts with platform-assigned IDs and a Route.
+</details>
+</figure>
+
 Callers of the core and clearance-api send a projected service-account token (audience `clearance`, one hour) as a bearer
 token. Over plain http anything that can watch pod traffic can replay it for up to an hour. The core and the API can serve
 https beside plain http, from cert-manager certificates, and the callers can verify them. All of it is **off by default**:
@@ -38,7 +46,7 @@ self-signed Issuer, a CA Certificate and a CA Issuer; the install needs nothing 
 
 ## The grant-expiry webhook's certificate
 
-The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate.md#the-grant-expiry-webhook-i-44-built))
+The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/argo-agent.md#the-grant-expiry-webhook-i-44-built))
 is called by the API server over https and uses the same scheme: a cert-manager Certificate for its Service, signed by the chart's own
 namespaced CA (a self-signed Issuer, a CA Certificate and a CA Issuer, so it needs nothing but cert-manager) or by
 `grantExpiry.tls.certManager.issuerRef` (a shared cluster CA). cert-manager's CA injector writes the ValidatingWebhookConfiguration's
