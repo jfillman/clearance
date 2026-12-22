@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 func treeDesc(items ...map[string]any) map[string]any {
@@ -118,5 +119,70 @@ func TestExplainRoute(t *testing.T) {
 	// Nothing was registered or recorded.
 	if n := len(f.records(t, "")); n != 0 {
 		t.Fatalf("explain wrote %d records", n)
+	}
+}
+
+// Explain and registration make the same protection decision (ProtectsTarget): a pair the cluster's agent reported
+// is protected though CLEARANCE_PROTECTED_ENVIRONMENTS does not name it, and a store that cannot be read counts as
+// protected. Explain once read the static list alone and answered "unprotected, tier 0" for a change the gate holds.
+func TestExplainProtectionMatchesRegistration(t *testing.T) {
+	f, _ := withTokens(t)
+	f.svc.Config.Protected = []string{"hangar-prod/*"}
+	mux := serve(f)
+	if err := f.st.Atomic(f.ctx, func(tx store.Tx) error {
+		return tx.PutProtection(f.ctx, store.ProtectionSet{Cluster: "hangar-dev", Digest: "d", Doc: []byte(`[{"app":"gate-api","env":"dev"}]`)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	item := map[string]any{"type": "v1/Secret", "id": "gate-api/db", "op": "create", "fields": []any{}}
+	explain := func(app, env string) map[string]any {
+		t.Helper()
+		d := treeDesc(item)
+		target := map[string]any{"scope": "hangar-dev", "environment": env}
+		if app != "" {
+			target["app"] = app
+		}
+		d["target"] = target
+		code, out := call(mux, "POST", "/v1/clearance-policy/explain", "dana", d, nil)
+		if code != 200 {
+			t.Fatalf("explain %s/%s: %d %v", app, env, code, out)
+		}
+		return out
+	}
+	isUnprotected := func(out map[string]any) bool { return reasons(out)[0] == "unprotected" }
+
+	// The reported pair: both protected, both tier 3.
+	out := explain("gate-api", "dev")
+	if isUnprotected(out) || out["tier"] != float64(3) {
+		t.Fatalf("explain of a reported pair: %v", out)
+	}
+	c := f.register(t, "ci", change(map[string]any{"objects": secret, "cluster": "hangar-dev", "env": "dev", "head": headN(2), "pr": json.Number("3")}))
+	if !c.Protected || c.Tier != 3 {
+		t.Fatalf("registration of a reported pair: %+v", c)
+	}
+	// Neither listed nor reported: both unprotected, tier 0.
+	if out = explain("gate-api", "staging"); !isUnprotected(out) || out["tier"] != float64(0) {
+		t.Fatalf("explain of an unreported pair: %v", out)
+	}
+	u := f.register(t, "ci", change(map[string]any{"objects": secret, "cluster": "hangar-dev", "env": "staging", "head": headN(3), "pr": json.Number("4")}))
+	if u.Protected || u.Tier != 0 {
+		t.Fatalf("registration of an unreported pair: %+v", u)
+	}
+	// Another app's pair is not this app's; a target with no app is protected when anything in its environment is.
+	if out = explain("other", "dev"); !isUnprotected(out) {
+		t.Fatalf("explain of another app: %v", out)
+	}
+	if out = explain("", "dev"); isUnprotected(out) {
+		t.Fatalf("explain with no app in an environment holding a reported pair: %v", out)
+	}
+
+	// A store that cannot be read: both fail closed.
+	f.svc.Store = brokenProtection{f.st}
+	if out = explain("gate-api", "staging"); isUnprotected(out) {
+		t.Fatalf("explain with an unreadable store: %v", out)
+	}
+	b := f.register(t, "ci", change(map[string]any{"objects": secret, "cluster": "hangar-dev", "env": "staging", "head": headN(4), "pr": json.Number("5")}))
+	if !b.Protected || b.Tier != 3 {
+		t.Fatalf("registration with an unreadable store: %+v", b)
 	}
 }

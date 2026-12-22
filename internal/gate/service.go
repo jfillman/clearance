@@ -340,7 +340,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			return nil, kindRefusal(berr)
 		}
 	}
-	req.Protected = s.ProtectsChange(ctx, req.Kind(), req.Cluster, req.App, req.Env)
+	req.Protected = s.ProtectsTarget(ctx, req.Kind(), req.Cluster, req.App, req.Env)
 	if s.Config.UnboundTree == UnboundRefuse && req.treeKind() && Unbound(req.TreeDigest) {
 		return nil, gerr("DG-UNBOUND", "treeDigest is a placeholder, not the digest of the rendered tree",
 			"Send the manifest-tree digest of what will be applied (`clearance register` computes it; docs/gate.md, The manifest-tree digest).", 400)

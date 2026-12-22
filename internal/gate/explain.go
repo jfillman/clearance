@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"context"
+
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/kinds"
 )
@@ -29,8 +31,10 @@ const ExplainScope = "the baseline tier rules over the description's items and f
 // Explain tiers a change description under the baseline policy and says every rule that set a tier. It knows the
 // built-in kinds (manifest-tree, terraform-plan) and the kinds loaded from packs (SDK-2); any other kind is
 // DG-UNBOUND, and a description the kind cannot bind is DG-UNBOUND too, never given a tier. An environment the core
-// does not protect for the kind is tier 0, reason unprotected, as a registration would give it.
-func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
+// does not protect for the kind is tier 0, reason unprotected, as a registration would give it: protection is
+// ProtectsTarget, the same decision registration makes (the list, for every kind or this one; the pairs the
+// cluster's agent reported; and an unreadable store counted as protected).
+func (s *Service) Explain(ctx context.Context, d *describe.Description) (*Explanation, error) {
 	if _, ok := kinds.BuiltinNames[d.Subject.Kind]; !ok {
 		k, err := s.loadedKind(d.Subject.Kind)
 		if err != nil {
@@ -40,7 +44,7 @@ func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
 		if err := k.Bind(d); err != nil {
 			return nil, gerr("DG-UNBOUND", err.Error(), "", 400)
 		}
-		if !s.ProtectsKind(d.Subject.Kind, d.Target.Scope, d.Target.Environment) {
+		if !s.ProtectsTarget(ctx, d.Subject.Kind, d.Target.Scope, d.Target.App, d.Target.Environment) {
 			out.Reasons = append(out.Reasons, Reason{d.Target.Scope + "/" + d.Target.Environment, "unprotected", 0})
 			return out, nil
 		}
@@ -61,7 +65,7 @@ func (s *Service) Explain(d *describe.Description) (*Explanation, error) {
 		return nil, gerr("DG-UNBOUND", err.Error(), "", 400)
 	}
 	out := &Explanation{Kind: d.Subject.Kind, Version: d.Subject.Version, Reasons: []Reason{}, Scope: ExplainScope}
-	if !s.ProtectsKind(d.Subject.Kind, d.Target.Scope, d.Target.Environment) {
+	if !s.ProtectsTarget(ctx, d.Subject.Kind, d.Target.Scope, d.Target.App, d.Target.Environment) {
 		out.Reasons = append(out.Reasons, Reason{d.Target.Scope + "/" + d.Target.Environment, "unprotected", 0})
 		return out, nil
 	}

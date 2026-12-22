@@ -115,6 +115,34 @@ func (s *Service) ProtectsEnv(ctx context.Context, cluster, env string) bool {
 	return false
 }
 
+// ProtectsTarget is the one protection decision registration and explain share, so the two cannot disagree: for a
+// change of the kind, the app's pair (ProtectsChange) when the target names an app, else anything in the environment
+// (ProtectsKindEnv). Like both, a store that cannot be read counts as protected.
+func (s *Service) ProtectsTarget(ctx context.Context, kind, cluster, app, env string) bool {
+	if app == "" {
+		return s.ProtectsKindEnv(ctx, kind, cluster, env)
+	}
+	return s.ProtectsChange(ctx, kind, cluster, app, env)
+}
+
+// ProtectsKindEnv is ProtectsEnv for a change of the kind: the list protects the environment for every kind or for
+// this one (SDK-2, D-3), or the cluster's agent reported a pair in it.
+func (s *Service) ProtectsKindEnv(ctx context.Context, kind, cluster, env string) bool {
+	if s.ProtectsKind(kind, cluster, env) {
+		return true
+	}
+	pairs, err := s.reportedPairs(ctx, cluster)
+	if err != nil {
+		return true
+	}
+	for _, p := range pairs {
+		if p.Env == env {
+			return true
+		}
+	}
+	return false
+}
+
 // StaticProtects says whether CLEARANCE_PROTECTED_ENVIRONMENTS alone protects the pair's environment: what an agent's
 // report cannot take away.
 func (s *Service) StaticProtects(cluster, env string) bool {

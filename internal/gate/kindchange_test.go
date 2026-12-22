@@ -4,6 +4,7 @@ package gate_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -410,14 +411,14 @@ func TestExplainAnswersForALoadedKind(t *testing.T) {
 	pack := kindstest.Pack(t)
 	f := kindGate(t, pack)
 	d := mustDescribe(t, kindstest.Description(t, "prod", nil, item("grant.select", "reporting", "create"), item("index", "i", "delete")))
-	ex, err := f.svc.Explain(d)
+	ex, err := f.svc.Explain(context.Background(), d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ex.Tier != 3 || ex.Pack == nil || ex.Pack.PackDigest != kinds.PackDigest(pack) || len(ex.Firing) != 2 {
 		t.Fatalf("%+v", ex)
 	}
-	if _, err := newGate(t).svc.Explain(d); err == nil {
+	if _, err := newGate(t).svc.Explain(context.Background(), d); err == nil {
 		t.Fatal("a core with no packs explains the kind")
 	}
 }
