@@ -18,6 +18,16 @@ updates:
       - dependency-name: github.com/gobwas/glob
         update-types: [version-update:semver-major]
 
+  # clearance-docs is its own Go module (ADR 0014), so the root entry above does not see it.
+  - package-ecosystem: gomod
+    directory: /tools/clearance-docs
+    schedule:
+      interval: weekly
+    groups:
+      go-minor-and-patch:
+        update-types: [minor, patch]
+    open-pull-requests-limit: 5
+
   - package-ecosystem: github-actions
     # The workflows, and the composite actions customers run in their own CI.
     directories:
@@ -34,6 +44,7 @@ updates:
     directories:
       - /
       - /cmd/*
+      - /tools/clearance-docs
       - /providers/argocd/*
       - /providers/observe-aws
       - /providers/observe-k8s

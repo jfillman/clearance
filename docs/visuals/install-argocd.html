@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Install shapes: with the Argo CD plugin</title>
+  <!--
+  Install shapes, part two: with the Argo CD plugin (split from install-shapes.html for the skill's budget).
+  Source of docs/visuals/install-argocd.svg. Drawn with diagram-design (profile clearance-docs); type: deployment.
+  Checked against charts/clearance-argocd-agent (templates/deployment.yaml, admission.yaml), providers/argocd/cmp,
+  providers/argocd/wait and docs/install-argocd-plugin.md. The PR for DOC-3 lists the lines.
+  -->
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f2efe9; color: #1b1f24; min-height: 100vh;
+           display: flex; align-items: center; justify-content: center; padding: 3rem 2rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500;
+               letter-spacing: 0.18em; text-transform: uppercase; color: #5b6570; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400;
+         letter-spacing: -0.02em; line-height: 1.15; color: #1b1f24; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Deployment · Install</p>
+    <h1>Install shapes: with the Argo CD plugin</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 488" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="install-argocd-title install-argocd-desc">
+<title id="install-argocd-title">Install shapes: with the Argo CD plugin</title>
+<desc id="install-argocd-desc">The third way to install Clearance: with the Argo CD plugin. The clearance-cmp plugin runs as a sidecar of Argo CD&#x27;s repo-server, installed apart from the charts, and registers each rendered change with the core; while a change is held it adds a PreSync wait Job that waits on the core. The clearance-argocd-agent chart runs the agent, which reads cleared grants from the api and writes a ClearanceGrant in each protected namespace, and an admission policy that checks each object the Argo CD controller writes against that grant.</desc>
+<defs>
+<marker id="m-install-argocd-arrow" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#5b6570"/></marker>
+<marker id="m-install-argocd-arrow-heavy" viewBox="0 0 12 10" refX="10" refY="5" markerWidth="12" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L12,5 L0,10 z" fill="#5b6570"/></marker>
+<marker id="m-install-argocd-arrow-record" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#2e7ba6"/></marker>
+</defs>
+<rect width="100%" height="100%" fill="#f2efe9"/>
+<!-- Zones -->
+<rect x="296" y="72" width="640" height="352" rx="8" fill="none" stroke="#838b93" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="308" y="64" width="168" height="16" rx="2" fill="#f2efe9"/>
+<text x="314" y="76" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">WITH THE ARGO CD PLUGIN</text>
+<!-- Arrows (drawn before the boxes) -->
+<path d="M320,152 L216,152" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-argocd-arrow)"/>
+<path d="M320,256 L216,256" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-argocd-arrow)"/>
+<path d="M320,352 L216,352" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-argocd-arrow)"/>
+<path d="M552,352 L688,352" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-argocd-arrow)"/>
+<path d="M800,184 L800,312" fill="none" stroke="#5b6570" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#m-install-argocd-arrow)"/>
+<!-- Arrow labels -->
+<rect x="232.32" y="126" width="71.36" height="16" rx="2" fill="#f2efe9"/>
+<text x="268" y="138" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">REGISTER</text>
+<rect x="248.16" y="230" width="39.68" height="16" rx="2" fill="#f2efe9"/>
+<text x="268" y="242" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">WAIT</text>
+<rect x="224.4" y="326" width="87.2" height="16" rx="2" fill="#f2efe9"/>
+<text x="268" y="338" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">GRANT FEED</text>
+<rect x="560.56" y="326" width="118.88" height="16" rx="2" fill="#f2efe9"/>
+<text x="620" y="338" fill="#5b6570" font-size="12" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.04em">ClearanceGrant</text>
+<!-- Boxes -->
+<rect x="40" y="104" width="176" height="296" rx="6" fill="#f2efe9"/>
+<rect x="40" y="104" width="176" height="296" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="128" y="247.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">The core and api</text>
+<text x="128" y="264.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">as installed alone</text>
+<rect x="320" y="104" width="232" height="96" rx="6" fill="#f2efe9"/>
+<rect x="320" y="104" width="232" height="96" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="436" y="130.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance-cmp</text>
+<text x="436" y="147.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">a sidecar of Argo CD&#x27;s</text>
+<text x="436" y="164.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">repo-server, installed</text>
+<text x="436" y="181.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">apart from the charts</text>
+<rect x="320" y="216" width="232" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="216" width="232" height="80" rx="6" fill="#f4e6c9" stroke="#b9791f" stroke-width="2" stroke-dasharray="8,3"/>
+<line x1="530" y1="222" x2="530" y2="232" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="534" y1="222" x2="534" y2="232" stroke="#b9791f" stroke-width="1.5"/>
+<line x1="538" y1="222" x2="538" y2="232" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<line x1="542" y1="222" x2="542" y2="232" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="2,2"/>
+<text x="436" y="243.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">PreSync wait Job</text>
+<text x="436" y="260.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance-wait,</text>
+<text x="436" y="277.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">only while held</text>
+<rect x="320" y="312" width="232" height="80" rx="6" fill="#f2efe9"/>
+<rect x="320" y="312" width="232" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="436" y="339.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">clearance-argocd-agent</text>
+<text x="436" y="356.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">writes a ClearanceGrant</text>
+<text x="436" y="373.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">per protected namespace</text>
+<rect x="688" y="104" width="224" height="80" rx="6" fill="#f2efe9"/>
+<rect x="688" y="104" width="224" height="80" rx="6" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="800" y="139.98" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Argo CD controller</text>
+<text x="800" y="156.98" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">applies the objects</text>
+<rect x="688" y="312" width="224" height="80" rx="6" fill="#f2efe9"/>
+<rect x="688" y="312" width="224" height="80" rx="6" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="800" y="339.48" fill="#1b1f24" font-size="16" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Admission policy</text>
+<text x="800" y="356.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">each object must match</text>
+<text x="800" y="373.48" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">its namespace&#x27;s grant</text>
+<!-- Key -->
+<line x1="40" y1="440" x2="920" y2="440" stroke="#838b93" stroke-width="1" stroke-opacity="0.4"/>
+<text x="40" y="468" fill="#5b6570" font-size="11" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.12em">KEY</text>
+<rect x="88" y="456" width="28" height="16" rx="3" fill="#fbfaf7" stroke="#5b6570" stroke-width="1"/>
+<text x="124" y="468" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Step</text>
+<rect x="163" y="456" width="28" height="16" rx="3" fill="#e8e3da" stroke="#838b93" stroke-width="1"/>
+<text x="199" y="468" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Outside Clearance</text>
+<rect x="324" y="456" width="28" height="16" rx="3" fill="#f4e6c9" stroke="#b9791f" stroke-width="1.5" stroke-dasharray="4,2"/>
+<text x="360" y="468" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Hold</text>
+<path d="M400,464 H428" fill="none" stroke="#5b6570" stroke-width="1.5" marker-end="url(#m-install-argocd-arrow)"/>
+<text x="436" y="468" fill="#5b6570" font-size="12" font-family="'Geist', system-ui, sans-serif">Next step</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

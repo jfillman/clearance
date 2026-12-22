@@ -43,7 +43,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 | --- | --- | --- |
 | Ask first | Every action is evaluated before it runs | Every change is registered before it lands |
 | Act only on yes | Only on `decision: true` | Only on `state: cleared`, only the cleared digest |
-| Fail closed | No answer, a timeout or a 5xx is a deny | No answer leaves the change held; nothing lands |
+| Fail closed | No answer, a timeout or a 5xx is a deny | No answer: follow the outage policy ([step 7](#the-deployment-role)). Tiers 0 and 1 are allow-and-record by default, tiers 2 and 3 and any tier you do not know are held; nothing uncleared lands at tier 2 or 3 |
 | Exactly once | One action per allowed decision | One apply per cleared change |
 | Report what happened | One outcome per allowed decision | One `deploy.outcome` per applied change, with the applied digest |
 | Identify yourself | Authenticate as a registered provider principal | The same, and be a verifier |
@@ -54,7 +54,7 @@ are **Built**; the section [Not served yet](#not-served-yet) lists what still is
 | Provider | Role | Status |
 | --- | --- | --- |
 | Autopilot gateway (`autopilot-gateway`) | runtime | Built in Python; it calls the Go core from R-3b (autopilot#71) and is tested then, and again as the Go port (A-9) |
-| Argo CD gate: the plugin (CMP, G-ARGO-4) and the agent (G-ARGO-3) | deployment | **Built**, and **passes the suite** (G-ARGO-9: `TestArgoConformance`, flow `pushed-tree`, provider `argocd-agent`): [gate.md](gate.md#the-argo-cd-agent-g-argo-3-built), [gate.md](gate.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built). The plugin registers and holds; the agent writes the `deploy.outcome`. Live on hangar-prod in **Warn**, not Deny (owner, 2026-11-09) |
+| Argo CD gate: the plugin (CMP, G-ARGO-4) and the agent (G-ARGO-3) | deployment | **Built**, and **passes the suite** (G-ARGO-9: `TestArgoConformance`, flow `pushed-tree`, provider `argocd-agent`): [gate.md](gate/argo-agent.md#the-argo-cd-agent-g-argo-3-built), [gate.md](gate/plugin.md#the-argo-cd-plugin-and-the-presync-wait-g-argo-4-and-g-argo-5-built). The plugin registers and holds; the agent writes the `deploy.outcome`. Live on hangar-prod in **Warn**, not Deny (owner, 2026-11-09) |
 | Argo CD PreSync wait (`clearance-wait`, G-ARGO-5) | not a provider | **Built**; it is the hook that makes a held sync readable, not a control, and writes no record. The suite exercises the hold through the plugin's injected Job, not the Job's container |
 | Terraform gate: `clearance hold`, `release`, `report` (G-TF-3) | deployment | **Built**, and **passes the suite** (G-TF-7: `TestTerraformConformance`, flow `terraform-plan`, provider `terraform-ci`): [terraform-gate.md](terraform-gate.md#provider-identity-and-conformance-g-tf-7) |
 | Clearance GitHub App, deployment protection rule | deployment | Built inside the core (`internal/githubapp`); it answers GitHub's callback rather than applying, so it is not driven by this suite |
@@ -254,9 +254,9 @@ For every change to a protected environment:
 
 1. **Register the change with its subject.** `POST /v1/clearances` with the change (`gate.ChangeRequest`,
    [docs/gate.md](gate.md)): app, env, cluster, repo, pr, head, proposer, owner, objects, paths, checks, and
-   `treeDigest`, the manifest-tree digest of the rendered tree ([gate.md](gate.md#the-manifest-tree-digest-built)); for
+   `treeDigest`, the manifest-tree digest of the rendered tree ([gate.md](gate/subjects.md#the-manifest-tree-digest-built)); for
    Terraform, a `subject` of kind `terraform-plan` instead, whose `planDigest` (the saved plan file's sha256) becomes
-   the change's `tree_digest` ([gate.md](gate.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
+   the change's `tree_digest` ([gate.md](gate/subjects.md#the-terraform-plan-subject-g-tf-1)). That digest is the subject the
    clearance binds to; a placeholder (64 copies of one digit, or sha256 of nothing) binds to nothing and is flagged
    or refused. Registration is idempotent by repo, PR, head, app, environment and cluster (a plan: by repo, workspace and plan digest,
    G-TF-2); a new head on the same PR supersedes the old one. The answer is the change as recorded: `id`, `tier`, `reasons`, `requirement`,
@@ -288,7 +288,7 @@ For every change to a protected environment:
 6. **Report exceptions.** A change seen in the environment that no clearance covers (a break-glass apply included)
    is a `deploy.exception` record: `principal`, `target`, `result`, `destination` {cluster, environment} and
    `exception` {kind: `out-of-band` | `drift` | `untraced-apply` | `digest-mismatch`, and what the kind carries}; the
-   core sets the coverage from the kind ([gate.md](gate.md#exceptions-deployexception)). Name the change
+   core sets the coverage from the kind ([gate.md](gate/exceptions.md#exceptions-deployexception)). Name the change
    (`change.id`) when there is one: it moves to `exception` and its token is revoked. It is a finding, never a way
    around the hold.
 7. **When the core is unreachable, follow the outage policy and report on recovery.** Tiers 0 and 1 may go through
@@ -296,7 +296,7 @@ For every change to a protected environment:
    registration) and the repo's `clearance.yaml` may say `hold` for 0 and 1 too. Once the core answers, post a
    `deploy.degraded` record for each change you let through or held: `decision`, `coverage: coverage-unavailable`,
    `outage` {from, to}, `destination`, and `change.id` and `tier` when you know them
-   ([gate.md](gate.md#degraded-mode-reports-deploydegraded)). The core records the outage policy you were held to.
+   ([gate.md](gate/exceptions.md#degraded-mode-reports-deploydegraded)). The core records the outage policy you were held to.
 8. **Honour break-glass.** `GET /v1/breakglass?cluster=` lists the windows open now; what a window permits is the
    provider's (G-ARGO-3's marker). Every exception you file inside one is tagged with it.
 
@@ -341,7 +341,7 @@ The conformance suite does not drive this role yet (descoped); `internal/server/
 
 `POST /v1/records` holds every sender (the principal a registered provider is matched by) to a rate: by default 50
 records a second with a burst of 500 (the core's `CLEARANCE_RECORDS_RATE` and `CLEARANCE_RECORDS_BURST`,
-[core.md](core.md#decisions-outcomes-and-records)). A sender over it is answered:
+[core.md](core/binary-api.md#decisions-outcomes-and-records)). A sender over it is answered:
 
 ```
 HTTP/1.1 429 Too Many Requests
@@ -370,7 +370,7 @@ the record is written or they stop (the Kubernetes collector keeps the event in 
 
 Apart from each sender's rate, the core bounds the writes it has in flight, whoever sends them
 (`CLEARANCE_RECORDS_INFLIGHT`, default 64 slots, each waited for at most `CLEARANCE_RECORDS_INFLIGHT_WAIT`, default 2 s;
-[core.md](core.md#decisions-outcomes-and-records)). When every slot stays taken for the wait, the answer is:
+[core.md](core/binary-api.md#decisions-outcomes-and-records)). When every slot stays taken for the wait, the answer is:
 
 ```
 HTTP/1.1 503 Service Unavailable
@@ -395,8 +395,8 @@ record is written or they stop.
 | --- | --- | --- | --- |
 | Wait for a decision | `GET /v1/clearances/{id}/wait?state=&timeout=` (C-10, used by G-TF and G-ARGO-5) | A held change can wait days; the PreSync hook and `clearance hold` need to block on it | **Built** (C-10): long-polls up to 60 s for any subject kind and answers the state and, once cleared, the token |
 | Read a change | `GET /v1/clearances/{id}` on the core | A provider that did not register the change (the grant-sync agent, a reconciler) learns its state and its token | **Built** (C-1): for every registered provider and the verifier that registered the change; clearance-api's feed readers read a cluster's cleared changes there |
-| Change-bound outcome | `POST /v1/clearances/{id}/outcome` (G-TF-2) | The core compares the applied digest with the cleared one, writes `matched`, and files `deploy.exception` (digest-mismatch) on a mismatch | **Built** for terraform-plan changes, from the registrant ([gate.md](gate.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). A manifest change's provider still posts `deploy.outcome` through `POST /v1/records`, all claimed |
-| Signed clearance token | issued on `deploy.clear` (C-1) | Lets a provider (and admission) verify offline that a release binds this digest, without trusting the poll answer | **Built** (C-1): a DSSE envelope and its JWT projection, verified against `GET /v1/keys` ([core.md](core.md#the-clearance-token)) |
+| Change-bound outcome | `POST /v1/clearances/{id}/outcome` (G-TF-2) | The core compares the applied digest with the cleared one, writes `matched`, and files `deploy.exception` (digest-mismatch) on a mismatch | **Built** for terraform-plan changes, from the registrant ([gate.md](gate/subjects.md#hold-release-and-outcome-for-a-plan-g-tf-2-built)). A manifest change's provider still posts `deploy.outcome` through `POST /v1/records`, all claimed |
+| Signed clearance token | issued on `deploy.clear` (C-1) | Lets a provider (and admission) verify offline that a release binds this digest, without trusting the poll answer | **Built** (C-1): a DSSE envelope and its JWT projection, verified against `GET /v1/keys` ([core.md](core/tokens.md#the-clearance-token)) |
 | A group directory in the Go core | `gate.Service.Directory` (nil from `core.Build`) | Without it nobody is in any group, so no person can clear a tier-2 or tier-3 change on `clearance core` | The harness sets its own directory on the built core; a deployment needs R-2 to wire one (the Python core reads Tower's catalog) |
 | Conformance in records | `provider.conformance` (reserved in the v1 schema) | A record says which suite its writer passed | **Built** (C-1): `CLEARANCE_PROVIDERS` entries take `conformance` (`clearance-conformance/v1@2026-11-03`: the report's `suite` and the date it passed), stamped on every record the provider writes |
 

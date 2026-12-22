@@ -7,7 +7,7 @@ brief: >-
   function. Authentication uses workload tokens or client certificates, never a static bearer token, and an
   ext_authz adapter is a separate image so the core takes no Envoy dependency. The agent is resolved to a loaded
   definition, session-state rules are skipped and recorded as such, a call needing a person is denied as
-  approval-required, and every refusal is HTTP 200 with decision false. Accepted; implementation pending.
+  approval-required, and every policy refusal is HTTP 200 with decision false; an authentication failure stays 401 or 403. Accepted; implementation pending.
 audience: [author]
 depth: 3
 component: agent-path
