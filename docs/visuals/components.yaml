@@ -1,0 +1,127 @@
+# The parts of Clearance and the code each covers: the source of truth for the "you are here" map (DOC-13).
+#
+# Each part is one labelled area of the overview map (overview.svg, the element id="part-<id>") and one value a page's
+# `component` front-matter field may take (tools/docs/check_pages.py COMPONENTS). `paths` are the directories, from the
+# repository root, whose code the part describes; a trailing * matches any suffix. The list of parts and the mapping
+# were approved by the architect for DOC-3 (2026-12-19). No check reads this file yet: check_pages.py only hardcodes the component ids. DOC-13 will add one that fails a
+# code directory that is in no part's paths and not under `excluded`, so a new package will have to be placed in a part.
+#
+# For the map on every page (tools/docs/hooks_map.py, overrides/partials/clr-map.html) each part also has:
+#   short   the label in the phone strip (a few words; `label` is the full name)
+#   page    the page, under docs/, that the part's area links to: its depth-2 page, or the best page until it has one
+#   about   the text equivalent, completing "This page is about ...": read by screen readers and the Markdown copies
+# check_pages.py fails on a page whose `component` is not a part here, a part no page names, a `page` that does not
+# exist or is about another part, a part with no `part-<id>` group in overview.svg, and a code directory placed in no
+# part.
+#
+# `excluded` lists the directories that are not part of the product's picture: tests, tooling, CI, branding, docs and
+# changelog fragments. The architect placed or excluded every directory the first mapping left out (#511, 2026-12-20).
+version: 1
+parts:
+  - id: overview
+    label: Overview
+    short: Overview
+    page: index.md
+    about: "the whole of Clearance, which decides whether a change may proceed and records every decision; it enforces nothing"
+    summary: the whole of Clearance
+    paths: []
+  - id: core
+    label: Core
+    short: Core
+    page: core.md
+    about: "the core, which decides whether each change may proceed and is the one writer of the evidence chain"
+    summary: decides and records; the one writer of the evidence chain
+    paths: [internal/core, internal/decide, internal/describe, internal/store, internal/scope, internal/review,
+            internal/definitions, internal/server, internal/directory, internal/bundles, internal/httpjson,
+            internal/pycompat, internal/pyyaml, internal/runtimemetrics]
+  - id: evidence
+    label: Evidence
+    short: Evidence
+    page: start/evidence-and-packets.md
+    about: "the evidence, the hash-chained record of every decision and outcome, with the ledger, receipts, statements, attestations and sync built on it"
+    summary: the hash-chained records, the ledger and what is built on them
+    paths: [internal/evidence, internal/ledger, internal/receipt, internal/statement, internal/attest, internal/attestor,
+            internal/grc, internal/syncsend, internal/syncrecv, internal/syncstream, pkg/syncverify, internal/canon,
+            internal/recordretry, cmd/clearance-grc]
+  - id: gate
+    label: Deployment gate
+    short: Gate
+    page: start/the-deployment-gate.md
+    about: "the deployment gate, which tiers each change and holds or clears it, with the Argo CD plugin and agent"
+    summary: the deployment gate and the Argo CD plugin
+    paths: [internal/gate, internal/argosrc, internal/targets, charts/clearance-argocd-agent, providers/argocd,
+            internal/providers/argocd, internal/statusurl]
+  - id: terraform
+    label: Terraform and CI gates
+    short: Terraform, CI
+    page: terraform-gate.md
+    about: "the Terraform and CI gates, which hold, release and report a plan through the core"
+    summary: Terraform and other CI gates
+    paths: [internal/tfplan, internal/hcprun, terraform, register]
+  - id: agent-path
+    label: Agent path
+    short: Agent path
+    page: start/the-agent-path.md
+    about: "the agent path: what an AI agent gateway asks the core before a call, and the outcome it reports after"
+    summary: what an AI agent gateway asks and reports
+    paths: [internal/boundary, internal/authn, internal/federate, internal/docscope, internal/profile]
+  - id: observe
+    label: Observe
+    short: Observe
+    page: observe-pipeline.md
+    about: "the observe collectors, which send what they see change in Kubernetes and AWS outside the gate"
+    summary: collectors that observe changes made outside the gate
+    paths: [internal/observe, internal/sampling, charts/clearance-observe-*]
+  - id: api-cli-web
+    label: API, CLI and web
+    short: API, CLI, web
+    page: clearance-api.md
+    about: "the API, CLI and web, which read from the core: the read API, the CLI, the web UI and Slack"
+    summary: the read API, the CLI, the web UI and Slack
+    paths: [internal/api, internal/cli, internal/personcli, internal/web, internal/slack, client, clients,
+            cmd/clearance-slack,
+            # The one clearance binary also serves the core (clearance serve); it is placed here, with the CLI.
+            cmd/clearance]
+  - id: install
+    label: Install
+    short: Install
+    page: start/installing.md
+    about: "install, which puts Clearance in place with charts, images, upgrades and releases"
+    summary: charts, images, upgrades and releases
+    paths: [charts/clearance, internal/upgrade, internal/compat, internal/release, internal/deprecation, internal/product,
+            internal/tlsutil]
+  - id: trust
+    label: Trust
+    short: Trust
+    page: verify.md
+    about: "trust, which signs and verifies, and makes evidence packets that verify offline"
+    summary: signing, verification and evidence packets
+    paths: [internal/verify, internal/packet, internal/provenance, internal/githubapp, internal/token,
+            cmd/clearance-verify, cmd/clearance-witness, charts/clearance-witness, pkg/issuerkeys, internal/assurance]
+  - id: sdk
+    label: SDK
+    short: SDK
+    page: gate-sdk.md
+    about: "the SDK, which gives the core its kinds, providers and conformance tests"
+    summary: kinds, providers and conformance tests
+    # "providers (other than argocd)": providers/argocd and internal/providers/argocd are the gate's.
+    paths: [internal/kinds, internal/conformance, internal/vocab, internal/providers/observe-aws,
+            internal/providers/observe-k8s, providers/observe-aws, providers/observe-k8s, internal/opclass, contract,
+            schemas,
+            # The gate SDK (SDK-3, #501): the spec's sdk part is "kinds, packs, gate SDK".
+            sdk]
+excluded:
+  # Test, tooling, CI, branding, docs and changelog fragments: not a part of the product's picture.
+  - internal/tools
+  - cmd/clearance-vanta-mock
+  - .github
+  - brand
+  - changes
+  - docs
+  # The operating skill (DOC-12): generated from the docs (tools/docs/skill_refs.py), like docs/ itself.
+  - skills
+  - hack
+  - overrides
+  - testdata
+  - tests
+  - tools

@@ -4,16 +4,26 @@ brief: >-
   Clearance decides and records; the gateway in front of an agent asks and enforces. The route is POST
   /access/v1/evaluation, an AuthZEN 1.0 access evaluation decoded strictly. Any gateway registered as a provider
   that sends the native profile is answered the same way. The core holds no session, so each request carries
-  everything the decision reads: the agent's identity and tier ceiling, the action and its resource, and the
+  everything the decision reads: the subject principal's identity, kind and tier ceiling, the action and its resource, and the
   session state the budget rules need. The decision service applies tiers, tripwires, path and field scope,
   narrow-only limits and CEL policy rules, and anything that fails to evaluate denies. A denial names a rule and
-  a hint. Every decision is one evidence record. A proposal section covers gateways that hold no session state.
+  a hint. Every decision is one evidence record, except a model call to a deployment with no model routes. A proposal section covers gateways that hold no session state.
 audience: [evaluate, author]
-depth: 2
+depth: 3
 component: agent-path
 ---
 
 # The agent path: what a gateway sends and what it gets back
+
+The five-minute version is [the agent path](start/the-agent-path.md); this page is the full contract.
+
+<figure class="clr-diagram" markdown>
+![The agent path: a gateway asks, Clearance decides and records, the gateway enforces](visuals/agent-path.svg)
+<figcaption>The agent path. Clearance is not the gateway: it answers and records, and the gateway enforces.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+The gateway sends POST /access/v1/evaluation with its bearer token. The core checks the token and that the caller is a registered provider, decides, and records the decision before it answers (a model call to a deployment with no model routes is denied first, and not recorded); if it cannot record, it answers 503 and nothing is decided. An allow returns decision true with a decision_id and the spend to apply; a deny returns false with a stable rule id, a message and a hint. The gateway enforces the answer: only on decision true does it run the call, and then it reports the outcome.
+</details>
+</figure>
 
 Clearance decides and records; the gateway in front of an agent asks and enforces. This page is the contract between
 the two for the runtime: one HTTP route, the decision service behind it, and the record it writes. Any gateway that is
@@ -23,7 +33,7 @@ requires it.
 
 The route is `POST /access/v1/evaluation`; the contract is
 [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json)
-(`DecideEvaluationRequest` and `EvaluationResult`). The core's other routes are in [core.md](core.md#the-api).
+(`DecideEvaluationRequest` and `EvaluationResult`). The core's other routes are in [core.md](core/binary-api.md#the-api).
 
 ## What works today: the native profile
 
@@ -37,7 +47,7 @@ field, a wrong type or trailing data is a `400`):
 
 | Field | Meaning |
 |---|---|
-| `subject` | `type: principal`, an `id`, and `properties.kind` (`user` or `workload`) and `properties.tier_ceiling` (0 to 3). |
+| `subject` | `type: principal`, an `id`, and `properties.kind` (`user` or `workload`) `properties.tier_ceiling` (0 to 3) and, optional, `properties.acting_as`: who the caller acts as in the session (a run acts as its session's principal). The session-principal checks (for example `M002` on a model call) compare the session's principal with `acting_as`, or with the subject's `id` when `acting_as` is empty. |
 | `action.name` | One of `tool.call`, `session.spawn`, `session.open`, `model.call`. |
 | `resource` | `type` and `id`: a `tool` for `tool.call` and `session.spawn` (the spawn is the `run.spawn` tool), a `model` for `model.call`, an `agent` for `session.open`. |
 | `action.properties` | `args` (the tool's arguments, a JSON object), `est_tokens` (required for `model.call`), `limits`, `task_id`, `trigger`, and for a person's run `run` and `via`. |
@@ -49,7 +59,7 @@ core's own clock; the record's timestamp is that `now`.
 The caller authenticates with a bearer token the core's authenticator accepts, and must match a registered provider's
 `principals`. A token that is missing or refused is a `401`, a caller no provider matches is a `403`, and a
 `Clearance-Provider` version the core does not accept is a `412`. Provider registration is in
-[core.md](core.md#registered-providers-clearance_providers).
+[core.md](core/binary-api.md#registered-providers-clearance_providers).
 
 ### What it gets back
 
@@ -57,7 +67,7 @@ HTTP `200` with an `EvaluationResult`:
 
 - `decision`: `true` (allow) or `false` (deny). The gateway enforces it; the core does not.
 - `context`: `message`, the `tier` the call was given, the `policy` that decided (the core's version and each loaded
-  [policy bundle](core.md#policy-bundles)), the session's `spend`, and on a deny the stable `rule` id, a `hint` for the
+  [policy bundle](core/decisions-and-auth.md#policy-bundles)), the session's `spend`, and on a deny the stable `rule` id, a `hint` for the
   fix and any `problems` found in the arguments. An agent can correct itself against these.
 - `decision_id` and `record` (`seq` and `hash`): the decision's place in the evidence chain. `decision_id` is `null`
   for a decision that is not recorded (a model call to a deployment with no model routes).
@@ -77,7 +87,7 @@ the gateway cannot write a decision for itself.
 
 What happened afterwards is the gateway's to report: `POST /v1/decisions/{id}/outcome`, once, and only by the provider
 that asked. The outcome is a separate record linked to the decision; what the provider reports in it is claimed, not
-verified ([core.md](core.md#decisions-outcomes-and-records)).
+verified ([core.md](core/binary-api.md#decisions-outcomes-and-records)).
 
 ### What the gateway still owns
 

@@ -18,9 +18,10 @@ ids: [SDK-1]
 
 Status: **Built** (SDK-1): the description, the `clearance.kind/v1` format, the root functions and the golden
 vectors, and the built-in kinds tiered through the description. **Not built yet:** loading kinds from signed policy
-bundles and their trust rules, protected targets (SDK-2); the Go gate SDK (SDK-3); conformance per kind
+bundles and their trust rules, protected targets (SDK-2); conformance per kind
 (SDK-4); the generic CLI gate (SDK-8). **Built (SDK-9, beta):** the CEL library, `clearance kinds lint`,
-`clearance gate test` and `POST /v1/clearance-policy/explain`. Until SDK-2, the core tiers only its built-in kinds,
+`clearance gate test` and `POST /v1/clearance-policy/explain`. **Built (SDK-3, beta):** the Go gate SDK
+([gate-sdk.md](gate-sdk.md)). Until SDK-2, the core tiers only its built-in kinds,
 `manifest-tree` and `terraform-plan`, and a third party cannot add one.
 
 A **subject kind** is what a change binds to: a rendered manifest tree, a saved Terraform plan, a database
@@ -91,7 +92,7 @@ its root function only through a new kind version, never in place, so a recorded
 | Root function | Kinds | Root | Recomputed by the core |
 |---|---|---|---|
 | `merkle/1` | every new kind | `sha256("clearance.subject/v1" ‖ M ‖ F)` | yes, from the items and facts |
-| `tree/1` | `manifest-tree` | the [manifest-tree digest](gate.md#the-manifest-tree-digest-built), unchanged | no: it is the digest of the whole render, the items are the objects that change |
+| `tree/1` | `manifest-tree` | the [manifest-tree digest](gate/subjects.md#the-manifest-tree-digest-built), unchanged | no: it is the digest of the whole render, the items are the objects that change |
 | `plan/1` | `terraform-plan` | `planDigest`, the sha256 of the saved plan file, unchanged | no: the core holds no plan file |
 
 **`merkle/1`**, byte for byte:
@@ -115,7 +116,7 @@ admission, holds only the item and its proof. Per-item enforcement itself is not
 `merkle/1` (item digests and the facts digest) and the evidence chain hash `internal/canon`'s canonical JSON: Python's
 `json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)`, keys sorted by code point, floats as
 Python's `repr`, only `"`, `\` and control characters escaped. It is the reference. The built-in roots do not use it:
-`tree/1` hashes each object's ASCII-escaped canonical JSON ([the manifest-tree digest](gate.md#the-manifest-tree-digest-built)),
+`tree/1` hashes each object's ASCII-escaped canonical JSON ([the manifest-tree digest](gate/subjects.md#the-manifest-tree-digest-built)),
 and `plan/1` hashes the saved plan file's bytes.
 
 `schemas/vectors/canon-v1.json` and `schemas/vectors/merkle-v1.json` are the golden vectors every SDK, in any

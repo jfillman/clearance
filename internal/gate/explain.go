@@ -52,7 +52,7 @@ func (s *Service) Explain(ctx context.Context, d *describe.Description) (*Explan
 	switch d.Subject.Kind {
 	case kinds.ManifestTree:
 		for _, it := range d.Items {
-			obj := itemObject(it)
+			obj := ItemObject(it)
 			reasons = append(reasons, objectTier(obj, pol))
 			reasons = append(reasons, modelReasons(obj)...)
 		}

@@ -1,15 +1,44 @@
 {#-
-  Material's partials/content.html with one addition: a small label of the page's card ids (front matter `ids`)
-  directly under the page title. It is Material's documented override mechanism (theme.custom_dir).
+  Material's partials/content.html with three additions: the "you are here" map before the title
+  (partials/clr-map.html, DOC-13); a small label of the page's card ids (front matter `ids`) directly under the page
+  title; and a "Copy as Markdown" button (DOC-7) whose text sits in a hidden textarea (set by tools/docs/hooks.py), so
+  the button makes no request. It is Material's documented override mechanism (theme.custom_dir).
 -#}
+{% include "partials/clr-map.html" %}
 {% include "partials/tags.html" %}
 {% include "partials/actions.html" %}
-{% if "\u003ch1" not in page.content %}
+{% set clr_has_h1 = "\u003ch1" in page.content %}
+{% if page.meta and page.meta.clr_markdown %}
+  <p class="clr-copy-md"><button type="button" class="md-button" id="clr-copy-md" data-label="Copy as Markdown">Copy as Markdown</button></p>
+  <textarea id="clr-md-src" hidden readonly>{{ page.meta.clr_markdown | e }}</textarea>
+  <script>
+    (function () {
+      var b = document.getElementById("clr-copy-md"), t = document.getElementById("clr-md-src");
+      if (!b || !t) return;
+      b.addEventListener("click", function () {
+        var done = function (ok) { b.textContent = ok ? "Copied" : "Copy failed"; setTimeout(function () { b.textContent = b.dataset.label; }, 2000); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(t.value).then(function () { done(true); }, function () { done(false); });
+        } else {
+          t.hidden = false; t.select();
+          var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+          t.hidden = true; done(ok);
+        }
+      });
+    })();
+  </script>
+{% endif %}
+{% if not clr_has_h1 %}
   <h1>{{ page.title | d(config.site_name, true)}}</h1>
 {% endif %}
 {% if page.meta and page.meta.ids %}
   {% set clr_ids %}<p class="clr-ids">Card {{ "ids" if page.meta.ids | length > 1 else "id" }}: {% for id in page.meta.ids %}<code>{{ id }}</code>{% if not loop.last %} {% endif %}{% endfor %}</p>{% endset %}
-  {{ page.content | replace("</h1>", "</h1>" ~ clr_ids, 1) }}
+  {% if clr_has_h1 %}
+    {{ page.content | replace("</h1>", "</h1>" ~ clr_ids, 1) }}
+  {% else %}
+    {{ clr_ids }}
+    {{ page.content }}
+  {% endif %}
 {% else %}
   {{ page.content }}
 {% endif %}
