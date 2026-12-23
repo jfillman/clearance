@@ -252,7 +252,9 @@ var routeTable = []Route{
 			"with unvouched-commits only), source ({authors, mergers, promoter}: the people behind the change, none of whom may clear it; grow-only: a re-registration adds, never removes), owner, protected, treeDigest, paths, linesChanged, objects, " +
 			"checks, policy, policyCommit, admission, agent, taskId, definition, subject (a saved Terraform plan: kind " +
 			"terraform-plan, planDigest, planJsonDigest, workspace, versions, summary, targeted, variableSetDigest, " +
-			"resources); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides " +
+			"resources), description (SDK-2: a clearance.change-description/v1 of a kind loaded from a signed pack, in place of " +
+			"treeDigest, objects, definition and subject; app, env, cluster, repo, pr, head and base default to its target and " +
+			"source and must match them; a kind no pack in force has, or an item it does not list, is DG-UNBOUND); unknown fields are refused. protected: false is refused (DG-PROTECTED): Clearance decides " +
 			"protection from CLEARANCE_PROTECTED_ENVIRONMENTS, and clears a change elsewhere at tier 0 (unprotected)",
 		Responses: append([]Response{{200, "the change as recorded", gate.Change{}}}, gateErrs...),
 	},
@@ -433,14 +435,15 @@ var routeTable = []Route{
 		Method: "POST", Path: "/v1/clearance-policy/explain", OperationID: "explainClearancePolicy", Decides: true, Auth: AuthBearer,
 		MaxBody: gate.MaxRegisterBody,
 		Summary: "What the deployment gate's baseline rules make of a change description (beta): its tier and every rule " +
-			"that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description; another " +
-			"kind is DG-UNBOUND until kind packs load. Stateless: nothing is registered, recorded or cleared, and a " +
+			"that set a tier, each with what it fired on. For a manifest-tree or terraform-plan description, or one of a " +
+			"kind loaded from a signed pack (SDK-2: then also the rules that fired with their classes, and the pack); any other " +
+			"kind is DG-UNBOUND. Stateless: nothing is registered, recorded or cleared, and a " +
 			"repository's clearance.yaml, the changed paths, the proposer and the checks are not part of it. A person, " +
 			"or a delegate naming one. It is the deciding core's own baseline that answers, so a hosted recorder, which decides " +
 			"nothing, answers 501. This is not GET /v1/policy/explain, which dry-runs an agent's tool call.",
 		RequestNote: "a clearance.change-description/v1: {subject, target, items, source, describedBy}",
 		Responses: []Response{{200, "the tier and the rules that set it", gate.Explanation{}},
-			{400, "not a change description, or one the kind refuses to bind (DG-UNBOUND)", gate.ErrorBody{}},
+			{400, "not a change description, or one the kind refuses to bind (DG-UNBOUND) or a consistency check refuses (DG-CONSISTENCY)", gate.ErrorBody{}},
 			errs(401)[0], {403, "the caller is neither a person nor a delegate naming one", ErrorResponse{}}, errs(413)[0], errs(412)[0],
 			{501, "hosted-recorder mode: the core makes no decisions (code not-in-this-mode)", ErrorResponse{}}},
 	},

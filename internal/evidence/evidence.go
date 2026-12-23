@@ -81,6 +81,9 @@ var (
 	Assurance     = []string{"checkpointed", "recorded-not-checkpointed", "not-recorded"}
 	SubjectKinds  = []string{"tool-call", "manifest-tree", "terraform-plan", "definition", "model-call"}
 	IntentCapture = []string{"redacted", "full"}
+	// PackKindName is the name of a kind loaded from a pack (revision 10, SDK-2): reverse-DNS, as internal/kinds
+	// requires of every kind that is not built in.
+	PackKindName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+\z`)
 )
 
 // The two coverage states v1.1 adds.
@@ -320,8 +323,8 @@ func checkSubject(v any) error {
 	if !hasKind || !hasDigests {
 		return bad("subject is {kind, digests[, name]}")
 	}
-	if !in(SubjectKinds, s["kind"]) {
-		return bad(fmt.Sprintf("subject kind is one of %v", SubjectKinds))
+	if ks, _ := s["kind"].(string); !in(SubjectKinds, s["kind"]) && !(len(ks) <= 253 && PackKindName.MatchString(ks)) {
+		return bad(fmt.Sprintf("subject kind is one of %v, or a kind loaded from a pack (reverse-DNS)", SubjectKinds))
 	}
 	if n, ok := s["name"]; ok {
 		ns, ok := n.(string)

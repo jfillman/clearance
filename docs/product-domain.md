@@ -41,7 +41,7 @@ them until it runs the migration below.
 | The core and api chart (`charts/clearance`) | `productDomain` | none: the chart refuses to render |
 | The agent chart (`charts/clearance-argocd-agent`) | `productDomain`, `domainMigration.step`, `grantAPI` | none: the chart refuses to render; no step (required with a new domain); `grantAPI` empty, the legacy group at `v1` |
 | The Argo CD plugin sidecar | `CLEARANCE_PRODUCT_DOMAIN`, `CLEARANCE_DOMAIN_STEP` ([install-argocd-plugin.md](install-argocd-plugin.md)) | none: each render is refused |
-| The Kubernetes observer chart (`charts/clearance-observe-k8s`) | `productDomain`, `grantAPI` | none: the chart refuses to render; `grantAPI` empty, the domain's group at `v1` |
+| The Kubernetes observer chart (`charts/clearance-observe-k8s`) | `productDomain`, `domainMigration.step` (its own: [its keys](#the-migration-of-a-running-install)), `grantAPI` | none: the chart refuses to render; no step (required with a new domain); `grantAPI` empty, the domain's group at `v1` |
 | The CLIs (`clearance verify`, `clearance attest verify`) | `--product-domain` (default `$CLEARANCE_PRODUCT_DOMAIN`) | unset: `DefaultDomain`, beside the legacy type |
 
 Set to the legacy group by name (`productDomain: clearance.hangar.io`, or `CLEARANCE_PRODUCT_DOMAIN=clearance.hangar.io`),
@@ -53,7 +53,7 @@ with no domain set, apart from the setting itself (a chart test holds every `ci/
 No default is taken: a default would change the names of an install that relied on it. Each place that reads the domain
 needs it, and stops without it, giving both answers:
 
-| | the clearance, agent and observe-k8s charts | the agent chart, also | the Argo CD plugin sidecar |
+| | the clearance, agent and observe-k8s charts | the agent and observe-k8s charts, also | the Argo CD plugin sidecar |
 | --- | --- | --- | --- |
 | a new install (only the new names) | `productDomain: clearancehq.dev` | `domainMigration: {step: 3}` | `CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev`, `CLEARANCE_DOMAIN_STEP=3` |
 | an existing install (keeps its names) | the legacy domain by name ([upgrade.md](upgrade.md#0750-name-the-product-domain-on-every-install) gives the line) | nothing more | the same domain |
@@ -125,6 +125,14 @@ each can be rolled back to the one before it by setting the step back.
 | Admission | legacy policies, plus `D`'s, which check only objects carrying `D/rendered` | the same | `D`'s alone, checking every object |
 | Grant-expiry webhook | reads the legacy grants | reads `D`'s | reads `D`'s |
 | An unstamped object | refused (legacy policy) | refused (legacy policy) | refused (`D`'s policy) |
+| Namespace labels `/protected`, `/protected-by` (the agent's) and `/environment` | the agent writes legacy | both | `D` only; the agent adds `D`'s to the namespaces it labelled |
+| Application annotations `/protect` (tenants) and `/switched` (the agent's marker) | the agent writes legacy | both | `D` only; a legacy marker moves to `D` on the agent's next switch or restore |
+| The wait Job's `/injected` label (and its `/change`, `/injected` annotations) | legacy | both | `D` only |
+| The agent pod's `/gate-rule-checksum` | legacy | both | `D` only |
+| Namespaces the gate protects (admission, webhook) | labelled `protected=true` under either prefix | the same | the same |
+| The webhook's name (its audit annotations' prefix) | the legacy name | the legacy name | `grant-expiry.D` |
+| observe-k8s's own annotations (`observe-k8s.D/beat`, `/body-stripped`, `/body-dropped-oversize`), at **its own** step | legacy | both | `D` only |
+| Reads of every key above | both prefixes, the primary's first | the same | the same; a legacy read is deprecated (`D-legacy-gate-keys`) |
 
 **Grants are a projection of the feed.** Through step 2 the agent writes every grant to both groups. The same desired
 set, from the same verified pass over the core's signed grant feed, is reconciled into each group (`reconcile` in
@@ -201,23 +209,33 @@ installer also renders:
 
 `clearance product-domain crd --domain D` prints `D`'s CRD, which the agent chart already renders.
 
-### Not migrated in this package
+### The labels and annotations (SEP-18)
 
-These keys keep the legacy prefix at every step, on a new install too, and are follow-ups. Moving them is a second breaking
-change, with its own release before 1.0:
+The keys in the lower rows of the table follow the same three steps as the grants (D-1): **readers accept both prefixes at
+every step**, the primary's first (a key that turns protection on, `/protected` or `/protect`, is on when either prefix says
+`true`); writers set the legacy key at step 1, both at step 2 and `D`'s alone at step 3. A key read under the legacy prefix
+at step 3 is a deprecated read: it logs one warning per process and counts in
+`clearance_deprecated_use_total{item="D-legacy-gate-keys"}` (the agent, which serves no metrics, publishes its count as
+`legacyKeyReads` in `product-domain.json`). The readers keep accepting them through 1.0.x ([deprecations.md](deprecations.md)).
+Tenants' `/protect` annotations are read under both prefixes for the whole of 1.x; write `D/protect: "true"`.
 
-- the namespace labels the policies select on and the agent writes (`clearance.hangar.io/protected`, `/environment`,
-  `/protected-by`);
-- the Application opt-in annotations tenants write (`clearance.hangar.io/protect`, `/switched`);
-- the wait Job's `/injected` label;
-- the grant-expiry webhook's name (the audit annotation's prefix) and the chart's pod annotation
-  `clearance.hangar.io/gate-rule-checksum`;
-- observe-k8s: `productDomain` moves its grant API (at `grantAPI`'s version) and its annotation names to `D` and `D/...`; an annotation
-  name set in `rules.annotations` is used as written. At step 1 set `productDomain` to the legacy domain by name (an empty
-  `productDomain` refuses to render from 0.75.0, unless `grantAPI` names a group of the install's own: then that group stays
-  until step 2), and set it to `D` at step 2, before step 3 removes the legacy grants;
-- observe-k8s's own annotations, which do not follow `productDomain`: `observe-k8s.clearance.hangar.io/beat` (the heartbeat),
-  `/body-stripped` and `/body-dropped-oversize` (what its receiver did to an audit event's body);
+- **Fail closed, one binding per key.** A namespace selector cannot OR two keys, so the policy is bound once per key, and the
+  webhook has one entry per key. Through step 2 the legacy policy (the installer's file) selects the legacy label, and
+  `clearance product-domain policy` adds `clearance-protected-writes-domain-label.D`: a copy of the legacy policy and its
+  binding that selects `D/protected=true` where the legacy label is not `true`. At step 3 `clearance-protected-writes.D` has no
+  selector of its own: its binding selects `D/protected=true`, and a second, `clearance-protected-writes-legacy-label.D`,
+  selects the legacy label where `D`'s is not `true`. `clearance-argocd-limits.D` reads the label under both, and the wait
+  Job's exemption takes its label under either. Each second binding or entry selects only what the first does not, so no
+  write is checked twice.
+- **The webhook's name.** The entry for the step's primary key keeps its name: the legacy name through step 2, so no audit
+  annotation changes until an install chooses step 3, and `grant-expiry.D` at step 3 (a webhook's name needs three
+  segments). The other entry has the other name.
+- **The agent's own labels catch up.** A namespace the agent labelled (its `protected-by: optin` marker) that lacks the
+  label under a key the step writes is labelled again with only the missing keys. An operator's label is never touched.
+- **observe-k8s has its own step** (`domainMigration.step` on its chart, `CLEARANCE_DOMAIN_STEP` for the collector), required
+  with a new domain. Its own annotations are read only by observe-k8s, so it may sit at another step than the agent chart;
+  clusters may sit at different steps too. `productDomain` still moves its grant API and the gate's annotation names it reads
+  ([observe-k8s.md](observe-k8s.md)): an existing install sets `D` there at step 2 of the agent's migration.
 
 ## The cutover
 

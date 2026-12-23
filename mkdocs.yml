@@ -59,6 +59,7 @@ nav:
       - The sync protocol and its verifier: sync.md
       - The evidence packet: packet.md
       - Verifying a packet offline: verify.md
+      - The self-gate, Clearance on its own pull requests: self-gate.md
       - Verifying images, offline and from a mirror: verify-images.md
       - Assurance providers and receipts: assurance.md
       - The sampling call: sampling.md

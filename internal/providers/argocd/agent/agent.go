@@ -207,6 +207,9 @@ func New(cfg Config, kube Kube, feeds Feeds, core Core, now func() time.Time, lo
 	if log == nil {
 		log = slog.Default()
 	}
+	if !cfg.Wait.Product.Active() {
+		cfg.Wait.Product = cfg.Product // SEP-18: the wait Job's label follows the agent's step
+	}
 	a := &Agent{cfg: cfg, kube: kube, feeds: feeds, now: now, log: log}
 	a.core = &answerTracker{Core: core, a: a}
 	return a, nil

@@ -51,5 +51,7 @@ Read the ADRs here before changing anything one covers. If a change reverses a d
 | [0008](0008-the-product-boundary.md) | The product boundary | Accepted | 2026-12-15 |
 | [0009](0009-foreign-enforcement-points.md) | Foreign enforcement points | Accepted (implementation pending) | 2026-12-18 |
 | [0010](0010-diagrams-are-rendered-from-committed-sources.md) | Diagrams are rendered from committed sources | Amended by 0013 | 2026-12-19 |
+| [0011](0011-clearance-gates-its-own-pull-requests-in-warn.md) | Clearance gates its own pull requests in Warn | Accepted | 2026-12-20 |
+| [0012](0012-kind-packs-are-signed-in-toto-statements.md) | Kind packs are signed in-toto statements | Accepted | 2026-12-20 |
 | [0013](0013-docs-diagrams-are-drawn-with-diagram-design.md) | Docs diagrams are drawn with diagram-design | Accepted | 2026-12-20 |
 | [0014](0014-docs-mcp-embeds-a-generated-copy.md) | `clearance-docs mcp`: a separate module and binary, the official MCP Go SDK, and a docs copy made at build time | Accepted | 2026-12-20 |

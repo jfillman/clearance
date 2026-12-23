@@ -17,8 +17,19 @@
 //     by the legacy policy alone instead of refusing every write;
 //   - step 3: no match condition and the installer's own binding: the policy checks every object, as the legacy one did.
 //
-// Namespace labels (D/protected is not read: the legacy protected label stays the namespace selector) and the wait
-// Job's injected label keep their legacy keys in this package; docs/product-domain.md lists them as not migrated yet.
+// SEP-18: the namespace label and the wait Job's injected label are read under both prefixes at every step, so a
+// namespace labelled protected under either is protected (fail closed):
+//
+//   - clearance-argocd-limits.D reads the protected label under D and under the legacy prefix, and the wait-Job
+//     exemption takes the injected label under either;
+//   - steps 1 and 2: the legacy policy (the installer's file) selects the legacy label. For a namespace labelled only
+//     under D, Policy adds clearance-protected-writes-domain-label.D, a copy of the legacy policy and its binding (the
+//     legacy grants, the legacy stamp, the installer's actions) selecting D/protected=true where the legacy label is not
+//     "true";
+//   - step 3: clearance-protected-writes.D has no namespace selector of its own; its two bindings select D/protected=true
+//     and, under the name clearance-protected-writes-legacy-label.D, the legacy label where D's is not "true" (a read the
+//     deprecation item D-legacy-gate-keys covers).
+//
 // An unstamped object is refused at every step: by the legacy policy through step 2, by D's at step 3.
 //
 // Stability: Beta (docs/consumers.md). The package stays importable because the files it embeds, which installers copy and render, cannot move without changing their published paths; the Go API may change in a minor release with a CHANGELOG entry.
@@ -74,7 +85,63 @@ var (
 	matchCondRx = regexp.MustCompile(`(?m)^  matchConditions:\n`)
 	// excludeRx is the protected-writes policy's exclusion of the grants, once the group is the domain's.
 	excludeRx = regexp.MustCompile(`(?m)^(\s*- )\{apiGroups: \["[^"]+"\](, apiVersions: \["\*"\], operations: \["\*"\], resources: \[clearancegrants, clearancegrants/status\]\})$`)
+	// SEP-18's anchors: the protected-writes policy and binding documents, the policy's namespace selector, the wait Job's
+	// label test and the argocd-limits policy's label variables.
+	writesPolicyRx  = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata:\n  name: clearance-protected-writes\n.*?\n---\n`)
+	writesBindingRx = regexp.MustCompile(`(?s)apiVersion: admissionregistration\.k8s\.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata:\n  name: clearance-protected-writes\n.*?\n---\n`)
+	nsSelectorRx    = regexp.MustCompile(`(?m)^    namespaceSelector:\n      matchLabels: \{` + regexp.QuoteMeta(product.LegacyDomain) + `/protected: "true"\}\n`)
+	actionsRx       = regexp.MustCompile(`(?m)^  validationActions: .*\n`)
+	injectedRx      = regexp.MustCompile(`(?m)^        has\(object\.metadata\.labels\) && '` + regexp.QuoteMeta(product.LegacyDomain) + `/injected' in object\.metadata\.labels && object\.metadata\.labels\['` + regexp.QuoteMeta(product.LegacyDomain) + `/injected'\] == 'wait' &&\n`)
+	limitsVarsRx    = regexp.MustCompile(`(?s)  variables:\n    - name: label\n      expression: "'` + regexp.QuoteMeta(product.LegacyDomain) + `/protected'"\n.*?\n  validations:\n`)
 )
+
+// Names of the policies and bindings SEP-18 adds for the second key of the namespace label.
+const (
+	// ProtectedWritesDomainLabel is, at steps 1 and 2, the copy of the legacy protected-writes policy and its binding
+	// for a namespace labelled protected only under the product domain.
+	ProtectedWritesDomainLabel = "clearance-protected-writes-domain-label"
+	// ProtectedWritesLegacyLabel is, at step 3, the binding of clearance-protected-writes.D for a namespace labelled
+	// protected only under the legacy prefix.
+	ProtectedWritesLegacyLabel = "clearance-protected-writes-legacy-label"
+)
+
+// selectorOnly is a namespace selector: the label on under its key, and, when off is set, not "true" under off's.
+func selectorOnly(indent, on, off string) string {
+	s := indent + "namespaceSelector:\n" + indent + "  matchLabels: {" + on + "/protected: \"true\"}\n"
+	if off != "" {
+		s += indent + "  matchExpressions: [{key: " + off + "/protected, operator: NotIn, values: [\"true\"]}]\n"
+	}
+	return s
+}
+
+// bothKeys is the text of SEP-18's reads of both keys under the domain d: the wait Job's label test, and the
+// argocd-limits policy's variables. The chart's template renders the same text (TestAdmissionUnderTheProductDomain).
+func bothKeys(d string) (injected, limitsVars string) {
+	old := product.LegacyDomain
+	injected = "        has(object.metadata.labels) && (('" + d + "/injected' in object.metadata.labels && object.metadata.labels['" + d + "/injected'] == 'wait') ||\n" +
+		"          ('" + old + "/injected' in object.metadata.labels && object.metadata.labels['" + old + "/injected'] == 'wait')) &&\n"
+	limitsVars = "  # SEP-18: the protected label under either prefix (the domain's, and the legacy one, deprecated at step 3).\n" +
+		"  variables:\n" +
+		"    - name: label\n" +
+		"      expression: \"'" + d + "/protected'\"\n" +
+		"    - name: labels\n" +
+		"      expression: \"['" + d + "/protected', '" + old + "/protected']\"\n" +
+		"    - name: protected\n" +
+		"      expression: >-\n" +
+		"        namespaceObject != null && has(namespaceObject.metadata) && has(namespaceObject.metadata.labels) &&\n" +
+		"        variables.labels.exists(l, l in namespaceObject.metadata.labels && namespaceObject.metadata.labels[l] == 'true')\n" +
+		"    # A label under either prefix was \"true\" and is not on the new object, or there is no new object: object is null on a DELETE.\n" +
+		"    - name: unprotects\n" +
+		"      expression: >-\n" +
+		"        has(request.resource) && has(request.resource.group) && request.resource.group == '' &&\n" +
+		"        has(request.resource.resource) && request.resource.resource == 'namespaces' &&\n" +
+		"        oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.labels) &&\n" +
+		"        variables.labels.exists(l, l in oldObject.metadata.labels && oldObject.metadata.labels[l] == 'true' &&\n" +
+		"          !(object != null && has(object.metadata) && has(object.metadata.labels) &&\n" +
+		"            l in object.metadata.labels && object.metadata.labels[l] == 'true'))\n" +
+		"  validations:\n"
+	return injected, limitsVars
+}
 
 // Policy is the product domain's admission policies for step, from src: an installer's rendered legacy policy file
 // (LegacyPolicy, or the installer's own render of it, with its usernames, wait-Job pins and binding mode). It refuses a
@@ -98,7 +165,9 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		n    int
 		what string
 	}{{nameLineRx, 9, "policy and binding names"}, {paramKindRx, 1, "paramKind"}, {groupRx, 2, "grant API groups"},
-		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 3, "matchConditions"}} {
+		{activeRx, 1, "active-grant selectors"}, {excludeRx, 1, "grant exclusions"}, {notFoundRx, 1, "parameterNotFoundAction"}, {matchCondRx, 3, "matchConditions"},
+		{writesPolicyRx, 1, "protected-writes policies"}, {writesBindingRx, 1, "protected-writes bindings"}, {nsSelectorRx, 1, "protected-label selectors"},
+		{injectedRx, 1, "wait-Job label tests"}, {limitsVarsRx, 1, "argocd-limits label variables"}} {
 		if err := need(c.rx, c.n, c.what); err != nil {
 			return nil, err
 		}
@@ -107,6 +176,32 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 		return nil, fmt.Errorf("crd: the policy file does not read the stamp %s/rendered twice: not the gate's admission.yaml", product.LegacyDomain)
 	}
 	d := n.Domain
+	old := product.LegacyDomain
+	// SEP-18, steps 1 and 2: the legacy policy and binding as the installer rendered them, for a namespace labelled only
+	// under D. Taken before anything is renamed; appended last.
+	var domainLabel string
+	if step <= product.Step2 {
+		cp := writesPolicyRx.FindString(s) + writesBindingRx.FindString(s)
+		cp = strings.ReplaceAll(cp, "name: "+ProtectedWrites+"\n", "name: "+PolicyName(ProtectedWritesDomainLabel, n)+"\n")
+		cp = strings.ReplaceAll(cp, "policyName: "+ProtectedWrites+"\n", "policyName: "+PolicyName(ProtectedWritesDomainLabel, n)+"\n")
+		cp = nsSelectorRx.ReplaceAllLiteralString(cp, selectorOnly("    ", d, old))
+		domainLabel = "# SEP-18 steps 1 and 2: the legacy policy for a namespace labelled protected only under " + d + ".\n" + strings.TrimSuffix(cp, "---\n")
+	}
+	// SEP-18, step 3: the policy's selector moves to two bindings, one per key.
+	if step == product.Step3 {
+		s = nsSelectorRx.ReplaceAllLiteralString(s, "")
+		b := writesBindingRx.FindString(s)
+		withSel := func(name, on, off string) string {
+			x := strings.Replace(b, "  name: "+ProtectedWrites+"\n", "  name: "+name+"\n", 1)
+			loc := actionsRx.FindStringIndex(x)
+			return x[:loc[1]] + "  matchResources:\n" + selectorOnly("    ", on, off) + x[loc[1]:]
+		}
+		two := withSel(ProtectedWrites, d, "") + withSel(PolicyName(ProtectedWritesLegacyLabel, n), old, d)
+		s = strings.Replace(s, b, two, 1)
+	}
+	inj, vars := bothKeys(d)
+	s = injectedRx.ReplaceAllLiteralString(s, inj)
+	s = limitsVarsRx.ReplaceAllLiteralString(s, vars)
 	s = nameLineRx.ReplaceAllString(s, "${1}${2}."+d)
 	s = paramKindRx.ReplaceAllString(s, "paramKind: {apiVersion: "+d+"/")
 	s = groupRx.ReplaceAllString(s, `apiGroups: ["`+d+`"]`)
@@ -128,5 +223,8 @@ func Policy(src []byte, n product.Names, step product.Step) ([]byte, error) {
 	}
 	head := fmt.Sprintf("# GENERATED (N-7, docs/product-domain.md): the gate's admission policies under the product domain %s, step %d,\n"+
 		"# from the installer's legacy admission.yaml by `clearance product-domain policy`. Do not edit: render it again.\n", d, step)
+	if domainLabel != "" {
+		s = strings.TrimSuffix(s, "\n") + "\n---\n" + domainLabel
+	}
 	return []byte(head + s), nil
 }

@@ -101,7 +101,7 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 	if err != nil {
 		return nil, err
 	}
-	exp := token.Expect{ClearanceID: changeID, Commit: d.Source.Commit, Cluster: d.Target.Scope}
+	exp := token.Expect{ClearanceID: changeID, Commit: d.Source.Commit, Cluster: d.Target.Scope, Kind: d.Subject.Kind}
 	switch d.Subject.Kind {
 	case KindTerraformPlan:
 		exp.PlanDigest = d.Subject.Root
