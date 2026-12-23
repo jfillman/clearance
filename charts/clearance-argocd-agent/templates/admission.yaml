@@ -5,6 +5,10 @@
 {{- $domain := include "agent.domain" . -}}
 {{- $g := default $legacy $domain -}}
 {{- $sfx := ternary (printf ".%s" $domain) "" (ne $domain "") -}}
+{{- /* SEP-18: the namespace label and the wait Job's label are read under both prefixes (the legacy one is the shipped group's,
+       as the agent and the plugin name it). The policy's own selector moves to its bindings, one per key (a selector cannot OR
+       two keys): the domain's key, and the legacy key on a namespace the domain's does not protect (fail closed). */ -}}
+{{- $oldKey := include "agent.shippedGroup" . -}}
 {{- $argoUser := include "agent.argocdUser" . -}}
 {{- $agentUser := printf "system:serviceaccount:%s:%s" .Release.Namespace .Values.serviceAccount.name -}}
 {{- $img := include "agent.mirrorRef" (dict "ctx" . "ref" .Values.waitJob.image) -}}
@@ -56,8 +60,10 @@ spec:
   failurePolicy: Fail
   paramKind: {apiVersion: {{ $g }}/v1, kind: ClearanceGrant}
   matchConstraints:
+{{- if not $domain }}
     namespaceSelector:
       matchLabels: {{ "{" }}{{ $legacy }}/protected: "true"{{ "}" }}
+{{- end }}
     resourceRules:
       # Namespaced main resources only: scope keeps cluster-scoped objects (a Namespace carrying the protected label
       # itself is matched by namespaceSelector) out, where a namespaced param could not be resolved.
@@ -122,7 +128,12 @@ spec:
     - name: waitpod
       expression: >-
         has(object.apiVersion) && object.apiVersion == 'batch/v1' && has(object.kind) && object.kind == 'Job' &&
+{{- if $domain }}
+        has(object.metadata.labels) && (('{{ $domain }}/injected' in object.metadata.labels && object.metadata.labels['{{ $domain }}/injected'] == 'wait') ||
+          ('{{ $oldKey }}/injected' in object.metadata.labels && object.metadata.labels['{{ $oldKey }}/injected'] == 'wait')) &&
+{{- else }}
         has(object.metadata.labels) && '{{ $legacy }}/injected' in object.metadata.labels && object.metadata.labels['{{ $legacy }}/injected'] == 'wait' &&
+{{- end }}
         'argocd.argoproj.io/hook' in variables.ann && variables.ann['argocd.argoproj.io/hook'] == 'PreSync' &&
         has(object.spec) && has(object.spec.template) && has(object.spec.template.spec) &&
         has(object.spec.template.spec.containers) && object.spec.template.spec.containers.size() == 1
@@ -281,6 +292,7 @@ spec:
   auditAnnotations:
     - key: grant
       valueExpression: "string(params.metadata.name)"
+{{- if not $domain }}
 ---
 # One binding. paramRef by selector with no namespace: the grant is read from the admitted object's own namespace, and
 # the agent labels exactly one grant per protected namespace active (every selected grant must pass).
@@ -297,6 +309,36 @@ spec:
     selector:
       matchLabels: {{ "{" }}{{ $g }}/active: "true"{{ "}" }}
     parameterNotFoundAction: {{ if $deny }}Deny{{ else }}Allow{{ end }}
+{{- else }}
+{{- /* SEP-18: one binding per key, the same paramRef and actions: a namespace labelled protected under either prefix is
+       protected. The second selects only what the first does not, so no write is checked twice. */ -}}
+{{- range $b := list (dict "name" "clearance-protected-writes" "on" $domain "off" "") (dict "name" "clearance-protected-writes-legacy-label" "on" $oldKey "off" $domain) }}
+---
+# paramRef by selector with no namespace: the grant is read from the admitted object's own namespace, and the agent labels
+# exactly one grant per protected namespace active (every selected grant must pass).{{ if $b.off }} This binding is the
+# legacy label's (deprecated at step 3, D-legacy-gate-keys): a namespace labelled {{ $b.on }}/protected=true that
+# {{ $b.off }}/protected does not protect.{{ end }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: {{ $b.name }}{{ $sfx }}
+  labels:
+    app.kubernetes.io/part-of: clearance
+spec:
+  policyName: clearance-protected-writes{{ $sfx }}
+  validationActions: [{{ if $deny }}Deny{{ else }}Warn{{ end }}, Audit]
+  matchResources:
+    namespaceSelector:
+      matchLabels: {{ "{" }}{{ $b.on }}/protected: "true"{{ "}" }}
+      {{- if $b.off }}
+      matchExpressions: [{key: {{ $b.off }}/protected, operator: NotIn, values: ["true"]}]
+      {{- end }}
+  paramRef:
+    selector:
+      matchLabels: {{ "{" }}{{ $g }}/active: "true"{{ "}" }}
+    parameterNotFoundAction: {{ if $deny }}Deny{{ else }}Allow{{ end }}
+{{- end }}
+{{- end }}
 ---
 # What clearance-protected-writes cannot see, for Argo CD's application controller only. It has no param, so it matches
 # nobody else and the control plane's own writes (kubelet status, the controller-manager's Endpoints and EndpointSlices,
@@ -335,6 +377,7 @@ spec:
         has(request.userInfo) && has(request.userInfo.username) &&
         request.userInfo.username == '{{ $argoUser }}'
   # The namespace is read in variables, not in matchConditions: the API server gives match conditions no namespaceObject.
+{{- if not $domain }}
   variables:
     - name: label
       expression: "'{{ $legacy }}/protected'"
@@ -351,6 +394,27 @@ spec:
         variables.label in oldObject.metadata.labels && oldObject.metadata.labels[variables.label] == 'true' &&
         !(object != null && has(object.metadata) && has(object.metadata.labels) &&
           variables.label in object.metadata.labels && object.metadata.labels[variables.label] == 'true')
+{{- else }}
+  # SEP-18: the protected label under either prefix (the domain's, and the legacy one, deprecated at step 3).
+  variables:
+    - name: label
+      expression: "'{{ $domain }}/protected'"
+    - name: labels
+      expression: "['{{ $domain }}/protected', '{{ $oldKey }}/protected']"
+    - name: protected
+      expression: >-
+        namespaceObject != null && has(namespaceObject.metadata) && has(namespaceObject.metadata.labels) &&
+        variables.labels.exists(l, l in namespaceObject.metadata.labels && namespaceObject.metadata.labels[l] == 'true')
+    # A label under either prefix was "true" and is not on the new object, or there is no new object: object is null on a DELETE.
+    - name: unprotects
+      expression: >-
+        has(request.resource) && has(request.resource.group) && request.resource.group == '' &&
+        has(request.resource.resource) && request.resource.resource == 'namespaces' &&
+        oldObject != null && has(oldObject.metadata) && has(oldObject.metadata.labels) &&
+        variables.labels.exists(l, l in oldObject.metadata.labels && oldObject.metadata.labels[l] == 'true' &&
+          !(object != null && has(object.metadata) && has(object.metadata.labels) &&
+            l in object.metadata.labels && object.metadata.labels[l] == 'true'))
+{{- end }}
   validations:
     - expression: "!variables.protected || !has(request.subResource) || request.subResource == ''"
       messageExpression: >-

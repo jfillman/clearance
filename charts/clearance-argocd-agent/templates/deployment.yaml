@@ -30,7 +30,9 @@ spec:
       {{- if .Values.gateRule }}
       annotations:
         {{- with .Values.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
-        clearance.hangar.io/gate-rule-checksum: {{ include "agent.gateRuleFile" . | sha256sum }}
+        {{- range splitList " " (include "agent.writePrefixes" .) }}
+        {{ . }}/gate-rule-checksum: {{ include "agent.gateRuleFile" $ | sha256sum }}
+        {{- end }}
       {{- else }}
       {{- with .Values.podAnnotations }}
       annotations: {{ toYaml . | nindent 8 }}

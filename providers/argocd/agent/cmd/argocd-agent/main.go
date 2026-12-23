@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/product"
 	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 )
@@ -84,7 +85,7 @@ func run() error {
 		waitIDs       = fs.String("wait-pod-ids", env("CLEARANCE_WAIT_POD_IDS", "fixed"), "the wait Job's user and group IDs, as the admission policy's exemption has them (the charts' podSecurity.ids): fixed (uid and gid 65532) or platform (none set)")
 		waitStatusURL = fs.String("wait-status-url", env("CLEARANCE_WAIT_STATUS_URL", ""), "the status URL the wait Job reads /readyz from, as the exemption pins it (empty: none)")
 		waitAlias     = fs.String("wait-host-alias", env("CLEARANCE_WAIT_HOST_ALIAS", ""), "the wait Job's host alias, ip=host[,host] (empty: none)")
-		optIn         = fs.Bool("optin", envBool("CLEARANCE_OPTIN"), "the annotation opt-in (G-ARGO-10c): switch Applications carrying clearance.hangar.io/protect: \"true\" to the plugin, merge their grants per namespace, label the namespaces and report the protected pairs. Off: the agent does what it did before")
+		optIn         = fs.Bool("optin", envBool("CLEARANCE_OPTIN"), "the annotation opt-in (G-ARGO-10c): switch Applications carrying <product domain>/protect: \"true\" (or the legacy domain's) to the plugin, merge their grants per namespace, label the namespaces and report the protected pairs. Off: the agent does what it did before")
 		optPlugin     = fs.String("optin-plugin-name", env("CLEARANCE_OPTIN_PLUGIN_NAME", "clearance"), "the plugin name a switched Application gets (the CMP's)")
 		optDeny       = fs.String("optin-deny", env("CLEARANCE_OPTIN_DENY", strings.Join(agent.DefaultDenyApps, ",")), "globs on an Application's name or <namespace>/<name> that are never switched (Clearance's own Applications), comma-separated")
 		optNS         = fs.String("optin-namespaces", env("CLEARANCE_OPTIN_NAMESPACES", ""), "the destination namespaces the opt-in is configured for (globs, comma-separated): the chart's protectedNamespaces; an Application whose destination is not one of them is never switched")
@@ -144,6 +145,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// SEP-18: the namespace labels, the Application annotations and the wait Job's label follow the step on every group's
+	// API (ForGroup copies it); a legacy key read at step 3 logs once and counts (docs/deprecations.md).
+	legacyKube.Domain = pm
+	deprecation.Default.SetLogger(log)
 	// N-7: the primary group is the legacy one with no migration and at step 1, the product domain's from step 2
 	// (product.Migration.Primary); the other group is mirrored (steps 1 and 2) or retired under the guard (step 3).
 	kube := legacyKube

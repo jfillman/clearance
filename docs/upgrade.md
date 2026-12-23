@@ -531,6 +531,41 @@ beside the legacy predicate type, which every verifier keeps accepting: packets 
 Application annotations `/protect` and `/switched` (all under the legacy prefix), and the grant-expiry webhook's name. Moving
 them is a second change, with its own release before 1.0.
 
+## 0.76.0: the gate's remaining keys follow the migration step
+
+SEP-18 moves the keys 0.75.0 left on the legacy prefix (the namespace labels `/protected`, `/environment`, `/protected-by`;
+the Application annotations `/protect`, `/switched`; the wait Job's `/injected` label; the agent pod's `/gate-rule-checksum`;
+the grant-expiry webhook's name; observe-k8s's own `observe-k8s.<domain>/beat`, `/body-stripped`, `/body-dropped-oversize`)
+onto the same three steps as the grants ([product-domain.md](product-domain.md#the-migration-of-a-running-install)).
+**Readers accept both prefixes at every step; only step 3 writes the domain's keys alone.**
+
+| | the legacy domain named | step 1 | step 2 | step 3 |
+| --- | --- | --- | --- | --- |
+| what you add | nothing | on `clearance-observe-k8s` with a new domain: `domainMigration: {step: N}` (any step; see below) | the same | the same; a new install writes `domainMigration: {step: 3}` on the agent and observe-k8s charts |
+| what changes on the cluster | nothing: each chart renders what 0.75.0 rendered | a namespace labelled protected **only** under the domain is protected too (a second webhook entry; `clearance product-domain policy` adds a copy of the legacy policy for it) | the agent writes its labels, the switched marker and the wait Job's label under both prefixes | the domain's keys alone are written; the agent adds them to the namespaces it labelled; the policy is bound once per key; the webhook is named `grant-expiry.<domain>` |
+| a key read under the legacy prefix | as before | accepted | accepted | accepted, and counted as deprecated (`D-legacy-gate-keys`, [deprecations.md](deprecations.md)) |
+
+- **The step is per install, and per chart.** `clearance-observe-k8s` gains its own `domainMigration.step`: with a domain other
+  than the legacy one (and other than a custom `grantAPI`'s group) the chart refuses to render until it is set, and the
+  error says which to write. Clusters may sit at different steps (one at 2, another at 1), and the agent chart and
+  observe-k8s in one cluster may differ, because every reader accepts both prefixes.
+- **Fail closed.** A namespace labelled `protected=true` under either prefix is protected at every step: through step 2
+  the legacy policy selects the legacy label and `clearance product-domain policy`'s copy selects the domain's where the
+  legacy one is not `true`; at step 3 `clearance-protected-writes.<domain>` has two bindings, its own (the domain's label)
+  and `clearance-protected-writes-legacy-label.<domain>` (the legacy label where the domain's is not `true`). The webhook
+  has one entry per key the same way, so no write is checked twice.
+- **Audit annotations.** Through step 2 the webhook keeps its legacy name, so its audit annotation does not change; at step 3
+  the entry for the domain's label is `grant-expiry.<domain>` (a webhook name needs three segments, so the domain alone
+  cannot be one), and its annotation is `grant-expiry.<domain>/expired-grant`. Alerts or audit queries on the old key
+  change at step 3.
+- **An ApplicationSet** that owns a gated Application preserves the agent's `switched` marker under a key the step writes
+  (`spec.preservedFields.annotations`): add `<domain>/switched` before step 3.
+- **Tenants** keep writing `/protect: "true"` under either prefix; the docs show the domain's form. A legacy annotation read
+  at step 3 is counted, and stays accepted through every 1.0.x release.
+- **Steps 1 and 2 of the installer's policies.** Render `clearance product-domain policy` again for the step: the output
+  now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
+  the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

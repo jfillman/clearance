@@ -490,8 +490,8 @@ func (a *Agent) parentCheck(ctx context.Context, apps []Application, child Appli
 		}
 		// A ruled Application carries no annotation of its tenant's to keep, but the agent's switched marker is still an
 		// annotation the ApplicationSet would wipe: without it, the agent can no longer tell its own switch from a foreign one.
-		if ruled && !slices.Contains(set.PreservedAnnotations, AnnSwitched) {
-			return false, fmt.Sprintf("the ApplicationSet %s does not preserve the %s annotation (spec.preservedFields.annotations): it would wipe the agent's marker", o.Name, AnnSwitched)
+		if ruled && !preservesSwitched(set.PreservedAnnotations, a.cfg.Product) {
+			return false, fmt.Sprintf("the ApplicationSet %s does not preserve the %s annotation (spec.preservedFields.annotations): it would wipe the agent's marker", o.Name, a.cfg.Product.WriteKeys(keySwitched)[0])
 		}
 		return true, ""
 	}

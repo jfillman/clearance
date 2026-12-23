@@ -250,8 +250,24 @@ metadata:
     cert-manager.io/inject-ca-from: {{ .Release.Namespace }}/{{ $name }}-tls
     {{- end }}
 webhooks:
-  # The name prefixes the response's audit annotation: clearance.hangar.io/expired-grant.
-  - name: clearance.hangar.io
+  {{- /* SEP-18: one entry per key of the namespace label (a selector cannot OR two keys). The entry of the step's primary key
+         keeps its name, so an audit annotation changes only at step 3: the legacy name through step 2, grant-expiry.<domain>
+         at step 3. The other entry selects only what the first does not, so no write is sent twice. */}}
+  {{- $old := include "agent.shippedGroup" . }}
+  {{- $d := include "agent.domain" . }}
+  {{- $entries := list (dict "name" $old "on" $old "off" "") }}
+  {{- if $d }}
+  {{- $dn := printf "grant-expiry.%s" $d }}
+  {{- if eq (include "agent.domainStep" .) "3" }}
+  {{- $entries = list (dict "name" $dn "on" $d "off" "") (dict "name" $old "on" $old "off" $d) }}
+  {{- else }}
+  {{- $entries = list (dict "name" $old "on" $old "off" "") (dict "name" $dn "on" $d "off" $old) }}
+  {{- end }}
+  {{- end }}
+  {{- range $e := $entries }}
+  {{- with $ }}
+  # The name prefixes the response's audit annotation: {{ $e.name }}/expired-grant.
+  - name: {{ $e.name }}
     admissionReviewVersions: [v1]
     sideEffects: None
     # audit: Ignore (an unreachable webhook changes nothing). enforce: Fail (an unreachable webhook refuses; only after
@@ -260,7 +276,10 @@ webhooks:
     matchPolicy: Equivalent
     timeoutSeconds: {{ $ge.timeoutSeconds }}
     namespaceSelector:
-      matchLabels: {clearance.hangar.io/protected: "true"}
+      matchLabels: {{ "{" }}{{ $e.on }}/protected: "true"{{ "}" }}
+      {{- if $e.off }}
+      matchExpressions: [{key: {{ $e.off }}/protected, operator: NotIn, values: ["true"]}]
+      {{- end }}
     rules:
       - apiGroups: ["*"]
         apiVersions: ["*"]
@@ -298,6 +317,8 @@ webhooks:
         expression: >-
           !(has(request.resource) && has(request.resource.group) && request.resource.group == 'coordination.k8s.io' &&
             has(request.resource.resource) && request.resource.resource == 'leases')
+  {{- end }}
+  {{- end }}
 {{- if .Values.networkPolicy.enabled }}
 ---
 # Egress for the webhook: DNS and the kube-apiserver (its list and watch). Ingress is the API server's call on 8443 and the

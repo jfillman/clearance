@@ -8,6 +8,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/product"
 )
 
@@ -210,9 +211,13 @@ type DomainStatus struct {
 	LegacyOnlyObjects  *int     `json:"legacyOnlyObjects"`
 	LegacyOnlyExamples []string `json:"legacyOnlyExamples,omitempty"`
 	// Retire says what step 3's removal did or why it waits: "not step 3", "waiting: ...", "removed", "done".
-	Retire    string `json:"retire"`
-	CheckedAt string `json:"checkedAt"`
-	Error     string `json:"error,omitempty"`
+	Retire string `json:"retire"`
+	// LegacyKeyReads is how many times this process read a gate label or annotation under the legacy prefix at step 3
+	// (SEP-18, deprecation item D-legacy-gate-keys; 0 before step 3): the agent's form of the
+	// clearance_deprecated_use_total counter, which it has no metrics endpoint to serve.
+	LegacyKeyReads uint64 `json:"legacyKeyReads"`
+	CheckedAt      string `json:"checkedAt"`
+	Error          string `json:"error,omitempty"`
 }
 
 // domainKey is the state ConfigMap key DomainStatus is written under.
@@ -227,7 +232,8 @@ func (a *Agent) DomainPass(ctx context.Context) (DomainStatus, error) {
 		return DomainStatus{}, nil
 	}
 	st := DomainStatus{Domain: m.Names.Domain, Step: int(m.Step), PrimaryGrp: m.Primary().Group(),
-		LegacyGroup: product.Names{}.Group(), Retire: "not step 3", CheckedAt: a.now().UTC().Format(time.RFC3339)}
+		LegacyGroup: product.Names{}.Group(), Retire: "not step 3", CheckedAt: a.now().UTC().Format(time.RFC3339),
+		LegacyKeyReads: deprecation.Default.Count(deprecation.LegacyGateKeys)}
 	var errs []error
 	scan, err := a.ScanLegacyOnly(ctx)
 	if err != nil {

@@ -7,7 +7,9 @@
 #   1. the protected namespace app-a holds a write of an app object that no clearance covers (refused at admission);
 #   2. the change is registered and cleared by policy; the agent reads the signed grant feed and writes the namespace's
 #      ClearanceGrant (clearancegrants.<domain>), active and valid;
-#   3. the same write is admitted.
+#   3. the same write is admitted;
+#   4. (SEP-18) a namespace labelled only under the legacy key is still protected (fail closed: the policy's second
+#      binding), and the agent logs that deprecated read once.
 #
 #   CHART, IMAGE_REPO, IMAGE_TAG          the clearance chart and image (loaded into kind, pullPolicy Never)
 #   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   the agent chart and image (loaded into kind)
@@ -86,9 +88,18 @@ if kubectl get validatingadmissionpolicybinding "$policy" -o jsonpath='{.spec.va
 else
   note "FAIL binding $policy does not deny"; fail=1
 fi
-# The namespace label the policy selects on, read from the policy (a new install keeps the legacy key, SEP-5).
-label=$(kubectl get validatingadmissionpolicy "$policy" -o jsonpath='{.spec.matchConstraints.namespaceSelector.matchLabels}' |
-  python3 -c 'import json, sys; print(next(iter(json.load(sys.stdin))))')
+# The namespace label each binding selects on, read from the bindings (SEP-18: one binding per key; a new install at
+# step 3 labels under the domain only, and the legacy key alone is still protected, fail closed).
+selkey() {
+  kubectl get validatingadmissionpolicybinding "$1" -o jsonpath='{.spec.matchResources.namespaceSelector.matchLabels}' |
+    python3 -c 'import json, sys; print(next(iter(json.load(sys.stdin))))'
+}
+label=$(selkey "$policy")
+legacy_label=$(selkey "clearance-protected-writes-legacy-label.$domain")
+case "$label" in
+  "$domain"/*) note "PASS the gate's binding selects the domain's label $label" ;;
+  *) note "FAIL the gate's binding selects $label, not a $domain/ label"; fail=1 ;;
+esac
 kubectl label namespace "$app" "$label=true"
 
 # The app's one object, as the plugin renders it: stamped with its rendered hash under the domain's annotation.
@@ -181,5 +192,39 @@ if [ -n "$admitted" ]; then
 else
   echo "$out"; note "FAIL the controller's write of ConfigMap $app/gate-demo was still refused after the clearance"; fail=1
 fi
-rm -f "$manifest"
+
+# 4. Fail closed: a namespace labelled only under the legacy key is still protected at step 3 (the second binding), and
+# the agent logs the deprecated read once (D-legacy-gate-keys).
+kubectl create namespace app-legacy
+kubectl -n app-legacy create role app-writer --verb=get,list,create,update,patch --resource=configmaps
+kubectl -n app-legacy create rolebinding app-writer --role=app-writer --serviceaccount="$controller"
+kubectl label namespace app-legacy "$legacy_label=true"
+sed "s/namespace: $app/namespace: app-legacy/" "$manifest" > "$manifest.legacy"
+legacy_held=""
+for _ in $(seq 1 30); do
+  if out=$(kubectl apply --as="system:serviceaccount:$controller" -f "$manifest.legacy" 2>&1); then
+    kubectl -n app-legacy delete configmap gate-demo --ignore-not-found >/dev/null
+  elif grep -F "denied request" <<<"$out" >/dev/null; then
+    legacy_held=$out
+    break
+  fi
+  sleep 2
+done
+if [ -n "$legacy_held" ]; then
+  note "PASS fail closed: a namespace labelled only $legacy_label=true refused the controller's write"
+else
+  echo "$out"; note "FAIL a namespace labelled only $legacy_label=true admitted the controller's write"; fail=1
+fi
+warned=0
+for _ in $(seq 1 60); do # the exception scan reads the protected namespaces once a minute
+  warned=$(kubectl -n clearance-system logs deploy/clearance-argocd-agent | grep -c '"item":"D-legacy-gate-keys"' || true)
+  [ "$warned" -ge 1 ] && break
+  sleep 3
+done
+if [ "$warned" = 1 ]; then
+  note "PASS the agent logged the deprecated legacy label once"
+else
+  note "FAIL the agent logged the deprecated legacy label $warned times, want 1"; fail=1
+fi
+rm -f "$manifest" "$manifest.legacy"
 exit "$fail"
