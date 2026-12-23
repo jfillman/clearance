@@ -77,7 +77,7 @@ const (
 	CodeRefusedException  = "CMP-REFUSED-EXCEPTION"   // the change is under a deploy exception, not cleared
 	CodeRefusedDegraded   = "CMP-REFUSED-DEGRADED"    // the change is in degraded mode, not cleared
 	CodeRefusedState      = "CMP-REFUSED-STATE"       // the change is in another state that does not sync
-	CodeRefusedOutageHold = "CMP-REFUSED-OUTAGE-HOLD" // the core is unreachable and nothing cleared and allow-and-record is remembered
+	CodeRefusedOutageHold = "CMP-REFUSED-OUTAGE-HOLD" // the core is unreachable and no cleared, allow-and-record render of the tree is remembered
 	CodeRefusedByCore     = "CMP-REFUSED-BY-CORE"     // the core refused the registration (4xx: the token, not a verifier, a bad request)
 )
 
