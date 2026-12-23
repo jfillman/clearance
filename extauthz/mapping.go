@@ -176,10 +176,9 @@ func mapModel(ev *Evaluation, body []byte, truncated bool) {
 			}
 		}
 	} else {
+		// A cut body's model stays unknown: what follows the cut can repeat "model" with another value that the model
+		// API reads, as for an MCP call.
 		ev.Action.Properties.ArgsTruncated = true
-		if v := scanTopString(body, "model"); v != "" {
-			ev.Resource.ID = v
-		}
 	}
 	args, _ := json.Marshal(map[string]string{"path": ev.Context.Path})
 	ev.Action.Properties.Args = args

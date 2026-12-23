@@ -48,7 +48,8 @@ func TestMapping(t *testing.T) {
 		{"mcp-truncated", bot, "unknown", "tool", "unknown", "", true},
 		{"mcp-unparsable", bot, "unknown", "tool", "unknown", "", false},
 		{"model-call", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "claude-sonnet-5-5", `{"path":"/v1/chat/completions"}`, false},
-		{"model-truncated", "unidentified", "model.call", "model", "claude-opus-5-5", `{"path":"/v1/messages"}`, true},
+		// A cut model call keeps model.call, but its model is unknown: what follows the cut could rename it.
+		{"model-truncated", "unidentified", "model.call", "model", "unknown", `{"path":"/v1/messages"}`, true},
 		{"no-identity", "unidentified", "tools/call", "tool", "catalog.read", "", false},
 		{"unknown-route", "spiffe://example.org/ns/agents/sa/bot", "unknown", "tool", "unknown", "", false},
 		// Keys that repeat or differ only in case are not read: the core and the server behind the gateway could read
@@ -209,6 +210,16 @@ func TestATruncatedToolCallIsDeniedEvenForAnAllowedTool(t *testing.T) {
 	got := c.got[0]
 	if got.Action.Name != unknownAction || got.Resource.ID != unknownResource || !got.Action.Properties.ArgsTruncated {
 		t.Errorf("the core was asked %+v", got)
+	}
+}
+
+func TestACutModelCallNeverNamesTheModelBeforeTheCut(t *testing.T) {
+	req := fixture(t, "model-call")
+	req.Attributes.Request.Http.Body = `{"model": "claude-haiku-5-5", "messages": [{"role": "user", "content": "hel`
+	req.Attributes.Request.Http.Headers[partialBodyHeader] = "true"
+	ev := Map(req, "", settings)
+	if ev.Action.Name != actionModelCall || ev.Resource.ID != unknownResource || !ev.Action.Properties.ArgsTruncated {
+		t.Errorf("a cut model call was mapped as %+v %+v", ev.Action, ev.Resource)
 	}
 }
 

@@ -54,7 +54,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   its method or tool: what follows the cut can repeat `"method"` or `"name"` with another value, which the MCP server
   would read, so it maps to action `unknown`, which the core refuses and records. Every truncated MCP call is therefore
   denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger. A cut model call
-  keeps `model.call` and reads the model name from the part that arrived. Configure the filter with `with_request_body`
+  keeps `model.call` but its model is `unknown`, for the same reason (a second `"model"` could follow the cut). Configure the filter with `with_request_body`
   and `allow_partial_message: true`: without `allow_partial_message` Envoy itself fails the request when the body is
   over the limit.
 - **Stopping.** On SIGTERM the adapter drains for up to 10 seconds, then closes any stream a client still holds open
