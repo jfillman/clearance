@@ -52,6 +52,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 	}
 	sort.Strings(names)
 	seen := map[string]bool{}
+	ignored := map[string]int{} // objects skipped because their newest write is by an ignored field manager
 	complete := true
 	var errs []error
 	for _, ns := range names {
@@ -76,6 +77,10 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 			}
 			for _, o := range objs {
 				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitJob(o, a.cfg.Wait) {
+					continue
+				}
+				if o.Manager != "" && slices.Contains(a.cfg.IgnoreManagers, o.Manager) {
+					ignored[o.Manager]++
 					continue
 				}
 				if f := judge(o, idx, a.extraGateKeys()...); f != nil {
@@ -105,6 +110,13 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+	}
+	if len(ignored) > 0 { // an ignored write is not silent: the scan counts it
+		total := 0
+		for _, n := range ignored {
+			total += n
+		}
+		a.log.Info("exception scan skipped objects written by ignored field managers", "objects", total, "managers", ignored)
 	}
 	if complete {
 		a.mu.Lock()

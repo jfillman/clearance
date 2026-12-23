@@ -82,6 +82,9 @@ spec:
             {{- end }}
             - --grant-interval={{ .Values.grantInterval }}
             - --scan-interval={{ .Values.scanInterval }}
+            {{- range .Values.exceptions.ignoreManagers }}
+            - {{ printf "--ignore-manager=%s" . | quote }}
+            {{- end }}
             {{- if .Values.optIn.enabled }}
             - --optin
             - --optin-plugin-name={{ .Values.optIn.pluginName }}

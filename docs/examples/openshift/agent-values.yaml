@@ -33,6 +33,14 @@ protectedNamespaces: [redhat-ods-applications, nvidia-gpu-operator]
 optIn:
   enabled: true
 
+# Platform controllers that write into a protected namespace are not exceptions. These two wrote there in a first OpenShift
+# run (the image-registry pull-secret controller, and the service CA operator's `openshift-service-ca.crt`); the exception scan
+# counts their writes in its log line and does not report them. Add a manager here only when you trust the controller.
+exceptions:
+  ignoreManagers:
+    - openshift.io/image-registry-pull-secrets_service-account-controller
+    - service-ca-operator
+
 # The wait Job's pins. The same reference goes in the plugin's CLEARANCE_WAIT_IMAGE (the chart's notes print it).
 waitJob:
   # Replace the zero digest with the release's (the chart refuses a character an expression cannot hold).

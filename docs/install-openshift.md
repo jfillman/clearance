@@ -215,6 +215,10 @@ helm install clearance-argocd-agent oci://ghcr.io/jfillman/charts/clearance-argo
 (platform-assigned IDs; namespace `openshift-gitops`; controller `openshift-gitops/openshift-gitops-argocd-application-controller`).
 [`agent-values.yaml`](examples/openshift/agent-values.yaml) is the advisory-phase layer: `optIn.enabled: true`,
 `admission.enabled: true` and `grantExpiry.enabled: true`, with both `gate.enforce` and `grantExpiry.enforce` false.
+It also sets `exceptions.ignoreManagers` to the two platform controllers that write into a protected namespace on OpenShift
+(`openshift.io/image-registry-pull-secrets_service-account-controller`, which creates the pull secrets of a service account, and
+`service-ca-operator`, which writes `openshift-service-ca.crt`). Without it the exception scan reports those writes as out-of-band.
+The scan counts the objects it skips in its log line. See [the agent's values](gate/argo-agent.md).
 
 **Rendered**: the preset plus `agent-values.yaml` exit 0 and render two Deployments (the agent, and the webhook with two
 replicas), a `ValidatingAdmissionPolicy` and binding pair, a `ValidatingWebhookConfiguration`, a Certificate and an Issuer, with
