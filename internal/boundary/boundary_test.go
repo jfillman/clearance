@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -358,10 +359,11 @@ var gatewayIdents = regexp.MustCompile(`(?i)sessionstore|dispatch|mcp|toolregist
 var gatewayLiterals = regexp.MustCompile(`^/mcp(/|$)|^(tools/(list|call)|initialize|notifications/[a-z_]+)$|` +
 	`^/v1/messages(/|$)|^/v1/chat/completions$`)
 
-// The one MCP literal the core holds: the action name a foreign gateway sends for a tool call (GW-2, ADR 0009
-// decision 3, "action.name including the MCP form tools/call"). The core reads it as a name in an AuthZEN request; it
-// serves no MCP endpoint and handles no MCP message.
-var gatewayLiteralAllowed = map[string]string{"internal/decide/foreign.go": "tools/call"}
+// The MCP literals the core holds: the action names a foreign gateway sends, which the core reads as names in an AuthZEN
+// request (GW-2, ADR 0009 decision 3, "action.name including the MCP form tools/call"; GW-7, the closed list of
+// protocol methods it allows at tier 0 and records, decision A-111 a). It serves no MCP endpoint and handles no MCP
+// message.
+var gatewayLiteralAllowed = map[string][]string{"internal/decide/foreign.go": {"tools/call", "initialize", "tools/list"}}
 
 func goList(t *testing.T, args ...string) []string {
 	t.Helper()
@@ -421,7 +423,7 @@ func TestTheCoreHasNoSessionStoreMCPOrDispatchCode(t *testing.T) {
 		}
 		for _, k := range tokens(t, rel) {
 			if (k.kind == token.IDENT && gatewayIdents.MatchString(k.text)) ||
-				(k.kind == token.STRING && gatewayLiterals.MatchString(k.text) && gatewayLiteralAllowed[rel] != k.text) {
+				(k.kind == token.STRING && gatewayLiterals.MatchString(k.text) && !slices.Contains(gatewayLiteralAllowed[rel], k.text)) {
 				found = append(found, fmt.Sprintf("%s:%d: %.80q", rel, k.line, k.text))
 			}
 		}
