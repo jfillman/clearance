@@ -77,6 +77,14 @@ jobs:
           grep -E '^--- PASS: TestAChangeRowStoredBy073IsRedactedOnReadInPostgres ' "$RUNNER_TEMP/row073.log"
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+      # SDK-2 (ADR 0012): a kind pack signed with stock cosign, at the release tools/install-cosign.sh pins, loads. The test
+      # skips without cosign on PATH, so it runs here with the pin set, and its PASS line is required.
+      - run: |
+          set -euo pipefail
+          tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+          export PATH="$RUNNER_TEMP/cosign:$PATH"
+          CLEARANCE_COSIGN_VERSION="$(tools/install-cosign.sh -version)" go test -count=1 -v -run '^TestAPackSignedWithStockCosignLoads$' ./internal/kinds | tee "$RUNNER_TEMP/cosign.log"
+          grep -E '^--- PASS: TestAPackSignedWithStockCosignLoads ' "$RUNNER_TEMP/cosign.log"
       # SEP-1: the name guard's totals, for the weekly meter (the line "namecheck: total code=N lines in F files, docs=...").
       - run: go test -count=1 -run TestNoNewHangarNames -v ./internal/tools/namecheck
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers

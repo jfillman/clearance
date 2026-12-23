@@ -3,6 +3,7 @@ package schemas
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/evidence"
@@ -18,7 +19,11 @@ func TestEvidenceSchemaMatchesTheWriter(t *testing.T) {
 			Enum  []any `json:"enum"`
 			OneOf []struct {
 				Properties map[string]struct {
-					Enum []any `json:"enum"`
+					Enum  []any `json:"enum"`
+					AnyOf []struct {
+						Enum    []any  `json:"enum"`
+						Pattern string `json:"pattern"`
+					} `json:"anyOf"`
 				} `json:"properties"`
 			} `json:"oneOf"`
 		} `json:"properties"`
@@ -46,7 +51,9 @@ func TestEvidenceSchemaMatchesTheWriter(t *testing.T) {
 		"coverage":  {strs(s.Else.Properties["coverage"].Enum), evidence.Coverage},
 		"assurance": {strs(s.Props["assurance"].Enum), evidence.Assurance},
 		"schema":    {strs(s.Props["schema"].Enum), []string{evidence.Schema, evidence.SchemaV1_1, evidence.SchemaV0}},
-		"subject":   {strs(s.Props["subject"].OneOf[1].Properties["kind"].Enum), evidence.SubjectKinds},
+		"subject":   {strs(s.Props["subject"].OneOf[1].Properties["kind"].AnyOf[0].Enum), evidence.SubjectKinds},
+		// Revision 10: a kind loaded from a pack, by the writer's own pattern.
+		"subject pack kind": {[]string{s.Props["subject"].OneOf[1].Properties["kind"].AnyOf[1].Pattern}, []string{strings.TrimSuffix(evidence.PackKindName.String(), `\z`) + "$"}},
 	} {
 		if !slices.Equal(c.got, c.want) {
 			t.Errorf("%s: schema %v, writer %v", name, c.got, c.want)

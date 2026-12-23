@@ -386,10 +386,12 @@ func TestTheChangeIDIsThePrHeadAndTarget(t *testing.T) {
 // -- the gateway ------------------------------------------------------------------------------------------------------
 
 var principals = map[string]authn.Principal{
-	"ci":    {ID: "app-gate-api-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
-	"other": {ID: "ns/other", Kind: authn.KindServiceAccount},
-	"tower": {ID: tower, Kind: authn.KindForeignWorkload},
-	"dana":  {ID: "user:dana", Kind: authn.KindPerson}, "erin": {ID: "user:erin", Kind: authn.KindPerson},
+	"ci": {ID: "app-gate-api-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
+	// billing's pipeline verifier: the SDK-2 test descriptions are for app billing.
+	"billing": {ID: "app-billing-cicd/pipeline-runner", Kind: authn.KindServiceAccount},
+	"other":   {ID: "ns/other", Kind: authn.KindServiceAccount},
+	"tower":   {ID: tower, Kind: authn.KindForeignWorkload},
+	"dana":    {ID: "user:dana", Kind: authn.KindPerson}, "erin": {ID: "user:erin", Kind: authn.KindPerson},
 	"fay": {ID: "user:fay", Kind: authn.KindPerson}, "root": {ID: "user:root", Kind: authn.KindPerson},
 	"sam": {ID: "user:sam", Kind: authn.KindPerson},
 }
@@ -841,7 +843,7 @@ func TestTheViewHasPythonsKeysInOrder(t *testing.T) {
 	keys := []string{"id", "app", "env", "cluster", "repo", "pr", "head", "base", "proposer", "proposer_kind", "agent", "task_id", "owner",
 		"protected", "tree_digest", "subject", "paths", "lines_changed", "objects", "checks", "policy_version", "repo_policy_digest", "policy_ref", "tier",
 		"reasons", "requirement", "state", "created_at", "updated_at", "expires_at", "registered_by", "approvals", "cleared_by",
-		"decided_at", "deny_reason", "denied_by", "superseded_by", "deployments", "target", "objects_count", "paths_count", "outage", "operational_class", "class_mapping"}
+		"decided_at", "deny_reason", "denied_by", "superseded_by", "deployments", "target", "objects_count", "paths_count", "outage", "operational_class", "class_mapping", "kind"}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	_, _ = dec.Token()
 	var got []string

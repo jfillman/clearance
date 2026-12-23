@@ -350,7 +350,7 @@ func (s *Service) Report(ctx context.Context, ev store.Event, wr evidence.Writer
 		}
 		if c != nil {
 			stampClass(ev, c, s.Policy)
-			verified["operational_class"], verified["class_mapping"] = true, true
+			verified["operational_class"], verified["class_mapping"], verified["kind"] = true, true, true
 		}
 		if ev["tool"] == KindDegraded {
 			ev["outage_policy"] = s.outagePolicy(ev, c)
