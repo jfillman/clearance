@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-
-	"github.com/jfillman/clearance/internal/pycompat"
 )
 
 // Protected pairs reported by a cluster's agent (G-ARGO-10c). CLEARANCE_PROTECTED_ENVIRONMENTS protects an
@@ -77,7 +75,14 @@ func (s *Service) reportedPairs(ctx context.Context, cluster string) ([]Protecte
 // CLEARANCE_PROTECTED_ENVIRONMENTS (or that list is empty), or the cluster's agent has reported the pair. A store
 // that cannot be read counts as protected: nothing is ever cleared at tier 0 because the core could not look.
 func (s *Service) ProtectsApp(ctx context.Context, cluster, app, env string) bool {
-	if s.Protects(cluster, env) {
+	return s.ProtectsChange(ctx, KindManifestTree, cluster, app, env)
+}
+
+// ProtectsChange is ProtectsApp for a change of any subject kind: the list protects it when an entry for every kind,
+// or for its kind (SDK-2, D-3), names the environment; an agent's reported pair protects it as it protects any change
+// of the app there.
+func (s *Service) ProtectsChange(ctx context.Context, kind, cluster, app, env string) bool {
+	if s.ProtectsKind(kind, cluster, env) {
 		return true
 	}
 	pairs, err := s.reportedPairs(ctx, cluster)
@@ -110,18 +115,36 @@ func (s *Service) ProtectsEnv(ctx context.Context, cluster, env string) bool {
 	return false
 }
 
-// ProtectsTarget is the one protection decision registration and explain share, so the two cannot disagree: the
-// app's pair (ProtectsApp) when the target names an app, else anything in the environment (ProtectsEnv). Like both,
-// a store that cannot be read counts as protected.
-func (s *Service) ProtectsTarget(ctx context.Context, cluster, app, env string) bool {
+// ProtectsTarget is the one protection decision registration and explain share, so the two cannot disagree: for a
+// change of the kind, the app's pair (ProtectsChange) when the target names an app, else anything in the environment
+// (ProtectsKindEnv). Like both, a store that cannot be read counts as protected.
+func (s *Service) ProtectsTarget(ctx context.Context, kind, cluster, app, env string) bool {
 	if app == "" {
-		return s.ProtectsEnv(ctx, cluster, env)
+		return s.ProtectsKindEnv(ctx, kind, cluster, env)
 	}
-	return s.ProtectsApp(ctx, cluster, app, env)
+	return s.ProtectsChange(ctx, kind, cluster, app, env)
+}
+
+// ProtectsKindEnv is ProtectsEnv for a change of the kind: the list protects the environment for every kind or for
+// this one (SDK-2, D-3), or the cluster's agent reported a pair in it.
+func (s *Service) ProtectsKindEnv(ctx context.Context, kind, cluster, env string) bool {
+	if s.ProtectsKind(kind, cluster, env) {
+		return true
+	}
+	pairs, err := s.reportedPairs(ctx, cluster)
+	if err != nil {
+		return true
+	}
+	for _, p := range pairs {
+		if p.Env == env {
+			return true
+		}
+	}
+	return false
 }
 
 // StaticProtects says whether CLEARANCE_PROTECTED_ENVIRONMENTS alone protects the pair's environment: what an agent's
 // report cannot take away.
 func (s *Service) StaticProtects(cluster, env string) bool {
-	return len(s.Config.Protected) == 0 || pycompat.MatchAny(cluster+"/"+env, s.Config.Protected)
+	return s.Protects(cluster, env)
 }

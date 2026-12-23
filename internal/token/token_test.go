@@ -238,6 +238,7 @@ func TestChangedDigest(t *testing.T) {
 		"clearance": {ClearanceID: "ch-ffffffffffffffff"},
 		"cluster":   {Cluster: "prod-2"},
 		"plan":      {PlanDigest: "sha256:" + strings.Repeat("1", 64)},
+		"kind":      {Kind: "com.example.db-migration"},
 	} {
 		o := opts(t0)
 		o.Expect = e
@@ -249,7 +250,7 @@ func TestChangedDigest(t *testing.T) {
 		}
 	}
 	o := opts(t0)
-	o.Expect = token.Expect{TreeRoot: strings.Repeat("c", 64), Commit: strings.Repeat("a", 40), Cluster: "prod-1"}
+	o.Expect = token.Expect{TreeRoot: strings.Repeat("c", 64), Commit: strings.Repeat("a", 40), Cluster: "prod-1", Kind: "manifest-tree"}
 	got, err := token.Verify(bg, raw, ks, o)
 	if err != nil {
 		t.Fatal(err)

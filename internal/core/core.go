@@ -13,6 +13,11 @@
 //	CLEARANCE_BUNDLES, CLEARANCE_BUNDLE_SOURCES, CLEARANCE_BUNDLE_SOURCE_WAIT, CLEARANCE_ENV_*
 //	                              the policy bundles and environment naming (internal/bundles; default: the core
 //	                              rules only). A bundle whose sources cannot be read fails the start.
+//	CLEARANCE_KIND_PACKS, CLEARANCE_KIND_SIGNERS, CLEARANCE_KIND_TRUSTED_ROOT
+//	                              the signed kind packs (SDK-2, internal/kinds/packs): pack files (each with its
+//	                              <file>.sigstore.json) or source:<name> entries, the signers a pack must verify against
+//	                              (JSON: {publicKeyFile} or {identity, issuer}) and the trusted root for keyless signers.
+//	                              Unset: only the built-in kinds. A pack that does not verify, parse or fit fails the start
 //	CLEARANCE_VERIFIERS           principal globs that may register changes and ask for provenance
 //	CLEARANCE_VERIFIER_APP_BINDING  off: a verifier app-<app>-cicd/<sa> may register trees of any app (default: its own only)
 //	CLEARANCE_DELEGATES           principal globs that may act for a person they name (the on-behalf-of header)
@@ -139,6 +144,7 @@ import (
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/githubapp"
 	"github.com/jfillman/clearance/internal/hcprun"
+	"github.com/jfillman/clearance/internal/kinds/packs"
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/profile"
@@ -171,6 +177,8 @@ type Config struct {
 	Version   string
 	Providers []server.Provider
 	Policy    bundles.Config
+	// KindPacks are the signed kind packs (SDK-2).
+	KindPacks packs.Config
 	// Vocabulary is the deployment's names (vocab); Build sets it process-wide.
 	Vocabulary *vocab.Vocabulary // nil: the vocabulary already in force (vocab.Get; tests)
 	Gate       gate.Config
@@ -285,6 +293,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, errors.New("CLEARANCE_FLIGHT_REGISTRIES is now CLEARANCE_TRUSTED_REGISTRIES")
 	}
 	if cfg.Policy, err = bundles.FromEnv(getenv); err != nil {
+		return cfg, err
+	}
+	if cfg.KindPacks, err = packs.FromEnv(getenv, cfg.Policy); err != nil {
 		return cfg, err
 	}
 	v, err := vocab.FromEnv(getenv)
@@ -576,6 +587,8 @@ type Core struct {
 	Store  store.Store
 	Engine *decide.Engine
 	Gate   *gate.Service
+	// Kinds are the kind packs in force (SDK-2); Run keeps them current.
+	Kinds  *packs.Loader
 	Server *server.Server
 	// Directory keeps the group directory file current (nil: the directory is Backstage, or none).
 	Directory *dirfile.Loader
@@ -695,6 +708,10 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	if err != nil {
 		return nil, fmt.Errorf("core: loading the policy: %w", err)
 	}
+	kindPacks, err := packs.Load(ctx, cfg.KindPacks, log)
+	if err != nil {
+		return nil, fmt.Errorf("core: loading the kind packs: %w", err)
+	}
 	voc := vocab.Get()
 	if cfg.Vocabulary != nil {
 		voc = *cfg.Vocabulary
@@ -716,7 +733,7 @@ func Build(ctx context.Context, cfg Config, clock func() time.Time, log *slog.Lo
 	if cfg.Progress == nil {
 		cfg.Progress = &StartProgress{}
 	}
-	c := &Core{Config: cfg, Store: st, Engine: eng, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
+	c := &Core{Config: cfg, Store: st, Engine: eng, Kinds: kindPacks, clock: clock, log: log, closeFn: st.Close, progress: cfg.Progress}
 	if cs, ok := st.(store.ChainSuspecter); ok && cs.ChainSuspect() != nil {
 		c.progress.setSuspect() // CF-7: an uncleared chain-suspect marker; the store refuses writes and the verifier does not run
 	}
@@ -782,6 +799,9 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 
 	g := gate.NewService(cfg.Gate, c.Store, c.clock)
+	if c.Kinds != nil {
+		g.Kinds = c.Kinds
+	}
 	g.Writer, g.Tools, g.Parse = writer, tools, parse
 	g.TokenIssuer = cfg.TokenIssuer
 	providers := cfg.Providers
@@ -1075,6 +1095,10 @@ func (c *Core) Loops(ctx context.Context) {
 	watched := make(chan struct{})
 	go func() { bundles.Watch(ctx, c.Config.Policy, c.Engine, c.log); close(watched) }()
 	defer func() { <-watched }()
+	// Kind packs are re-read the same way: the last good copy of each stays in force (packs.Loader.Watch).
+	kindsWatched := make(chan struct{})
+	go func() { c.Kinds.Watch(ctx); close(kindsWatched) }()
+	defer func() { <-kindsWatched }()
 	every := c.Config.ExpireEvery
 	if every <= 0 {
 		every = time.Minute
