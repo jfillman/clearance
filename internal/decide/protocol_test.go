@@ -2,6 +2,7 @@ package decide
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -24,7 +25,10 @@ func protocolReq(t *testing.T, method string) *EvaluationRequest {
 func TestProtocolMethodIsAClosedList(t *testing.T) {
 	for m, want := range map[string]bool{"initialize": true, "ping": true, "tools/list": true,
 		"notifications/initialized": true, "notifications/cancelled": true, "notifications/x/y": true,
-		"notifications/": false, "notifications": false, "tools/call": false, "resources/read": false, "resources/list": false,
+		"notifications/": false, "notifications//": false, "notifications/a//b": false, "notifications/a/": false, "notifications/../tools/call": false,
+		"notifications/a b": false, "notifications/a\nb": false, "notifications/a?x=1": false, "notifications/a#b": false, "notifications/%2e": false,
+		"notifications/tools/list_changed": true, "notifications/resources/updated": true, "notifications/message": true,
+		"notifications/" + strings.Repeat("a", 120): false, "notifications": false, "tools/call": false, "resources/read": false, "resources/list": false,
 		"prompts/list": false, "completion/complete": false, "Initialize": false, "initialize ": false, "": false, "tools/list/x": false,
 		"sampling/createMessage": false} {
 		if got := ProtocolMethod(m); got != want {

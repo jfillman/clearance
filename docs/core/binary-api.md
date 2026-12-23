@@ -141,13 +141,13 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   (same two places) says the gateway sent only part of them.
 - **MCP protocol methods (GW-7).** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
   closed list of MCP protocol methods as tier 0 and allows them: `initialize`, `ping`, `tools/list` and any
-  `notifications/*` method. For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`
+  `notifications/*` method (the suffix is one or more `/`-separated segments of letters, digits, `_` and `-`). For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`
   list need not name them. Each is resolved to its agent, decided by the same rules and recorded like any other
   foreign decision (`profile: foreign`, the skipped rules, `outcome_state: not-observed`), so a gateway that asks about
   every call it forwards leaves a record of the whole conversation, not only its tool calls. Why: a stateless gateway
   cannot answer the handshake itself without bypassing the core, and refusing it would stop an MCP client from ever
   reaching `tools/call`. Tripwires, bundle rules and the unknown-agent refusal still apply, so an operator can deny one (name the method as a
-  tripwire). The list is a constant in the core that follows the MCP specification revision 2025-06-18; it is not
+  tripwire). The list is a constant in the core that follows the handshake-era MCP specification revisions 2025-06-18 and 2025-11-25; it is not
   configurable and the core does not add to it per deployment. Any other method (`resources/read`, `prompts/get`, an unknown one) is refused
   `unsupported-action`. The ext\_authz adapter passes nothing through on its own: every method goes to the core.
 - **The agent.** `subject.id` is the agent's identity as the gateway verified it, and the record says the gateway

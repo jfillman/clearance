@@ -29,7 +29,7 @@ const (
 const ActionToolsCall = "tools/call"
 
 // The MCP protocol methods the core decides under the foreign profile (GW-7, decision A-111 a): a closed list, not
-// configurable, that follows the MCP specification revision 2025-06-18 (modelcontextprotocol.io/specification). A
+// configurable, that follows the handshake-era MCP specification revisions 2025-06-18 and 2025-11-25 (modelcontextprotocol.io/specification). A
 // gateway asks the core about them so that every call it forwards has a record; each is decided as tier 0, by the
 // same rules as a tool call, so an operator can still deny one (a tripwire or an expression naming the method).
 // Any other method that is not tools/call is refused unsupported-action. Revisit the list when the spec revision changes.
@@ -46,8 +46,12 @@ func ProtocolMethod(name string) bool {
 	case MethodInitialize, MethodPing, MethodToolsList:
 		return true
 	}
-	return strings.HasPrefix(name, MethodNotifications) && len(name) > len(MethodNotifications)
+	return len(name) <= 128 && notificationMethod.MatchString(name)
 }
+
+// notificationMethod is notifications/ and one or more "/"-separated segments of letters, digits, "_" and "-" (the shape
+// of the spec's notifications/message, notifications/tools/list_changed, ...), at most 128 characters in all.
+var notificationMethod = regexp.MustCompile(`^notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
 
 // protocolSpec is the tool a protocol method is decided as: tier 0, no arguments, no cost. It is not registered, so it
 // is in no tool list and a native session cannot call it.
