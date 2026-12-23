@@ -400,6 +400,8 @@ checks them. They are written on every decision it records, native and foreign, 
 | `trace_id`, `span_id` | the W3C `traceparent` header (`00-<32 hex>-<16 hex>-<2 hex>`) | the 32-hex trace id and 16-hex parent span id, as sent |
 | `business_ref` | the `baggage` header's one key named by `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`; unset by default, so no baggage is read) | the SHA-256 (hex) of the value; the value itself only when the calling provider has `intent_capture: full`, as for `intent` |
 
+- `business_ref` is an **unsalted** SHA-256 of the business key's value, so anyone who can guess the value (an order or
+  ticket number) can confirm it by hashing the guess. Treat it as a correlation handle, not a secret.
 - A malformed `traceparent` (wrong length or separators, not lowercase hex, version `ff`, an all-zero trace or span id,
   or more than one header) is **ignored**: nothing is recorded, the call is decided as it would have been, and the
   core logs that a correlation header was ignored. So is an unusable baggage value (empty, over 256 bytes, not UTF-8, a
