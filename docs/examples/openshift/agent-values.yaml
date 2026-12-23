@@ -35,7 +35,8 @@ optIn:
 
 # Platform controllers that write into a protected namespace are not exceptions. These two wrote there in a first OpenShift
 # run (the image-registry pull-secret controller, and the service CA operator's `openshift-service-ca.crt`); the exception scan
-# counts their writes in its log line and does not report them. A field manager name is supplied by the writing client and is not authenticated:
+# counts their writes in its log line and does not report them. The skip applies only to an object with no stamp whose newest
+# write is by a listed manager; a stamped object is still checked against its grant. A field manager name is supplied by the writing client and is not authenticated:
 # list a manager only when write access to the protected objects is limited to that controller.
 exceptions:
   ignoreManagers:

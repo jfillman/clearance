@@ -69,3 +69,34 @@ func TestExceptionScanIgnoresListedFieldManagers(t *testing.T) {
 		t.Errorf("with no ignored managers %d objects reported, want 4", n)
 	}
 }
+
+// A listed manager skips only an unstamped object: a stamped object whose stamp no grant lists is still reported, so a
+// client-set field manager name cannot hide a gated object.
+func TestExceptionScanIgnoredManagerDoesNotSkipStampedObjects(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", map[string]string{agent.LabelEnvironment: "prod"})
+	w.kube.objs["app-a"] = []agent.ObjectDetail{{
+		Object: agent.Object{APIVersion: "apps/v1", Kind: "Deployment", Namespace: "app-a", Name: "web", Manager: "service-ca-operator",
+			Annotations: map[string]string{agent.AnnRendered: "sha256:" + strings.Repeat("ab", 32)}}}}
+	cfg := agent.Config{Cluster: "hangar-prod", Environment: "prod", Version: "0.0.0-test", Wait: agent.TestWaitPin,
+		ArgoNamespace: "argocd-apps", Projects: []string{"tenants"}, StateNS: "clearance-system",
+		IgnoreManagers: []string{"service-ca-operator"}}
+	a, err := agent.New(cfg, w.kube, w.feeds, w.core, w.clock.now, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.core.windows = nil
+	if err := a.ScanExceptions(bg); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, r := range w.core.of("deploy.exception") {
+		n += len(r.Record.Exception["objects"].([]map[string]any))
+	}
+	if n != 1 {
+		t.Errorf("%d objects reported, want the stamped object with an unlisted stamp", n)
+	}
+}

@@ -79,11 +79,14 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitJob(o, a.cfg.Wait) {
 					continue
 				}
-				if o.Manager != "" && slices.Contains(a.cfg.IgnoreManagers, o.Manager) {
+				f := judge(o, idx, a.extraGateKeys()...)
+				// Only an unstamped object is skipped for a listed manager: a stamped object still has to match
+				// its grant, whoever wrote it (a field manager name is client-set).
+				if f != nil && f.reason == ReasonNoStamp && o.Manager != "" && slices.Contains(a.cfg.IgnoreManagers, o.Manager) {
 					ignored[o.Manager]++
 					continue
 				}
-				if f := judge(o, idx, a.extraGateKeys()...); f != nil {
+				if f != nil {
 					found = append(found, *f)
 				}
 			}
