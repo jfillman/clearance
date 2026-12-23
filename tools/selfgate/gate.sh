@@ -111,6 +111,10 @@ register() {
 stage "register the pull request as a change" register
 echo "the core's decision: tier $(jq -r '.tier // "?"' "$bundle/response.json" 2>/dev/null || echo "?")"
 
+# The record's timestamp is in whole seconds and a packet window's end is exclusive and also in whole seconds (now,
+# truncated), so a packet built in the second the change registered leaves the record out (AN-4: an empty packet). Wait
+# for the next second, then build.
+sleep 2
 stage "build the evidence packet" env CLEARANCE_DSN="postgres://clearance:$pw@127.0.0.1:15432/clearance?sslmode=disable" \
   "$WORK/bin/clearance" packet --out "$bundle/packet" --days 2 --format json,csv
 unset pw
