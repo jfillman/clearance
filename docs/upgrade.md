@@ -560,6 +560,12 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
   change at step 3.
 - **An ApplicationSet** that owns a gated Application preserves the agent's `switched` marker under a key the step writes
   (`spec.preservedFields.annotations`): add `<domain>/switched` before step 3.
+- **Your own manifests that name these keys.** Before any cluster reaches step 3, search the repositories you deploy from
+  for the legacy keys and add the domain's form beside them. The usual places: an Argo CD `ignoreDifferences` on
+  observe-k8s's `/beat` annotation; an ApplicationSet template that sets `/protect` on the Applications it generates (and
+  preserves `/switched`, above); a NetworkPolicy whose `podSelector` matches the wait Job's `/injected` label. At step 3
+  the wait Job carries only the domain's label, so a selector on the legacy key stops matching and the Job loses its
+  network path.
 - **Tenants** keep writing `/protect: "true"` under either prefix; the docs show the domain's form. A legacy annotation read
   at step 3 is counted, and stays accepted through every 1.0.x release.
 - **Steps 1 and 2 of the installer's policies.** Render `clearance product-domain policy` again for the step: the output
