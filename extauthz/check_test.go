@@ -50,6 +50,17 @@ func TestMapping(t *testing.T) {
 		{"model-truncated", "unidentified", "model.call", "model", "claude-opus-5-5", `{"path":"/v1/messages"}`, true},
 		{"no-identity", "unidentified", "tools/call", "tool", "catalog.read", "", false},
 		{"unknown-route", "spiffe://example.org/ns/agents/sa/bot", "unknown", "tool", "unknown", "", false},
+		// Keys that repeat or differ only in case are not read: the core and the server behind the gateway could read
+		// different values from them.
+		{"mcp-case-variant-key", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-duplicate-key", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-case-variant-method", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-only-capitalised-keys", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-truncated-duplicate-key", bot, "unknown", "tool", "unknown", "", true},
+		{"model-case-variant-key", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, false},
+		{"model-truncated-duplicate-key", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, true},
+		// The route decides first: a JSON-RPC body sent to a model path is a model call.
+		{"model-path-jsonrpc-body", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, false},
 	} {
 		t.Run(tc.fixture, func(t *testing.T) {
 			ev := Map(fixture(t, tc.fixture), "", settings)

@@ -165,8 +165,14 @@ jobs:
       # them (a module graph lists them through a transitive requirement, as it did before the adapter existed).
       - run: |
           set -euo pipefail
-          ! grep -E 'envoyproxy|google.golang.org/grpc' go.mod
-          ! go list -deps ./... | grep -E 'github.com/envoyproxy/|google.golang.org/grpc'
+          # Not `! grep`: under `set -e` a negated command never fails the step.
+          if grep -E 'envoyproxy|google.golang.org/grpc' go.mod; then
+            echo "the core's go.mod requires an adapter dependency" >&2; exit 1
+          fi
+          deps=$(go list -deps ./...)
+          if grep -E 'github.com/envoyproxy/|google.golang.org/grpc' <<<"$deps"; then
+            echo "a package of the core links an adapter dependency" >&2; exit 1
+          fi
       - run: docker build -f extauthz/Dockerfile --build-arg VERSION=v0.0.0-ci -t clearance-extauthz:ci .
         env:
           DOCKER_BUILDKIT: "1"

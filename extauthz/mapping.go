@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -104,11 +105,13 @@ func Map(req *authv3.CheckRequest, gateway string, s Settings) Evaluation {
 	if len(body) > maxBody {
 		body = body[:maxBody]
 	}
+	// The route decides first: a body sent to a model path is a model call whatever its shape, so a JSON-RPC body cannot
+	// pass a model call off as a tool call.
 	switch {
-	case looksLikeJSONRPC(body):
-		mapMCP(&ev, body, truncated)
 	case isModelPath(ev.Context.Path, s.ModelPaths):
 		mapModel(&ev, body, truncated)
+	case looksLikeJSONRPC(body):
+		mapMCP(&ev, body, truncated)
 	}
 	return ev
 }
@@ -117,36 +120,40 @@ func Map(req *authv3.CheckRequest, gateway string, s Settings) Evaluation {
 // and params.arguments the arguments. Any other method keeps its name as the action, which the core refuses
 // (unsupported-action) and records.
 func mapMCP(ev *Evaluation, body []byte, truncated bool) {
-	var m struct {
-		Method string `json:"method"`
-		Params struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		} `json:"params"`
-	}
 	if !truncated {
-		if err := decodeWhole(body, &m); err != nil || m.Method == "" {
-			return // unparsable: the unknown action stands
+		top, ok := exactObject(body)
+		if !ok {
+			return // unparsable, or keys that repeat or differ only in case: the unknown action stands
 		}
-		ev.Action.Name = m.Method
-		if m.Method != actionToolsCall {
+		method, ok := stringField(top, "method")
+		if !ok || method == "" {
 			return
 		}
-		if m.Params.Name == "" {
+		ev.Action.Name = method
+		if method != actionToolsCall {
+			return
+		}
+		params, ok := exactObject(top["params"])
+		if !ok {
 			ev.Action.Name = unknownAction
 			return
 		}
-		ev.Resource.ID = m.Params.Name
-		if a := bytes.TrimSpace(m.Params.Arguments); len(a) > 0 && string(a) != "null" {
+		name, ok := stringField(params, "name")
+		if !ok || name == "" {
+			ev.Action.Name = unknownAction
+			return
+		}
+		ev.Resource.ID = name
+		if a := bytes.TrimSpace(params["arguments"]); len(a) > 0 && string(a) != "null" {
 			ev.Action.Properties.Args = a
 		}
 		return
 	}
 	// A partial body: read the method and the tool from what arrived. The arguments are not sent on: a cut object is
 	// not the call's arguments.
-	method, name := scanPrefix(body)
+	method, name, conflict := scanPrefix(body)
 	ev.Action.Properties.ArgsTruncated = true
-	if method == "" {
+	if method == "" || conflict {
 		return
 	}
 	ev.Action.Name = method
@@ -163,12 +170,11 @@ func mapMCP(ev *Evaluation, body []byte, truncated bool) {
 func mapModel(ev *Evaluation, body []byte, truncated bool) {
 	ev.Action.Name = actionModelCall
 	ev.Resource = Entity{Type: "model", ID: unknownResource}
-	var m struct {
-		Model string `json:"model"`
-	}
 	if !truncated {
-		if err := decodeWhole(body, &m); err == nil && m.Model != "" {
-			ev.Resource.ID = m.Model
+		if top, ok := exactObject(body); ok {
+			if model, ok := stringField(top, "model"); ok && model != "" {
+				ev.Resource.ID = model
+			}
 		}
 	} else {
 		ev.Action.Properties.ArgsTruncated = true
@@ -243,13 +249,53 @@ func looksLikeJSONRPC(b []byte) bool {
 	return len(b) > 0 && b[0] == '{' && bytes.Contains(b, []byte(`"jsonrpc"`))
 }
 
-func decodeWhole(b []byte, v any) error {
+// exactObject reads one JSON object, and nothing after it, into its members by their exact keys. encoding/json matches
+// a struct's keys without regard to case and lets the last of a repeated key win, while the server behind the gateway
+// may read the first, or only the exact key: `"name":"repo.delete","Name":"catalog.read"` would be judged as one tool
+// and run as another. So an object whose keys repeat, or differ only in case, is not read (ok false).
+func exactObject(b []byte) (map[string]json.RawMessage, bool) {
 	dec := json.NewDecoder(bytes.NewReader(b))
-	if err := dec.Decode(v); err != nil {
-		return err
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, false
 	}
-	if _, err := dec.Token(); err == nil {
-		return errTrailing
+	out := map[string]json.RawMessage{}
+	folded := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, false
+		}
+		key, _ := tok.(string)
+		if f := strings.ToLower(key); folded[f] {
+			return nil, false
+		} else {
+			folded[f] = true
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			return nil, false
+		}
+		out[key] = v
 	}
-	return nil
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, false // trailing data
+	}
+	return out, true
+}
+
+// stringField is the string member key of an object read by exactObject. A member that is there but not a string is
+// not ok.
+func stringField(o map[string]json.RawMessage, key string) (string, bool) {
+	raw, there := o[key]
+	if !there {
+		return "", true
+	}
+	var v string
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return "", false
+	}
+	return v, true
 }

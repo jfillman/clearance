@@ -35,10 +35,14 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
   method other than `tools/call` (`initialize`, `tools/list`, ...) keeps its name as the action, which the core refuses as
   `unsupported-action` and records. A body that does not parse maps to action `unknown`, which the core refuses the same way.
+  Keys are read exactly as written: a body whose top-level or `params` keys repeat, or differ only in case (`"name"` and
+  `"Name"`), maps to action `unknown` too, since the core and the MCP server behind the gateway could read different
+  values from it.
 - **A model call.** A request whose path is one of `extauthz.modelPaths` (default `/v1/chat/completions`,
-  `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`) and whose body is not JSON-RPC maps to
+  `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`), whatever its body's shape, maps to
   `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
-  path>}`. The prompt is never sent. The core's foreign profile decides `tools/call` and `tool.call` only, so today it
+  path>}`. The route decides first, so a JSON-RPC body sent to a model path is a model call, never a tool call; a
+  `"model"` key that repeats or differs only in case leaves the model `unknown`. The prompt is never sent. The core's foreign profile decides `tools/call` and `tool.call` only, so today it
   refuses a model call as `unsupported-action`; the mapping is in place for the profile to decide it.
 - **A truncated body.** When the gateway sent a partial body (Envoy adds `x-envoy-auth-partial-body: true` to the
   `CheckRequest` when the body is cut at the filter's `max_request_bytes`, and a `content-length` longer than the body
