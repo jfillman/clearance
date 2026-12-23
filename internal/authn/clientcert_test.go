@@ -51,6 +51,8 @@ func TestClientCertificateIdentity(t *testing.T) {
 		"user scheme":      certRequest([]string{"user://alice"}, true),
 		"github scheme":    certRequest([]string{"github://x/y"}, true),
 		"USER scheme":      certRequest([]string{"USER://alice"}, true),
+		"gitlab scheme":    certRequest([]string{"gitlab://x/y"}, true),
+		"https scheme":     certRequest([]string{"https://x/y"}, true),
 	} {
 		if _, ok, err := ClientCertificate(r); !ok || err == nil {
 			t.Errorf("%s: accepted (ok=%v err=%v)", name, ok, err)
