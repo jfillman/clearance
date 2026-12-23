@@ -242,10 +242,10 @@ func ArgsDigest(raw json.RawMessage) string {
 func Time(t time.Time) string { return iso(t) }
 
 // gatewayClaim is the string in context.gateway, or "" when there is none, it is not a string, it is empty or longer
-// than MaxGatewayClaim characters (runes, not bytes), or it holds a control character or invalid UTF-8.
+// than MaxGatewayClaim characters (runes, not bytes), the raw JSON is not valid UTF-8 (the decoder would repair it), or it holds a control character or invalid UTF-8.
 func gatewayClaim(raw json.RawMessage) string {
 	var v string
-	if len(raw) == 0 || json.Unmarshal(raw, &v) != nil || v == "" || utf8.RuneCountInString(v) > MaxGatewayClaim || !utf8.ValidString(v) {
+	if len(raw) == 0 || !utf8.Valid(raw) || json.Unmarshal(raw, &v) != nil || v == "" || utf8.RuneCountInString(v) > MaxGatewayClaim || !utf8.ValidString(v) {
 		return ""
 	}
 	for _, c := range v {

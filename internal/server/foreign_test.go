@@ -450,6 +450,18 @@ func TestAForeignDecisionStoresTheGatewayItClaimsAndNothingReadsIt(t *testing.T)
 	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
 		t.Fatal("a 513-character gateway claim was stored")
 	}
+	// A byte that is not UTF-8 inside the string is not repaired into U+FFFD and stored: the claim is left out, and a
+	// literal U+FFFD is a valid claim.
+	bad := `{"subject":{"type":"identity","id":"` + botSpiffeID + `"},"action":{"name":"tools/call"},"resource":{"type":"tool","id":"chat.recv"},"context":{"agent":"x","gateway":"gw` + "\xff" + `"}}`
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, bad).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("a gateway claim with an invalid UTF-8 byte was stored")
+	}
+	req["context"].(map[string]any)["gateway"] = "gw\uFFFD"
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if r := lastForeign(t, f); r["gateway_claimed"] != "gw\uFFFD" {
+		t.Fatalf("a literal U+FFFD claim was not stored: %v", r["gateway_claimed"])
+	}
 	// The claim feeds no rule: the same call decided with, without and with another gateway gives the same decision,
 	// allowed or denied.
 	for _, tool := range []string{"chat.recv", "not.a.tool"} {
