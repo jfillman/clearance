@@ -147,12 +147,13 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `identity.subjects` (a new optional list of exact strings in the agent-definition schema) lists it.
   No definition, or two, is a deny (`unknown-agent`, `ambiguous-agent`). The agent's kind, tier ceiling, tools, repository
   and path scope and profile sections come from the definition; the clock is the core's.
-- **What is not evaluated.** The rules that read a gateway's session are skipped: `R001` (whose session it is: the
+- **What is not evaluated.** The rules that read a gateway's session are skipped, in that they cannot fire: they run
+  against a synthetic session the core builds for the call, with unreachable budgets. They are `R001` (whose session it is: the
   decision's session is made for the call, so the check would always pass), `R004` (session expiry), `R005`
   (breaker), `R009` (tool-call budget), `R010` (GitHub budget) and `R011` (pull-request budget). The record lists each
   in `skipped_rules` with the reason `foreign-profile`. Tiers, tripwires, tool grants, path, repository, service and
   field scope, policy bundles and their documents apply as for any call. A bundle's own rule that reads session state
-  reads a session with the definition's limits and nothing used.
+  reads that synthetic session (the definition's tier ceiling, tools, models, network and compute; budgets unreachable).
 - **A call that needs a person is refused**, as `approval-required`: a gateway that cannot wait cannot hold the call.
   `approval-required` is returned only for tools that wait on a person; today that is `human.request`, and the core
   escalates no other tool call to a person, so a gateway should not expect it anywhere else.
@@ -165,7 +166,9 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `subject-not-permitted`, `unknown-agent`, `ambiguous-agent`, `args-truncated`, `approval-required`, `not-recorded` (the
   decision could not be recorded, so it is a deny), or the name of the rule that refused (`tool-not-permitted`,
   `above-ceiling`, ...), which also gives `rule` (`R006`). An authentication failure stays 401 or 403: it is not a
-  decision, and the gateway's own fail-closed setting applies. The answer carries `decision_id` and `record` as the
+  decision, and the gateway's own fail-closed setting applies. So does a declared `Content-Length` over the 8 MiB cap:
+  it is a 413 before authentication and records nothing. A body over the cap with no declared length is a recorded
+  `unparsable-request` deny. The answer carries `decision_id` and `record` as the
   native one does; `context.spend` is empty.
 - **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (a refusal's code),
   `args_complete` (claimed: the gateway's statement), `gateway_claimed` (claimed: `context.gateway`, the calling gateway's identity as it says it, when the request has one; no rule reads it), `outcome_state: not-observed` (the gateway sees only the request)

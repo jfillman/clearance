@@ -114,3 +114,10 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   the foreign request's `context.gateway` in it (a plain string of at most 512 characters; anything else is left out
   and the decision is unchanged). It is claimed, never verified (the verified `caller` is the provider the core
   authenticated), and it feeds no rule and no control assertion.
+- **2026-12-22, the answer and the body cap, and the skipped rules (GW-2, review).** Decision 8 says every refusal is a
+  200 deny; that holds once the caller is authenticated and the body is read. A request that declares a `Content-Length`
+  over the route's cap (8 MiB) is refused with 413 before authentication and records nothing, like an authentication
+  failure: an unauthenticated caller must not be able to write records, and the gateway's own fail-closed setting
+  applies. A body over the cap with no declared length is read up to the cap and is a recorded `unparsable-request`
+  deny. In decision 4, "not evaluated" means the rules cannot fire on a foreign call: they run against a synthetic
+  session the core builds for it, with unreachable budgets, and the record lists them as skipped.
