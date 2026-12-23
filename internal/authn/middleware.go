@@ -19,7 +19,9 @@ func Bearer(r *http.Request) string {
 // Middleware authenticates every request skip does not exempt (the caller exempts /v1/github/webhook, which GitHub
 // signs, and /healthz and /readyz) and puts the Principal on its context. No token is 401
 // {"error":"a bearer token is required"}; a refused one is 401 {"error":"token not accepted"}, the two answers the
-// Python routes gave. Why a token was refused goes to the log at debug, never the token.
+// Python routes gave. Why a token was refused goes to the log at debug, never the token. A request with no token
+// but a verified client certificate (ClientCertificate, GW-5) is that certificate's principal; a certificate whose
+// identity cannot be read is a 401 {"error":"client certificate not accepted"} even beside a token.
 func Middleware(a Authenticator, skip func(*http.Request) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,8 +29,22 @@ func Middleware(a Authenticator, skip func(*http.Request) bool) func(http.Handle
 				next.ServeHTTP(w, r)
 				return
 			}
+			// A client certificate the listener verified against CLEARANCE_CLIENT_CA_FILE (GW-5). One whose identity cannot be
+			// read is refused whatever else the request carries: a bearer token does not rescue a bad certificate.
+			cert, haveCert, certErr := ClientCertificate(r)
+			if certErr != nil {
+				slog.DebugContext(r.Context(), "client certificate refused", "reason", certErr.Error(), "path", r.URL.Path)
+				unauthorized(w, `{"error":"client certificate not accepted"}`)
+				return
+			}
 			token := Bearer(r)
-			if token == "" {
+			switch {
+			case token != "":
+				// A bearer token is authenticated as before, certificate or not: a caller with a token is unaffected.
+			case haveCert:
+				next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), cert)))
+				return
+			default:
 				unauthorized(w, `{"error":"a bearer token is required"}`)
 				return
 			}

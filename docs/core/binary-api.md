@@ -185,9 +185,9 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 - **Operator note: the records rate.** An unparsable foreign request is recorded (a native one is a 400 with no record), so
   an authenticated gateway adds records at the rate it sends requests. The body is capped (8 MiB) and the caller is a
   registered provider, but there is no per-provider limit on this route yet.
-- **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2) is its
-  own work package, GW-5, and `clearance-extauthz` is GW-3. A foreign gateway authenticates as any provider does, with a
-  workload token the core accepts.
+- **Authentication.** A foreign gateway authenticates as any provider does, with a workload token the core accepts, or,
+  when `CLEARANCE_CLIENT_CA_FILE` is set, with a client certificate on the https listener whose URI SAN matches the
+  provider's `principals` ([tls.md](../tls.md#client-certificates); beta). `clearance-extauthz` is GW-3.
 
 ### Decisions, outcomes and records
 
