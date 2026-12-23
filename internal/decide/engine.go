@@ -135,6 +135,15 @@ func (e *Engine) Decide(ctx context.Context, req *EvaluationRequest) *Evaluation
 	return e.get().Decide(ctx, req)
 }
 
+// DecideProtocol is the decision for an MCP protocol method under the foreign profile (GW-7): req.Resource.ID is the
+// method, which the caller has checked with ProtocolMethod. It is decided as a tier 0 call that every agent may make,
+// by the same rules as any call, so a tripwire or a bundle's expression that names the method still denies it.
+func (e *Engine) DecideProtocol(ctx context.Context, req *EvaluationRequest) *EvaluationResponse {
+	r := *req
+	r.protocol = true
+	return e.get().Decide(ctx, &r)
+}
+
 // EvaluateActivation runs the rules over a raw activation (engine.EvaluateActivation).
 func (e *Engine) EvaluateActivation(ctx context.Context, raw *pycompat.Map) Decision {
 	return e.get().EvaluateActivation(ctx, raw)

@@ -52,6 +52,9 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 			"Send {subject: {type, id}, action: {name}, resource: {type, id}}; id and name are required."})
 		return
 	}
+	if fr.IsProtocolMethod() {
+		fr.Resource.ID = fr.Action.Name // the record's tool is the method, on a refusal too
+	}
 	if !prov.mayAssert(fr.Subject.ID) {
 		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{decide.ReasonSubjectNotAllow,
 			"this provider may not assert that agent identity", "Register the identity under the provider's subjects."})
@@ -66,13 +69,15 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{code, msg, hint})
 		return
 	}
-	if !fr.IsToolCall() {
+	protocol := fr.IsProtocolMethod()
+	if !fr.IsToolCall() && !protocol {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnsupported,
-			"the foreign profile decides " + decide.ActionToolsCall + " and " + decide.ActionToolCall + " only",
+			"the foreign profile decides " + decide.ActionToolsCall + " and " + decide.ActionToolCall + ", and the MCP methods initialize, ping, tools/list and notifications/*, only",
 			"Send action.name " + decide.ActionToolsCall + " with the tool's name as resource.id."})
 		return
 	}
-	if fr.ArgsTruncated && (decide.NeedsArguments(eng.Tool(fr.Resource.ID)) || eng.ReadsArguments()) {
+
+	if fr.ArgsTruncated && ((!protocol && decide.NeedsArguments(eng.Tool(fr.Resource.ID))) || eng.ReadsArguments()) {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
 			"the gateway sent only part of the call's arguments, and a rule needs them",
 			"Raise the gateway's body limit for this route, or send the arguments whole."})
@@ -83,8 +88,12 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnknownAgent, "the agent's definition could not be read", ""})
 		return
 	}
-	resp := eng.Decide(r.Context(), req)
-	if resp.Decision && decide.WaitsOnPerson(req.Resource.ID) {
+	decideFn := eng.Decide
+	if protocol {
+		decideFn = eng.DecideProtocol
+	}
+	resp := decideFn(r.Context(), req)
+	if resp.Decision && !protocol && decide.WaitsOnPerson(req.Resource.ID) {
 		resp.Decision = false
 		resp.Context.Rule, resp.Context.Name = "", ""
 		resp.Context.Message = "the call waits for a person's answer, which this gateway cannot hold it open for"
