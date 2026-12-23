@@ -209,12 +209,53 @@ func reportDecided(out, head, detailsURL string, resp *response, a *author, pack
 	}
 	note, ok := bundleNote(packet, resp, a)
 	vw, vok := verifyWords(verifyExit)
+	if !ok || !vok {
+		// The evidence is the point of the gate: a bundle that does not verify, or has no record of this change, is
+		// not a clean tier, so the title says so first (the conclusion stays neutral: the gate only warns).
+		title = "evidence did not verify: " + title
+	}
 	fmt.Fprintf(&b, "- **Evidence bundle:** artifact %s. `clearance verify`: %s. %s%s", code(artifact), vw, strings.ToUpper(note[:1]), note[1:])
 	if !ok || !vok {
 		b.WriteString(" (CHECK THE BUNDLE)")
+		b.WriteString("\n\n**The evidence did not verify.** The tier above is the core's decision; the bundle that should prove it does not stand up.")
+		for _, e := range verifyErrors(filepath.Join(out, "verify.txt")) {
+			fmt.Fprintf(&b, "\n- `clearance verify`: %s", e)
+		}
+		if !ok {
+			fmt.Fprintf(&b, "\n- The bundle: %s", note)
+		}
 	}
 	b.WriteString("\n\nThe gate ran from the base branch's workflow and binary; it read this pull request through the GitHub API and never ran its code. See `docs/self-gate.md`.\n")
 	return writeCheck(out, head, detailsURL, title, b.String())
+}
+
+// verifyErrors is what `clearance verify` said failed, from its output: each [FAIL] line and the "- " problems under it.
+func verifyErrors(path string) []string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return []string{"its output (verify.txt) is not in the bundle"}
+	}
+	var out []string
+	in := false
+	for _, l := range strings.Split(string(raw), "\n") {
+		t := strings.TrimSpace(l)
+		switch {
+		case strings.HasPrefix(t, "[FAIL]"):
+			in = true
+			out = append(out, strings.TrimSpace(strings.TrimPrefix(t, "[FAIL]")))
+		case in && strings.HasPrefix(t, "- "):
+			out = append(out, strings.TrimPrefix(t, "- "))
+		default:
+			in = false
+		}
+		if len(out) >= 10 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return []string{"it did not pass (no failing check was named; see verify.txt)"}
+	}
+	return out
 }
 
 // cell is code(s) for a table cell: a pipe would end the cell, even inside a code span, so it is escaped.

@@ -1,5 +1,6 @@
 # The packages `mkdocs build --strict` runs with in CI (.github/workflows/docs.yaml). Exact versions, as built and
-# checked together; Dependabot proposes the bumps (.github/dependabot.yml).
+# checked together; Dependabot proposes the bumps (.github/dependabot.yml), except mkdocs-material and
+# pymdown-extensions, which mkdocs-techdocs-core pins exactly: bump those with it.
 mkdocs==1.6.1
 mkdocs-techdocs-core==2.0.0
 mkdocs-material==9.8.2

@@ -70,3 +70,8 @@ updates:
     groups:
       docs:
         patterns: ["*"]
+    # mkdocs-techdocs-core pins these two exactly (2.0.0: mkdocs-material==9.8.2, pymdown-extensions==13.1.2), so a bump
+    # of either alone cannot install (#536). They move when techdocs-core does: bump all three together by hand.
+    ignore:
+      - dependency-name: mkdocs-material
+      - dependency-name: pymdown-extensions

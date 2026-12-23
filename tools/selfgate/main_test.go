@@ -451,3 +451,62 @@ func TestTableCellsEscapePipesAndOverflowIsNotTierZero(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+// AN-4: the packet was built in the same second as the registration and its window (to is exclusive, in whole seconds)
+// left the record out. A bundle with no records, or none of this change, is never a clean tier.
+func TestABundleWithoutThisChangesRecordIsNotACleanTier(t *testing.T) {
+	const verifyFailed = "Checks:\n  [FAIL] records: hashes and chain links: 1 problem(s) in 0 records\n      - the packet carries no records\n\nFAILED: the packet does not verify.\n"
+	resp := &response{ID: "ch-1", Tier: 2}
+	a := &author{Kind: "human", Login: "erin", CI: "pending"}
+	for name, lines := range map[string][]string{
+		"empty":          {},
+		"another change": {`{"tool":"deploy.request","agent":null,"change":{"id":"ch-2"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, pk := t.TempDir(), t.TempDir()
+			if len(lines) == 0 {
+				if err := os.MkdirAll(filepath.Join(pk, "evidence"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(pk, "evidence", "records.jsonl"), nil, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				writeRecords(t, pk, lines...)
+			}
+			if err := os.WriteFile(filepath.Join(out, "verify.txt"), []byte(verifyFailed), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := reportDecided(out, head, "", resp, a, pk, 1, "a"); err != nil {
+				t.Fatal(err)
+			}
+			var c checkRun
+			raw, _ := os.ReadFile(filepath.Join(out, "check.json"))
+			if err := json.Unmarshal(raw, &c); err != nil {
+				t.Fatal(err)
+			}
+			if c.Conclusion != "neutral" || !strings.HasPrefix(c.Output.Title, "evidence did not verify") {
+				t.Fatalf("%+v", c)
+			}
+			for _, want := range []string{"the packet carries no records", "CHECK THE BUNDLE", "no deploy.request record of change"} {
+				if !strings.Contains(c.Output.Summary, want) {
+					t.Errorf("summary lacks %q:\n%s", want, c.Output.Summary)
+				}
+			}
+		})
+	}
+}
+
+func TestAVerifiedBundleKeepsTheTierTitle(t *testing.T) {
+	out, pk := t.TempDir(), t.TempDir()
+	writeRecords(t, pk, `{"tool":"deploy.request","agent":null,"change":{"id":"ch-1"}}`)
+	if err := reportDecided(out, head, "", &response{ID: "ch-1", Tier: 1}, &author{Kind: "human", Login: "erin", CI: "pending"}, pk, 2, "a"); err != nil {
+		t.Fatal(err)
+	}
+	var c checkRun
+	raw, _ := os.ReadFile(filepath.Join(out, "check.json"))
+	_ = json.Unmarshal(raw, &c)
+	if !strings.HasPrefix(c.Output.Title, "tier 1") {
+		t.Fatalf("%q", c.Output.Title)
+	}
+}
