@@ -73,8 +73,8 @@ func TestTheGatewaysHeldKindsAreRecorded(t *testing.T) {
 		if r["hash"] != a.body["hash"] || r["boundary"] != "runtime" || r["provider"].(map[string]any)["name"] != "autopilot-gateway" {
 			t.Fatalf("%s: %v", kind, r)
 		}
-		if v := anyStrings(r["verified"]); !slices.Equal(v, []string{"provider", "ts"}) {
-			t.Errorf("%s: verified %v: everything but provider and ts is the provider's claim", kind, v)
+		if v := anyStrings(r["verified"]); !slices.Equal(v, []string{"caller", "provider", "ts"}) {
+			t.Errorf("%s: verified %v: everything but the caller, provider and ts is the provider's claim", kind, v)
 		}
 		for k, want := range rec {
 			if k == "tier" {
@@ -592,5 +592,36 @@ func TestPublishedDefinitionsSurviveARestart(t *testing.T) {
 	a := g.do("PUT", "/v1/definitions", gw, body).want(t, 200, "")
 	if fmt.Sprint(a.body["added"], a.body["changed"]) != "[] []" || len(g.records()) != m || m != n+1 {
 		t.Fatalf("%v: %d records, then %d", a.body, m, len(g.records()))
+	}
+}
+
+// GW-6: a record written through POST /v1/records carries the caller the core authenticated (the provider and the
+// principal), and it is verified. A caller the body names is not taken: the core sets it, or the body is refused.
+func TestRecordsStampTheVerifiedCaller(t *testing.T) {
+	f := memFixture(t)
+	f.do("POST", "/v1/records", gw, map[string]any{"provider": "autopilot-gateway", "kind": "session.open",
+		"record": map[string]any{"session": "s-9", "task_id": "t-9", "principal": "user:alice", "agent": "x", "result": "opened"}}).
+		want(t, 200, "")
+	r := f.last()
+	if r["tool"] != "session.open" {
+		t.Fatal(r)
+	}
+	if c, _ := r["caller"].(map[string]any); c["provider"] != "autopilot-gateway" || c["principal"] != gw {
+		t.Fatalf("caller: %v", r["caller"])
+	}
+	if !slices.Contains(anyStrings(r["verified"]), "caller") {
+		t.Errorf("caller is not verified: %v", r["verified"])
+	}
+	if slices.Contains(anyStrings(r["claimed"]), "caller") {
+		t.Errorf("caller is claimed: %v", r["claimed"])
+	}
+	// a body that names a caller never sets it: either refused, or the stored one is the authenticated one
+	res := f.do("POST", "/v1/records", gw, map[string]any{"provider": "autopilot-gateway", "kind": "session.open",
+		"record": map[string]any{"session": "s-10", "task_id": "t-10", "principal": "user:alice", "agent": "x", "result": "opened",
+			"caller": map[string]any{"provider": "autopilot-gateway", "principal": "gateways/other"}}})
+	if res.status == 200 {
+		if c, _ := f.last()["caller"].(map[string]any); c["principal"] != gw {
+			t.Fatalf("a client-supplied caller was stored: %v", c)
+		}
 	}
 }

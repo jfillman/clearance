@@ -320,7 +320,8 @@ recorded on `deploy.clear`, also claimed.
 
 One Identities-group field, additive (`x-clearance-revision` is 10; the `schema` string is unchanged): `caller`
 {`provider`, `principal`}. The core has always written it on the decision records of an evaluation (and on the records it
-writes for definitions, targets, protection and outcomes), and it is **verified**: it is the provider and the principal the
+writes for definitions, targets, protection and outcomes). Revision 10 adds it to every record written through `POST /v1/records`, so a
+gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
 core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
 (a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
 reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the

@@ -258,8 +258,15 @@ func ValidateSessionReaders(globs []string) error {
 			switch g[i] {
 			case '*', '?':
 			case '[':
-				if j := strings.IndexByte(g[i+1:], ']'); j >= 0 { // a class: its members are not literal
-					i += j + 1
+				j := i + 1
+				if j < len(g) && g[j] == '!' {
+					j++
+				}
+				if j < len(g) && g[j] == ']' { // a ] right after [ or [! is a member of the set, as in fnmatch
+					j++
+				}
+				if k := strings.IndexByte(g[j:], ']'); k >= 0 { // a class: its members are not literal
+					i = j + k
 				} else {
 					literal = true // an unclosed [ is a literal in fnmatch
 				}

@@ -824,6 +824,9 @@ may read:
   ([evidence.md](evidence.md#the-caller-of-a-decision-revision-10-gw-6)), not on the claimed `principal`. It is the
   task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
   opened is not, even when the person it ran for (`principal`) is the same;
+  A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
+  tasks it opens by either path. A second `session.open` of the same task by another gateway does not move the task: the
+  first open's caller keeps it;
 - **not a record with no `task_id`.** A refused `session.open` and a call made with no live session carry no `task_id`, so
   no task owns them and this role does not see them (an auditor does). A record written before the core recorded
   `caller` has no owner either;
@@ -833,7 +836,7 @@ may read:
   on-behalf-of header.
 
 A principal that is also an `auditor` keeps the auditor's read. A person is never a session reader. A glob of `*`, or one
-with no literal character (`?`, `[ab]`), would admit every caller or nearly so, and the api refuses to start with it
+with no literal character (`?`, `[ab]`, `[]a-z]`), would admit every caller or nearly so, and the api refuses to start with it
 (`api.sessionReaders` is refused at render too).
 
 A record's visibility is decided by its session's owner and agent, so a person never sees another team's agents'

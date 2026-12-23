@@ -34,6 +34,8 @@ func sessionReaderEvents() []store.Event {
 			"rule": "R002", "result": "denied", "caller": call("gateways/one")}),
 		// 7: a record written without a caller (an older one) is never owned by anyone
 		ev(map[string]any{"task_id": "t-old", "session": "s-old", "principal": "user:alice", "tool": "session.open"}),
+		// 8: a second open of t-a by another gateway: the task stays with the caller of the first open
+		open("t-a", "s-a-2", "gateways/two"),
 	}
 }
 
@@ -43,7 +45,7 @@ func withSessionReaders(globs ...string) option {
 
 func TestSessionReaderSeesOnlyTheTasksItOpened(t *testing.T) {
 	each(t, world{events: sessionReaderEvents()}, func(t *testing.T, h *harness) {
-		eqSeqs(t, "gateway one", seqs(mustJSON200(t, h, "/v1/evidence", "gw1", "")), 4, 1, 0)
+		eqSeqs(t, "gateway one", seqs(mustJSON200(t, h, "/v1/evidence", "gw1", "")), 8, 4, 1, 0)
 		eqSeqs(t, "gateway two", seqs(mustJSON200(t, h, "/v1/evidence", "gw2", "")), 3, 2)
 		eqSeqs(t, "gateway one, one session", seqs(mustJSON200(t, h, "/v1/evidence?session=s-a-child", "gw1", "")), 4)
 		eqSeqs(t, "gateway one asks for another's task", seqs(mustJSON200(t, h, "/v1/evidence?task=t-b", "gw1", "")))
@@ -54,7 +56,7 @@ func TestSessionReaderSeesOnlyTheTasksItOpened(t *testing.T) {
 		for _, p := range []string{"/v1/evidence/2", "/v1/evidence/3", "/v1/evidence/5", "/v1/evidence/6", "/v1/evidence/7"} {
 			h.status(t, 404, "GET", p, "gw1", "")
 		}
-		if c := h.ok("/v1/evidence/counts?by=tool", "gw1"); num(c["total"]) != 3 {
+		if c := h.ok("/v1/evidence/counts?by=tool", "gw1"); num(c["total"]) != 4 {
 			t.Errorf("gateway one's counts: %v", c)
 		}
 		if c := h.ok("/v1/evidence/counts?by=tool", "gw2"); num(c["total"]) != 2 {
@@ -119,7 +121,7 @@ func TestSessionReadersRefusedAtStartUp(t *testing.T) {
 		_, err := FromEnv(func(k string) string { return m[k] })
 		return err
 	}
-	for _, bad := range []string{"*", "?", "**", "*,gateways/one", "[a-z]*", " * ", "gateways/one,?*"} {
+	for _, bad := range []string{"*", "?", "**", "*,gateways/one", "[a-z]*", "[]a-zA-Z0-9]*", "[!]a]*", " * ", "gateways/one,?*"} {
 		if err := ok(bad); err == nil || !strings.Contains(err.Error(), "CLEARANCE_API_SESSION_READERS") {
 			t.Errorf("%q: %v", bad, err)
 		}
