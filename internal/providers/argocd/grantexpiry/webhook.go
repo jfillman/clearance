@@ -32,13 +32,17 @@ func ParseMode(s string) (Mode, error) {
 	return "", fmt.Errorf("grantexpiry: mode must be audit or enforce, not %q", s)
 }
 
-// AuditKey is the audit annotation's key in the response. The API server prefixes it with the webhook's name, and the
-// chart names the webhook clearance.hangar.io, so the audit log carries clearance.hangar.io/expired-grant.
+// AuditKey is the audit annotation's key in the response. The API server prefixes it with the webhook's name
+// (WebhookName, or product.Names.WebhookName at step 3), so the audit log carries <webhook name>/expired-grant.
 const AuditKey = "expired-grant"
 
-// WebhookName is the name the chart gives the webhook (a name needs three dot-separated segments; this one is the
-// prefix of the audit annotation).
-const WebhookName = "clearance.hangar.io"
+// WebhookName is the name the chart gives the webhook with no migration and through step 2 (a name needs three
+// dot-separated segments; this one is the prefix of the audit annotation). At step 3 the chart names it
+// product.Names.WebhookName(WebhookComponent), grant-expiry.<domain> (SEP-18): its audit annotations change only then.
+const WebhookName = product.LegacyDomain
+
+// WebhookComponent is the component part of the webhook's name under a product domain.
+const WebhookComponent = "grant-expiry"
 
 // Excluded are the resources the admission policy's matchConstraints.excludeResourceRules leave out (so the agent can
 // bootstrap a grant and the control plane keeps writing): the configuration's matchConditions leave the same out, and

@@ -56,30 +56,71 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 		}
 		s := string(out)
 		d := docs(t, out)
-		if len(d) != 6 {
-			t.Fatalf("step %d: %d documents", step, len(d))
+		// SEP-18: steps 1 and 2 add the legacy policy's copy for a namespace labelled only under the domain (two
+		// documents, last); step 3 adds the second binding of the protected-writes policy (after the first).
+		want := []string{"clearance-protected-writes.clearance.example", "clearance-protected-writes.clearance.example",
+			"clearance-argocd-limits.clearance.example", "clearance-argocd-limits.clearance.example",
+			"clearance-grant-writer.clearance.example", "clearance-grant-writer.clearance.example"}
+		if step == 3 {
+			want = append(want[:2], append([]string{"clearance-protected-writes-legacy-label.clearance.example"}, want[2:]...)...)
+		} else {
+			want = append(want, "clearance-protected-writes-domain-label.clearance.example", "clearance-protected-writes-domain-label.clearance.example")
 		}
 		names := []string{}
 		for _, x := range d {
 			names = append(names, get(x, "metadata", "name").(string))
 		}
-		want := "clearance-protected-writes.clearance.example clearance-protected-writes.clearance.example " +
-			"clearance-argocd-limits.clearance.example clearance-argocd-limits.clearance.example " +
-			"clearance-grant-writer.clearance.example clearance-grant-writer.clearance.example"
-		if strings.Join(names, " ") != want || get(d[1], "spec", "policyName") != "clearance-protected-writes.clearance.example" ||
-			get(d[3], "spec", "policyName") != "clearance-argocd-limits.clearance.example" ||
-			get(d[5], "spec", "policyName") != "clearance-grant-writer.clearance.example" {
+		if strings.Join(names, " ") != strings.Join(want, " ") || get(d[1], "spec", "policyName") != "clearance-protected-writes.clearance.example" {
 			t.Fatalf("step %d names: %v", step, names)
 		}
+		limits := d[2]
+		if step == 3 {
+			limits = d[3]
+			if get(d[2], "spec", "policyName") != "clearance-protected-writes.clearance.example" {
+				t.Fatalf("step 3: the legacy label's binding is not the policy's: %v", d[2])
+			}
+		}
+		main := s
+		if step <= 2 {
+			main = s[:strings.Index(s, "# SEP-18 steps 1 and 2")]
+		}
 		if get(d[0], "spec", "paramKind", "apiVersion") != "clearance.example/v1" ||
-			!strings.Contains(s, `'clearance.example/rendered' in variables.ann`) || strings.Contains(s, "clearance.hangar.io/rendered") ||
-			!strings.Contains(s, `matchLabels: {clearance.example/active: "true"}`) || strings.Count(s, `apiGroups: ["clearance.example"]`) != 2 ||
-			strings.Count(s, `{apiGroups: ["clearance.hangar.io"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}`) != 1 {
+			!strings.Contains(main, `'clearance.example/rendered' in variables.ann`) || strings.Contains(main, "clearance.hangar.io/rendered") ||
+			!strings.Contains(main, `matchLabels: {clearance.example/active: "true"}`) || strings.Count(main, `apiGroups: ["clearance.example"]`) != 2 ||
+			strings.Count(main, `{apiGroups: ["clearance.hangar.io"], apiVersions: ["*"], operations: ["*"], resources: [clearancegrants, clearancegrants/status]}`) != 1 {
 			t.Fatalf("step %d: the names are not all the product domain's:\n%s", step, s)
 		}
-		// The namespace selector stays the legacy label (not migrated in N-7).
-		if !strings.Contains(s, `matchLabels: {clearance.hangar.io/protected: "true"}`) {
-			t.Fatalf("step %d: namespace selector", step)
+		// SEP-18: a namespace labelled protected under either key is protected (fail closed).
+		sel := func(x map[string]any, path ...string) string { return fmt.Sprint(get(x, path...)) }
+		if step <= 2 {
+			if got := sel(d[0], "spec", "matchConstraints", "namespaceSelector"); got != "map[matchLabels:map[clearance.hangar.io/protected:true]]" {
+				t.Fatalf("step %d: the domain's policy selects %s", step, got)
+			}
+			cp, cb := d[6], d[7]
+			if got := sel(cp, "spec", "matchConstraints", "namespaceSelector"); got != "map[matchExpressions:[map[key:clearance.hangar.io/protected operator:NotIn values:[true]]] matchLabels:map[clearance.example/protected:true]]" {
+				t.Fatalf("step %d: the copy selects %s", step, got)
+			}
+			if get(cp, "spec", "paramKind", "apiVersion") != "clearance.hangar.io/v1" || get(cb, "spec", "policyName") != "clearance-protected-writes-domain-label.clearance.example" ||
+				sel(cb, "spec", "paramRef", "selector") != "map[matchLabels:map[clearance.hangar.io/active:true]]" ||
+				!strings.Contains(sel(cp, "spec", "variables"), "'clearance.hangar.io/rendered'") {
+				t.Fatalf("step %d: the copy is not the legacy policy: %v %v", step, cp, cb)
+			}
+		} else {
+			if get(d[0], "spec", "matchConstraints", "namespaceSelector") != nil ||
+				sel(d[1], "spec", "matchResources", "namespaceSelector") != "map[matchLabels:map[clearance.example/protected:true]]" ||
+				sel(d[2], "spec", "matchResources", "namespaceSelector") != "map[matchExpressions:[map[key:clearance.example/protected operator:NotIn values:[true]]] matchLabels:map[clearance.hangar.io/protected:true]]" ||
+				sel(d[1], "spec", "paramRef") != sel(d[2], "spec", "paramRef") {
+				t.Fatalf("step 3: the bindings: %v %v", d[1], d[2])
+			}
+		}
+		// The wait Job's label is taken under either prefix.
+		if !strings.Contains(main, "'clearance.example/injected' in object.metadata.labels") || !strings.Contains(main, "'clearance.hangar.io/injected' in object.metadata.labels") {
+			t.Fatalf("step %d: the wait Job's label", step)
+		}
+		// CF-24: the Argo CD limits policy has no param and no stamp; SEP-18: it reads the protected label under both.
+		if lc := get(limits, "spec", "matchConditions").([]any); len(lc) != 1 || get(limits, "spec", "paramKind") != nil ||
+			!strings.Contains(fmt.Sprint(get(limits, "spec", "variables")), "['clearance.example/protected', 'clearance.hangar.io/protected']") {
+			t.Fatalf("step %d: the limits policy: %v", step, get(limits, "spec", "variables"))
 		}
 		conds := get(d[0], "spec", "matchConditions").([]any)
 		deferred := false
@@ -87,11 +128,6 @@ func TestThePolicyUnderTheProductDomain(t *testing.T) {
 			if c.(map[string]any)["name"] == "product-domain-stamp" {
 				deferred = true
 			}
-		}
-		// CF-24: the Argo CD limits policy has no param and no stamp: its copy is unchanged but for its name.
-		if lc := get(d[2], "spec", "matchConditions").([]any); len(lc) != 1 || get(d[2], "spec", "paramKind") != nil ||
-			!strings.Contains(fmt.Sprint(get(d[2], "spec", "variables")), "'clearance.hangar.io/protected'") {
-			t.Fatalf("step %d: the limits policy changed beyond its name: %v", step, lc)
 		}
 		nf := get(d[1], "spec", "paramRef", "parameterNotFoundAction")
 		if step <= 2 && (!deferred || nf != "Allow") {

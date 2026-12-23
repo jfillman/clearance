@@ -87,6 +87,8 @@ func seedEvent(r *client.RecordRequest, at time.Time) (store.Event, error) {
 		}
 	}
 	ev["ts"], ev["tool"], ev["boundary"] = evidence.ISO(at), r.Kind, "deployment"
+	// the core stamps the authenticated caller on every record written through /v1/records (GW-6)
+	ev["caller"] = map[string]any{"provider": providerName, "principal": loadCluster + "/" + loadAccount}
 	if r.Kind == kindObservation {
 		ev["coverage"], ev["completeness_supported"] = evidence.CoverageObservedNotAttributed, false
 	} else {
@@ -98,7 +100,7 @@ func seedEvent(r *client.RecordRequest, at time.Time) (store.Event, error) {
 // seedWriter seals a seeded record as the core seals the load provider's of that kind.
 func seedWriter(kind string) evidence.Writer {
 	return evidence.Writer{Provider: evidence.Provider{Name: providerName, Version: providerVersion},
-		Verified: map[string]bool{"provider": true, "ts": true, "completeness_supported": kind == kindObservation}}
+		Verified: map[string]bool{"provider": true, "ts": true, "caller": true, "completeness_supported": kind == kindObservation}}
 }
 
 // answer is one write: "" in failed when it was answered 200 with a new record.

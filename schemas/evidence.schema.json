@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 10,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 11,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -210,6 +210,26 @@
       ],
       "x-clearance-group": "identities",
       "description": "The authenticated caller: a workload, a person (user:<login>), an App installation (app:<id>), a pin (pin:<ns>/<xr>) or policy."
+    },
+    "caller": {
+      "type": "object",
+      "required": [
+        "provider",
+        "principal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The registered provider the authenticated caller is."
+        },
+        "principal": {
+          "type": "string",
+          "description": "The caller's principal id, as the core authenticated it."
+        }
+      },
+      "x-clearance-group": "identities",
+      "description": "Revision 11 (GW-6): who called the core to record this decision, as the core authenticated them: the provider and the principal. Verified: the core sets it from the authenticated request, never from the body, on every decision record it makes from an evaluation and on every record written through POST /v1/records (so a gateway's session.open carries it). It differs from `principal`, which is the subject the decision is about and may be a person a gateway acts for. The session-reader role of the evidence API keys on it: a task belongs to the caller of its first session.open record."
     },
     "agent": {
       "type": [

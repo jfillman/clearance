@@ -1,0 +1,94 @@
+name: self-gate
+# Clearance gates its own pull requests, in Warn (docs/self-gate.md): a check named `self-gate`, conclusion neutral, that
+# says what tier the core gives the pull request and why, and an evidence bundle `clearance verify` reads offline.
+# It never blocks a merge and is not a required check.
+#
+# Why pull_request_target. A plain `pull_request` trigger runs the workflow file of the pull request's own merge commit,
+# so a pull request could edit this file (or the binary it builds) and be judged by what it wrote. `pull_request_target`
+# runs the copy on the base branch. This workflow therefore checks out the base branch only, and never checks out, builds
+# or runs anything the pull request contains: it reads the pull request through the GitHub API (collect.sh) as data.
+# Every value that comes from the pull request (titles, trailers, branch and file names, logins) is parsed by
+# tools/selfgate and never interpolated into a `run:` script; the few values the workflow itself passes are numbers and
+# commit SHAs, and go through `env:`. The job's token is read-only except for writing the check, and there are no secrets.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+# Nothing at the workflow level; the job asks for exactly what it uses.
+permissions: {}
+concurrency:
+  group: self-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  HELM_VERSION: v3.21.3
+  KIND_VERSION: v0.33.0
+  KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+jobs:
+  # The job's own name is not `self-gate`: that is the name of the check this workflow posts.
+  self-gate-job:
+    # GitHub gives a Dependabot-triggered run a read-only token whatever `permissions:` says, so it cannot post the check.
+    # `edited` also fires for a title or body edit, which changes nothing the gate reads; only a change of base branch
+    # (which changes the diff while the head stays) re-runs it.
+    if: github.actor != 'dependabot[bot]' && (github.event.action != 'edited' || github.event.changes.base != null)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: write
+    steps:
+      # The base branch at the time of the event (github.sha of a pull_request_target run), never the pull request's head.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+          # No cache: a cache this run saved could be read by a later run of another pull request.
+          cache: false
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      # Builds the core from this checkout, installs it in kind the way chart.yaml's install job does, registers the pull
+      # request as a change and writes check.json and bundle/. It exits 0 whatever happened: a failed stage becomes a
+      # check that says "no decision", not a red job.
+      - id: gate
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORK: ${{ runner.temp }}/self-gate
+          ARTIFACT_NAME: self-gate-evidence-${{ github.event.pull_request.number }}
+        run: tools/selfgate/gate.sh
+      - name: Upload the evidence bundle
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: self-gate-evidence-${{ github.event.pull_request.number }}
+          path: ${{ runner.temp }}/self-gate/bundle
+          if-no-files-found: ignore
+          retention-days: 30
+      # The check: neutral, always. When the gate step died before it wrote one, a "no decision" check is written here.
+      - name: Post the self-gate check
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORK: ${{ runner.temp }}/self-gate
+        run: |
+          set -euo pipefail
+          mkdir -p "$WORK/bundle"
+          if [ ! -s "$WORK/check.json" ]; then
+            # Inline, so that a checkout that failed (no tools/selfgate) still gets a check. Keep in step with fallback.sh.
+            jq -n --arg head "$HEAD_SHA" '{
+              name: "self-gate", head_sha: $head, status: "completed", conclusion: "neutral",
+              output: {title: "no decision this time",
+                       summary: "The self-gate could not reach a decision: the gate did not finish; see the workflow run'"'"'s log\n\nThis check only warns. It never blocks a merge and is not a required check."}}' \
+              > "$WORK/check.json"
+          fi
+          gh api --method POST "repos/$REPO/check-runs" --input "$WORK/check.json" --jq '.html_url'

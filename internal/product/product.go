@@ -260,14 +260,86 @@ func (m Migration) RemoveLegacy() bool { return m.Active() && m.Step == Step3 }
 
 // StampKeys are the annotation keys an object's stamp may be read from, the primary's first: a reader takes the
 // first that is set. With no migration it is the one legacy key.
-func (m Migration) StampKeys(name string) []string {
+func (m Migration) StampKeys(name string) []string { return m.ReadKeys(name) }
+
+// ReadNames are the names a reader takes a gate key under, the primary's first (Primary): with no migration the legacy
+// names alone; with a domain both, at every step (SEP-18, D-1): the legacy names first at step 1, the domain's from
+// step 2. A value read under the legacy names at step 3 is a deprecated read (LegacyReadDeprecated).
+func (m Migration) ReadNames() []Names {
 	if !m.Active() {
-		return []string{Names{}.Key(name)}
+		return []Names{{}}
 	}
 	if m.Step >= Step2 {
-		return []string{m.Names.Key(name), Names{}.Key(name)}
+		return []Names{m.Names, {}}
 	}
-	return []string{Names{}.Key(name), m.Names.Key(name)}
+	return []Names{{}, m.Names}
+}
+
+// WriteNames are the names a writer sets a gate key under (SEP-18, D-1): the legacy names with no migration and at
+// step 1, both at step 2 (the domain's first), the domain's alone at step 3.
+func (m Migration) WriteNames() []Names {
+	switch {
+	case !m.Active() || m.Step <= Step1:
+		return []Names{{}}
+	case m.Step == Step2:
+		return []Names{m.Names, {}}
+	}
+	return []Names{m.Names}
+}
+
+// ReadKeys are ReadNames' keys for the label or annotation name (Names.Key).
+func (m Migration) ReadKeys(name string) []string { return keysOf(m.ReadNames(), name) }
+
+// WriteKeys are WriteNames' keys for the label or annotation name (Names.Key).
+func (m Migration) WriteKeys(name string) []string { return keysOf(m.WriteNames(), name) }
+
+func keysOf(ns []Names, name string) []string {
+	out := make([]string, len(ns))
+	for i, n := range ns {
+		out[i] = n.Key(name)
+	}
+	return out
+}
+
+// LegacyReadDeprecated reports whether a value read under the legacy names is a deprecated read: at step 3, where
+// nothing writes them any more (deprecation item D-legacy-gate-keys, docs/deprecations.md). Reads still accept them.
+func (m Migration) LegacyReadDeprecated() bool { return m.Active() && m.Step == Step3 }
+
+// Lookup reads the gate key name from kv (an object's labels or annotations) under ReadKeys: the value of the first key
+// that is set. deprecated reports a value that came from the legacy key at step 3 (LegacyReadDeprecated).
+func (m Migration) Lookup(kv map[string]string, name string) (v string, deprecated bool) {
+	for i, k := range m.ReadKeys(name) {
+		if x, ok := kv[k]; ok && x != "" {
+			return x, m.LegacyReadDeprecated() && i > 0
+		}
+	}
+	return "", false
+}
+
+// LookupTrue reports whether the gate key name is "true" in kv under any of ReadKeys: a key that turns protection on
+// is read fail closed, so a "true" under either prefix wins over anything else under the other. deprecated reports
+// that only the legacy key said "true" at step 3.
+func (m Migration) LookupTrue(kv map[string]string, name string) (on, deprecated bool) {
+	for i, k := range m.ReadKeys(name) {
+		if kv[k] == "true" {
+			return true, m.LegacyReadDeprecated() && i > 0
+		}
+	}
+	return false, false
+}
+
+// ComponentKey is a label or annotation key a component of the product owns under its own prefix:
+// component + "." + Group() + "/" + name (observe-k8s.D/beat).
+func (n Names) ComponentKey(component, name string) string { return component + "." + n.Key(name) }
+
+// WebhookName is the name of an admission webhook of the product. A webhook's name needs three or more dot-separated
+// segments, and the API server prefixes the webhook's audit annotations with it: the legacy names keep the legacy
+// domain itself, which has three; a domain's is component + "." + D (grant-expiry.D), which has three for every D.
+func (n Names) WebhookName(component string) string {
+	if n.Legacy() {
+		return LegacyDomain
+	}
+	return component + "." + n.Domain
 }
 
 // FormerReleaseAnnotation is the chart annotation the Argo CD plugin read for a release id when no setting named one,

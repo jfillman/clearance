@@ -4,8 +4,7 @@
 NOTICE 1
 brand/clearance-slack-icon.svg 1
 charts/clearance-argocd-agent/files/clearancegrant-crd.yaml 4
-charts/clearance-argocd-agent/templates/deployment.yaml 1
-charts/clearance-argocd-agent/templates/grant-expiry.yaml 4
+charts/clearance-argocd-agent/templates/grant-expiry.yaml 1
 charts/clearance-argocd-agent/templates/rbac.yaml 1
 charts/clearance-argocd-agent/values.yaml 4
 charts/clearance-observe-k8s/templates/product-domain.yaml 1
@@ -23,15 +22,10 @@ internal/providers/argocd/agent/merged.go 3
 internal/providers/argocd/agent/optin.go 2
 internal/providers/argocd/agent/protect.go 1
 internal/providers/argocd/agent/types.go 13
-internal/providers/argocd/agent/waitjob.go 1
 internal/providers/argocd/grantexpiry/decide.go 2
-internal/providers/argocd/grantexpiry/webhook.go 3
+internal/providers/argocd/grantexpiry/webhook.go 1
 internal/providers/observe-k8s/auditpolicy/policy.go 1
-internal/providers/observe-k8s/collector/collector.go 2
-internal/providers/observe-k8s/collector/health.go 1
 internal/providers/observe-k8s/receiver/receiver.go 2
-providers/argocd/agent/cmd/argocd-agent/main.go 1
-providers/argocd/cmp/job.go 3
 providers/argocd/cmp/objects.go 4
 providers/argocd/crd/admission.yaml 9
 providers/argocd/crd/clearancegrant-crd.yaml 4

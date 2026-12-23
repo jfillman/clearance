@@ -33,16 +33,16 @@ spec:
   ignoreApplicationDifferences:
     - jsonPointers: [/spec/source, /spec/sources]
   preservedFields:
-    annotations: [clearance.hangar.io/switched]
+    annotations: [<domain>/switched]   # the key the migration step writes (step 1: the legacy prefix's; step 2: either)
   template:
     metadata:
       annotations:
-        clearance.hangar.io/protect: "true"     # the opt-in itself lives in the template, not on the generated Application
+        <domain>/protect: "true"     # the opt-in itself lives in the template, not on the generated Application
 ```
 
 `RespectIgnoreDifferences=true` matters: `ignoreDifferences` alone only hides the difference from the comparison, and any sync of
-the parent would still write the original over the switched source. The annotation `clearance.hangar.io/switched` is not in git, so
-Argo CD leaves it alone; the `clearance.hangar.io/protect` annotation, if it is in git, is not ignored and stays what git says.
+the parent would still write the original over the switched source. The annotation `<domain>/switched` is not in git, so
+Argo CD leaves it alone; the `<domain>/protect` annotation, if it is in git, is not ignored and stays what git says.
 
 **An ApplicationSet needs one more entry, and its annotations are not the app-of-apps's.** An app-of-apps leaves an annotation that
 is not in git alone. An ApplicationSet does not: its controller sets a generated Application's annotations to the template's
