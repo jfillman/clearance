@@ -13,7 +13,7 @@ component: agent-path
 
 ## The ext\_authz adapter (GW-3)
 
-Beta; [ADR 0009](adr/0009-foreign-enforcement-points.md) decision 2. `clearance-extauthz` is an image of its own, built
+Beta; [ADR 0009](../adr/0009-foreign-enforcement-points.md) decision 2. `clearance-extauthz` is an image of its own, built
 from its own Go module (`extauthz/`, with its own `go.mod`), so the core's binary and `go.mod` take no Envoy or gRPC
 dependency. It serves `envoy.service.auth.v3.Authorization/Check`, maps each `CheckRequest` to the foreign profile above,
 asks the core, and maps the answer back. It keeps no state and holds no key; it authenticates to the core as a provider
