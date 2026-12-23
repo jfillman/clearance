@@ -15,8 +15,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
 )
 
 // pki writes a private CA and a leaf for 127.0.0.1 into dir and returns the file paths.
@@ -179,5 +182,79 @@ func TestListenerFromEnv(t *testing.T) {
 func TestListenRefusesAnUnreadableCertificate(t *testing.T) {
 	if _, err := (Listener{Addr: "127.0.0.1:0", CertFile: "/nope.crt", KeyFile: "/nope.key"}).Listen(); err == nil {
 		t.Fatal("a missing certificate must stop the start")
+	}
+}
+
+// GW-5: client certificates. The listener asks for one when a client CA file is set, verifies it against that file only,
+// and lets a caller with none through.
+func TestClientCertificateIsVerifiedAgainstTheClientCAOnly(t *testing.T) {
+	dir := t.TempDir()
+	srvCA, clientCA, otherCA := tlstest.NewCA(t, "server"), tlstest.NewCA(t, "clients"), tlstest.NewCA(t, "other")
+	crt, key := srvCA.WriteServer(t, dir)
+	addr := serve(t, Listener{Addr: "127.0.0.1:0", CertFile: crt, KeyFile: key, ClientCAFile: clientCA.WriteFile(t, dir, "client-ca.pem")})
+	const id = "spiffe://example.org/ns/gw/sa/edge"
+	good := clientCA.Issue(t, tlstest.Leaf{URIs: []string{id}})
+	expired := clientCA.Issue(t, tlstest.Leaf{URIs: []string{id}, NotBefore: time.Now().Add(-2 * time.Hour), NotAfter: time.Now().Add(-time.Hour)})
+	foreign := otherCA.Issue(t, tlstest.Leaf{URIs: []string{id}})
+	serverOnly := clientCA.Issue(t, tlstest.Leaf{URIs: []string{id}, Server: true})
+	for name, tc := range map[string]struct {
+		certs []tls.Certificate
+		ok    bool
+	}{
+		"a certificate of the client CA":           {[]tls.Certificate{good}, true},
+		"no certificate (a bearer-token caller)":   {nil, true},
+		"a certificate of another CA":              {[]tls.Certificate{foreign}, false},
+		"an expired certificate":                   {[]tls.Certificate{expired}, false},
+		"a certificate that is not for clientAuth": {[]tls.Certificate{serverOnly}, false},
+	} {
+		cfg := srvCA.ClientConfig(tc.certs...)
+		_, err := get(addr, cfg)
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: err = %v, want ok=%v", name, err, tc.ok)
+		}
+	}
+}
+
+func TestWithoutAClientCAFileNoCertificateIsRequested(t *testing.T) {
+	dir := t.TempDir()
+	srvCA, clientCA := tlstest.NewCA(t, "server"), tlstest.NewCA(t, "clients")
+	crt, key := srvCA.WriteServer(t, dir)
+	var asked atomic.Bool
+	ln, err := (Listener{Addr: "127.0.0.1:0", CertFile: crt, KeyFile: key}).Listen()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Store(len(r.TLS.PeerCertificates) > 0)
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() { _ = srv.Close() })
+	cfg := srvCA.ClientConfig(clientCA.Issue(t, tlstest.Leaf{URIs: []string{"spiffe://example.org/x"}}))
+	if _, err := get(ln.Addr().String(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if asked.Load() {
+		t.Error("the listener took a client certificate with no client CA file set")
+	}
+}
+
+func TestAClientCAFileThatCannotBeUsedStopsTheStart(t *testing.T) {
+	dir := t.TempDir()
+	srvCA := tlstest.NewCA(t, "server")
+	crt, key := srvCA.WriteServer(t, dir)
+	empty := filepath.Join(dir, "empty.pem")
+	junk := filepath.Join(dir, "junk.pem")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(junk, []byte("not a certificate"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range map[string]string{"missing": filepath.Join(dir, "nope.pem"), "empty": empty, "junk": junk, "a directory": dir} {
+		ln, err := (Listener{Addr: "127.0.0.1:0", CertFile: crt, KeyFile: key, ClientCAFile: f}).Listen()
+		if err == nil {
+			_ = ln.Close()
+			t.Errorf("%s: the listener started", name)
+		}
 	}
 }

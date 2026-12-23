@@ -44,6 +44,30 @@ self-signed Issuer, a CA Certificate and a CA Issuer; the install needs nothing 
 `tls.certManager.issuerRef`, an existing Issuer or ClusterIssuer such as a shared cluster CA. No Secret is made by hand. With
 `tls.certManager.enabled: false`, name your own `kubernetes.io/tls` Secrets in `tls.existingSecrets`.
 
+## Client certificates
+
+Beta (ADR 0009 decision 2). A gateway that calls the core directly, such as an AuthZEN 1.0 client, can authenticate with a
+client certificate instead of a workload token. Off by default.
+
+| Setting | Environment | Meaning |
+|---|---|---|
+| `tls.clientCAConfigMap` | `CLEARANCE_CLIENT_CA_FILE` (`/etc/clearance/client-ca/ca.pem`) | the name of a ConfigMap in the release namespace holding, under `ca.pem`, the PEM bundle of the CAs whose client certificates the core accepts. Needs `tls.enabled`. The core only: the API reads no client certificates. |
+
+- The https listener asks for a certificate and verifies it against that bundle alone: not the system roots, and not the
+  chart's own server CA unless you put it in the bundle (it signs servers, so you should not). The certificate must be valid
+  now and allow client authentication.
+- A verified certificate's single URI SAN is the caller's principal (`spiffe://<trust-domain>/...`), matched against the
+  registered providers' `principals` like any other, and recorded as the `caller.principal` of the records it writes. No header
+  can state it: the identity is read from the TLS connection only. A certificate with no URI SAN, with two, or whose URI is not
+  `scheme://authority/...` is refused with 401 (the last keeps a certificate from naming a `user:` or `<ns>/<sa>` principal).
+- A certificate that does not verify (another CA, expired, wrong key usage) fails the TLS handshake. There is no fallback to a
+  token for a certificate that was presented and refused.
+- A caller that sends no certificate authenticates by bearer token, unchanged. A bearer token beside a good certificate is
+  authenticated as the token.
+- A CA file that is set but unreadable, or holds no certificate, stops the core at start. The file is read once at start: change
+  the ConfigMap, then restart the core.
+- Plain http never reads a certificate.
+
 ## The grant-expiry webhook's certificate
 
 The agent chart's grant-expiry webhook (`charts/clearance-argocd-agent`, `grantExpiry`; [gate.md](gate/argo-agent.md#the-grant-expiry-webhook-i-44-built))
