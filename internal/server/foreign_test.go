@@ -533,6 +533,38 @@ func TestATruncatedBodyIsRefusedWhenABundleChecksArguments(t *testing.T) {
 	}
 }
 
+// varsBundle has a tool that takes no arguments and a var that reads them, but no arg_checks: a truncated body hides the
+// argument the var looks for, so the call must be refused all the same.
+const varsBundle = `{"apiVersion": "clearance.policy/v1", "name": "peekvars", "version": "1.0.0",
+ "tools": [{"name": "test.peek", "tier": 0, "description": "peeks", "required_args": [], "github_cost": 0, "target": "none",
+   "propose_only": false, "writes_files": false, "reads_repo": false, "receipt": []}],
+ "vars": [{"name": "has_x", "type": "bool", "expr": "'x' in args"}]}`
+
+func TestATruncatedBodyIsRefusedWhenABundleHasOnlyVars(t *testing.T) {
+	dir := t.TempDir()
+	for name, doc := range map[string]string{"peeker.yaml": peekerYAML, "vars.json": varsBundle} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := server.ParseProviders(foreignProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(t, "")
+	cfg.Providers, cfg.AgentsDir, cfg.AuthzenPublicURL = ps, dir, "https://clearance.example"
+	cfg.Policy.Files = []string{filepath.Join(dir, "vars.json")}
+	f := newFixture(t, cfg)
+	const peeker = "spiffe://example.org/ns/agents/sa/peeker"
+	if a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args": map[string]any{"y": 1}})); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args_truncated": true}))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
+		t.Fatal("a truncated call passed a bundle whose var reads the arguments", a.status, a.body)
+	}
+}
+
 func TestAnOutcomeOnAForeignDecisionKeepsThePrincipalClaimed(t *testing.T) {
 	f := foreignFixture(t)
 	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))

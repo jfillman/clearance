@@ -123,7 +123,7 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   deny. In decision 4, "not evaluated" means the rules cannot fire on a foreign call: they run against a synthetic
   session the core builds for it, with unreachable budgets, and the record lists them as skipped.
 - **2026-12-23, truncated calls and outcomes (GW-2, review).** Decision 6: a truncated body is also refused
-  (`args-truncated`) when any loaded policy bundle has `arg_checks`, whatever the tool, because the checks read the
-  arguments and their `when` is a CEL expression the core cannot scope to a tool without running it. An outcome recorded
+  (`args-truncated`) when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression, whatever the tool, because
+  `args` is in scope for all three and the core cannot scope a CEL expression to a tool without running it. An outcome recorded
   on a foreign decision (`POST /v1/decisions/{id}/outcome`) keeps the `principal` claimed: it is copied from the
   decision, and it is still what the gateway asserted.

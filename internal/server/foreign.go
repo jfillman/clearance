@@ -72,7 +72,7 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 			"Send action.name " + decide.ActionToolsCall + " with the tool's name as resource.id."})
 		return
 	}
-	if fr.ArgsTruncated && (decide.NeedsArguments(eng.Tool(fr.Resource.ID)) || eng.HasArgChecks()) {
+	if fr.ArgsTruncated && (decide.NeedsArguments(eng.Tool(fr.Resource.ID)) || eng.ReadsArguments()) {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
 			"the gateway sent only part of the call's arguments, and a rule needs them",
 			"Raise the gateway's body limit for this route, or send the arguments whole."})

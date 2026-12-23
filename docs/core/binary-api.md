@@ -158,8 +158,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `approval-required` is returned only for tools that wait on a person; today that is `human.request`, and the core
   escalates no other tool call to a person, so a gateway should not expect it anywhere else.
 - **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
-  reads a repository, writes files or targets an environment), or when any loaded policy bundle has `arg_checks` (their
-  `when` cannot be told apart from the tool alone, so it fails closed), the decision is a deny, `args-truncated`. The record's
+  reads a repository, writes files or targets an environment), or when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression (they read `args`, and
+  which tools they apply to cannot be told from the tool alone, so it fails closed), the decision is a deny, `args-truncated`. The record's
   `args_complete` says `false` either way.
 - **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
   `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request
