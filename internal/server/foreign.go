@@ -66,11 +66,15 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{code, msg, hint})
 		return
 	}
-	if !fr.IsToolCall() {
+	protocol := fr.IsProtocolMethod()
+	if !fr.IsToolCall() && !protocol {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnsupported,
-			"the foreign profile decides " + decide.ActionToolsCall + " and " + decide.ActionToolCall + " only",
+			"the foreign profile decides " + decide.ActionToolsCall + " and " + decide.ActionToolCall + ", and the MCP methods initialize, ping, tools/list and notifications/*, only",
 			"Send action.name " + decide.ActionToolsCall + " with the tool's name as resource.id."})
 		return
+	}
+	if protocol {
+		fr.Resource.ID = fr.Action.Name // the record's tool: the method decided
 	}
 	if fr.ArgsTruncated && (decide.NeedsArguments(eng.Tool(fr.Resource.ID)) || eng.ReadsArguments()) {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
@@ -83,8 +87,12 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonUnknownAgent, "the agent's definition could not be read", ""})
 		return
 	}
-	resp := eng.Decide(r.Context(), req)
-	if resp.Decision && decide.WaitsOnPerson(req.Resource.ID) {
+	decideFn := eng.Decide
+	if protocol {
+		decideFn = eng.DecideProtocol
+	}
+	resp := decideFn(r.Context(), req)
+	if resp.Decision && !protocol && decide.WaitsOnPerson(req.Resource.ID) {
 		resp.Decision = false
 		resp.Context.Rule, resp.Context.Name = "", ""
 		resp.Context.Message = "the call waits for a person's answer, which this gateway cannot hold it open for"
