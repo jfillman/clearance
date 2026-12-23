@@ -151,6 +151,10 @@ func TestParseSigners(t *testing.T) {
 		`[{"identityRegexp":"i.*"}]`:      false,
 		`{"publicKeyFile":"/k.pem"}`:      false,
 		`[{"publicKeyFile":"/k.pem"}] []`: false,
+		// A stray closing delimiter after the list (CodeRabbit, PR #514); trailing whitespace is fine.
+		`[{"publicKeyFile":"/k.pem"}]]`:         false,
+		`[{"publicKeyFile":"/k.pem"}]}`:         false,
+		"[{\"publicKeyFile\":\"/k.pem\"}] \n\t": true,
 	} {
 		if _, err := kinds.ParseSigners(in); (err == nil) != ok {
 			t.Errorf("%s: ok %v, want %v (%v)", in, err == nil, ok, err)

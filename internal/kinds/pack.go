@@ -158,7 +158,8 @@ func ParseSigners(v string) ([]Signer, error) {
 	if err := dec.Decode(&out); err != nil {
 		return nil, fmt.Errorf("a JSON list of {publicKeyFile} or {identity, issuer}: %w", err)
 	}
-	if dec.More() {
+	// More() is false before a stray "]" or "}", so only a second decode that meets EOF proves nothing follows.
+	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("one JSON list, nothing after it")
 	}
 	for i, s := range out {
