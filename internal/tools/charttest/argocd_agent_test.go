@@ -597,3 +597,14 @@ func TestTheAgentChartIgnoreManagersIsOptIn(t *testing.T) {
 		t.Error("a non-list ignoreManagers is accepted")
 	}
 }
+
+// CF-39: a whitespace-only manager name is refused by the schema (the agent rejects it too); a release whose stored values
+// lack the exceptions map (helm upgrade --reuse-values from an older chart) still renders.
+func TestTheAgentChartIgnoreManagersGuards(t *testing.T) {
+	if out, err := helmAgent(t, "--set-string", "exceptions.ignoreManagers[0]= "); err == nil {
+		t.Errorf("a whitespace-only manager is accepted: %s", out)
+	}
+	if out, err := helmAgent(t, "--set-json", "exceptions=null"); err != nil || strings.Contains(out, "--ignore-manager") {
+		t.Errorf("a missing exceptions map does not render clean: %v", err)
+	}
+}
