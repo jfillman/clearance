@@ -306,9 +306,10 @@ parent's `ignoreDifferences` entry described there, or the parent puts the origi
 
 
 **Protection starts at a namespace's first clear.** The agent labels a namespace protected only once its merged grant is active,
-and the grant exists only after a first change has been cleared for that namespace. Before that clear, a direct apply (`oc apply`,
-not through Argo CD) to the namespace is neither refused by the admission policy nor reported as an exception. Clear one change
-for the namespace first; from then on a write the grant does not list is refused and a bypass is reported.
+and the grant exists only after a first change has been cleared for that namespace. Before that, a direct apply (`oc apply`, not
+through Argo CD) to the namespace is neither refused by the admission policy nor reported as an exception. Clear one change for the
+namespace first; from then on, with `gate.enforce: true`, a write the grant does not list is refused (in the advisory phase, with
+`gate.enforce: false`, it is only warned and audited), and a bypass is reported.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1

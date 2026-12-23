@@ -218,8 +218,8 @@ func TestOpenShiftExampleAdmitsTheWaitJob(t *testing.T) {
 	args := append([]string{"-f", valuesFile("verify-values.yaml"), "-f", "../../../docs/examples/openshift/clearance-values.yaml"}, withWeb...)
 	found := false
 	for _, o := range render(t, args...) {
-		if o["kind"] != "NetworkPolicy" {
-			continue
+		if o["kind"] != "NetworkPolicy" || get(o, "metadata", "labels", "app.kubernetes.io/component") != "core" {
+			continue // only the core's own policy: the same peer on the api's would not let the Job reach the core
 		}
 		rules, _ := get(o, "spec", "ingress").([]any)
 		for _, r := range rules {

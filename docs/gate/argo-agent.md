@@ -50,13 +50,14 @@ request as `attempted-refused`, and refused attempts are never noise, so an agen
 patch, every pass) filled the packet's refused section with its own writes. A grant whose spec really changes (a new
 token for the change, a carried tree that came or went) is still one patch.
 
+**Protection starts at a namespace's first clear.** The agent labels a namespace protected only once its merged grant is active, and the
+grant exists only after a first change has been cleared for it. Until the namespace carries that label, the admission policy matches
+no write there: a direct apply is neither refused nor reported as an exception. (With `gate.enforce: false` the policy only warns and
+audits even after the label.)
+
 **Namespace invariants** (G-ARGO-2: with a Deny binding the API server resolves `paramRef` before `matchConditions`, so a
 protected namespace with no active, valid grant refuses every matched write; a second active grant is refused). The
 agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotationThatFailsKeepsTheActiveGrant`):
-
-**Protection starts at a namespace's first clear.** A namespace is labelled protected only once its merged grant is active, and the
-grant exists only after a first change has been cleared for it. Before that, a direct apply to the namespace is neither refused by
-the admission policy nor reported as an exception.
 
 1. **The grant comes before the label.** The agent writes a namespace's grant whether or not the namespace is labelled
    `clearance.hangar.io/protected=true`. An operator labels a namespace protected only after
