@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 )
@@ -303,8 +304,10 @@ func foldKey(k string) (string, bool) {
 	return strings.ToLower(k), true
 }
 
-// noRepeatedKeys reports whether no object anywhere in the JSON value b names the same key twice. Keys that differ
-// only in case are distinct here: a tool's arguments may use both.
+// noRepeatedKeys reports whether no object anywhere in the JSON value b names the same key twice, comparing keys by
+// Unicode simple case folding (strings.EqualFold): a Go server whose field is tagged "q" reads "Q" too, and the last
+// wins, so {"q":"safe","Q":"evil"} could pass a check on "q" while the server uses "evil". Non-ASCII keys are allowed
+// here; they are folded, not refused.
 func noRepeatedKeys(b []byte) bool {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	type frame struct {
@@ -340,6 +343,7 @@ func noRepeatedKeys(b []byte) bool {
 		top := &stack[n-1]
 		if top.expectKey {
 			k, _ := tok.(string)
+			k = unicodeFold(k)
 			if top.seen[k] {
 				return false
 			}
@@ -349,6 +353,22 @@ func noRepeatedKeys(b []byte) bool {
 		}
 		top.expectKey = true
 	}
+}
+
+// unicodeFold maps each rune of k to the least rune of its simple case-folding orbit, so two keys fold to the same
+// string exactly when strings.EqualFold says they match.
+func unicodeFold(k string) string {
+	var b strings.Builder
+	for _, r := range k {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < least {
+				least = f
+			}
+		}
+		b.WriteRune(least)
+	}
+	return b.String()
 }
 
 // stringField is the string member key of an object read by exactObject. A member that is there but not a string is

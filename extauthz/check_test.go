@@ -61,9 +61,10 @@ func TestMapping(t *testing.T) {
 		{"model-truncated-duplicate-key", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, true},
 		// A non-ASCII key is refused: encoding/json folds "argumentſ" (U+017F) to "arguments", strings.ToLower does not.
 		{"mcp-non-ascii-key", bot, "unknown", "tool", "unknown", "", false},
-		// A key repeated anywhere in the arguments makes the body unparsable; keys that differ only in case there are kept.
+		// A key repeated anywhere in the arguments, or repeated but for case (Unicode folding), makes the body unparsable.
 		{"mcp-repeated-argument-key", bot, "unknown", "tool", "unknown", "", false},
-		{"mcp-case-variant-argument-keys", bot, "tools/call", "tool", "catalog.read", `{"q": "up", "Q": "down"}`, false},
+		{"mcp-case-variant-argument-keys", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-folded-argument-keys", bot, "unknown", "tool", "unknown", "", false},
 		// The route decides first: a JSON-RPC body sent to a model path is a model call.
 		{"model-path-jsonrpc-body", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, false},
 	} {
@@ -79,6 +80,14 @@ func TestMapping(t *testing.T) {
 				t.Errorf("args_truncated %v, want %v", ev.Action.Properties.ArgsTruncated, tc.truncated)
 			}
 		})
+	}
+}
+
+func TestUnicodeFoldAgreesWithEqualFold(t *testing.T) {
+	for _, pair := range [][2]string{{"q", "Q"}, {"ask", "aſk"}, {"kind", "\u212aind"}, {"path", "PATH"}, {"q", "r"}, {"ss", "ß"}} {
+		if got, want := unicodeFold(pair[0]) == unicodeFold(pair[1]), strings.EqualFold(pair[0], pair[1]); got != want {
+			t.Errorf("%q %q: fold equal %v, EqualFold %v", pair[0], pair[1], got, want)
+		}
 	}
 }
 
