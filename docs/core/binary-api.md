@@ -186,64 +186,7 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   registered provider, but there is no per-provider limit on this route yet.
 - **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2) is its
   own work package, GW-5. A foreign gateway authenticates as any provider does, with a workload token the core accepts; the Envoy adapter does so for you
-  ([the ext\_authz adapter](#the-ext_authz-adapter-gw-3)).
-
-### The ext\_authz adapter (GW-3)
-
-Beta; [ADR 0009](adr/0009-foreign-enforcement-points.md) decision 2. `clearance-extauthz` is an image of its own, built
-from its own Go module (`extauthz/`, with its own `go.mod`), so the core's binary and `go.mod` take no Envoy or gRPC
-dependency. It serves `envoy.service.auth.v3.Authorization/Check`, maps each `CheckRequest` to the foreign profile above,
-asks the core, and maps the answer back. It keeps no state and holds no key; it authenticates to the core as a provider
-with a projected workload token, like the Slack and GRC services. The chart turns it on with `extauthz.enabled` (default
-`false`) and registers it at the core as a `foreign` provider whose `subjects` are `extauthz.subjects`.
-
-- **The answer.** An allow is `OK` with the response header `clearance-record: <decision_id>`. A deny is
-  `PERMISSION_DENIED` with HTTP status 403 and a JSON body `{"decision": false, "reason", "rule", "message", "hint",
-  "decision_id"}`; the `clearance-record` header is on a denial that was recorded, too.
-- **Every failure is a deny.** An error, a timeout (`extauthz.timeout`, 2s), an unreachable core, a refused workload
-  token, a non-200 answer, an answer that is not a decision and an allow with no `decision_id` are all `PERMISSION_DENIED`
-  with the reason `core-unavailable`, and nothing is recorded (the core was not reached). Set the gateway filter's
-  `failure_mode_allow` to `false` as well; the adapter never relies on it.
-- **The agent.** `subject.id` is, in order: the ext\_authz context extension `clearance.agent`
-  (`extauthz.agentExtension`, set in the gateway's own route configuration, so a client cannot choose it), else the
-  downstream certificate's principal (`attributes.source.principal`), else, only when `extauthz.agentHeader` is set, that
-  request header. With none of them it is `unidentified`, which the core refuses and records (`subject-not-permitted`).
-- **An MCP `tools/call`.** A body that is a JSON-RPC object maps to `action.name` = the JSON-RPC `method`, `resource` =
-  `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
-  method other than `tools/call` (`initialize`, `tools/list`, ...) keeps its name as the action, which the core refuses as
-  `unsupported-action` and records. A body that does not parse maps to action `unknown`, which the core refuses the same way.
-- **A model call.** A request whose path is one of `extauthz.modelPaths` (default `/v1/chat/completions`,
-  `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`) and whose body is not JSON-RPC maps to
-  `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
-  path>}`. The prompt is never sent. The core's foreign profile decides `tools/call` and `tool.call` only, so today it
-  refuses a model call as `unsupported-action`; the mapping is in place for the profile to decide it.
-- **A truncated body.** When the gateway sent a partial body (Envoy adds `x-envoy-auth-partial-body: true` to the
-  `CheckRequest` when the body is cut at the filter's `max_request_bytes`, and a `content-length` longer than the body
-  is taken as the same), the adapter sends `args_truncated: true` and no arguments, reading only the method and the tool
-  name from the part that arrived. The core records `args_complete: false` and denies a call to a tool that needs its
-  arguments (`args-truncated`). Configure the filter with `with_request_body` and `allow_partial_message: true`: without
-  `allow_partial_message` Envoy itself fails the request when the body is over the limit.
-- **The calling gateway.** When `extauthz.tls.secretName` and `extauthz.tls.clientCAConfigMap` are set, the adapter
-  requires and verifies a client certificate (mTLS) and sends its URI SAN, else its common name, as `context.gateway`.
-  That is the gateway's own claim and feeds no rule; today the core's record names the adapter as the verified caller and
-  does not store `context.gateway` (it needs an evidence field, which the revision of GW-2 did not add).
-- **Chart values.** `extauthz.enabled`, `.subjects` (required), `.port` (9191), `.replicas`, `.timeout`,
-  `.agentExtension`, `.agentHeader`, `.modelPaths`, `.tls.{secretName,clientCAConfigMap,caConfigMap}`, `.image`, and
-  `networkPolicy.extauthz.from` (the gateway's pods or namespace; empty admits none). The gateway filter dials the Service
-  `<release>-clearance-extauthz:9191`.
-
-```yaml
-# Envoy ext_authz filter
-- name: envoy.filters.http.ext_authz
-  typed_config:
-    "@type": type.googleapis.com/envoy.extensions.filters.http.ext_authz.v3.ExtAuthz
-    transport_api_version: V3
-    failure_mode_allow: false
-    grpc_service:
-      envoy_grpc: {cluster_name: clearance-extauthz}
-      timeout: 3s
-    with_request_body: {max_request_bytes: 65536, allow_partial_message: true}
-```
+  ([the ext\_authz adapter](extauthz.md)).
 
 ### Decisions, outcomes and records
 
