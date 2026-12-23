@@ -69,7 +69,7 @@ var lists = []struct {
 func root(t *testing.T) string {
 	out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
-		t.Skipf("not a git checkout: %v", err)
+		t.Fatalf("git rev-parse --show-toplevel (the guard cannot run without git): %v", err)
 	}
 	return strings.TrimSpace(string(out))
 }
