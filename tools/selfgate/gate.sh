@@ -59,7 +59,7 @@ stage "build the gate's tools" bash -c "CGO_ENABLED=0 go build -trimpath -o '$WO
 if [ -z "${FACTS_DIR:-}" ]; then
   stage "read the pull request" env REPO="$REPO" PR_NUMBER="$PR_NUMBER" tools/selfgate/collect.sh "$facts"
 fi
-stage "build the request" "$WORK/bin/selfgate" request -facts "$facts" -policy .github/clearance/policy.yaml -repo "$REPO" -out "$bundle"
+stage "build the request" "$WORK/bin/selfgate" request -facts "$facts" -policy .github/clearance/policy.yaml -repo "$REPO" -out "$bundle" -ignore-checks "self-gate,self-gate-job"
 
 stage "build the core image" docker build --build-arg VERSION=selfgate -t clearance:selfgate .
 stage "install kind" bash -c 'command -v kind >/dev/null || tools/install-kind.sh "${KIND_VERSION:-v0.33.0}"'

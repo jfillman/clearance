@@ -12,7 +12,7 @@ name: self-gate
 # commit SHAs, and go through `env:`. The job's token is read-only except for writing the check, and there are no secrets.
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 # Nothing at the workflow level; the job asks for exactly what it uses.
 permissions: {}
 concurrency:
@@ -26,7 +26,9 @@ jobs:
   # The job's own name is not `self-gate`: that is the name of the check this workflow posts.
   self-gate-job:
     # GitHub gives a Dependabot-triggered run a read-only token whatever `permissions:` says, so it cannot post the check.
-    if: github.actor != 'dependabot[bot]'
+    # `edited` also fires for a title or body edit, which changes nothing the gate reads; only a change of base branch
+    # (which changes the diff while the head stays) re-runs it.
+    if: github.actor != 'dependabot[bot]' && (github.event.action != 'edited' || github.event.changes.base != null)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -82,6 +84,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$WORK/bundle"
           if [ ! -s "$WORK/check.json" ]; then
-            tools/selfgate/fallback.sh "$WORK" "$HEAD_SHA" "the gate did not finish; see the workflow run's log"
+            # Inline, so that a checkout that failed (no tools/selfgate) still gets a check. Keep in step with fallback.sh.
+            jq -n --arg head "$HEAD_SHA" '{
+              name: "self-gate", head_sha: $head, status: "completed", conclusion: "neutral",
+              output: {title: "no decision this time",
+                       summary: "The self-gate could not reach a decision: the gate did not finish; see the workflow run'"'"'s log\n\nThis check only warns. It never blocks a merge and is not a required check."}}' \
+              > "$WORK/check.json"
           fi
           gh api --method POST "repos/$REPO/check-runs" --input "$WORK/check.json" --jq '.html_url'

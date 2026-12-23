@@ -85,7 +85,11 @@ func bundleNote(packet string, resp *response, want *author) (string, bool) {
 		case want.Agent != "" && r.Agent != nil && *r.Agent == want.Agent:
 			return "the bundle's record of this change names the author agent " + code(want.Agent), true
 		case want.Agent == "" && r.Agent == nil:
-			return "the bundle's record of this change names no agent: a human wrote it (" + code(want.Login) + ")", true
+			who := "a human wrote it"
+			if want.Kind == "bot" {
+				who = "a bot account opened it"
+			}
+			return "the bundle's record of this change names no agent: " + who + " (" + code(want.Login) + ")", true
 		}
 		got := "no agent"
 		if r.Agent != nil {
@@ -145,7 +149,7 @@ func reportDecided(out, head, detailsURL string, resp *response, a *author, pack
 	b.WriteString("| Path or subject | Rule | Tier |\n| --- | --- | --- |\n")
 	// Reasons that raise the tier come first and are all listed (to a bound); the tier 0 ones (non-runtime paths) are
 	// listed too unless there are many, then counted.
-	zero := 0
+	zero, more := 0, 0
 	listed := 0
 	for _, pass := range []bool{true, false} {
 		for _, r := range resp.Reasons {
@@ -157,15 +161,22 @@ func reportDecided(out, head, detailsURL string, resp *response, a *author, pack
 				continue
 			}
 			if listed == 40 {
-				zero++
+				if r.Tier > 0 {
+					more++
+				} else {
+					zero++
+				}
 				continue
 			}
 			listed++
-			fmt.Fprintf(&b, "| %s | %s | %d |\n", code(r.Subject), code(r.Rule), r.Tier)
+			fmt.Fprintf(&b, "| %s | %s | %d |\n", cell(r.Subject), cell(r.Rule), r.Tier)
 		}
 	}
 	if len(resp.Reasons) == 0 {
 		b.WriteString("| (none) | | |\n")
+	}
+	if more > 0 {
+		fmt.Fprintf(&b, "| (%d more that raise the tier, not listed) | | |\n", more)
 	}
 	if zero > 0 {
 		fmt.Fprintf(&b, "| (%d more, tier 0) | | 0 |\n", zero)
@@ -205,3 +216,6 @@ func reportDecided(out, head, detailsURL string, resp *response, a *author, pack
 	b.WriteString("\n\nThe gate ran from the base branch's workflow and binary; it read this pull request through the GitHub API and never ran its code. See `docs/self-gate.md`.\n")
 	return writeCheck(out, head, detailsURL, title, b.String())
 }
+
+// cell is code(s) for a table cell: a pipe would end the cell, even inside a code span, so it is escaped.
+func cell(s string) string { return strings.ReplaceAll(code(s), "|", "\\|") }

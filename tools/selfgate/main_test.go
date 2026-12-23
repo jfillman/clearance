@@ -409,3 +409,45 @@ func TestManyTierZeroReasonsAreCounted(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestTheGatesOwnScriptsAreTierThree(t *testing.T) {
+	for _, p := range []string{"tools/retry.sh", "tools/install-kind.sh", "tools/chart-install-test/postgres.yaml"} {
+		f := &facts{PR: pr("erin", "User"), Files: files(p)}
+		body, _, err := buildRequest(f, policyFile(t), "jfillman/clearance", "self-gate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cl := classify(t, body); cl.Tier != 3 {
+			t.Fatalf("%s: tier %d, %+v", p, cl.Tier, cl.Reasons)
+		}
+	}
+}
+
+func TestAShortListIsNoDecision(t *testing.T) {
+	f := &facts{PR: pr("erin", "User"), Files: files("docs/x.md")}
+	f.PR.ChangedFiles = 3001
+	if _, _, err := buildRequest(f, policyFile(t), "jfillman/clearance", "self-gate"); err == nil {
+		t.Fatal("files: want an error")
+	}
+	f = &facts{PR: pr("erin", "User"), Files: files("docs/x.md")}
+	f.PR.ChangedFiles, f.PR.Commits = 1, 251
+	if _, _, err := buildRequest(f, policyFile(t), "jfillman/clearance", "self-gate"); err == nil {
+		t.Fatal("commits: want an error")
+	}
+}
+
+func TestTableCellsEscapePipesAndOverflowIsNotTierZero(t *testing.T) {
+	out := t.TempDir()
+	resp := &response{ID: "ch-1", Tier: 2, Reasons: []reason{{"a|b.go", "path:tier2", 2}}}
+	for i := 0; i < 40; i++ {
+		resp.Reasons = append(resp.Reasons, reason{"internal/gate/y.go", "path:tier2", 2})
+	}
+	if err := reportDecided(out, head, "", resp, &author{Kind: "bot", Login: "bot", CI: "pending"}, t.TempDir(), 0, "a"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(out, "summary.md"))
+	s := string(raw)
+	if !strings.Contains(s, "`a\\|b.go`") || strings.Contains(s, "tier 0)") || !strings.Contains(s, "(1 more that raise the tier") {
+		t.Fatal(s)
+	}
+}

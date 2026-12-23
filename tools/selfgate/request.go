@@ -313,6 +313,11 @@ func buildRequest(f *facts, policyRaw []byte, repo, selfCheck string) (map[strin
 	if err != nil {
 		return nil, nil, err
 	}
+	// The API lists at most 3000 files and 250 commits however many pages are read: a shorter list than the pull
+	// request's own total would hide a tier 3 path or an agent trailer, so there is no decision rather than a wrong one.
+	if f.PR.ChangedFiles > len(f.Files) || f.PR.Commits > len(f.Commits) {
+		return nil, nil, fmt.Errorf("the API listed %d of %d files and %d of %d commits", len(f.Files), f.PR.ChangedFiles, len(f.Commits), f.PR.Commits)
+	}
 	seen := map[string]bool{}
 	var paths []string
 	var lines int64

@@ -18,9 +18,11 @@ type user struct {
 }
 
 type prDoc struct {
-	Number int  `json:"number"`
-	User   user `json:"user"`
-	Head   struct {
+	Number       int  `json:"number"`
+	ChangedFiles int  `json:"changed_files"`
+	Commits      int  `json:"commits"`
+	User         user `json:"user"`
+	Head         struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
 	Base struct {

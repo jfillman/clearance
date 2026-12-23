@@ -105,7 +105,7 @@ again.
 ```yaml
 tiers:
   "3":
-    paths: [".github/workflows/**", ".github/clearance/**", "tools/selfgate/**"]
+    paths: [".github/workflows/**", ".github/clearance/**", "tools/selfgate/**", "tools/retry.sh", "tools/install-kind.sh", "tools/chart-install-test/postgres.yaml"]
 agentWritten:
   tiers:
     "2":
