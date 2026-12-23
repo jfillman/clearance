@@ -125,6 +125,9 @@ type Policy struct {
 	TFTagFields         []string
 	TFTier2Types        []string
 	ProtectedWorkspaces []string
+	// ItemOverrides are clearance.yaml's tiers.{2,3}.items (SDK-2, D-4): items of a kind loaded from a pack that a
+	// repository raises to a tier. There is nothing to lower with.
+	ItemOverrides []ItemOverride
 	// PlanTTLDays is the hold TTL of a terraform-plan change: the shorter of it and TTLDays (a clearance.yaml
 	// ttlDays still shortens it).
 	PlanTTLDays int
@@ -244,6 +247,69 @@ func nonNil(s []string) []string {
 	return append([]string{}, s...)
 }
 
+// ItemOverride is one entry of clearance.yaml's tiers.N.items: an item of a pack kind whose kind (a glob; empty:
+// any kind), type (a glob) and, when Fields is set, a changed field (one of the JSON pointers, or under one) match
+// is raised to Tier.
+type ItemOverride struct {
+	Tier   int      `json:"tier"`
+	Kind   string   `json:"kind,omitempty"`
+	Type   string   `json:"type"`
+	Fields []string `json:"fields,omitempty"`
+}
+
+// Matches says whether the override names an item of kind with type typ that changes fields.
+func (o ItemOverride) Matches(kind, typ string, fields []string) bool {
+	if (o.Kind != "" && !pycompat.Match(kind, o.Kind)) || !pycompat.Match(typ, o.Type) {
+		return false
+	}
+	if len(o.Fields) == 0 {
+		return true
+	}
+	for _, f := range fields {
+		for _, p := range o.Fields {
+			if f == p || strings.HasPrefix(f, p+"/") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// parseItemOverrides reads tiers.N.items: a list of {kind?, type, fields?}.
+func parseItemOverrides(t string, v any) ([]ItemOverride, error) {
+	refuse := gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: tiers.%s.items is a list of {kind, type, fields}: type a glob, kind a glob (optional), fields JSON pointers (optional)", t),
+		"An item override only raises an item of a kind loaded from a pack; there is no way to lower one.", 400)
+	l, ok := v.([]any)
+	if !ok {
+		return nil, refuse
+	}
+	out := make([]ItemOverride, 0, len(l))
+	for _, raw := range l {
+		m, ok := raw.(map[string]any)
+		if !ok || unknownKey(m, setOf("kind", "type", "fields")) != "" {
+			return nil, refuse
+		}
+		o := ItemOverride{Tier: int(t[0] - '0')}
+		if o.Type, ok = m["type"].(string); !ok || o.Type == "" {
+			return nil, refuse
+		}
+		if k, present := m["kind"]; present {
+			if o.Kind, ok = k.(string); !ok || o.Kind == "" {
+				return nil, refuse
+			}
+		}
+		if _, present := m["fields"]; present {
+			fs, ok := listOfStrings(m, "fields", func(s string) bool { return strings.HasPrefix(s, "/") })
+			if !ok || len(fs) == 0 {
+				return nil, refuse
+			}
+			o.Fields = fs
+		}
+		out = append(out, o)
+	}
+	return out, nil
+}
+
 // Tightened applies a repo's clearance.yaml. Allowed: tiers.3.{kinds,paths,fields} (add), tiers.2.{kinds,paths}
 // (add), approvers.{2,3}.{owner,outside} (raise), ttlDays (shorten), outage.{0..3} (allow-and-record to hold), and
 // for Terraform workspaces.protected (add protected workspaces) and workspaces.tiers.{2,3}.types (add resource
@@ -269,7 +335,7 @@ func (p Policy) Tightened(repoPolicy any) (Policy, error) {
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
 		return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: unknown key %s", pycompat.Repr(unknown[0])),
-			"Allowed: tiers.{2,3}.{kinds,paths,fields}, approvers.{2,3}.{owner,outside}, ttlDays, outage.{0,1,2,3}, workspaces.{protected,tiers}.", 400)
+			"Allowed: tiers.{2,3}.{kinds,paths,fields,items}, approvers.{2,3}.{owner,outside}, ttlDays, outage.{0,1,2,3}, workspaces.{protected,tiers}.", 400)
 	}
 	t3k := map[string]bool{}
 	for k := range p.Tier3Kinds {
@@ -293,15 +359,23 @@ func (p Policy) Tightened(repoPolicy any) (Policy, error) {
 	// "2" is checked before "3" (sorted); the refusal's rule is the same either way, only which message comes first.
 	tkeys := sortedKeys(tiers)
 	var t2p []string
+	items := append([]ItemOverride(nil), p.ItemOverrides...)
 	for _, t := range tkeys {
 		spec, ok := tiers[t].(map[string]any)
 		if !ok {
 			return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: tiers.%s takes kinds, paths, fields", t), "", 400)
 		}
 		for k := range spec {
-			if k != "kinds" && k != "paths" && k != "fields" {
-				return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: tiers.%s takes kinds, paths, fields", t), "", 400)
+			if k != "kinds" && k != "paths" && k != "fields" && k != "items" {
+				return p, gerr("DG-POLICY", fmt.Sprintf("clearance.yaml: tiers.%s takes kinds, paths, fields, items", t), "", 400)
 			}
+		}
+		if v, present := spec["items"]; present {
+			os, err := parseItemOverrides(t, v)
+			if err != nil {
+				return p, err
+			}
+			items = append(items, os...)
 		}
 		lists := map[string][]string{}
 		for _, k := range []string{"kinds", "paths", "fields"} {
@@ -394,6 +468,7 @@ func (p Policy) Tightened(repoPolicy any) (Policy, error) {
 	out.Outage = outage
 	out.Tier3Kinds, out.Tier3Fields, out.Tier3Paths = t3k, t3f, t3p
 	out.TTLDays, out.Approvers, out.RepoPolicyDigest, out.Tier2Paths = int(ttl), appr, &digest, t2p
+	out.ItemOverrides = items
 	return out, nil
 }
 

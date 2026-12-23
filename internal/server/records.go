@@ -487,7 +487,7 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// The verified caller (GW-6, revision 10): the provider and the principal this request authenticated as, set by the
+	// The verified caller (GW-6, revision 11): the provider and the principal this request authenticated as, set by the
 	// core over anything the body carried, so a session-reader can tell which gateway opened a task.
 	ev["caller"] = callerField(prov, p)
 	res, err := observe.Check(body.Kind, ev, vocab.Get())

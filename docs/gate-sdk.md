@@ -84,7 +84,8 @@ The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that 
 
 ## What the core registers today
 
-Until the core loads kind packs (SDK-2), `POST /v1/clearances` takes the two built-in kinds only. A description of
+The core loads kind packs (SDK-2) and takes a description of a loaded kind as `description` on `POST /v1/clearances`
+([change-description.md](change-description.md#kind-packs-sdk-2-beta)); this package does not send one yet. A description of
 `manifest-tree` or `terraform-plan` is registered through the request the core takes today, built with the core's own
 mapping from items back to objects and resource changes, so it describes back to the same description (a test holds
 this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`, and so is a token for one (`VerifyToken` knows how the two built-in kinds

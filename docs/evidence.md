@@ -316,11 +316,11 @@ person is the verified `principal`, `initiator` and approval `sub`/`iss`. A writ
 A delegate (a portal's backend) sends its own configured name for the person it names. A clear's optional `reason` is
 recorded on `deploy.clear`, also claimed.
 
-## The caller of a decision (revision 10: GW-6)
+## The caller of a decision (revision 11: GW-6)
 
-One Identities-group field, additive (`x-clearance-revision` is 10; the `schema` string is unchanged): `caller`
+One Identities-group field, additive (`x-clearance-revision` is 11; the `schema` string is unchanged): `caller`
 {`provider`, `principal`}. The core has always written it on the decision records of an evaluation (and on the records it
-writes for definitions, targets, protection and outcomes). Revision 10 adds it to every record written through `POST /v1/records`, so a
+writes for definitions, targets, protection and outcomes). Revision 11 adds it to every record written through `POST /v1/records`, so a
 gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
 core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
 (a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
@@ -357,6 +357,15 @@ The core's own record of an authenticated appender's refused request on the entr
 suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, suppressed}`), with the receive `ts` and the writer all verified. At most one per (provider, code) per refusal interval;
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
 content.
+
+## The kind of a change (revision 10: SDK-2)
+
+One optional Decision-group field, additive (`x-clearance-revision` is 10; the `schema` string is unchanged): `kind`
+on every `deploy.*` record about a registered change. It is `{name, pack_version, pack_digest}`: for a kind
+loaded from a signed pack, the kind's `version` and the `sha256:` digest of the pack file it came from; both empty for a
+built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind` now also takes a pack kind's
+reverse-DNS name. An agent definition's release carries no `kind`. See
+[change-description.md](change-description.md#kind-packs-sdk-2-beta).
 
 ## Versioning rule
 

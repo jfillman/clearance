@@ -79,7 +79,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 | (new) listAttestations | `GET /v1/attestations` | **new**: the signed attestations, newest first ([below](#change-history-and-attestations)) |
 | (new) getAttestationConfig | `GET /v1/attestation-config` | **new**: Rekor's public URL, the keyless identity and issuer, the static key ids, the offline verify command |
 | getClearancePolicy | `GET /v1/clearance-policy` | **ported** |
-| (new) explainClearancePolicy | `POST /v1/clearance-policy/explain` | **new** (SDK-9, beta), served by the **core** beside the other gate writes (the api's reads take no body): a change description in, the baseline tier and every rule that set a tier out; stateless, registers nothing, and a hosted recorder answers 501; it explains a change's tier, where `GET /v1/policy/explain` dry-runs an agent's tool call; a person or a delegate naming one ([change-description.md](change-description.md#explain-lint-and-test-beta)) |
+| (new) explainClearancePolicy | `POST /v1/clearance-policy/explain` | **new** (SDK-9, beta), served by the **core** beside the other gate writes (the api's reads take no body): a change description (a built-in kind or one loaded from a signed pack, SDK-2) in, the baseline tier and every rule that set a tier out; stateless, registers nothing, and a hosted recorder answers 501; it explains a change's tier, where `GET /v1/policy/explain` dry-runs an agent's tool call; a person or a delegate naming one ([change-description.md](change-description.md#explain-lint-and-test-beta)) |
 | getContract | `GET /v1/contract` | **ported**; an OpenAPI 3.1 document since C-10, naming `x-clearance-core` (`CLEARANCE_CORE_URL`) and `x-clearance-gateway` |
 | (healthz, readyz) | `GET /healthz`, `/readyz` | **ported**; readyz checks the database |
 | (new) listDefinitions | `GET /v1/definitions` | **new**: the definitions Clearance holds, api.py's agent view without the gateway's `hold` |
@@ -821,7 +821,7 @@ may read:
 
 - **only the records whose `task_id` belongs to a task its own principal opened.** A task is opened by the first
   `session.open` record of that `task_id`; the role keys on that record's verified `caller.principal`
-  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-10-gw-6)), not on the claimed `principal`. It is the
+  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not on the claimed `principal`. It is the
   task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
   opened is not, even when the person it ran for (`principal`) is the same;
   A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
