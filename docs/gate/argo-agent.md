@@ -54,6 +54,10 @@ token for the change, a carried tree that came or went) is still one patch.
 protected namespace with no active, valid grant refuses every matched write; a second active grant is refused). The
 agent keeps them, and the tests hold it to them (`TestGrantSync`, `TestARotationThatFailsKeepsTheActiveGrant`):
 
+**Protection starts at a namespace's first clear.** A namespace is labelled protected only once its merged grant is active, and the
+grant exists only after a first change has been cleared for it. Before that, a direct apply to the namespace is neither refused by
+the admission policy nor reported as an exception.
+
 1. **The grant comes before the label.** The agent writes a namespace's grant whether or not the namespace is labelled
    `clearance.hangar.io/protected=true`. An operator labels a namespace protected only after
    `kubectl get clearancegrants -n <ns> -l clearance.hangar.io/active=true` shows one with `status.valid` true; the agent

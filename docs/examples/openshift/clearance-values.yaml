@@ -71,6 +71,11 @@ networkPolicy:
     from:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-gitops}}
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+      # The PreSync wait Job runs in each application's destination namespace and polls the core, so it must reach the core
+      # from any namespace. This peer is reachability only: the core still authenticates the Job's projected token. The label
+      # key follows `productDomain` (`<productDomain>/injected`); change it if you use another domain.
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {clearancehq.dev/injected: wait}}
   api:
     from:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}

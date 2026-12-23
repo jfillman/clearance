@@ -73,6 +73,18 @@ networkPolicy:
       - ipBlock: {cidr: 10.0.12.0/24}    # where your Postgres is
 ```
 
+Three kinds of pod call the core: the Argo CD repo-server, the agent, and, with the Argo CD plugin, the PreSync wait Jobs in the
+application namespaces. The Jobs' namespaces are not known in advance, so admit them by pod label from any namespace, next to your
+other peers (reachability only; the core still authenticates the Job's token; the key follows `productDomain`):
+
+```yaml
+networkPolicy:
+  core:
+    from:
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {clearancehq.dev/injected: wait}}
+```
+
 A caller's pod mounts its token for the core's audience and sends it as `Authorization: Bearer <token>`:
 
 ```yaml

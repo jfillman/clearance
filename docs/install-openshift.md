@@ -157,6 +157,21 @@ What the values do on OpenShift:
   calls the core), the router (`network.openshift.io/policy-group: ingress`, calls the web UI), and your issuer and database.
   Narrow `networkPolicy.kubeAPIServer.cidrs` to your API server's addresses (`oc get endpoints kubernetes -n default`).
 
+  **Three kinds of pod call the core**: the Argo CD repo-server (its plugin sidecar registers changes), the Clearance agent, and the
+  PreSync **wait Jobs**, which run in the destination namespace of every application that has a change held for people. The first two
+  are namespaces you name; the wait Job's namespace is any application's, so the example admits it by pod label from every namespace:
+
+  ```yaml
+  networkPolicy:
+    core:
+      from:
+        - namespaceSelector: {}
+          podSelector: {matchLabels: {clearancehq.dev/injected: wait}}   # <productDomain>/injected
+  ```
+
+  This is reachability only; the core still authenticates the Job's projected service-account token. The label key follows
+  `productDomain`. Without this peer the wait Job times out calling the core and a cleared change never syncs.
+
 ### DNS egress
 
 The chart's DNS egress rule allows UDP and TCP to the pods selected by `networkPolicy.dns` (default `kube-system`,
@@ -288,6 +303,12 @@ subjects:
 project listed in `argocd.projects`: the agent switches its source to the plugin, so every render is registered with the core
 ([gate.md](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)). An Application created by an app-of-apps or an ApplicationSet needs the
 parent's `ignoreDifferences` entry described there, or the parent puts the original source back.
+
+
+**Protection starts at a namespace's first clear.** The agent labels a namespace protected only once its merged grant is active,
+and the grant exists only after a first change has been cleared for that namespace. Before that clear, a direct apply (`oc apply`,
+not through Argo CD) to the namespace is neither refused by the admission policy nor reported as an exception. Clear one change
+for the namespace first; from then on a write the grant does not list is refused and a bypass is reported.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1

@@ -211,3 +211,29 @@ func TestOpenShiftDNSSelectorHasNoDefaultLabel(t *testing.T) {
 		}
 	}
 }
+
+// CF-37: the example values admit the PreSync wait Job to the core by pod label from any namespace (reachability only; the
+// key follows productDomain).
+func TestOpenShiftExampleAdmitsTheWaitJob(t *testing.T) {
+	args := append([]string{"-f", valuesFile("verify-values.yaml"), "-f", "../../../docs/examples/openshift/clearance-values.yaml"}, withWeb...)
+	found := false
+	for _, o := range render(t, args...) {
+		if o["kind"] != "NetworkPolicy" {
+			continue
+		}
+		rules, _ := get(o, "spec", "ingress").([]any)
+		for _, r := range rules {
+			from, _ := r.(map[string]any)["from"].([]any)
+			for _, p := range from {
+				ns, hasNS := get(p, "namespaceSelector").(map[string]any)
+				lbl, _ := get(p, "podSelector", "matchLabels").(map[string]any)
+				if hasNS && len(ns) == 0 && len(lbl) == 1 && lbl["clearancehq.dev/injected"] == "wait" {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("the example's core policy has no peer for the wait Job (namespaceSelector {} with podSelector clearancehq.dev/injected: wait)")
+	}
+}
