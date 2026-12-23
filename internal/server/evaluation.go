@@ -68,6 +68,10 @@ func (s *Server) evaluate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if prov.Foreign() {
+		s.evaluateForeign(w, r, p, prov)
+		return
+	}
 	req, err := decide.DecodeEvaluation(r.Body)
 	if err != nil {
 		bodyError(w, err)

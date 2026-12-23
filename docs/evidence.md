@@ -316,6 +316,17 @@ person is the verified `principal`, `initiator` and approval `sub`/`iss`. A writ
 A delegate (a portal's backend) sends its own configured name for the person it names. A clear's optional `reason` is
 recorded on `deploy.clear`, also claimed.
 
+## The caller of a decision (revision 11: GW-6)
+
+One Identities-group field, additive (`x-clearance-revision` is 11; the `schema` string is unchanged): `caller`
+{`provider`, `principal`}. The core has always written it on the decision records of an evaluation (and on the records it
+writes for definitions, targets, protection and outcomes). Revision 11 adds it to every record written through `POST /v1/records`, so a
+gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
+core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
+(a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
+reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the
+next free one at the time the change merges.
+
 ## The audit.event kind (C-23)
 
 One optional Source-group field, additive (`x-clearance-revision` is 9; the `schema` string is unchanged, so a record is
@@ -355,6 +366,27 @@ loaded from a signed pack, the kind's `version` and the `sha256:` digest of the 
 built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind` now also takes a pack kind's
 reverse-DNS name. An agent definition's release carries no `kind`. See
 [change-description.md](change-description.md#kind-packs-sdk-2-beta).
+
+## The foreign-profile fields (revision 12: GW-2, OC-1)
+
+Optional fields, additive (`x-clearance-revision` is 12; the `schema` string is unchanged, so a record is still
+`clearance.evidence/v1`), one revision for the foreign profile ([core.md](core/binary-api.md#the-foreign-profile-gw-2)) and for
+trace correlation:
+
+| Field | Group | On | Tag |
+|---|---|---|---|
+| `profile` | decision | a decision made for a gateway registered with `profile: foreign`; absent on a native one | verified |
+| `skipped_rules` | decision | the same: `[{rule, name, reason}]`, each rule that reads a gateway's session (`reason: foreign-profile`). It runs against a synthetic session built for the call that it cannot fire on, so the call is not held to it | verified |
+| `args_complete` | decision | the same: `false` when the gateway sent a partial body (a rule that needs the arguments then denies) | claimed |
+| `gateway_claimed` | decision | the same, when the request carries `context.gateway` (a string of at most 512 characters): the calling gateway's identity as it says it. Absent when the request has none, or when the value is empty, not a string, longer than 512 characters, or contains a control character or invalid UTF-8 | claimed |
+| `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
+| `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
+| `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
+
+On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
+the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
+and `business_ref` are claimed and never feed a rule or a control assertion. The core reads a valid `context.gateway` and
+records it as `gateway_claimed`; it does not yet read `trace_id`, `span_id` or `business_ref` from a request.
 
 ## Versioning rule
 

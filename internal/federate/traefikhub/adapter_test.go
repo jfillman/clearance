@@ -218,7 +218,7 @@ func TestRecordsThroughTheCore(t *testing.T) {
 		}
 		v := anyStrings(r["verified"])
 		slices.Sort(v)
-		if !slices.Equal(v, []string{"provider", "ts"}) {
+		if !slices.Equal(v, []string{"caller", "provider", "ts"}) {
 			t.Fatalf("%d verified %v", i, v)
 		}
 		if cl := anyStrings(r["claimed"]); !slices.Contains(cl, "decision") || !slices.Contains(cl, "source") ||
