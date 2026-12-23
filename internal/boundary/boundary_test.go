@@ -87,23 +87,59 @@ func isProviderOrTool(rel string) bool {
 	return strings.HasPrefix(rel, "internal/providers/") || strings.HasPrefix(rel, "internal/tools/")
 }
 
+// trackedUnder is the files git tracks under dir (a path relative to the module root), by path relative to it. The
+// walks read only tracked files, so git-ignored generated output (the docs corpus) never trips them. A guard that
+// cannot ask git fails instead of skipping.
+func trackedUnder(t *testing.T, dir string) []string {
+	t.Helper()
+	top, err := exec.Command("git", "-C", root, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse --show-toplevel: %v", err)
+	}
+	// Read the git index itself, so the test cache keys on it and a newly tracked file is not hidden by a cached pass.
+	if idx, err := exec.Command("git", "-C", root, "rev-parse", "--path-format=absolute", "--git-path", "index").Output(); err == nil {
+		_, _ = os.ReadFile(strings.TrimSpace(string(idx)))
+	}
+	prefix, err := exec.Command("git", "-C", root, "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse --show-prefix: %v", err)
+	}
+	if strings.TrimSpace(string(prefix)) != "" {
+		t.Fatalf("the module root %s is not the repository root %s", root, strings.TrimSpace(string(top)))
+	}
+	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--", dir).Output()
+	if err != nil {
+		t.Fatalf("git ls-files %s: %v", dir, err)
+	}
+	var files []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p == "" {
+			continue
+		}
+		fi, err := os.Stat(filepath.Join(root, p))
+		if os.IsNotExist(err) {
+			continue // deleted but not yet staged
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", p, err) // a guard that cannot read a tracked file fails, as the directory walk did
+		}
+		if !fi.Mode().IsRegular() {
+			continue // a submodule, or a symlink to a directory
+		}
+		files = append(files, p)
+	}
+	return files
+}
+
 // coreFiles is every non-test file under the core's directories, by path relative to the module root.
 func coreFiles(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	for _, d := range coreDirs {
-		err := filepath.WalkDir(filepath.Join(root, d), func(p string, e os.DirEntry, err error) error {
-			if err != nil || e.IsDir() {
-				return err
-			}
-			rel, _ := filepath.Rel(root, p)
+		for _, rel := range trackedUnder(t, d) {
 			if !isTestSupport(rel) && !isProviderOrTool(rel) {
-				out = append(out, filepath.ToSlash(rel))
+				out = append(out, rel)
 			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
 	}
 	return out
@@ -170,20 +206,15 @@ func TestTheCoreContainsNoHangarNames(t *testing.T) {
 			}
 		}
 	}
-	err := filepath.WalkDir(filepath.Join(root, "clients", "python", "src"), func(p string, e os.DirEntry, err error) error {
-		if err != nil || e.IsDir() || filepath.Ext(p) != ".py" {
-			return err
+	for _, rel := range trackedUnder(t, "clients/python/src") {
+		if filepath.Ext(rel) != ".py" {
+			continue
 		}
-		rel, _ := filepath.Rel(root, p)
 		for i, l := range lines(read(t, rel)) {
 			if hangarNames.MatchString(l) {
 				found = append(found, fmt.Sprintf("%s:%d: %.80s", rel, i+1, strings.TrimSpace(l)))
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	if len(found) > 0 {
 		t.Errorf("the core names Hangar (make it configuration or a bundle):\n%s", strings.Join(found, "\n"))
@@ -469,28 +500,21 @@ func providerSources(t *testing.T) []string {
 	t.Helper()
 	var out []string
 	for _, providerDir := range providerDirs {
-		err := filepath.WalkDir(filepath.Join(root, providerDir), func(p string, e os.DirEntry, err error) error {
-			if err != nil || e.IsDir() {
-				return err
-			}
-			n := e.Name()
+		for _, rel := range trackedUnder(t, providerDir) {
+			p := filepath.Join(root, rel)
+			n := filepath.Base(rel)
 			switch filepath.Ext(n) {
 			case ".go", ".py", ".yaml", ".yml", ".sh", ".tpl":
 			default:
-				return nil
+				continue
 			}
 			if strings.HasSuffix(n, "_test.go") || strings.HasPrefix(n, "test_") || strings.Contains(filepath.ToSlash(p), "/testdata/") {
-				return nil
+				continue
 			}
 			if strings.Contains(filepath.ToSlash(p), "/crd/") { // the product's own CRDs: <plural>.<legacy group> names
-				return nil
+				continue
 			}
-			rel, _ := filepath.Rel(root, p)
 			out = append(out, rel)
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
 	}
 	return out
