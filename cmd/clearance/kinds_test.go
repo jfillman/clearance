@@ -97,6 +97,41 @@ func TestGateTest(t *testing.T) {
 	}
 }
 
+// A pack that lists a kind twice is one the core refuses (kinds.ParsePack), so lint fails it and gate test refuses it,
+// whichever copy the description names (CodeRabbit, PR #514).
+func TestLintAndGateTestRefuseAKindListedTwice(t *testing.T) {
+	one, _ := json.Marshal(testPack(3))
+	two := testPack(3)
+	two["defaultTier"] = 2
+	tb, _ := json.Marshal(two)
+	dup := writeJSON(t, "dup.json", json.RawMessage("["+string(one)+","+string(tb)+"]"))
+	if _, err := kinds.ParsePack(mustRead(t, dup)); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Fatalf("the loader: %v", err)
+	}
+	code, out, _ := runCLI("kinds", "lint", dup)
+	if code != 1 || !strings.Contains(out, "io.example.db is in the pack twice") {
+		t.Fatalf("lint: %d %q", code, out)
+	}
+	desc := testPack(3)["tests"].([]any)[0].(map[string]any)["description"]
+	code, _, errw := runCLI("gate", "test", "--kind", dup, "--input", writeJSON(t, "d.json", desc))
+	if code != 1 || !strings.Contains(errw, "io.example.db is in the pack twice") {
+		t.Fatalf("gate test: %d %q", code, errw)
+	}
+	// One copy is still a good pack.
+	if code, out, _ = runCLI("kinds", "lint", writeJSON(t, "single.json", json.RawMessage("["+string(one)+"]"))); code != 0 {
+		t.Fatalf("one copy: %d %q", code, out)
+	}
+}
+
+func mustRead(t *testing.T, p string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
 // SDK-2 Done when 6: `clearance gate test` prints each item's tier and the rules that fired, with their classes, for
 // the SDK-2 test pack (internal/kinds/kindstest), as a one-kind file and as a pack of several kinds.
 func TestGateTestPrintsTheTestPacksTiersAndRules(t *testing.T) {

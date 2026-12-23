@@ -49,9 +49,18 @@ func kindsLint(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		packFailed := false
+		seen := map[string]bool{}
 		for _, doc := range docs {
 			if !lintKind(stdout, path, doc) {
 				packFailed = true
+			}
+			// The loader (kinds.ParsePack) refuses a pack that lists a name twice, so lint does too.
+			if name := kindName(doc); name != "" {
+				if seen[name] {
+					fmt.Fprintf(stdout, "FAIL %s\n  kind %s is in the pack twice; the core refuses the pack\n", path, name)
+					packFailed = true
+				}
+				seen[name] = true
 			}
 		}
 		if packFailed {
@@ -101,6 +110,17 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 	return bad == 0
 }
 
+// kindName is the name a kind document gives, or "" when it does not decode (lintKind reports that).
+func kindName(doc []byte) string {
+	var named struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(doc, &named) != nil {
+		return ""
+	}
+	return named.Name
+}
+
 // gateTest is `clearance gate test --kind <pack> --input <description>`: Bind and the kind's rules, in this process.
 func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("gate test", flag.ContinueOnError)
@@ -132,11 +152,16 @@ func gateTest(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	packDigest := kinds.PackDigest(raw)
 	var ks []*kinds.Compiled
+	seen := map[string]bool{}
 	for _, doc := range docs {
 		k, err := kinds.Parse(doc)
 		if err != nil {
 			return fail("%s: %v", *kindFile, err)
 		}
+		if seen[k.Name] {
+			return fail("%s: kind %s is in the pack twice; the core refuses the pack", *kindFile, k.Name)
+		}
+		seen[k.Name] = true
 		ks = append(ks, k)
 	}
 	raw, err = os.ReadFile(*input)
