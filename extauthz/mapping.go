@@ -106,12 +106,13 @@ func Map(req *authv3.CheckRequest, gateway string, s Settings) Evaluation {
 	if len(body) > maxBody {
 		body = body[:maxBody]
 	}
+	ev.Action.Properties.ArgsTruncated = truncated // whatever the body is, the core is told it was cut
 	// The route decides first: a body sent to a model path is a model call whatever its shape, so a JSON-RPC body cannot
 	// pass a model call off as a tool call.
 	switch {
 	case isModelPath(ev.Context.Path, s.ModelPaths):
 		mapModel(&ev, body, truncated)
-	case looksLikeJSONRPC(body):
+	case looksLikeJSONRPC(body, truncated):
 		mapMCP(&ev, body, truncated)
 	}
 	return ev
@@ -250,7 +251,14 @@ func isModelPath(p string, prefixes []string) bool {
 	return false
 }
 
-func looksLikeJSONRPC(b []byte) bool {
+// looksLikeJSONRPC reports whether the body is a JSON-RPC object. A whole body is read by its decoded member names, so
+// an escaped name ("\u006asonrpc") counts; a cut body cannot be decoded, so its bytes are searched.
+func looksLikeJSONRPC(b []byte, truncated bool) bool {
+	if !truncated {
+		o, ok := exactObject(b)
+		_, has := o["jsonrpc"]
+		return ok && has
+	}
 	b = bytes.TrimSpace(b)
 	return len(b) > 0 && b[0] == '{' && bytes.Contains(b, []byte(`"jsonrpc"`))
 }

@@ -282,3 +282,55 @@ func TestConfig(t *testing.T) {
 		t.Errorf("%+v %v", c, err)
 	}
 }
+
+func withBody(t *testing.T, name, body string) *authv3.CheckRequest {
+	t.Helper()
+	req := fixture(t, name)
+	h := req.Attributes.Request.Http
+	h.Body, h.RawBody = body, nil
+	return req
+}
+
+// An escaped member name is the same name: the request is still read as the tool call it is.
+func TestAnEscapedJSONRPCMemberNameIsRecognised(t *testing.T) {
+	ev := Map(withBody(t, "mcp-tools-call", `{"\u006asonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"catalog.read","arguments":{}}}`), "", settings)
+	if ev.Action.Name != "tools/call" || ev.Resource.ID != "catalog.read" {
+		t.Errorf("%+v %+v", ev.Action, ev.Resource)
+	}
+}
+
+// A cut body that is not recognised as JSON-RPC still tells the core it was cut.
+func TestACutBodyOfAnUnknownShapeIsStillMarkedTruncated(t *testing.T) {
+	req := withBody(t, "mcp-tools-call", `{"method":"tools/call","params":{"name":"repo.write"`)
+	req.Attributes.Request.Http.Headers["x-envoy-auth-partial-body"] = "true"
+	ev := Map(req, "", settings)
+	if ev.Action.Name != "unknown" || !ev.Action.Properties.ArgsTruncated {
+		t.Errorf("%+v", ev.Action)
+	}
+}
+
+type fakeServer struct {
+	graceful chan struct{} // GracefulStop returns when it is closed
+	stopped  chan struct{}
+}
+
+func (f *fakeServer) GracefulStop() { <-f.graceful }
+func (f *fakeServer) Stop()         { close(f.stopped); close(f.graceful) }
+
+func TestDrainStopsHardWhenAStreamStaysOpen(t *testing.T) {
+	f := &fakeServer{graceful: make(chan struct{}), stopped: make(chan struct{})}
+	drain(f, 20*time.Millisecond)
+	select {
+	case <-f.stopped:
+	default:
+		t.Fatal("Stop was not called")
+	}
+	g := &fakeServer{graceful: make(chan struct{}), stopped: make(chan struct{})}
+	close(g.graceful)
+	drain(g, time.Minute)
+	select {
+	case <-g.stopped:
+		t.Fatal("Stop was called after a clean drain")
+	default:
+	}
+}

@@ -25,13 +25,15 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   "decision_id"}`; the `clearance-record` header is on a denial that was recorded, too.
 - **Every failure is a deny.** An error, a timeout (`extauthz.timeout`, 2s), an unreachable core, a refused workload
   token, a non-200 answer, an answer that is not a decision and an allow with no `decision_id` are all `PERMISSION_DENIED`
-  with the reason `core-unavailable`, and nothing is recorded (the core was not reached). Set the gateway filter's
+  with the reason `core-unavailable`. When the failure comes before the request reaches the core, nothing is recorded; when
+  the connection fails after the core has decided (the core records a decision before it writes the answer), the core
+  may have recorded it, but the adapter has no confirmed `decision_id` and denies. Set the gateway filter's
   `failure_mode_allow` to `false` as well; the adapter never relies on it.
 - **The agent.** `subject.id` is, in order: the ext\_authz context extension `clearance.agent`
   (`extauthz.agentExtension`, set in the gateway's own route configuration, so a client cannot choose it), else the
   downstream certificate's principal (`attributes.source.principal`), else, only when `extauthz.agentHeader` is set, that
   request header. With none of them it is `unidentified`, which the core refuses and records (`subject-not-permitted`).
-- **An MCP `tools/call`.** A body that is a JSON-RPC object maps to `action.name` = the JSON-RPC `method`, `resource` =
+- **An MCP `tools/call`.** A body that is a JSON-RPC object (a member name is read after JSON decoding, so `"\u006asonrpc"` is `"jsonrpc"`) maps to `action.name` = the JSON-RPC `method`, `resource` =
   `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
   method other than `tools/call` (`initialize`, `tools/list`, ...) keeps its name as the action, which the core refuses as
   `unsupported-action` and records. A body that does not parse maps to action `unknown`, which the core refuses the same way.
@@ -48,14 +50,16 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   refuses a model call as `unsupported-action`; the mapping is in place for the profile to decide it.
 - **A truncated body.** When the gateway sent a partial body (Envoy adds `x-envoy-auth-partial-body: true` to the
   `CheckRequest` when the body is cut at the filter's `max_request_bytes`, and a `content-length` longer than the body
-  is taken as the same), the adapter sends `args_truncated: true` and no arguments, reading only the method and the tool
+  is taken as the same), the adapter sends `args_truncated: true` (for a body it cannot read, too) and no arguments, reading only the method and the tool
   name from the part that arrived. The core records `args_complete: false` and denies a call to a tool that needs its
   arguments (`args-truncated`). Configure the filter with `with_request_body` and `allow_partial_message: true`: without
   `allow_partial_message` Envoy itself fails the request when the body is over the limit.
+- **Stopping.** On SIGTERM the adapter drains for up to 10 seconds, then closes any stream a client still holds open
+  (a health `Watch`), so a stop is never held by a client.
 - **The calling gateway.** When `extauthz.tls.secretName` and `extauthz.tls.clientCAConfigMap` are set, the adapter
   requires and verifies a client certificate (mTLS) and sends its URI SAN, else its common name, as `context.gateway`.
-  That is the gateway's own claim and feeds no rule; today the core's record names the adapter as the verified caller and
-  does not store `context.gateway` (it needs an evidence field, which the revision of GW-2 did not add).
+  That is the gateway's own claim and feeds no rule: the core's record stores it as `gateway_claimed`, listed among the
+  claimed fields, while the verified caller it names is the adapter.
 - **Chart values.** `extauthz.enabled`, `.subjects` (required), `.port` (9191), `.replicas`, `.timeout`,
   `.agentExtension`, `.agentHeader`, `.modelPaths`, `.tls.{secretName,clientCAConfigMap,caConfigMap}`, `.image`, and
   `networkPolicy.extauthz.from` (the gateway's pods or namespace; empty admits none). The gateway filter dials the Service

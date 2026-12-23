@@ -249,8 +249,8 @@ the age mean nothing without it, so they are refused then rather than ignored. *
 {{- if not (has $mode (list "tokenreview" "jwks")) }}{{ fail (printf "auth.workload.mode is tokenreview or jwks, not %q" $mode) }}{{ end -}}
 {{- if eq $mode "jwks" -}}
 {{- $secs := int (include "clearance.workloadMaxAgeSeconds" .) -}}
-{{- /* The chart's own callers (grc, slack) project tokens of 3600 s: a lower limit would refuse them. */ -}}
-{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc and slack project to the core; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
+{{- /* The chart's own callers (grc, slack, extauthz) project tokens of 3600 s: a lower limit would refuse them. */ -}}
+{{- if and (lt $secs 3600) (or .Values.grc.enabled .Values.slack.enabled .Values.extauthz.enabled) }}{{ fail (printf "auth.workload.maxTokenAge %q is below 1h, the lifetime of the tokens grc, slack and extauthz project to the core; raise it to at least 1h or turn those off" $w.maxTokenAge) }}{{ end -}}
 {{- /* The signing key cache: refreshed every keyRefresh (1m to 1h, default 5m), trusted at most keyMaxStale (keyRefresh to 24h, default 1h) after the last fetch. */ -}}
 {{- $refresh := int (include "clearance.durationSeconds" (dict "v" $w.keyRefresh "def" "5m" "name" "auth.workload.keyRefresh" "min" 60 "max" 3600)) -}}
 {{- $stale := int (include "clearance.durationSeconds" (dict "v" $w.keyMaxStale "def" "1h" "name" "auth.workload.keyMaxStale" "min" 60 "max" 86400)) -}}

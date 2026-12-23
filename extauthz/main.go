@@ -167,7 +167,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	go func() {
 		<-ctx.Done()
 		hs.Shutdown()
-		gs.GracefulStop()
+		drain(gs, drainPeriod)
 	}()
 	log.Info("clearance-extauthz starting", "version", version, "listen", lis.Addr().String(), "core", cfg.coreURL,
 		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String())
@@ -176,4 +176,25 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 1
 	}
 	return 0
+}
+
+// drainPeriod is how long a stop waits for calls in flight and open streams (a health Watch the client keeps open never
+// ends by itself) before it closes them.
+const drainPeriod = 10 * time.Second
+
+// drain stops the server gracefully and, when that has not finished within d, stops it hard, so a client that holds a
+// stream open cannot keep the process from exiting.
+func drain(gs interface {
+	GracefulStop()
+	Stop()
+}, d time.Duration) {
+	done := make(chan struct{})
+	go func() { gs.GracefulStop(); close(done) }()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		gs.Stop()
+	}
 }
