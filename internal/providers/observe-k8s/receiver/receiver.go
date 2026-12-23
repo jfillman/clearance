@@ -30,7 +30,8 @@ import (
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
 )
 
-// Annotations the receiver puts on an event it changed.
+// Annotations the receiver puts on an event it changed, under the legacy prefix: with a product domain the step decides
+// the keys (WriteKeys, SEP-18).
 const (
 	AnnStripped  = "observe-k8s.clearance.hangar.io/body-stripped"
 	AnnOversized = "observe-k8s.clearance.hangar.io/body-dropped-oversize"
@@ -256,7 +257,7 @@ func SanitizeItems(raws []json.RawMessage) (items [][]byte, stripped int, err er
 		}
 		changed := false
 		if aboutCredential(ev) {
-			changed = dropBodies(ev, AnnStripped)
+			changed = dropBodies(ev, NameStripped)
 			if changed {
 				stripped++
 			}
@@ -266,7 +267,7 @@ func SanitizeItems(raws []json.RawMessage) (items [][]byte, stripped int, err er
 			return nil, 0, err
 		}
 		if len(out) > MaxItem {
-			if dropBodies(ev, AnnOversized) {
+			if dropBodies(ev, NameOversized) {
 				out, err = json.Marshal(ev)
 				if err != nil {
 					return nil, 0, err
@@ -302,7 +303,7 @@ func aboutCredential(ev map[string]any) bool {
 }
 
 // dropBodies removes requestObject and responseObject and marks the event; it says whether there was a body.
-func dropBodies(ev map[string]any, mark string) bool {
+func dropBodies(ev map[string]any, name string) bool {
 	_, a := ev["requestObject"]
 	_, b := ev["responseObject"]
 	level, _ := ev["level"].(string)
@@ -314,7 +315,9 @@ func dropBodies(ev map[string]any, mark string) bool {
 		if ann == nil {
 			ann = map[string]any{}
 		}
-		ann[mark] = "true"
+		for _, k := range WriteKeys(name) {
+			ann[k] = "true"
+		}
 		ev["annotations"] = ann
 	}
 	return had

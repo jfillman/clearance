@@ -79,17 +79,20 @@ func WaitJob(cfg Config, changeID string) (map[string]any, error) {
 		ctr := pod["containers"].([]any)[0].(map[string]any)
 		ctr["env"] = append(ctr["env"].([]any), map[string]any{"name": "CLEARANCE_STATUS_URL", "value": cfg.StatusURL})
 	}
-	labels := map[string]any{"clearance.hangar.io/injected": "wait", "app.kubernetes.io/managed-by": "clearance-cmp"}
+	// SEP-18: the injected label (what the admission policy's exemption and the agent's scan recognise the Job by) and
+	// the Job's own annotations follow the step: the legacy keys at step 1, both at step 2, the domain's at step 3.
+	labels := map[string]any{"app.kubernetes.io/managed-by": "clearance-cmp"}
+	ann := map[string]any{"argocd.argoproj.io/hook": "PreSync", "argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded"}
+	for _, n := range cfg.Product.WriteNames() {
+		labels[n.Key("injected")] = "wait"
+		ann[n.Key("change")] = changeID
+		ann[n.Key("injected")] = "PreSync wait: clearance awaiting approval"
+	}
 	return map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",
 		"metadata": map[string]any{
 			"name": waitname.For(cfg.App, cfg.Env, cfg.Cluster), "namespace": cfg.Destination, "labels": labels,
-			"annotations": map[string]any{
-				"argocd.argoproj.io/hook":               "PreSync",
-				"argocd.argoproj.io/hook-delete-policy": "BeforeHookCreation,HookSucceeded",
-				"clearance.hangar.io/change":            changeID,
-				"clearance.hangar.io/injected":          "PreSync wait: clearance awaiting approval",
-			},
+			"annotations": ann,
 		},
 		"spec": map[string]any{
 			"backoffLimit":          0,

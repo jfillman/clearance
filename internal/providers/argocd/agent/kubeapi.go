@@ -55,6 +55,9 @@ type API struct {
 	// zero value is the legacy names, stored as they are named. Only grant labels are translated: namespace labels and
 	// every other object are read and written as named.
 	Keys product.Names
+	// Domain is the migration the gate's namespace labels, Application annotations and wait-Job label follow (SEP-18,
+	// keys.go): read under both prefixes, written as the step says. The zero value is the legacy keys only.
+	Domain product.Migration
 }
 
 // ForGroup is a copy of a that reads and writes the grants of names' group (its CRD at version and plural of
@@ -217,12 +220,18 @@ func (a *API) ProtectedNamespaces(ctx context.Context) (map[string]map[string]st
 			} `json:"metadata"`
 		} `json:"items"`
 	}
-	if err := a.call(ctx, "GET", "/api/v1/namespaces?labelSelector="+url.QueryEscape(LabelProtected+"=true"), "", nil, &l); err != nil {
-		return nil, err
-	}
+	// A label selector cannot OR two keys: one list per key the step reads (SEP-18), each namespace once.
 	out := map[string]map[string]string{}
-	for _, it := range l.Items {
-		out[it.Metadata.Name] = it.Metadata.Labels
+	for _, k := range a.Domain.ReadKeys(keyProtected) {
+		l.Items = nil
+		if err := a.call(ctx, "GET", "/api/v1/namespaces?labelSelector="+url.QueryEscape(k+"=true"), "", nil, &l); err != nil {
+			return nil, err
+		}
+		for _, it := range l.Items {
+			if _, seen := out[it.Metadata.Name]; !seen {
+				out[it.Metadata.Name] = nsLabelsIn(it.Metadata.Labels, a.Domain)
+			}
+		}
 	}
 	return out, nil
 }
@@ -457,7 +466,7 @@ func (a *API) ListApplications(ctx context.Context) ([]Application, string, erro
 	}
 	out := make([]Application, 0, len(l.Items))
 	for _, w := range l.Items {
-		out = append(out, w.app())
+		out = append(out, appIn(w.app(), a.Domain))
 	}
 	return out, l.Metadata.ResourceVersion, nil
 }
@@ -502,7 +511,7 @@ func (a *API) WatchApplications(ctx context.Context, rv string, fn func(Applicat
 			if err := json.Unmarshal(ev.Object, &w); err != nil {
 				return err
 			}
-			fn(w.app())
+			fn(appIn(w.app(), a.Domain))
 		}
 	}
 	if err := sc.Err(); err != nil && ctx.Err() == nil {
@@ -631,11 +640,18 @@ func (a *API) UpdateApplicationSource(ctx context.Context, app Application, e So
 	field("/spec/source", len(app.Source) > 0, e.Source, len(e.Source) > 0)
 	var srcs any = e.Sources
 	field("/spec/sources", len(app.Sources) > 0, srcs, len(e.Sources) > 0)
-	_, hadAnn := app.Annotations[AnnSwitched]
+	// The marker under each key the step reads: set under the keys it writes, removed where it is and is not written
+	// (SEP-18): at step 3 a legacy marker moves to the domain's key in the same patch.
 	if e.Switched != "" && app.Annotations == nil {
 		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
 	}
-	field("/metadata/annotations/"+esc(AnnSwitched), hadAnn, e.Switched, e.Switched != "")
+	write := map[string]bool{}
+	for _, k := range a.Domain.WriteKeys(keySwitched) {
+		write[k] = true
+	}
+	for _, k := range a.Domain.ReadKeys(keySwitched) {
+		field("/metadata/annotations/"+esc(k), app.storedAnnotation(k), e.Switched, e.Switched != "" && write[k])
+	}
 	err := a.call(ctx, "PATCH", a.appsPath()+"/"+url.PathEscape(app.Name), "application/json-patch+json", ops, nil)
 	var se *StatusError
 	if errors.As(err, &se) && se.Code == http.StatusConflict {
@@ -720,19 +736,33 @@ func (a *API) SetNamespaceProtected(ctx context.Context, ns string, protected bo
 	}
 	l := cur.Metadata.Labels
 	labels := map[string]any{}
-	if protected {
-		if l[LabelProtected] == "true" {
+	// SEP-18: the label and its marker under each key the step reads. A prefix that carries the label without the
+	// agent's marker is an operator's: adding leaves such a namespace alone, and removing is refused.
+	for _, n := range a.Domain.ReadNames() {
+		p, by := n.Key(keyProtected), n.Key(keyProtectedBy)
+		operators := l[by] != ProtectedByOptIn && (l[p] == "true" || (!protected && l[by] != ""))
+		if operators && protected {
 			return nil
 		}
-		labels[LabelProtected], labels[LabelProtectedBy] = "true", ProtectedByOptIn
-	} else {
-		if l[LabelProtected] != "true" && l[LabelProtectedBy] == "" {
-			return nil
-		}
-		if l[LabelProtectedBy] != ProtectedByOptIn {
+		if operators {
 			return ErrNotOurs
 		}
-		labels[LabelProtected], labels[LabelProtectedBy] = nil, nil
+	}
+	if protected {
+		for _, n := range a.Domain.WriteNames() {
+			if p := n.Key(keyProtected); l[p] != "true" || l[n.Key(keyProtectedBy)] != ProtectedByOptIn {
+				labels[p], labels[n.Key(keyProtectedBy)] = "true", ProtectedByOptIn
+			}
+		}
+	} else {
+		for _, n := range a.Domain.ReadNames() {
+			if p, by := n.Key(keyProtected), n.Key(keyProtectedBy); l[p] == "true" || l[by] != "" {
+				labels[p], labels[by] = nil, nil
+			}
+		}
+	}
+	if len(labels) == 0 {
+		return nil
 	}
 	err := a.call(ctx, "PATCH", path, merge, map[string]any{"metadata": map[string]any{
 		"resourceVersion": cur.Metadata.ResourceVersion, "labels": labels}}, nil)
@@ -757,7 +787,7 @@ func (a *API) GetNamespaceLabels(ctx context.Context, ns string) (map[string]str
 		}
 		return nil, err
 	}
-	return cur.Metadata.Labels, nil
+	return nsLabelsIn(cur.Metadata.Labels, a.Domain), nil
 }
 
 // ClusterScopes implements Kube: /api and /apis discovery, one request per group version.
