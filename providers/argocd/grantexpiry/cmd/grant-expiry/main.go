@@ -151,7 +151,7 @@ func run() error {
 	metrics := grantexpiry.NewMetrics(cache.All, m)
 	metrics.SetSynced(cache.Synced)
 	h, err := grantexpiry.NewHandler(grantexpiry.Config{Mode: m, ArgoCDUser: *argoUser, Skew: *skew,
-		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform"},
+		Pins: grantexpiry.Pins{WaitPin: agent.WaitPin{Image: *waitImage, PreviousImage: *waitPrevImage, URL: *waitURL, StatusURL: *waitStatusURL, HostAlias: *waitAlias, CAConfigMap: *waitCA, PlatformIDs: *waitIDs == "platform", Product: pm},
 			PreviousURL: *waitPrev}, Product: pm}, cache, metrics, log)
 	if err != nil {
 		return err

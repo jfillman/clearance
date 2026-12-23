@@ -18,7 +18,7 @@ CONTRACT_VERSION = "1.0.0"
 
 RECORD_KINDS: tuple[str, ...] = ("session.open", "run.launch", "run.delete", "run.finish", "human.answer", "session.freeze", "session.end", "trigger.hold", "trigger.release", "tool.call", "deploy.outcome", "deploy.exception", "deploy.degraded", "federated.decision", "observation", "assessment", "resolution", "observation.health", "observation.verification", "grc.push", "grc.report")
 
-__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "AuthzenConfiguration", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "FileStatus", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateExplanation", "GateFieldValue", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "Starting", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "Suspect", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncrecvWitnessStatus", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
+__all__ = ["CONTRACT_VERSION", "MODELS", "OPERATIONS", "RECORD_KINDS", "Action", "ActionProperties", "AgentDef", "Attestation", "AuthnKeySetStatus", "AuthzenConfiguration", "BackdateRefusal", "BreakglassList", "Budgets", "BundleRef", "CompatRange", "CompatRelease", "CompatTable", "Context", "Cost", "DecisionContext", "DefinitionsRejectedView", "DefinitionsRequest", "DefinitionsResult", "DefinitionsSourceView", "Delivery", "DeliveryRequest", "DeliveryRevoked", "DeliveryWindow", "DescribeDescribedBy", "DescribeDescription", "DescribeItem", "DescribeSource", "DescribeSubject", "DescribeTarget", "Effect", "ErrorResponse", "EvaluationRequest", "EvaluationResult", "FileStatus", "GateAdmission", "GateAppliedChange", "GateApproval", "GateBehind", "GateBreakglass", "GateBreakglassRequest", "GateBulkResolutionFailed", "GateBulkResolutionRecorded", "GateBulkResolutionRequest", "GateBulkResolutionResult", "GateBulkResolutionSkipped", "GateChange", "GateChangeWithAuditSeq", "GateClearanceAnswer", "GateDeployment", "GateEnded", "GateErrorBody", "GateEvidenceWait", "GateExplanation", "GateFieldValue", "GateObjectChange", "GateOutcome", "GateOutcomeRequest", "GateOutcomeResult", "GatePlanSummary", "GateProtectedPair", "GateReason", "GateRequirement", "GateResolutionRecorded", "GateResolutionRequest", "GateResource", "GateSourcePeople", "GateSubject", "GateTokenView", "GateVersions", "GateWorkspace", "Grant", "HcprunAnswer", "Health", "Hold", "IndexStatus", "KindsFiring", "KindsRef", "LedgerKeyRotateRequest", "LedgerKeyRotated", "LedgerPublishedKey", "LedgerPublishedKeys", "LedgerStatus", "LedgerWitnessStatus", "Limits", "Models", "OutcomeRequest", "PacketBundle", "PacketCheckpointRef", "PacketError", "PacketLinks", "PacketMeta", "PacketPublished", "PinSource", "PinnedDefinition", "PolicyRef", "Preflight", "Problem", "ProtectionCluster", "ProtectionRequest", "ProtectionResult", "ProtectionState", "ProvenanceCheck", "ProvenanceCoauthorTrailer", "ProvenanceRecordSummary", "ProvenanceVerdict", "ProvenanceViolation", "ProvidedDefinition", "ProviderEvent", "Ready", "ReceiptRecorded", "RecipientKeyRevokeRequest", "RecipientKeyRevoked", "RecordRef", "RecordRequest", "Refusal", "RejectedPin", "Resource", "ReviewChange", "ReviewProblem", "ReviewResult", "RevokeRequest", "SamplingCheckpoint", "SamplingDocument", "SamplingItem", "SamplingPacketRef", "SamplingParams", "SamplingPopulationDoc", "SamplingProof", "SamplingRecorded", "SamplingRow", "SamplingStratum", "Scope", "SessionState", "SourceFailure", "SourceRef", "Spend", "Starting", "StatementIssued", "StatementLinks", "StatementList", "StatementListItem", "StatementRequest", "StatementRevokeRequest", "StatementRevoked", "StoreAppliedMigration", "StoreSchemaInfo", "Subject", "SubjectProperties", "Suspect", "SyncrecvBatchSize", "SyncrecvQueue", "SyncrecvResults", "SyncrecvStatus", "SyncrecvStreamRoute", "SyncrecvSyncRoute", "SyncrecvWitnessStatus", "SyncsendStatus", "TargetsGate", "TargetsObserver", "TargetsRequest", "TargetsResult", "TargetsTarget", "TokenEnvelope", "TokenJWK", "TokenJWKS", "TokenKeyRevoked", "TokenSignature", "Usage", "VersionResponse", "WaitAnswer", "WebhookAnswer"]
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -970,13 +970,16 @@ class GateChange(Model):
         Field("denied_by", "denied_by", ("nullable", ("str",)), True),
         Field("deny_reason", "deny_reason", ("nullable", ("str",)), True),
         Field("deployments", "deployments", ("list", ("ref", "GateDeployment")), True),
+        Field("description", "description", ("nullable", ("ref", "DescribeDescription")), False),
         Field("ended", "ended", ("nullable", ("ref", "GateEnded")), False),
         Field("enforcement", "enforcement", ("str",), False),
         Field("env", "env", ("str",), True),
         Field("evidence_wait", "evidence_wait", ("nullable", ("ref", "GateEvidenceWait")), False),
         Field("expires_at", "expires_at", ("str",), True),
+        Field("firing", "firing", ("list", ("ref", "KindsFiring")), False),
         Field("head", "head", ("str",), True),
         Field("id", "id", ("str",), True),
+        Field("kind", "kind", ("nullable", ("ref", "KindsRef")), False),
         Field("lines_changed", "lines_changed", ("int",), True),
         Field("objects", "objects", ("list", ("ref", "GateObjectChange")), True),
         Field("objects_count", "objects_count", ("int",), True),
@@ -1025,13 +1028,16 @@ class GateChange(Model):
     denied_by: str | None
     deny_reason: str | None
     deployments: list[GateDeployment]
+    description: DescribeDescription | None = None
     ended: GateEnded | None = None
     enforcement: str | None = None
     env: str
     evidence_wait: GateEvidenceWait | None = None
     expires_at: str
+    firing: list[KindsFiring] | None = None
     head: str
     id: str
+    kind: KindsRef | None = None
     lines_changed: int
     objects: list[GateObjectChange]
     objects_count: int
@@ -1087,13 +1093,16 @@ class GateChangeWithAuditSeq(Model):
         Field("denied_by", "denied_by", ("nullable", ("str",)), True),
         Field("deny_reason", "deny_reason", ("nullable", ("str",)), True),
         Field("deployments", "deployments", ("list", ("ref", "GateDeployment")), True),
+        Field("description", "description", ("nullable", ("ref", "DescribeDescription")), False),
         Field("ended", "ended", ("nullable", ("ref", "GateEnded")), False),
         Field("enforcement", "enforcement", ("str",), False),
         Field("env", "env", ("str",), True),
         Field("evidence_wait", "evidence_wait", ("nullable", ("ref", "GateEvidenceWait")), False),
         Field("expires_at", "expires_at", ("str",), True),
+        Field("firing", "firing", ("list", ("ref", "KindsFiring")), False),
         Field("head", "head", ("str",), True),
         Field("id", "id", ("str",), True),
+        Field("kind", "kind", ("nullable", ("ref", "KindsRef")), False),
         Field("lines_changed", "lines_changed", ("int",), True),
         Field("objects", "objects", ("list", ("ref", "GateObjectChange")), True),
         Field("objects_count", "objects_count", ("int",), True),
@@ -1143,13 +1152,16 @@ class GateChangeWithAuditSeq(Model):
     denied_by: str | None
     deny_reason: str | None
     deployments: list[GateDeployment]
+    description: DescribeDescription | None = None
     ended: GateEnded | None = None
     enforcement: str | None = None
     env: str
     evidence_wait: GateEvidenceWait | None = None
     expires_at: str
+    firing: list[KindsFiring] | None = None
     head: str
     id: str
+    kind: KindsRef | None = None
     lines_changed: int
     objects: list[GateObjectChange]
     objects_count: int
@@ -1311,14 +1323,18 @@ class GateExplanation(Model):
 
     _STRICT: ClassVar[bool] = False
     _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("firing", "firing", ("list", ("ref", "KindsFiring")), False),
         Field("kind", "kind", ("str",), True),
+        Field("pack", "pack", ("nullable", ("ref", "KindsRef")), False),
         Field("reasons", "reasons", ("list", ("ref", "GateReason")), True),
         Field("scope", "scope", ("str",), True),
         Field("tier", "tier", ("int",), True),
         Field("version", "version", ("int",), True),
     )
 
+    firing: list[KindsFiring] | None = None
     kind: str
+    pack: KindsRef | None = None
     reasons: list[GateReason]
     scope: str
     tier: int
@@ -1759,6 +1775,44 @@ class IndexStatus(Model):
     receipts: bool
     revocations: bool
     warm: bool
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class KindsFiring(Model):
+    """Contract schema KindsFiring."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("class", "class_", ("list", ("str",)), False),
+        Field("error", "error", ("str",), False),
+        Field("reason", "reason", ("str",), False),
+        Field("rule", "rule", ("str",), True),
+        Field("subject", "subject", ("str",), True),
+        Field("tier", "tier", ("int",), True),
+    )
+
+    class_: list[str] | None = None
+    error: str | None = None
+    reason: str | None = None
+    rule: str
+    subject: str
+    tier: int
+
+
+@dataclasses.dataclass(kw_only=True, slots=True)
+class KindsRef(Model):
+    """Contract schema KindsRef."""
+
+    _STRICT: ClassVar[bool] = False
+    _FIELDS: ClassVar[tuple[Field, ...]] = (
+        Field("name", "name", ("str",), True),
+        Field("pack_digest", "pack_digest", ("str",), True),
+        Field("pack_version", "pack_version", ("str",), True),
+    )
+
+    name: str
+    pack_digest: str
+    pack_version: str
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)
@@ -3810,6 +3864,8 @@ MODELS: dict[str, type[Model]] = {
     "Health": Health,
     "Hold": Hold,
     "IndexStatus": IndexStatus,
+    "KindsFiring": KindsFiring,
+    "KindsRef": KindsRef,
     "LedgerKeyRotateRequest": LedgerKeyRotateRequest,
     "LedgerKeyRotated": LedgerKeyRotated,
     "LedgerPublishedKey": LedgerPublishedKey,

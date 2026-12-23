@@ -276,3 +276,34 @@ func Engine(ctx context.Context, cfg Config, log *slog.Logger) (*decide.Engine, 
 	env := cfg.Environments
 	return decide.New(decide.Options{Bundles: bs, Environments: &env})
 }
+
+// FetchSource reads a configured source for a caller other than a policy bundle (SDK-2's kind packs): the document
+// at the source's location with suffix appended to its path ("" for the document itself, ".sigstore.json" for the
+// bundle beside it), and where it was read. A URL that does not answer is retried until wait runs out and then is a
+// *decide.SourceUnavailable; a file is read once. Only the fetching is shared: what the document is, is the caller's.
+func FetchSource(ctx context.Context, cfg Config, name, suffix string, wait time.Duration, log *slog.Logger) ([]byte, string, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	s, ok := cfg.Sources[name]
+	if !ok {
+		return nil, "", fmt.Errorf("no CLEARANCE_BUNDLE_SOURCES entry for %q", name)
+	}
+	if suffix != "" {
+		if s.File != "" {
+			s.File += suffix
+		} else {
+			u, err := url.Parse(s.URL)
+			if err != nil {
+				return nil, s.URL, err
+			}
+			u.Path += suffix
+			if u.RawPath != "" {
+				u.RawPath += suffix
+			}
+			s.URL = u.String()
+		}
+	}
+	one := Config{Sources: map[string]Source{name: s}}
+	return fetcher(ctx, one, wait, log)("kind pack", decide.SourceSpec{Name: name})
+}

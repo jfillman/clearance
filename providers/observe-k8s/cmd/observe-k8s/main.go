@@ -293,6 +293,7 @@ func runUntil(ctx context.Context, args []string) error {
 		caFile    = fs.String("ca-file", env("CLEARANCE_CA_FILE", ""), "a PEM file of extra root certificates for an https core (a private in-cluster CA); empty: the system roots")
 		metrics   = fs.String("metrics-listen", env("CLEARANCE_OBSERVE_METRICS_LISTEN", ""), "host:port of a plain HTTP listener for /metrics (event and exception counts, with the names of the actors that cause exceptions; unauthenticated); empty: none")
 		labelMax  = fs.Int("metrics-label-limit", collector.DefaultMetricsLabelLimit, "how many object kinds, and how many actors, get their own series in clearance_observe_exceptions_total (1 to 100); later ones count as other")
+		domStep   = fs.String("domain-step", os.Getenv(product.EnvStep), "the product-domain migration step of observe-k8s's own annotations (observe-k8s.<domain>/...), 1, 2 or 3: the legacy prefix at 1, both at 2, the domain's at 3; read under both at every step (SEP-18). Ignored without a product domain")
 		showVer   = fs.Bool("version", false, "print the version")
 	)
 	if err := fs.Parse(args); err != nil {
@@ -318,6 +319,15 @@ func runUntil(ctx context.Context, args []string) error {
 	// An install that keeps its own ClearanceGrant group needs none.
 	if g, _, _ := strings.Cut(*grantAPI, "/"); !product.Named(os.Getenv(product.EnvDomain)) && g == product.LegacyDomain {
 		return errors.New(product.Unnamed(product.EnvLine) + ". An install that keeps its own ClearanceGrant group names it with --grant-api instead")
+	}
+	// SEP-18: observe-k8s's own annotations follow their own step (the chart's domainMigration.step), set before any
+	// event is read. A domain of the install's own (--grant-api, no domain) keeps the legacy names.
+	if product.Named(os.Getenv(product.EnvDomain)) {
+		pm, err := product.NewMigration(os.Getenv(product.EnvDomain), *domStep)
+		if err != nil {
+			return err
+		}
+		receiver.SetDomain(pm)
 	}
 	if *metrics != "" {
 		if _, _, err := net.SplitHostPort(*metrics); err != nil {

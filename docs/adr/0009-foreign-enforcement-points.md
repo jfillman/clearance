@@ -104,13 +104,14 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
 
 - **2026-12-19, the outcome marker (GW-2).** Decision 7 and the record fields name the marker `outcome: not-observed`. In
   the evidence schema `outcome` is already the deployment-result object, and giving it a string would break readers of
-  evidence, so the marker is the new field `outcome_state` with the value `not-observed`. Evidence schema revision 10.
+  evidence, so the marker is the new field `outcome_state` with the value `not-observed`. Evidence schema revision 12.
 - **2026-12-19, discovery and subjects (GW-2).** The metadata of decision 9 names the configured
   `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`), never the request's host, and the route is 404 until it is
-  set. A `subjects` glob (decision 3) begins with a literal `spiffe://<trust-domain>/`, and a SPIFFE ID is accepted only from
+  set. A `subjects` glob (decision 3) is either a SPIFFE pattern, which begins with a literal `spiffe://<trust-domain>/`, or a
+  non-SPIFFE pattern (`agent:*`, `alice`) whose literal start cannot begin a SPIFFE ID. A SPIFFE ID is accepted only from
   a trust domain the matching glob names. The client certificate of decision 2 is the work package GW-5.
 - **2026-12-22, the asserting gateway (GW-2, #516).** Decisions 2 and 10 name the calling gateway's identity as a new
-  record field. It is `gateway_claimed`, an optional string in the same revision 10, next to `profile`: the core stores
+  record field. It is `gateway_claimed`, an optional string in the same revision 12, next to `profile`: the core stores
   the foreign request's `context.gateway` in it (a plain string of at most 512 characters; anything else is left out
   and the decision is unchanged). It is claimed, never verified (the verified `caller` is the provider the core
   authenticated), and it feeds no rule and no control assertion.
@@ -121,3 +122,8 @@ To be carried out by: `internal/server` (route and discovery), `internal/decide`
   applies. A body over the cap with no declared length is read up to the cap and is a recorded `unparsable-request`
   deny. In decision 4, "not evaluated" means the rules cannot fire on a foreign call: they run against a synthetic
   session the core builds for it, with unreachable budgets, and the record lists them as skipped.
+- **2026-12-23, truncated calls and outcomes (GW-2, review).** Decision 6: a truncated body is also refused
+  (`args-truncated`) when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression, whatever the tool, because
+  `args` is in scope for all three and the core cannot scope a CEL expression to a tool without running it. An outcome recorded
+  on a foreign decision (`POST /v1/decisions/{id}/outcome`) keeps the `principal` claimed: it is copied from the
+  decision, and it is still what the gateway asserted.

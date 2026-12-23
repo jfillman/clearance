@@ -632,7 +632,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>
 - What it means: The core refused the registration (4xx): the token's audience, not a verifier, a bad request.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is, or the plugin stayed over the core's rate limit (429) past its retries. A refusal is never worked around, so the plugin never falls back.
 - The fix: See the messages below; `doctor` `core-auth`.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-BY-CORE/
 
@@ -640,7 +640,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: <summary>
 - What it means: The change is in degraded mode, not cleared.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: Clearance has the change in degraded mode and has not cleared it. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-DEGRADED/
 
@@ -648,7 +648,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: <summary>
 - What it means: The change is denied.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: Clearance decided the change and denied it. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-DENIED/
 
@@ -656,7 +656,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: <summary>
 - What it means: The change is under a deploy exception, not cleared.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: The change is under a deploy exception and has not been cleared. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXCEPTION/
 
@@ -664,15 +664,15 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: <summary>
 - What it means: The change's clearance expired.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link; clear it again.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED/
 
 ### CMP-REFUSED-OUTAGE-HOLD
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>
-- What it means: The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- What it means: The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered.
+- The usual cause: Nothing said no: the plugin could not reach the core, and it remembers no unexpired cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once a call to the core succeeds; a 5xx such as 503 still counts as unreachable.
 - The fix: Restore the core; `doctor` `core`.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD/
 
@@ -680,7 +680,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: <summary>
 - What it means: The change is in another state that does not sync.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: The change is in a state that does not sync and has no code of its own; the `hold:` link shows which. A decision is never worked around, so the plugin never falls back.
 - The fix: Open the `hold:` link.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-STATE/
 
@@ -688,7 +688,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>
 - What it means: A newer change replaced it.
-- The usual cause: Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back.
+- The usual cause: A newer head registered a change that replaced this one, which was still holding or cleared: a new head on the same pull request, or, for a pushed commit, one for the same app, environment and cluster. A superseded change is never cleared. A decision is never worked around, so the plugin never falls back.
 - The fix: Sync the newer commit.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED/
 

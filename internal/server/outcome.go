@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -74,7 +75,7 @@ var (
 )
 
 // copied are the decision record's fields an outcome record repeats: the core read them from its own record, so
-// they are verified on the outcome too.
+// they are verified on the outcome too, except a foreign decision's principal, which stays claimed.
 var copied = []string{"task_id", "session", "parent", "principal", "agent", "tool", "tier", "decision", "rule",
 	"target", "args_sha256", "app"}
 
@@ -132,7 +133,11 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 			return errRefused
 		}
 		d := recs[0]
-		caller, isDecision := d["caller"].(map[string]any)
+		caller, hasCaller := d["caller"].(map[string]any)
+		// A decision is a record the core wrote itself with the caller it authenticated. A record a provider wrote through
+		// POST /v1/records carries the caller too (GW-6, revision 11) but under the provider's own name: not a decision.
+		writer, _ := d["provider"].(map[string]any)
+		isDecision := hasCaller && writer["name"] == evidence.CoreProviderName
 		if !isDecision || d["outcome_of"] != nil {
 			refusal = &httpError{http.StatusNotFound, "no such decision"}
 			return errRefused
@@ -186,6 +191,11 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 		ev["caller"] = callerField(prov, p)
 		wr := prov.Writer()
 		wr.Verified = outcomeVerified
+		if d["profile"] == "foreign" {
+			// The principal of a foreign decision is what the gateway asserted: copying it does not verify it.
+			wr.Verified = maps.Clone(outcomeVerified)
+			delete(wr.Verified, "principal")
+		}
 		rec, err = tx.Append(r.Context(), ev, wr)
 		return err
 	})

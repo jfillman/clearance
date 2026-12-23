@@ -47,6 +47,12 @@ tls:
 # except an annotation name set below, which is used as written. Set the same value on the other charts. An existing install
 # moving to a new domain keeps the legacy domain here until migration step 2.
 productDomain: ""
+domainMigration:
+  # SEP-18: the step of observe-k8s's own annotations (observe-k8s.<domain>/beat, /body-stripped, /body-dropped-oversize).
+  # REQUIRED with a domain other than the legacy one; no default (an empty step refuses to render, saying which to write).
+  # 1: the legacy prefix; 2: both; 3: the domain's alone (what a new install writes). Read under both at every step. It is
+  # this chart's own: it may differ from the clearance-argocd-agent chart's. Ignored with the legacy domain.
+  step: ""
 # The ClearanceGrant CRD's group/version (G-ARGO-2). EMPTY (the default): productDomain's group at v1. Set to a group/version,
 # the collector reads productDomain's group at this version; with no productDomain, a group of the install's own keeps its
 # names (the grants and the annotations are under it).

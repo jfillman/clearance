@@ -64,12 +64,23 @@ const opened = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.record->>'tas
 	`o.record->>'principal' AS principal FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' ` +
 	`AND o.record->>'task_id' IS NOT NULL ORDER BY o.record->>'task_id', o.seq) `
 
+// openedByCaller is opened keyed on the verified caller of the first session.open record, not the claimed principal: the
+// scope of a session reader (GW-6), a gateway that reads the tasks it opened. A person's run the gateway opened has the
+// person as principal and the gateway as caller.
+const openedByCaller = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.record->>'task_id') o.record->>'task_id' AS task, ` +
+	`o.record->'caller'->>'principal' AS principal FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' ` +
+	`AND o.record->>'task_id' IS NOT NULL ORDER BY o.record->>'task_id', o.seq) `
+
 // evidenceScope is api.py _evidence_scope. It returns the WITH prefix the scope needs ("" for an auditor).
 func (b *q) evidenceScope(v *Viewer) string {
 	if v.All() {
 		return ""
 	}
 	p := b.arg(v.Person)
+	if v.SessionReader() { // only the tasks it opened; a record with no task_id has no owner and is never matched
+		b.add("e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")")
+		return openedByCaller
+	}
 	b.add("(e.record->>'agent' = ANY(" + b.arg(v.Agents) + ") OR e.record->>'app' = ANY(" + b.arg(v.Apps) + ") " +
 		"OR (e.record->>'session' IS NULL AND e.record->>'principal' = " + p + ") " +
 		"OR (e.record->>'session' IS NOT NULL AND e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")))")

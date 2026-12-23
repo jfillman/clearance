@@ -22,14 +22,17 @@ table, chart and admission tests (`admission-policy` job). Off by default: an ag
 (`internal/tools/charttest`). Shipped in v0.49.0 and later (CHANGELOG [0.49.0], G-ARGO-10c);
 these docs record no run against a live cluster. G-ARGO-10d to 10h are not built (below).
 
-An Application opts in with the annotation `clearance.hangar.io/protect: "true"` (exactly that value; `True`, `yes`, `1` and the
-empty string are not it). For such an Application the agent:
+An Application opts in with the annotation `<domain>/protect: "true"` (`<domain>` is the install's product domain; exactly
+that value; `True`, `yes`, `1` and the empty string are not it). The agent reads it under the legacy prefix too, at every
+step of the domain's migration and through 1.x ([product-domain.md](../product-domain.md#the-labels-and-annotations-sep-18)).
+For such an Application the agent:
 
 1. **reports its pair**: the app and environment go into the set of protected pairs the agent reports to the core;
 2. **switches it** to the Clearance plugin, handing the plugin the Application's original sources as `sources` (what 10b renders);
 3. **merges the grants**: one `ClearanceGrant`, `clearance-merged`, per destination namespace, from the cleared trees of every
    Application it has switched that targets the namespace;
-4. **labels the namespace** `clearance.hangar.io/protected=true` once that grant is active and valid.
+4. **labels the namespace** `<domain>/protected=true` once that grant is active and valid (under the keys the migration step
+   writes: the legacy prefix at step 1, both at step 2).
 
 Removing the annotation reverses it, in the opposite order: report the removal, take the label off, put the original sources back,
 and the merged grant goes. An Application without the annotation is read and never written.

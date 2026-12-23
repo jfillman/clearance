@@ -808,6 +808,82 @@ type Change struct {
 	Ended *Ended `json:"ended,omitempty"`
 	// EvidenceWait is set while an approved tier 3 change waits for evidence to be checkpointed (C-3).
 	EvidenceWait *EvidenceWait `json:"evidence_wait,omitempty"`
+	// Kind names the change's subject kind as its records do: name, and for a kind loaded from a signed pack the
+	// kind's version and the pack's digest (both empty for a built-in kind). Absent on a definition release and on
+	// changes registered before it was added.
+	Kind *KindRef `json:"kind,omitempty"`
+	// Description is the change description of a change of a kind loaded from a pack, as registered.
+	Description *ChangeDescription `json:"description,omitempty"`
+	// Firing are the kind's rules that fired on such a change, with the operational classes they name.
+	Firing []KindFiring `json:"firing,omitempty"`
+}
+
+// KindRef names a subject kind and, for one loaded from a signed pack, its version and the pack's digest.
+type KindRef struct {
+	Name        string `json:"name"`
+	PackVersion string `json:"pack_version"`
+	PackDigest  string `json:"pack_digest"`
+}
+
+// KindFiring is one rule of a subject kind that fired: the rule, what it fired on, the tier it set, its operational
+// classes, its reason and, when the rule could not be evaluated (it then raises to tier 3), the error.
+type KindFiring struct {
+	Rule    string   `json:"rule"`
+	Subject string   `json:"subject"`
+	Tier    int      `json:"tier"`
+	Class   []string `json:"class,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// ChangeDescription is a change description (schemas/change-description.schema.json).
+type ChangeDescription struct {
+	Subject     DescriptionSubject `json:"subject"`
+	Target      DescriptionTarget  `json:"target"`
+	Items       []DescriptionItem  `json:"items"`
+	Source      DescriptionSource  `json:"source"`
+	DescribedBy DescribedBy        `json:"describedBy"`
+}
+
+// DescriptionSubject is what a described change binds to: its kind and version, the root function and the root, and
+// the change-level facts.
+type DescriptionSubject struct {
+	Kind    string         `json:"kind"`
+	Version int            `json:"version"`
+	RootFn  string         `json:"rootFn"`
+	Root    string         `json:"root"`
+	Facts   map[string]any `json:"facts,omitempty"`
+}
+
+// DescriptionTarget is where a described change lands.
+type DescriptionTarget struct {
+	Scope       string `json:"scope"`
+	Environment string `json:"environment"`
+	App         string `json:"app,omitempty"`
+}
+
+// DescriptionItem is one thing a described change creates, updates, deletes or replaces.
+type DescriptionItem struct {
+	Type   string         `json:"type"`
+	ID     string         `json:"id"`
+	Op     string         `json:"op"`
+	Fields []string       `json:"fields,omitempty"`
+	Attrs  map[string]any `json:"attrs,omitempty"`
+	Hash   string         `json:"hash,omitempty"`
+}
+
+// DescriptionSource is where a described change came from.
+type DescriptionSource struct {
+	Repo   string `json:"repo"`
+	Commit string `json:"commit"`
+	Base   string `json:"base,omitempty"`
+	PR     int64  `json:"pr,omitempty"`
+}
+
+// DescribedBy names what described a change: the provider and its version.
+type DescribedBy struct {
+	Provider string `json:"provider"`
+	Version  string `json:"version,omitempty"`
 }
 
 // EvidenceWait says why an approved tier 3 change is still holding: the evidence ledger cannot checkpoint.

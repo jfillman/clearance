@@ -1,0 +1,24 @@
+# This image's own ignore file (BuildKit reads <Dockerfile>.dockerignore in place of the root .dockerignore). The root
+# file drops docs/ and *.md, which are exactly what this image embeds (DOC-11, ADR 0014), so the build failed at
+# `COPY docs/`. The Dockerfile COPYs a fixed list: tools/clearance-docs/, docs/, schemas/ and VERSION.
+.git
+.github
+.venv
+**/__pycache__
+brand
+charts
+clients
+contract
+register
+src
+testdata
+tests
+tools/golden
+tools/pyclient
+tools/contract
+tools/clearance-docs/clearance-docs
+tools/clearance-docs/internal/docsmcp/corpus/docs
+tools/clearance-docs/internal/docsmcp/corpus/schemas
+tools/clearance-docs/internal/docsmcp/corpus/VERSION
+tools/clearance-docs/internal/docsmcp/corpus/corpus.tar.gz
+uv.lock

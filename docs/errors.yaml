@@ -630,56 +630,56 @@ codes:
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
     meaning: "The core refused the registration (4xx): the token's audience, not a verifier, a bad request."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is, or the plugin stayed over the core's rate limit (429) past its retries. A refusal is never worked around, so the plugin never falls back."
     fix: "See the messages below; `doctor` `core-auth`."
     source: providers/argocd/cmp/errors.go (CodeRefusedByCore) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-DEGRADED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DEGRADED: <summary>"
     meaning: "The change is in degraded mode, not cleared."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "Clearance has the change in degraded mode and has not cleared it. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
     source: providers/argocd/cmp/errors.go (CodeRefusedDegraded) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-DENIED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-DENIED: <summary>"
     meaning: "The change is denied."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "Clearance decided the change and denied it. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
     source: providers/argocd/cmp/errors.go (CodeRefusedDenied) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-EXCEPTION
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXCEPTION: <summary>"
     meaning: "The change is under a deploy exception, not cleared."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "The change is under a deploy exception and has not been cleared. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
     source: providers/argocd/cmp/errors.go (CodeRefusedException) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-EXPIRED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-EXPIRED: <summary>"
     meaning: "The change's clearance expired."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "The change was cleared once, but its clearance ran out before this sync. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link; clear it again."
     source: providers/argocd/cmp/errors.go (CodeRefusedExpired) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-OUTAGE-HOLD
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"
-    meaning: "The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    meaning: "The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered."
+    cause: "Nothing said no: the plugin could not reach the core, and it remembers no unexpired cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once a call to the core succeeds; a 5xx such as 503 still counts as unreachable."
     fix: "Restore the core; `doctor` `core`."
     source: providers/argocd/cmp/errors.go (CodeRefusedOutageHold) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-STATE
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-STATE: <summary>"
     meaning: "The change is in another state that does not sync."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "The change is in a state that does not sync and has no code of its own; the `hold:` link shows which. A decision is never worked around, so the plugin never falls back."
     fix: "Open the `hold:` link."
     source: providers/argocd/cmp/errors.go (CodeRefusedState) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-SUPERSEDED
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>"
     meaning: "A newer change replaced it."
-    cause: "Clearance said no: the change is not cleared, or the core refused the registration. A decision is never worked around, so the plugin never falls back."
+    cause: "A newer head registered a change that replaced this one, which was still holding or cleared: a new head on the same pull request, or, for a pushed commit, one for the same app, environment and cluster. A superseded change is never cleared. A decision is never worked around, so the plugin never falls back."
     fix: "Sync the newer commit."
     source: providers/argocd/cmp/errors.go (CodeRefusedSuperseded) and the error-code table in docs/install-argocd-plugin.md
   # ---- R: the decide engine's rule ids, a denied call's context.rule (internal/decide/core.json and sessions.go; R021 and later belong to policy packs that are not in this repository) ----

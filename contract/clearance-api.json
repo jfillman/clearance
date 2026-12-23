@@ -592,6 +592,16 @@
             },
             "type": "array"
           },
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DescribeDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ended": {
             "oneOf": [
               {
@@ -622,11 +632,27 @@
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
           },
+          "firing": {
+            "items": {
+              "$ref": "#/components/schemas/KindsFiring"
+            },
+            "type": "array"
+          },
           "head": {
             "type": "string"
           },
           "id": {
             "type": "string"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KindsRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lines_changed": {
             "type": "integer"
@@ -1345,6 +1371,146 @@
         "required": [
           "kind",
           "pin"
+        ],
+        "type": "object"
+      },
+      "DescribeDescribedBy": {
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider"
+        ],
+        "type": "object"
+      },
+      "DescribeDescription": {
+        "properties": {
+          "describedBy": {
+            "$ref": "#/components/schemas/DescribeDescribedBy"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DescribeItem"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/DescribeSource"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/DescribeSubject"
+          },
+          "target": {
+            "$ref": "#/components/schemas/DescribeTarget"
+          }
+        },
+        "required": [
+          "describedBy",
+          "items",
+          "source",
+          "subject",
+          "target"
+        ],
+        "type": "object"
+      },
+      "DescribeItem": {
+        "properties": {
+          "attrs": {
+            "$ref": "#/components/schemas/EvidenceRecord"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "op": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "op",
+          "type"
+        ],
+        "type": "object"
+      },
+      "DescribeSource": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "DescribeSubject": {
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/EvidenceRecord"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "rootFn": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "root",
+          "rootFn",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DescribeTarget": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "scope"
         ],
         "type": "object"
       },
@@ -2535,6 +2701,56 @@
         ],
         "type": "object"
       },
+      "KindsFiring": {
+        "properties": {
+          "class": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "error": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rule": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rule",
+          "subject",
+          "tier"
+        ],
+        "type": "object"
+      },
+      "KindsRef": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pack_digest": {
+            "type": "string"
+          },
+          "pack_version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "pack_digest",
+          "pack_version"
+        ],
+        "type": "object"
+      },
       "Lanes": {
         "properties": {
           "applied": {
@@ -2713,6 +2929,16 @@
             },
             "type": "array"
           },
+          "description": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DescribeDescription"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ended": {
             "oneOf": [
               {
@@ -2743,11 +2969,27 @@
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
           },
+          "firing": {
+            "items": {
+              "$ref": "#/components/schemas/KindsFiring"
+            },
+            "type": "array"
+          },
           "head": {
             "type": "string"
           },
           "id": {
             "type": "string"
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KindsRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "lines_changed": {
             "type": "integer"
@@ -5734,7 +5976,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },
@@ -5940,7 +6183,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },
@@ -6084,7 +6328,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },

@@ -87,9 +87,33 @@ func (m *memStore) owners() map[string]string {
 	return out
 }
 
+// callerOwners is openedByCaller: the verified caller of each task's first session.open record.
+func (m *memStore) callerOwners() map[string]string {
+	out := map[string]string{}
+	for _, r := range m.recs {
+		if r["tool"] != "session.open" {
+			continue
+		}
+		t, ok := str(r["task_id"])
+		if !ok {
+			continue
+		}
+		if _, seen := out[t]; !seen {
+			c, _ := r["caller"].(map[string]any)
+			p, _ := str(c["principal"])
+			out[t] = p
+		}
+	}
+	return out
+}
+
 func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 	if v.All() {
 		return true
+	}
+	if v.SessionReader() {
+		t, ok := str(r["task_id"])
+		return ok && m.callerOwners()[t] == v.Person
 	}
 	agent, _ := str(r["agent"])
 	app, _ := str(r["app"])

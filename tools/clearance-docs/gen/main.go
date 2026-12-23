@@ -1,7 +1,7 @@
 // Command gen copies the docs `clearance-docs mcp` serves (docs/**/*.md, docs/errors.yaml, schemas/*.schema.json,
-// VERSION) into internal/docsmcp/corpus of this module, where the next `go build` embeds them (ADR 0014). Run it from
+// VERSION) into one corpus.tar.gz in internal/docsmcp/corpus of this module, where the next `go build` embeds it (ADR 0014). Run it from
 // tools/clearance-docs before a release-style build: `go run ./gen` (the repository root defaults to ../..), or
-// `make docs-corpus` from the root. The Dockerfile and CI's release-style job do. The copy is ignored by git.
+// `make docs-corpus` from the root. The Dockerfile and CI's release-style job do. The archive is ignored by git.
 package main
 
 import (

@@ -197,9 +197,9 @@ install, with `productDomain: clearancehq.dev` and `domainMigration.step: 3` in 
 (the chart refuses to render without them). **Do not apply the legacy CRD file** (`providers/argocd/crd/clearancegrant-crd.yaml`):
 a new install uses only the new names, and the legacy CRD is for installs that keep the legacy names. The group, label
 prefix and annotation prefix are the product domain's names (`clearance product-domain names --domain clearancehq.dev` prints
-them; [product-domain.md](product-domain.md)); every `<prefix>` below is the printed `keyPrefix`, except the namespace labels
-and the Application opt-in annotations, which keep the legacy prefix in this release
-([product-domain.md](product-domain.md#not-migrated-in-this-package)).
+them; [product-domain.md](product-domain.md)); every `<prefix>` below is the printed `keyPrefix`, the namespace labels
+and the Application opt-in annotations included (from 0.76.0, SEP-18; the legacy prefix is still read,
+[product-domain.md](product-domain.md#the-labels-and-annotations-sep-18)).
 
 Create each namespace you will protect (the chart creates a Role and RoleBinding in each, so it must exist), then install the
 agent over the OpenShift GitOps preset:
@@ -296,7 +296,7 @@ metadata:
   name: openshift-ai
   namespace: openshift-gitops
   annotations:
-    <legacy prefix>protect: "true"   # the opt-in annotation keeps the legacy prefix in this release (docs/product-domain.md, "Not migrated")
+    <prefix>protect: "true"   # the opt-in annotation under the product domain (the legacy prefix is still read; docs/product-domain.md)
 spec:
   project: platform
   destination: {server: https://kubernetes.default.svc, namespace: redhat-ods-applications}

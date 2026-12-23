@@ -274,6 +274,12 @@ func (s *Server) countEvidence(w http.ResponseWriter, r *http.Request, v *Viewer
 	if by == "" {
 		by = "rule"
 	}
+	if v.SessionReader() && (by == ByCost || q["scope"] != "") {
+		// A session reader reads the records of its own tasks: not the cost sums, and not an observed scope (readerOf
+		// below would read it as an auditor).
+		writeError(w, 403, "a session reader reads the counts of its own tasks: not by=cost, not scope")
+		return
+	}
 	if by == ByCost {
 		s.countCost(w, r, v, q)
 		return

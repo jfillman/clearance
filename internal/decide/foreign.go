@@ -224,6 +224,19 @@ func NeedsArguments(spec *ToolSpec) bool {
 	return spec != nil && (len(spec.RequiredArgs) > 0 || spec.ReadsRepo || spec.WritesFiles || spec.Target != "none")
 }
 
+// A truncated body also hides the arguments from a bundle's expressions. An arg_check's `when`, a var and the app are
+// CEL expressions over the call, and `args` is in scope for all three, so which tools they can apply to is not known
+// without running them: ReadsArguments says whether any loaded bundle has one, and a truncated foreign call is then
+// refused for every tool (fail closed).
+func (e *Engine) ReadsArguments() bool {
+	for _, cb := range e.get().b.bundles {
+		if len(cb.argChecks) > 0 || len(cb.vars) > 0 || cb.app != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // WaitsOnPerson says whether the tool holds for a person's answer, which a gateway that keeps no state cannot wait
 // for (ADR 0009 decision 5): such a call is refused as approval-required.
 func WaitsOnPerson(tool string) bool { return tool == "human.request" }

@@ -772,7 +772,7 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 | [The install prompt](https://docs.clearancehq.dev/ai/install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant, and by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) on a fresh kind cluster for each release (the core only) |
 | [The docs prompt](https://docs.clearancehq.dev/ai/docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; scored by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) for each release: 37 questions across the four bundles |
 | [`clearance-docs mcp`](https://docs.clearancehq.dev/ai/docs-mcp.md) | `clearance-docs mcp --print-config` | An MCP server on stdio, in its own image and binary (not the `clearance` binary): an assistant searches the docs of your release offline, reads pages, schemas and error codes | Experimental |
-| [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and the first run is pending |
+| [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and [the first run](https://github.com/jfillman/clearance/issues/540), on v0.75.0, passed the install and scored every question in full |
 
 "Coming" items are planned and not built; nothing on this site depends on them.
 
@@ -1132,6 +1132,7 @@ Every item has an id of the form `D-<short-name>`. A test holds this table and t
 | `D-backstage-env` | The environment variables `BACKSTAGE_URL` and `BACKSTAGE_TOKEN_FILE` (the core and the api) | `CLEARANCE_DIRECTORY_URL` and `CLEARANCE_DIRECTORY_TOKEN_FILE` ([directory.md](https://docs.clearancehq.dev/directory.md)); the new name wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-backstage-values` | The clearance chart values `backstage.url`, `backstage.tokenAudience` and `backstage.tokenExpirationSeconds` | `directory.backstage.url`, `directory.backstage.tokenAudience` and `directory.backstage.tokenExpirationSeconds` ([directory.md](https://docs.clearancehq.dev/directory.md)); the new value wins when both are set | v0.72.0 | v0.74.0, and not before 2027-03-16 |
 | `D-wait-job-fixed-name` | The wait Job's single fixed name `clearance-awaiting-approval`, still accepted by the `job-controller-wait-job` rule of the `clearance-observe-k8s` chart (`files/observe-rules.yaml`) | The per-Application name `clearance-awaiting-approval-<suffix>`, which the wait Job has had since v0.71.0; the rule already accepts it | v0.74.0 | v0.76.0, and not before 2027-03-16 |
+| `D-legacy-gate-keys` | The gate's labels and annotations under the legacy product domain's prefix, read at `domainMigration.step: 3`: the namespace labels `/protected`, `/environment` and `/protected-by`, the Application annotations `/protect` and `/switched`, the wait Job's `/injected` label, and observe-k8s's own annotations (`observe-k8s.<legacy domain>/...`). Every reader still accepts them; the agent and the grant-expiry webhook log the first such read and count each one, and the admission policies keep a namespace labelled only under the legacy prefix protected ([product-domain.md](https://docs.clearancehq.dev/product-domain.md#the-migration-of-a-running-install)) | The same keys under the product domain: `<domain>/protected`, `<domain>/protect`, ... (writers use them alone from step 3) | v0.76.0 | v1.1.0 (the first minor release after v1.0.0, so every 1.0.x release reads them), and not before 2027-03-22 |
 
 ---
 
@@ -1779,7 +1780,7 @@ Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md (depth 3)
 
-The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree.
+The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md
 

@@ -1,6 +1,9 @@
 {{- if .Values.core.replicas }}{{ fail "core.replicas is not a setting: the core is always one replica (the one writer of the evidence chain)" }}{{ end -}}
 {{- range .Values.gate.trustedRegistries }}{{ if not (hasSuffix "/" .) }}{{ fail (printf "gate.trustedRegistries: %q must end in \"/\"" .) }}{{ end }}{{ end -}}
 {{- range .Values.gate.protectedEnvironments }}{{ if ne (len (splitList "/" .)) 2 }}{{ fail (printf "gate.protectedEnvironments: %q is not <cluster>/<env>" .) }}{{ end }}{{ end -}}
+{{- /* SDK-2: kind packs need signers, and each signer is a key file or a keyless identity with its issuer, nothing else. */ -}}
+{{- if and .Values.gate.kindPacks (not .Values.gate.kindSigners) }}{{ fail "gate.kindPacks needs gate.kindSigners: an unsigned or unlisted pack never loads" }}{{ end -}}
+{{- range $i, $s := .Values.gate.kindSigners }}{{ $k := join "," (keys $s | sortAlpha) }}{{ if not (or (eq $k "publicKeyFile") (eq $k "identity,issuer")) }}{{ fail (printf "gate.kindSigners[%d]: want exactly publicKeyFile, or both identity and issuer and nothing else (got %q)" $i $k) }}{{ end }}{{ range $k, $v := $s }}{{ if not (and (kindIs "string" $v) $v) }}{{ fail (printf "gate.kindSigners[%d].%s must be a non-empty string" $i $k) }}{{ end }}{{ end }}{{ end -}}
 {{- if .Values.ledger.enabled }}{{ if not .Values.ledger.witnessPolicy }}{{ fail "ledger.enabled needs ledger.witnessPolicy (at least one witness: a log nobody countersigns is not a ledger)" }}{{ end }}{{ end -}}
 {{- include "clearance.ledgerKeyGuards" . -}}
 {{- $lk := include "clearance.ledgerKey" . | fromYaml -}}
@@ -566,6 +569,15 @@ spec:
             {{- if .Values.verifyPage.directExposure }}
             - {name: CLEARANCE_VERIFY_DIRECT_EXPOSURE, value: "true"}
             {{- end }}
+            {{- end }}
+            {{- with .Values.gate.kindPacks }}
+            - {name: CLEARANCE_KIND_PACKS, value: {{ include "clearance.csv" . | quote }}}
+            {{- end }}
+            {{- with .Values.gate.kindSigners }}
+            - {name: CLEARANCE_KIND_SIGNERS, value: {{ toJson . | quote }}}
+            {{- end }}
+            {{- with .Values.gate.kindTrustedRoot }}
+            - {name: CLEARANCE_KIND_TRUSTED_ROOT, value: {{ . | quote }}}
             {{- end }}
             {{- include "clearance.sharedEnv" . | nindent 12 }}
             {{- if include "clearance.tlsOn" . }}

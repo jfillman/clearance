@@ -128,7 +128,7 @@ type Ready struct {
 }
 
 var routeTable = []Route{
-	{OperationID: "listEvidence", Method: "GET", Path: "/v1/evidence", Roles: PersonRoles,
+	{OperationID: "listEvidence", Method: "GET", Path: "/v1/evidence", Roles: EvidenceRoles,
 		Params: []string{"task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since", "until",
 			"limit", "after", "outcomes", "installation", "coverage", "trace"},
 		Summary: "Evidence records you may see, newest first; the cursor is seq. outcomes=include (default), exclude " +
@@ -169,14 +169,14 @@ var routeTable = []Route{
 			"whole window: a window with no healthy health record, or whose last record has gone stale, is blind and " +
 			"never clean. Any signed-in person, a delegate for one, an auditor or a configured observation reader (O-5): the whole scope; secret-bearing keys in a record's state_change are redacted for all but an auditor",
 		Response: ScopeStatements{}, AlsoResponse: ScopeNames{}, Errors: []int{400, 401, 403, 503}, serve: (*Server).getCoverage},
-	{OperationID: "getEvidence", Method: "GET", Path: "/v1/evidence/{seq}", Roles: PersonRoles, Params: []string{},
+	{OperationID: "getEvidence", Method: "GET", Path: "/v1/evidence/{seq}", Roles: EvidenceRoles, Params: []string{},
 		Summary:  "One evidence record with its hash",
 		Response: Record{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).getEvidence},
 	{OperationID: "verifyEvidence", Method: "GET", Path: "/v1/evidence/verify", Roles: []string{RoleAuditor},
 		Params:   []string{},
 		Summary:  "The whole chain checked from genesis: ok, count, head, the first bad seq",
 		Response: Verified{}, Errors: []int{401, 403, 503}, serve: (*Server).verifyEvidence},
-	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: PersonRoles,
+	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: EvidenceRoles,
 		Params: []string{"by", "per", "task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since",
 			"until", "outcomes", "installation", "coverage", "scope", "bucket"},
 		Summary: "Records you may see, counted by rule, tool, agent, app, decision, coverage, provider (the registered " +
