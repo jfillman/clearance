@@ -109,7 +109,7 @@ tiers:
 agentWritten:
   tiers:
     "2":
-      paths: ["internal/gate/**", "internal/evidence/**"]
+      paths: ["internal/gate/**", "internal/evidence/**", "internal/ledger/**", "internal/token/**", "internal/verify/**"]
 ```
 
 `agentWritten` takes the same `tiers.<n>.paths` and means: these paths take this tier **only when an agent wrote the
