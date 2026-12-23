@@ -2,10 +2,14 @@ package core
 
 import (
 	"context"
+	"github.com/jfillman/clearance/internal/tlsutil"
+	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
 	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -248,6 +252,56 @@ func TestTheAuthzenPublicURLIsAnHTTPSBaseURLOrTheCoreWillNotStart(t *testing.T) 
 		"https://clearance.example?x=1", "https://clearance.example#f", "https://", "https://:443"} {
 		if _, err := FromEnv(env(map[string]string{"CLEARANCE_AUTHZEN_PUBLIC_URL": bad})); err == nil {
 			t.Errorf("%q was accepted", bad)
+		}
+	}
+}
+
+// GW-5: CLEARANCE_CLIENT_CA_FILE is read on the https listener only, and a file that cannot be used stops the start.
+func TestTheClientCAFileSetting(t *testing.T) {
+	base := map[string]string{"CLEARANCE_DSN": "postgres://x", "CLEARANCE_BUNDLES": "/b/hangar.json", "AGENT_LOGINS": vocabtest.AgentLogin}
+	with := func(kv map[string]string) map[string]string {
+		m := map[string]string{}
+		for _, src := range []map[string]string{base, kv} {
+			for k, v := range src {
+				m[k] = v
+			}
+		}
+		return m
+	}
+	tls := map[string]string{"CLEARANCE_TLS_LISTEN": ":8443", "CLEARANCE_TLS_CERT_FILE": "/c", "CLEARANCE_TLS_KEY_FILE": "/k"}
+	cfg, err := FromEnv(env(base))
+	if err != nil || cfg.TLS.ClientCAFile != "" {
+		t.Fatalf("unset: %q %v", cfg.TLS.ClientCAFile, err)
+	}
+	cfg, err = FromEnv(env(with(map[string]string{"CLEARANCE_TLS_LISTEN": tls["CLEARANCE_TLS_LISTEN"], "CLEARANCE_TLS_CERT_FILE": "/c",
+		"CLEARANCE_TLS_KEY_FILE": "/k", "CLEARANCE_CLIENT_CA_FILE": "/etc/clearance/client-ca/ca.pem"})))
+	if err != nil || cfg.TLS.ClientCAFile != "/etc/clearance/client-ca/ca.pem" {
+		t.Fatalf("set: %q %v", cfg.TLS.ClientCAFile, err)
+	}
+	if _, err := FromEnv(env(with(map[string]string{"CLEARANCE_CLIENT_CA_FILE": "/ca.pem"}))); err == nil {
+		t.Error("a client CA file without an https listener was accepted: it would silently do nothing")
+	}
+}
+
+func TestACoreWhoseClientCAFileCannotBeUsedDoesNotStart(t *testing.T) {
+	dir := t.TempDir()
+	crt, key := tlstest.NewCA(t, "server").WriteServer(t, dir)
+	empty := filepath.Join(dir, "empty.pem")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, f := range map[string]string{"missing": filepath.Join(dir, "nope.pem"), "empty": empty} {
+		cfg := Config{Memory: true, Listen: "127.0.0.1:0", Auth: DevAuthenticator(),
+			TLS: tlsutil.Listener{Addr: "127.0.0.1:0", CertFile: crt, KeyFile: key, ClientCAFile: f}}
+		done := make(chan error, 1)
+		go func() { done <- Run(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil) }()
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "client CA") {
+				t.Errorf("%s: Run returned %v", name, err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the core started with an unusable client CA file", name)
 		}
 	}
 }

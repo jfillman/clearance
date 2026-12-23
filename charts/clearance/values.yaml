@@ -1129,6 +1129,16 @@ tls:
     api: []
   # With certManager.enabled false: the Secret (tls.crt, tls.key) each server mounts.
   existingSecrets: {core: "", api: ""}
+  # Client-certificate authentication on the core's https listener (ADR 0009 decision 2; beta). The name of a ConfigMap in this
+  # namespace holding, under ca.pem, the PEM bundle of the CAs whose client certificates the core accepts (mounted, passed as
+  # CLEARANCE_CLIENT_CA_FILE). A caller that presents one and sends no bearer token has its single URI SAN
+  # (spiffe://<trust-domain>/...) as its principal, matched against provider `principals`; a bearer token, when sent, is the
+  # credential instead, even beside a good certificate. A certificate that does not verify against the bundle, or whose URI SAN
+  # cannot be read (none, two, not spiffe://, a query or fragment), is refused and no token is tried. Rotating the
+  # bundle needs a restart of the core. Needs tls.enabled; the core stops at
+  # start-up when the file is unreadable or holds no certificate. Empty (default): no client certificate is requested. The chart's
+  # own cert-manager CA is not the right bundle here: it signs the servers, not your gateways.
+  clientCAConfigMap: ""
 
 # How the core and the api authenticate in-cluster callers (their projected service-account tokens, audience `audience`).
 auth:
