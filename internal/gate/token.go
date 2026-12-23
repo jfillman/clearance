@@ -447,6 +447,10 @@ type ClearanceAnswer struct {
 	// and hash, whether it applied, the digest, and the release it names (G-ARGO-6).
 	Outcome *Outcome   `json:"outcome"`
 	Token   *TokenView `json:"token"`
+	// Granted is true once the cluster's agent has reported (PUT /v1/grant-reports/{cluster}) that an active grant lists the
+	// change's objects: the PreSync wait Job waits for it after cleared (CF-38). It is advisory, kept in memory by the core
+	// and false after a core restart until the agent's next pass; the admission policy is the control. The core always answers it (never null); a pointer so a reader of an older core's answer sees the field missing.
+	Granted *bool `json:"granted"`
 }
 
 // Answer is the ClearanceAnswer for c and its live token.

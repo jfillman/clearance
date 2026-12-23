@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -137,6 +138,106 @@ func (a *Agent) SyncGrants(ctx context.Context) error {
 	return err
 }
 
+// runGrants is the grant loop: a pass every GrantInterval, and every GrantFastInterval while the core's answer to the
+// granted report says a change is held for people or cleared and not yet granted, so that a clear becomes a grant
+// within seconds (CF-38).
+func (a *Agent) runGrants(ctx context.Context) {
+	for {
+		if err := a.SyncGrants(ctx); err != nil && ctx.Err() == nil {
+			a.log.Warn("loop failed", "loop", "grants", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(a.grantDelay()):
+		}
+	}
+}
+
+// grantDelay is the wait before the next grant pass.
+func (a *Agent) grantDelay() time.Duration {
+	if a.hurry.Load() && a.cfg.GrantFastInterval < a.cfg.GrantInterval {
+		return a.cfg.GrantFastInterval
+	}
+	return a.cfg.GrantInterval
+}
+
+// grantedIDs are the changes of the verified feed whose every namespaced object an active, valid, unexpired grant lists
+// at the cleared hash (in its own objects or in a carried tree): what admission now lets through (CF-38). A change that
+// names no namespaced object has nothing to wait for and counts.
+func grantedIDs(claims []*token.Claims, grants []Grant, now time.Time) []string {
+	has := map[string]map[string]map[string]bool{} // namespace -> object key -> the hashes an active grant lists
+	add := func(ns, key, hash string) {
+		if has[ns] == nil {
+			has[ns] = map[string]map[string]bool{}
+		}
+		if has[ns][key] == nil {
+			has[ns][key] = map[string]bool{}
+		}
+		has[ns][key][hash] = true
+	}
+	for _, g := range grants {
+		if !g.Active() || g.Valid == nil || !*g.Valid || !expiryAfter(g.Spec.ExpiresAt, now) {
+			continue
+		}
+		for k, o := range g.Spec.Objects {
+			add(g.Namespace, k, o.Rendered)
+		}
+		for _, c := range g.Spec.Carried {
+			if !expiryAfter(c.ExpiresAt, now) {
+				continue
+			}
+			for k, o := range c.Objects {
+				add(g.Namespace, k, o.Rendered)
+			}
+		}
+	}
+	var out []string
+	for _, c := range claims {
+		ok := true
+		for _, o := range c.Objects {
+			if o.Namespace == "" {
+				continue
+			}
+			group, _, _ := strings.Cut(o.APIVersion, "/")
+			if !strings.Contains(o.APIVersion, "/") {
+				group = ""
+			}
+			if !has[o.Namespace][GrantKey(group, o.Kind, o.Name)][o.Rendered] {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, c.Subject)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// reportGranted tells the core which cleared changes an active grant lists, after a grant pass, and notes from its answer
+// whether to hurry (a change is held, or cleared and not yet granted). One call a pass; the core keeps the newest set,
+// so a repeat changes nothing. A refusal or an unreachable core leaves the grants as written and the wait Job to its bound.
+func (a *Agent) reportGranted(ctx context.Context, v *verified) error {
+	grants, err := a.kube.ListGrants(ctx)
+	if err != nil {
+		return fmt.Errorf("listing the grants to report them granted: %w", err)
+	}
+	ids := grantedIDs(v.claims, grants, a.now())
+	res, err := a.core.ReportGranted(ctx, a.cfg.Cluster, &client.GrantReportRequest{Changes: ids})
+	if err != nil {
+		var ae *client.APIError
+		if errors.As(err, &ae) && (ae.Status == 403 || ae.Status == 404) && a.grantWarn.CompareAndSwap(false, true) {
+			a.log.Warn("the core does not take granted reports from this agent: a PreSync wait Job waits for its bound (the provider's protection list must pair this agent's principal with the cluster)", "err", err)
+		}
+		return fmt.Errorf("reporting the granted changes: %w", err)
+	}
+	a.grantWarn.Store(false)
+	a.hurry.Store(len(res.Pending) > 0 || res.Holding > 0)
+	return nil
+}
+
 func (a *Agent) fetchAndApply(ctx context.Context) error {
 	body, err := a.feeds.Feed(ctx, a.cfg.Cluster)
 	if err != nil {
@@ -153,13 +254,17 @@ func (a *Agent) fetchAndApply(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing the grants: %w", err)
 	}
-	if a.cfg.OptIn.Enabled {
-		if a.optInSchemaOK(ctx, suspectPruned(have)) {
-			return a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now()), have)
-		}
-		return a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now()), have)
+	var rerr error
+	switch {
+	case a.cfg.OptIn.Enabled && a.optInSchemaOK(ctx, suspectPruned(have)):
+		rerr = a.reconcileMerged(ctx, v, desiredGrants(v.claims, a.now()), have)
+	case a.cfg.OptIn.Enabled:
+		rerr = a.reconcileFrozen(ctx, v, desiredGrants(v.claims, a.now()), have)
+	default:
+		rerr = a.reconcile(ctx, desiredGrants(v.claims, a.now()), have)
 	}
-	return a.reconcile(ctx, desiredGrants(v.claims, a.now()), have)
+	// After every pass, written or not (a repeat is cheap and idempotent): tell the core what the grants list now.
+	return errors.Join(rerr, a.reportGranted(ctx, v))
 }
 
 // desiredGrants is one grant per cleared change and protected namespace it names, listing the change's objects in

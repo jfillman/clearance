@@ -216,6 +216,9 @@ type Server struct {
 
 	// protectionRefused remembers the refused protection reports already recorded (protection.go), per server.
 	protectionRefused refusedSet
+
+	// grantReports is the change ids each cluster's agent reports as granted (grantreports.go).
+	grantReports grantReports
 }
 
 // New builds the server. It does not read the chain (the store verified it when it opened): the start-up pass is one

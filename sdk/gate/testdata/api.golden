@@ -540,6 +540,9 @@ type ClearanceAnswer struct {
 	// Outcome is what the deploy reported for the change (null before one did).
 	Outcome *ChangeOutcome `json:"outcome"`
 	Token   *TokenView     `json:"token"`
+	// Granted is true once the cluster's agent has reported that an active grant lists the change's objects (CF-38). nil: the
+	// core predates the signal (the wait then does not wait for it).
+	Granted *bool `json:"granted"`
 }
     ClearanceAnswer is a change's state and its live clearance token
     (gate.ClearanceAnswer).

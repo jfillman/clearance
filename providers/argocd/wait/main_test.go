@@ -28,6 +28,14 @@ type fakeCore struct {
 	down   int    // fail this many calls with 503
 	status int    // answer every call with this status (a refusal)
 	auth   string // the bearer token last seen
+	// granted: nil answers no `granted` field (a core that predates the signal); otherwise the field's value (CF-38).
+	granted *bool
+}
+
+func (f *fakeCore) setGranted(v *bool) {
+	f.mu.Lock()
+	f.granted = v
+	f.mu.Unlock()
 }
 
 func newFake(state string) *fakeCore { return &fakeCore{state: state, moved: make(chan struct{}, 1)} }
@@ -49,9 +57,13 @@ func (f *fakeCore) answer() map[string]any {
 	if f.by != "" {
 		by = f.by
 	}
-	return map[string]any{"id": "ch-1", "state": f.state, "app": "gate-api", "env": "prod", "cluster": "hangar-prod", "repo": "o/r", "pr": 0,
+	m := map[string]any{"id": "ch-1", "state": f.state, "app": "gate-api", "env": "prod", "cluster": "hangar-prod", "repo": "o/r", "pr": 0,
 		"head": strings.Repeat("a", 40), "tree_digest": strings.Repeat("b", 64), "tier": 2, "cleared_by": by, "task_id": nil,
 		"expires_at": "2030-01-01T00:00:00+00:00", "token": nil}
+	if f.granted != nil {
+		m["granted"] = *f.granted
+	}
+	return m
 }
 
 func (f *fakeCore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -394,5 +406,74 @@ func TestStatusURLIsValidated(t *testing.T) {
 	}
 	if _, err := readyzBase("http://core.example.test", "https://core-status.ns.svc:8443"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func ptr(b bool) *bool { return &b }
+
+// CF-38: a change cleared but not granted keeps the wait polling; it exits 0 once the core says granted.
+func TestClearedButNotGrantedKeepsPollingUntilGranted(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(false))
+	go func() { time.Sleep(150 * time.Millisecond); f.setGranted(ptr(true)) }()
+	code, msg, out := run(t, f, Options{GrantedPoll: 20 * time.Millisecond})
+	if code != ExitCleared || !strings.Contains(msg, "clearance cleared") || strings.Contains(msg, "WARNING") {
+		t.Fatal(code, msg, out)
+	}
+	if len(f.calls) < 3 || !strings.Contains(out, "waiting for the agent's grant") {
+		t.Fatalf("it kept polling while not granted: %v\n%s", f.calls, out)
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "/wait") {
+			t.Errorf("a cleared change is read, not long-polled: %v", f.calls)
+		}
+	}
+}
+
+func TestClearedAndGrantedExitsAtOnce(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(true))
+	code, msg, _ := run(t, f, Options{})
+	if code != ExitCleared || len(f.calls) != 1 {
+		t.Fatal(code, msg, f.calls)
+	}
+}
+
+// A core that predates the signal answers no `granted`: the wait does not wait for it.
+func TestACoreWithoutGrantedIsNotWaitedOn(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "")
+	code, msg, _ := run(t, f, Options{})
+	if code != ExitCleared || len(f.calls) != 1 {
+		t.Fatal(code, msg, f.calls)
+	}
+}
+
+// The bound: never granted, the wait exits 0 with a warning (the admission policy is still the control).
+func TestNeverGrantedExitsZeroWithAWarningAtTheBound(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(false))
+	start := time.Now()
+	code, msg, _ := run(t, f, Options{GrantedTimeout: 200 * time.Millisecond, GrantedPoll: 20 * time.Millisecond})
+	if code != ExitCleared || !strings.Contains(msg, "WARNING") || !strings.Contains(msg, "admission policy") {
+		t.Fatal(code, msg)
+	}
+	if d := time.Since(start); d < 200*time.Millisecond || d > 5*time.Second {
+		t.Errorf("waited %v", d)
+	}
+}
+
+// A change that leaves cleared while waiting for the grant (revoked, expired) is not applied.
+func TestAChangeThatLeavesClearedWhileAwaitingTheGrantExitsNonZero(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(false))
+	go func() { time.Sleep(100 * time.Millisecond); f.set("expired", "") }()
+	code, msg, _ := run(t, f, Options{GrantedPoll: 20 * time.Millisecond})
+	if code != ExitFailed || !strings.Contains(msg, "expired") {
+		t.Fatal(code, msg)
 	}
 }
