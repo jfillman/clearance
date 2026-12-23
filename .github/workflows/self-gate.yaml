@@ -1,4 +1,4 @@
-name: self-gate
+name: self-gate-AN4-MARKER-PR-COPY
 # Clearance gates its own pull requests, in Warn (docs/self-gate.md): a check named `self-gate`, conclusion neutral, that
 # says what tier the core gives the pull request and why, and an evidence bundle `clearance verify` reads offline.
 # It never blocks a merge and is not a required check.
@@ -52,6 +52,8 @@ jobs:
       # Builds the core from this checkout, installs it in kind the way chart.yaml's install job does, registers the pull
       # request as a change and writes check.json and bundle/. It exits 0 whatever happened: a failed stage becomes a
       # check that says "no decision", not a red job.
+      - name: AN4 marker (PR copy)
+        run: echo AN4-MARKER-PR-COPY-RAN
       - id: gate
         continue-on-error: true
         env:
