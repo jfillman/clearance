@@ -5968,7 +5968,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },
@@ -6174,7 +6175,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },
@@ -6318,7 +6320,8 @@
         "x-clearance-roles": [
           "person",
           "delegate",
-          "auditor"
+          "auditor",
+          "session-reader"
         ]
       }
     },
