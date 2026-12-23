@@ -65,6 +65,8 @@ client certificate instead of a workload token. Off by default.
 - **Precedence: a bearer token wins.** When a request sends a bearer token, the token is the credential and the caller is
   who the token names, even beside a good certificate; the certificate is the credential only when no token is sent. A caller
   that sends neither is refused 401, as before.
+- A URI SAN with the `user` or `github` scheme (`user://alice`) is refused with 401: a `principals` glob such as `user:*` would
+  match it.
 - A URI SAN with a query or a fragment (`spiffe://td/x?a=1`, `spiffe://td/x#y`) is refused with 401, so one principal
   cannot be written several ways.
 - A CA file that is set but unreadable, or holds no certificate, stops the core at start. **Rotating the client CA needs a

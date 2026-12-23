@@ -32,6 +32,10 @@ func ClientCertificate(r *http.Request) (p Principal, ok bool, err error) {
 	if u.Scheme == "" || u.Host == "" || u.Opaque != "" || u.User != nil || hasEmbeddedControl(u) {
 		return Principal{}, true, errors.New("the URI SAN of a client certificate must be an absolute URI with an authority (spiffe://trust-domain/path)")
 	}
+	if strings.EqualFold(u.Scheme, "user") || strings.EqualFold(u.Scheme, "github") {
+		// "user://alice" is not "user:alice", but a principals glob such as user:* would match it.
+		return Principal{}, true, errors.New("the URI SAN of a client certificate must not use the user or github scheme")
+	}
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || strings.ContainsAny(u.String(), "?#") {
 		return Principal{}, true, errors.New("the URI SAN of a client certificate must have no query or fragment")
 	}

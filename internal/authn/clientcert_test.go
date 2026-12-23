@@ -48,6 +48,9 @@ func TestClientCertificateIdentity(t *testing.T) {
 		"query":            certRequest([]string{id + "?x=1"}, true),
 		"empty query":      certRequest([]string{id + "?"}, true),
 		"fragment":         certRequest([]string{id + "#x"}, true),
+		"user scheme":      certRequest([]string{"user://alice"}, true),
+		"github scheme":    certRequest([]string{"github://x/y"}, true),
+		"USER scheme":      certRequest([]string{"USER://alice"}, true),
 	} {
 		if _, ok, err := ClientCertificate(r); !ok || err == nil {
 			t.Errorf("%s: accepted (ok=%v err=%v)", name, ok, err)
