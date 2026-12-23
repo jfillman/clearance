@@ -772,7 +772,7 @@ and recorded, is the product itself: see [the agent path](https://docs.clearance
 | [The install prompt](https://docs.clearancehq.dev/ai/install-prompt.md) | Copy and paste | Have an assistant walk the quickstart by hand on a kind cluster, or install the core on a test cluster, pinned to this release | Available; run once end to end on a fresh kind cluster by a separate assistant, and by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) on a fresh kind cluster for each release (the core only) |
 | [The docs prompt](https://docs.clearancehq.dev/ai/docs-prompt.md) | Copy and paste, with a bundle | Have an assistant answer from the docs only, citing the page | Available; scored by [the docs evaluation](https://github.com/jfillman/clearance/tree/main/tools/docs/evals) for each release: 37 questions across the four bundles |
 | [`clearance-docs mcp`](https://docs.clearancehq.dev/ai/docs-mcp.md) | `clearance-docs mcp --print-config` | An MCP server on stdio, in its own image and binary (not the `clearance` binary): an assistant searches the docs of your release offline, reads pages, schemas and error codes | Experimental |
-| [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and the first run is pending |
+| [The `clearance-operator` skill](#the-operating-skill) | [`skills/clearance-operator/`](https://github.com/jfillman/clearance/tree/main/skills/clearance-operator) in the repository | Installing, operating, upgrading and troubleshooting Clearance as a packaged [Agent Skill](https://agentskills.io/): both prompts' rules, the operate pages and every error code | Available; its kind install and five troubleshooting questions are [run by hand](https://github.com/jfillman/clearance/blob/main/skills/clearance-operator/EVAL.md), and [the first run](https://github.com/jfillman/clearance/issues/540), on v0.75.0, passed the install and scored every question in full |
 
 "Coming" items are planned and not built; nothing on this site depends on them.
 
@@ -1779,7 +1779,7 @@ Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md (depth 3)
 
-The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree.
+The core is unreachable, and no cleared render of the tree under an `allow-and-record` tier is remembered.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md
 
