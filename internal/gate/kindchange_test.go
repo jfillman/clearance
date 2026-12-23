@@ -69,6 +69,12 @@ func described(desc map[string]any, over map[string]any) map[string]any {
 	return v.(map[string]any)
 }
 
+// withKey sets k in body, even to nil (described deletes a key given nil).
+func withKey(body map[string]any, k string, v any) map[string]any {
+	body[k] = v
+	return body
+}
+
 func item(typ, id, op string, fields ...string) kindstest.Item {
 	return kindstest.Item{Type: typ, ID: id, Op: op, Fields: fields}
 }
@@ -214,6 +220,8 @@ func TestADescribedChangeTheCoreCannotBindIsRefused(t *testing.T) {
 		"a built-in kind":           {described(builtin, nil), "DG-BAD-CHANGE"},
 		"a target that disagrees":   {described(good, map[string]any{"env": "staging"}), "DG-BAD-CHANGE"},
 		"a tree digest beside it":   {described(good, map[string]any{"treeDigest": tree}), "DG-BAD-CHANGE"},
+		"an empty tree digest":      {described(good, map[string]any{"treeDigest": ""}), "DG-BAD-CHANGE"},
+		"a null tree digest":        {withKey(described(good, nil), "treeDigest", nil), "DG-BAD-CHANGE"},
 		"objects beside it":         {described(good, map[string]any{"objects": imageBump}), "DG-BAD-CHANGE"},
 	} {
 		_, err := f.svc.Register(f.ctx, principals["billing"], tc.body)
@@ -539,6 +547,7 @@ func TestTheChangeRequestSchemaTakesADescription(t *testing.T) {
 		"with its target and source":    {described(desc, map[string]any{"app": "billing", "env": "prod", "cluster": "db-main", "repo": "example/migrations", "pr": 3, "head": kindstest.Commit}), true},
 		"with a subject":                {described(desc, map[string]any{"subject": map[string]any{"kind": "terraform-plan"}}), false},
 		"with a tree digest":            {described(desc, map[string]any{"treeDigest": tree}), false},
+		"with an empty tree digest":     {described(desc, map[string]any{"treeDigest": ""}), false},
 		"with objects":                  {described(desc, map[string]any{"objects": imageBump}), false},
 		"with a definition":             {described(desc, map[string]any{"definition": map[string]any{"name": "x", "new": map[string]any{}}}), false},
 		"no proposer":                   {described(desc, map[string]any{"proposer": nil}), false},

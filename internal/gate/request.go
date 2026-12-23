@@ -294,7 +294,7 @@ func ParseRequest(v any) (ChangeRequest, error) {
 		r.TreeDigest = plan.PlanDigest
 	}
 	if desc != nil {
-		if r.TreeDigest != "" {
+		if _, present := d["treeDigest"]; present { // the key, as the schema refuses it: "" and null too
 			return r, bad("a described change binds to description.subject.root: send no treeDigest")
 		}
 		r.TreeDigest = desc.Subject.Root
