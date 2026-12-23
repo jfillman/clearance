@@ -156,19 +156,11 @@ func mapMCP(ev *Evaluation, body []byte, truncated bool) {
 		}
 		return
 	}
-	// A partial body: read the method and the tool from what arrived. The arguments are not sent on: a cut object is
-	// not the call's arguments.
-	method, name, conflict := scanPrefix(body)
+	// A partial body is never mapped to its method or tool. What follows the cut can repeat "method" or "name" with
+	// another value that the server reads (the last of a repeated key wins in most JSON readers), so the part that
+	// arrived does not show what will run: the call maps to the unknown action, which the core refuses, and says the
+	// body was cut. Fail closed: raise the filter's max_request_bytes for a route whose calls are larger.
 	ev.Action.Properties.ArgsTruncated = true
-	if method == "" || conflict {
-		return
-	}
-	ev.Action.Name = method
-	if method == actionToolsCall && name != "" {
-		ev.Resource.ID = name
-	} else if method == actionToolsCall {
-		ev.Action.Name = unknownAction
-	}
 }
 
 // mapModel maps a call to a model API. The action is the vocabulary's model call, the resource the model the body

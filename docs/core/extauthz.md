@@ -50,10 +50,13 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   refuses a model call as `unsupported-action`; the mapping is in place for the profile to decide it.
 - **A truncated body.** When the gateway sent a partial body (Envoy adds `x-envoy-auth-partial-body: true` to the
   `CheckRequest` when the body is cut at the filter's `max_request_bytes`, and a `content-length` longer than the body
-  is taken as the same), the adapter sends `args_truncated: true` (for a body it cannot read, too) and no arguments, reading only the method and the tool
-  name from the part that arrived. The core records `args_complete: false` and denies a call to a tool that needs its
-  arguments (`args-truncated`). Configure the filter with `with_request_body` and `allow_partial_message: true`: without
-  `allow_partial_message` Envoy itself fails the request when the body is over the limit.
+  is taken as the same), the adapter sends `args_truncated: true` and no arguments. A cut JSON-RPC body is never mapped to
+  its method or tool: what follows the cut can repeat `"method"` or `"name"` with another value, which the MCP server
+  would read, so it maps to action `unknown`, which the core refuses and records. Every truncated MCP call is therefore
+  denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger. A cut model call
+  keeps `model.call` and reads the model name from the part that arrived. Configure the filter with `with_request_body`
+  and `allow_partial_message: true`: without `allow_partial_message` Envoy itself fails the request when the body is
+  over the limit.
 - **Stopping.** On SIGTERM the adapter drains for up to 10 seconds, then closes any stream a client still holds open
   (a health `Watch`), so a stop is never held by a client.
 - **The calling gateway.** When `extauthz.tls.secretName` and `extauthz.tls.clientCAConfigMap` are set, the adapter

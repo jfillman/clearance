@@ -44,7 +44,8 @@ func TestMapping(t *testing.T) {
 	}{
 		{"mcp-tools-call", bot, "tools/call", "tool", "catalog.read", `{"query": "up", "limit": 5}`, false},
 		{"mcp-tools-list", bot, "tools/list", "tool", "unknown", "", false},
-		{"mcp-truncated", bot, "tools/call", "tool", "repo.write", "", true},
+		// A cut JSON-RPC body is never mapped to its method or tool: what follows the cut could rename them.
+		{"mcp-truncated", bot, "unknown", "tool", "unknown", "", true},
 		{"mcp-unparsable", bot, "unknown", "tool", "unknown", "", false},
 		{"model-call", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "claude-sonnet-5-5", `{"path":"/v1/chat/completions"}`, false},
 		{"model-truncated", "unidentified", "model.call", "model", "claude-opus-5-5", `{"path":"/v1/messages"}`, true},
@@ -188,20 +189,26 @@ func TestADenyCarriesTheRuleAndTheHint(t *testing.T) {
 	}
 }
 
-func TestATruncatedBodyIsRecordedAsSuchAndDeniedWhenTheToolNeedsItsArguments(t *testing.T) {
-	needsArgs := map[string]bool{"repo.write": true}
+func TestATruncatedToolCallIsDeniedEvenForAnAllowedTool(t *testing.T) {
+	// The core allows catalog.read, which needs no arguments, and refuses an action it does not know, as the foreign
+	// profile does (unsupported-action).
 	c := &fakeCore{answer: func(ev Evaluation) (*Answer, error) {
-		if ev.Action.Properties.ArgsTruncated && needsArgs[ev.Resource.ID] {
-			return answer(false, "7", "args-truncated", "", "Raise the gateway's body limit."), nil
+		if ev.Action.Name == actionToolsCall && ev.Resource.ID == "catalog.read" {
+			return answer(true, "8", "", "", ""), nil
 		}
-		return answer(true, "8", "", "", ""), nil
+		return answer(false, "7", "unsupported-action", "", "Send action.name tools/call."), nil
 	}}
-	resp, _ := server(c).Check(context.Background(), fixture(t, "mcp-truncated"))
-	if resp.GetStatus().GetCode() != int32(codes.PermissionDenied) || !strings.Contains(resp.GetDeniedResponse().Body, "args-truncated") {
-		t.Errorf("%v", resp)
+	// The part before the cut names catalog.read; after the cut a second "name" could name another tool.
+	req := fixture(t, "mcp-tools-call")
+	req.Attributes.Request.Http.Body = `{"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "catalog.read", "arguments": {"q`
+	req.Attributes.Request.Http.Headers[partialBodyHeader] = "true"
+	resp, _ := server(c).Check(context.Background(), req)
+	if resp.GetStatus().GetCode() != int32(codes.PermissionDenied) {
+		t.Errorf("a cut tools/call was allowed: %v", resp)
 	}
-	if !c.got[0].Action.Properties.ArgsTruncated {
-		t.Errorf("the request did not say the body was cut: %+v", c.got[0])
+	got := c.got[0]
+	if got.Action.Name != unknownAction || got.Resource.ID != unknownResource || !got.Action.Properties.ArgsTruncated {
+		t.Errorf("the core was asked %+v", got)
 	}
 }
 
