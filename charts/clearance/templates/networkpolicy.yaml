@@ -173,7 +173,11 @@ spec:
             matchLabels:
               {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 14 }}
       ports:
+        {{- if include "clearance.plainOff" . }}
+        - {protocol: TCP, port: {{ .Values.tls.port }}}
+        {{- else }}
         - {protocol: TCP, port: 8080}
+        {{- end }}
     {{- with $np.web.idp.to }}
     # The people IdP (networkPolicy.web.idp)
     - to:
