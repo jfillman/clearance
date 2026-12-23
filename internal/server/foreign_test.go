@@ -247,6 +247,11 @@ func TestTheMCPProtocolMethodsAreAllowedAndRecorded(t *testing.T) {
 	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unknown-agent" || lastForeign(t, f)["tool"] != "initialize" {
 		t.Fatal(a.body, lastForeign(t, f))
 	}
+	// A truncated body does not refuse a protocol method on a tool's account: no registered tool is decided here.
+	req := map[string]any{"subject": map[string]any{"id": botSpiffeID}, "action": map[string]any{"name": "initialize", "properties": map[string]any{"args_truncated": true}}}
+	if a = f.do("POST", "/access/v1/evaluation", edgePrincipal, req); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
 	// tools/call still needs a resource.
 	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, map[string]any{"subject": map[string]any{"id": botSpiffeID}, "action": map[string]any{"name": "tools/call"}})
 	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unparsable-request" {
