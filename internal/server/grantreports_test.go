@@ -1,8 +1,15 @@
 package server_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/core"
+	"github.com/jfillman/clearance/internal/server"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 // CF-38: the agent reports the changes its active grants list; the change's answer says granted.
@@ -94,4 +101,32 @@ func TestGrantReportPendingIsCapped(t *testing.T) {
 	if p := r.body["pending"].([]any); len(p) != 64 {
 		t.Fatalf("pending lists %d changes, want the cap of 64", len(p))
 	}
+}
+
+// changeFailingStore fails every Change read, as a store that is down would.
+type changeFailingStore struct{ store.Store }
+
+func (changeFailingStore) Change(context.Context, string) (store.Change, error) {
+	return store.Change{}, errors.New("store down")
+}
+
+// A pending change that cannot be read is a 503, not a silent omission: an empty pending would tell the agent there is
+// nothing to hurry for.
+func TestGrantReportFailsWhenAPendingChangeCannotBeRead(t *testing.T) {
+	f := protectionFixture(t, "")
+	id := f.do("POST", "/v1/clearances", ci, registration(headSHA)).want(t, 200, "").body["id"].(string)
+	f.do("POST", "/v1/clearances/"+id+"/clear", "user:erin", nil).want(t, 200, "")
+	ps, err := server.ParseProviders(protectionProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(context.Background(), server.Options{Store: changeFailingStore{f.core.Store}, Engine: f.core.Engine,
+		Auth: core.DevAuthenticator(), Providers: ps, Version: "test", MaxClockSkew: -1, Gate: f.core.Gate, PacketReadsPerHour: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	g := &fixture{t: t, core: f.core, srv: ts}
+	g.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, map[string]any{"changes": []any{}}).want(t, 503, "could not be taken")
 }

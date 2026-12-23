@@ -2,11 +2,13 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"sync"
 
+	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -161,7 +163,17 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		reads++
-		if c, err := s.opt.Store.Change(r.Context(), tk.ChangeID); err == nil && changeCleared(c.Record) {
+		c, err := s.opt.Store.Change(r.Context(), tk.ChangeID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			// Not a silent omission: an empty pending would tell the agent there is nothing to hurry for.
+			s.log.ErrorContext(r.Context(), "grant report: a change could not be read", "cluster", cluster, "change", tk.ChangeID, "error", err.Error())
+			writeError(w, http.StatusServiceUnavailable, "the report could not be taken")
+			return
+		}
+		if changeCleared(c.Record) {
 			pending = append(pending, tk.ChangeID)
 		}
 	}
