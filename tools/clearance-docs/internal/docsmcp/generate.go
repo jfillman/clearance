@@ -120,6 +120,11 @@ func ReadArchive(fsys fs.FS, dir string) (fs.FS, bool, error) {
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
+			// The tar ends before the gzip stream does: read the stream to its end, so a bad checksum or a cut trailer
+			// is an error and not a corpus.
+			if _, err := io.Copy(io.Discard, zr); err != nil {
+				return nil, false, err
+			}
 			return mem, true, nil
 		}
 		if err != nil {
