@@ -431,6 +431,69 @@ def run_previous_image(deny):
     return results
 
 
+def run_previous_url(deny):
+    """waitJob.previousURL: the exemption accepts CLEARANCE_URL equal to waitJob.url or, while it is set, waitJob.previousURL. Once it
+    is unset or empty the previous URL is refused (Deny) or warned (Warn) and the pinned URL is still admitted. One API server, the
+    renders in turn: set, then empty."""
+    mode = "Deny" if deny else "Warn"
+    results = []
+    with Apiserver(os.environ["KUBEBUILDER_ASSETS"]) as k:
+        def need(args, doc=None, who=None):
+            ok, out = k.kubectl(args, doc, who)
+            if not ok:
+                raise RuntimeError(f"setup failed: {args}: {out}")
+
+        def env(url):
+            return [{"name": "CLEARANCE_URL", "value": url}, {"name": "CLEARANCE_TOKEN_FILE", "value": "/var/run/secrets/tokens/clearance"}]
+
+        def exempt(url):
+            """(whether Argo's create of the Job on that core URL passes the policy, output): True admitted without a warning, False
+            refused by the policy's own message (a warning in Warn), None anything else. A server-side dry run."""
+            ok, out = k.kubectl(["create", "--dry-run=server", "-f", "-"], wait_job("wait-url", env=env(url)), ARGO)
+            if ok and "Warning: Validation failed" not in out:
+                return True, out
+            if ok != deny and "no clearance.hangar.io/rendered annotation" in out:
+                return False, out
+            return None, out
+
+        def check(name, want, url):
+            got, out = exempt(url)
+            results.append(got is want)
+            print(("PASS " if got is want else "FAIL ") + f"[{mode}/previous-url] {name}" + ("" if got is want else f"\n     exempt={got} out={out[:400]}"))
+
+        def render(what, marker, *sets):
+            """Applies a render and waits until the API server uses it: marker is (URL, the answer that only this render gives)."""
+            print(f"-- the wait Job's core URL with {what} ({mode})")
+            need(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": platform_policies(deny, *sets)})
+            for _ in range(60):
+                if exempt(marker[0])[0] is marker[1]:
+                    break
+                time.sleep(1)
+            time.sleep(2)
+
+        need(["apply", "-f", str(HERE / "clearancegrant-crd.yaml")])
+        need(["wait", "--for=condition=Established", "crd/clearancegrants.clearance.hangar.io", "--timeout=60s"])
+        for who in (ARGO, AGENT):
+            need(["create", "clusterrolebinding", "t-" + who.split(":")[-1], "--clusterrole=cluster-admin", "--user=" + who])
+        need(["create", "-f", "-"], {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "prot", "labels": {"clearance.hangar.io/protected": "true"}}})
+        need(["create", "-f", "-"], grant("g1", {"/ConfigMap/app-cm": H1}), AGENT)
+        need(["patch", "clearancegrant", "g1", "-n", "prot", "--subresource=status", "--type=merge", "-p",
+              '{"status":{"valid":true,"reason":"verified"}}'], who=AGENT)
+
+        third = "http://clearance-core-third.invalid:8080"
+        render("waitJob.previousURL set", (third, False), "--set", "waitJob.previousURL=" + PREV_URL)
+        check("admit: the pinned URL", True, CORE_URL)
+        check("admit: the previous URL", True, PREV_URL)
+        check("refuse: a third URL", False, third)
+
+        # the previous URL is admitted by the set render, so the first answer that only this render gives is its refusal
+        render("waitJob.previousURL empty", (PREV_URL, False), "--set", "waitJob.previousURL=")
+        check("admit: the pinned URL", True, CORE_URL)
+        check("refuse: the previous URL once unset", False, PREV_URL)
+        check("refuse: a third URL", False, third)
+    return results
+
+
 def run_platform(deny):
     """podSecurity.ids=platform: the wait Job without runAsUser, runAsGroup or fsGroup is admitted with no stamp and no grant
     entry; one that sets a fixed ID (65532 included) is refused; the rest of the allowlist still holds."""
@@ -1352,7 +1415,7 @@ def main():
             return 1
         print("skipped: KUBEBUILDER_ASSETS is not set (setup-envtest use 1.36.2 -p path)")
         return 0
-    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
+    results = run(deny=True) + run(deny=False) + run_platform(deny=True) + run_platform(deny=False) + run_status(deny=True) + run_status(deny=False) + run_previous_image(deny=True) + run_previous_image(deny=False) + run_previous_url(deny=True) + run_previous_url(deny=False) + run_bypass(deny=True) + run_bypass(deny=False)
     print(f"{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 
