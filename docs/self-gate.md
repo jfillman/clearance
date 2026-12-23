@@ -142,6 +142,12 @@ say *not checkpointed* (see [verifying a packet offline](verify.md)). It is 1 if
 change record names the author: the `agent` is `claude-opus-5-5` for an agent-written pull request and `null` for a
 human's, which `selfgate report` checks against `request.json` and says in the summary. The packet holds no proposer name: a human author's login is in `author.json` and `request.json`, which sit beside the packet and outside the evidence `clearance verify` checks, so verification does not vouch for it.
 
+If the packet does not verify, or holds no record of this change, the check's title starts with `evidence did not verify`
+and its summary says what `clearance verify` reported (for example, "the packet carries no records"). The conclusion
+stays neutral, since the gate only warns, but the result is never shown as a clean tier. The gate waits until the clock is past the second in which it
+registered before it builds the packet: a record's time and the packet window's end are both in whole seconds and the
+end is exclusive, so a packet built in the same second as the registration would leave the record out.
+
 ## Cost
 
 Per run, about **8 minutes of one `ubuntu-latest` runner** (building the core image, creating the kind cluster, a

@@ -107,6 +107,9 @@ type Options struct {
 	// LedgerRotator rotates that minted key (POST /v1/ledger/keys/rotate, C-20); nil answers the route 404 (the key is not
 	// minted: a key read from a file is rotated by hand).
 	LedgerRotator LedgerRotator
+	// AuthzenPublicURL is the https base URL (no path) GET /.well-known/authzen-configuration names as the PDP
+	// (CLEARANCE_AUTHZEN_PUBLIC_URL). Empty: the route answers 404. It is never taken from a request.
+	AuthzenPublicURL string
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
@@ -296,7 +299,7 @@ func (s *Server) mountServices() {
 func unauthenticated(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodGet && (r.URL.Path == "/healthz" || r.URL.Path == "/readyz" || r.URL.Path == "/v1/keys" || r.URL.Path == "/v1/statement-keys" ||
-		r.URL.Path == "/v1/ledger/keys" || r.URL.Path == "/v1/ledger/vkeys"):
+		r.URL.Path == "/v1/ledger/keys" || r.URL.Path == "/v1/ledger/vkeys" || r.URL.Path == "/.well-known/authzen-configuration"):
 		return true
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/github/webhook":
 		return true // the payload's HMAC signature authenticates it (githubapp.App.Accept)

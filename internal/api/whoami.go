@@ -40,7 +40,7 @@ type WhoAmI struct {
 	ExpiresAt *string `json:"expires_at"`
 }
 
-// HeldRoles is every role p holds, in a stable order: person, delegate, auditor, feed, notifier, observer.
+// HeldRoles is every role p holds, in a stable order: person, delegate, auditor, feed, notifier, observer, session-reader.
 func (a *Access) HeldRoles(p authn.Principal) []string {
 	out := []string{}
 	if p.IsPerson() {
@@ -63,6 +63,9 @@ func (a *Access) HeldRoles(p authn.Principal) []string {
 	}
 	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.ObservationReaders) {
 		out = append(out, RoleObserver)
+	}
+	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.SessionReaders) {
+		out = append(out, RoleSessionReader)
 	}
 	return out
 }

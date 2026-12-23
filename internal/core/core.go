@@ -45,6 +45,9 @@
 //	                              POST /v1/records' writes in flight: slots in the lookup and the append (default 64;
 //	                              0 is no bound) and how long a write waits for one (default 2s). Without a slot a
 //	                              write is 503 with Retry-After: 1 and writes nothing (server.ParseRecordsInflight)
+//	CLEARANCE_AUTHZEN_PUBLIC_URL  the https base URL (no path, query or credentials) that GET /.well-known/authzen-configuration
+//	                              names as the policy decision point; unset, that route is 404. Never taken from a
+//	                              request (ParseAuthzenPublicURL)
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -124,6 +127,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,6 +195,8 @@ type Config struct {
 	Auth        authn.Authenticator
 	// MaxClockSkew is server.Options.MaxClockSkew: 0 the default, negative off (CheckMaxClockSkew: --memory only).
 	MaxClockSkew time.Duration
+	// AuthzenPublicURL is server.Options.AuthzenPublicURL: "" or a validated https base URL without a trailing slash.
+	AuthzenPublicURL string
 	// PacketReadsPerHour is server.Options.PacketReadsPerHour (CLEARANCE_PACKET_READS_PER_HOUR): 0 the default (60),
 	// negative unlimited.
 	PacketReadsPerHour int
@@ -364,6 +370,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		return cfg, errors.New("CLEARANCE_EXPIRE_SECONDS must be a positive number of seconds (at most 86400)")
 	}
 	cfg.ExpireEvery = time.Duration(secs * float64(time.Second))
+	if cfg.AuthzenPublicURL, err = ParseAuthzenPublicURL(get("CLEARANCE_AUTHZEN_PUBLIC_URL", "")); err != nil {
+		return cfg, err
+	}
 	if cfg.MaxClockSkew, err = ParseMaxClockSkew(get("CLEARANCE_MAX_CLOCK_SKEW", "")); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_MAX_CLOCK_SKEW: %w", err)
 	}
@@ -534,6 +543,20 @@ func ParseTokenTTL(v string, every time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("%s is under four refresh intervals (CLEARANCE_EXPIRE_SECONDS: %s)", d, every)
 	}
 	return d, nil
+}
+
+// ParseAuthzenPublicURL reads CLEARANCE_AUTHZEN_PUBLIC_URL: "" (unset) or an https base URL with no path, query, fragment
+// or credentials, as CLEARANCE_VERIFY_PUBLIC_URL is. The trailing slash is dropped.
+func ParseAuthzenPublicURL(v string) (string, error) {
+	if v == "" {
+		return "", nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil ||
+		u.Fragment != "" || strings.Contains(v, "#") || strings.Contains(v, "?") || len(v) > 200 {
+		return "", errors.New("CLEARANCE_AUTHZEN_PUBLIC_URL is an https URL with no path, query or credentials")
+	}
+	return strings.TrimSuffix(v, "/"), nil
 }
 
 // MaxClockSkewLimit is the largest clock-skew bound a deployment may set.
@@ -964,7 +987,7 @@ func (c *Core) wire(ctx context.Context) error {
 		dirStatus = c.Directory
 	}
 	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
-		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, PacketReadsPerHour: cfg.PacketReadsPerHour,
+		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		RecordsLimit: cfg.RecordsLimit, RecordsInflight: cfg.RecordsInflight,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},
