@@ -827,8 +827,10 @@ may read:
   A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
   tasks it opens by either path. A second `session.open` of the same task by another gateway does not move the task: the
   first open's caller keeps it;
-- **not a record with no `task_id`.** A refused `session.open` and a call made with no live session carry no `task_id`, so
-  no task owns them and this role does not see them (an auditor does). A record written before the core recorded
+- **not a record with no `task_id`.** A refused `session.open` from an evaluation and a call made with no live session carry
+  no `task_id`, so no task owns them and this role does not see them (an auditor does). A `session.open` a gateway writes
+  through `POST /v1/records` with a `task_id` is the task's open whatever its `decision`, so the gateway that wrote it
+  owns the task if it is the first open of that `task_id`. A record written before the core recorded
   `caller` has no owner either;
 - **through three routes:** `listEvidence`, `getEvidence` (a record outside its tasks is a 404) and `countEvidence`
   (`by=cost` and `scope` are refused with a 403: they are the cost and the observation reads). Every other route, the

@@ -619,9 +619,13 @@ func TestRecordsStampTheVerifiedCaller(t *testing.T) {
 	res := f.do("POST", "/v1/records", gw, map[string]any{"provider": "autopilot-gateway", "kind": "session.open",
 		"record": map[string]any{"session": "s-10", "task_id": "t-10", "principal": "user:alice", "agent": "x", "result": "opened",
 			"caller": map[string]any{"provider": "autopilot-gateway", "principal": "gateways/other"}}})
-	if res.status == 200 {
+	switch res.status {
+	case 200:
 		if c, _ := f.last()["caller"].(map[string]any); c["principal"] != gw {
 			t.Fatalf("a client-supplied caller was stored: %v", c)
 		}
+	case 400:
+	default:
+		t.Fatalf("a body naming a caller: status %d, want 200 with the authenticated caller or 400", res.status)
 	}
 }

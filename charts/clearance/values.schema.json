@@ -699,7 +699,7 @@
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^(?:[*?]|\\[!?\\]?[^\\]]*\\])*[^*?\\[]",
+            "pattern": "^(?:[*?]|\\[(?:!(?:\\][^\\]]*|[^\\]][^\\]]*)|\\][^\\]]*|[^!\\]][^\\]]*)\\])*(?:[^*?\\[]|\\[!?\\]?[^\\]]*$)",
             "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
           },
           "description": "CLEARANCE_API_SESSION_READERS: the principals that read the evidence of the tasks they opened (GW-6)."
