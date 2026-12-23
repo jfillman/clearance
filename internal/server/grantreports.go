@@ -26,6 +26,9 @@ import (
 // MaxGrantReportChanges bounds one report (a feed lists at most token.MaxFeedEntries tokens).
 const MaxGrantReportChanges = token.MaxFeedEntries
 
+// maxPendingReads bounds the change records one report reads to tell a pending change from a superseded one.
+const maxPendingReads = 64
+
 // maxGrantReportBody is PUT /v1/grant-reports/{cluster}'s body cap.
 const maxGrantReportBody = 1 << 20
 
@@ -138,32 +141,39 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "the report could not be taken")
 		return
 	}
-	// Only a change this cluster has a live token for (cleared, not revoked, not expired) can be granted.
+	// Only a change this cluster has a live token for (cleared, not revoked, not expired) can be granted. A live token
+	// already says its change was cleared; pending only has to leave out a superseded one (it keeps a live token until
+	// its successor applies), which needs the change's record. Those reads are capped: pending is a hint to hurry, and
+	// the cost of a report, sent every few seconds while anything is held, must not grow with the backlog.
+	reported := make(map[string]bool, len(body.Changes))
+	for _, id := range body.Changes {
+		reported[id] = true
+	}
 	var taken []string
 	pending := []string{}
+	reads := 0
 	for _, tk := range live {
-		if slices.Contains(body.Changes, tk.ChangeID) {
+		if reported[tk.ChangeID] {
 			taken = append(taken, tk.ChangeID)
-		} else if c, err := s.opt.Store.Change(r.Context(), tk.ChangeID); err == nil && changeCleared(c.Record) {
-			// A superseded change keeps a live token until its successor applies: it is not awaiting a grant.
+			continue
+		}
+		if reads >= maxPendingReads {
+			continue
+		}
+		reads++
+		if c, err := s.opt.Store.Change(r.Context(), tk.ChangeID); err == nil && changeCleared(c.Record) {
 			pending = append(pending, tk.ChangeID)
 		}
 	}
+	// The newest report to arrive wins. Two reports of one cluster can finish out of order (an older pass's report
+	// landing after a newer one); that is accepted: the agent's next pass, within seconds while anything is held,
+	// replaces it, and the admission policy, not this flag, refuses an unlisted write.
 	s.grantReports.set(cluster, taken)
-	holding := 0
-	held, err := s.opt.Store.ChangesHolding(r.Context())
+	holding, err := s.opt.Store.CountHolding(r.Context(), cluster)
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "grant report: held changes could not be read", "cluster", cluster, "error", err.Error())
+		s.log.ErrorContext(r.Context(), "grant report: held changes could not be counted", "cluster", cluster, "error", err.Error())
 		writeError(w, http.StatusServiceUnavailable, "the report could not be taken")
 		return
-	}
-	for _, h := range held {
-		var c struct {
-			Cluster string `json:"cluster"`
-		}
-		if err := json.Unmarshal(h.Record, &c); err == nil && c.Cluster == cluster {
-			holding++
-		}
 	}
 	slices.Sort(pending)
 	writeJSON(w, http.StatusOK, GrantReportResult{Cluster: cluster, Granted: len(taken), Pending: pending, Holding: holding})

@@ -148,7 +148,9 @@ after each grant pass, the changes an active grant lists (`PUT /v1/grant-reports
 for the cluster allows), and the core answers `granted: true` for them on `GET /v1/clearances/{id}` and its wait route. On `cleared`
 with `granted: false`, the wait reads the change every 2 seconds until it is granted, then exits 0, so Argo CD syncs only once the
 grant is in the cluster. It gives up waiting at `--granted-timeout` (`CLEARANCE_GRANTED_TIMEOUT`; negative: do not wait for the grant):
-it exits 0 with a warning, because the admission policy, not the wait, is the control. A core that answers no `granted` field (one
+it exits 0 with a warning, because the admission policy, not the wait, is the control. If `--timeout` ends first while the
+grant is awaited, the wait reads the change once more and exits 0 only if it is still `cleared` (a change revoked in the last
+interval exits 1). A core that answers no `granted` field (one
 older than this) is not waited on. While the core holds a change for people or has a cleared change not yet granted, the agent runs
 its grant pass every `--grant-fast-interval` (default 5 s) instead of every `--grant-interval` (30 s), so a clear becomes a grant
 within seconds. The flag is the agent's only new setting; the chart needs no value for it. Upgrade the core and the agent before the

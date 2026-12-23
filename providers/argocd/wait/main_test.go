@@ -499,3 +499,22 @@ func TestTheOverallTimeoutWhileAwaitingTheGrantExitsZeroWithAWarning(t *testing.
 		t.Fatal(code, msg)
 	}
 }
+
+// The overall --timeout ends while the grant is awaited, and the change was revoked in the last poll interval: the wait
+// reads it once more and does not let it through as cleared.
+func TestARevocationJustBeforeTheOverallTimeoutIsNotLetThrough(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(false))
+	now := time.Unix(1000, 0)
+	code, msg, _ := run(t, f, Options{Timeout: 10 * time.Second, GrantedTimeout: time.Hour, GrantedPoll: time.Second,
+		Now: func() time.Time { return now }, Sleep: func(_ context.Context, d time.Duration) {
+			now = now.Add(d * 6)
+			if now.Sub(time.Unix(1000, 0)) >= 10*time.Second {
+				f.set("revoked", "")
+			}
+		}})
+	if code != ExitFailed || !strings.Contains(msg, "revoked") {
+		t.Fatal(code, msg)
+	}
+}

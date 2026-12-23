@@ -160,8 +160,21 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 		}
 		remaining := deadline.Sub(o.Now())
 		if remaining <= 0 && !clearedAt.IsZero() {
-			// Cleared, and only the agent's grant is awaited: the overall bound ends the wait as the grant bound does.
-			return ExitCleared, fmt.Sprintf("clearance cleared: change %s; WARNING: no active grant listed it before --timeout ended, so the sync may be refused by the admission policy until the agent writes it", o.ChangeID)
+			// Cleared, and only the agent's grant is awaited: the overall bound ends the wait as the grant bound does. The
+			// change is read once more first, so one revoked in the last poll interval is not let through as cleared.
+			ans, err := core.Clearance(ctx, o.ChangeID)
+			switch {
+			case err != nil:
+				return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s could not be read again before --timeout ended (%v); nothing was applied", o.ChangeID, err)
+			case ans.State == "cleared" && ans.Granted != nil && *ans.Granted:
+				return ExitCleared, fmt.Sprintf("clearance cleared: change %s", ans.ID)
+			case ans.State == "cleared":
+				return ExitCleared, fmt.Sprintf("clearance cleared: change %s; WARNING: no active grant listed it before --timeout ended, so the sync may be refused by the admission policy until the agent writes it", ans.ID)
+			case ans.State == "holding":
+				return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is %q again after %s; nothing was applied", ans.ID, ans.State, o.Timeout)
+			default:
+				return ExitFailed, fmt.Sprintf("clearance %s: change %s will not clear (%s); nothing was applied", ans.State, ans.ID, ans.State)
+			}
 		}
 		if remaining <= 0 {
 			return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is still %q after %s; nothing was applied", o.ChangeID, state, o.Timeout)

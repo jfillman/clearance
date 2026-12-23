@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"testing"
 )
 
@@ -71,5 +72,26 @@ func TestGrantReportTrust(t *testing.T) {
 	}
 	if a := f.do("GET", "/v1/clearances/"+id, ci, nil).want(t, 200, ""); a.body["granted"] != false {
 		t.Fatal("a foreign report granted a change")
+	}
+}
+
+// A report's cost does not grow with the backlog: past maxPendingReads unreported live tokens, the change records it
+// reads to list pending are capped (pending is a hint), and the held count is one scoped count.
+func TestGrantReportPendingIsCapped(t *testing.T) {
+	f := protectionFixture(t, "")
+	const n = 70 // above the cap of 64
+	for i := 0; i < n; i++ {
+		reg := registration(fmt.Sprintf("%040x", i+1))
+		reg["app"] = fmt.Sprintf("gate-api-%d", i)
+		reg["pr"] = 100 + i // a new head of one PR would supersede the last
+		reg["paths"] = []any{fmt.Sprintf("hangar-prod/prod/release-%d.yaml", i)}
+		reg["objects"] = []any{map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": fmt.Sprintf("app-gate-api-%d", i),
+			"name": fmt.Sprintf("gate-api-%d", i), "op": "changed", "fields": []any{"/spec/replicas"}}}
+		id := f.do("POST", "/v1/clearances", ci, reg).want(t, 200, "").body["id"].(string)
+		f.do("POST", "/v1/clearances/"+id+"/clear", "user:erin", nil).want(t, 200, "")
+	}
+	r := f.do("PUT", "/v1/grant-reports/hangar-prod", agentProd, map[string]any{"changes": []any{}}).want(t, 200, "")
+	if p := r.body["pending"].([]any); len(p) != 64 {
+		t.Fatalf("pending lists %d changes, want the cap of 64", len(p))
 	}
 }
