@@ -1,0 +1,10 @@
+# The self-gate's throwaway core (tools/selfgate/gate.sh): kind, a plain Postgres (tools/chart-install-test/postgres.yaml,
+# Secret clearance-db) and one registrar, the service account selfgate/registrar. Nothing else is installed.
+productDomain: clearancehq.dev
+database:
+  existingSecret: clearance-db
+verifiers: ["selfgate/registrar"]
+networkPolicy:
+  postgres:
+    to:
+      - podSelector: {matchLabels: {app: postgres}}
