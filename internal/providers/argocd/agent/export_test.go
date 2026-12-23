@@ -47,3 +47,6 @@ func CoreAnswered(a *Agent) bool {
 
 // GrantDelay is the wait before the next grant pass.
 func (a *Agent) GrantDelay() time.Duration { return a.grantDelay() }
+
+// GrantedIDs is grantedIDs, for the test of a namespace with two active grants.
+var GrantedIDs = grantedIDs

@@ -176,8 +176,16 @@ func grantedIDs(claims []*token.Claims, grants []Grant, now time.Time) []string 
 		}
 		has[ns][key][hash] = true
 	}
+	// Admission wants exactly one active grant per namespace: with two (a flip that could not deactivate the old one) a write
+	// must pass both, so nothing in that namespace counts as granted.
+	activeIn := map[string]int{}
 	for _, g := range grants {
-		if !g.Active() || g.Valid == nil || !*g.Valid || !expiryAfter(g.Spec.ExpiresAt, now) {
+		if g.Active() {
+			activeIn[g.Namespace]++
+		}
+	}
+	for _, g := range grants {
+		if !g.Active() || activeIn[g.Namespace] != 1 || g.Valid == nil || !*g.Valid || !expiryAfter(g.Spec.ExpiresAt, now) {
 			continue
 		}
 		for k, o := range g.Spec.Objects {

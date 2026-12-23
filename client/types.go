@@ -1312,7 +1312,7 @@ type ClearanceAnswer struct {
 	Token   *TokenView     `json:"token"`
 	// Granted is true once the cluster's agent has reported that an active grant lists the change's objects (CF-38). nil: the
 	// core predates the signal (the wait then does not wait for it).
-	Granted *bool `json:"granted"`
+	Granted *bool `json:"granted,omitempty"`
 }
 
 // WaitAnswer is the wait route's answer (server.WaitAnswer): the change and its token, and whether its state

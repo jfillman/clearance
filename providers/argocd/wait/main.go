@@ -159,6 +159,10 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 			return ExitTimeout, msg
 		}
 		remaining := deadline.Sub(o.Now())
+		if remaining <= 0 && !clearedAt.IsZero() {
+			// Cleared, and only the agent's grant is awaited: the overall bound ends the wait as the grant bound does.
+			return ExitCleared, fmt.Sprintf("clearance cleared: change %s; WARNING: no active grant listed it before --timeout ended, so the sync may be refused by the admission policy until the agent writes it", o.ChangeID)
+		}
 		if remaining <= 0 {
 			return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is still %q after %s; nothing was applied", o.ChangeID, state, o.Timeout)
 		}

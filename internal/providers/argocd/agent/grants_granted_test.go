@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
 	"slices"
 	"testing"
 	"time"
@@ -99,5 +100,27 @@ func TestARefusedGrantedReportLeavesTheGrants(t *testing.T) {
 	}
 	if !w.grant("app-a", ch1).Active() {
 		t.Error("the grant was not written")
+	}
+}
+
+// A namespace with two active grants (a flip that could not deactivate the old one) grants nothing: admission wants both to pass.
+func TestTwoActiveGrantsInANamespaceGrantNothing(t *testing.T) {
+	w := newWorld(t)
+	w.kube.protect("app-a", nil)
+	claims := []token.Claims{claim(w.feeds, ch1, "app-a", t0.Add(-time.Minute), deploy("web", hex("a")))}
+	w.feeds.claims = claims
+	w.feeds.publish()
+	if err := w.sync(); err != nil {
+		t.Fatal(err)
+	}
+	g := w.grant("app-a", ch1)
+	other := g
+	other.Name = ch2
+	cs := []*token.Claims{&claims[0]}
+	if got := agent.GrantedIDs(cs, []agent.Grant{g}, t0); len(got) != 1 {
+		t.Fatalf("one active grant: %v", got)
+	}
+	if got := agent.GrantedIDs(cs, []agent.Grant{g, other}, t0); len(got) != 0 {
+		t.Errorf("two active grants in a namespace: %v", got)
 	}
 }

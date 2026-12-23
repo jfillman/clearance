@@ -1204,7 +1204,7 @@ class GateClearanceAnswer(Model):
         Field("cluster", "cluster", ("str",), True),
         Field("env", "env", ("str",), True),
         Field("expires_at", "expires_at", ("str",), True),
-        Field("granted", "granted", ("nullable", ("bool",)), True),
+        Field("granted", "granted", ("nullable", ("bool",)), False),
         Field("head", "head", ("str",), True),
         Field("id", "id", ("str",), True),
         Field("outcome", "outcome", ("nullable", ("ref", "GateOutcome")), True),
@@ -1222,7 +1222,7 @@ class GateClearanceAnswer(Model):
     cluster: str
     env: str
     expires_at: str
-    granted: bool | None
+    granted: bool | None = None
     head: str
     id: str
     outcome: GateOutcome | None
@@ -3775,7 +3775,7 @@ class WaitAnswer(Model):
         Field("cluster", "cluster", ("str",), True),
         Field("env", "env", ("str",), True),
         Field("expires_at", "expires_at", ("str",), True),
-        Field("granted", "granted", ("nullable", ("bool",)), True),
+        Field("granted", "granted", ("nullable", ("bool",)), False),
         Field("head", "head", ("str",), True),
         Field("id", "id", ("str",), True),
         Field("outcome", "outcome", ("nullable", ("ref", "GateOutcome")), True),
@@ -3794,7 +3794,7 @@ class WaitAnswer(Model):
     cluster: str
     env: str
     expires_at: str
-    granted: bool | None
+    granted: bool | None = None
     head: str
     id: str
     outcome: GateOutcome | None

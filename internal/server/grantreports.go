@@ -144,7 +144,8 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 	for _, tk := range live {
 		if slices.Contains(body.Changes, tk.ChangeID) {
 			taken = append(taken, tk.ChangeID)
-		} else {
+		} else if c, err := s.opt.Store.Change(r.Context(), tk.ChangeID); err == nil && changeCleared(c.Record) {
+			// A superseded change keeps a live token until its successor applies: it is not awaiting a grant.
 			pending = append(pending, tk.ChangeID)
 		}
 	}
@@ -166,4 +167,12 @@ func (s *Server) reportGranted(w http.ResponseWriter, r *http.Request) {
 	}
 	slices.Sort(pending)
 	writeJSON(w, http.StatusOK, GrantReportResult{Cluster: cluster, Granted: len(taken), Pending: pending, Holding: holding})
+}
+
+// changeCleared says whether a stored change record is in state cleared.
+func changeCleared(rec json.RawMessage) bool {
+	var c struct {
+		State string `json:"state"`
+	}
+	return json.Unmarshal(rec, &c) == nil && c.State == "cleared"
 }

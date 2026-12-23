@@ -416,12 +416,17 @@ func TestClearedButNotGrantedKeepsPollingUntilGranted(t *testing.T) {
 	f := newFake("cleared")
 	f.set("cleared", "user:erin")
 	f.setGranted(ptr(false))
-	go func() { time.Sleep(150 * time.Millisecond); f.setGranted(ptr(true)) }()
-	code, msg, out := run(t, f, Options{GrantedPoll: 20 * time.Millisecond})
+	// The third wait between reads is when the agent's report arrives: the transition follows the polling, not a clock.
+	n := 0
+	code, msg, out := run(t, f, Options{GrantedPoll: time.Millisecond, Sleep: func(context.Context, time.Duration) {
+		if n++; n == 3 {
+			f.setGranted(ptr(true))
+		}
+	}})
 	if code != ExitCleared || !strings.Contains(msg, "clearance cleared") || strings.Contains(msg, "WARNING") {
 		t.Fatal(code, msg, out)
 	}
-	if len(f.calls) < 3 || !strings.Contains(out, "waiting for the agent's grant") {
+	if len(f.calls) != 4 || !strings.Contains(out, "waiting for the agent's grant") {
 		t.Fatalf("it kept polling while not granted: %v\n%s", f.calls, out)
 	}
 	for _, c := range f.calls {
@@ -471,9 +476,26 @@ func TestAChangeThatLeavesClearedWhileAwaitingTheGrantExitsNonZero(t *testing.T)
 	f := newFake("cleared")
 	f.set("cleared", "user:erin")
 	f.setGranted(ptr(false))
-	go func() { time.Sleep(100 * time.Millisecond); f.set("expired", "") }()
-	code, msg, _ := run(t, f, Options{GrantedPoll: 20 * time.Millisecond})
-	if code != ExitFailed || !strings.Contains(msg, "expired") {
+	n := 0
+	code, msg, out := run(t, f, Options{GrantedPoll: time.Millisecond, Sleep: func(context.Context, time.Duration) {
+		if n++; n == 2 {
+			f.set("expired", "")
+		}
+	}})
+	if code != ExitFailed || !strings.Contains(msg, "expired") || !strings.Contains(out, "waiting for the agent's grant") {
+		t.Fatal(code, msg, out)
+	}
+}
+
+// The overall --timeout ending while only the grant is awaited is the grant's bound too: exit 0 with a warning, not 2.
+func TestTheOverallTimeoutWhileAwaitingTheGrantExitsZeroWithAWarning(t *testing.T) {
+	f := newFake("cleared")
+	f.set("cleared", "user:erin")
+	f.setGranted(ptr(false))
+	now := time.Unix(1000, 0)
+	code, msg, _ := run(t, f, Options{Timeout: 10 * time.Second, GrantedTimeout: time.Hour, GrantedPoll: time.Second,
+		Now: func() time.Time { return now }, Sleep: func(_ context.Context, d time.Duration) { now = now.Add(d * 6) }})
+	if code != ExitCleared || !strings.Contains(msg, "WARNING") {
 		t.Fatal(code, msg)
 	}
 }
