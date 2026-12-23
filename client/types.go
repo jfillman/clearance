@@ -190,6 +190,7 @@ type EvaluationResult struct {
 // DecisionContext explains the decision and carries the spend the caller must apply.
 type DecisionContext struct {
 	Rule     string    `json:"rule,omitempty"`
+	Reason   string    `json:"reason,omitempty"` // a foreign gateway's refusal code (profile foreign); never set for the native profile
 	Name     string    `json:"name,omitempty"`
 	Message  string    `json:"message"`
 	Hint     string    `json:"hint,omitempty"`

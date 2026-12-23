@@ -39,7 +39,9 @@ type Definition struct {
 	IdentityType string
 	// ServiceAccount is "<ns>/<name>" for a workload identity ("" when none).
 	ServiceAccount string
-	TierCeiling    int
+	// Subjects are identity.subjects: the exact identities a foreign gateway may name the agent by (ADR 0009).
+	Subjects    []string
+	TierCeiling int
 	// Tools are the granted tools (profile.tools, plus human.request.get with human.request).
 	Tools []string
 	// Models are profile.models.
@@ -296,6 +298,23 @@ func (r *Registry) Get(name string) (Definition, bool) {
 		}
 	}
 	return Definition{}, false
+}
+
+// All is every live definition, by name: a bundled one wins over a cluster one of the same name.
+func (r *Registry) All() []Definition {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Definition, 0, len(r.bundled)+len(r.cluster))
+	for _, d := range r.bundled {
+		out = append(out, d)
+	}
+	for _, l := range r.cluster {
+		if _, ok := r.bundled[l.Name()]; !ok {
+			out = append(out, l.Definition)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // Bundled reports whether name is a bundled definition.

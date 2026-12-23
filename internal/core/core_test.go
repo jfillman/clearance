@@ -235,3 +235,19 @@ func TestTheTLSListenerSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestTheAuthzenPublicURLIsAnHTTPSBaseURLOrTheCoreWillNotStart(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{"CLEARANCE_AUTHZEN_PUBLIC_URL": "https://clearance.example/"}))
+	if err != nil || cfg.AuthzenPublicURL != "https://clearance.example" {
+		t.Fatalf("%q %v", cfg.AuthzenPublicURL, err)
+	}
+	if cfg, err = FromEnv(env(nil)); err != nil || cfg.AuthzenPublicURL != "" {
+		t.Fatalf("unset: %q %v", cfg.AuthzenPublicURL, err)
+	}
+	for _, bad := range []string{"http://clearance.example", "clearance.example", "https://clearance.example/pdp", "https://u:p@clearance.example",
+		"https://clearance.example?x=1", "https://clearance.example#f", "https://", "https://:443"} {
+		if _, err := FromEnv(env(map[string]string{"CLEARANCE_AUTHZEN_PUBLIC_URL": bad})); err == nil {
+			t.Errorf("%q was accepted", bad)
+		}
+	}
+}

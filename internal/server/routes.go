@@ -170,10 +170,22 @@ var routeTable = []Route{
 		MaxBody: MaxEvaluationBody,
 		Summary: "Decide one AuthZEN access evaluation (tool.call, session.spawn, session.open, model.call) and record " +
 			"the decision in the evidence chain, sealed by the core. The answer carries decision_id, the record's seq, " +
-			"for the outcome route.",
+			"for the outcome route. A provider registered with profile foreign sends a plain AuthZEN 1.0 request " +
+			"instead (ForeignRequest: subject.id the agent's identity, action.name tools/call, resource.id the tool, " +
+			"no context.now) and every refusal of it, an unparsable request included, is a 200 with decision false " +
+			"and a reason code in context.reason, not a 400 (docs/core/binary-api.md, The foreign profile). A declared body over the cap " +
+			"is a 413 before authentication with no record, like an authentication failure.",
 		Request:   decide.EvaluationRequest{},
 		Responses: append([]Response{{200, "the decision", EvaluationResult{}}}, errs(400, 401, 403, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.evaluate },
+	},
+	{
+		Method: "GET", Path: "/.well-known/authzen-configuration", OperationID: "getAuthzenConfiguration", Decides: true,
+		Auth: AuthNone, MaxBody: DefaultMaxBody,
+		Summary: "AuthZEN 1.0 PDP metadata (policy_decision_point, access_evaluation_endpoint) for a gateway to find " +
+			"POST /access/v1/evaluation by. No authentication. The URLs are the configured CLEARANCE_AUTHZEN_PUBLIC_URL, never taken from the request; unset, 404.",
+		Responses: append([]Response{{200, "the metadata", AuthzenConfiguration{}}}, errs(404)...),
+		serve:     func(s *Server) http.HandlerFunc { return s.authzenConfiguration },
 	},
 	{
 		Method: "POST", Path: "/v1/decisions/{id}/outcome", OperationID: "recordOutcome", Decides: true, Auth: AuthProvider,
