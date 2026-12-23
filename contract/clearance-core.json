@@ -1351,6 +1351,9 @@
                 "type": "null"
               }
             ]
+          },
+          "trace_id": {
+            "type": "string"
           }
         },
         "required": [

@@ -609,6 +609,17 @@
     "core": {
       "type": "object",
       "properties": {
+        "correlation": {
+          "type": "object",
+          "properties": {
+            "businessKey": {
+              "type": "string",
+              "description": "CLEARANCE_CORRELATION_BUSINESS_KEY: the one W3C baggage key kept as business_ref. \"\": none.",
+              "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{0,64}$"
+            }
+          },
+          "additionalProperties": false
+        },
         "alerts": {
           "type": "object",
           "properties": {

@@ -323,6 +323,10 @@ spec:
             - name: CLEARANCE_MAX_CLOCK_SKEW
               value: {{ . | quote }}
             {{- end }}
+            {{- with .Values.core.correlation }}{{- with .businessKey }}
+            - name: CLEARANCE_CORRELATION_BUSINESS_KEY
+              value: {{ . | quote }}
+            {{- end }}{{- end }}
             {{- with .Values.core.packetReadsPerHour }}
             - name: CLEARANCE_PACKET_READS_PER_HOUR
               value: {{ . | quote }}

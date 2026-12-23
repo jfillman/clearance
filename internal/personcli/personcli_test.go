@@ -854,6 +854,12 @@ func TestEvidenceQuery(t *testing.T) {
 	if !strings.Contains(out, "SEQ") || !strings.Contains(out, "deploy.clear") || !strings.Contains(out, "authorized-and-verified") {
 		t.Errorf("table: %s", out)
 	}
+	if code, _, _ = h.run((*Env).EvidenceList, "--trace", "0af7651916cd43dd8448eb211c80319c"); code != 0 {
+		t.Fatal("--trace")
+	}
+	if u, _ := url.Parse(f.last()); u.Query().Get("trace") != "0af7651916cd43dd8448eb211c80319c" {
+		t.Errorf("--trace is the trace filter: %s", f.last())
+	}
 	if code, _, _ = h.run((*Env).EvidenceList, "--all"); code != 0 {
 		t.Fatal("--all")
 	}
