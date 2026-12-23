@@ -519,7 +519,8 @@
         "publicURL": {
           "type": "string",
           "description": "The https base URL (no path) gateways reach the core at. \"\": the route answers 404.",
-          "pattern": "^(https://[^/?#@\\s]+/?)?$"
+          "pattern": "^(https://[^/?#@\\s]+/?)?$",
+          "maxLength": 200
         }
       }
     },

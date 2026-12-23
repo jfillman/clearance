@@ -541,7 +541,7 @@ func ParseAuthzenPublicURL(v string) (string, error) {
 		return "", nil
 	}
 	u, err := url.Parse(v)
-	if err != nil || u.Scheme != "https" || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil ||
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.User != nil ||
 		u.Fragment != "" || strings.Contains(v, "#") || strings.Contains(v, "?") || len(v) > 200 {
 		return "", errors.New("CLEARANCE_AUTHZEN_PUBLIC_URL is an https URL with no path, query or credentials")
 	}
