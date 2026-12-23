@@ -28,6 +28,37 @@ const (
 // ActionToolsCall is the MCP form of the tool-call action (a foreign gateway sends the MCP method as the action).
 const ActionToolsCall = "tools/call"
 
+// The MCP protocol methods the core decides under the foreign profile (GW-7, decision A-111 a): a closed list, not
+// configurable, that follows the handshake-era MCP specification revisions 2025-06-18 and 2025-11-25 (modelcontextprotocol.io/specification). A
+// gateway asks the core about them so that every call it forwards has a record; each is decided as tier 0, by the
+// same rules as a tool call, so an operator can still deny one (a tripwire or an expression naming the method).
+// Any other method that is not tools/call is refused unsupported-action. Revisit the list when the spec revision changes.
+const (
+	MethodInitialize    = "initialize"
+	MethodPing          = "ping"
+	MethodToolsList     = "tools/list"
+	MethodNotifications = "notifications/" // any method that begins with this prefix
+)
+
+// ProtocolMethod says whether name is an MCP protocol method the core decides as tier 0 under the foreign profile.
+func ProtocolMethod(name string) bool {
+	switch name {
+	case MethodInitialize, MethodPing, MethodToolsList:
+		return true
+	}
+	return len(name) <= 128 && notificationMethod.MatchString(name)
+}
+
+// notificationMethod is notifications/ and one or more "/"-separated segments of letters, digits, "_" and "-" (the shape
+// of the spec's notifications/message, notifications/tools/list_changed, ...), at most 128 characters in all.
+var notificationMethod = regexp.MustCompile(`^notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
+
+// protocolSpec is the tool a protocol method is decided as: tier 0, no arguments, no cost. It is not registered, so it
+// is in no tool list and a native session cannot call it.
+func protocolSpec(name string) *ToolSpec {
+	return &ToolSpec{Name: name, Tier: 0, Description: "MCP protocol method", Target: "none"}
+}
+
 // SkipReasonForeignProfile is why a session-state rule is not evaluated for a foreign caller.
 const SkipReasonForeignProfile = "foreign-profile"
 
@@ -146,7 +177,7 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	if req.Action.Name == "" {
 		return nil, fmt.Errorf("%w: action.name is required", ErrForeignUnparsable)
 	}
-	if req.Resource.ID == "" {
+	if req.Resource.ID == "" && !ProtocolMethod(req.Action.Name) {
 		return nil, fmt.Errorf("%w: resource.id is required", ErrForeignUnparsable)
 	}
 	for _, a := range []ForeignArgs{req.Action.Properties, req.Context} {
@@ -163,6 +194,9 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	req.Gateway = gatewayClaim(req.Context.Gateway)
 	return req, nil
 }
+
+// IsProtocolMethod reports whether the action is an MCP protocol method the core decides (ProtocolMethod).
+func (r *ForeignRequest) IsProtocolMethod() bool { return ProtocolMethod(r.Action.Name) }
 
 // IsToolCall reports whether the action is a call of a tool: the MCP form or the native one.
 func (r *ForeignRequest) IsToolCall() bool {
