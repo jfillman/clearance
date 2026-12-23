@@ -140,3 +140,4 @@ How the project is run, and how changes are reviewed, is in [GOVERNANCE.md](GOVE
 
 Copyright 2026 James Fillman. Licensed under the [Apache License, Version 2.0](LICENSE).
 See [NOTICE](NOTICE) for attribution and trademark notes, and [CONTRIBUTING.md](CONTRIBUTING.md) for how to contribute.
+
