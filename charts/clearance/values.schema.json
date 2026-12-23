@@ -512,6 +512,18 @@
         }
       }
     },
+    "authzen": {
+      "type": "object",
+      "description": "The AuthZEN 1.0 metadata route (CLEARANCE_AUTHZEN_PUBLIC_URL).",
+      "properties": {
+        "publicURL": {
+          "type": "string",
+          "description": "The https base URL (no path) gateways reach the core at. \"\": the route answers 404.",
+          "pattern": "^(https://[^/?#@\\s]+/?)?$",
+          "maxLength": 200
+        }
+      }
+    },
     "verifyPage": {
       "type": "object",
       "properties": {
