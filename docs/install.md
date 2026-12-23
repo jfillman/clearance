@@ -205,7 +205,10 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.agentLogins` | `AGENT_LOGINS` | GitHub logins agents open PRs as (default none). |
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
-| `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](gate/exceptions.md#protected-environments)). |
+| `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `[<kind glob>:]<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](gate/exceptions.md#protected-environments)). |
+| `gate.kindPacks` | `CLEARANCE_KIND_PACKS` | Signed kind packs to load: file paths (bundle at `<file>.sigstore.json`) or `source:<name>` ([change-description.md](change-description.md#kind-packs-sdk-2-beta)). Empty: only the built-in kinds. Needs `gate.kindSigners`. Beta. |
+| `gate.kindSigners` | `CLEARANCE_KIND_SIGNERS` | Who may sign a kind pack: `{publicKeyFile}` or `{identity, issuer}` entries, matched exactly. |
+| `gate.kindTrustedRoot` | `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` path, for keyless signers. |
 | `gate.breakglassMaxTTL` | `CLEARANCE_BREAKGLASS_MAX_TTL` | The longest break-glass window (empty: `4h`, the ceiling; at least `1m`). |
 | `gate.freshAuthTier2` | `CLEARANCE_FRESH_AUTH_TIER2` | The longest sign-in age that may clear a tier 2 change (Go duration, `1m` to `24h`; empty: no requirement). |
 | `gate.freshAuthTier3Breakglass` | `CLEARANCE_FRESH_AUTH_TIER3_BREAKGLASS` | The same for clearing tier 3 and opening or closing break-glass (empty: tier 3 uses the tier 2 limit, break-glass none). [Freshness](core/tokens.md#fresh-sign-in-and-the-surface-g3-g4). |

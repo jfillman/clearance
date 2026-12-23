@@ -320,6 +320,9 @@ type Expect struct {
 	PlanDigest  string
 	Commit      string
 	Cluster     string
+	// Kind is the subject kind the gate describes (subjects.kind). A gate pins it: a description's root does not
+	// cover its kind's name, so a token for the same root under another loaded kind is refused.
+	Kind string
 }
 
 // Options are a verification's inputs. Issuer is required.
@@ -424,7 +427,7 @@ func check(ctx context.Context, payload []byte, opts Options) (*Claims, error) {
 	e := opts.Expect
 	for _, p := range [][3]string{{"clearance", e.ClearanceID, c.Subject}, {"tree root", e.TreeRoot, c.Subjects.TreeRoot},
 		{"plan digest", e.PlanDigest, c.Subjects.PlanDigest}, {"commit", e.Commit, c.Subjects.Commit},
-		{"cluster", e.Cluster, c.Target.Cluster}} {
+		{"cluster", e.Cluster, c.Target.Cluster}, {"subject kind", e.Kind, c.Subjects.Kind}} {
 		if p[1] != "" && p[1] != p[2] {
 			return nil, fmt.Errorf("%w: the %s is %q, not %q", ErrDigestMismatch, p[0], p[2], p[1])
 		}
