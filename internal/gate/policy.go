@@ -267,7 +267,7 @@ func (o ItemOverride) Matches(kind, typ string, fields []string) bool {
 	}
 	for _, f := range fields {
 		for _, p := range o.Fields {
-			if f == p || strings.HasPrefix(f, strings.TrimSuffix(p, "/")+"/") {
+			if f == p || strings.HasPrefix(f, p+"/") {
 				return true
 			}
 		}

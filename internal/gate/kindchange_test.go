@@ -286,6 +286,28 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 	}
 }
 
+// An override's fields are RFC 6901 pointers: "/columns" covers itself and what is under it; a trailing "/" names a
+// member whose name is empty, so "/columns/" covers neither "/columns" nor "/columns/total" (CodeRabbit, PR #514).
+func TestItemOverrideFieldsArePointers(t *testing.T) {
+	for _, c := range []struct {
+		pointer, field string
+		want           bool
+	}{
+		{"/columns", "/columns", true},
+		{"/columns", "/columns/total", true},
+		{"/columns", "/columnsx", false},
+		{"/columns/", "/columns/total", false},
+		{"/columns/", "/columns", false},
+		{"/columns/", "/columns/", true},
+		{"/columns/", "/columns//x", true},
+	} {
+		o := gate.ItemOverride{Tier: 3, Type: "table", Fields: []string{c.pointer}}
+		if got := o.Matches("k", "table", []string{c.field}); got != c.want {
+			t.Errorf("%q over %q: %v, want %v", c.pointer, c.field, got, c.want)
+		}
+	}
+}
+
 // SDK-2 Done when 4: a tiers.2.items override raises an item; nothing in clearance.yaml lowers one.
 func TestItemOverridesOnlyRaise(t *testing.T) {
 	pack := kindstest.Pack(t)
