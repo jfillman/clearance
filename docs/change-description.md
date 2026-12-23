@@ -405,7 +405,8 @@ overrides are still `kinds`, `paths` and `fields`).
 ### Protection
 
 `CLEARANCE_PROTECTED_ENVIRONMENTS` entries may name a kind: `<kind glob>:<cluster glob>/<env glob>`. An entry with no
-kind covers every kind, so an existing list means what it did. For a pack kind, `target.scope` is the cluster position
+kind covers every kind, so an existing list means what it did. The kind is the text before the first `:` that is
+outside a bracket expression, so `[!x:]*/prod` is still an entry with no kind. For a pack kind, `target.scope` is the cluster position
 and `target.environment` the env position; an empty scope matches only a `*` cluster glob.
 
 ### The record

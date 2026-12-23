@@ -407,6 +407,37 @@ func TestProtectedEntriesKeepTheirMeaningAndTakeAKind(t *testing.T) {
 	}
 }
 
+// A ":" inside a bracket expression is part of the glob, not a kind qualifier: "[!x:]*/prod" protected db-main/prod
+// before SDK-2 and still does, for every kind (CodeRabbit, PR #514). A kind part whose "[" never closes is refused.
+func TestABracketColonStaysABareEntry(t *testing.T) {
+	for _, e := range []string{"[!x:]*/prod", "[:]db-*/prod", "db-[a:]*/prod"} {
+		parsed, err := gate.ParseProtected([]string{e})
+		if err != nil || !slices.Equal(parsed, []string{e}) {
+			t.Fatalf("%q: %v %v", e, parsed, err)
+		}
+		if pe := gate.SplitProtected(e); pe.Kind != "" || pe.Where != e {
+			t.Errorf("%q split as %+v", e, pe)
+		}
+	}
+	for _, kind := range []string{gate.KindManifestTree, gate.KindTerraformPlan, kindstest.KindName, "x"} {
+		if !gate.ProtectsKind([]string{"[!x:]*/prod"}, kind, "db-main", "prod") {
+			t.Errorf("%s: db-main/prod is not protected by [!x:]*/prod", kind)
+		}
+		if gate.ProtectsKind([]string{"[!x:]*/prod"}, kind, "db-main", "dev") {
+			t.Errorf("%s: db-main/dev is protected by [!x:]*/prod", kind)
+		}
+	}
+	// A kind glob may hold a closed bracket; a colon after it still qualifies the entry.
+	if pe := gate.SplitProtected("com.example.db-[ab]:db-*/prod"); pe.Kind != "com.example.db-[ab]" || pe.Where != "db-*/prod" {
+		t.Errorf("%+v", pe)
+	}
+	for _, bad := range []string{"[ab:db-*/prod", "k:[!x:]*:a/prod"} {
+		if _, err := gate.ParseProtected([]string{bad}); err == nil {
+			t.Errorf("%q parses", bad)
+		}
+	}
+}
+
 func TestExplainAnswersForALoadedKind(t *testing.T) {
 	pack := kindstest.Pack(t)
 	f := kindGate(t, pack)

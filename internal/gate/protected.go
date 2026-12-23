@@ -27,15 +27,64 @@ type ProtectedEntry struct {
 
 var kindGlobRx = regexp.MustCompile(`^[a-z0-9.*?\[\]!-]{1,253}\z`)
 
-// SplitProtected parses an entry: a kind qualifier is the text before the first ":" when that ":" comes before
-// the first "/". A cluster name never holds a ":" (a registered cluster is a DNS label), so no bare entry that could
-// match a change is read differently.
+// SplitProtected parses an entry: a kind qualifier is the text before the first ":" outside a bracket expression
+// ([...], fnmatch's rule) when that ":" comes before the first "/". A cluster name never holds a ":" (a registered
+// cluster is a DNS label), and a ":" inside a bracket is part of the glob, so no bare entry that could match a change
+// is read differently: "[!x:]*/prod" stays a bare entry for every kind.
 func SplitProtected(e string) ProtectedEntry {
 	slash := strings.IndexByte(e, '/')
-	if c := strings.IndexByte(e, ':'); c >= 0 && (slash < 0 || c < slash) {
+	if c := colonOutsideBrackets(e); c >= 0 && (slash < 0 || c < slash) {
 		return ProtectedEntry{Kind: e[:c], Where: e[c+1:]}
 	}
 	return ProtectedEntry{Where: e}
+}
+
+// colonOutsideBrackets is the index of the first ":" in glob that is not inside a bracket expression, or -1. A
+// bracket expression is read as pycompat.FnmatchTranslate reads it: "[", an optional "!", an optional "]" taken
+// literally, then up to the next "]"; a "[" that never closes is a literal "[". Every delimiter is ASCII, so
+// scanning bytes finds what scanning runes would.
+func colonOutsideBrackets(glob string) int {
+	for i := 0; i < len(glob); i++ {
+		switch glob[i] {
+		case ':':
+			return i
+		case '[':
+			if end := bracketEnd(glob, i); end > 0 {
+				i = end
+			}
+		}
+	}
+	return -1
+}
+
+// bracketEnd is the index of the "]" that closes the bracket expression opening at glob[open], or -1 when it never
+// closes (fnmatch then reads the "[" literally).
+func bracketEnd(glob string, open int) int {
+	j := open + 1
+	if j < len(glob) && glob[j] == '!' {
+		j++
+	}
+	if j < len(glob) && glob[j] == ']' {
+		j++
+	}
+	if k := strings.IndexByte(glob[j:], ']'); k >= 0 {
+		return j + k
+	}
+	return -1
+}
+
+// bracketsClosed says whether every "[" in glob opens a bracket expression that closes within glob.
+func bracketsClosed(glob string) bool {
+	for i := 0; i < len(glob); i++ {
+		if glob[i] == '[' {
+			end := bracketEnd(glob, i)
+			if end < 0 {
+				return false
+			}
+			i = end
+		}
+	}
+	return true
 }
 
 // ParseProtected checks the configured entries: each is "[<kind glob>:]<cluster>/<env>", every part a non-empty
@@ -46,10 +95,10 @@ func ParseProtected(entries []string) ([]string, error) {
 		pe := SplitProtected(e)
 		cluster, env, ok := strings.Cut(pe.Where, "/")
 		if !ok || cluster == "" || env == "" || strings.Contains(env, "/") || strings.ContainsAny(e, " \t\r\n") ||
-			len(e) > 200 || strings.Contains(pe.Where, ":") {
+			len(e) > 200 || colonOutsideBrackets(pe.Where) >= 0 {
 			return nil, fmt.Errorf("%q is not [<kind>:]<cluster>/<env> (globs allowed: prod-*/*, */prod, com.example.*:db-*/prod)", e)
 		}
-		if e != pe.Where && !kindGlobRx.MatchString(pe.Kind) {
+		if e != pe.Where && (!kindGlobRx.MatchString(pe.Kind) || !bracketsClosed(pe.Kind)) {
 			return nil, fmt.Errorf("%q: %q is not a kind name or glob (com.example.*, terraform-plan)", e, pe.Kind)
 		}
 		out = append(out, e)
