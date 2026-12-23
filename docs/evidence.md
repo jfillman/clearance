@@ -415,7 +415,7 @@ checks them. They are written on every decision it records, native and foreign, 
 
 A gateway ties its own span to the record the other way round: the answer's `decision_id` is the record's `seq`, so it
 sets it as an attribute of the span that made the call (for example `clearance.decision_id`), and a person goes from
-that span to the record with `clearance evidence` or `GET /v1/evidence?after=<decision_id - 1>&limit=1`. Going the other
+that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
 way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
 
 ## Versioning rule

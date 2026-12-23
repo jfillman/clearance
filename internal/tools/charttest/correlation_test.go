@@ -1,6 +1,7 @@
 package charttest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/core"
@@ -21,9 +22,13 @@ func TestCorrelationBusinessKeyRendersOnlyWhenSet(t *testing.T) {
 	if _, err := core.ParseCorrelationBusinessKey(on); err != nil {
 		t.Errorf("the core refuses the render: %v", err)
 	}
-	for _, bad := range []string{"a b", "k=v", "a,b"} {
-		if out, err := helmChart(t, "clearance", "clearance-system", append(append([]string(nil), base...), "--set", "core.correlation.businessKey="+bad)...); err == nil {
+	// "a,b" is escaped so Helm's --set parser passes it to the chart whole (an unescaped comma fails in Helm, not the chart).
+	for _, bad := range []string{"a b", "k=v", `a\,b`} {
+		out, err := helmChart(t, "clearance", "clearance-system", append(append([]string(nil), base...), "--set", "core.correlation.businessKey="+bad)...)
+		if err == nil {
 			t.Errorf("%q rendered:\n%.300s", bad, out)
+		} else if !strings.Contains(out, "businessKey") {
+			t.Errorf("%q was refused, but not by the chart check on businessKey:\n%.300s", bad, out)
 		}
 	}
 }
