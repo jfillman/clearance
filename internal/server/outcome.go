@@ -132,7 +132,11 @@ func (s *Server) outcome(w http.ResponseWriter, r *http.Request) {
 			return errRefused
 		}
 		d := recs[0]
-		caller, isDecision := d["caller"].(map[string]any)
+		caller, hasCaller := d["caller"].(map[string]any)
+		// A decision is a record the core wrote itself with the caller it authenticated. A record a provider wrote through
+		// POST /v1/records carries the caller too (GW-6, revision 11) but under the provider's own name: not a decision.
+		writer, _ := d["provider"].(map[string]any)
+		isDecision := hasCaller && writer["name"] == evidence.CoreProviderName
 		if !isDecision || d["outcome_of"] != nil {
 			refusal = &httpError{http.StatusNotFound, "no such decision"}
 			return errRefused
