@@ -238,7 +238,8 @@ domain form against `crd.Policy`, and checks the missing-identity failure; the `
 generated file. Regenerate it with `UPDATE_ADMISSION=1 go test ./internal/tools/charttest/ -run TestAdmissionPolicyFileIsTheChartsRender`.
 
 The group (`clearance.hangar.io`, the legacy name, which an existing install keeps by naming it as its product domain, see product-domain.md) and the gate's label and annotation prefix come from the product domain, which every install names from 0.75.0 (a new install: `clearancehq.dev`). The labels on
-namespaces (`protected` and the others the policies select on) keep the legacy prefix under every product domain. A product domain
+namespaces (`protected` and the others the policies select on) and the Application annotations follow the same steps from
+0.76.0 (SEP-18), read under both prefixes at every step. A product domain
 moves the group, the grant labels and the stamp annotations to `<domain>` in three steps, with the two CRDs and both sets of policies side by side through step 2:
 [product-domain.md](../product-domain.md) (N-7).
 
@@ -272,8 +273,8 @@ moves the group, the grant labels and the stamp annotations to `<domain>` in thr
   not a `namespaceSelector`, because a selector on a Namespace UPDATE is matched against the new labels. Its binding
   follows `gate.enforce` like the others (Warn or Deny, always Audit).
 - **Unprotecting a namespace.** A person with RBAC on Namespaces removes the label by hand,
-  `kubectl label namespace <ns> clearance.hangar.io/protected-` (with a product domain, the same legacy label key: it is
-  not migrated yet), and only then is the Git change that drops the label merged. If the application self-heals, pause self-heal (or
+  `kubectl label namespace <ns> <domain>/protected-` (and the legacy key, if the namespace carries it: a namespace labelled
+  under either prefix is protected), and only then is the Git change that drops the label merged. If the application self-heals, pause self-heal (or
   auto-sync) on it first, or Argo CD puts the label back before the change merges; turn it on again after the sync. Until the person acts, Argo CD's sync
   of that change is refused and the application shows the refusal, which is the intended signal. The person's change
   is an ordinary API write, so the cluster's audit log records who made it. Once the label is gone, Argo's write of the

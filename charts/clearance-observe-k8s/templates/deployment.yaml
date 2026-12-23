@@ -81,6 +81,9 @@ spec:
             {{- with trim (toString (.Values.productDomain | default "")) }}
             - {name: CLEARANCE_PRODUCT_DOMAIN, value: {{ . | quote }}}
             {{- end }}
+            {{- with include "observe.domainStep" . }}
+            - {name: CLEARANCE_DOMAIN_STEP, value: {{ . | quote }}}
+            {{- end }}
             {{- if (.Values.tls | default dict).caConfigMap }}
             - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/{{ (.Values.tls | default dict).caKey | default "ca.crt" }}}
             {{- end }}

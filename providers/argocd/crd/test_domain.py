@@ -197,6 +197,9 @@ def main():
 
         print("-- step 3: the domain's stamp only; the legacy policies removed")
         delete_policies(legacy_policies)
+        # SEP-18: the step-2 copy of the legacy policy (for a namespace labelled only under the domain) reads the legacy
+        # grants; the installer's step-3 render no longer has it, so it goes with the legacy policies.
+        delete_policies([d for d in new_policies(2) if "domain-label" in d["metadata"]["name"]])
         apply(new_policies(3))
         eventually("the step-3 policy", lambda: "no " + D + "/rendered annotation" in create(cm("app-cm", legacy=H1))[1])
         check("step 3: admit an object stamped only with the product domain", True, sh(["create", "-f", "-"], cm("newonly", new=H1), ARGO))

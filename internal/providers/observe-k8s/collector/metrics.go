@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
 )
 
@@ -141,6 +142,8 @@ func (c *Collector) WriteMetrics(w io.Writer) error {
 		"# TYPE clearance_observe_queue_bytes gauge\nclearance_observe_queue_bytes %d\n"+
 		"# HELP clearance_observe_queue_oldest_seconds Age of the oldest audit event not yet handled (0: none).\n"+
 		"# TYPE clearance_observe_queue_oldest_seconds gauge\nclearance_observe_queue_oldest_seconds %g\n", st.Bytes, st.OldestAge.Seconds())
+	// SEP-18: the deprecated reads (an own annotation under the legacy prefix at step 3), clearance_deprecated_use_total.
+	_ = deprecation.WriteMetrics(&b)
 	_, err := io.WriteString(w, b.String())
 	return err
 }

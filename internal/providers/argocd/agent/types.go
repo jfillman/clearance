@@ -167,6 +167,9 @@ type Application struct {
 	Health            string
 	Revisions         []string // status.sync.revisions (or revision)
 	Op                *Operation
+	// stored is the annotation keys on the cluster, when the REST layer translated Annotations (appIn): nil, Annotations
+	// are as stored.
+	stored map[string]bool
 }
 
 // OwnerRef is one metadata.ownerReferences entry.

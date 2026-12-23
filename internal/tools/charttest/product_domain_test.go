@@ -237,7 +237,7 @@ func TestANewInstallTakesTheNewNames(t *testing.T) {
 	if !reflect.DeepEqual(crds, []string{"clearancegrants.clearancehq.dev"}) {
 		t.Errorf("CRDs %v, want only clearancegrants.clearancehq.dev", crds)
 	}
-	if len(policies) != 6 {
+	if len(policies) != 7 { // SEP-18: the protected-writes policy has a second binding, for the legacy label
 		t.Errorf("policies %v", policies)
 	}
 	for _, p := range policies {
