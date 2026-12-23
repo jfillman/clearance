@@ -474,6 +474,19 @@ func TestExplainAnswersForALoadedKind(t *testing.T) {
 	if _, err := newGate(t).svc.Explain(context.Background(), d); err == nil {
 		t.Fatal("a core with no packs explains the kind")
 	}
+	// An unprotected destination still runs the consistency rules, as registration does (CodeRabbit, PR #514): a
+	// description that fails one is refused, not explained at tier 0; one that passes is tier 0, unprotected.
+	f.svc.Config.Protected = []string{"prod-east/prod"}
+	bad := mustDescribe(t, kindstest.Description(t, "prod", map[string]any{"window": "night"}))
+	if _, err := f.svc.Explain(context.Background(), bad); err == nil {
+		t.Fatal("an unprotected description that fails a consistency rule is explained")
+	} else if rule, _ := ruleOf(err); rule != "DG-CONSISTENCY" {
+		t.Fatalf("%v (%s)", err, rule)
+	}
+	ex, err = f.svc.Explain(context.Background(), d)
+	if err != nil || ex.Tier != 0 || len(ex.Reasons) != 1 || ex.Reasons[0].Rule != "unprotected" {
+		t.Fatalf("%+v %v", ex, err)
+	}
 }
 
 // The change request schema and the parser agree on described bodies.

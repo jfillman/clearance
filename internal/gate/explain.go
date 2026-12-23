@@ -44,6 +44,11 @@ func (s *Service) Explain(ctx context.Context, d *describe.Description) (*Explan
 		if err := k.Bind(d); err != nil {
 			return nil, gerr("DG-UNBOUND", err.Error(), "", 400)
 		}
+		// The consistency rules too, before protection is asked: registration refuses a description that fails one
+		// (DG-CONSISTENCY) wherever it goes, so explain does not answer tier 0 for it.
+		if _, err := k.Evaluate(d); err != nil {
+			return nil, kindRefusal(err)
+		}
 		if !s.ProtectsTarget(ctx, d.Subject.Kind, d.Target.Scope, d.Target.App, d.Target.Environment) {
 			out.Reasons = append(out.Reasons, Reason{d.Target.Scope + "/" + d.Target.Environment, "unprotected", 0})
 			return out, nil
