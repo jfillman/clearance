@@ -215,7 +215,8 @@ func TestAdmissionWaitJobPlatformIDs(t *testing.T) {
 }
 
 // CF-24: clearance-argocd-limits, with no param and the same binding action as the gate, is rendered beside the gate's
-// policies, named with the product-domain suffix when one is set, and always reads the legacy protected label.
+// policies, named with the product-domain suffix when one is set. It reads the legacy protected label, and with a domain
+// the domain's beside it (SEP-18).
 func TestAdmissionArgoCDLimits(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -252,8 +253,13 @@ func TestAdmissionArgoCDLimits(t *testing.T) {
 				t.Errorf("%s: the user condition is %q", c.name, user)
 			}
 			vars := fmt.Sprint(get(p, "spec", "variables"))
-			if !strings.Contains(vars, "'clearance.hangar.io/protected'") || strings.Count(vars, "variables.label in ") != 3 || strings.Contains(vars, "clearance.example") {
+			if c.args == nil && (!strings.Contains(vars, "'clearance.hangar.io/protected'") || strings.Count(vars, "variables.label in ") != 3 || strings.Contains(vars, "clearance.example")) {
 				t.Errorf("%s: the variables do not read the legacy protected label: %s", c.name, vars)
+			}
+			// SEP-18: with a domain the label is read under both prefixes (fail closed), the domain's named in the message.
+			if c.args != nil && (!strings.Contains(vars, "['clearance.example/protected', 'clearance.hangar.io/protected']") ||
+				strings.Count(vars, "variables.labels.exists(") != 2 || !strings.Contains(vars, "'clearance.example/protected'")) {
+				t.Errorf("%s: the variables do not read the protected label under both prefixes: %s", c.name, vars)
 			}
 			rules := fmt.Sprint(get(p, "spec", "matchConstraints", "resourceRules"))
 			for _, w := range []string{"*/*", "endpoints", "endpointslices", "namespaces"} {

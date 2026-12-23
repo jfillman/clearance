@@ -1,5 +1,6 @@
 # A new install names Clearance's product domain (docs/product-domain.md): the chart refuses to render without one.
 productDomain: clearancehq.dev
+domainMigration: {step: 3}   # only the new names (SEP-18): observe-k8s's own annotations under the domain
 cluster: hangar-prod
 coreURL: http://clearance.hangar-dev.local
 protectedNamespaces: [app-gate-api-prod]

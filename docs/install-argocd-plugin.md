@@ -1053,7 +1053,7 @@ the decision).
 | `CMP-REFUSED-DENIED` | refusal | The change is denied. | Open the `hold:` link. |
 | `CMP-REFUSED-EXCEPTION` | refusal | The change is under a deploy exception, not cleared. | Open the `hold:` link. |
 | `CMP-REFUSED-EXPIRED` | refusal | The change's clearance expired. | Open the `hold:` link; clear it again. |
-| `CMP-REFUSED-OUTAGE-HOLD` | refusal | The core is unreachable and nothing cleared and `allow-and-record` is remembered for the tree. | Restore the core; `doctor` `core`. |
+| `CMP-REFUSED-OUTAGE-HOLD` | refusal | The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered. | Restore the core; `doctor` `core`. |
 | `CMP-REFUSED-STATE` | refusal | The change is in another state that does not sync. | Open the `hold:` link. |
 | `CMP-REFUSED-SUPERSEDED` | refusal | A newer change replaced it. | Sync the newer commit. |
 <!-- END cmp-error-codes -->

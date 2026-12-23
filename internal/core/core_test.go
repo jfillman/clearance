@@ -249,7 +249,7 @@ func TestTheAuthzenPublicURLIsAnHTTPSBaseURLOrTheCoreWillNotStart(t *testing.T) 
 		t.Fatalf("unset: %q %v", cfg.AuthzenPublicURL, err)
 	}
 	for _, bad := range []string{"http://clearance.example", "clearance.example", "https://clearance.example/pdp", "https://u:p@clearance.example",
-		"https://clearance.example?x=1", "https://clearance.example#f", "https://"} {
+		"https://clearance.example?x=1", "https://clearance.example#f", "https://", "https://:443"} {
 		if _, err := FromEnv(env(map[string]string{"CLEARANCE_AUTHZEN_PUBLIC_URL": bad})); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}

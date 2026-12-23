@@ -73,6 +73,21 @@ keeps that group's names). With neither the chart refuses to render: no default 
 {{- fail (printf "\n\nproductDomain is not set. The collector reads the ClearanceGrant group and the gate's annotations under it, and no default is taken in its place (docs/product-domain.md).\nAdd one line to this chart's values:\n  a new install:        productDomain: clearancehq.dev\n  an existing install:  productDomain: %s   (keeps the names it has today; docs/upgrade.md)\nSet the same domain on the clearance and clearance-argocd-agent charts. An install whose grantAPI names a ClearanceGrant group of its own needs no productDomain." (include "observe.legacyDomain" .)) -}}
 {{- end -}}
 {{- end -}}
+{{- /* SEP-18: the step observe-k8s's own annotations (observe-k8s.<domain>/beat, /body-stripped, /body-dropped-oversize)
+follow, with a product domain other than the legacy one and the group of a grantAPI of the install's own: "" otherwise
+(the legacy names, no step). As on the agent chart there is no default: an empty step with a new domain refuses to render,
+saying which to write. It is this chart's own: it may differ from the agent chart's, because every reader takes both. */ -}}
+{{- define "observe.domainStep" -}}
+{{- $d := trim (toString (.Values.productDomain | default "")) -}}
+{{- if and $d (ne $d (include "observe.legacyDomain" .)) (ne $d (include "observe.legacyGroup" .)) -}}
+{{- $raw := trim (toString (.Values.domainMigration | default dict).step) -}}
+{{- if or (eq $raw "") (eq $raw "<nil>") -}}
+{{- fail (printf "\n\ndomainMigration.step is not set, and productDomain names a new domain (%s). There is no default step. Write it in this chart's values:\n  a new install:                   domainMigration: {step: 3}   (only the new names)\n  moving an existing one:          domainMigration: {step: 1}, then 2, then 3 (docs/product-domain.md)\nThe step is this chart's own: it may differ from the clearance-argocd-agent chart's." $d) -}}
+{{- end -}}
+{{- if not (has $raw (list "1" "2" "3")) -}}{{ fail "domainMigration.step is 1, 2 or 3" }}{{- end -}}
+{{- $raw -}}
+{{- end -}}
+{{- end -}}
 {{- /* The ClearanceGrant group/version the collector reads: with productDomain set, the domain's group at grantAPI's version
 (v1 when grantAPI is empty), as the Argo CD agent chart reads the domain from migration step 2; with none, grantAPI as written. */ -}}
 {{- define "observe.grantAPI" -}}

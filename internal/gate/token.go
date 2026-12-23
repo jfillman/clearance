@@ -148,6 +148,10 @@ func (t *Tokens) Claims(c *Change, nonce string, now, exp time.Time) token.Claim
 	if c.Subject != nil && c.Subject.Kind == KindTerraformPlan {
 		subj.Kind, subj.TreeRoot, subj.PlanDigest = KindTerraformPlan, "", c.Subject.PlanDigest
 	}
+	if c.Description != nil {
+		// A kind loaded from a pack (SDK-2): the token names the kind and binds its root, as tree_root.
+		subj.Kind, subj.TreeRoot = c.Description.Subject.Kind, c.Description.Subject.Root
+	}
 	return token.Claims{
 		Type: token.Type, Issuer: t.issuer(), Subject: c.ID, IssuedAt: now.Unix(), Expires: exp.Unix(), Nonce: nonce,
 		Clearance: token.Clearance{ID: c.ID, ClearedBy: clearedBy, DecidedAt: decided},

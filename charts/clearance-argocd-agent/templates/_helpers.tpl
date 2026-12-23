@@ -184,6 +184,19 @@ group's names. */ -}}
 {{- if not (has $raw (list "1" "2" "3")) -}}{{ fail "domainMigration.step is 1, 2 or 3" }}{{- end -}}
 {{- $raw -}}
 {{- end -}}
+{{- /* SEP-18 (docs/product-domain.md): the prefixes the gate's own labels and annotations (the namespace labels, the
+Application annotations, the wait Job's label, the pod's gate-rule checksum) are written under, space-separated: the
+legacy domain with no migration and at step 1, both at step 2 (the domain's first), the domain's alone at step 3. Readers
+take both at every step. The legacy prefix is the shipped group's, whatever grantAPI names: the agent's code and the
+plugin name these keys under it. */ -}}
+{{- define "agent.writePrefixes" -}}
+{{- $d := include "agent.domain" . -}}
+{{- $old := include "agent.shippedGroup" . -}}
+{{- if not $d -}}{{ $old }}
+{{- else if eq (include "agent.domainStep" .) "1" -}}{{ $old }}
+{{- else if eq (include "agent.domainStep" .) "2" -}}{{ $d }} {{ $old }}
+{{- else -}}{{ $d }}{{- end -}}
+{{- end -}}
 {{- /* The group the agent's passes and the grant-expiry webhook read: the legacy group until step 2. */ -}}
 {{- define "agent.primaryGroup" -}}
 {{- if and (include "agent.domain" .) (ge (int (include "agent.domainStep" .)) 2) -}}{{ include "agent.domain" . }}{{- else -}}{{ include "agent.legacyGroup" . }}{{- end -}}

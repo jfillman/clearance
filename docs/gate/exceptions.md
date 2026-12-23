@@ -38,7 +38,11 @@ recorded break-glass path. Everything here is in the core (`internal/gate`: `pro
 ### Protected environments
 
 `CLEARANCE_PROTECTED_ENVIRONMENTS` (chart `gate.protectedEnvironments`) is a comma-separated list of
-`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `workload/*`).
+`<cluster glob>/<env glob>` entries (fnmatch: `prod-*/*`, `*/prod`, `workload/*`). Since SDK-2 an entry may name a subject
+kind first, `<kind glob>:<cluster glob>/<env glob>` (`com.example.db-*:*/prod`): it then protects only changes of that kind.
+An entry with no kind covers every kind, so a list written before SDK-2 means what it did. For a kind loaded from a pack,
+the description's `target.scope` is the cluster position and `target.environment` the env position; an empty scope
+matches only a `*` cluster glob ([change-description.md](../change-description.md#kind-packs-sdk-2-beta)).
 
 | Configured | A change to `cluster/env` |
 | --- | --- |

@@ -40,6 +40,38 @@
                     "minLength": 1
                   },
                   "description": "Accepted, and with no effect: only paths of tier 2 are applied."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A glob on the kind's name (com.example.*); absent: any kind loaded from a pack."
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A glob on the item's type."
+                      },
+                      "fields": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^/"
+                        },
+                        "description": "JSON pointers: the item matches when it changes one of them or a field under one. Absent: any change of the item."
+                      }
+                    }
+                  },
+                  "description": "SDK-2: items of a kind loaded from a pack raised to at least tier 2. An entry only raises: there is no way to lower an item's tier."
                 }
               }
             },
@@ -70,6 +102,38 @@
                     "minLength": 1
                   },
                   "description": "Field tokens raised to tier 3 (a JSON-pointer fragment: / is ~1)."
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A glob on the kind's name (com.example.*); absent: any kind loaded from a pack."
+                      },
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A glob on the item's type."
+                      },
+                      "fields": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^/"
+                        },
+                        "description": "JSON pointers: the item matches when it changes one of them or a field under one. Absent: any change of the item."
+                      }
+                    }
+                  },
+                  "description": "SDK-2: items of a kind loaded from a pack raised to at least tier 3. An entry only raises: there is no way to lower an item's tier."
                 }
               }
             }

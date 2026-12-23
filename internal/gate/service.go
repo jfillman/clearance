@@ -129,6 +129,8 @@ type Service struct {
 	// approvals are all in waits instead of clearing (SettleEvidence clears it when the ledger recovers).
 	// nil: no ledger, nothing waits.
 	Evidence EvidenceGate
+	// Kinds are the kinds loaded from packs (SDK-2); nil: none, so a described change is refused DG-UNBOUND.
+	Kinds KindSource
 
 	mu      sync.Mutex
 	notify  Notifier
@@ -248,7 +250,7 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	// The classes are the core's own computation from the diff it holds, so they are verified; a change registered
 	// before I-1 has none stored and gets them computed from what it stores, under the baseline.
 	stampClass(ev, c, w.svc.Policy)
-	return w.recordVerified([]string{"operational_class", "class_mapping"}, func() store.Record { return w.append(ev) })
+	return w.recordVerified([]string{"operational_class", "class_mapping", "kind"}, func() store.Record { return w.append(ev) })
 }
 
 func (w *writer) settle(c *Change) {
@@ -323,14 +325,30 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		return nil, gerr("DG-PROTECTED", "protected: false is refused: Clearance decides which environments it protects",
 			"Drop the field; a change to an environment the deployment does not protect is cleared at tier 0 (unprotected).", 400)
 	}
-	req.Protected = s.ProtectsTarget(ctx, req.Cluster, req.App, req.Env)
-	if s.Config.UnboundTree == UnboundRefuse && req.Kind() != KindTerraformPlan && Unbound(req.TreeDigest) {
+	if req.Description != nil {
+		// A described change (SDK-2): its kind must be loaded from a pack in force, and its root must be what its
+		// root function gives over its items and facts.
+		if req.loaded, err = s.loadedKind(req.Kind()); err != nil {
+			return nil, err
+		}
+		if _, rerr := req.Description.VerifyRoot(); rerr != nil {
+			return nil, gerr("DG-DESCRIPTION", "description: "+rerr.Error(), "compute subject.root with the kind's root function (docs/change-description.md)", 400)
+		}
+		// Bind and the consistency checks refuse here, before anything is written: a description the kind cannot
+		// bind is never a change, held, denied or cleared.
+		if _, berr := req.loaded.Evaluate(req.Description); berr != nil {
+			return nil, kindRefusal(berr)
+		}
+	}
+	req.Protected = s.ProtectsTarget(ctx, req.Kind(), req.Cluster, req.App, req.Env)
+	if s.Config.UnboundTree == UnboundRefuse && req.treeKind() && Unbound(req.TreeDigest) {
 		return nil, gerr("DG-UNBOUND", "treeDigest is a placeholder, not the digest of the rendered tree",
 			"Send the manifest-tree digest of what will be applied (`clearance register` computes it; docs/gate.md, The manifest-tree digest).", 400)
 	}
-	if m := verifierApp.FindStringSubmatch(p.ID); m != nil && !s.Config.VerifierAppBindingOff && m[1] != req.App && treeKeyOfReq(req) != "" {
-		// A verifier running in app-<app>-cicd registers manifest-tree changes for <app> only (terraform plans and
-		// definition releases have no tree record; a placeholder tree has one per head), so a verifier cannot add names to another app's trees.
+	if m := verifierApp.FindStringSubmatch(p.ID); m != nil && !s.Config.VerifierAppBindingOff && m[1] != req.App && (treeKeyOfReq(req) != "" || req.Description != nil) {
+		// A verifier running in app-<app>-cicd registers manifest-tree changes, and changes of a kind loaded from a pack,
+		// for <app> only (terraform plans and definition releases have no tree record; a placeholder tree has one per
+		// head), so a verifier cannot add names to another app's trees or take a token for another app's change.
 		return nil, gerr("DG-VERIFIER-APP", fmt.Sprintf("%s may register changes for %s only, not %s", p.ID, m[1], req.App),
 			"Register from the app's own pipeline (CLEARANCE_VERIFIER_APP_BINDING=off turns this check off).", 403)
 	}
@@ -480,6 +498,12 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
+			// The kind in force now decided this evaluation: its pack (a reload may have replaced it), the rules that
+			// fired and the description as sent this time, never the first registration's.
+			ch.Kind, ch.Description, ch.Firing = kindRef(req), req.Description, kindFiring(req, c.Policy)
+			if req.Description != nil {
+				ch.OperationalClasses = OperationalClasses(ch, c.Policy)
+			}
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
 			w.takeTree(ch, req, c.Policy)
 			if to != StateHolding {

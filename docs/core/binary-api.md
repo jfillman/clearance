@@ -73,7 +73,7 @@ The contract is [`contract/clearance-core.json`](https://github.com/jfillman/cle
 | `GET /v1/protection` | the agent that reports a cluster (its own cluster, and the static list), or an admin; any other provider 403 | The pairs each cluster reported, how old each report is and whether it is stale (older than 15 minutes). Staleness is shown only: the core keeps acting on the last report. |
 | `PUT /v1/targets/{source}` | a provider registered with `targets` naming the source | The targets one source (a cluster's rendered manifests, an account's bootstrap) declares for the Map: the whole set replaces what the core holds for that source. Validated strictly; a changed set is one `targets.load` record with its digest. [Publishing declared targets in the provider protocol](../provider-protocol.md#publishing-declared-targets). |
 | `POST /v1/definitions/review` | a verifier, a person, or a delegate naming one | Would Clearance load this agent definition, and how much more may its agent do (the definition-change tier). Stateless, unrecorded. |
-| `POST /v1/clearance-policy/explain` | a person, or a delegate naming one (the readers of `GET /v1/clearance-policy`) | Beta. What the baseline tier rules make of a change description (`manifest-tree` or `terraform-plan`): the tier and every rule that set one, with what each fired on. Stateless: nothing is registered, recorded or cleared, and a hosted recorder answers 501; not `GET /v1/policy/explain`, which dry-runs an agent's tool call. A repository's `clearance.yaml`, the changed paths, the proposer and the checks are not part of it. Another kind is `DG-UNBOUND` until kind packs load. [change-description.md](../change-description.md#explain-lint-and-test-beta). |
+| `POST /v1/clearance-policy/explain` | a person, or a delegate naming one (the readers of `GET /v1/clearance-policy`) | Beta. What the baseline tier rules make of a change description (`manifest-tree`, `terraform-plan`, or a kind loaded from a signed pack): the tier and every rule that set one (for a pack kind, with each rule's classes and the pack it came from), with what each fired on. Stateless: nothing is registered, recorded or cleared, and a hosted recorder answers 501; not `GET /v1/policy/explain`, which dry-runs an agent's tool call. A repository's `clearance.yaml`, the changed paths, the proposer and the checks are not part of it. A kind no pack loaded is `DG-UNBOUND`; a description its `consistency` rules refuse is `DG-CONSISTENCY`. [change-description.md](../change-description.md#explain-lint-and-test-beta). |
 | `POST /v1/provenance` | a verifier | The agent-identity and agent-scope verdicts for a pull request, recorded as `provenance.verify`. |
 | `POST /v1/github/webhook` | GitHub (HMAC signature, no bearer token) | The Clearance GitHub App ([provenance-app.md](../provenance-app.md)). |
 | `GET /healthz`, `GET /readyz` | anyone | Up; the store answers and the policy is loaded. `/readyz` also reports `indexes` `{warm, revocations, receipts, failed_attempts}`: the packet routes answer 503 until the indexes they rely on are read, but the core stays ready ([assurance.md](../assurance.md#revocation)). |
@@ -158,7 +158,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `approval-required` is returned only for tools that wait on a person; today that is `human.request`, and the core
   escalates no other tool call to a person, so a gateway should not expect it anywhere else.
 - **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
-  reads a repository, writes files or targets an environment), the decision is a deny, `args-truncated`. The record's
+  reads a repository, writes files or targets an environment), or when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression (they read `args`, and
+  which tools they apply to cannot be told from the tool alone, so it fails closed), the decision is a deny, `args-truncated`. The record's
   `args_complete` says `false` either way.
 - **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
   `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request
@@ -173,8 +174,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 - **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (a refusal's code),
   `args_complete` (claimed: the gateway's statement), `gateway_claimed` (claimed: `context.gateway`, the calling gateway's identity as it says it, when the request has one; no rule reads it), `outcome_state: not-observed` (the gateway sees only the request)
   and no session or task. Every refusal is recorded, an unknown agent and an unparsable request included
-  (`tool: foreign.unparsable`). The new fields are evidence-schema revision 10
-  ([evidence.md](../evidence.md#the-foreign-profile-fields-revision-10-gw-2-oc-1)).
+  (`tool: foreign.unparsable`). The new fields are evidence-schema revision 12
+  ([evidence.md](../evidence.md#the-foreign-profile-fields-revision-12-gw-2-oc-1)).
 - **Discovery.** `GET /.well-known/authzen-configuration` needs no authentication and answers
   `{"policy_decision_point": "<url>", "access_evaluation_endpoint": "<url>/access/v1/evaluation"}` with `<url>` the
   `CLEARANCE_AUTHZEN_PUBLIC_URL` (chart `authzen.publicURL`): an `https` base URL with no path, query or credentials; a

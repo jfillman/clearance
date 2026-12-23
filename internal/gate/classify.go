@@ -249,7 +249,7 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 	}
 	var reasons []Reason
 	hold := func(tier int) Classification { return holdFor(req, pol, tier, reasons) }
-	if req.Kind() != KindTerraformPlan && Unbound(req.TreeDigest) {
+	if req.treeKind() && Unbound(req.TreeDigest) {
 		// Flagged, not refused, for one release (CLEARANCE_GATE_UNBOUND_TREE=refuse refuses it): the change binds to
 		// its commit only. A manifest tree's is tier 1, so it clears only when every check (render too) is ok: an
 		// empty-tree digest may be a render that failed. A definition's stays tier 0: its release sends no render.
@@ -301,6 +301,9 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 		case globs(p, pol.NonruntimePaths):
 			reasons = append(reasons, Reason{p, "non-runtime", 0})
 		}
+	}
+	if req.Description != nil {
+		return classifyKind(req, pol, reasons)
 	}
 	if req.Kind() == KindTerraformPlan {
 		d, err := Describe(req)

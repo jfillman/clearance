@@ -323,6 +323,10 @@ func checkSummary(s, n PlanSummary) error {
 // subjectFor is the subject a change records: the request's plan, or its tree (or definition) and the commit. A
 // placeholder tree is left out of the digests and flagged, so the subject binds to the commit only.
 func subjectFor(req ChangeRequest) *Subject {
+	if d := req.Description; d != nil {
+		// A described change binds to its root (merkle/1, recomputed at registration) and its commit.
+		return &Subject{Kind: d.Subject.Kind, Digests: map[string]string{"sha256": d.Subject.Root, "gitCommit": req.Head}}
+	}
 	if req.Subject != nil {
 		s := *req.Subject
 		s.Digests = map[string]string{"sha256": s.PlanDigest, "planJson": s.PlanJSONDigest, "variableSet": s.VariableSetDigest,

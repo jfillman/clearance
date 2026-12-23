@@ -60,8 +60,10 @@ under `internal/` cannot embed `docs/` and `schemas/`. The options were:
   MIT; its LICENSE states that documentation contributions (excluding specifications) are licensed under CC-BY-4.0. We
   use no SDK documentation, so the CC-BY-4.0 clause does not bind us. Its dependencies are MIT, BSD and Apache-2.0.
 - `tools/clearance-docs/gen` (`go run ./gen` there, or `make docs-corpus`) copies `docs/**/*.md`, `docs/errors.yaml`,
-  `schemas/*.schema.json` and `VERSION` into `tools/clearance-docs/internal/docsmcp/corpus`, which git ignores except for a
-  committed placeholder; `internal/docsmcp/corpus.go` embeds the directory. `make build-docs-mcp`, the image's
+  `schemas/*.schema.json` and `VERSION` into one gzip-compressed tar, `corpus.tar.gz`, in
+  `tools/clearance-docs/internal/docsmcp/corpus` (reproducible: sorted entries, fixed modes and times, no gzip name or
+  time), which git ignores except for a committed placeholder; `internal/docsmcp/corpus.go` embeds the directory and
+  decompresses the archive into memory at start. `make build-docs-mcp`, the image's
   Dockerfile and CI's `go` job run it before `go build` and then `CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -run
   TestEmbeddedCorpus ./internal/docsmcp`, which fails on the placeholder. CI also runs the built binary as an MCP
   server (`TestBinaryOverStdio`).
