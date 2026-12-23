@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jfillman/clearance/internal/observe"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
 )
 
 // Check names, as they appear in the health record.
@@ -26,7 +27,6 @@ const (
 	CheckLookups  = "lookups-fresh"
 	CheckArgoApps = "argo-applications-synced"
 	CheckFiltered = "noise-filtered"
-	heartbeatAnn  = "observe-k8s.clearance.hangar.io/beat"
 	lookupsMaxAge = 5 // health intervals
 	fallbackQuiet = 5 // health intervals a webhook with no heartbeat may be silent
 )
@@ -404,7 +404,11 @@ func (c *Collector) BeatOnce(ctx context.Context) error {
 		return nil
 	}
 	now := c.cfg.Now()
-	body := map[string]any{"metadata": map[string]any{"annotations": map[string]string{heartbeatAnn: ts(now)}}}
+	beat := map[string]string{}
+	for _, k := range receiver.WriteKeys(receiver.NameBeat) { // SEP-18: the step's keys
+		beat[k] = ts(now)
+	}
+	body := map[string]any{"metadata": map[string]any{"annotations": beat}}
 	err := c.d.Kube.Patch(ctx, "/api/v1/namespaces/"+c.cfg.Namespace+"/configmaps/"+c.cfg.HeartbeatCM, body)
 	if err == nil && c.cfg.CanarySecret != "" {
 		err = c.d.Kube.Patch(ctx, "/api/v1/namespaces/"+c.cfg.Namespace+"/secrets/"+c.cfg.CanarySecret, body)

@@ -1,9 +1,12 @@
 package grantexpiry
 
 import (
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/deprecation"
 	"github.com/jfillman/clearance/internal/product"
 )
 
@@ -37,5 +40,23 @@ func TestTheWebhookReadsTheProductDomainStamp(t *testing.T) {
 	// Without the domain the product-domain key is no stamp.
 	if r := post(t, handler(t, Enforce, liveOnly), reqFor(newOnly, nil)); r.Allowed {
 		t.Fatal("no domain: a clearance.example key was read as the stamp")
+	}
+}
+
+// SEP-18: the webhook's name moves to grant-expiry.<domain> at step 3 (three segments for every domain), and its
+// metrics carry the deprecated reads.
+func TestTheWebhookNameAndTheDeprecatedReads(t *testing.T) {
+	n, _ := product.New("clearance.example")
+	if got := n.WebhookName(WebhookComponent); got != "grant-expiry.clearance.example" {
+		t.Errorf("step 3 name %s", got)
+	}
+	if (product.Names{}).WebhookName(WebhookComponent) != WebhookName {
+		t.Errorf("the legacy name is not %s", WebhookName)
+	}
+	deprecation.Use(deprecation.LegacyGateKeys)
+	rec := httptest.NewRecorder()
+	NewMetrics(nil, Enforce).ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), `clearance_deprecated_use_total{item="D-legacy-gate-keys"}`) {
+		t.Errorf("metrics:\n%s", rec.Body.String())
 	}
 }

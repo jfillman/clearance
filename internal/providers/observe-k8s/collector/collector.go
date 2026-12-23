@@ -24,6 +24,7 @@ import (
 	"github.com/jfillman/clearance/client"
 	"github.com/jfillman/clearance/internal/observe/pipeline"
 	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
+	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
 )
 
 // Core is the part of the core's client the collector uses.
@@ -635,7 +636,7 @@ func (c *Collector) tap(ev *auditEvent, when time.Time) bool {
 	case ev.ObjectRef.Resource == "secrets" && c.cfg.CanarySecret != "" && ev.ObjectRef.Name == c.cfg.CanarySecret:
 		if when.After(c.hb.canarySeen) {
 			c.hb.canarySeen, c.hb.canaryLevel = when, levelOr(ev.Level)
-			c.hb.canaryBody = ev.Annotations["observe-k8s.clearance.hangar.io/body-stripped"] != ""
+			c.hb.canaryBody = receiver.Marked(ev.Annotations, receiver.NameStripped)
 		}
 		if c.hb.canaryBody || ev.Level == "Request" || ev.Level == "RequestResponse" {
 			c.lastBody = when
@@ -659,7 +660,7 @@ func (c *Collector) noteCredentialLevel(ev *auditEvent, when time.Time) {
 	if !about {
 		return
 	}
-	if ev.Annotations["observe-k8s.clearance.hangar.io/body-stripped"] != "" || ev.Level == "Request" || ev.Level == "RequestResponse" {
+	if receiver.Marked(ev.Annotations, receiver.NameStripped) || ev.Level == "Request" || ev.Level == "RequestResponse" {
 		c.mu.Lock()
 		c.lastBody = when
 		c.mu.Unlock()
