@@ -688,7 +688,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-SUPERSEDED: <summary>
 - What it means: A newer change replaced it.
-- The usual cause: A newer commit registered a newer change for the same app, so this one will not be cleared. A decision is never worked around, so the plugin never falls back.
+- The usual cause: A newer head registered a change that replaced this one, which was still holding or cleared: a new head on the same pull request, or, for a pushed commit, one for the same app, environment and cluster. A superseded change is never cleared. A decision is never worked around, so the plugin never falls back.
 - The fix: Sync the newer commit.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-SUPERSEDED/
 
