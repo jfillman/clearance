@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // ClientCertificate is the caller a verified TLS client certificate names (ADR 0009 decision 2, GW-5): the certificate's
@@ -14,7 +15,8 @@ import (
 // to its own client CA (tls.Config.ClientCAs; a certificate that fails that never reaches a handler). A certificate that
 // is present but has no verified chain is an error, as is one with no URI SAN, more than one, or one that is not an
 // absolute URI with an authority ("spiffe://trust-domain/path"): the last keeps a certificate from naming the
-// "user:..", "github:.." or "<ns>/<sa>" principals of the other kinds of caller.
+// "user:..", "github:.." or "<ns>/<sa>" principals of the other kinds of caller. A URI with a query or a fragment is
+// refused too, so one principal cannot be spelled several ways.
 func ClientCertificate(r *http.Request) (p Principal, ok bool, err error) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return Principal{}, false, nil
@@ -29,6 +31,9 @@ func ClientCertificate(r *http.Request) (p Principal, ok bool, err error) {
 	u := leaf.URIs[0]
 	if u.Scheme == "" || u.Host == "" || u.Opaque != "" || u.User != nil || hasEmbeddedControl(u) {
 		return Principal{}, true, errors.New("the URI SAN of a client certificate must be an absolute URI with an authority (spiffe://trust-domain/path)")
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawFragment != "" || strings.ContainsAny(u.String(), "?#") {
+		return Principal{}, true, errors.New("the URI SAN of a client certificate must have no query or fragment")
 	}
 	return Principal{ID: u.String(), Kind: KindClientCertificate}, true, nil
 }

@@ -356,10 +356,14 @@ client certificate instead of a workload token. Off by default.
   `scheme://authority/...` is refused with 401 (the last keeps a certificate from naming a `user:` or `<ns>/<sa>` principal).
 - A certificate that does not verify (another CA, expired, wrong key usage) fails the TLS handshake. There is no fallback to a
   token for a certificate that was presented and refused.
-- A caller that sends no certificate authenticates by bearer token, unchanged. A bearer token beside a good certificate is
-  authenticated as the token.
-- A CA file that is set but unreadable, or holds no certificate, stops the core at start. The file is read once at start: change
-  the ConfigMap, then restart the core.
+- **Precedence: a bearer token wins.** When a request sends a bearer token, the token is the credential and the caller is
+  who the token names, even beside a good certificate; the certificate is the credential only when no token is sent. A caller
+  that sends neither is refused 401, as before.
+- A URI SAN with a query or a fragment (`spiffe://td/x?a=1`, `spiffe://td/x#y`) is refused with 401, so one principal
+  cannot be written several ways.
+- A CA file that is set but unreadable, or holds no certificate, stops the core at start. **Rotating the client CA needs a
+  restart:** the file is read once at start, so change the ConfigMap, then restart the core (unlike the server pair, which
+  is reloaded on change).
 - Plain http never reads a certificate.
 
 ## The grant-expiry webhook's certificate
