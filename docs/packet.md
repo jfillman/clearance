@@ -57,7 +57,7 @@ instead of a database (the lab, the tests). Flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--from`, `--to`, `--days` | The window, RFC 3339 or a date; `to` is exclusive, defaults to now and is never in the future; `from` defaults to `--days` (30) before `to`; at most 366 days |
+| `--from`, `--to`, `--days` | The window, RFC 3339 or a date; `to` is exclusive, defaults to now and is never in the future; `from` defaults to `--days` (30) before `to`; at most 366 days; records stamped in the current second fall in the next packet; to include them, build after that second ends. |
 | `--scope` | An observed scope (account, cluster or workspace), repeatable. None: every scope the chain holds an observation or health record for. A scope you name that has no collector is printed blind |
 | `--view` | `packet` (default), `freeze` or `incident`: [the scoped views](#freeze-and-incident-reports) |
 | `--title` | The freeze's or incident's name |

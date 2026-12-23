@@ -117,3 +117,18 @@ func ClientConfig(caFile string) (*tls.Config, error) {
 	}
 	return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}, nil
 }
+
+// ClientCAs is the pool of the CAs whose client certificates a listener accepts: the certificates in caFile only, not the
+// system roots (a public CA does not vouch for a caller of this core). An unreadable file, or one with no PEM certificate,
+// is an error, so a listener that was asked to verify client certificates never starts without a CA to verify them by.
+func ClientCAs(caFile string) (*x509.CertPool, error) {
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("tls: reading the client CA file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("tls: the client CA file %s holds no PEM certificate", caFile)
+	}
+	return pool, nil
+}
