@@ -632,7 +632,7 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>
 - What it means: The core refused the registration (4xx): the token's audience, not a verifier, a bad request.
-- The usual cause: The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is. A refusal is never worked around, so the plugin never falls back.
+- The usual cause: The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is, or the plugin stayed over the core's rate limit (429) past its retries. A refusal is never worked around, so the plugin never falls back.
 - The fix: See the messages below; `doctor` `core-auth`.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-BY-CORE/
 
@@ -671,8 +671,8 @@ Errors the plugin shows as the Application's ComparisonError: its own faults, un
 ### CMP-REFUSED-OUTAGE-HOLD
 
 - Where you see it: Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>
-- What it means: The core is unreachable, and no cleared render of the tree under an `allow-and-record` tier is remembered.
-- The usual cause: Nothing said no: the plugin could not reach the core, and it remembers no cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once the core answers.
+- What it means: The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered.
+- The usual cause: Nothing said no: the plugin could not reach the core, and it remembers no unexpired cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once a call to the core succeeds; a 5xx such as 503 still counts as unreachable.
 - The fix: Restore the core; `doctor` `core`.
 - Page: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD/
 

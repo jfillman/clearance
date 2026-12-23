@@ -140,7 +140,7 @@ var codeDocs = map[string]codeDoc{
 		"Open the `hold:` link.",
 	},
 	CodeRefusedOutageHold: {
-		"The core is unreachable, and no cleared render of the tree under an `allow-and-record` tier is remembered.",
+		"The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered.",
 		"Restore the core; `doctor` `core`.",
 	},
 	CodeRefusedByCore: {

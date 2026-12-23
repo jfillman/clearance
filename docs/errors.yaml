@@ -630,7 +630,7 @@ codes:
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-BY-CORE: <summary>"
     meaning: "The core refused the registration (4xx): the token's audience, not a verifier, a bad request."
-    cause: "The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is. A refusal is never worked around, so the plugin never falls back."
+    cause: "The core turned the registration away with a 4xx before deciding anything: the plugin's token or its audience is wrong, or the request is, or the plugin stayed over the core's rate limit (429) past its retries. A refusal is never worked around, so the plugin never falls back."
     fix: "See the messages below; `doctor` `core-auth`."
     source: providers/argocd/cmp/errors.go (CodeRefusedByCore) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-DEGRADED
@@ -664,8 +664,8 @@ codes:
   - code: CMP-REFUSED-OUTAGE-HOLD
     component: install
     where: "Argo CD's ComparisonError for the Application, first line CMP-REFUSED-OUTAGE-HOLD: <summary>"
-    meaning: "The core is unreachable, and no cleared render of the tree under an `allow-and-record` tier is remembered."
-    cause: "Nothing said no: the plugin could not reach the core, and it remembers no cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once the core answers."
+    meaning: "The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered."
+    cause: "Nothing said no: the plugin could not reach the core, and it remembers no unexpired cleared render of this tree under an `allow-and-record` tier, so it holds instead of guessing. The hold lifts once a call to the core succeeds; a 5xx such as 503 still counts as unreachable."
     fix: "Restore the core; `doctor` `core`."
     source: providers/argocd/cmp/errors.go (CodeRefusedOutageHold) and the error-code table in docs/install-argocd-plugin.md
   - code: CMP-REFUSED-STATE

@@ -1779,7 +1779,7 @@ Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-EXPIRED.md
 
 Source: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md (depth 3)
 
-The core is unreachable, and no cleared render of the tree under an `allow-and-record` tier is remembered.
+The core is unreachable, and no unexpired cleared render of the tree under an `allow-and-record` tier is remembered.
 
 Full page: https://docs.clearancehq.dev/e/CMP-REFUSED-OUTAGE-HOLD.md
 
