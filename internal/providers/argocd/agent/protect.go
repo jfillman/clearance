@@ -564,7 +564,9 @@ func (a *Agent) labelProtected(ctx context.Context, v *optView, nss map[string]m
 	sort.Strings(names)
 	var errs []error
 	for _, ns := range names {
-		if !ready[ns] || nss[ns][LabelProtected] == "true" || !a.configured(ns) {
+		// A namespace already labelled is skipped, unless the agent's own label is missing under a key the step writes
+		// (SEP-18: labelKeysBehind): SetNamespaceProtected then adds only those keys.
+		if !ready[ns] || (nss[ns][LabelProtected] == "true" && nss[ns][labelKeysBehind] == "") || !a.configured(ns) {
 			continue
 		}
 		switch err := a.kube.SetNamespaceProtected(ctx, ns, true); {

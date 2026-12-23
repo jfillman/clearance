@@ -1,0 +1,25 @@
+{#-
+  The "you are here" map (DOC-13): the overview of Clearance (docs/visuals/overview.svg, inline), small, with the part
+  this page is about (front matter `component`) highlighted and the others dimmed. tools/docs/hooks_map.py prepares
+  it: clr_map_svg is the overview with each part's group inside a link to that part's page, this page's part marked
+  aria-current="location"; clr_map_here is the part (from docs/visuals/components.yaml). A page about the whole
+  (`component: overview`) highlights nothing. On a phone the SVG gives way to a strip of part names (clearance.css).
+  javascripts/clr-map.js only previews a part's summary in the caption on hover and focus.
+
+  To draw it large (the home page, DOC-4): {% set clr_map_size = "large" %} before including this partial.
+-#}
+{% set m = config.extra.clr_map %}
+{% if m and clr_map_svg %}
+{% set here = clr_map_here %}
+{% set size = clr_map_size | d("small") %}
+<nav class="clr-map clr-map--{{ size }}{% if here.id != 'overview' %} clr-map--has-here{% endif %}" aria-label="You are here" data-here="{{ here.id }}">
+  <p class="clr-map__sr">{{ here.text }}</p>
+  {{ clr_map_svg }}
+  <ol class="clr-map__strip">
+    {% for p in m.strip %}
+    <li><a href="{{ base_url }}/{{ p.url }}" data-part="{{ p.id }}"{% if p.id == here.id %} class="clr-map__strip--here" aria-current="location"{% endif %} title="{{ p.label }}: {{ p.summary }}">{{ p.short }}</a></li>
+    {% endfor %}
+  </ol>
+  <p class="clr-map__caption" aria-hidden="true"><span class="clr-map__here-label">You are here:</span> <span class="clr-map__caption-text" data-default="{{ here.label }} — {{ here.summary }}">{{ here.label }} — {{ here.summary }}</span></p>
+</nav>
+{% endif %}

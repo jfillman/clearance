@@ -204,6 +204,8 @@ jobs:
           - {name: clearance-extauthz, dockerfile: extauthz/Dockerfile}
           # The Vanta TEST DOUBLE (docs/grc-push.md, "Testing against the mock"): proves the push where there is no Vanta account.
           - {name: clearance-vanta-mock, dockerfile: cmd/clearance-vanta-mock/Dockerfile}
+          # The docs as an MCP server (docs/ai/docs-mcp.md, ADR 0014): its own module and image, so the MCP SDK is not in the core's.
+          - {name: clearance-docs, dockerfile: tools/clearance-docs/Dockerfile}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: ref
@@ -637,6 +639,7 @@ jobs:
           grc_digest=$(cat digests/clearance-grc)
           extauthz_digest=$(cat digests/clearance-extauthz)
           vanta_mock_digest=$(cat digests/clearance-vanta-mock)
+          docs_digest=$(cat digests/clearance-docs)
           cat >> notes.md <<EOF
 
           ### Artifacts
@@ -653,6 +656,7 @@ jobs:
           - GRC push image: \`ghcr.io/${owner}/clearance-grc:${GITHUB_REF_NAME}\`, index digest \`${grc_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's grc.enabled)
           - ext_authz adapter image: \`ghcr.io/${owner}/clearance-extauthz:${GITHUB_REF_NAME}\`, index digest \`${extauthz_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; deployed by the clearance chart's extauthz.enabled)
           - Vanta test double image (NOT Vanta; for testing the GRC push): \`ghcr.io/${owner}/clearance-vanta-mock:${GITHUB_REF_NAME}\`, index digest \`${vanta_mock_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature)
+          - Docs MCP server image (experimental; docs/ai/docs-mcp.md): \`ghcr.io/${owner}/clearance-docs:${GITHUB_REF_NAME}\`, index digest \`${docs_digest}\` (linux/amd64, linux/arm64; SPDX SBOM and keyless signature; the docs of this release built in)
           - AWS collector chart: \`helm install clearance-observe-aws oci://ghcr.io/${owner}/charts/clearance-observe-aws --version ${VERSION}\`, digest \`${OBSERVE_AWS_CHART_DIGEST}\`
           - Witness chart: \`helm install clearance-witness oci://ghcr.io/${owner}/charts/clearance-witness --version ${VERSION} -f your-values.yaml\`, digest \`${WITNESS_CHART_DIGEST}\` (your-values.yaml must set existingSecret to the existing signing-key Secret and list the trusted log verifier keys under logs)
           - Mirror and offline verification (docs/verify-images.md): \`clearance-${GITHUB_REF_NAME}-images.json\` lists every image and chart above by digest, signed by \`clearance-${GITHUB_REF_NAME}-images.json.sigstore.json\`; each image's own Sigstore bundle is \`<image>-${GITHUB_REF_NAME}.sigstore.json\`; \`trusted_root.json\` is the trusted root they verify against

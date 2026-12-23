@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. Revision 10 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 10,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 12,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -130,12 +130,22 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
-              "enum": [
-                "tool-call",
-                "manifest-tree",
-                "terraform-plan",
-                "definition",
-                "model-call"
+              "anyOf": [
+                {
+                  "enum": [
+                    "tool-call",
+                    "manifest-tree",
+                    "terraform-plan",
+                    "definition",
+                    "model-call"
+                  ]
+                },
+                {
+                  "type": "string",
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+$",
+                  "description": "Revision 10 (SDK-2): a kind loaded from a signed kind pack, by its reverse-DNS name."
+                }
               ]
             },
             "name": {
@@ -200,6 +210,26 @@
       ],
       "x-clearance-group": "identities",
       "description": "The authenticated caller: a workload, a person (user:<login>), an App installation (app:<id>), a pin (pin:<ns>/<xr>) or policy."
+    },
+    "caller": {
+      "type": "object",
+      "required": [
+        "provider",
+        "principal"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "The registered provider the authenticated caller is."
+        },
+        "principal": {
+          "type": "string",
+          "description": "The caller's principal id, as the core authenticated it."
+        }
+      },
+      "x-clearance-group": "identities",
+      "description": "Revision 11 (GW-6): who called the core to record this decision, as the core authenticated them: the provider and the principal. Verified: the core sets it from the authenticated request, never from the body, on every decision record it makes from an evaluation and on every record written through POST /v1/records (so a gateway's session.open carries it). It differs from `principal`, which is the subject the decision is about and may be a person a gateway acts for. The session-reader role of the evidence API keys on it: a task belongs to the caller of its first session.open record."
     },
     "agent": {
       "type": [
@@ -425,6 +455,36 @@
       "type": "string",
       "x-clearance-group": "decision",
       "description": "Optional (revision 5, I-1): the version of the mapping that computed operational_class (opclass/2), shipped as data in the core. Verified."
+    },
+    "kind": {
+      "type": "object",
+      "required": [
+        "name",
+        "pack_version",
+        "pack_digest"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "description": "The subject kind: manifest-tree, terraform-plan, or a kind loaded from a pack."
+        },
+        "pack_version": {
+          "type": "string",
+          "maxLength": 16,
+          "pattern": "^([1-9][0-9]*)?$",
+          "description": "The kind's version as its pack declares it; empty for a kind built into the core."
+        },
+        "pack_digest": {
+          "type": "string",
+          "pattern": "^(sha256:[0-9a-f]{64})?$",
+          "description": "sha256 of the pack file the kind was loaded from (what its signature covers); empty for a kind built into the core."
+        }
+      },
+      "x-clearance-group": "decision",
+      "description": "Revision 10 (SDK-2, D-5): which kind's rules tiered the change, on every record of a registered change of a subject kind (none on an agent definition's release). Verified: the core names the kind it bound the change to."
     },
     "policy": {
       "type": "object",
@@ -1373,7 +1433,7 @@
         "foreign"
       ],
       "x-clearance-group": "decision",
-      "description": "Revision 10 (GW-2): on a decision the core made for a gateway registered with profile foreign (ADR 0009), the request profile it was decided under. Absent on a native decision, which is the native profile. Verified."
+      "description": "Revision 12 (GW-2): on a decision the core made for a gateway registered with profile foreign (ADR 0009), the request profile it was decided under. Absent on a native decision, which is the native profile. Verified."
     },
     "skipped_rules": {
       "type": "array",
@@ -1399,38 +1459,45 @@
         }
       },
       "x-clearance-group": "decision",
-      "description": "Revision 10 (GW-2): on a foreign-profile decision, each rule the core did not evaluate because it reads a gateway's session state (session expiry and breaker, the tool-call, GitHub and pull-request budgets), with the reason (foreign-profile). An auditor reads from it which controls the decision did not have. Verified."
+      "description": "Revision 12 (GW-2): on a foreign-profile decision, each rule the core did not evaluate because it reads a gateway's session state (session expiry and breaker, the tool-call, GitHub and pull-request budgets), with the reason (foreign-profile). An auditor reads from it which controls the decision did not have. Verified."
     },
     "args_complete": {
       "type": "boolean",
       "x-clearance-group": "decision",
-      "description": "Revision 10 (GW-2): on a foreign-profile decision, whether the gateway sent the call's whole arguments. False when it sent a partial body; a rule that needs the arguments then denies (reason args-truncated). Claimed: it is the gateway's statement."
+      "description": "Revision 12 (GW-2): on a foreign-profile decision, whether the gateway sent the call's whole arguments. False when it sent a partial body; a rule that needs the arguments then denies (reason args-truncated). Claimed: it is the gateway's statement."
+    },
+    "gateway_claimed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "x-clearance-group": "decision",
+      "description": "Revision 12 (GW-2): optional, on a foreign-profile decision, the identity of the calling gateway as the gateway said it in context.gateway (for example the certificate identity it presented to its own front end). Claimed, never verified: the verified caller is the provider the core authenticated. It is recorded for the auditor and feeds no rule or control assertion. Absent when the request carried none, or one that was not a short string."
     },
     "outcome_state": {
       "enum": [
         "not-observed"
       ],
       "x-clearance-group": "outcome",
-      "description": "Revision 10 (GW-2): on a foreign-profile decision, that the core does not observe what the call did: the gateway sees only the request and reports no outcome. (outcome, the deployment result object, is a different field.) Verified."
+      "description": "Revision 12 (GW-2): on a foreign-profile decision, that the core does not observe what the call did: the gateway sees only the request and reports no outcome. (outcome, the deployment result object, is a different field.) Verified."
     },
     "trace_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{32}$",
       "x-clearance-group": "provenance",
-      "description": "Revision 10 (OC-1): optional, the W3C trace id (32 lowercase hex) of the call's trace, as the gateway reported it. Claimed, never verified: it links a record to a trace and feeds no rule or control assertion."
+      "description": "Revision 12 (OC-1): optional, the W3C trace id (32 lowercase hex) of the call's trace, as the gateway reported it. Claimed, never verified: it links a record to a trace and feeds no rule or control assertion."
     },
     "span_id": {
       "type": "string",
       "pattern": "^[0-9a-f]{16}$",
       "x-clearance-group": "provenance",
-      "description": "Revision 10 (OC-1): optional, the W3C span id (16 lowercase hex) of the call's span, as the gateway reported it. Claimed, never verified: it links a record to a trace and feeds no rule or control assertion."
+      "description": "Revision 12 (OC-1): optional, the W3C span id (16 lowercase hex) of the call's span, as the gateway reported it. Claimed, never verified: it links a record to a trace and feeds no rule or control assertion."
     },
     "business_ref": {
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
       "x-clearance-group": "provenance",
-      "description": "Revision 10 (OC-1): optional, an identifier of the business object the call concerns (a ticket, an order, a case), as the gateway reported it. Claimed, never verified: it feeds no rule or control assertion."
+      "description": "Revision 12 (OC-1): optional, an identifier of the business object the call concerns (a ticket, an order, a case), as the gateway reported it. Claimed, never verified: it feeds no rule or control assertion."
     }
   },
   "$defs": {

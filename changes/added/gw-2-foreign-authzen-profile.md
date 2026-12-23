@@ -12,6 +12,6 @@
   unset; never taken from the request). A `subjects` glob must begin with a literal `spiffe://<trust-domain>/` (no wildcard
   in the trust domain) or with a literal that is not the start of `spiffe://`; an identity of another trust domain is
   denied. The
-  native profile is unchanged. Evidence schema revision 10 adds `profile`, `skipped_rules`, `args_complete`,
-  `outcome_state` and the claimed `trace_id`, `span_id` and `business_ref` (not yet read from a request). Client-certificate
+  native profile is unchanged. Evidence schema revision 12 adds `profile`, `skipped_rules`, `args_complete`,
+  `outcome_state`, the claimed `gateway_claimed` (the request's `context.gateway`, never read by a rule) and the claimed `trace_id`, `span_id` and `business_ref` (not yet read from a request). Client-certificate
   authentication (`CLEARANCE_CLIENT_CA_FILE`, GW-5) and the ext_authz adapter (GW-3) are not in this change.

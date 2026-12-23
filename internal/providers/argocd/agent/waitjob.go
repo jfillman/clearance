@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jfillman/clearance/internal/product"
 	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
 )
 
@@ -30,6 +31,9 @@ type WaitPin struct {
 	// PlatformIDs is podSecurity.ids=platform: the Job sets no runAsUser, runAsGroup or fsGroup (the platform assigns
 	// them), and a Job that sets one is not the gate's. False (the default) is the fixed form, uid and gid 65532.
 	PlatformIDs bool
+	// Product is the migration the Job's injected label is read under (SEP-18): either prefix at every step. The zero
+	// value is the legacy label only.
+	Product product.Migration
 }
 
 var (
@@ -44,7 +48,7 @@ var (
 // two in step. The scan exists to catch writes admission did not stop, so it cannot rely on admission having checked.
 func isWaitJob(o ObjectDetail, pin WaitPin) bool {
 	if pin.Image == "" || o.APIVersion != "batch/v1" || o.Kind != "Job" || !waitname.Is(o.Name) ||
-		o.Labels["clearance.hangar.io/injected"] != "wait" || o.Annotations["argocd.argoproj.io/hook"] != "PreSync" {
+		!injectedWait(o.Labels, pin.Product) || o.Annotations["argocd.argoproj.io/hook"] != "PreSync" {
 		return false
 	}
 	var job map[string]any

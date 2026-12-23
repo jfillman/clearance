@@ -1,6 +1,8 @@
 package grantexpiry
 
 import (
+	"github.com/jfillman/clearance/internal/deprecation"
+
 	"fmt"
 	"net/http"
 	"sort"
@@ -102,5 +104,7 @@ func (m *Metrics) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 		}
 		fmt.Fprintf(&b, "clearance_grant_status_valid{grant_namespace=\"%s\",grant=\"%s\"} %d\n", esc(g.Namespace), esc(g.Name), v)
 	}
+	// SEP-18: the deprecated reads (a wait Job's legacy injected label at step 3), clearance_deprecated_use_total.
+	_ = deprecation.WriteMetrics(&b)
 	_, _ = w.Write([]byte(b.String()))
 }

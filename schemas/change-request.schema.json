@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/change-request/v1.json",
   "title": "clearance.change-request/v1",
-  "description": "What a verifier registers with POST /v1/clearances (docs/gate.md): a change to a protected environment. Its subject is a rendered manifest tree (treeDigest and objects), an agent definition's release (definition) or a saved Terraform plan (subject). internal/gate ParseRequest decodes the same shape strictly (unknown fields refused) and checks what a schema cannot.",
+  "description": "What a verifier registers with POST /v1/clearances (docs/gate.md): a change to a protected environment. Its subject is a rendered manifest tree (treeDigest and objects), an agent definition's release (definition), a saved Terraform plan (subject), or a change of a kind loaded from a signed pack (description, SDK-2). internal/gate ParseRequest decodes the same shape strictly (unknown fields refused) and checks what a schema cannot.",
   "type": "object",
   "additionalProperties": false,
   "allOf": [
@@ -76,15 +76,90 @@
           }
         }
       }
+    },
+    {
+      "oneOf": [
+        {
+          "description": "A change of a kind loaded from a signed pack (SDK-2): the description binds it, so it carries no subject, treeDigest, objects or definition.",
+          "required": [
+            "description"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "subject"
+                ]
+              },
+              {
+                "required": [
+                  "treeDigest"
+                ]
+              }
+            ]
+          },
+          "properties": {
+            "objects": {
+              "maxItems": 0
+            },
+            "definition": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "description": "A built-in kind's change: a manifest tree, an agent definition's release or a Terraform plan.",
+          "not": {
+            "required": [
+              "description"
+            ]
+          },
+          "required": [
+            "app",
+            "env",
+            "repo",
+            "pr",
+            "head"
+          ],
+          "if": {
+            "required": [
+              "subject"
+            ],
+            "properties": {
+              "subject": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "objects": {
+                "maxItems": 0
+              },
+              "definition": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "cluster",
+              "treeDigest"
+            ],
+            "properties": {
+              "cluster": {
+                "type": "string",
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+              },
+              "treeDigest": {
+                "type": "string",
+                "pattern": "^(sha256:)?[0-9a-f]{64}$"
+              }
+            }
+          }
+        }
+      ]
     }
-  ],
-  "required": [
-    "app",
-    "env",
-    "repo",
-    "pr",
-    "head",
-    "proposer"
   ],
   "properties": {
     "app": {
@@ -251,7 +326,10 @@
       "description": "The environment (or workspace) is protected; default true."
     },
     "enforcement": {
-      "enum": ["enforce", "record-only"],
+      "enum": [
+        "enforce",
+        "record-only"
+      ],
       "description": "How the provider applies the decision; default enforce. record-only: Clearance classifies the change and records what it would have decided (coverage recorded-not-gated), and opens no change: nothing holds, nothing is cleared (docs/gate.md, Record-only mode)."
     },
     "treeDigest": {
@@ -341,11 +419,22 @@
             "items": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["field"],
+              "required": [
+                "field"
+              ],
               "properties": {
-                "field": {"type": "string", "pattern": "^/"},
-                "from": {"type": "string", "maxLength": 512},
-                "to": {"type": "string", "maxLength": 512}
+                "field": {
+                  "type": "string",
+                  "pattern": "^/"
+                },
+                "from": {
+                  "type": "string",
+                  "maxLength": 512
+                },
+                "to": {
+                  "type": "string",
+                  "maxLength": 512
+                }
               }
             }
           }
@@ -589,7 +678,7 @@
                 },
                 "key": {
                   "type": "string",
-                  "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+                  "pattern": "^[^\u0000-\u001f-]+$",
                   "maxLength": 1024,
                   "description": "The state key (HCP Terraform: organization/workspace)."
                 },
@@ -662,7 +751,7 @@
                   "maxItems": 2000,
                   "items": {
                     "type": "string",
-                    "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+                    "pattern": "^[^\u0000-\u001f-]+$",
                     "maxLength": 1024
                   }
                 }
@@ -691,7 +780,7 @@
                     "properties": {
                       "address": {
                         "type": "string",
-                        "pattern": "^[^\u0000-\u001f\u007f-\u009f]+$",
+                        "pattern": "^[^\u0000-\u001f-]+$",
                         "maxLength": 1024,
                         "description": "The resource address (aws_iam_role.ci, module.net.aws_security_group.web[\"a\"]); it names the type."
                       },
@@ -733,7 +822,7 @@
                         "maxItems": 400,
                         "items": {
                           "type": "string",
-                          "pattern": "^/[^\u0000-\u001f\u007f-\u009f]*$",
+                          "pattern": "^/[^\u0000-\u001f-]*$",
                           "maxLength": 1024
                         },
                         "description": "JSON pointers of the attributes an update changes: names only, never values."
@@ -761,42 +850,13 @@
           }
         }
       ]
+    },
+    "description": {
+      "type": "object",
+      "description": "A change of a kind loaded from a signed kind pack (SDK-2): one clearance.change-description/v1 document (schemas/change-description.schema.json). app, env, cluster, repo, pr, head and base may be left out: they are taken from its target and source, and when sent must be the same. A described change sends no treeDigest, objects, definition or subject; the built-in kinds never register as a description."
     }
   },
-  "if": {
-    "required": [
-      "subject"
-    ],
-    "properties": {
-      "subject": {
-        "type": "object"
-      }
-    }
-  },
-  "then": {
-    "properties": {
-      "objects": {
-        "maxItems": 0
-      },
-      "definition": {
-        "type": "null"
-      }
-    }
-  },
-  "else": {
-    "required": [
-      "cluster",
-      "treeDigest"
-    ],
-    "properties": {
-      "cluster": {
-        "type": "string",
-        "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
-      },
-      "treeDigest": {
-        "type": "string",
-        "pattern": "^(sha256:)?[0-9a-f]{64}$"
-      }
-    }
-  }
+  "required": [
+    "proposer"
+  ]
 }

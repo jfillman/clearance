@@ -43,6 +43,10 @@ type VerifyOptions struct {
 	// PredicateTypes are predicate types accepted beside product.AcceptedPredicateTypes (the legacy type and the
 	// compiled-in default's): a configured product domain's (CLEARANCE_PRODUCT_DOMAIN, N-7).
 	PredicateTypes []string
+	// KeyIDOptional accepts a static-key signature that names no key id (cosign writes none) when Keys holds exactly
+	// one key: the signature is checked against that key. Without it, or with several keys, such a signature is
+	// refused. Only VerifyArtifact's callers set it (a kind pack, signed by an author with stock cosign).
+	KeyIDOptional bool
 }
 
 // Result is what a good bundle says.
@@ -85,28 +89,27 @@ func ParseBundle(raw []byte) (*Bundle, error) {
 	return nil, errors.New("attest: neither a Sigstore bundle nor a DSSE envelope")
 }
 
-// Verify checks a bundle: the envelope's payload type, the signature over its PAE (by a key in opts.Keys, or by the
-// leaf of a Fulcio chain to opts.Roots whose identity and issuer match), Rekor's entry when there is one, the
-// statement's shape and that it names every digest in opts.Subjects. Any failure is an error: do not rely on it.
-func Verify(raw []byte, opts VerifyOptions) (*Result, error) {
+// verifyEnvelope checks a bundle's envelope and signature (by a key in opts.Keys, or by the leaf of a Fulcio chain whose
+// identity and issuer match, with its Rekor entry) and returns the payload it signs. It reads nothing in the payload.
+func verifyEnvelope(raw []byte, opts VerifyOptions) ([]byte, *Result, error) {
 	b, err := ParseBundle(raw)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	env := b.DSSEEnvelope
 	if env.PayloadType != PayloadType {
-		return nil, fmt.Errorf("attest: payloadType is %q, want %s", env.PayloadType, PayloadType)
+		return nil, nil, fmt.Errorf("attest: payloadType is %q, want %s", env.PayloadType, PayloadType)
 	}
 	if len(env.Signatures) != 1 {
-		return nil, errors.New("attest: the envelope carries not exactly one signature")
+		return nil, nil, errors.New("attest: the envelope carries not exactly one signature")
 	}
 	payload, err := base64.StdEncoding.DecodeString(env.Payload)
 	if err != nil {
-		return nil, errors.New("attest: the payload is not base64")
+		return nil, nil, errors.New("attest: the payload is not base64")
 	}
 	sig, err := base64.StdEncoding.DecodeString(env.Signatures[0].Sig)
 	if err != nil || len(sig) == 0 {
-		return nil, errors.New("attest: the signature is not base64")
+		return nil, nil, errors.New("attest: the signature is not base64")
 	}
 	digest := sha256.Sum256(token.PAE(env.PayloadType, payload))
 	res := &Result{Digest: EnvelopeDigest(env)}
@@ -116,29 +119,44 @@ func Verify(raw []byte, opts VerifyOptions) (*Result, error) {
 	case vm.X509CertificateChain != nil:
 		res.Mode = "keyless"
 		if err := verifyKeyless(b, env, payload, sig, digest[:], opts, res); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	default:
 		res.Mode = "static"
 		if len(opts.Keys) == 0 {
-			return nil, errors.New("attest: a static-key attestation needs the public key to verify against")
+			return nil, nil, errors.New("attest: a static-key attestation needs the public key to verify against")
 		}
 		kid := env.Signatures[0].KeyID
 		pub, ok := opts.Keys[kid]
+		if !ok && kid == "" && opts.KeyIDOptional && len(opts.Keys) == 1 {
+			for id, k := range opts.Keys {
+				kid, pub, ok = id, k, true
+			}
+		}
 		if !ok {
-			return nil, token.ErrUnknownKey
+			return nil, nil, token.ErrUnknownKey
 		}
 		if !ecdsa.VerifyASN1(pub, digest[:], sig) {
-			return nil, token.ErrSignature
+			return nil, nil, token.ErrSignature
 		}
 		res.KeyID = kid
 		if len(vm.TlogEntries) > 0 && opts.RekorKey != nil {
 			if err := checkLog(vm.TlogEntries, env, payload, opts.RekorKey, res); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
+	return payload, res, nil
+}
 
+// Verify checks a bundle: the envelope's payload type, the signature over its PAE (by a key in opts.Keys, or by the
+// leaf of a Fulcio chain to opts.Roots whose identity and issuer match), Rekor's entry when there is one, the
+// statement's shape and that it names every digest in opts.Subjects. Any failure is an error: do not rely on it.
+func Verify(raw []byte, opts VerifyOptions) (*Result, error) {
+	payload, res, err := verifyEnvelope(raw, opts)
+	if err != nil {
+		return nil, err
+	}
 	st, err := decodeStatement(payload, opts.PredicateTypes...)
 	if err != nil {
 		return nil, err

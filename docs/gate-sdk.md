@@ -19,6 +19,14 @@ component: sdk
 Status: **Built, Beta** ([consumers.md](consumers.md#stability)). The package's exported API may change in a minor
 release with a CHANGELOG entry and no deprecation period.
 
+<figure class="clr-diagram" markdown>
+![The life of a change](visuals/life-of-a-change.svg)
+<figcaption>The life of a change that a gate takes part in. The gate's <code>Describe</code> is the describe step, <code>Runner.Register</code> registers the change, <code>Runner.Wait</code> waits while it holds, and <code>Apply</code>, when the gate lands changes itself, is the apply step.</figcaption>
+<details class="clr-diagram-text"><summary>The diagram in words</summary>
+A change is described when a CI check or the Argo CD plugin registers it. Clearance gives it a tier from 0 to 3. Tiers 0 and 1 whose checks hold are cleared by policy at once; tiers 2 and 3, or a failed check, hold the change until the people the tier asks for clear it. A person may deny it, its time to live (7 days by default) may pass, or a new head may supersede it, and policy denies some changes outright. A cleared change is applied by Argo CD, its outcome is reported, and the core signs an attestation. Every step is a record in the evidence chain.
+</details>
+</figure>
+
 A deployment gate stands between a change and where it lands: it says what the change is, asks Clearance, and lets
 the change through only when Clearance cleared it. `github.com/<owner>/clearance/sdk/gate` is everything such a gate
 shares with every other gate, so its author writes only what is particular to the gate:
@@ -37,7 +45,7 @@ verifier.
 | Registering | `Runner.Register`: `POST /v1/clearances` |
 | Waiting | `Runner.Wait`: the resumable long-poll; a timeout or a lost connection is never a decision |
 | The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target and root |
-| The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate.md#the-signed-grant-feed-c-10-built)) |
+| The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built)) |
 | Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
 | The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier |
 | Reports | `OutOfBand`, `Drift`, `UntracedApply`, `DigestMismatch` (`deploy.exception`) and `deploy.degraded`, through a durable outbox |
@@ -76,7 +84,8 @@ The provider needs a `CLEARANCE_PROVIDERS` entry naming its principal, and that 
 
 ## What the core registers today
 
-Until the core loads kind packs (SDK-2), `POST /v1/clearances` takes the two built-in kinds only. A description of
+The core loads kind packs (SDK-2) and takes a description of a loaded kind as `description` on `POST /v1/clearances`
+([change-description.md](change-description.md#kind-packs-sdk-2-beta)); this package does not send one yet. A description of
 `manifest-tree` or `terraform-plan` is registered through the request the core takes today, built with the core's own
 mapping from items back to objects and resource changes, so it describes back to the same description (a test holds
 this over the core's whole subject corpus). Any other kind is `ErrKindNotRegistrable`, and so is a token for one (`VerifyToken` knows how the two built-in kinds
@@ -122,7 +131,7 @@ tier's configured action applies (and the change's own action again once it is b
   report with `decision: deny` in the outbox and returns `ErrNoDecision`.
 
 The report's outage window is from the first failure the gate saw to the moment it acted. The core adds
-`outage_policy` and says whether the gate conformed ([gate.md](gate.md#degraded-mode-reports-deploydegraded)).
+`outage_policy` and says whether the gate conformed ([gate.md](gate/exceptions.md#degraded-mode-reports-deploydegraded)).
 
 ## The outbox
 
@@ -165,7 +174,7 @@ own), and two flushing at once may both send a report, which the core records on
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
 environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
-and what the core does with them are in [gate.md](gate.md#exceptions-deployexception). A helper returns nil once the
+and what the core does with them are in [gate.md](gate/exceptions.md#exceptions-deployexception). A helper returns nil once the
 report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
 refused it. Only the report's own outcome is returned (also when another flush, running at the same time, sent it): an older
 report the core refuses during the same flush is moved to `rejected/`, not named by this call.
@@ -186,7 +195,7 @@ after the core dropped the key.
 `VerifyFeed(ctx, raw, opts)` checks a signed grant feed, as `GET /v1/grant-feeds/{cluster}` serves it, with the same
 keys: the signature, the issuer, the cluster, the sequence against the highest one the reader accepted in the same
 epoch (`opts.MinSeq`, `opts.Epoch`), and freshness. `Feed.Match` then checks the tokens served beside it. The steps a
-reader follows are in [gate.md](gate.md#the-signed-grant-feed-c-10-built).
+reader follows are in [gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built).
 
 ## Workload sign-in
 
@@ -196,7 +205,7 @@ reader follows are in [gate.md](gate.md#the-signed-grant-feed-c-10-built).
 | `GitHubActionsToken(audience)` | the job's OIDC ID token from the runner's endpoint (`ACTIONS_ID_TOKEN_REQUEST_URL`, `_TOKEN`; the job needs `permissions: id-token: write`), kept until a minute before its `exp` |
 | `GitLabCIToken(variable)` | the job's OIDC ID token from the variable its `id_tokens:` entry declares; `""` is `CLEARANCE_ID_TOKEN` |
 
-The core trusts each issuer only by its own configuration ([gate.md](gate.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
+The core trusts each issuer only by its own configuration ([gate.md](gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
 Cloud workload identities are not here yet.
 
 ## Importing the module

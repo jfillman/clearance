@@ -519,7 +519,8 @@
         "publicURL": {
           "type": "string",
           "description": "The https base URL (no path) gateways reach the core at. \"\": the route answers 404.",
-          "pattern": "^(https://[^/?#@\\s]+/?)?$"
+          "pattern": "^(https://[^/?#@\\s]+/?)?$",
+          "maxLength": 200
         }
       }
     },
@@ -705,6 +706,15 @@
           "type": "string",
           "pattern": "^$|:[0-9]{1,5}$",
           "description": "host:port for /metrics, with a numeric port (1 to 65535, checked at render); \"\" is off."
+        },
+        "sessionReaders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[*?]|\\[(?:!(?:\\][^\\]]*|[^\\]][^\\]]*)|\\][^\\]]*|[^!\\]][^\\]]*)\\])*(?:[^*?\\[]|\\[!?\\]?[^\\]]*$)",
+            "description": "A principal glob with at least one literal character outside a [class]: `*`, `?` and `[ab]` alone are refused, as the api refuses them at start-up."
+          },
+          "description": "CLEARANCE_API_SESSION_READERS: the principals that read the evidence of the tasks they opened (GW-6)."
         }
       }
     }

@@ -103,7 +103,7 @@ func TestHubsRequestShapesNowDecide(t *testing.T) {
 		// Denied: a tool the definition does not grant is a structured 200, with the rule and a reason.
 		status, out = evaluate(t, srv, sprintf(shape, "alice", "transfer_funds"))
 		c, _ := out["context"].(map[string]any)
-		if status != 200 || out["decision"] != false || c["rule"] != "R003" || c["reason"] != "unknown-tool" || c["hint"] == "" {
+		if status != 200 || out["decision"] != false || c["rule"] != "R003" || c["reason"] != "unknown-tool" || !nonEmptyString(c["hint"]) {
 			t.Errorf("%s deny: %d %v", name, status, out)
 		}
 		// A subject no definition names is a deny, not a failure.
@@ -136,3 +136,5 @@ func TestTheForeignDecoderReadsHubsShapes(t *testing.T) {
 		}
 	}
 }
+
+func nonEmptyString(v any) bool { s, ok := v.(string); return ok && s != "" }

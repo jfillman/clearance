@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -48,8 +50,9 @@ const (
 
 // foreignSkipped are the core rules that read the state of a gateway's session: whose session it is (R001: the decision's
 // session is made for the call, so the owner check would always pass), the session's expiry (R004), its breaker (R005)
-// and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session, so none of them
-// is evaluated; the record lists each.
+// and its tool-call, GitHub and pull-request budgets (R009, R010, R011). A foreign call has no session of its own, so the
+// core builds a synthetic one for it (server.foreignEvaluation) that none of them can fire on: they still run against
+// it, and the record lists each as skipped (it says what the call could not be held to, not that the rule did not run).
 var foreignSkipped = []string{"R001", "R004", "R005", "R009", "R010", "R011"}
 
 // SkippedRule is a rule a decision did not evaluate, and why.
@@ -86,7 +89,15 @@ type ForeignRequest struct {
 	// gateway sent only part of them. Set by DecodeForeign.
 	Args          json.RawMessage `json:"-"`
 	ArgsTruncated bool            `json:"-"`
+
+	// Gateway is context.gateway when it is a short string, else "". It is the gateway's own claim about who it is:
+	// it is recorded (gateway_claimed) and never read by a rule. Set by DecodeForeign.
+	Gateway string `json:"-"`
 }
+
+// MaxGatewayClaim is the longest context.gateway the core records; a longer one, or one that is not a plain string,
+// is not recorded (the decision is unaffected: the field is evidence and feeds nothing).
+const MaxGatewayClaim = 512
 
 // ForeignEntity is a subject or a resource: a type, which the core does not need, and an id.
 type ForeignEntity struct {
@@ -104,6 +115,8 @@ type ForeignAction struct {
 type ForeignArgs struct {
 	Args          json.RawMessage `json:"args"`
 	ArgsTruncated *bool           `json:"args_truncated"`
+	// Gateway is context.gateway: the identity of the calling gateway as it says it (only context carries it).
+	Gateway json.RawMessage `json:"gateway"`
 }
 
 // ErrForeignUnparsable is the error of a request the core cannot read.
@@ -147,6 +160,7 @@ func DecodeForeign(r io.Reader) (*ForeignRequest, error) {
 	if _, err := parseArgs(req.Args); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrForeignUnparsable, err)
 	}
+	req.Gateway = gatewayClaim(req.Context.Gateway)
 	return req, nil
 }
 
@@ -210,6 +224,19 @@ func NeedsArguments(spec *ToolSpec) bool {
 	return spec != nil && (len(spec.RequiredArgs) > 0 || spec.ReadsRepo || spec.WritesFiles || spec.Target != "none")
 }
 
+// A truncated body also hides the arguments from a bundle's expressions. An arg_check's `when`, a var and the app are
+// CEL expressions over the call, and `args` is in scope for all three, so which tools they can apply to is not known
+// without running them: ReadsArguments says whether any loaded bundle has one, and a truncated foreign call is then
+// refused for every tool (fail closed).
+func (e *Engine) ReadsArguments() bool {
+	for _, cb := range e.get().b.bundles {
+		if len(cb.argChecks) > 0 || len(cb.vars) > 0 || cb.app != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // WaitsOnPerson says whether the tool holds for a person's answer, which a gateway that keeps no state cannot wait
 // for (ADR 0009 decision 5): such a call is refused as approval-required.
 func WaitsOnPerson(tool string) bool { return tool == "human.request" }
@@ -226,3 +253,18 @@ func ArgsDigest(raw json.RawMessage) string {
 
 // Time is how a record writes a decision's time: RFC 3339 UTC, to the second.
 func Time(t time.Time) string { return iso(t) }
+
+// gatewayClaim is the string in context.gateway, or "" when there is none, it is not a string, it is empty or longer
+// than MaxGatewayClaim characters (runes, not bytes), the raw JSON is not valid UTF-8 (the decoder would repair it), or it holds a control character or invalid UTF-8.
+func gatewayClaim(raw json.RawMessage) string {
+	var v string
+	if len(raw) == 0 || !utf8.Valid(raw) || json.Unmarshal(raw, &v) != nil || v == "" || utf8.RuneCountInString(v) > MaxGatewayClaim || !utf8.ValidString(v) {
+		return ""
+	}
+	for _, c := range v {
+		if unicode.IsControl(c) {
+			return ""
+		}
+	}
+	return v
+}

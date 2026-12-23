@@ -49,6 +49,20 @@ jobs:
       - run: go test -race ./...
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+      # clearance-docs (DOC-11, ADR 0014) is its own Go module (tools/clearance-docs/go.mod), so the root `./...` above never
+      # reaches it: it holds the MCP SDK, which the core must not import (internal/boundary). Vet and test it here, then build
+      # it release-style: the docs copied in, the binary proven to embed them and to answer an MCP client over stdio.
+      - name: clearance-docs (separate module)
+        working-directory: tools/clearance-docs
+        run: |
+          set -euo pipefail
+          go vet ./...
+          go test -race ./...
+          test -z "$(gofmt -l .)"
+          go run ./gen
+          CLEARANCE_REQUIRE_DOCS_CORPUS=1 go test -count=1 -run TestEmbeddedCorpus -v ./internal/docsmcp
+          go build -trimpath -o "$RUNNER_TEMP/clearance-docs" .
+          CLEARANCE_DOCS_MCP_BINARY="$RUNNER_TEMP/clearance-docs" go test -count=1 -run TestBinaryOverStdio -v ./internal/docsmcp
       # The per-event latency bound (1 ms) is a timing check, so it runs without the race detector, which skips it.
       # It must pass here, not skip.
       - run: |
@@ -63,6 +77,14 @@ jobs:
           grep -E '^--- PASS: TestAChangeRowStoredBy073IsRedactedOnReadInPostgres ' "$RUNNER_TEMP/row073.log"
         env:
           CLEARANCE_TEST_DSN: postgres://postgres:test@localhost:5432/clearance?sslmode=disable
+      # SDK-2 (ADR 0012): a kind pack signed with stock cosign, at the release tools/install-cosign.sh pins, loads. The test
+      # skips without cosign on PATH, so it runs here with the pin set, and its PASS line is required.
+      - run: |
+          set -euo pipefail
+          tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+          export PATH="$RUNNER_TEMP/cosign:$PATH"
+          CLEARANCE_COSIGN_VERSION="$(tools/install-cosign.sh -version)" go test -count=1 -v -run '^TestAPackSignedWithStockCosignLoads$' ./internal/kinds | tee "$RUNNER_TEMP/cosign.log"
+          grep -E '^--- PASS: TestAPackSignedWithStockCosignLoads ' "$RUNNER_TEMP/cosign.log"
       # SEP-1: the name guard's totals, for the weekly meter (the line "namecheck: total code=N lines in F files, docs=...").
       - run: go test -count=1 -run TestNoNewHangarNames -v ./internal/tools/namecheck
       # Glob parity (CF-2): Argo CD 3.6's matcher (gobwas/glob v1.0.0, a nested test-only module) against the answers

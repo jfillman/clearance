@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -406,4 +407,181 @@ func TestForeignRecordsVerifyAndValidateAgainstTheSchema(t *testing.T) {
 	f.do("POST", "/access/v1/evaluation", edgePrincipal, "{").want(t, 200, "")
 	f.evaluate(prOpenAllowed, nil)
 	validate(t, f.records())
+}
+
+func TestAForeignDecisionStoresTheGatewayItClaimsAndNothingReadsIt(t *testing.T) {
+	f := foreignFixture(t)
+	const gw = "spiffe://example.org/ns/edge/sa/envoy"
+	withGW := foreignCall(botSpiffeID, "chat.recv", nil)
+	withGW["context"].(map[string]any)["gateway"] = gw
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, withGW).want(t, 200, "")
+	r := lastForeign(t, f)
+	if r["gateway_claimed"] != gw {
+		t.Fatal(r)
+	}
+	if cl, ver := anyStrings(r["claimed"]), anyStrings(r["verified"]); !slices.Contains(cl, "gateway_claimed") || slices.Contains(ver, "gateway_claimed") {
+		t.Errorf("gateway_claimed is not claimed: %v %v", ver, cl)
+	}
+	// Absent when the request has none, and when it is not a short plain string.
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil)).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("gateway_claimed is set without context.gateway")
+	}
+	for _, bad := range []any{42, map[string]any{"id": gw}, "", strings.Repeat("g", 513), "a\nb"} {
+		req := foreignCall(botSpiffeID, "chat.recv", nil)
+		req["context"].(map[string]any)["gateway"] = bad
+		a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+		a.want(t, 200, "")
+		if a.body["decision"] != true {
+			t.Fatalf("a malformed context.gateway changed the decision: %v", a.body)
+		}
+		if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+			t.Fatalf("gateway_claimed was stored for %v", bad)
+		}
+	}
+	// The limit is 512 characters, not bytes: 300 two-byte characters are kept, 513 are not.
+	req := foreignCall(botSpiffeID, "chat.recv", nil)
+	req["context"].(map[string]any)["gateway"] = strings.Repeat("é", 300)
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if r := lastForeign(t, f); r["gateway_claimed"] != strings.Repeat("é", 300) {
+		t.Fatalf("a 300-character gateway claim was not stored: %v", r["gateway_claimed"])
+	}
+	req["context"].(map[string]any)["gateway"] = strings.Repeat("é", 513)
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("a 513-character gateway claim was stored")
+	}
+	// A byte that is not UTF-8 inside the string is not repaired into U+FFFD and stored: the claim is left out, and a
+	// literal U+FFFD is a valid claim.
+	bad := `{"subject":{"type":"identity","id":"` + botSpiffeID + `"},"action":{"name":"tools/call"},"resource":{"type":"tool","id":"chat.recv"},"context":{"agent":"x","gateway":"gw` + "\xff" + `"}}`
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, bad).want(t, 200, "")
+	if _, ok := lastForeign(t, f)["gateway_claimed"]; ok {
+		t.Fatal("a gateway claim with an invalid UTF-8 byte was stored")
+	}
+	req["context"].(map[string]any)["gateway"] = "gw\uFFFD"
+	f.do("POST", "/access/v1/evaluation", edgePrincipal, req).want(t, 200, "")
+	if r := lastForeign(t, f); r["gateway_claimed"] != "gw\uFFFD" {
+		t.Fatalf("a literal U+FFFD claim was not stored: %v", r["gateway_claimed"])
+	}
+	// The claim feeds no rule: the same call decided with, without and with another gateway gives the same decision,
+	// allowed or denied.
+	for _, tool := range []string{"chat.recv", "not.a.tool"} {
+		var got []any
+		for _, g := range []any{nil, gw, "spiffe://other.example/ns/x/sa/y"} {
+			req := foreignCall(botSpiffeID, tool, nil)
+			if g != nil {
+				req["context"].(map[string]any)["gateway"] = g
+			}
+			a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+			rec := lastForeign(t, f)
+			got = append(got, [3]any{a.body["decision"], foreignCtx(a)["reason"], rec["rule"]})
+		}
+		if got[0] != got[1] || got[1] != got[2] {
+			t.Errorf("%s: the gateway claim changed the decision: %v", tool, got)
+		}
+	}
+}
+
+// peekBundle is a policy bundle with a tool that takes no arguments and an arg_check on it: the check denies a call that
+// sends the argument x.
+const peekBundle = `{"apiVersion": "clearance.policy/v1", "name": "peek", "version": "1.0.0",
+ "tools": [{"name": "test.peek", "tier": 0, "description": "peeks", "required_args": [], "github_cost": 0, "target": "none",
+   "propose_only": false, "writes_files": false, "reads_repo": false, "receipt": []}],
+ "arg_checks": [{"when": "tool.name == 'test.peek'", "checks": ["'x' in args"]}]}`
+
+const peekerYAML = `name: peeker
+description: "Calls a tool whose bundle checks its arguments."
+kind: session
+identity: { type: workload, serviceAccount: agents/peeker }
+profile:
+  tierCeiling: T1
+  tools: [test.peek]
+  models: [claude-sonnet-5]
+  network: clearance
+  compute: small
+  limits: { ttlMinutes: 1, toolCalls: 0, githubCalls: 0, openPrs: 0, modelTokens: 0, children: 0 }
+`
+
+func TestATruncatedBodyIsRefusedWhenABundleChecksArguments(t *testing.T) {
+	dir := t.TempDir()
+	for name, doc := range map[string]string{"peeker.yaml": peekerYAML, "peek.json": peekBundle} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := server.ParseProviders(foreignProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(t, "")
+	cfg.Providers, cfg.AgentsDir, cfg.AuthzenPublicURL = ps, dir, "https://clearance.example"
+	cfg.Policy.Files = []string{filepath.Join(dir, "peek.json")}
+	f := newFixture(t, cfg)
+	const peeker = "spiffe://example.org/ns/agents/sa/peeker"
+	// Whole: the check sees x and denies; without x the call is allowed.
+	if a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args": map[string]any{"x": 1}})); a.body["decision"] != false {
+		t.Fatal("the bundle's check did not deny a call that sends x", a.body)
+	}
+	if a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args": map[string]any{"y": 1}})); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	// Truncated: the arguments the check would read are missing, so the call is refused, not allowed.
+	req := foreignCall(peeker, "test.peek", map[string]any{"args_truncated": true})
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
+		t.Fatal("a truncated call passed a bundle's arg_checks", a.status, a.body)
+	}
+}
+
+// varsBundle has a tool that takes no arguments and a var that reads them, but no arg_checks: a truncated body hides the
+// argument the var looks for, so the call must be refused all the same.
+const varsBundle = `{"apiVersion": "clearance.policy/v1", "name": "peekvars", "version": "1.0.0",
+ "tools": [{"name": "test.peek", "tier": 0, "description": "peeks", "required_args": [], "github_cost": 0, "target": "none",
+   "propose_only": false, "writes_files": false, "reads_repo": false, "receipt": []}],
+ "vars": [{"name": "has_x", "type": "bool", "expr": "'x' in args"}]}`
+
+func TestATruncatedBodyIsRefusedWhenABundleHasOnlyVars(t *testing.T) {
+	dir := t.TempDir()
+	for name, doc := range map[string]string{"peeker.yaml": peekerYAML, "vars.json": varsBundle} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := server.ParseProviders(foreignProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(t, "")
+	cfg.Providers, cfg.AgentsDir, cfg.AuthzenPublicURL = ps, dir, "https://clearance.example"
+	cfg.Policy.Files = []string{filepath.Join(dir, "vars.json")}
+	f := newFixture(t, cfg)
+	const peeker = "spiffe://example.org/ns/agents/sa/peeker"
+	if a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args": map[string]any{"y": 1}})); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args_truncated": true}))
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
+		t.Fatal("a truncated call passed a bundle whose var reads the arguments", a.status, a.body)
+	}
+}
+
+func TestAnOutcomeOnAForeignDecisionKeepsThePrincipalClaimed(t *testing.T) {
+	f := foreignFixture(t)
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(botSpiffeID, "chat.recv", nil))
+	a.want(t, 200, "")
+	id := fmt.Sprint(a.body["decision_id"])
+	f.do("POST", "/v1/decisions/"+id+"/outcome", edgePrincipal, map[string]any{"result": "ok"}).want(t, 200, "")
+	r := lastForeign(t, f)
+	if r["outcome_of"] == nil || r["principal"] != botSpiffeID {
+		t.Fatal(r)
+	}
+	ver, cl := anyStrings(r["verified"]), anyStrings(r["claimed"])
+	if slices.Contains(ver, "principal") || !slices.Contains(cl, "principal") {
+		t.Errorf("the gateway's principal was verified by the outcome: %v %v", ver, cl)
+	}
+	for _, k := range []string{"agent", "caller", "tool", "decision"} {
+		if !slices.Contains(ver, k) {
+			t.Errorf("%s is not verified on the outcome: %v", k, ver)
+		}
+	}
 }

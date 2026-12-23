@@ -1,9 +1,9 @@
 ---
 summary: "The contract for Clearance's evidence record, clearance.evidence/v1 and v1.1: its schema, the chain rule, observation kinds and versioning rule."
 brief: >-
-  Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
-  hash-chained log, and the Go core is the one writer. This page is the record's contract: the chain rule, the
-  full record schema published at schemas/evidence.schema.json, the flight recorder fields, the v1.1 observation
+  Every decision Clearance makes, except a model call to a deployment without model routes, and every event a
+  registered provider reports, is one evidence record in one hash-chained log, and the Go core is the one
+  writer. This page is the record's contract: the chain rule, the full record schema published at schemas/evidence.schema.json, the flight recorder fields, the v1.1 observation
   kinds, the operational class, the surface of a person's write, and the audit.event, sync.stream.register,
   sync.accepted and sync.refused records. It also gives the versioning rule, how rows written before the schema
   froze are projected, and a record check run on a live deployment. The ledger and checkpointed assurance state
@@ -15,8 +15,8 @@ component: evidence
 
 # The evidence record: clearance.evidence/v1 and v1.1
 
-Every decision Clearance makes, and every event a registered provider reports, is one evidence record in one
-hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
+Every decision Clearance makes, except a model call to a deployment without model routes (it has no record,
+`decision_id: null`), and every event a registered provider reports, is one evidence record in one hash-chained log. This page is the record's contract: the schema, the versioning rule, how the rows written before
 the schema froze are read, and the record check on records from a live deployment.
 
 Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](#observations-clearanceevidencev11-o-1)). The schema is published at
@@ -25,7 +25,7 @@ Status: **Built** (R-6; v1.1, the observation kinds, O-1: [Observations](#observ
 `github.com/jfillman/clearance/schemas.EvidenceV1`). The Go core is the one writer
 (`internal/evidence.Seal`, used by `store/memory` and `store/pg`). Until v0.29.0 the Python gateway (`audit.py`
 `seal`) wrote the same v1 envelope; that package left the repository in v0.30.0, and its fixtures below are frozen. The api projects v0-draft rows. The Tessera ledger and the `checkpointed` assurance state are built (C-3, off unless
-configured: [core.md](core.md#the-evidence-ledger-c-3)); record signing is a later package.
+configured: [core.md](core/ledger.md#the-evidence-ledger-c-3)); record signing is a later package.
 
 ## What you get
 
@@ -50,7 +50,7 @@ configured: [core.md](core.md#the-evidence-ledger-c-3)); record signing is a lat
   whitespace, UTF-8, only `"`, `\` and control characters escaped, floats in Python's repr
   (`internal/canon`, byte for byte `audit.canonical`).
 - The assurance state is **not** in the record. It is a column beside it (`clearance_evidence.assurance`), because
-  it changes after the record is written (`recorded-not-checkpointed` until a witnessed checkpoint covers it, then `checkpointed`: [the evidence ledger](core.md#the-evidence-ledger-c-3); always `recorded-not-checkpointed` while the ledger is off).
+  it changes after the record is written (`recorded-not-checkpointed` until a witnessed checkpoint covers it, then `checkpointed`: [the evidence ledger](core/ledger.md#the-evidence-ledger-c-3); always `recorded-not-checkpointed` while the ledger is off).
 
 ## The record
 
@@ -65,9 +65,9 @@ schema are allowed and are claimed unless the writer verified them.
 | Source | `subject`, `tool`, `args_sha256`, `change`, `source` | `subject` required (null when there is none); `tool` is the operation or event type; arguments are never stored, only their digest |
 | Target | `boundary`, `target`, `app`, `destination` | `boundary` is `runtime` or `deployment`; `destination` {cluster, environment, application} optional |
 | Provenance | `provenance` | optional {level, signals[{name, tag}]} |
-| Decision | `decision`, `tier`, `rule`, `rules`, `reason`, `policy`, `approvals`, `token`, `preflight` | verdict, tier, rule fired; `policy` {ref, engine, version}, filled by R-5 for runtime decisions (engine `cel-go`) and by C-8 for deployment decisions (plus `verdict` and `bundle`: the offline admission engine's result and rule set; [gate.md](gate.md) "The policy in the record"); `approvals` [{sub, iss, via, at}] (C-1: on `deploy.clear`, with `person` and `role`, and on the App's `deploy.request` and `deploy.answer` once cleared); `token` the clearance token's nonce (C-1: `deploy.clear`, `deploy.revoke`); `attestation` {digest, backend, outcome_seq, rekor_log_index, ...} (C-2: `deploy.attestation`, [core.md](core.md#change-attestations)); `preflight` {result: pass\|fail\|not-run, definition, cases} optional (revision 3, AP-C1): the Preflight result of a run's definition |
+| Decision | `decision`, `tier`, `rule`, `rules`, `reason`, `policy`, `approvals`, `token`, `preflight` | verdict, tier, rule fired; `policy` {ref, engine, version}, filled by R-5 for runtime decisions (engine `cel-go`) and by C-8 for deployment decisions (plus `verdict` and `bundle`: the offline admission engine's result and rule set; [gate.md](gate.md) "The policy in the record"); `approvals` [{sub, iss, via, at}] (C-1: on `deploy.clear`, with `person` and `role`, and on the App's `deploy.request` and `deploy.answer` once cleared); `token` the clearance token's nonce (C-1: `deploy.clear`, `deploy.revoke`); `attestation` {digest, backend, outcome_seq, rekor_log_index, ...} (C-2: `deploy.attestation`, [core.md](core/tokens.md#change-attestations)); `preflight` {result: pass\|fail\|not-run, definition, cases} optional (revision 3, AP-C1): the Preflight result of a run's definition |
 | Outcome | `result`, `effect`, `refusal`, `outcome` | `result` keeps its v0 meaning (the result line, or a deny's reason); `effect` is the receipt of a write the writer made; `refusal` {rule, message} optional (revision 2): a handler's refusal on an outcome, after the core allowed; `outcome` {applied, observed_revision, digests, health, rollback} optional; `exception` {kind, objects, addresses, actor, expected, observed, state, detected_at, detail} on `deploy.exception` (revision 3, C-6); `usage` (revision 3, AP-C2) on a `model.call` outcome: {input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens, charged_tokens}; `cost` (revision 3) on `run.finish`: the run's own summary |
-| Coverage state | `coverage`, `outage`, `outage_policy`, `breakglass`, `window`, `changes`, `reported`, `truncated`, `limitations` | `coverage`: `authorized-and-verified` (default), `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, and from v1.1 `break-glass`, `attempted-refused` and `recorded-not-gated`; the core sets it on `deploy.exception` from the kind. Revision 3 (C-6): `outage` {from, to} on `deploy.degraded` (claimed) and `outage_policy` {action, source, conforms} (verified, the core's); `breakglass` the window on `breakglass.open`/`.close`, or its id on an exception inside it (verified); `window`, `changes`, `reported`, `truncated`, `limitations` on `breakglass.close` (verified) ([gate.md](gate.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)) |
+| Coverage state | `coverage`, `outage`, `outage_policy`, `breakglass`, `window`, `changes`, `reported`, `truncated`, `limitations` | `coverage`: `authorized-and-verified` (default), `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, and from v1.1 `break-glass`, `attempted-refused` and `recorded-not-gated`; the core sets it on `deploy.exception` from the kind. Revision 3 (C-6): `outage` {from, to} on `deploy.degraded` (claimed) and `outage_policy` {action, source, conforms} (verified, the core's); `breakglass` the window on `breakglass.open`/`.close`, or its id on an exception inside it (verified); `window`, `changes`, `reported`, `truncated`, `limitations` on `breakglass.close` (verified) ([gate.md](gate/exceptions.md#protected-environments-the-outage-policy-states-exceptions-and-break-glass-c-6-built)) |
 | Assurance state | `assurance` | beside the record, never hashed: `checkpointed`, `recorded-not-checkpointed`, `not-recorded`; a reader adds it |
 | Intent | `intent` | {capture: redacted\|full, sha256[, text]}; only when the event has an intent |
 | Integrity | `schema`, `seq`, `ts`, `prev_hash`, `hash`, `verified`, `claimed`, `projected`; v1.1: `integrity`, `times`, `completeness_supported` on an observation | `projected` is read-only, added by a reader (below). A signature and a checkpoint reference attach beside the record when the ledger exists, like `assurance` |
@@ -92,7 +92,7 @@ Go's `TestPythonV1Identical` must reproduce it byte for byte:
   `tool-call` (name = tool, `sha256` = `args_sha256`); a deployment record with no tree has `null`. A derived subject is verified when the fields it came
   from are; an event's own subject is claimed unless the writer verifies `subject`.
 - Since G-TF-1 the deployment gate gives every `deploy.*` record its subject itself, from the change's `subject`
-  ([gate.md](gate.md#the-terraform-plan-subject-g-tf-1)): `manifest-tree` (name `app/env`, `sha256` = the
+  ([gate.md](gate/subjects.md#the-terraform-plan-subject-g-tf-1)): `manifest-tree` (name `app/env`, `sha256` = the
   manifest-tree digest, `gitCommit`), `definition` for an agent definition's release (name = the agent), or
   `terraform-plan` (name `app/env`; `sha256` = the saved plan, `planJson` = the redacted plan JSON, `variableSet` =
   the variable-set hash, `gitCommit`). A placeholder tree is left out: the subject then carries `gitCommit` only. The
@@ -220,7 +220,7 @@ records, `clearance chain verify` ok).
 **Seven coverage states.** The four of v1, plus `break-glass` (inside a declared break-glass window),
 `attempted-refused` (an operation something tried and a control refused: nothing landed) and `recorded-not-gated` (a change
 a provider registered in record-only mode: the record says what Clearance would have decided, and nothing was held, refused
-or cleared; [gate.md](gate.md#record-only-mode-os-3-built-live-check-pending)). A record whose coverage is `recorded-not-gated` also says v1.1.
+or cleared; [gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending)). A record whose coverage is `recorded-not-gated` also says v1.1.
 
 **Six kinds.** A provider posts five of them through `POST /v1/records`, and only when its registration names them in
 `kinds` (a provider with no `kinds` writes every kind *but* these: a registered observed provider is one that opted
@@ -238,15 +238,15 @@ in). The sixth is the core's.
 **Resolutions are append-only; a person may set one (O-5).** The first resolution of an observation is its collector's
 (`still-live`, or `reverted` when the collector saw the revert). A collector that sees the revert after it posted `still-live` posts
 a later `reverted` for the same seq: the newest wins. A person sets what a person knows (why it happened,
-or that it was ratified) with `POST /v1/observations/{seq}/resolution` on the core ([gate.md](gate.md#a-persons-resolution-of-an-observation-o-5)):
+or that it was ratified) with `POST /v1/observations/{seq}/resolution` on the core ([gate.md](gate/exceptions.md#a-persons-resolution-of-an-observation-o-5)):
 a `resolution` record about the same seq, in the same shape, naming the person (`principal`, `initiator` {sub, iss}, and
-`resolution.by`; a record written by the bulk route also carries `resolution.batch` `{id, size}`, [gate.md](gate.md#bulk-resolution)). An edit is another record; **the newest record about a seq is the resolution when it is read**
+`resolution.by`; a record written by the bulk route also carries `resolution.batch` `{id, size}`, [gate.md](gate/exceptions.md#bulk-resolution)). An edit is another record; **the newest record about a seq is the resolution when it is read**
 (the coverage statement, the packet and the verifier all read it that way), and every earlier one stays in the chain,
 so who set which cause and when is never lost. `GET /v1/observations?kind=resolution` is the history.
 The same route resolves a gate `deploy.exception` (kinds out-of-band, drift, untraced-apply, digest-mismatch): the
 record's `about.seq` names the exception and its `scope` is the exception's destination (cluster, else workspace
 `backend/key#name`), since an exception has no scope of its own; the core's reference check accepts that and no other
-scope ([gate.md](gate.md#a-gate-exception-is-resolved-the-same-way)).
+scope ([gate.md](gate/exceptions.md#a-gate-exception-is-resolved-the-same-way)).
 
 **Source integrity is not completeness.** `integrity.sourceVerified` says the delivered log files were verified
 unaltered (a trail's digest chain). When the feed that delivered an event first could not verify it and another feed later
@@ -275,7 +275,7 @@ flip: a `degraded` or `blind` record the collector reports in between (its routi
 does not end it, and while the flip holds each such record counts as the worse of its own state and the flip's. The
 statement, `/v1/coverage` and the packet's degraded windows all read health this way (a core-written health record that
 has not been followed by a healthy collector record holds). The matching `deploy.exception` kinds are `monitoring-protection` and `attempted-refused`
-([gate.md](gate.md#the-packets-exceptions)).
+([gate.md](gate/exceptions.md#the-packets-exceptions)).
 
 **Secrets are observed at Metadata only.** An observation of a Secret (`resource.kind` Secret, Secrets or SecretList)
 must say `source.level: Metadata` and carries no `state_change`; and no observation carries a Secret's body anywhere
@@ -300,7 +300,7 @@ Two optional Decision-group fields, additive (`x-clearance-revision` is 5; the `
 exactly `["none"]`) and `class_mapping` (the mapping version, `opclass/2`). They sit beside `tier` and `policy`, are
 verified, and are on every `deploy.*` record about a registered change. The tier is the customer's policy; the class is
 the only axis a cross-tenant comparison may use. The mapping, the `none` result and what is not classified are in
-[gate.md](gate.md#the-operational-class-i-1-built).
+[gate.md](gate/release-records.md#the-operational-class-i-1-built).
 
 ## The surface of a person's write (revision 7: G4)
 
@@ -316,6 +316,17 @@ person is the verified `principal`, `initiator` and approval `sub`/`iss`. A writ
 A delegate (a portal's backend) sends its own configured name for the person it names. A clear's optional `reason` is
 recorded on `deploy.clear`, also claimed.
 
+## The caller of a decision (revision 11: GW-6)
+
+One Identities-group field, additive (`x-clearance-revision` is 11; the `schema` string is unchanged): `caller`
+{`provider`, `principal`}. The core has always written it on the decision records of an evaluation (and on the records it
+writes for definitions, targets, protection and outcomes). Revision 11 adds it to every record written through `POST /v1/records`, so a
+gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
+core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
+(a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
+reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the
+next free one at the time the change merges.
+
 ## The audit.event kind (C-23)
 
 One optional Source-group field, additive (`x-clearance-revision` is 9; the `schema` string is unchanged, so a record is
@@ -329,7 +340,7 @@ sender's time as `source.sent_at` (claimed); `POST /v1/records` does not accept 
 verifies it whole against this schema.
 
 The core writes the kind itself for two events, with itself as `provider` and no `source`: `chain.suspect.cleared` and
-`ledger.state` ([core.md](core.md#the-state-in-the-evidence-chain)).
+`ledger.state` ([core.md](core/ledger.md#the-state-in-the-evidence-chain)).
 
 ## The sync.stream.register and sync.accepted records (C-25)
 
@@ -347,25 +358,35 @@ suppressed}` (on the mirror routes `{route, stream, code, index, seq, reason, su
 `suppressed` counts the refusals the previous interval left out. The reason names an index and a reason, never an entry's
 content.
 
-## The foreign-profile fields (revision 10: GW-2, OC-1)
+## The kind of a change (revision 10: SDK-2)
 
-Optional fields, additive (`x-clearance-revision` is 10; the `schema` string is unchanged, so a record is still
-`clearance.evidence/v1`), one revision for the foreign profile ([core.md](core.md#the-foreign-profile-gw-2)) and for
+One optional Decision-group field, additive (`x-clearance-revision` is 10; the `schema` string is unchanged): `kind`
+on every `deploy.*` record about a registered change. It is `{name, pack_version, pack_digest}`: for a kind
+loaded from a signed pack, the kind's `version` and the `sha256:` digest of the pack file it came from; both empty for a
+built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind` now also takes a pack kind's
+reverse-DNS name. An agent definition's release carries no `kind`. See
+[change-description.md](change-description.md#kind-packs-sdk-2-beta).
+
+## The foreign-profile fields (revision 12: GW-2, OC-1)
+
+Optional fields, additive (`x-clearance-revision` is 12; the `schema` string is unchanged, so a record is still
+`clearance.evidence/v1`), one revision for the foreign profile ([core.md](core/binary-api.md#the-foreign-profile-gw-2)) and for
 trace correlation:
 
 | Field | Group | On | Tag |
 |---|---|---|---|
 | `profile` | decision | a decision made for a gateway registered with `profile: foreign`; absent on a native one | verified |
-| `skipped_rules` | decision | the same: `[{rule, name, reason}]`, each rule not evaluated because it reads a gateway's session (`reason: foreign-profile`) | verified |
+| `skipped_rules` | decision | the same: `[{rule, name, reason}]`, each rule that reads a gateway's session (`reason: foreign-profile`). It runs against a synthetic session built for the call that it cannot fire on, so the call is not held to it | verified |
 | `args_complete` | decision | the same: `false` when the gateway sent a partial body (a rule that needs the arguments then denies) | claimed |
+| `gateway_claimed` | decision | the same, when the request carries `context.gateway` (a string of at most 512 characters): the calling gateway's identity as it says it. Absent when the request has none, or when the value is empty, not a string, longer than 512 characters, or contains a control character or invalid UTF-8 | claimed |
 | `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
 | `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
 | `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
 
 On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
-the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `trace_id`, `span_id`
-and `business_ref` are claimed and never feed a rule or a control assertion. This revision declares them; the core does not
-yet read them from a request.
+the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
+and `business_ref` are claimed and never feed a rule or a control assertion. The core reads a valid `context.gateway` and
+records it as `gateway_claimed`; it does not yet read `trace_id`, `span_id` or `business_ref` from a request.
 
 ## Versioning rule
 
