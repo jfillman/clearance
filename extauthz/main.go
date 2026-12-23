@@ -164,18 +164,34 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	})
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(gs, hs)
-	go func() {
-		<-ctx.Done()
-		hs.Shutdown()
-		drain(gs, drainPeriod)
-	}()
 	log.Info("clearance-extauthz starting", "version", version, "listen", lis.Addr().String(), "core", cfg.coreURL,
 		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String())
-	if err := gs.Serve(lis); err != nil {
+	err = serveUntilDrained(ctx, func() error { return gs.Serve(lis) }, func() {
+		hs.Shutdown()
+		drain(gs, drainPeriod)
+	})
+	if err != nil {
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 1
 	}
 	return 0
+}
+
+// serveUntilDrained serves until ctx ends, then runs stop, and returns only once stop has finished. grpc-go's Serve
+// returns nil as soon as a stop begins, so without the wait the process would exit while calls in flight were still
+// being drained.
+func serveUntilDrained(ctx context.Context, serve func() error, stop func()) error {
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		<-ctx.Done()
+		stop()
+	}()
+	err := serve()
+	if ctx.Err() != nil {
+		<-drained
+	}
+	return err
 }
 
 // drainPeriod is how long a stop waits for calls in flight and open streams (a health Watch the client keeps open never

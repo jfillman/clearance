@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,6 +335,22 @@ type fakeServer struct {
 
 func (f *fakeServer) GracefulStop() { <-f.graceful }
 func (f *fakeServer) Stop()         { close(f.stopped); close(f.graceful) }
+
+// Serve returns as soon as a stop begins; the process must not exit until the drain has finished.
+func TestServeWaitsForTheDrainBeforeReturning(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	stopping := make(chan struct{})
+	var drained atomic.Bool
+	go cancel()
+	err := serveUntilDrained(ctx, func() error { <-stopping; return nil }, func() {
+		close(stopping) // Serve returns now, as grpc-go's does once a stop begins
+		time.Sleep(50 * time.Millisecond)
+		drained.Store(true)
+	})
+	if err != nil || !drained.Load() {
+		t.Fatalf("returned before the drain finished (err %v, drained %v)", err, drained.Load())
+	}
+}
 
 func TestDrainStopsHardWhenAStreamStaysOpen(t *testing.T) {
 	f := &fakeServer{graceful: make(chan struct{}), stopped: make(chan struct{})}
