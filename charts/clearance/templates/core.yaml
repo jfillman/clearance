@@ -93,6 +93,9 @@ spec:
             {{- include "clearance.sharedMounts" . | nindent 12 }}
             {{- if include "clearance.tlsOn" . }}
             {{- include "clearance.tlsMount" (dict "ctx" . "component" "core") | trim | nindent 12 }}
+            {{- with include "clearance.clientCAMount" (dict "ctx" . "component" "core") | trim }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- end }}
             {{- if .Values.githubApp.enabled }}
             - name: github-app
@@ -159,6 +162,9 @@ spec:
         {{- include "clearance.sharedVolumes" . | nindent 8 }}
         {{- if include "clearance.tlsOn" . }}
         {{- include "clearance.tlsVolume" (dict "ctx" . "component" "core") | trim | nindent 8 }}
+        {{- with include "clearance.clientCAVolume" (dict "ctx" . "component" "core") | trim }}
+        {{- . | nindent 8 }}
+        {{- end }}
         {{- end }}
         {{- if .Values.githubApp.enabled }}
         - name: github-app

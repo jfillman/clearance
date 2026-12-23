@@ -8,6 +8,8 @@
 //	CLEARANCE_DB_AUTH             password (default: the DSN's password) or iam (a token per connection; docs/core.md, Database authentication)
 //	CLEARANCE_DB_IAM_PROVIDER, CLEARANCE_DB_IAM_REGION, CLEARANCE_DB_SSL_ROOT_CERT_FILE   iam only: the token provider, its region, the pinned CA
 //	CLEARANCE_LISTEN              listen address (default :8080)
+//	CLEARANCE_CLIENT_CA_FILE      a PEM bundle of the CAs whose client certificates the https listener accepts (GW-5; needs
+//	                              CLEARANCE_TLS_LISTEN). A verified certificate's one URI SAN is the caller's principal; unreadable: the start fails
 //	CLEARANCE_METRICS_LISTEN      host:port for /metrics (Go runtime numbers and the verify gauges); unset: none (metrics.go)
 //	CLEARANCE_PROVIDERS           the registered providers, JSON (server.Provider; required to serve decisions)
 //	CLEARANCE_BUNDLES, CLEARANCE_BUNDLE_SOURCES, CLEARANCE_BUNDLE_SOURCE_WAIT, CLEARANCE_ENV_*
@@ -293,6 +295,9 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.TLS, err = tlsutil.ListenerFromEnv(getenv, cfg.Listen); err != nil {
 		return cfg, err
+	}
+	if cfg.TLS.ClientCAFile = getenv("CLEARANCE_CLIENT_CA_FILE"); cfg.TLS.ClientCAFile != "" && cfg.TLS.Addr == "" {
+		return cfg, errors.New("CLEARANCE_CLIENT_CA_FILE needs CLEARANCE_TLS_LISTEN: client certificates are read on the https listener only")
 	}
 	if cfg.Providers, err = server.ParseProviders(get("CLEARANCE_PROVIDERS", "")); err != nil {
 		return cfg, err
