@@ -46,7 +46,7 @@ docs-check:
 docs-skill:
 	python3 tools/docs/skill_refs.py write
 
-# The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), copied into tools/clearance-docs/internal/docsmcp/corpus
+# The docs `clearance-docs mcp` serves (DOC-11, ADR 0014), compressed into tools/clearance-docs/internal/docsmcp/corpus/corpus.tar.gz
 # (ignored by git) for the next build of that separate module to embed.
 .PHONY: docs-corpus
 docs-corpus:

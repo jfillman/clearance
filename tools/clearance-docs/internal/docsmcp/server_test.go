@@ -219,7 +219,11 @@ func TestGenerateCopiesTheCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied, err := Load(os.DirFS(dst), "")
+	mem, ok, err := ReadArchive(os.DirFS(dst), ".")
+	if err != nil || !ok {
+		t.Fatalf("archive: %v %v", ok, err)
+	}
+	copied, err := Load(mem, "")
 	if err != nil {
 		t.Fatal(err)
 	}
