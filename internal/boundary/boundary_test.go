@@ -116,8 +116,15 @@ func trackedUnder(t *testing.T, dir string) []string {
 		if p == "" {
 			continue
 		}
-		if fi, err := os.Stat(filepath.Join(root, p)); err != nil || !fi.Mode().IsRegular() {
-			continue // deleted but not yet staged, a submodule, or a symlink to a directory
+		fi, err := os.Stat(filepath.Join(root, p))
+		if os.IsNotExist(err) {
+			continue // deleted but not yet staged
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", p, err) // a guard that cannot read a tracked file fails, as the directory walk did
+		}
+		if !fi.Mode().IsRegular() {
+			continue // a submodule, or a symlink to a directory
 		}
 		files = append(files, p)
 	}
