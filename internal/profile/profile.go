@@ -140,7 +140,8 @@ type Limits struct {
 // AgentDefinition is profile.AgentDefinition.
 type AgentDefinition struct {
 	Name, Kind, IdentityType string
-	ServiceAccount           string // "" when the identity names none
+	ServiceAccount           string   // "" when the identity names none
+	Subjects                 []string // identity.subjects: the exact identities a foreign gateway may name this agent by
 	Limits                   Limits
 	ReposAllow               []string
 	APIAllow                 []string
@@ -178,7 +179,7 @@ func (d AgentDefinition) RunsIn() string {
 func (d AgentDefinition) Definition() definitions.Definition {
 	return definitions.Definition{
 		Name: d.Name, Description: d.Description, Kind: d.Kind, Owner: d.Owner, HasOwner: d.HasOwner,
-		IdentityType: d.IdentityType, ServiceAccount: d.ServiceAccount, TierCeiling: d.Limits.TierCeiling,
+		IdentityType: d.IdentityType, ServiceAccount: d.ServiceAccount, Subjects: d.Subjects, TierCeiling: d.Limits.TierCeiling,
 		Tools: d.Limits.Tools, Models: d.Limits.Models, ReposAllow: d.ReposAllow, DenyPaths: d.DenyPaths,
 		Image: d.Image, Raw: d.Raw,
 	}
@@ -249,6 +250,7 @@ func Parse(doc map[string]any) (AgentDefinition, error) {
 		RawProfile: p, Description: doc["description"].(string), Raw: doc,
 	}
 	d.ServiceAccount, _ = id["serviceAccount"].(string)
+	d.Subjects = strs(id["subjects"])
 	if s, ok := rt["instructions"].(string); ok {
 		d.Instructions, d.HasInstructions = s, true
 	}

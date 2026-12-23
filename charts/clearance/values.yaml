@@ -579,6 +579,12 @@ externalSecrets:
   reader:
     password: {key: "", property: ""}
 
+# The AuthZEN 1.0 metadata (GET /.well-known/authzen-configuration) a foreign gateway finds the policy decision point by.
+authzen:
+  # CLEARANCE_AUTHZEN_PUBLIC_URL: the https base URL (no path) gateways reach the core at; the document names it and
+  # <it>/access/v1/evaluation. "": the route answers 404. The core never takes it from a request.
+  publicURL: ""
+
 # -- Workloads -----------------------------------------------------------------------------------------------------
 # The core: always one replica, Recreate. Two cores would fork the evidence chain; the second fails to take the
 # writer lock and does not start.
