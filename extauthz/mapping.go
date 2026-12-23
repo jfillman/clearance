@@ -143,8 +143,13 @@ func mapMCP(ev *Evaluation, body []byte, truncated bool) {
 			ev.Action.Name = unknownAction
 			return
 		}
+		a := bytes.TrimSpace(params["arguments"])
+		if len(a) > 0 && !noRepeatedKeys(a) {
+			ev.Action.Name = unknownAction // unparsable: a repeated key in the arguments could be read either way
+			return
+		}
 		ev.Resource.ID = name
-		if a := bytes.TrimSpace(params["arguments"]); len(a) > 0 && string(a) != "null" {
+		if len(a) > 0 && string(a) != "null" {
 			ev.Action.Properties.Args = a
 		}
 		return
@@ -266,11 +271,11 @@ func exactObject(b []byte) (map[string]json.RawMessage, bool) {
 			return nil, false
 		}
 		key, _ := tok.(string)
-		if f := strings.ToLower(key); folded[f] {
+		f, ok := foldKey(key)
+		if !ok || folded[f] {
 			return nil, false
-		} else {
-			folded[f] = true
 		}
+		folded[f] = true
 		var v json.RawMessage
 		if err := dec.Decode(&v); err != nil {
 			return nil, false
@@ -284,6 +289,66 @@ func exactObject(b []byte) (map[string]json.RawMessage, bool) {
 		return nil, false // trailing data
 	}
 	return out, true
+}
+
+// foldKey is a key compared without regard to case. encoding/json folds keys by Unicode rules (U+017F "ſ" matches "s",
+// U+212A "K" matches "k"), which strings.ToLower does not, so a key with any non-ASCII character is refused (ok false)
+// rather than folded one way here and another in the server.
+func foldKey(k string) (string, bool) {
+	for i := 0; i < len(k); i++ {
+		if k[i] >= 0x80 {
+			return "", false
+		}
+	}
+	return strings.ToLower(k), true
+}
+
+// noRepeatedKeys reports whether no object anywhere in the JSON value b names the same key twice. Keys that differ
+// only in case are distinct here: a tool's arguments may use both.
+func noRepeatedKeys(b []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	type frame struct {
+		inObject  bool
+		expectKey bool
+		seen      map[string]bool
+	}
+	var stack []frame
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			return len(stack) == 0
+		}
+		if err != nil {
+			return false
+		}
+		if d, ok := tok.(json.Delim); ok {
+			switch d {
+			case '{', '[':
+				if n := len(stack); n > 0 && stack[n-1].inObject {
+					stack[n-1].expectKey = true
+				}
+				stack = append(stack, frame{inObject: d == '{', expectKey: d == '{', seen: map[string]bool{}})
+			default:
+				stack = stack[:len(stack)-1]
+			}
+			continue
+		}
+		n := len(stack)
+		if n == 0 || !stack[n-1].inObject {
+			continue
+		}
+		top := &stack[n-1]
+		if top.expectKey {
+			k, _ := tok.(string)
+			if top.seen[k] {
+				return false
+			}
+			top.seen[k] = true
+			top.expectKey = false
+			continue
+		}
+		top.expectKey = true
+	}
 }
 
 // stringField is the string member key of an object read by exactObject. A member that is there but not a string is

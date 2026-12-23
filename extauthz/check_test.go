@@ -59,6 +59,11 @@ func TestMapping(t *testing.T) {
 		{"mcp-truncated-duplicate-key", bot, "unknown", "tool", "unknown", "", true},
 		{"model-case-variant-key", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, false},
 		{"model-truncated-duplicate-key", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, true},
+		// A non-ASCII key is refused: encoding/json folds "argumentſ" (U+017F) to "arguments", strings.ToLower does not.
+		{"mcp-non-ascii-key", bot, "unknown", "tool", "unknown", "", false},
+		// A key repeated anywhere in the arguments makes the body unparsable; keys that differ only in case there are kept.
+		{"mcp-repeated-argument-key", bot, "unknown", "tool", "unknown", "", false},
+		{"mcp-case-variant-argument-keys", bot, "tools/call", "tool", "catalog.read", `{"q": "up", "Q": "down"}`, false},
 		// The route decides first: a JSON-RPC body sent to a model path is a model call.
 		{"model-path-jsonrpc-body", "spiffe://example.org/ns/agents/sa/summarizer", "model.call", "model", "unknown", `{"path":"/v1/chat/completions"}`, false},
 	} {

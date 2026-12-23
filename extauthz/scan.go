@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"strings"
 )
 
 // scanPrefix reads the JSON-RPC method and params.name from the front of a body that was cut: it walks the tokens until
@@ -55,8 +54,8 @@ func scanPrefix(b []byte) (method, name string, conflict bool) {
 				if top.seen == nil {
 					top.seen = map[string]bool{}
 				}
-				f := strings.ToLower(top.curKey)
-				if top.seen[f] {
+				f, ok := foldKey(top.curKey)
+				if !ok || top.seen[f] {
 					return "", "", true
 				}
 				top.seen[f] = true
@@ -110,8 +109,8 @@ func scanTopString(b []byte, key string) string {
 		if expectKey {
 			cur, _ = tok.(string)
 			expectKey = false
-			f := strings.ToLower(cur)
-			if seen[f] {
+			f, ok := foldKey(cur)
+			if !ok || seen[f] {
 				return ""
 			}
 			seen[f] = true

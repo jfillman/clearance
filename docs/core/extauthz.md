@@ -36,8 +36,9 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   method other than `tools/call` (`initialize`, `tools/list`, ...) keeps its name as the action, which the core refuses as
   `unsupported-action` and records. A body that does not parse maps to action `unknown`, which the core refuses the same way.
   Keys are read exactly as written: a body whose top-level or `params` keys repeat, or differ only in case (`"name"` and
-  `"Name"`), maps to action `unknown` too, since the core and the MCP server behind the gateway could read different
-  values from it.
+  `"Name"`), or that have a key with a non-ASCII character (Go folds `"argumentſ"` to `"arguments"`), maps to action
+  `unknown` too, since the core and the MCP server behind the gateway could read different values from it. So does a key
+  repeated in an object anywhere inside `arguments`.
 - **A model call.** A request whose path is one of `extauthz.modelPaths` (default `/v1/chat/completions`,
   `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`), whatever its body's shape, maps to
   `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
