@@ -345,11 +345,14 @@ cosign then writes a Statement v0.1, which the core refuses.
 | `CLEARANCE_KIND_SIGNERS` | `gate.kindSigners` | A JSON list of `{"publicKeyFile": "<PEM>"}` or `{"identity": "...", "issuer": "..."}`, matched exactly (no patterns). Required with `CLEARANCE_KIND_PACKS`. |
 | `CLEARANCE_KIND_TRUSTED_ROOT` | `gate.kindTrustedRoot` | A Sigstore `trusted-root.json`; required with a keyless signer. |
 
-**The start fails** on a pack that has no bundle beside it, one no listed signer signed, one that claims a reserved
-name (a built-in kind's, or any under `dev.clearancehq.` or `dev.clearance.`), two kinds with the same name, or a kind
-`kinds.Parse` refuses. A `source:` entry follows the policy bundle rule: a source that does not answer within
-`CLEARANCE_BUNDLE_SOURCE_WAIT` leaves its kinds unloaded (a change of one is refused `DG-UNBOUND`, never cleared), and
-the core keeps fetching it. After the start the core re-reads every entry each minute. A pack that verifies and
+**The start fails** on a pack file that has no bundle beside it, a pack no listed signer signed, one that claims a
+reserved name (a built-in kind's, or any under `dev.clearancehq.` or `dev.clearance.`), two kinds with the same name,
+or a kind `kinds.Parse` refuses. A `source:` entry follows the policy bundle rule: a source that does not answer
+within `CLEARANCE_BUNDLE_SOURCE_WAIT` leaves its kinds unloaded (a change of one is refused `DG-UNBOUND`, never
+cleared), and the core keeps fetching it. A missing bundle at a source (it answers the pack but not the
+`.sigstore.json` beside it, a 404 included) counts as a source that does not answer: the core starts without that
+pack's kinds and retries, rather than failing the start, because the fetcher is the one policy bundles use and treats
+every failed fetch alike. Either way nothing of that kind is cleared. After the start the core re-reads every entry each minute. A pack that verifies and
 parses replaces its last good copy. A pack that does not, or a set whose names would collide, is logged and the last
 good set stays in force. **A rollback is refused:** a validly signed pack that holds a lower `version` of a kind than
 the one in force is logged and not taken. The same version under another digest is a re-release and is taken. A
