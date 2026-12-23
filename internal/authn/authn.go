@@ -16,13 +16,16 @@ const (
 	KindPerson          = "person"
 	KindGitHubActions   = "github-actions"
 	KindForeignWorkload = "foreign-workload"
+	// KindClientCertificate is a caller that proved a certificate from the core's client CA (CLEARANCE_CLIENT_CA_FILE, ADR 0009
+	// decision 2). Its ID is the certificate's URI SAN. It is never a person.
+	KindClientCertificate = "client-certificate"
 )
 
 // Principal is who called: its id ("user:<login>", "<ns>/<sa>", "github:repo:...", "<cluster>/<ns>/<sa>"), its
 // kind, and the verified claims its authenticator vouches for (a GitHub Actions token's "repository").
 type Principal struct {
 	ID     string
-	Kind   string /* "service-account" | "person" | "github-actions" | "foreign-workload" */
+	Kind   string /* "service-account" | "person" | "github-actions" | "foreign-workload" | "client-certificate" */
 	Claims map[string]any
 }
 

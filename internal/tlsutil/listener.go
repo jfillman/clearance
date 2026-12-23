@@ -15,6 +15,10 @@ type Listener struct {
 	Addr     string // CLEARANCE_TLS_LISTEN, e.g. ":8443"; "" is off
 	CertFile string // CLEARANCE_TLS_CERT_FILE
 	KeyFile  string // CLEARANCE_TLS_KEY_FILE
+	// ClientCAFile is CLEARANCE_CLIENT_CA_FILE (the core only): a PEM bundle of the CAs whose client certificates the
+	// listener accepts. "" asks for no client certificate. Set, a certificate that is presented and does not verify
+	// against it fails the handshake; a caller with none is let through, to authenticate some other way.
+	ClientCAFile string
 }
 
 // ListenerFromEnv reads the three CLEARANCE_TLS_* variables and checks them against the plain listen address:
@@ -50,9 +54,17 @@ func (l Listener) Listen() (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg := s.Config()
+	if l.ClientCAFile != "" {
+		pool, err := ClientCAs(l.ClientCAFile)
+		if err != nil {
+			return nil, err
+		}
+		cfg.ClientCAs, cfg.ClientAuth = pool, tls.VerifyClientCertIfGiven
+	}
 	ln, err := net.Listen("tcp", l.Addr)
 	if err != nil {
 		return nil, fmt.Errorf("tls listen %s: %w", l.Addr, err)
 	}
-	return tls.NewListener(ln, s.Config()), nil
+	return tls.NewListener(ln, cfg), nil
 }
