@@ -37,6 +37,9 @@ type EvaluationRequest struct {
 	Context  Context  `json:"context"`
 
 	args parsed // Action.Properties.Args, decoded once
+
+	// protocol: the resource is an MCP protocol method (ProtocolMethod), decided as tier 0. Set only by DecideProtocol.
+	protocol bool
 }
 
 // Subject is the authenticated caller.
