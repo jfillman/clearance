@@ -249,12 +249,26 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 		d["subject"].(map[string]any)["kind"] = "com.example.flaky"
 		return d
 	}
+	// requireErrored: the rule's firing is in out.Firing, with its error and tier 3.
+	requireErrored := func(out *gate.Change, rule string) {
+		t.Helper()
+		for _, fr := range out.Firing {
+			if fr.Rule == rule {
+				if fr.Error == "" || fr.Tier != 3 {
+					t.Fatalf("%s: %+v", rule, fr)
+				}
+				return
+			}
+		}
+		t.Fatalf("%s is not in Firing: %+v", rule, out.Firing)
+	}
 	// The item rule reads an attr the item does not carry.
 	d := retag(kindstest.Description(t, "prod", nil, item("table", "public.users", "update")))
 	out := f.register(t, "billing", described(d, nil))
 	if out.Tier != 3 {
 		t.Fatalf("item rule: tier %d %+v", out.Tier, out.Reasons)
 	}
+	requireErrored(out, "flaky:rows")
 	found := false
 	for _, r := range out.Reasons {
 		if strings.HasPrefix(r.Rule, "flaky:rows: the rule could not be evaluated") && strings.Contains(r.Rule, "no such key") && r.Tier == 3 {
@@ -279,11 +293,7 @@ func TestARuleThatErrorsAtRunTimeRaisesToTier3(t *testing.T) {
 	if !found {
 		t.Fatalf("change rule: %+v", out.Reasons)
 	}
-	for _, fr := range out.Firing {
-		if fr.Rule == "flaky:window" && (fr.Error == "" || fr.Tier != 3) {
-			t.Fatalf("%+v", fr)
-		}
-	}
+	requireErrored(out, "flaky:window")
 }
 
 // An override's fields are RFC 6901 pointers: "/columns" covers itself and what is under it; a trailing "/" names a
