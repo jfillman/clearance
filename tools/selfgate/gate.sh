@@ -111,10 +111,16 @@ register() {
 stage "register the pull request as a change" register
 echo "the core's decision: tier $(jq -r '.tier // "?"' "$bundle/response.json" 2>/dev/null || echo "?")"
 
-# The record's timestamp is in whole seconds and a packet window's end is exclusive and also in whole seconds (now,
-# truncated), so a packet built in the second the change registered leaves the record out (AN-4: an empty packet). Wait
-# for the next second, then build.
-sleep 2
+# `clearance packet` ends its window at now: Params.normalize (internal/packet/build.go) clamps --to to now (a later --to
+# does nothing), truncates it to the whole second, and the end is exclusive. The core stamps records in whole seconds too,
+# so a packet built in the second the change registered leaves its record out (AN-4: an empty packet). The core runs in
+# kind on this host, so the clocks agree: wait (at most about 5 s) until the clock is past the second the registration
+# finished in.
+reg_second=$(date -u +%s)
+for _ in $(seq 1 50); do
+  [ "$(date -u +%s)" -gt "$reg_second" ] && break
+  sleep 0.1
+done
 stage "build the evidence packet" env CLEARANCE_DSN="postgres://clearance:$pw@127.0.0.1:15432/clearance?sslmode=disable" \
   "$WORK/bin/clearance" packet --out "$bundle/packet" --days 2 --format json,csv
 unset pw
