@@ -244,8 +244,8 @@ func TestTheMCPProtocolMethodsAreAllowedAndRecorded(t *testing.T) {
 	}
 	// An unknown agent is denied a handshake too: the agent is resolved first.
 	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, map[string]any{"subject": map[string]any{"id": "agent:nobody"}, "action": map[string]any{"name": "initialize"}})
-	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unknown-agent" {
-		t.Fatal(a.body)
+	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unknown-agent" || lastForeign(t, f)["tool"] != "initialize" {
+		t.Fatal(a.body, lastForeign(t, f))
 	}
 	// tools/call still needs a resource.
 	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, map[string]any{"subject": map[string]any{"id": botSpiffeID}, "action": map[string]any{"name": "tools/call"}})

@@ -52,6 +52,9 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 			"Send {subject: {type, id}, action: {name}, resource: {type, id}}; id and name are required."})
 		return
 	}
+	if fr.IsProtocolMethod() {
+		fr.Resource.ID = fr.Action.Name // the record's tool is the method, on a refusal too
+	}
 	if !prov.mayAssert(fr.Subject.ID) {
 		s.foreignRefuse(w, r, p, prov, fr, nil, now, foreignRefusal{decide.ReasonSubjectNotAllow,
 			"this provider may not assert that agent identity", "Register the identity under the provider's subjects."})
@@ -73,9 +76,7 @@ func (s *Server) evaluateForeign(w http.ResponseWriter, r *http.Request, p authn
 			"Send action.name " + decide.ActionToolsCall + " with the tool's name as resource.id."})
 		return
 	}
-	if protocol {
-		fr.Resource.ID = fr.Action.Name // the record's tool: the method decided
-	}
+
 	if fr.ArgsTruncated && (decide.NeedsArguments(eng.Tool(fr.Resource.ID)) || eng.ReadsArguments()) {
 		s.foreignRefuse(w, r, p, prov, fr, def, now, foreignRefusal{decide.ReasonArgsTruncated,
 			"the gateway sent only part of the call's arguments, and a rule needs them",
