@@ -211,10 +211,51 @@ func TestAForeignAuthenticationFailureStaysAnErrorStatus(t *testing.T) {
 func TestAnUnsupportedActionIsDenied(t *testing.T) {
 	f := foreignFixture(t)
 	req := foreignCall(botSpiffeID, "chat.recv", nil)
-	req["action"] = map[string]any{"name": "tools/list"}
-	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
-	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "unsupported-action" {
-		t.Fatal(a.status, a.body)
+	for _, m := range []string{"resources/read", "resources/list", "prompts/get", "sampling/createMessage", "no/such/method", "notifications/", "Tools/List"} {
+		req["action"] = map[string]any{"name": m}
+		a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+		if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "unsupported-action" {
+			t.Fatal(m, a.status, a.body)
+		}
+		if r := lastForeign(t, f); r["reason"] != "unsupported-action" || r["profile"] != "foreign" {
+			t.Fatal(m, r)
+		}
+	}
+}
+
+// GW-7: the MCP protocol methods are allowed at tier 0 and recorded like any foreign decision.
+func TestTheMCPProtocolMethodsAreAllowedAndRecorded(t *testing.T) {
+	f := foreignFixture(t)
+	for _, m := range []string{"initialize", "ping", "tools/list", "notifications/initialized", "notifications/cancelled"} {
+		// The bot does not list the method as a tool, and a gateway may send no resource at all.
+		req := map[string]any{"subject": map[string]any{"type": "identity", "id": botSpiffeID}, "action": map[string]any{"name": m}}
+		a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+		if a.status != 200 || a.body["decision"] != true || a.body["decision_id"] == nil {
+			t.Fatal(m, a.status, a.body)
+		}
+		r := lastForeign(t, f)
+		if r["profile"] != "foreign" || r["agent"] != "bot" || r["tool"] != m || r["decision"] != "allow" ||
+			fmt.Sprint(r["tier"]) != "0" || r["outcome_state"] != "not-observed" || r["session"] != nil {
+			t.Fatal(m, r)
+		}
+		if got := len(r["skipped_rules"].([]any)); got != 6 {
+			t.Fatal(m, "skipped rules", got)
+		}
+	}
+	// An unknown agent is denied a handshake too: the agent is resolved first.
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, map[string]any{"subject": map[string]any{"id": "agent:nobody"}, "action": map[string]any{"name": "initialize"}})
+	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unknown-agent" || lastForeign(t, f)["tool"] != "initialize" {
+		t.Fatal(a.body, lastForeign(t, f))
+	}
+	// A truncated body does not refuse a protocol method on a tool's account: no registered tool is decided here.
+	req := map[string]any{"subject": map[string]any{"id": botSpiffeID}, "action": map[string]any{"name": "initialize", "properties": map[string]any{"args_truncated": true}}}
+	if a = f.do("POST", "/access/v1/evaluation", edgePrincipal, req); a.body["decision"] != true {
+		t.Fatal(a.body)
+	}
+	// tools/call still needs a resource.
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, map[string]any{"subject": map[string]any{"id": botSpiffeID}, "action": map[string]any{"name": "tools/call"}})
+	if a.body["decision"] != false || foreignCtx(a)["reason"] != "unparsable-request" {
+		t.Fatal(a.body)
 	}
 }
 
