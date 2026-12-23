@@ -71,6 +71,9 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 		sc = &Scope{AgentKind: "task"}
 	}
 	spec := e.b.tools[tool]
+	if req.protocol {
+		spec = protocolSpec(tool)
+	}
 	in := &CallInput{Tool: tool, Spec: spec, Args: args, Session: s, Scope: sc, Globs: e.globs}
 	if len(sc.Profile) > 0 {
 		p, err := pycompat.DecodeJSON(sc.Profile)
@@ -160,6 +163,9 @@ func (e *engine) buildContext(req *EvaluationRequest, args *pycompat.Map) (*acti
 	v[vToolTier] = types.Int(tierVal)
 	v[vToolProposeOnly] = types.Bool(spec != nil && spec.ProposeOnly)
 	tools := append([]string(nil), s.Limits.Tools...)
+	if req.protocol {
+		tools = append(tools, tool) // every agent may make a protocol call: R006 is not what refuses it
+	}
 	sort.Strings(tools)
 	v[vEffTools] = types.NewStringList(types.DefaultTypeAdapter, tools)
 	v[vEffTier] = types.Int(effTier)

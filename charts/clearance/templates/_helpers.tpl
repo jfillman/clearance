@@ -825,6 +825,9 @@ the two the container sees is not something to rely on. A value set twice is a v
 - {name: CLEARANCE_TLS_LISTEN, value: {{ printf ":%v" .ctx.Values.tls.port | quote }}}
 - {name: CLEARANCE_TLS_CERT_FILE, value: /etc/clearance/tls/tls.crt}
 - {name: CLEARANCE_TLS_KEY_FILE, value: /etc/clearance/tls/tls.key}
+{{- if and .ctx.Values.tls.clientCAConfigMap (eq .component "core") }}
+- {name: CLEARANCE_CLIENT_CA_FILE, value: /etc/clearance/client-ca/ca.pem}
+{{- end }}
 {{- end }}
 {{- end -}}
 {{- define "clearance.tlsMount" -}}
@@ -845,6 +848,23 @@ the two the container sees is not something to rely on. A value set twice is a v
       - {key: tls.key, path: tls.key}
 {{- end }}
 {{- end -}}
+{{/* GW-5: the bundle of the CAs whose client certificates the core's https listener accepts, from the ConfigMap tls.clientCAConfigMap (key ca.pem). The core only. */}}
+{{- define "clearance.clientCAMount" -}}
+{{- if and (include "clearance.tlsOn" .ctx) .ctx.Values.tls.clientCAConfigMap (eq .component "core") }}
+- name: client-ca
+  mountPath: /etc/clearance/client-ca
+  readOnly: true
+{{- end }}
+{{- end -}}
+{{- define "clearance.clientCAVolume" -}}
+{{- if and (include "clearance.tlsOn" .ctx) .ctx.Values.tls.clientCAConfigMap (eq .component "core") }}
+- name: client-ca
+  configMap:
+    name: {{ .ctx.Values.tls.clientCAConfigMap }}
+    items:
+      - {key: ca.pem, path: ca.pem}
+{{- end }}
+{{- end -}}
 {{- define "clearance.tlsPorts" -}}
 {{- if not (include "clearance.plainOff" .) }}
 - {protocol: TCP, port: 8080}
@@ -861,6 +881,7 @@ the two the container sees is not something to rely on. A value set twice is a v
 {{- end -}}
 
 {{- define "clearance.tlsGuards" -}}
+{{- if and .Values.tls.clientCAConfigMap (not .Values.tls.enabled) }}{{ fail "tls.clientCAConfigMap needs tls.enabled: client certificates are read on the core's https listener only" }}{{ end }}
 {{- if .Values.tls.enabled }}
 {{- if and (not .Values.tls.certManager.enabled) (not (and .Values.tls.existingSecrets.core (or .Values.tls.existingSecrets.api (not .Values.api.enabled)))) }}{{ fail "tls.enabled needs tls.certManager.enabled (cert-manager makes the certificates) or tls.existingSecrets.core and .api (kubernetes.io/tls Secrets you manage)" }}{{ end }}
 {{- if eq (int .Values.tls.port) 8080 }}{{ fail "tls.port must differ from the plain port 8080" }}{{ end }}

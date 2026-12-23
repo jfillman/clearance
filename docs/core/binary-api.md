@@ -139,6 +139,17 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
   `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
   (same two places) says the gateway sent only part of them.
+- **MCP protocol methods (GW-7).** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
+  closed list of MCP protocol methods as tier 0 and allows them: `initialize`, `ping`, `tools/list` and any
+  `notifications/*` method (the suffix is one or more `/`-separated segments of letters, digits, `_` and `-`). For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`
+  list need not name them. Each is resolved to its agent, decided by the same rules and recorded like any other
+  foreign decision (`profile: foreign`, the skipped rules, `outcome_state: not-observed`), so a gateway that asks about
+  every call it forwards leaves a record of the whole conversation, not only its tool calls. Why: a stateless gateway
+  cannot answer the handshake itself without bypassing the core, and refusing it would stop an MCP client from ever
+  reaching `tools/call`. Tripwires, bundle rules and the unknown-agent refusal still apply, so an operator can deny one (name the method as a
+  tripwire). The list is a constant in the core that follows the handshake-era MCP specification revisions 2025-06-18 and 2025-11-25; it is not
+  configurable and the core does not add to it per deployment. Any other method (`resources/read`, `prompts/get`, an unknown one) is refused
+  `unsupported-action`. The ext\_authz adapter passes nothing through on its own: every method goes to the core.
 - **The agent.** `subject.id` is the agent's identity as the gateway verified it, and the record says the gateway
   asserted it (`principal` is claimed; the verified `caller` names the gateway). It must match one of the provider's
   `subjects` globs, and a SPIFFE ID's trust domain must be the one that glob names (`subject-not-permitted` otherwise, so
@@ -184,9 +195,9 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 - **Operator note: the records rate.** An unparsable foreign request is recorded (a native one is a 400 with no record), so
   an authenticated gateway adds records at the rate it sends requests. The body is capped (8 MiB) and the caller is a
   registered provider, but there is no per-provider limit on this route yet.
-- **Not in this release.** Authentication by client certificate (`CLEARANCE_CLIENT_CA_FILE`, ADR 0009 decision 2) is its
-  own work package, GW-5, and `clearance-extauthz` is GW-3. A foreign gateway authenticates as any provider does, with a
-  workload token the core accepts.
+- **Authentication.** A foreign gateway authenticates as any provider does, with a workload token the core accepts, or,
+  when `CLEARANCE_CLIENT_CA_FILE` is set, with a client certificate on the https listener whose URI SAN matches the
+  provider's `principals` ([tls.md](../tls.md#client-certificates); beta). `clearance-extauthz` is GW-3.
 
 ### Decisions, outcomes and records
 
