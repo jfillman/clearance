@@ -110,6 +110,16 @@ func (s *Service) ProtectsEnv(ctx context.Context, cluster, env string) bool {
 	return false
 }
 
+// ProtectsTarget is the one protection decision registration and explain share, so the two cannot disagree: the
+// app's pair (ProtectsApp) when the target names an app, else anything in the environment (ProtectsEnv). Like both,
+// a store that cannot be read counts as protected.
+func (s *Service) ProtectsTarget(ctx context.Context, cluster, app, env string) bool {
+	if app == "" {
+		return s.ProtectsEnv(ctx, cluster, env)
+	}
+	return s.ProtectsApp(ctx, cluster, app, env)
+}
+
 // StaticProtects says whether CLEARANCE_PROTECTED_ENVIRONMENTS alone protects the pair's environment: what an agent's
 // report cannot take away.
 func (s *Service) StaticProtects(cluster, env string) bool {

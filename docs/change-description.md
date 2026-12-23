@@ -249,10 +249,13 @@ invariants are the core's, after it.
 - `POST /v1/clearance-policy/explain` takes a description and returns `{kind, version, tier, reasons, scope}`: the tier
   the core's baseline rules give it and every rule that set one, each with the subject it fired on. It answers for
   `manifest-tree` and `terraform-plan` (another kind is `DG-UNBOUND` until packs load) and an environment the core does
-  not protect gives tier 0, reason `unprotected`, as a registration would. It is stateless and writes no record. It
-  does not include a repository's `clearance.yaml`, the changed paths, the proposer or the checks, which only a
-  registration has. Callers: a person, or a delegate naming one. The core serves it (clearance-api's reads take no
-  body), from its own baseline policy, so a hosted recorder, which decides nothing, answers `501 not-in-this-mode`.
+  not protect gives tier 0, reason `unprotected`, as a registration would. Protection is decided exactly as at
+  registration: `CLEARANCE_PROTECTED_ENVIRONMENTS`, plus the app/environment pairs the cluster's agent reported (the
+  target's `app`; with no `app`, any pair in the environment), and a store that cannot be read counts as protected.
+  It is stateless and writes no record. It does not include a repository's `clearance.yaml`, the changed paths, the
+  proposer or the checks, which only a registration has. Callers: a person, or a delegate naming one. The core serves
+  it (clearance-api's reads take no body), from its own baseline policy, so a hosted recorder, which decides nothing,
+  answers `501 not-in-this-mode`.
 
 **Two routes called explain.** `POST /v1/clearance-policy/explain` explains a change's tier: a change description in,
 the tier and the rules that set it out. `GET /v1/policy/explain` is the agent policy's dry run: it says what the policy
