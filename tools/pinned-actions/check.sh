@@ -2,11 +2,11 @@
 # Every third-party action is pinned by full commit SHA, with its version in a comment (`uses: o/r@<sha> # vX`).
 # A tag can be moved to other code; a commit SHA cannot. Dependabot updates the SHA and the comment together.
 # Local actions (./...) and docker:// references are not checked. Usage: check.sh [file...]
-# (default: the workflows and the composite actions under terraform/ and register/).
+# (default: the workflows and the composite actions under terraform/, register/ and gate/).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if [ "$#" -eq 0 ]; then
-  set -- .github/workflows/*.y*ml terraform/action.yml register/action.yml
+  set -- .github/workflows/*.y*ml terraform/action.yml register/action.yml gate/action.yml
 fi
 bad=0
 for f in "$@"; do

@@ -397,6 +397,17 @@ func (l *revLab) serverOn(t *testing.T, st store.Store, clk *fakeClock) *server.
 	return srv
 }
 
+func (l *revLab) serverOnSigning(t *testing.T, enabled bool, kid string, clk *fakeClock) *server.Server {
+	t.Helper()
+	srv, err := server.New(context.Background(), server.Options{Store: l.f.core.Store, Engine: l.f.core.Engine, Auth: core.DevAuthenticator(), Providers: l.ps,
+		Version: "test", MaxClockSkew: -1, Gate: l.f.core.Gate, Clock: clk.Now, PacketReadsPerHour: -1, TokenSigning: server.TokenSigning{Enabled: enabled, KeyID: kid}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.StopStatements)
+	return srv
+}
+
 func serve(h http.Handler, ctx context.Context, method, path, tok string, body any) *httptest.ResponseRecorder {
 	var rd io.Reader
 	if body != nil {

@@ -59,3 +59,25 @@ class BadResponse(ClearanceClientError):
 
 class TokenUnavailable(ClearanceClientError):
     """The bearer token could not be read; nothing was sent."""
+
+
+class VerifyUnavailable(ClearanceClientError, ImportError):
+    """Token verification needs the optional `cryptography` package, which is not installed. Install the extra:
+    pip install "clearance-core-client[verify]" (or pip install cryptography)."""
+
+    def __init__(self, what: str):
+        super().__init__(
+            f"{what} needs the cryptography package: install the extra with "
+            '`pip install "clearance-core-client[verify]"` (or `pip install cryptography`)')
+
+
+class TokenVerificationError(ClearanceClientError):
+    """A clearance token must not be acted on. reason tells why, in the words the shared vectors
+    (schemas/vectors/token-v1.json) use: missing (no token, with require_token), malformed, unknown_key (no key of the
+    core's holds the token's key id), unpinned_key (a pin is set and the token's key is not pinned), signature,
+    expired, not_yet_valid, issuer, replay (the nonce is not the one the core served), mismatch (the token is bound to
+    another change, root, commit or target than expected), keys (the core's keys could not be fetched)."""
+
+    def __init__(self, reason: str, detail: str = ""):
+        self.reason, self.detail = reason, detail
+        super().__init__(f"clearance token refused: {reason}" + (f": {detail}" if detail else ""))

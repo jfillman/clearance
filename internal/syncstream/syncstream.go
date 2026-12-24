@@ -163,14 +163,15 @@ func StateOf(st store.SyncStream, last *store.SyncCheckpoint) State {
 	return out
 }
 
-// MayUse says whether a caller is one of the stream's registered principals (a glob match) or an admin: the check both
-// reads of a stream make before a row is returned.
+// MayUse says whether a caller is one of the stream's registered principals or readers (a glob match) or an admin: the
+// check the reads of a stream make before a row is returned. It never lets a caller write: a write checks the principals
+// alone.
 func MayUse(principal string, st store.SyncStream, admins []string) bool {
-	return pycompat.MatchAny(principal, admins) || pycompat.MatchAny(principal, st.Principals)
+	return pycompat.MatchAny(principal, admins) || pycompat.MatchAny(principal, st.Principals) || pycompat.MatchAny(principal, st.Readers)
 }
 
-// Denied is a caller that may not read a stream: 403 for a caller that is neither one of the stream's principals nor an
-// admin, whether or not the stream exists (so the route is no oracle for which streams exist), 404 for an admin and an
+// Denied is a caller that may not read a stream: 403 for a caller that is neither one of the stream's principals or readers
+// nor an admin, whether or not the stream exists (so the route is no oracle for which streams exist), 404 for an admin and an
 // unknown stream. A zero status is no refusal.
 type Denied struct {
 	Status  int

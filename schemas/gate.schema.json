@@ -1,0 +1,366 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clearancehq.dev/schemas/gate/v1.json",
+  "title": "clearance.gate/v1",
+  "description": "The configuration of the generic CLI gate (SDK-8, docs/cli-gate.md), gate.yaml: how `clearance gate hold`, `release`, `report` and `run` describe a change of a kind loaded from a signed pack, what they bind, and how they read the apply's result. Beta. It names a kind but never carries rules: the kind's pack reaches the core only through the admin's configuration (refinement 12). internal/gate/generic Load decodes the same shape strictly (unknown fields refused) and compiles every CEL expression with the kind library.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "provider",
+    "kind",
+    "target",
+    "describe"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "clearance.gate/v1"
+    },
+    "provider": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$",
+      "description": "The registered provider (CLEARANCE_PROVIDERS) the gate reports as; the description's describedBy.provider."
+    },
+    "kind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 253,
+          "description": "The subject kind: a kind the core loads from a signed pack (reverse-DNS, such as com.example.flyway-migration)."
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576,
+          "default": 1
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Where the change lands (the description's target). --scope, --env and --app override each member; after them all three must be set.",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "The cluster, account or database the change lands in."
+        },
+        "environment": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string"
+        }
+      }
+    },
+    "describe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "map"
+      ],
+      "description": "How the change is described: a command's output (a dry run, never the apply) or a file a previous step wrote, read as JSON or YAML, then mapped to items and facts in CEL. Only what the CEL maps leaves the runner.",
+      "oneOf": [
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "required": [
+            "input"
+          ]
+        }
+      ],
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The program and its arguments, run without a shell in the configuration's directory; it must exit 0. Its standard output is the output."
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file, relative to the configuration's directory, that is the output."
+        },
+        "format": {
+          "enum": [
+            "json",
+            "yaml"
+          ],
+          "default": "json",
+          "description": "json: one JSON document. yaml: a stream of YAML documents, read as the list of them (empty documents left out)."
+        },
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "description": "CEL over output: the list of entries, one per item."
+        },
+        "map": {
+          "description": "How each entry becomes an item: CEL for each member, or a mapping preset.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "id",
+                "op"
+              ],
+              "description": "CEL over entry (one element of items) and output: each member of the item.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "op": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "create, update, delete or replace."
+                },
+                "fields": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A list of JSON pointers."
+                },
+                "attrs": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A map, checked against the kind's attrs schema by the core."
+                },
+                "hash": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The item's content digest, bare hex sha256."
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "preset"
+              ],
+              "description": "A mapping preset (SDK-13, experimental; internal/kinds/presets): a common output shape read without CEL. It reads names, never values, and refuses an action it does not know.",
+              "properties": {
+                "preset": {
+                  "enum": [
+                    "operations",
+                    "diff"
+                  ]
+                },
+                "type": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The members (a dotted path reads a nested one) whose values, joined with /, are the item's type. Default [type]."
+                },
+                "id": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The members whose values, joined with /, are the item's id; an absent or empty one is left out. Default [id]."
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "operations: the member naming each entry's action (added, modified, removed and the like). Default action."
+                },
+                "op": {
+                  "enum": [
+                    "create",
+                    "update",
+                    "delete",
+                    "replace"
+                  ],
+                  "description": "operations: the op of every entry, instead of an action member."
+                },
+                "where": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Only the entries whose member equals the value."
+                },
+                "before": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "diff: the member holding the entry before. Default before."
+                },
+                "after": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "diff: the member holding the entry after. Default after."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "preset": {
+                        "const": "diff"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "action"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "preset": {
+                        "const": "operations"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "before"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "after"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "action",
+                            "op"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "facts": {
+          "type": "object",
+          "maxProperties": 63,
+          "propertyNames": {
+            "not": {
+              "const": "bind"
+            }
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Fact name to CEL over output: subject.facts, as the kind's subjectSchema declares them. bind is the gate's own (see bind)."
+        }
+      }
+    },
+    "redact": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What of the output is bound (bind.output): every scalar not at or under a keep pointer is replaced by \"(redacted)\" before it is hashed, as the kind library's redact does. Default: keep nothing, so only the output's shape is bound.",
+      "properties": {
+        "keep": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^(/.*)?$"
+          }
+        }
+      }
+    },
+    "bind": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the change is bound to, beyond its items: the fact bind {files, output}, digests the kind's subjectSchema must declare. release re-binds and refuses on any difference.",
+      "properties": {
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Globs (** allowed), relative to the configuration's directory; each must match at least one file."
+        },
+        "output": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bind the redacted output too."
+        }
+      }
+    },
+    "apply": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "const": "rebind",
+          "default": "rebind",
+          "description": "What release does before the apply: describe and bind again, and refuse unless the change is cleared and its root is the cleared root."
+        }
+      }
+    },
+    "readback": {
+      "type": "object",
+      "description": "Reserved for readback after the apply (SDK-11). Not built: a configuration that sets it is refused."
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "string",
+          "minLength": 1,
+          "default": "exitCode == 0",
+          "description": "CEL over exitCode (the apply's exit status) and log (the apply's output, read on the runner, never sent): whether the apply ran to completion."
+        }
+      }
+    },
+    "applyPath": {
+      "enum": [
+        "github-environment",
+        "role-trust",
+        "admission",
+        "none"
+      ],
+      "description": "How applies are forced through this gate (D-8; SDK-10 records and checks it). Accepted and printed; not yet recorded."
+    }
+  }
+}

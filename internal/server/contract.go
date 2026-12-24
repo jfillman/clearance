@@ -19,8 +19,10 @@ import (
 
 //go:generate go run ../../tools/contract -o ../../contract/clearance-core.json
 
-// ContractVersion is the contract's info.version: bumped by hand on a breaking change to a route.
-const ContractVersion = "1.0.0"
+// ContractVersion is the contract's info.version, an API revision (docs/consumers.md, "Version policy"): bumped by
+// hand, the minor for each additive change (a new route, a new optional field) and the major for a breaking one.
+// internal/tools/contractcheck holds a pull request to it.
+const ContractVersion = "1.2.0"
 
 // PublishedSchema is a type the contract carries as a component although no route takes it yet, because it is a
 // published schema (schemas/, by its $id) that providers and SDKs build against. Its components are strict, as a

@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -106,16 +107,57 @@ func httpClient(caFile string, timeout time.Duration) (*http.Client, error) {
 	return &http.Client{Transport: tr, Timeout: timeout}, nil
 }
 
+// The gRPC server's limits. A message over maxRecvMsgSize is refused by gRPC, which the gateway takes as a deny, and
+// nothing is recorded; it leaves room above maxBody for the headers and attributes. maxConcurrentStreams is per
+// connection: it bounds what one connection can make the adapter hold, not the total over many.
+const (
+	maxRecvMsgSize       = 2 << 20
+	maxConcurrentStreams = 16
+)
+
+// newGRPCServer is the listener's server with its limits. extra is for tests: a later option wins. A connection that has
+// not finished its handshake is closed after grpc-go's ConnectionTimeout, 120s unless extra names another.
+func newGRPCServer(creds grpc.ServerOption, extra ...grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append([]grpc.ServerOption{creds, grpc.MaxRecvMsgSize(maxRecvMsgSize),
+		grpc.MaxConcurrentStreams(maxConcurrentStreams)}, extra...)...)
+}
+
+// certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a
+// restart. When the files cannot be read or do not match (half way through a rewrite), the last good pair is served.
+type certFiles struct {
+	certFile, keyFile string
+	log               *slog.Logger
+
+	mu   sync.Mutex
+	last *tls.Certificate
+}
+
+func (f *certFiles) load() (*tls.Certificate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cert, err := tls.LoadX509KeyPair(f.certFile, f.keyFile)
+	if err != nil {
+		if f.last == nil {
+			return nil, err
+		}
+		f.log.Warn("the listener certificate could not be reloaded; serving the last one read", "error", err.Error())
+		return f.last, nil
+	}
+	f.last = &cert
+	return f.last, nil
+}
+
 // serverCreds is mTLS when a client CA is named, TLS when only a certificate is, and plain otherwise.
-func serverCreds(c config) (grpc.ServerOption, error) {
+func serverCreds(c config, log *slog.Logger) (grpc.ServerOption, error) {
 	if c.tlsCert == "" {
 		return grpc.Creds(nil), nil
 	}
-	cert, err := tls.LoadX509KeyPair(c.tlsCert, c.tlsKey)
-	if err != nil {
-		return nil, err
+	cert := &certFiles{certFile: c.tlsCert, keyFile: c.tlsKey, log: log}
+	if _, err := cert.load(); err != nil {
+		return nil, err // a pair that cannot be read at start is a configuration the adapter refuses
 	}
-	cfg := &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert.load() }}
 	if c.clientCA != "" {
 		pem, err := os.ReadFile(c.clientCA)
 		if err != nil {
@@ -147,7 +189,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 2
 	}
-	creds, err := serverCreds(cfg)
+	creds, err := serverCreds(cfg, log)
 	if err != nil {
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 2
@@ -157,7 +199,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 2
 	}
-	gs := grpc.NewServer(creds)
+	gs := newGRPCServer(creds)
 	authv3.RegisterAuthorizationServer(gs, &Server{
 		Core:     &Core{URL: cfg.coreURL, TokenFile: cfg.tokenFile, Client: hc},
 		Settings: cfg.settings, Timeout: cfg.timeout, Log: log,

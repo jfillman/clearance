@@ -3,6 +3,7 @@ package fakes
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/jfillman/clearance/internal/conformance"
 )
@@ -43,10 +44,13 @@ func (p Progress) Applied(outcome *conformance.RecordRef) {
 	p.set(func(s *conformance.Status) { s.State, s.Outcome = conformance.StateApplied, outcome })
 }
 
-// NewAdapter is a deployment provider named info.Name at info.Version whose flow is run for each apply.
+// NewAdapter is a deployment provider named info.Name at info.Version whose flow is run for each apply. info.Roles
+// is deployment, or deployment and gate (a gate tested for its kind, SDK-4); anything else is deployment.
 func NewAdapter(info conformance.Info, flow func(ctx context.Context, a conformance.ApplyRequest, p Progress)) *Adapter {
-	info.Roles = []string{conformance.RoleDeployment}
-	ad := &Adapter{control: newControl(info, conformance.RoleDeployment)}
+	if !slices.Equal(info.Roles, []string{conformance.RoleDeployment, conformance.RoleGate}) {
+		info.Roles = []string{conformance.RoleDeployment}
+	}
+	ad := &Adapter{control: newControl(info, info.Roles...)}
 	ad.flow = func(ctx context.Context, a conformance.ApplyRequest, set func(func(*conformance.Status))) {
 		flow(ctx, a, Progress{set})
 	}

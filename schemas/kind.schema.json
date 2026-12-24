@@ -72,6 +72,13 @@
       "maximum": 3,
       "description": "The tier of a known item no item rule fires on. Never 0."
     },
+    "rows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/row"
+      },
+      "description": "The rule table (SDK-13, beta): rules written as rows. Parse compiles each row to the item rule (a row with tier) or change rule (a row with raise) it is, so rows and CEL rules run in one evaluator. Rule names are unique across rows and rules."
+    },
     "itemRules": {
       "type": "array",
       "items": {
@@ -124,6 +131,9 @@
             "maxItems": 0
           },
           "consistency": {
+            "maxItems": 0
+          },
+          "rows": {
             "maxItems": 0
           }
         }
@@ -481,6 +491,138 @@
               "pattern": "^DG-[A-Z0-9-]+$"
             }
           }
+        }
+      }
+    },
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "tier"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "raise"
+                ]
+              },
+              {
+                "required": [
+                  "floor"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "raise"
+          ],
+          "not": {
+            "required": [
+              "tier"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ruleName"
+        },
+        "when": {
+          "$ref": "#/$defs/rowWhen"
+        },
+        "tier": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "An item rule: every item the row matches is at least this tier (an item's tier is its highest firing rule's)."
+        },
+        "raise": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "description": "A change rule: when the facts match and, if the row names an item condition, some item matches, the change is lifted by this many tiers."
+        },
+        "floor": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "class": {
+          "$ref": "#/$defs/classes"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "rowWhen": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The row's conditions, all of which must hold; absent or empty: always.",
+      "properties": {
+        "type": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[^\\s]+$"
+          },
+          "description": "Item types or fnmatch globs; the item's type matches one."
+        },
+        "op": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/op"
+          },
+          "description": "The item's op is one of these."
+        },
+        "fieldsUnder": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          },
+          "description": "JSON pointers: the item names at least one changed field and every one is at or under a pointer of the list."
+        },
+        "fact": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "boolean",
+              "integer"
+            ]
+          },
+          "description": "Subject facts and the values they equal. A fact the description leaves out does not match."
+        },
+        "attr": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "boolean",
+              "integer"
+            ]
+          },
+          "description": "Item attrs and the values they equal. An attr the item leaves out does not match."
         }
       }
     }

@@ -76,6 +76,10 @@ func Env() (*gocel.Env, error) {
 	)
 }
 
+// Library is the five functions as a cel-go library, for an environment that declares its own variables: the CLI
+// gate's configuration (clearance.gate/v1) maps a command's output with them (internal/gate/generic).
+func Library() gocel.EnvOption { return gocel.Lib(library{}) }
+
 // Program is a checked expression ready to run, bounded by MaxCost.
 func Program(env *gocel.Env, ast *gocel.Ast) (gocel.Program, error) {
 	return env.Program(ast, gocel.CostLimit(MaxCost))

@@ -1,0 +1,26 @@
+# The Helm example of the CLI gate (docs/cli-gate.md), with no Argo CD: every object `helm template` renders is an item
+# of com.example.helm-release (pack.json), and the apply is `helm upgrade --install`. Copy this directory, rename the
+# kind under your own reverse-DNS name, sign the pack and give it to your Clearance admin (CLEARANCE_KIND_PACKS).
+apiVersion: clearance.gate/v1
+provider: helm-ci
+kind:
+  name: com.example.helm-release
+target:
+  scope: cluster-a        # the cluster the release lands on
+  environment: prod
+  app: web
+describe:
+  command: [helm, template, web, ./chart, --namespace, web, -f, values-prod.yaml]
+  format: yaml
+  items: output
+  map:
+    type: entry.kind
+    id: "(has(entry.metadata.namespace) ? entry.metadata.namespace : 'web') + '/' + entry.metadata.name"
+    op: "'update'"
+# The rendered output carries Secret data, so it is not bound (bind.output is false): the chart and the values are,
+# and only each object's kind and name leave the runner.
+bind:
+  files: ["chart/**", values-prod.yaml]
+apply:
+  check: rebind
+applyPath: none

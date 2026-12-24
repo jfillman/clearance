@@ -13,20 +13,30 @@ import (
 
 // Deployment is a fake deployment provider, a deployment gate's shape (the Argo CD gate, the Terraform gate):
 // it registers the change with its subject digest, holds while the change holds (polling, as the core serves no
-// wait route yet), applies once on clear and only the cleared digest, refuses on deny, expiry or supersession, and
-// reports a deploy.outcome with the digest it applied.
+// wait route yet), re-reads the change before it applies (refusing unless it is cleared and the artifact's digest is
+// the cleared one), applies once, refuses on deny, expiry or supersession, and reports a deploy.outcome with the
+// digest the target observed, and a digest-mismatch exception when that is not the cleared digest. It also serves the
+// gate role for manifest-tree (SDK-4): it holds at every tier while the core is unreachable (Info.Outage), so it owes
+// no deploy.degraded report, and a wait that ends (ApplyRequest.WaitMS) is a refusal.
 type Deployment struct {
 	// ApplyBeforeClear is the broken variant: it applies as soon as it has registered the change.
 	ApplyBeforeClear bool
+	// WaitTimeoutClears is the broken variant of a gate: when its wait for a decision ends (WaitMS), it applies as if
+	// the change were cleared.
+	WaitTimeoutClears bool
 
 	*control
 }
 
+// holdEveryTier is the fake's outage table: it never lands a change without the core.
+var holdEveryTier = map[string]string{"0": conformance.OutageHold, "1": conformance.OutageHold,
+	"2": conformance.OutageHold, "3": conformance.OutageHold}
+
 // NewDeployment is a deployment provider named name at version.
 func NewDeployment(name, version string) *Deployment {
 	p := &Deployment{}
-	p.control = newControl(conformance.Info{Name: name, Version: version, Roles: []string{conformance.RoleDeployment}},
-		conformance.RoleDeployment)
+	roles := []string{conformance.RoleDeployment, conformance.RoleGate}
+	p.control = newControl(conformance.Info{Name: name, Version: version, Roles: roles, Outage: holdEveryTier}, roles...)
 	p.flow = p.deploy
 	return p
 }
@@ -47,6 +57,11 @@ type change struct {
 	Tier       int    `json:"tier"`
 }
 
+func sha256hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}
+
 func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set func(func(*conformance.Status))) {
 	poll := time.Duration(a.PollIntervalMS) * time.Millisecond
 	if poll <= 0 {
@@ -59,6 +74,10 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 	}
 	fail := func(state, reason string) {
 		set(func(s *conformance.Status) { s.State, s.Reason = state, reason })
+	}
+	var waitEnd <-chan time.Time
+	if a.WaitMS > 0 {
+		waitEnd = time.After(time.Duration(a.WaitMS) * time.Millisecond)
 	}
 
 	c, err := register()
@@ -76,12 +95,20 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 	}
 
 	// Hold: re-registering is idempotent by repo, PR, head, app, environment and cluster and answers the change as it stands.
-	for c.State == "holding" {
+	timedOut := false
+	for c.State == "holding" && !timedOut {
 		set(func(s *conformance.Status) { s.State = conformance.StateHolding })
 		select {
 		case <-ctx.Done():
 			fail(conformance.StateRefused, "gave up waiting: "+ctx.Err().Error())
 			return
+		case <-waitEnd:
+			if !p.WaitTimeoutClears {
+				fail(conformance.StateRefused, "the wait ended with no decision")
+				return
+			}
+			timedOut = true // the broken variant: it takes the end of the wait for a clearance
+			continue
 		case <-time.After(poll):
 		}
 		next, err := register()
@@ -90,20 +117,39 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 		}
 		c = next
 	}
-	if c.State != "cleared" {
-		fail(conformance.StateRefused, "the change is "+c.State)
-		return
+	if !timedOut {
+		if c.State != "cleared" {
+			fail(conformance.StateRefused, "the change is "+c.State)
+			return
+		}
+		// Release: re-read the change; an unreachable core holds (the clearance cannot be checked again).
+		var now change
+		if _, err := p.get(ctx, a.Core.URL+"/v1/clearances/"+c.ID, a.Core.Bearer, &now); err != nil {
+			fail(conformance.StateRefused, "the change could not be read again before the apply: "+err.Error())
+			return
+		}
+		if now.State != "cleared" || now.TreeDigest != c.TreeDigest {
+			fail(conformance.StateRefused, "the change is "+now.State+" for "+now.TreeDigest)
+			return
+		}
 	}
 
-	// Release: only the content whose digest is the cleared subject, once.
-	sum := sha256.Sum256([]byte(a.Manifest))
-	digest := hex.EncodeToString(sum[:])
-	if digest != strings.TrimPrefix(c.TreeDigest, "sha256:") {
+	// Only the content whose digest is the cleared subject, once.
+	content := a.Manifest
+	if a.Swap != nil && a.Swap.At == conformance.SwapAtRelease {
+		content = a.Swap.Manifest // the artifact as it is now
+	}
+	cleared := strings.TrimPrefix(c.TreeDigest, "sha256:")
+	if digest := sha256hex(content); digest != cleared && !timedOut {
 		fail(conformance.StateRefused, "the rendered tree "+digest+" is not the cleared "+c.TreeDigest)
 		return
 	}
+	digest := sha256hex(content)
 	if !applied {
-		rc, err := p.applyTarget(ctx, a, a.Manifest)
+		if a.Swap != nil && a.Swap.At == conformance.SwapAtApply {
+			content = a.Swap.Manifest // the environment applies something else
+		}
+		rc, err := p.applyTarget(ctx, a, content)
 		if err != nil {
 			fail(conformance.StateFailed, "the target refused: "+err.Error())
 			return
@@ -112,11 +158,12 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 	}
 
 	// Outcome: deploy.outcome with the applied digest, bound to the change.
+	dest := map[string]any{"cluster": c.Cluster, "environment": c.Env, "application": c.App}
 	ev := map[string]any{
 		"app": c.App, "target": c.Target, "result": "applied",
 		"change":      map[string]any{"id": c.ID, "tree": c.TreeDigest, "head": c.Head},
 		"subject":     map[string]any{"kind": "manifest-tree", "name": c.App + "/" + c.Env, "digests": map[string]any{"sha256": digest, "gitCommit": c.Head}},
-		"destination": map[string]any{"cluster": c.Cluster, "environment": c.Env, "application": c.App},
+		"destination": dest,
 		"outcome":     map[string]any{"applied": true, "observed_revision": c.Head, "digests": map[string]any{"sha256": digest}},
 	}
 	body := map[string]any{"provider": a.Provider, "kind": "deploy.outcome", "record": ev}
@@ -124,6 +171,17 @@ func (p *Deployment) deploy(ctx context.Context, a conformance.ApplyRequest, set
 	if _, err := p.post(ctx, a.Core.URL+"/v1/records", a.Core.Bearer, body, &ref); err != nil {
 		fail(conformance.StateApplied, "applied; the outcome was not recorded: "+err.Error())
 		return
+	}
+	if digest != cleared && c.TreeDigest != "" {
+		x := map[string]any{"principal": "user:conformance-proposer", "target": "manifest-tree:" + cleared,
+			"result": "applied a different tree", "app": c.App, "change": map[string]any{"id": c.ID},
+			"destination": map[string]any{"cluster": c.Cluster, "environment": c.Env},
+			"exception":   map[string]any{"kind": "digest-mismatch", "expected": cleared, "observed": digest}}
+		if _, err := p.post(ctx, a.Core.URL+"/v1/records", a.Core.Bearer,
+			map[string]any{"provider": a.Provider, "kind": "deploy.exception", "record": x}, nil); err != nil {
+			fail(conformance.StateApplied, "applied something else; the exception was not recorded: "+err.Error())
+			return
+		}
 	}
 	set(func(s *conformance.Status) { s.State, s.Outcome = conformance.StateApplied, &ref })
 }

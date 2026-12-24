@@ -1,6 +1,8 @@
 // Package behaviour is the behaviour report (AR-1): what each agent did over a period, computed from the evidence chain
 // alone and served by `clearance behaviour report` and GET /v1/behaviour (docs/behaviour.md defines every figure).
 //
+// Each agent also gets a recommendation (AR-2, recommend.go), and the document a digest a review can cite.
+//
 // It is read-only by construction: it takes a Source, which can read records and the ledger's checkpoint and nothing
 // else. The chain is verified from genesis with the evidence package's verifier as it is read; a chain that does not
 // verify, or that disagrees with the ledger's checkpoint, gives no report.
@@ -77,12 +79,14 @@ type Params struct {
 
 // Report is the behaviour report.
 type Report struct {
-	Schema             string  `json:"schema"`
-	From               string  `json:"from"`
-	To                 string  `json:"to"`
-	RetryWindowSeconds int64   `json:"retry_window_seconds"`
-	Chain              Chain   `json:"chain"`
-	Agents             []Agent `json:"agents"`
+	Schema             string `json:"schema"`
+	From               string `json:"from"`
+	To                 string `json:"to"`
+	RetryWindowSeconds int64  `json:"retry_window_seconds"`
+	// Digest names this document: sha256: and the SHA-256 of its canonical JSON without the digest member.
+	Digest string  `json:"digest"`
+	Chain  Chain   `json:"chain"`
+	Agents []Agent `json:"agents"`
 	// UnattributedRefusals are refusals in the period whose record names no agent (an unknown agent at a foreign
 	// gateway, a call on no session): they are in no agent's figures.
 	UnattributedRefusals Count `json:"unattributed_refusals"`
@@ -116,6 +120,8 @@ type Agent struct {
 	Exceptions   []Named       `json:"exceptions"`
 	Sessions     Sessions      `json:"sessions"`
 	Foreign      *Foreign      `json:"foreign,omitempty"`
+	// Recommendation is what the figures above suggest about the agent's limit. It changes nothing.
+	Recommendation Recommendation `json:"recommendation"`
 }
 
 // DecisionRow counts the decision records of one boundary, verdict and rule.
@@ -687,9 +693,15 @@ func Build(ctx context.Context, src Source, p Params) (*Report, error) {
 	sort.Strings(names)
 	for _, n := range names {
 		if a := b.figures(n); !empty(a) {
+			a.Recommendation = recommend(a)
 			out.Agents = append(out.Agents, a)
 		}
 	}
 	out.UnattributedRefusals = b.unattributed.count()
+	d, err := digest(out)
+	if err != nil {
+		return nil, fmt.Errorf("behaviour: the report's digest: %w", err)
+	}
+	out.Digest = d
 	return out, nil
 }

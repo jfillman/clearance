@@ -41,6 +41,12 @@ func TestFirstOpenLookupAnswersAsTheListDoes(t *testing.T) {
 		rec("t-none", "s-none", "repo.pr.open", "user:alice", "gateways/one"),
 		rec(nil, "s-lost", "repo.pr.open", "user:alice", "gateways/one"),
 		rec("t-a", nil, "repo.pr.open", "user:bob", "gateways/two"),
+		// two gateways use one task id, the second opening it too; a third use it without opening it
+		rec("t-x", "s-x1", "session.open", "user:alice", "gateways/one"),
+		rec("t-x", "s-x2", "session.open", "user:bob", "gateways/two"),
+		rec("t-x", "s-x1", "repo.pr.open", "user:alice", "gateways/one"),
+		rec("t-x", "s-x2", "repo.pr.open", "user:bob", "gateways/two"),
+		rec("t-x", "s-x3", "repo.pr.open", "user:alice", "gateways/three"),
 		// a use recorded before its task's first open
 		rec("t-late", "s-late", "repo.pr.open", "user:bob", ""),
 		rec("t-late", "s-late", "session.open", "user:alice", "gateways/one"),
@@ -71,8 +77,9 @@ func TestFirstOpenLookupAnswersAsTheListDoes(t *testing.T) {
 		{Person: "user:alice"}, {Person: "user:bob"}, {Person: "user:carol"}, {Person: "user:nobody"},
 		{Person: "user:dan", Agents: []string{"coding-agent"}},
 		{Role: RoleSessionReader, Person: "gateways/one"}, {Role: RoleSessionReader, Person: "gateways/two"},
+		{Role: RoleSessionReader, Person: "gateways/three"},
 	}
-	filters := []EvidenceFilter{{}, {Task: "t-a"}, {Task: "t-bob"}, {Task: "t-anon"}, {Task: "t-late"}, {Session: "s-bob-2"}, {Tool: "repo.pr.open"}}
+	filters := []EvidenceFilter{{}, {Task: "t-a"}, {Task: "t-bob"}, {Task: "t-anon"}, {Task: "t-late"}, {Task: "t-x"}, {Session: "s-bob-2"}, {Tool: "repo.pr.open"}}
 	seen := 0
 	for _, v := range viewers {
 		if !rd.perTask(bg, v) {
@@ -144,7 +151,11 @@ func TestScopedReadsDoNotReadEveryOpen(t *testing.T) {
 		return err
 	}
 	last := int64(2*tasks - 3) // the call of the last even task, which ann and gateways/one own
-	for _, v := range []*Viewer{{Person: "user:ann"}, {Role: RoleSessionReader, Person: "gateways/one"}} {
+	for _, c := range []struct {
+		v     *Viewer
+		index string
+	}{{&Viewer{Person: "user:ann"}, SessionOpenIndex}, {&Viewer{Role: RoleSessionReader, Person: "gateways/one"}, SessionOpenCallerIndex}} {
+		v, index := c.v, c.index
 		t.Run(v.Person, func(t *testing.T) {
 			untimed := openReader(t, dsn)
 			if err := list(untimed, v); err != nil { // once to fill the cache
@@ -207,8 +218,8 @@ func TestScopedReadsDoNotReadEveryOpen(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if plan := strings.Join(lines, "\n"); !strings.Contains(plan, "Index Scan using "+SessionOpenIndex) {
-				t.Errorf("the lookup does not use %s:\n%s", SessionOpenIndex, plan)
+			if plan := strings.Join(lines, "\n"); !strings.Contains(plan, "Index Scan using "+index+" ") {
+				t.Errorf("the lookup does not use %s:\n%s", index, plan)
 			} else {
 				t.Log(plan)
 			}

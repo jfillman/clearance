@@ -1,5 +1,5 @@
 name: actions-pinned
-# Every third-party action in the workflows and in the terraform/ and register/ composite actions is pinned by full
+# Every third-party action in the workflows and in the terraform/, register/ and gate/ composite actions is pinned by full
 # commit SHA with its version in a comment (tools/pinned-actions/check.sh; tested by check_test.sh).
 on:
   pull_request:
