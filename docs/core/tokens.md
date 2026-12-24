@@ -230,9 +230,11 @@ in `GET /v1/keys`. Take it from the source, not from the core being checked:
   and prints the thumbprint of each key, recomputed from the key itself and not copied from `kid`. A `kid` that is not
   its key's thumbprint is reported as a `MISMATCH` and the command exits 1. Do it from a place you already trust,
   never from the gate's own path to the core. `--out` needs exactly one key.
-- **What the core says**: `GET /readyz` carries `tokenSigning: {enabled, keyId}`, `keyId` the thumbprint of the active
-  key. A core with no signing key reports `enabled: false` with no `keyId` and stays ready. It is a report, not a pin:
-  compare it with the pin you already hold.
+- **What the core says**: a successful `GET /readyz` (200) carries `tokenSigning: {enabled, keyId}`, `keyId` the
+  thumbprint of the key this core process signs with, fixed at its start (the 503 answers do not carry it). A core with no
+  signing key reports `enabled: false` with no `keyId` and stays ready. Replicas of one core must share one signing key;
+  after a rotation, restart them all before relying on the value. It is a report, not a pin: compare it with the pin you
+  already hold.
 
 ## Change attestations
 

@@ -83,3 +83,24 @@ func TestKeysThumbprintUsage(t *testing.T) {
 		t.Fatalf("both sources: exit %d", c)
 	}
 }
+
+func TestKeysThumbprintOutNeverOverwritesTheInput(t *testing.T) {
+	p, _ := keysFixture(t)
+	before, _ := os.ReadFile(p)
+	link := filepath.Join(t.TempDir(), "link.pem")
+	hard := filepath.Join(t.TempDir(), "hard.pem")
+	if err := os.Symlink(p, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(p, hard); err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{p, link, hard} {
+		if c, _, _ := runKeys("--key-file", p, "--out", out); c != 2 {
+			t.Fatalf("--out %s: exit %d", out, c)
+		}
+	}
+	if after, _ := os.ReadFile(p); !bytes.Equal(before, after) {
+		t.Fatal("the key file changed")
+	}
+}

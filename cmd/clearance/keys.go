@@ -44,6 +44,15 @@ func keysThumbprint(ctx context.Context, args []string, stdout, stderr io.Writer
 		fs.Usage()
 		return 2
 	}
+	if *out != "" && *keyFile != "" {
+		// --out must never replace the key it was read from (a private key file loses its key): same path, symlink or hard link.
+		if a, errA := os.Stat(*keyFile); errA == nil {
+			if b, errB := os.Stat(*out); errB == nil && os.SameFile(a, b) {
+				fmt.Fprintln(stderr, "clearance: keys thumbprint: --out is the --key-file; give another file")
+				return 2
+			}
+		}
+	}
 	var pubs []*ecdsa.PublicKey
 	mismatch := false
 	if *keyFile != "" {
