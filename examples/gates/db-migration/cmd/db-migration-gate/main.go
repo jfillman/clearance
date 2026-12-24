@@ -5,7 +5,7 @@
 //	db-migration-gate -url $CLEARANCE_URL -token-file /path/token -provider db-migration-go -outbox /var/lib/gate/outbox \
 //	    -dir db -scope db-main -env prod -app billing -repo owner/name -head <sha> -proposer user:dana -check ci=pass
 //
-// Flyway reads its connection from FLYWAY_URL, FLYWAY_USER, FLYWAY_PASSWORD and FLYWAY_LOCATIONS. Without -token-file
+// Flyway takes its connection from FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD; other Flyway configuration is refused. Without -token-file
 // the gate signs in with the job's GitHub Actions OIDC token.
 //
 // Exit status: 0 applied, 1 not cleared, refused or failed, 2 a usage error, 3 no decision (the wait ended first).
@@ -62,7 +62,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	repo := fs.String("repo", os.Getenv("GITHUB_REPOSITORY"), "owner/name")
 	head := fs.String("head", os.Getenv("GITHUB_SHA"), "the commit")
 	proposer := fs.String("proposer", "", "who proposed the change (user:<name>, required unless -dry-run)")
-	wait := fs.Duration("wait", 10*time.Minute, "how long to wait for a decision")
+	wait := fs.Duration("wait", 10*time.Minute, "how long to wait for a decision (it does not bound the migration)")
 	dry := fs.Bool("dry-run", false, "print the change description and stop")
 	cs := checks{}
 	fs.Var(cs, "check", "a check result, name=state (repeatable)")
@@ -71,7 +71,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "db-migration-gate: -scope, -env, -app, -repo and -head are required, and without -dry-run -url, -outbox and -proposer")
 		return 2
 	}
-	cfg := dbgate.Config{Dir: *dir, Flyway: *flyway, Provider: *provider,
+	// ApplyContext is the interrupt-only context: -wait never reaches a migration that has started.
+	cfg := dbgate.Config{Dir: *dir, Flyway: *flyway, Provider: *provider, ApplyContext: ctx,
 		Target:     gate.Target{Scope: *scope, Environment: strings.ToLower(*env), App: *app},
 		Source:     gate.Source{Repo: strings.ToLower(*repo), Commit: *head},
 		Provenance: gate.Provenance{Proposer: *proposer, Checks: cs}}
@@ -107,7 +108,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "db-migration-gate:", err)
 		return 2
 	}
-	ctx, cancel := context.WithTimeout(ctx, *wait)
+	ctx, cancel := context.WithTimeout(ctx, *wait) // bounds the wait only
 	defer cancel()
 	// Print the change's id and tier as soon as it is registered, so a person (or a script) can find it while it
 	// holds. Registering is idempotent: Run registers the same description again and gets the same change.

@@ -157,8 +157,8 @@ it), a sample dry-run output and a workflow.
 
 A third, [`db-migration`](https://github.com/jfillman/clearance/tree/main/examples/gates/db-migration), is the reference gate
 for PostgreSQL migrations (SDK-5): a Flyway gate on this CLI gate and the same gate in Go on the SDK, one pack, tiers by
-what the SQL does (a dropped column or table, rewritten data, a role or grant: tier 3; an index: tier 2; anything else:
-tier 1), and a CI job that runs both against real Flyway and PostgreSQL on kind.
+what the SQL does (a dropped column or table, rewritten data, a role or grant, or a statement it does not recognise: tier
+3; an index: tier 2; a short list of harmless statements: tier 1), and a CI job that runs both against real Flyway and PostgreSQL on kind.
 
 ## In GitHub Actions
 

@@ -1,19 +1,19 @@
 {
   "apiVersion": "clearance.kind/v1",
   "defaultTier": 1,
-  "description": "Example pack for a database-migration gate (examples/gates/db-migration): one item per statement of a pending PostgreSQL migration. A dropped or rewritten table or data is tier 3; a role or grant change is tier 3; an index is tier 2; anything else is the default tier 1. Copy it, rename it under your own reverse-DNS name, and sign it.",
+  "description": "Example pack for a database-migration gate (examples/gates/db-migration): one item per statement of a pending PostgreSQL migration. A dropped or rewritten table or data is tier 3; a role, grant, owner or row-security change is tier 3; a statement the gate does not recognise is tier 3; an index is tier 2; the statements it recognises as harmless are the default tier 1. Copy it, rename it under your own reverse-DNS name, and sign it.",
   "itemRules": [
     {
       "class": [
         "data-integrity"
       ],
       "name": "db:data-loss",
-      "reason": "a dropped table or column, or a column rewritten in place, loses data",
+      "reason": "a dropped table or column, or a rewritten column or table, can lose data",
       "tier": 3,
       "types": [
         "table"
       ],
-      "when": "item.op == 'delete' || item.attrs.change in ['drop-column', 'rewrite-column']"
+      "when": "item.op == 'delete' || item.attrs.change in ['drop-column', 'rewrite-column', 'rewrite-table']"
     },
     {
       "class": [
@@ -37,6 +37,18 @@
       "types": [
         "role",
         "grant"
+      ],
+      "when": "true"
+    },
+    {
+      "class": [
+        "data-integrity"
+      ],
+      "name": "db:unrecognised",
+      "reason": "the gate does not recognise the statement, so it cannot call it harmless",
+      "tier": 3,
+      "types": [
+        "unknown"
       ],
       "when": "true"
     },
@@ -71,7 +83,7 @@
         ],
         "type": "object"
       },
-      "description": "A table, schema or column: create-table, alter-table, drop-column, rewrite-column, drop-table.",
+      "description": "A table, schema or column: create-table, add-column, drop-column, rewrite-column, rewrite-table, drop-table.",
       "ops": [
         "create",
         "update",
@@ -171,7 +183,7 @@
         ],
         "type": "object"
       },
-      "description": "A grant (create) or a revoke (delete) of privileges.",
+      "description": "A grant (create), a revoke (delete), or a change of owner or row security (update).",
       "ops": [
         "create",
         "update",
@@ -196,11 +208,34 @@
         ],
         "type": "object"
       },
-      "description": "Any other statement: views, functions, comments, sequences.",
+      "description": "A statement recognised as harmless: a new view, sequence or schema, a comment.",
       "ops": [
         "create"
       ],
       "type": "other"
+    },
+    {
+      "attrs": {
+        "additionalProperties": false,
+        "properties": {
+          "change": {
+            "type": "string"
+          },
+          "migration": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "change",
+          "migration"
+        ],
+        "type": "object"
+      },
+      "description": "A statement the gate does not recognise, or could not read.",
+      "ops": [
+        "update"
+      ],
+      "type": "unknown"
     }
   ],
   "name": "com.example.db-migration",
@@ -384,7 +419,7 @@
         "items": [
           {
             "attrs": {
-              "change": "alter-table",
+              "change": "add-column",
               "migration": "V1"
             },
             "id": "V1:1",
@@ -403,7 +438,7 @@
             }
           },
           "kind": "com.example.db-migration",
-          "root": "b857c54fc74a52a778e483c4b90c2fcfd9d0b16001f522bda51a7ddc6cf9d2d8",
+          "root": "010fb08ea21229ad5a929dd0a4a798638079e576b1e8915fc938c7e587c3befa",
           "rootFn": "merkle/1",
           "version": 1
         },
@@ -601,6 +636,144 @@
         "tier": 3
       },
       "name": "deleted rows are tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "rewrite-table",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "table"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "3325f82af56f31450cf2de01fc47a47f3ab65a972542f16726243026681cefc1",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:data-loss"
+        ],
+        "tier": 3
+      },
+      "name": "a rewritten table is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "change-owner",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "grant"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "c7b62872a96ed55d28b13bea5f7b7d4cea1fa3972370aee169650e5a0bf462da",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:privilege"
+        ],
+        "tier": 3
+      },
+      "name": "a change of owner is tier 3"
+    },
+    {
+      "description": {
+        "describedBy": {
+          "provider": "example-ci",
+          "version": "1.0.0"
+        },
+        "items": [
+          {
+            "attrs": {
+              "change": "unrecognised",
+              "migration": "V1"
+            },
+            "id": "V1:1",
+            "op": "update",
+            "type": "unknown"
+          }
+        ],
+        "source": {
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "repo": "example/app"
+        },
+        "subject": {
+          "facts": {
+            "bind": {
+              "files": "0000000000000000000000000000000000000000000000000000000000000000"
+            }
+          },
+          "kind": "com.example.db-migration",
+          "root": "25e2dadb7aae8761073ffdc060885cbf244df44599863d1bbbee7b6dc6c34fbe",
+          "rootFn": "merkle/1",
+          "version": 1
+        },
+        "target": {
+          "app": "billing",
+          "environment": "prod",
+          "scope": "db-main"
+        }
+      },
+      "expect": {
+        "rules": [
+          "db:unrecognised"
+        ],
+        "tier": 3
+      },
+      "name": "an unrecognised statement is tier 3"
     },
     {
       "description": {

@@ -9,7 +9,7 @@ your Clearance admin to load (`CLEARANCE_KIND_PACKS`, `CLEARANCE_KIND_SIGNERS`).
 | --- | --- | --- |
 | [flyway](flyway) | the pending migrations `flyway info -outputType=json` lists | `flyway migrate` |
 | [helm](helm) | the objects `helm template` renders (no Argo CD) | `helm upgrade --install` |
-| [db-migration](db-migration) | each statement of the pending Flyway migrations, tiered by what the SQL does (a dropped column is tier 3, an index tier 2); also written in Go on `sdk/gate` | `flyway migrate` |
+| [db-migration](db-migration) | each statement of the pending Flyway migrations, tiered by what the SQL does (a dropped column or an unrecognised statement is tier 3, an index tier 2); also written in Go on `sdk/gate` | `db-migration-scan -apply` (`flyway migrate` on the checked copy) |
 
 `flyway` and `helm` pass the provider conformance suite's deployment assertions (`TestGateExamplesConformance` in `cmd/clearance`).
 

@@ -3,7 +3,7 @@
 // of a pending migration, bound to the migration files), so for the same migrations its root is the CLI gate's, and
 // com.example.db-migration (pack.json) tiers it the same way. What a Go gate adds is what a file cannot say: here, that
 // a migration is never applied while Clearance cannot be reached (the outage table holds every tier), and that Apply
-// proves the migrations are still the ones that were cleared before it runs `flyway migrate`.
+// proves the migrations are still the ones that were cleared, and gives `flyway migrate` only the copy it proved.
 //
 // What it is built on is only the SDK: gate.Runner registers the change and waits for people, verifies the clearance
 // token against the core's keys, calls Apply only for a cleared change, and sends the outcome through its outbox.
@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/jfillman/clearance/examples/gates/db-migration/scan"
 	"github.com/jfillman/clearance/sdk/gate"
@@ -32,9 +33,11 @@ type Config struct {
 	Dir string
 	// Flyway is the Flyway command (default "flyway"). Flyway reads its connection from FLYWAY_* in the environment.
 	Flyway string
-	// Describe and Migrate run Flyway; nil runs it. Tests replace them.
-	Describe scan.Runner
-	Migrate  func(ctx context.Context) error
+	// Exec runs Flyway; nil runs it. Tests replace it.
+	Exec scan.Runner
+	// ApplyContext bounds Apply: the migration and its report. The context given to Runner.Run bounds the wait for
+	// people and must not stop a migration that has started, so Apply uses this one instead (nil: no bound).
+	ApplyContext context.Context
 
 	// Provider is the registered provider name (CLEARANCE_PROVIDERS) and its version.
 	Provider, Version string
@@ -64,14 +67,7 @@ func New(cfg Config, r *gate.Runner) (*Gate, error) {
 	if cfg.Version == "" {
 		cfg.Version = "1.0.0"
 	}
-	g := &Gate{cfg: cfg, runner: r}
-	if g.cfg.Migrate == nil {
-		g.cfg.Migrate = func(ctx context.Context) error {
-			_, err := scan.Exec(ctx, g.cfg.Flyway, []string{"migrate"})
-			return err
-		}
-	}
-	return g, nil
+	return &Gate{cfg: cfg, runner: r}, nil
 }
 
 // Outage is the outage table a migration gate wants: hold every tier while Clearance cannot be reached. The SDK's
@@ -85,7 +81,12 @@ func (g *Gate) Describe(ctx context.Context) (gate.Description, error) {
 	if g.held != nil {
 		return *g.held, nil
 	}
-	d, err := g.describe(ctx)
+	work, err := os.MkdirTemp("", "dbm-describe")
+	if err != nil {
+		return gate.Description{}, err
+	}
+	defer os.RemoveAll(work)
+	d, err := g.describe(ctx, filepath.Join(work, checkedDir))
 	if err != nil {
 		return d, err
 	}
@@ -93,9 +94,12 @@ func (g *Gate) Describe(ctx context.Context) (gate.Description, error) {
 	return d, nil
 }
 
-// describe reads the migrations now.
-func (g *Gate) describe(ctx context.Context) (gate.Description, error) {
-	out, err := scan.Describe(ctx, g.cfg.Describe, g.cfg.Flyway, filepath.Join(g.cfg.Dir, "migrations"))
+// checkedDir is the name of the snapshot's directory: the bound paths are the CLI gate's (gate.yaml's bind.files).
+const checkedDir = "checked"
+
+// describe snapshots the migrations into checked and describes that copy.
+func (g *Gate) describe(ctx context.Context, checked string) (gate.Description, error) {
+	out, err := scan.Describe(ctx, g.cfg.Exec, g.cfg.Flyway, filepath.Join(g.cfg.Dir, "migrations"), checked)
 	if err != nil {
 		return gate.Description{}, err
 	}
@@ -103,7 +107,7 @@ func (g *Gate) describe(ctx context.Context) (gate.Description, error) {
 	for _, s := range out.Statements {
 		items = append(items, gate.Item{Type: s.Type, ID: s.ID, Op: s.Op, Attrs: map[string]any{"change": s.Change, "migration": s.Migration}})
 	}
-	files, err := g.filesDigest()
+	files, err := filesDigest(checked)
 	if err != nil {
 		return gate.Description{}, err
 	}
@@ -112,25 +116,24 @@ func (g *Gate) describe(ctx context.Context) (gate.Description, error) {
 	if err != nil {
 		return gate.Description{}, err
 	}
-	d := gate.Description{
+	return gate.Description{
 		Subject:     gate.Subject{Kind: Kind, Version: 1, RootFn: gate.RootMerkle1, Root: root, Facts: facts},
 		Target:      g.cfg.Target,
 		Items:       items,
 		Source:      g.cfg.Source,
 		DescribedBy: gate.DescribedBy{Provider: g.cfg.Provider, Version: g.cfg.Version},
-	}
-	return d, nil
+	}, nil
 }
 
 // filesDigest is bind.files as the CLI gate computes it: the sha256 of the canonical JSON of {path: sha256 of the
-// file} over migrations/*.sql, the paths slash-separated and relative to Dir.
-func (g *Gate) filesDigest() (string, error) {
-	paths, err := filepath.Glob(filepath.Join(g.cfg.Dir, "migrations", "*.sql"))
+// file} over checked/*.sql, the paths "checked/<name>".
+func filesDigest(checked string) (string, error) {
+	paths, err := filepath.Glob(filepath.Join(checked, "*.sql"))
 	if err != nil {
 		return "", err
 	}
 	if len(paths) == 0 {
-		return "", errors.New("dbgate: migrations/*.sql matches no file")
+		return "", errors.New("dbgate: checked/*.sql matches no file")
 	}
 	slices.Sort(paths)
 	files := map[string]any{}
@@ -140,11 +143,7 @@ func (g *Gate) filesDigest() (string, error) {
 			return "", err
 		}
 		sum := sha256.Sum256(b)
-		rel, err := filepath.Rel(g.cfg.Dir, p)
-		if err != nil {
-			return "", err
-		}
-		files[filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])
+		files[checkedDir+"/"+filepath.Base(p)] = hex.EncodeToString(sum[:])
 	}
 	c, err := gate.Canonical(files)
 	if err != nil {
@@ -157,8 +156,12 @@ func (g *Gate) filesDigest() (string, error) {
 // Provenance is who proposed the change and the checks' verdicts.
 func (g *Gate) Provenance(context.Context) (gate.Provenance, error) { return g.cfg.Provenance, nil }
 
-// Apply runs only for a change the core cleared with a token that verified. It describes the migrations again and
-// refuses unless they are exactly what was cleared; then it migrates and reports the outcome.
+// reportTimeout bounds the sending of the outcome; a report not sent waits in the outbox.
+const reportTimeout = time.Minute
+
+// Apply runs only for a change the core cleared with a token that verified. It takes a new snapshot of the migrations,
+// refuses unless it describes exactly what was cleared, migrates from that snapshot and reports the outcome. ctx is
+// the wait's: it does not bound the migration (Config.ApplyContext does).
 func (g *Gate) Apply(ctx context.Context, gr gate.Grant) error {
 	if gr.Degraded || gr.Claims == nil {
 		return errors.New("dbgate: no clearance token: a migration is not applied without one")
@@ -167,19 +170,30 @@ func (g *Gate) Apply(ctx context.Context, gr gate.Grant) error {
 		return errors.New("dbgate: Apply before Describe")
 	}
 	held := *g.held
-	now, err := g.describe(ctx)
+	actx := g.cfg.ApplyContext
+	if actx == nil {
+		actx = context.WithoutCancel(ctx)
+	}
+	work, err := os.MkdirTemp("", "dbm-apply")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	checked := filepath.Join(work, checkedDir)
+	now, err := g.describe(actx, checked)
 	if err != nil {
 		return fmt.Errorf("dbgate: describing the migrations again: %w", err)
 	}
 	if now.Subject.Root != held.Subject.Root {
 		return fmt.Errorf("dbgate: the migrations changed since the hold (root %s, cleared %s): not applied", now.Subject.Root, held.Subject.Root)
 	}
-	if err := g.cfg.Migrate(ctx); err != nil {
-		if rerr := g.runner.Outcome(ctx, gate.OutcomeReport{ChangeID: gr.ChangeID, Description: &held, Applied: false, Result: "failed",
-			Extra: map[string]any{"mode": "go"}}); rerr != nil {
-			err = errors.Join(err, rerr)
-		}
-		return fmt.Errorf("dbgate: flyway migrate: %w", err)
+	rep := gate.OutcomeReport{ChangeID: gr.ChangeID, Description: &held, Applied: true, Extra: map[string]any{"mode": "go"}}
+	merr := scan.Migrate(actx, g.cfg.Exec, g.cfg.Flyway, checked)
+	if merr != nil {
+		rep.Applied, rep.Result = false, "failed"
+		merr = fmt.Errorf("dbgate: flyway migrate: %w", merr)
 	}
-	return g.runner.Outcome(ctx, gate.OutcomeReport{ChangeID: gr.ChangeID, Description: &held, Applied: true, Extra: map[string]any{"mode": "go"}})
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(actx), reportTimeout)
+	defer cancel()
+	return errors.Join(merr, g.runner.Outcome(rctx, rep))
 }

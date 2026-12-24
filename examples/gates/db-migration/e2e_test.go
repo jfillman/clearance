@@ -213,29 +213,34 @@ type target interface {
 	check(t *testing.T, sql string) (int, bool)
 }
 
-// fakeTarget is a shell script that stands in for Flyway: `info` lists the migrations of ./migrations with the state
-// Pending unless ./.applied names the file; `migrate` appends the pending files to ./.applied.
+// fakeTarget is a shell script that stands in for Flyway: `info` lists the migrations of its -locations with the state
+// Pending unless $FAKE_APPLIED names the file; `migrate` appends the pending files to it.
 type fakeTarget struct{ dir string }
 
 const fakeFlyway = `#!/bin/sh
+loc=
+for a in "$@"; do case "$a" in -locations=filesystem:*) loc=${a#-locations=filesystem:};; esac; done
+[ -n "$loc" ] || { echo "fake flyway: no -locations" >&2; exit 2; }
 case "$1" in
 info)
   printf '{"url": "jdbc:postgresql://db/app?password=hunter2", "migrations": ['
   sep=
-  for f in migrations/*.sql; do
+  for f in "$loc"/*.sql; do
     b=$(basename "$f"); v=${b#V}; v=${v%%__*}
-    st=Pending; if grep -qx "$b" .applied 2>/dev/null; then st=Success; fi
+    st=Pending; if grep -qx "$b" "$FAKE_APPLIED" 2>/dev/null; then st=Success; fi
     printf '%s{"category": "Versioned", "version": "%s", "description": "d", "state": "%s", "filepath": "/ci/%s"}' "$sep" "$v" "$st" "$b"
     sep=,
   done
   printf ']}\n';;
 migrate)
-  for f in migrations/*.sql; do b=$(basename "$f"); grep -qx "$b" .applied 2>/dev/null || echo "$b" >> .applied; done;;
+  for f in "$loc"/*.sql; do b=$(basename "$f"); grep -qx "$b" "$FAKE_APPLIED" 2>/dev/null || echo "$b" >> "$FAKE_APPLIED"; done;;
 *) echo "fake flyway: $1" >&2; exit 2;;
 esac
 `
 
-func (f fakeTarget) env() []string { return nil }
+func (f fakeTarget) env() []string {
+	return []string{"FAKE_APPLIED=" + filepath.Join(f.dir, ".applied")}
+}
 func (f fakeTarget) applied(t *testing.T, version string) bool {
 	b, _ := os.ReadFile(filepath.Join(f.dir, ".applied"))
 	return regexp.MustCompile(`(?m)^V` + version + `__`).Match(b)
@@ -249,7 +254,7 @@ type pgTarget struct{ db string }
 
 func (p pgTarget) env() []string {
 	return []string{"FLYWAY_URL=jdbc:postgresql://" + os.Getenv("DBMIG_PG_ADDR") + "/" + p.db, "FLYWAY_USER=" + os.Getenv("DBMIG_PG_USER"),
-		"FLYWAY_PASSWORD=" + os.Getenv("DBMIG_PG_PASSWORD"), "FLYWAY_LOCATIONS=filesystem:migrations"}
+		"FLYWAY_PASSWORD=" + os.Getenv("DBMIG_PG_PASSWORD")}
 }
 
 func (p pgTarget) psql(t *testing.T, db, sql string) string {
@@ -397,7 +402,7 @@ func gates(c *core) []gate {
 	return []gate{
 		{name: "cli", refusal: "the bound files changed since the hold", start: func(t *testing.T, bin, dir string, tg target, head string) *proc {
 			args := append([]string{"gate", "run", "--config", "gate.yaml", "--dir", ".clearance-gate", "--scope", "db-cli", "--wait-timeout", "3m"}, commonFlags(c.url, head)...)
-			return start(t, bin, dir, tg, "clearance", append(args, "--", "flyway", "migrate")...)
+			return start(t, bin, dir, tg, "clearance", append(args, "--", "db-migration-scan", "-apply")...)
 		}},
 		{name: "go", refusal: "the migrations changed since the hold", start: func(t *testing.T, bin, dir string, tg target, head string) *proc {
 			return start(t, bin, dir, tg, "db-migration-gate", "-url", c.url, "-token-file", ".token", "-provider", "db-migration-go", "-outbox", t.TempDir(),
