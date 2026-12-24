@@ -10,6 +10,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/observe"
 	"github.com/jfillman/clearance/internal/store"
 )
 
@@ -26,8 +27,9 @@ const (
 
 // carry picks the records the packet carries in full: every record from the first to the last in the window (so the
 // chain's prev_hash links between them can be rechecked), and, beside them, the records outside that range the
-// packet's statements read (the last health record before the window of each feed, and the assessments,
-// resolutions and verifications of the window's observations), so a verifier can rebuild the coverage statement from the file alone.
+// packet's statements read (the last health record before the window of each feed, the core's flips still in force
+// there, and the assessments, resolutions and verifications of the window's observations), so a verifier can rebuild the
+// coverage statement from the file alone.
 func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	seqs := map[int64]bool{}
 	if lo >= 0 {
@@ -36,6 +38,7 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 		}
 	}
 	lastHealth := map[string]int64{}
+	health := map[string][]Record{} // by scope: the health records a statement is built from
 	for _, r := range b.c.records {
 		tool, seq := str(r, "tool"), seqOf(r)
 		if !isObserved(tool) || !b.scopeWanted(str(r, "scope")) {
@@ -46,6 +49,9 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 		}
 		switch tool {
 		case evidence.KindHealth:
+			if sc := str(r, "scope"); b.ts(r) < b.to {
+				health[sc] = append(health[sc], r)
+			}
 			if b.ts(r) < b.from {
 				lastHealth[str(r, "scope")+"\x00"+str(obj(r, "source"), "name")] = seq
 			}
@@ -60,6 +66,12 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	}
 	for s := range b.extra {
 		seqs[s] = true
+	}
+	// A flip the core wrote holds until the collector reports healthy, however many records come in between.
+	for _, h := range health {
+		for _, s := range observe.FlipRecords(h, func(seq int64) bool { return seqs[seq] }) {
+			seqs[s] = true
+		}
 	}
 	order := make([]int64, 0, len(seqs))
 	for s := range seqs {
