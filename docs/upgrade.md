@@ -587,7 +587,7 @@ plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not aff
 does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
 (default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.
 
-## 0.77.0: an opted-in namespace is reported on before its first clear
+## 0.76.0: an opted-in namespace is reported on before its first clear
 
 With the opt-in on, the Argo CD agent's exception scan now watches every in-cluster namespace an Application opts into (the
 annotation or the gate rule) that the agent is configured for, from the opt-in, not only from the namespace's first clear. The
