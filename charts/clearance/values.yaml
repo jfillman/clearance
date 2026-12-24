@@ -787,6 +787,13 @@ web:
   # CLEARANCE_WEB_API_URL and _CORE_URL: "" is this release's api and core Services (needs api.enabled).
   apiURL: ""
   coreURL: ""
+  # A private CA for the web UI's calls to the core and the api. With tls.plainHttp false the web UI calls both over https and needs it:
+  # set caConfigMap to a ConfigMap in this namespace holding the CA certificate that signed the core's and the api's certificates,
+  # under caKey (how to get it: the slack.tls comment and docs/tls.md). It is mounted and read as CLEARANCE_CA_FILE. Only the calls to
+  # the core and the api trust it; the people IdP and the gateway keep the system roots. Empty: the system roots only.
+  tls:
+    caConfigMap: ""
+    caKey: ca.crt
   # CLEARANCE_WEB_GATEWAY_URL: the AI gateway's person controls. Empty: /api/gateway/* does not exist.
   gatewayURL: ""
   # Optional limits (Go durations / numbers); "" keeps the server's default (docs/web.md).
@@ -1116,8 +1123,8 @@ tls:
   enabled: false
   port: 8443
   # true: serve plain http on 8080 too (rollout). false: no plain listener, the Service and the probes use https only.
-  # Refused while web, grc or an HTTPRoute is on (they call over plain http). slack is allowed once slack.tls.caConfigMap is set (it then
-  # calls over https); without it slack is refused too.
+  # Refused while grc or an HTTPRoute is on (they call over plain http). slack and web are allowed once slack.tls.caConfigMap and
+  # web.tls.caConfigMap are set (they then call over https); without the CA the chart refuses.
   plainHttp: true
   certManager:
     # Create the Certificates. false: use tls.existingSecrets (kubernetes.io/tls Secrets you manage another way).

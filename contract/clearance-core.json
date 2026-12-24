@@ -470,6 +470,155 @@
         },
         "type": "object"
       },
+      "DecideForeignAction": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "properties": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignArgs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "DecideForeignArgs": {
+        "additionalProperties": true,
+        "properties": {
+          "args": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "args_truncated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gateway": {}
+        },
+        "type": "object"
+      },
+      "DecideForeignEntity": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DecideForeignRequest": {
+        "additionalProperties": true,
+        "anyOf": [
+          {
+            "properties": {
+              "resource": {
+                "properties": {
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "resource"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "properties": {
+                  "name": {
+                    "maxLength": 128,
+                    "pattern": "^(initialize|ping|tools/list|notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecideForeignAction"
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignArgs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resource": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignEntity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/DecideForeignSubject"
+          }
+        },
+        "required": [
+          "action",
+          "subject"
+        ],
+        "type": "object"
+      },
+      "DecideForeignSubject": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "DecideGrant": {
         "properties": {
           "agent": {
@@ -2118,6 +2267,12 @@
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
           },
+          "granted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "head": {
             "type": "string"
           },
@@ -2887,6 +3042,47 @@
           "backend",
           "key",
           "name"
+        ],
+        "type": "object"
+      },
+      "GrantReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "GrantReportResult": {
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "integer"
+          },
+          "holding": {
+            "type": "integer"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster",
+          "granted",
+          "holding",
+          "pending"
         ],
         "type": "object"
       },
@@ -5576,6 +5772,12 @@
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
           },
+          "granted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "head": {
             "type": "string"
           },
@@ -5666,7 +5868,7 @@
   "info": {
     "description": "The Go core's HTTP API (internal/server). Generated by tools/contract from the route table and the Go types; do not edit. Decision ids are evidence seqs; CLEARANCE_PROVIDERS registers the providers that may evaluate and record.",
     "title": "Clearance core",
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -5728,7 +5930,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecideEvaluationRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecideEvaluationRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DecideForeignRequest"
+                  }
+                ],
+                "description": "Either shape. The native one (DecideEvaluationRequest) is closed: the core decodes it strictly and refuses an unknown member. The foreign one (DecideForeignRequest) is open: the core ignores a member it does not know, so a body that mixes both is accepted from a provider registered with profile foreign. The core reads the body by the provider's profile, not by its shape."
               }
             }
           },
@@ -7528,6 +7738,121 @@
         "summary": "The Clearance GitHub App's webhook: verified by its signature, queued, answered at once.",
         "x-clearance-auth": "github-signature",
         "x-clearance-max-body": 26214400
+      }
+    },
+    "/v1/grant-reports/{cluster}": {
+      "put": {
+        "operationId": "reportGranted",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantReportResult"
+                }
+              }
+            },
+            "description": "what was taken, and what is still pending"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is not valid (strict decoding, or a field the route refuses)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no bearer token, or one the authenticator refused"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the caller may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no such resource"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is over the route's cap"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the store could not record it: treat as unreachable (fail closed)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The change ids a cluster's agent has granted: cleared changes whose objects an active, valid grant now lists. The set replaces the cluster's earlier one. GET /v1/clearances/{id} answers granted: true for a change in it, which the PreSync wait Job waits for before it lets Argo CD sync. The answer lists the cluster's cleared changes not yet reported (pending) and how many are held for people (holding), so the agent can run its grant pass at once. Writes no record. Only a provider whose `protection` list pairs the caller's principal with this cluster.",
+        "x-clearance-auth": "provider",
+        "x-clearance-max-body": 1048576
       }
     },
     "/v1/keys": {
