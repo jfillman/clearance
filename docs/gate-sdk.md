@@ -45,7 +45,7 @@ verifier.
 | Canonical hashing | `Canonical`, `CanonicalJSON`, `ItemDigest`, `FactsDigest`, `Root` (the `merkle/1` root), `Description.ProveItem` and `VerifyItem`, held to `schemas/vectors/` byte for byte |
 | Registering | `Runner.Register`: `POST /v1/clearances` |
 | Waiting | `Runner.Wait`: the resumable long-poll; a timeout or a lost connection is never a decision |
-| The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target and root |
+| The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target, root and repository |
 | The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built)) |
 | Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
 | The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier, or for every tier with a pin or `RequireToken` |
@@ -198,8 +198,9 @@ report the core refuses during the same flush is moved to `rejected/`, not named
 described: the signature (against the trusted keys, below), the issuer (`Config.Issuer`, default `clearance`), expiry
 with 30 s leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id,
 the commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
-for a kind loaded from a pack, `plan_digest` for `terraform-plan`). No token is `ErrNoToken`. `Run` calls it for
-every cleared change.
+for a kind loaded from a pack, `plan_digest` for `terraform-plan`), and the repository (compared without case). No
+token is `ErrNoToken`. `Run` calls it for every cleared change. The `Grant`'s tier is the token's: `Run` refuses a
+change whose answered tier is not the one its token is signed for.
 
 **The trusted keys** (Beta, SDK-19, [trust-model.md](gate/trust-model.md)). Without a pin they are the keys the core
 serves at `GET /v1/keys`: a substituted core could serve its own. `Config.TrustedKeys` (read with

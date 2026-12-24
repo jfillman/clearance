@@ -254,7 +254,7 @@ type Gate interface {
 
 type Grant struct {
 	ChangeID string // "" when the change was never registered
-	Tier     int    // -1 when the tier is unknown
+	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
 	// Claims are the verified token's claims; nil when Degraded.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
@@ -456,11 +456,12 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
     against the trusted keys and against what the gate described: the signature,
     the issuer, expiry, the nonce (the one the core served beside it), the
     change id, the commit, the target (scope, environment, app), the subject's
-    kind and its root (tree_root for manifest-tree and for a kind loaded from
-    a pack, plan_digest for terraform-plan). The trusted keys are the pinned
-    ones when Config pins any (a token from another key is ErrUnpinnedKey),
-    else the core's (GET /v1/keys). No token is ErrNoToken. Any error means:
-    do not act on this change.
+    kind and its root (tree_root for manifest-tree and for a kind loaded from a
+    pack, plan_digest for terraform-plan) and the repository (the description's,
+    compared without case, as the core keeps it in lower case). The trusted
+    keys are the pinned ones when Config pins any (a token from another key is
+    ErrUnpinnedKey), else the core's (GET /v1/keys). No token is ErrNoToken.
+    Any error means: do not act on this change.
 
 func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, error)
     Wait waits for changeID to leave the holding state and returns its answer,
