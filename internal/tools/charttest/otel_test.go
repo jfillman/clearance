@@ -47,11 +47,13 @@ func TestOtelExportRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		"no endpoint":       {[]string{"--set", "otelExport.endpoint="}, "otelExport.endpoint is required"},
-		"no api":            {[]string{"--set", "api.enabled=false"}, "needs api.enabled"},
-		"a bare host":       {[]string{"--set", "otelExport.endpoint=collector:4318"}, "endpoint"},
-		"an unknown key":    {[]string{"--set", "otelExport.replicas=2"}, "replicas"},
-		"an https-only api": {[]string{"--set", "tls.enabled=true", "--set", "tls.plainHttp=false", "--set", "tls.certManager.enabled=true", "--set", "web.enabled=false"}, "otelExport"},
+		"no endpoint":             {[]string{"--set", "otelExport.endpoint="}, "otelExport.endpoint is required"},
+		"no api":                  {[]string{"--set", "api.enabled=false"}, "needs api.enabled"},
+		"a bare host":             {[]string{"--set", "otelExport.endpoint=collector:4318"}, "endpoint"},
+		"a credential in the URL": {[]string{"--set", "otelExport.endpoint=http://user:pw@collector:4318"}, "endpoint"},
+		"a query":                 {[]string{"--set", "otelExport.endpoint=http://collector:4318?key=k"}, "endpoint"},
+		"an unknown key":          {[]string{"--set", "otelExport.replicas=2"}, "replicas"},
+		"an https-only api":       {[]string{"--set", "tls.enabled=true", "--set", "tls.plainHttp=false", "--set", "tls.certManager.enabled=true", "--set", "web.enabled=false"}, "otelExport"},
 	} {
 		out, err := helm(t, append([]string{"-f", valuesFile("otel-values.yaml")}, c.args...)...)
 		if err == nil || !strings.Contains(out+err.Error(), c.want) {

@@ -41,7 +41,7 @@ otelExport:
 | `otelExport.enabled` | `false` | Deploys one replica, its service account and volume, and makes the account an auditor. With it off the chart renders as it did without these values. Needs `api.enabled`. |
 | `otelExport.endpoint` | | Required. The OTLP/HTTP receiver's base URL; spans go to `<endpoint>/v1/traces`. No user, query or fragment. |
 | `otelExport.headersSecret` | `""` | A Secret whose key `headers` holds `OTEL_EXPORTER_OTLP_HEADERS`: `name=value` pairs separated by commas. |
-| `otelExport.caConfigMap` | `""` | A ConfigMap whose key `ca.crt` signed the receiver's certificate. Empty: the system's roots. |
+| `otelExport.caConfigMap` | `""` | The OTLP receiver's CA (not Clearance's own, which is what a `caConfigMap` under `tls` names): a ConfigMap whose key `ca.crt` signed the receiver's certificate. Empty: the system's roots. |
 | `otelExport.image.{repository,tag,digest}` | | The `clearance-otel` image of the chart's release. |
 | `otelExport.persistence.{size,storageClass,accessMode}` | `1Gi`, `""`, `ReadWriteOnce` | The volume that keeps the position. |
 | `otelExport.resources` | 25m, 32Mi, limit 128Mi | |
@@ -66,7 +66,7 @@ observations and everything else give no span.
   a record sent twice gives the same span.
 - **Time.** Start and end are both the record's `ts`, to the second. **The span marks when the decision was recorded,
   not how long it took**: a record holds no duration.
-- **Name and kind.** `execute_tool <tool>` for a tool call, else `clearance.decision`. Kind `INTERNAL`.
+- **Name and kind.** `execute_tool <tool>` when the record names a tool (below), else `clearance.decision`. Kind `INTERNAL`.
 - **Status.** Unset. A denial is an attribute, not an error: the decision point did its job.
 - **Resource.** `service.name` is `clearance-otel`.
 - **Sampling.** Every decision is sent, whatever the parent's sampled flag says.
@@ -91,9 +91,14 @@ They were read in `open-telemetry/semantic-conventions-genai` at commit `984cd33
 | `gen_ai.tool.name` | The record's `tool`, on a tool call's span. |
 | `gen_ai.agent.name` | The record's `agent`, when it has one. |
 
-A record whose `tool` is `model.call`, `session.open` or `foreign.unparsable` gets no operation and no tool name: the
-record does not say which model operation a model call was, opening a session invokes nothing, and an unreadable
-request named no tool.
+Some records name no tool. Their span is `clearance.decision`, with no operation and no tool name:
+
+- `model.call`, `session.open` and `foreign.unparsable`: the record does not say which model operation a model call was,
+  opening a session invokes nothing, and an unreadable request named no tool.
+- Under the foreign profile, an MCP protocol method: `initialize`, `ping`, `tools/list` and `notifications/*`.
+- A foreign record with no tier: a refusal made before the policy ran. Its `tool` is whatever resource id the caller
+  sent, so the value is left out. That also leaves out the name of a real tool refused this way (an unknown agent, for
+  example).
 
 ## What is never sent
 
@@ -112,12 +117,25 @@ about, so treat the receiver as a place that learns which agents called which to
 - **Partly rejected.** When the receiver accepts a request and rejects some of its spans (an OTLP partial success), the
   exporter logs it and moves on: OTLP says not to resend it.
 - **A record it cannot map** is logged by its seq and skipped.
+- **A record the receiver refuses.** An answer of 400 or 413 is about what was sent: the batch is split in halves and
+  sent again until the refused record is alone. That one is logged by its seq, skipped and counted (`refused_total`,
+  from the last start), and the rest is delivered. Any other refusal (401, 403, 404, 429, any 5xx) is retried whole and
+  the position holds.
+- **Gaps and unknown schemas.** A jump in `seq` on the stream is logged (the expected and the received seq). So is a
+  `schema` the exporter does not know; the record is still read.
 
 ## Limits
 
 - One replica. While it is down no spans are sent; it catches up when it returns.
 - A request the receiver keeps refusing (a wrong header, a wrong path) holds the position until it is fixed. Watch the
   log.
+- A receiver that answers 400 or 413 to everything has every record skipped, one by one, and the position moves past
+  them. Watch the log for `it is skipped`; those spans are sent again only if the position is put back.
+- A rule, tool or agent name over 256 bytes is cut between characters and ends with `...(cut)`.
+- The records waiting to be exported are bounded at 8 MiB and one request's records at 4 MiB, as well as by 200
+  records.
+- Of a refusal, the log holds the status and the first 256 bytes of the receiver's answer.
+- The endpoint takes no user, query or fragment: a credential goes in `otelExport.headersSecret`.
 - Turning `otelExport.enabled` off deletes the volume claim, so turning it on again starts at the head.
 - After the database is restored to an earlier point, the saved position can be ahead of the chain, and decisions
   recorded below it are not sent. Delete the position file (or the claim) to start at the head again.

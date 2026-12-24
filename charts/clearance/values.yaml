@@ -987,8 +987,8 @@ otelExport:
   # The name of a Secret in this namespace whose key `headers` holds OTEL_EXPORTER_OTLP_HEADERS (name=value pairs,
   # comma-separated), for a receiver that wants a credential. Empty: no extra header.
   headersSecret: ""
-  # The name of a ConfigMap in this namespace whose key `ca.crt` holds the CA that signed the receiver's certificate.
-  # Empty: the system's roots.
+  # The OTLP receiver's CA, not Clearance's own (which is what a caConfigMap under `tls` names): a ConfigMap in this
+  # namespace whose key `ca.crt` holds the CA that signed the receiver's certificate. Empty: the system's roots.
   caConfigMap: ""
   image:
     # Empty: <global.imageRegistry, default ghcr.io>/jfillman/clearance-otel. A value here is used as written.

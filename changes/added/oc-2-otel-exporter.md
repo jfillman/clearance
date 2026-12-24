@@ -3,5 +3,6 @@
   stream and sends a span for each runtime decision over OTLP/HTTP, with attributes built from an allowlist (the
   `clearance.*` names and the GenAI conventions' operation, tool and agent names; never `reason`, `intent`,
   `business_ref`, `principal` or arguments). The chart deploys it with `otelExport.enabled` (default `false`), which
-  adds its service account to `CLEARANCE_API_AUDITORS`: **it can read all evidence**.
+  adds its service account to `CLEARANCE_API_AUDITORS`: **it can read all evidence**. Names over 256 bytes are cut, and
+  a record the receiver refuses with 400 or 413 is skipped, logged by its seq and counted.
   [docs/core/otel.md](docs/core/otel.md).
