@@ -48,7 +48,7 @@ verifier.
 | The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target and root |
 | The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built)) |
 | Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
-| The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier |
+| The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier, or for every tier with a pin or `RequireToken` |
 | Reports | `OutOfBand`, `Drift`, `UntracedApply`, `DigestMismatch` (`deploy.exception`) and `deploy.degraded`, through a durable outbox |
 
 ## A gate, end to end
@@ -119,10 +119,12 @@ start. When the core is still unreachable:
 | The gate knows | Action |
 | --- | --- |
 | no tier (the core never answered the registration) | **hold** |
-| the tier | the stricter of the gate's configured action for the tier (`Config.Outage`) and the change's own `outage` from the core |
+| any tier, and the gate pins the core's key or sets `RequireToken` | **hold**: the tier is the core's word, which no token has signed yet ([trust-model.md](gate/trust-model.md#when-the-core-does-not-answer)) |
+| the tier, with neither setting | the stricter of the gate's configured action for the tier (`Config.Outage`) and the change's own `outage` from the core |
 
 `Config.Outage` starts from the platform baseline (tiers 0 and 1 `allow-and-record`, tiers 2 and 3 `hold`) and may
-only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`. An action the gate does not know holds.
+only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`, and so is `allow-and-record` for
+any tier beside a pin or `RequireToken`. An action the gate does not know holds.
 
 Only a change the core has not refused may land under the rule: one it last said was `holding`, or `cleared` with the
 token not read yet. The tier is the one the core last gave: when it re-classified the change while it held, the new
