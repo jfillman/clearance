@@ -428,6 +428,9 @@ func (t *tx) AppendSyncBatch(ctx context.Context, b store.SyncBatch) error {
 SELECT $1, s, h, t, r FROM unnest($2::bigint[], $3::text[], $4::text[], $5::bytea[]) AS x(s, h, t, r)`, b.Stream, seqs, hashes, tools, raws); err != nil {
 			return fmt.Errorf("pg: sync records: %w", err)
 		}
+		if err := t.indexSyncBatch(ctx, cur, b.Records); err != nil {
+			return err
+		}
 	}
 	if a := b.Attestation; a != nil {
 		if _, err := t.tx.Exec(ctx, `INSERT INTO clearance_sync_attestations (stream, n, note, proof) VALUES ($1, $2, $3, $4) ON CONFLICT (stream, n) DO NOTHING`,

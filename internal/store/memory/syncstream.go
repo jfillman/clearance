@@ -21,6 +21,7 @@ var (
 type memStream struct {
 	meta store.SyncStream
 	recs []store.SyncRecord
+	idx  []store.SyncIndexRow // the rows of the first len(idx) records (syncindex.go)
 	cps  []store.SyncCheckpoint
 	atts []store.SyncAttestation
 }
@@ -351,9 +352,13 @@ func (t *tx) AppendSyncBatch(ctx context.Context, b store.SyncBatch) error {
 		return err
 	}
 	now := time.Now().UTC()
+	level := len(m.idx) == len(m.recs)
 	for _, r := range b.Records {
 		r.Raw, r.ReceivedAt = bytes.Clone(r.Raw), now
 		m.recs = append(m.recs, r)
+		if level {
+			m.idx = append(m.idx, store.IndexSyncRecord(r))
+		}
 	}
 	m.meta.HeadCount, m.meta.HeadHash = b.HeadCount, b.HeadHash
 	m.meta.Frontier = slices.Clone(b.Frontier)
