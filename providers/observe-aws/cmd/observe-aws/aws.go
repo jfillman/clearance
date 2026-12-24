@@ -25,7 +25,7 @@ type roleConfig struct {
 func (r roleConfig) set() bool { return r != roleConfig{} }
 
 var (
-	iamRole       = regexp.MustCompile(`^arn:aws(?:-[a-z]+)*:iam::([0-9]{12}):role/[A-Za-z0-9_+=,.@/-]+$`)
+	iamRole       = regexp.MustCompile(`^arn:(aws(?:-[a-z]+)*):iam::([0-9]{12}):role/[A-Za-z0-9_+=,.@/-]+$`)
 	externalChars = regexp.MustCompile(`^[A-Za-z0-9_+=,.@:/-]+$`)
 )
 
@@ -47,8 +47,16 @@ func (r roleConfig) check(name, account string) error {
 	if m == nil {
 		return fmt.Errorf("%s.roleARN is not an IAM role ARN (arn:aws:iam::<account>:role/<name>): %q", name, r.RoleARN)
 	}
-	if account != "" && m[1] != account {
-		return fmt.Errorf("%s.roleARN is in account %s, not in account %s, the one observed", name, m[1], account)
+	// The endpoints end in .amazonaws.com (not China's .com.cn), and a trail's buckets are matched as arn:aws:s3 (not
+	// GovCloud's arn:aws-us-gov): a role elsewhere would be accepted and never read right.
+	if m[1] != "aws" {
+		return fmt.Errorf("%s.roleARN is in the AWS partition %s, which the collector does not support: only aws, the commercial Regions, is", name, m[1])
+	}
+	if account != "" && m[2] != account {
+		return fmt.Errorf("%s.roleARN is in account %s, not in account %s, the one observed", name, m[2], account)
+	}
+	if r.ExternalID == m[2] {
+		return fmt.Errorf("%s.externalId is the account's own id, which anyone can guess: use a random value", name)
 	}
 	return nil
 }
@@ -73,6 +81,9 @@ func newAWSClients(fc *fileConfig, hc *http.Client, now func() time.Time) (*awsC
 	}
 	if fc.TrailReader.set() && envTrailRole != "" {
 		return nil, errors.New("trailReader and OBSERVE_TRAIL_ROLE_ARN (aws.trailRoleARN) are both set: they are two ways to read the logging account, keep one")
+	}
+	if fc.TrailReader.set() && fc.TrailBucket == "" {
+		return nil, errors.New("trailReader is set without trailBucket (trail.bucket): there is no S3 trail to read with it")
 	}
 	client := func(region string, creds detect.CredSource) *detect.AWS {
 		return &detect.AWS{Region: region, Creds: creds, HTTP: hc, Now: now}

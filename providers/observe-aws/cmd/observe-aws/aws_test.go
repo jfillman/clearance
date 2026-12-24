@@ -496,6 +496,7 @@ func TestOneAssumePerRoleAndBothSessionsRenewed(t *testing.T) {
 	if got := f.stsCalls(); len(got) != 2 {
 		t.Fatalf("refreshed early: %v", actions(got))
 	}
+	before := len(f.reads())
 	f.now = f.now.Add(time.Second)
 	pass()
 	got := f.stsCalls()
@@ -504,6 +505,20 @@ func TestOneAssumePerRoleAndBothSessionsRenewed(t *testing.T) {
 	}
 	if got[3].key == got[1].key || got[3].badSig {
 		t.Fatal("the second AssumeRole was not signed with the renewed own session")
+	}
+	// The fake numbers its sessions: 1 own, 2 reader, 3 own renewed, 4 reader renewed.
+	reads := f.reads()
+	if len(reads) != before+before/2 {
+		t.Fatalf("%d reads before the renewal and %d after, want each pass to read the same", before, len(reads)-before)
+	}
+	for i, c := range reads {
+		want := "ASIA2"
+		if i >= before {
+			want = "ASIA4"
+		}
+		if c.key != want || c.badSig || f.who[c.key] != readerRole {
+			t.Errorf("read %d (%s at %s) was signed with %s of %q (bad signature %t), want %s", i, c.action, c.host, c.key, f.who[c.key], c.badSig, want)
+		}
 	}
 }
 
@@ -590,6 +605,19 @@ func TestReaderSettingsRefusedAtStart(t *testing.T) {
 		"trail: no role":            {func(c *fileConfig) { c.TrailReader.ExternalID = trailExtID }, "trailReader.externalId is set without trailReader.roleARN"},
 		"trail: not a role": {func(c *fileConfig) { c.TrailReader = roleConfig{RoleARN: "x", ExternalID: trailExtID} },
 			"trailReader.roleARN is not an IAM role ARN"},
+		"China": {func(c *fileConfig) { c.Reader.RoleARN = "arn:aws-cn:iam::111122223333:role/r" },
+			"reader.roleARN is in the AWS partition aws-cn, which the collector does not support"},
+		"GovCloud": {func(c *fileConfig) { c.Reader.RoleARN = "arn:aws-us-gov:iam::111122223333:role/r" },
+			"reader.roleARN is in the AWS partition aws-us-gov, which the collector does not support"},
+		"trail: China": {func(c *fileConfig) {
+			c.TrailReader = roleConfig{RoleARN: "arn:aws-cn:iam::444455556666:role/t", ExternalID: trailExtID}
+		}, "trailReader.roleARN is in the AWS partition aws-cn"},
+		"external id is the account": {func(c *fileConfig) { c.Reader.ExternalID = "111122223333" }, "reader.externalId is the account's own id"},
+		"trail: external id is the account": {func(c *fileConfig) {
+			c.TrailBucket, c.TrailReader = "trail-bucket", roleConfig{RoleARN: trailRole, ExternalID: "444455556666"}
+		}, "trailReader.externalId is the account's own id"},
+		"trail: no bucket": {func(c *fileConfig) { c.TrailReader = roleConfig{RoleARN: trailRole, ExternalID: trailExtID} },
+			"trailReader is set without trailBucket"},
 		"both trail roles": {func(c *fileConfig) {
 			c.TrailReader = roleConfig{RoleARN: trailRole, ExternalID: trailExtID}
 			os.Setenv("OBSERVE_TRAIL_ROLE_ARN", trailRole)
@@ -606,11 +634,11 @@ func TestReaderSettingsRefusedAtStart(t *testing.T) {
 			noSecrets(t, "the refusal", err.Error())
 		})
 	}
-	// The longest and the shortest id, every allowed character, and a role with a path in another partition.
+	// The longest and the shortest id, every allowed character, and a role with a path.
 	f := newFake(t)
 	for _, id := range []string{"ab", strings.Repeat("x", 1224), "A9_+=,.@:/-"} {
 		fc := withReader()
-		fc.Reader = roleConfig{RoleARN: "arn:aws-us-gov:iam::111122223333:role/path/observe+reader", ExternalID: id}
+		fc.Reader = roleConfig{RoleARN: "arn:aws:iam::111122223333:role/path/observe+reader", ExternalID: id}
 		if _, err := newAWSClients(fc, f.client(), f.clock); err != nil {
 			t.Error(err)
 		}

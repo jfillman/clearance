@@ -278,6 +278,20 @@ func TestObserveAWSReaderRefusals(t *testing.T) {
 		"trail: no role":        {[]string{"aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN="}, "aws.trailReader.externalId is set without"},
 		"trail: not a role":     {[]string{"aws.trailReader.roleARN=t", "aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN="}, "aws.trailReader.roleARN is not an IAM role ARN"},
 		"both trail roles":      {[]string{trail, "aws.trailReader.externalId=ext-id-value"}, "aws.trailReader and aws.trailRoleARN are both set"},
+		"China": {[]string{"aws.reader.roleARN=arn:aws-cn:iam::111122223333:role/r", "aws.reader.externalId=ext-id-value"},
+			"aws.reader.roleARN is in the AWS partition aws-cn, which the collector does not support"},
+		"GovCloud": {[]string{"aws.reader.roleARN=arn:aws-us-gov:iam::111122223333:role/r", "aws.reader.externalId=ext-id-value"},
+			"aws.reader.roleARN is in the AWS partition aws-us-gov, which the collector does not support"},
+		"trail: China": {[]string{"aws.trailReader.roleARN=arn:aws-cn:iam::444455556666:role/t", "aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN="},
+			"aws.trailReader.roleARN is in the AWS partition aws-cn"},
+		"external id is the account":        {[]string{reader, "aws.reader.externalId=111122223333"}, "aws.reader.externalId is the account's own id"},
+		"trail: external id is the account": {[]string{trail, "aws.trailReader.externalId=444455556666", "aws.trailRoleARN="}, "aws.trailReader.externalId is the account's own id"},
+		"trail: no bucket": {[]string{trail, "aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN=", "trail.bucket="},
+			"aws.trailReader is set without trail.bucket"},
+		"misspelt reader":         {[]string{"aws.readers.roleARN=x"}, "aws.readers is not a value of this chart"},
+		"misspelt reader case":    {[]string{"aws.Reader.roleARN=x"}, "aws.Reader is not a value of this chart"},
+		"misspelt trail reader":   {[]string{"aws.trailReaders.roleARN=x"}, "aws.trailReaders is not a value of this chart"},
+		"misspelt trail role ARN": {[]string{"aws.trailReaderRoleARN=x"}, "aws.trailReaderRoleARN is not a value of this chart"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			args := []string{"-f", observeAWSMinimal}
@@ -293,5 +307,9 @@ func TestObserveAWSReaderRefusals(t *testing.T) {
 	longest := strings.Repeat("x", 1224)
 	if out, err := observeHelm(t, "-f", observeAWSMinimal, "--set-string", reader, "--set-string", "aws.reader.externalId="+longest); err != nil {
 		t.Errorf("the longest external id is refused: %s", out)
+	}
+	// aws stays open: another unknown key renders, as before.
+	if out, err := observeHelm(t, "-f", observeAWSMinimal, "--set-string", "aws.note=x"); err != nil {
+		t.Errorf("an unrelated key under aws is refused: %s", out)
 	}
 }

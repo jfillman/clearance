@@ -52,12 +52,13 @@ aws:
   # Beta. A role in the observed account that aws.roleARN's session assumes (sts:AssumeRole), so the observed account trusts a
   # role and not this cluster's identity provider. Every read of the account then uses it. externalId is required with it: one
   # random value for each account, which you generate and the account's owner puts in the role's trust policy (sts:ExternalId).
+  # The account's own id is refused. Only the aws partition is supported: no GovCloud and no China.
   # It is an identifier, not a secret, and needs no Secret. The image must be this chart's release or newer: an older one
   # ignores this and reads with its own identity. docs/observe-aws.md, "Onboarding an account".
   reader:
     roleARN: ""
     externalId: ""
-  # Beta. The same for the logging account, instead of trailRoleARN.
+  # Beta. The same for the logging account, instead of trailRoleARN. Needs trail.bucket.
   trailReader:
     roleARN: ""
     externalId: ""
