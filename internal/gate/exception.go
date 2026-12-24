@@ -9,8 +9,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Provider reports the gate acts on (C-6), written through POST /v1/records by a registered deployment-gate

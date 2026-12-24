@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Token and grant-feed verification against the core's keys (GET /v1/keys). The key set is cached for keyTTL; a

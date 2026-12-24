@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 const chartSHA2 = "d8f957b2222222222222222222222222222222bb"

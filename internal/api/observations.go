@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // The observation reads (O-1): clearance.evidence/v1.1's observation records by scope, the health of the feeds

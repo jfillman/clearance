@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Client talks to clearance-api (reads) and the core (writes) as this service's own principal: its projected

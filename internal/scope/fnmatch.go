@@ -1,6 +1,6 @@
 package scope
 
-import "github.com/jfillman/clearance/internal/pycompat"
+import "clearancehq.dev/clearance/internal/pycompat"
 
 // FnmatchCase is Python's fnmatch.fnmatchcase(name, pat) (pycompat.FnmatchTranslate), through this cache.
 func (c *Globs) FnmatchCase(name, pat string) bool {

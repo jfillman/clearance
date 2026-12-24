@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 // metric is the value of the series line `name` (labels included) in the service's metrics; -1 when absent.

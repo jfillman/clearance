@@ -11,7 +11,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 // charts/clearance-observe-aws (O-4): the collector's chart renders a read-only, no-stored-credential Deployment.

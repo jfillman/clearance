@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 func TestParseCallMeta(t *testing.T) {

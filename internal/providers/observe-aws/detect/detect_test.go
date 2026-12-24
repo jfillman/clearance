@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 var t0 = time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)

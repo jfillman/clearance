@@ -12,7 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // gateAPIApp is gate-api's Application as the generic tests describe it (see genericConfig): the airframe chart

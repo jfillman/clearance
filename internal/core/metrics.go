@@ -3,9 +3,9 @@ package core
 import (
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/runtimemetrics"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/runtimemetrics"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // MetricsHandler serves the core's numbers as Prometheus text: the Go runtime's memory and goroutines, the verify-progress

@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/receiver"
 )
 
 // Check names, as they appear in the health record.

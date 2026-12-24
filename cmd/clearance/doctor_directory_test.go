@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/cli"
 )
 
 func TestDoctorDirectory(t *testing.T) {

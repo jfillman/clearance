@@ -20,10 +20,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/review"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // fixtures are every definition fixture: the shipped ones and this package's, whose profile carries a platform's own

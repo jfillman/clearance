@@ -1,0 +1,27 @@
+name: vanity-fetch
+# SEP-19: the module path is clearancehq.dev/clearance, served by the import page on the clearancehq.dev apex
+# (`<meta name="go-import" ...>`). This job fetches the module through that path at the commit under test, the way a
+# consumer's `go get` does, so a broken or missing import page fails a pull request instead of a release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  vanity-fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - name: Fetch the module through the vanity path
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GOPROXY: direct
+          GONOSUMDB: clearancehq.dev
+          GOFLAGS: -mod=mod
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          go list -m "clearancehq.dev/clearance@${SHA}"

@@ -22,16 +22,16 @@ import (
 	f_note "github.com/transparency-dev/formats/note"
 	"golang.org/x/mod/sumdb/note"
 
-	"github.com/jfillman/clearance/internal/assurance"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/sampling"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/assurance"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // P-2 fixtures: a 30-day lab chain with real witnessed checkpoint, built into a packet, published to a real core over

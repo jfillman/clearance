@@ -14,8 +14,8 @@ import (
 	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/ext"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/scope"
 )
 
 // A bundle's context expressions (vars, arg_checks, app) run over the call itself: its tool, its arguments as sent,

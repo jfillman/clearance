@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // Str is Python str(v): a string itself, a date or datetime as Python prints it, repr() for everything else.

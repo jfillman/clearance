@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/cli"
 )
 
 func TestCoreRefusesTheClockSkewOffOnAKeptStore(t *testing.T) {

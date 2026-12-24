@@ -7,8 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 type staticToken string

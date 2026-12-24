@@ -20,14 +20,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/tfplan"
 )
 
 // The identities the harness controls. The provider authenticates to the in-memory core as Principal; the

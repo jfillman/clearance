@@ -18,9 +18,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/compat"
-	"github.com/jfillman/clearance/internal/release"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/release"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }

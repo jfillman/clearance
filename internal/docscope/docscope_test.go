@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // rules is the shape of a Glidepath contract's scope.rules at contract version 2: a new Flight environment's cluster is

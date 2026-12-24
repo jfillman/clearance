@@ -8,9 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // FuzzProviderBodies feeds the outcome and record bodies' decoding and validation: never a panic, and an accepted

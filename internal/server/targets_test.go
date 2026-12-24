@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/targets"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/targets"
 )
 
 const (

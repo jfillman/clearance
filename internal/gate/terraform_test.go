@@ -17,12 +17,12 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store/memory"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/schemas"
 )
 
 var (

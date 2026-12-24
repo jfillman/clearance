@@ -3,8 +3,8 @@ package gate
 import (
 	"context"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // What the subscriber-side packet routes (P-1: publishing a packet, granting a recipient access) take from the gate:

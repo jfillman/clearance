@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 const stID = "st-11111111111111111111111111111111"

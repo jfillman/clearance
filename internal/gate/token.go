@@ -11,9 +11,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Tokens is how the gate issues clearance tokens (C-1): the signer, the issuer name verifiers check, and each

@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // FS-2: the one-outcome-per-decision rule is answered by the database, so it holds across a restart (the core keeps no index of

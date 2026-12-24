@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // SwapHandler is the handler of the core's listeners: it serves whatever was last Set, so the early handler (health and

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 //go:generate go run ../../tools/contract -api -o ../../contract/clearance-api.json

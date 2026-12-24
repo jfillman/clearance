@@ -11,7 +11,7 @@ import (
 	"github.com/transparency-dev/merkle/proof"
 	"github.com/transparency-dev/merkle/rfc6962"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // Root functions. A subject kind declares one, the description and the record name it, and a kind changes its root

@@ -25,10 +25,10 @@ import (
 
 	"github.com/google/cel-go/cel"
 
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // Assessment is what the pipeline made of one event that survived scope and noise.

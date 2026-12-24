@@ -1,6 +1,6 @@
 package deftest
 
-import "github.com/jfillman/clearance/internal/review"
+import "clearancehq.dev/clearance/internal/review"
 
 // Tools is the core registry (tiers.CORE_TOOLS) and the sample pack's tools the ported tests name.
 func Tools() review.Registry {

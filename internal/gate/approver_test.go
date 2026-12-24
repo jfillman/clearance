@@ -3,8 +3,8 @@ package gate_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 func idp(id, sub, iss, sid string) authn.Principal {

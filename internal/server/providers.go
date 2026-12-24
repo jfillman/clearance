@@ -9,11 +9,11 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Provider is one entry of CLEARANCE_PROVIDERS: a registered provider, the principals it authenticates as, and

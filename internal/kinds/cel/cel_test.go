@@ -13,8 +13,8 @@ import (
 	gocel "github.com/google/cel-go/cel"
 	"github.com/google/cel-go/checker"
 
-	"github.com/jfillman/clearance/internal/kinds/cel"
-	"github.com/jfillman/clearance/internal/tfplan"
+	"clearancehq.dev/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/tfplan"
 )
 
 func eval(t *testing.T, expr string, vars map[string]any) (any, error) {

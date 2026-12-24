@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Formats of a written packet.

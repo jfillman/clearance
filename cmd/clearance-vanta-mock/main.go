@@ -36,7 +36,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/internal/grc/grctest"
+	"clearancehq.dev/clearance/internal/grc/grctest"
 )
 
 // Marker is the value of the X-Mock header on every response.

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The gate rule in the agent (W-42; docs/gate.md, "The gate rule"): loading the file, keeping the last good one,

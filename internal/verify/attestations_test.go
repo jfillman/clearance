@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 const chg = "chg-1"

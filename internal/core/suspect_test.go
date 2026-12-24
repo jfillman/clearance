@@ -12,10 +12,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/store/storetest"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/store/storetest"
 )
 
 // replaceLastRecord swaps record n-1 of dsn's n-record chain (seedChain's) for another record chained to the true record

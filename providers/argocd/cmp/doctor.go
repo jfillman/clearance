@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // `clearance-cmp doctor` is the install preflight (docs/install-argocd-plugin.md, "Run doctor first"): it reads the

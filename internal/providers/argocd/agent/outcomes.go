@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 func (a *Agent) protectedProject(p string) bool {

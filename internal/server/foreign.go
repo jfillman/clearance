@@ -7,11 +7,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // The foreign profile of POST /access/v1/evaluation (ADR 0009, docs/core.md "The foreign profile"): a plain AuthZEN 1.0

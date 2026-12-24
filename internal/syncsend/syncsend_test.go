@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/syncsend"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 func newSender(t testing.TB, c *chain, rc *receiver, mut func(*syncsend.Config)) *syncsend.Sender {

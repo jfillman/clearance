@@ -8,9 +8,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 func init() {

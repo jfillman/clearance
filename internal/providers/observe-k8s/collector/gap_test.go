@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 func change(c *Cache, typ, rv string, data map[string]any, at time.Time) Change {

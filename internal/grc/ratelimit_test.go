@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/grc"
-	"github.com/jfillman/clearance/internal/recordretry/retrytest"
+	"clearancehq.dev/clearance/internal/grc"
+	"clearancehq.dev/clearance/internal/recordretry/retrytest"
 )
 
 // SC-5, SC-9: the core answers the push's ledger record 429 twice (over its records rate) or 503 with Retry-After twice

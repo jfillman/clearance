@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 func lines(t *testing.T, name string) [][]byte {

@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
 )
 
 func api(t *testing.T, h http.HandlerFunc) *API {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // The defaults and ceilings of docs/sync.md (Limits, Back-pressure).

@@ -7,9 +7,9 @@ import (
 	"crypto/rand"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func sign(t *testing.T, sg pg.CheckpointSigner, msg []byte) (string, []byte) {

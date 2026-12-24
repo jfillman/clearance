@@ -1,15 +1,15 @@
 package gate
 
 import (
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 	"encoding/json"
 	"fmt"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // PyTime is a datetime the way gate.py stores it: isoformat() ("2026-09-26T12:00:00+00:00", microseconds when

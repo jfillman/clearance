@@ -1,10 +1,10 @@
 package core
 
 import (
+	"clearancehq.dev/clearance/internal/tlsutil"
+	"clearancehq.dev/clearance/internal/tlsutil/tlstest"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
-	"github.com/jfillman/clearance/internal/tlsutil"
-	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"io"
 	"log/slog"
 	"net/http"

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")

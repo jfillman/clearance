@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {

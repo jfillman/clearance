@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/recordretry"
 )
 
 // TrailState is what the CloudTrail API says about a trail (feeds.Control.Trails).

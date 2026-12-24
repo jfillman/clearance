@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/digest/digesttest"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/digest/digesttest"
 )
 
 type fakeObjects struct{ tr *digesttest.Trail }

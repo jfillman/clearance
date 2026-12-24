@@ -8,8 +8,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/cli"
-	dirfile "github.com/jfillman/clearance/internal/directory/file"
+	"clearancehq.dev/clearance/internal/cli"
+	dirfile "clearancehq.dev/clearance/internal/directory/file"
 )
 
 // `clearance doctor directory` (OS-13, docs/directory.md): validates the group directory file and names what would

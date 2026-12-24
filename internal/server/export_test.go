@@ -3,7 +3,7 @@ package server
 import (
 	"context"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // SetWitnessRecheckBudget lowers the per-read budget of witness re-verification for a test; the returned func restores it.

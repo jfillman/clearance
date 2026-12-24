@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // recordUnclassified makes classification's last resort visible: every error that reaches it is recorded, with how.

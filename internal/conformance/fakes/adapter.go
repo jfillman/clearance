@@ -4,7 +4,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance"
 )
 
 // Adapter is the conformance control interface in front of a real provider's code: the provider's own tests

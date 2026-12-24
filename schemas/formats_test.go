@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/schemas"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"go.yaml.in/yaml/v3"
 )

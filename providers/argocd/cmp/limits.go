@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The render limits (hardening W-34: S3, X7). Every render step (git, helm, kustomize) runs under bounds the kernel

@@ -14,11 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/compat"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/upgrade"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/upgrade"
 )
 
 func init() {

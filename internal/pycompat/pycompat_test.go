@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 func TestFloatRepr(t *testing.T) {

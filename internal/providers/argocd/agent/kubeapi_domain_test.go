@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // ForGroup reads and writes the product domain's group, with the grant labels under its prefix; the agent's code still

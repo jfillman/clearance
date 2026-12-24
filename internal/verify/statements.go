@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // statementsCheck rebuilds each observed scope's coverage statement from the carried records with the same function the

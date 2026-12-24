@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // ResetSampleIndexForTest drops the in-memory index of samplings, as a restart does: the next sampling rebuilds it from the chain.

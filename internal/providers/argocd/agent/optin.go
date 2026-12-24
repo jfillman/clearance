@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Annotation opt-in (G-ARGO-10c; docs/gate.md, "Annotation opt-in").

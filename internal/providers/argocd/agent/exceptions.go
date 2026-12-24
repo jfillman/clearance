@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 // The reasons an object is an exception (the result of the record; docs/gate.md, The Argo CD agent).

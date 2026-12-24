@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/digest"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/digest"
 )
 
 // Objects reads the trail bucket (feeds.S3).

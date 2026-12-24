@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // verifierFor is the pipeline verifier of app (app-<app>-cicd/pipeline-runner), which may register that app's trees.

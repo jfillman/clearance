@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"github.com/jfillman/clearance/internal/argosrc/globv1/internal/debug"
+	"clearancehq.dev/clearance/internal/argosrc/globv1/internal/debug"
 )
 
 // Match reports whether s matches the pattern.

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // SEP-18: the wait Job's injected label (on the Job and its pod) and its own annotations follow the step: the legacy

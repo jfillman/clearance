@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
 )
 
 // CosignVersionEnv names the cosign release CI pins (tools/install-cosign.sh). When it is set the test must run,

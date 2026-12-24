@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/recordretry/retrytest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/recordretry/retrytest"
 )
 
 // httpRecords is the world's core with its records sent over HTTP through HTTPCore, as the agent's main wires it.

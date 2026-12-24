@@ -3,13 +3,13 @@ package client_test
 import (
 	"bufio"
 	"bytes"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"io"
 	"log/slog"
 	"net"
@@ -23,10 +23,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 const (

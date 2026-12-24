@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 // argoApps is the index of the Argo CD Applications the collector watches, for pipeline.ArgoApplications: each

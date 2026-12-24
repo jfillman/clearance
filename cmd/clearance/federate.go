@@ -15,9 +15,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/federate/traefikhub"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/federate/traefikhub"
 )
 
 const (

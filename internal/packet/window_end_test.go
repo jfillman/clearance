@@ -3,7 +3,7 @@ package packet_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // The window's end is exclusive, in whole seconds, and never after Now (a later To is clamped to Now). A record stamped

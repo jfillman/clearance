@@ -17,13 +17,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/feeds"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/scope"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/collector"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/feeds"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/scope"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 var version = "dev"

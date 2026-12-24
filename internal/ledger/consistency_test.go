@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // ConsistencyTo proves every earlier size is a prefix of the latest signed checkpoint, and the proof verifies with the

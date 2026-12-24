@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func payload() receipt.Payload {

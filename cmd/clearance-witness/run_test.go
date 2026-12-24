@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 // runFiles writes a witness key and a logs file and returns their paths.

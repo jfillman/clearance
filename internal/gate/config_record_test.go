@@ -6,7 +6,7 @@ package gate_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 func TestFirstEnforceRegistrationWritesNoConfigRecord(t *testing.T) {

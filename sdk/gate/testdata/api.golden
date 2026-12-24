@@ -1,4 +1,4 @@
-package gate // import "github.com/jfillman/clearance/sdk/gate"
+package gate // import "clearancehq.dev/clearance/sdk/gate"
 
 Package gate is the Go gate SDK (SDK-3): what a deployment gate needs to put a
 change through Clearance, so a gate author writes only what is particular to
@@ -441,8 +441,8 @@ type Workspace struct {
     Workspace is a Terraform workspace: backend type, state key, workspace name.
 
 
-==== github.com/jfillman/clearance/client.Change
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.Change
+package client // import "clearancehq.dev/clearance/client"
 
 type Change struct {
 	ID           string `json:"id"`
@@ -520,8 +520,8 @@ type Change struct {
     Change is a change on record.
 
 
-==== github.com/jfillman/clearance/client.ClearanceAnswer
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.ClearanceAnswer
+package client // import "clearancehq.dev/clearance/client"
 
 type ClearanceAnswer struct {
 	ID         string  `json:"id"`
@@ -545,8 +545,8 @@ type ClearanceAnswer struct {
     (gate.ClearanceAnswer).
 
 
-==== github.com/jfillman/clearance/client.Options
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.Options
+package client // import "clearancehq.dev/clearance/client"
 
 type Options struct {
 	// BaseURL is the core's URL (http://clearance-core.clearance-system:8080). A path prefix is kept.
@@ -602,8 +602,8 @@ type Options struct {
     Options configure a Client. The zero value of each field is its default.
 
 
-==== github.com/jfillman/clearance/client.SourcePeople
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.SourcePeople
+package client // import "clearancehq.dev/clearance/client"
 
 type SourcePeople struct {
 	Authors  []string `json:"authors,omitempty"`
@@ -616,8 +616,8 @@ type SourcePeople struct {
     no duplicates. None of them, nor the proposer, can clear the change.
 
 
-==== github.com/jfillman/clearance/client.TokenSource
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.TokenSource
+package client // import "clearancehq.dev/clearance/client"
 
 type TokenSource interface {
 	Token(ctx context.Context) (string, error)
@@ -637,8 +637,8 @@ func StaticToken(token string) TokenSource
     --insecure-dev-auth`, where the token is the principal).
 
 
-==== github.com/jfillman/clearance/client.TokenView
-package client // import "github.com/jfillman/clearance/client"
+==== clearancehq.dev/clearance/client.TokenView
+package client // import "clearancehq.dev/clearance/client"
 
 type TokenView struct {
 	Nonce     string   `json:"nonce"`
@@ -653,8 +653,8 @@ type TokenView struct {
     internal/token (or any DSSE / JWS ES256 verifier) against Keys.
 
 
-==== github.com/jfillman/clearance/internal/describe.DescribedBy
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.DescribedBy
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type DescribedBy struct {
 	Provider string `json:"provider" contract:"required"`
@@ -664,8 +664,8 @@ type DescribedBy struct {
     gate, or CoreProvider) and its version.
 
 
-==== github.com/jfillman/clearance/internal/describe.Description
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Description
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Description struct {
 	Subject     Subject     `json:"subject" contract:"required"`
@@ -707,8 +707,8 @@ func (d *Description) VerifyRoot() (computed bool, err error)
     hold. computed says which.
 
 
-==== github.com/jfillman/clearance/internal/describe.Inclusion
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Inclusion
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Inclusion struct {
 	Index       uint64   `json:"index"`
@@ -723,8 +723,8 @@ type Inclusion struct {
     and the proof.
 
 
-==== github.com/jfillman/clearance/internal/describe.Item
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Item
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Item struct {
 	Type   string         `json:"type" contract:"required"`
@@ -742,8 +742,8 @@ type Item struct {
     has none).
 
 
-==== github.com/jfillman/clearance/internal/describe.Source
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Source
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Source struct {
 	Repo   string `json:"repo" contract:"required"`
@@ -755,8 +755,8 @@ type Source struct {
     it is compared with, and the pull request (0 or absent: a pushed commit).
 
 
-==== github.com/jfillman/clearance/internal/describe.Subject
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Subject
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Subject struct {
 	Kind    string         `json:"kind" contract:"required"`
@@ -771,8 +771,8 @@ type Subject struct {
     its versions, whether -target was used).
 
 
-==== github.com/jfillman/clearance/internal/describe.Summary
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Summary
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Summary struct {
 	Create  int64    `json:"create"`
@@ -785,8 +785,8 @@ type Summary struct {
     ids the change deletes (in item order). A caller never sends one.
 
 
-==== github.com/jfillman/clearance/internal/describe.Target
-package describe // import "github.com/jfillman/clearance/internal/describe"
+==== clearancehq.dev/clearance/internal/describe.Target
+package describe // import "clearancehq.dev/clearance/internal/describe"
 
 type Target struct {
 	Scope       string `json:"scope"`
@@ -799,8 +799,8 @@ type Target struct {
     (whose owner group clears it), when there is one.
 
 
-==== github.com/jfillman/clearance/internal/token.Approval
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Approval
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Approval struct {
 	Sub    string `json:"sub"`
@@ -817,8 +817,8 @@ type Approval struct {
     and the delegate it came through.
 
 
-==== github.com/jfillman/clearance/internal/token.Claims
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Claims
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Claims struct {
 	Type    string `json:"_type"`
@@ -859,8 +859,8 @@ func (c *Claims) Covers(apiVersion, kind, namespace, name, rendered string) erro
     What admission asks of a grant (G-ARGO-2).
 
 
-==== github.com/jfillman/clearance/internal/token.Clearance
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Clearance
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Clearance struct {
 	ID string `json:"id"`
@@ -871,8 +871,8 @@ type Clearance struct {
     Clearance is the decision the token carries.
 
 
-==== github.com/jfillman/clearance/internal/token.Envelope
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Envelope
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Envelope struct {
 	PayloadType string      `json:"payloadType"`
@@ -894,8 +894,8 @@ func SignFeed(ctx context.Context, s Signer, f Feed) (Envelope, error)
     SignFeed signs f (its entries sorted by change id first) as a DSSE envelope.
 
 
-==== github.com/jfillman/clearance/internal/token.Expect
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Expect
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Expect struct {
 	ClearanceID string
@@ -911,8 +911,8 @@ type Expect struct {
     not checked.
 
 
-==== github.com/jfillman/clearance/internal/token.Feed
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Feed
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Feed struct {
 	Type    string `json:"_type"`
@@ -952,8 +952,8 @@ func (f *Feed) Match(tokens map[string]Envelope) error
     digest). The tokens themselves are still each Verify's to check.
 
 
-==== github.com/jfillman/clearance/internal/token.FeedEntry
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.FeedEntry
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type FeedEntry struct {
 	ChangeID string `json:"change_id"`
@@ -966,8 +966,8 @@ type FeedEntry struct {
     FeedEntry is one live token of the feed.
 
 
-==== github.com/jfillman/clearance/internal/token.FeedOptions
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.FeedOptions
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type FeedOptions struct {
 	Issuer  string
@@ -985,8 +985,8 @@ type FeedOptions struct {
     required.
 
 
-==== github.com/jfillman/clearance/internal/token.KeySet
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.KeySet
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type KeySet map[string]*ecdsa.PublicKey
     KeySet is the verification keys by key id (GET /v1/keys).
@@ -1002,8 +1002,8 @@ func ParsePublicKeys(raw []byte) (KeySet, error)
     serves one). The result is by key id (the RFC 7638 thumbprint).
 
 
-==== github.com/jfillman/clearance/internal/token.NonceChecker
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.NonceChecker
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type NonceChecker interface {
 	CheckNonce(ctx context.Context, c *Claims) error
@@ -1013,8 +1013,8 @@ type NonceChecker interface {
     It returns ErrReplay (wrapped) when not.
 
 
-==== github.com/jfillman/clearance/internal/token.Object
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Object
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Object struct {
 	APIVersion string `json:"apiVersion"`
@@ -1029,8 +1029,8 @@ type Object struct {
     hash, and whether this change touches it.
 
 
-==== github.com/jfillman/clearance/internal/token.Options
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Options
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Options struct {
 	Issuer string
@@ -1042,8 +1042,8 @@ type Options struct {
     Options are a verification's inputs. Issuer is required.
 
 
-==== github.com/jfillman/clearance/internal/token.Policy
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Policy
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Policy struct {
 	Ref     string `json:"ref"`
@@ -1063,8 +1063,8 @@ type Policy struct {
     decision is Clearance.ClearedBy and Tier, not a policy verdict.
 
 
-==== github.com/jfillman/clearance/internal/token.Provenance
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Provenance
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Provenance struct {
 	// Level is one of the evidence schema's: confirmed-agent, probable-agent, confirmed-human, unknown.
@@ -1078,8 +1078,8 @@ type Provenance struct {
     Provenance is who proposed the change and how sure Clearance is of it.
 
 
-==== github.com/jfillman/clearance/internal/token.Signature
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Signature
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Signature struct {
 	KeyID string `json:"keyid"`
@@ -1088,8 +1088,8 @@ type Signature struct {
     Signature is one DSSE signature.
 
 
-==== github.com/jfillman/clearance/internal/token.Signer
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Signer
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Signer interface {
 	KeyID() string
@@ -1101,8 +1101,8 @@ type Signer interface {
     interface (docs/core.md, The clearance token).
 
 
-==== github.com/jfillman/clearance/internal/token.Subjects
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Subjects
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Subjects struct {
 	Kind       string   `json:"kind"` // manifest-tree | terraform-plan
@@ -1119,8 +1119,8 @@ type Subjects struct {
     cross-references.
 
 
-==== github.com/jfillman/clearance/internal/token.Target
-package token // import "github.com/jfillman/clearance/internal/token"
+==== clearancehq.dev/clearance/internal/token.Target
+package token // import "clearancehq.dev/clearance/internal/token"
 
 type Target struct {
 	Cluster string `json:"cluster"`

@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // Object is what Decide reads of the admitted object (the request's object: the new state on an UPDATE).

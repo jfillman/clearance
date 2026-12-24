@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 type keyCache struct {

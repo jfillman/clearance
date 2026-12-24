@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/jfillman/clearance/tools/clearance-docs/internal/docsmcp"
+	"clearancehq.dev/clearance/tools/clearance-docs/internal/docsmcp"
 )
 
 func main() {

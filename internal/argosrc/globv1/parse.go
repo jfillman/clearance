@@ -10,8 +10,8 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/argosrc/globv1/internal/debug"
-	"github.com/jfillman/clearance/internal/argosrc/globv1/syntax"
+	"clearancehq.dev/clearance/internal/argosrc/globv1/internal/debug"
+	"clearancehq.dev/clearance/internal/argosrc/globv1/syntax"
 )
 
 // compile parses the pattern into a matcher tree (see below), simplifies and

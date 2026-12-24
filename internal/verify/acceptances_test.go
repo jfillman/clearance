@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 const accName = "acceptances: each receipt's signature and binding"

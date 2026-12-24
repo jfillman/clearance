@@ -12,8 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // Error classes (hardening F4). Every error `generate` returns is a *CmpError of exactly one class, with a stable code,

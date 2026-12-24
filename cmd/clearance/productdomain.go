@@ -8,9 +8,9 @@ import (
 	"io"
 	"os"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/providers/argocd/crd"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/providers/argocd/crd"
 )
 
 // `clearance product-domain` (N-7, docs/product-domain.md): the names a product domain gives, and the gate's cluster

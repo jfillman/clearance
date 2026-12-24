@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jfillman/clearance/client"
-	gatecore "github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/client"
+	gatecore "clearancehq.dev/clearance/internal/gate"
 )
 
 // ErrKindNotRegistrable is a description of a kind the core cannot register yet: until the core loads kind packs

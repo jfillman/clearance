@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // SC-5: a 429 with Retry-After (the sender is over the core's records rate; nothing was written) is waited out and the

@@ -13,7 +13,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 var update = flag.Bool("update", false, "rewrite schemas/vectors from the vector cases")

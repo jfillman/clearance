@@ -15,9 +15,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // jwtShape matches a compact JWT: three dot-separated base64url segments, the

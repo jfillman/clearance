@@ -811,7 +811,7 @@ needs the frontier of the anchor and is not sent: the sender always starts a str
 
 ## The verifier: `pkg/syncverify`
 
-The checks above are one Go package, `github.com/jfillman/clearance/pkg/syncverify`, **exported** (not `internal/`)
+The checks above are one Go package, `clearancehq.dev/clearance/pkg/syncverify`, **exported** (not `internal/`)
 because a program in another module imports the core by tag and Go refuses an `internal/` path across modules. It touches
 no store, network or clock; every function answers from its arguments, and a refusal is a `*Failure` with a code from the
 vocabulary, the index and sequence, a reason and whether a retry could succeed.

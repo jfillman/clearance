@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 func seenOpts(l *lab, file string) verify.Options {

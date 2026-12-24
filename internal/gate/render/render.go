@@ -16,8 +16,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // MaxObjects and MaxFields are the gate's (gate.MAX_OBJECTS, gate.MAX_FIELDS).

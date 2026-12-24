@@ -15,7 +15,7 @@ import (
 	"github.com/google/cel-go/checker"
 	"github.com/google/cel-go/common/types"
 
-	"github.com/jfillman/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/scope"
 )
 
 // Rule is one deny-if rule: when Expr is true the call is denied with this id, message and hint. Rules run in

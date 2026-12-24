@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 )
 
 // maxLine caps one record line in --file mode.

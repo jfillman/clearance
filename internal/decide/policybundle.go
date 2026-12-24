@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/docscope"
+	"clearancehq.dev/clearance/internal/docscope"
 )
 
 // BundleAPIVersion is the policy bundle format this engine loads.

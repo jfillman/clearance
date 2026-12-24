@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/waitname"
+	"clearancehq.dev/clearance/internal/providers/argocd/waitname"
 )
 
 // WaitCAVolume is the name of the wait Job's optional CA volume and mount.

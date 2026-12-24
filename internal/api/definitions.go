@@ -2,17 +2,17 @@ package api
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"encoding/json"
-	"github.com/jfillman/clearance/internal/vocab"
 	"log/slog"
 	"net/http"
 	"sort"
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/profile"
 )
 
 // Definitions is the live set clearance-api reads (autopilot api_serve.py's Definitions plus its

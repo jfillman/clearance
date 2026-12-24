@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // Metrics (hardening F6). Every `generate` is its own process, started by the cmp-server and gone when it answers, so

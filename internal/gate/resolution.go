@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/httpjson"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // A person's resolution of an observation (O-5). A collector writes the first resolution of an observation it

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // N-7: the stamp's prefixes follow the migration step, the hash does not depend on them, and a tenant-written gate

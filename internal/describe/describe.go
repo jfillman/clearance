@@ -34,8 +34,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // The ops an item may have. Anything else is refused (DG-UNBOUND once a kind binds it, internal/kinds).

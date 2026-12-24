@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // ledgerVerifyCore is verifyCore with the evidence ledger on (the volume and key from files).

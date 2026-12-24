@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/core"
 )
 
 // OC-1: core.correlation.businessKey is CLEARANCE_CORRELATION_BUSINESS_KEY. Unset renders nothing (no baggage is read); a key

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func TestParseAccessRefusesWhatTheCoreDidNotIssue(t *testing.T) {

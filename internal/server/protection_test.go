@@ -7,9 +7,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 // G-ARGO-10c: the protected pairs a cluster's agent reports. Its own providers, so the shared fixture's are untouched.

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest"
 )
 
 // A bundle is read from a file anyone can hand a verifier. Whatever it holds, ParseBundle returns an error or a bundle,

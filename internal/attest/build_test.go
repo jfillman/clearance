@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attestor"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/attestor"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 func manifestChange() *gate.Change {

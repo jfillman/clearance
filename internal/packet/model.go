@@ -12,9 +12,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Schema names the packet's JSON shape.

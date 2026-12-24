@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // GitHubActionsIssuer is GitHub Actions' OIDC issuer.

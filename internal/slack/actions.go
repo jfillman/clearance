@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/observe"
 )
 
 // The actions: Clear and Deny on a change, Resolve on an exception. Every one runs the same way:

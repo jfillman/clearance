@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest"
 )
 
 // attestationsCheck verifies every change attestation the packet carries: the DSSE signature, the Fulcio chain and

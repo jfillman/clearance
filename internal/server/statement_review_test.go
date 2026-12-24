@@ -2,13 +2,13 @@ package server_test
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/evidence"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/jfillman/clearance/internal/evidence"
 	"io"
 	"net/http"
 	"os"
@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/statement"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // ---- item 1 and 2: the client address and the budgets ----

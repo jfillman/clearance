@@ -13,7 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/jfillman/clearance/tools/clearance-docs/internal/docsmcp"
+	"clearancehq.dev/clearance/tools/clearance-docs/internal/docsmcp"
 )
 
 // clearance-docs (DOC-11, experimental): the docs of this binary's release as an MCP server on stdio, for an AI

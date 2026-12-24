@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func (c *ctx) receiptCount() int {

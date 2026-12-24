@@ -20,9 +20,9 @@ import (
 	"path"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/pyyaml"
-	"github.com/jfillman/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/internal/scope"
 )
 
 // Problem is one finding: the pointer it is about ("" for the whole file), the rule id, the message and the hint.

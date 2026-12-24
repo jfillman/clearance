@@ -14,8 +14,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // author is who wrote the change and who looked at it, as the request records it. The report prints it and checks the

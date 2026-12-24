@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // SDK-2: a change of a kind loaded from a signed pack. The request carries its description; the core binds it to the

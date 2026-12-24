@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // TestEvidenceSchemaMatchesTheWriter: the published schema names the version Seal writes and the enumerations it

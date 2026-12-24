@@ -1,7 +1,7 @@
 package grantexpiry
 
 import (
-	"github.com/jfillman/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/deprecation"
 
 	"fmt"
 	"net/http"
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // Metrics is the webhook's Prometheus text exposition (no client library): its decisions, its mode, whether its cache

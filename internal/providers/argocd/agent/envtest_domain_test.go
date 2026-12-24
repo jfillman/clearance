@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // TestEnvtestDomainPass is step 3's guarded removal (N-7) through the real REST implementation, against the real

@@ -6,7 +6,7 @@ import (
 	"io"
 	"runtime/debug"
 
-	"github.com/jfillman/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/cli"
 )
 
 // version is set at link time by the release build (-ldflags "-X main.version=vX.Y.Z").

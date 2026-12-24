@@ -572,6 +572,22 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
   now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
   the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
 
+## The rename release (version to be named when it is cut): the Go module path is `clearancehq.dev/clearance`
+
+SEP-19 renames the module from `clearancehq.dev/clearance` to `clearancehq.dev/clearance`. A program that imports the
+client, the gate SDK or `pkg/syncverify` changes `go.mod` and its imports, and nothing else:
+
+```
+go mod edit -droprequire clearancehq.dev/clearance
+find . -name "*.go" -exec perl -pi -e 's#github\.com/jfillman/clearance#clearancehq.dev/clearance#g' {} +
+go get clearancehq.dev/clearance@vX.Y.Z && go mod tidy
+```
+
+The new path resolves only from this release's tag: earlier tags declare the old path in their `go.mod`, so `go get` of the
+new path at an older version fails. Switch the imports when you move to this release. The import page for the path is
+served from the `clearancehq.dev` apex and points at this repository; images, charts and the signing identity are not
+changed by this entry.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that

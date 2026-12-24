@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
-	awsscope "github.com/jfillman/clearance/internal/providers/observe-aws/scope"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/collector"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
+	awsscope "clearancehq.dev/clearance/internal/providers/observe-aws/scope"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 type applies []detect.Apply

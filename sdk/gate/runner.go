@@ -7,7 +7,7 @@ import (
 	"math/rand/v2"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // OutageAction is what a gate does with a change while it cannot reach the core (docs/gate.md, The outage policy).

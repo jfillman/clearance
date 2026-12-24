@@ -22,7 +22,7 @@ database or the recorder. It also ships as its own small binary, `clearance-veri
 without the rest of Clearance:
 
 ```sh
-go install github.com/jfillman/clearance/cmd/clearance-verify@latest
+go install clearancehq.dev/clearance/cmd/clearance-verify@latest
 clearance-verify ./packet-2026-10 \
   --log-keys log-vkeys.txt --witness-policy witness-policy.txt \
   --trust-root trusted-root.json --identity clearance-recorder@hangar-prod --issuer https://oidc.example

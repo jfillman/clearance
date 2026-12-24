@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Record is a stored evidence record as read.

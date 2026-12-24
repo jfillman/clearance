@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
 )
 
 func TestConformanceCommand(t *testing.T) {

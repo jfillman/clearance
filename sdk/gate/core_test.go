@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/sdk/gate/internal/coretest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/sdk/gate/internal/coretest"
 )
 
 type testGate struct {

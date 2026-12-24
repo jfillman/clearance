@@ -16,7 +16,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // Subject is the request's `subject` for a terraform-plan change (the wire shape of gate.Subject's request fields).

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 func kubeObservation(ts, scope, ns, name string) store.Event {

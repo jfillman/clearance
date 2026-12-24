@@ -11,9 +11,9 @@ package profile
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/vocab"
 	"encoding/json"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"math"
 	"math/big"
 	"os"
@@ -27,10 +27,10 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/pyyaml"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // schemaJSON is the agent-definition schema (schemas.AgentDefinitionV1).

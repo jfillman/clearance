@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The signed grant feed (C-10, token.Feed): per cluster, every clearance token live there, signed by the token key.
