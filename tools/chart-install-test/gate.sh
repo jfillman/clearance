@@ -11,10 +11,13 @@
 #   4. (SEP-18) a namespace labelled only under the legacy key is still protected (fail closed: the policy's second
 #      binding), and the agent logs that deprecated read once;
 #   5. (SDK-19) the Terraform gate pins the core's token key: `clearance release --require-token` with a wrong pin
-#      refuses (exit 1) and with the right pin, as a key file or a thumbprint, releases. The CLI runs from the image.
+#      refuses (exit 1) and with the right pin, as a key file or a thumbprint, releases. The CLI runs from the image;
+#   6. (SDK-19) the CLI gate does the same for a change of a signed pack's kind (examples/gates/helm): `clearance gate
+#      release`, and `clearance gate run`, which starts the apply only with the right pin.
 #
 #   CHART, IMAGE_REPO, IMAGE_TAG          the clearance chart and image (loaded into kind, pullPolicy Never)
 #   AGENT_CHART, AGENT_IMAGE_REPO, AGENT_IMAGE_TAG   the agent chart and image (loaded into kind)
+#   cosign on PATH (tools/install-cosign.sh) signs step 6's kind pack.
 #
 # Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure.
 set -euo pipefail
@@ -65,6 +68,21 @@ tfwork=$(mktemp -d)
 openssl ec -in "$keyfile" -pubout -out "$tfwork/core-key.pem" 2>/dev/null
 openssl ecparam -name prime256v1 -genkey -noout 2>/dev/null | openssl ec -pubout -out "$tfwork/other-key.pem" 2>/dev/null
 rm -f "$keyfile"
+# Step 6's kind pack, signed as docs/change-description.md says (Signing a pack), with a throwaway key.
+packs=$(mktemp -d)
+cp "$here/../../examples/gates/helm/pack.json" "$packs/pack.json"
+printf '{"_type": "https://in-toto.io/Statement/v1", "subject": [{"name": "pack.json", "digest": {"sha256": "%s"}}], "predicateType": "https://clearancehq.dev/kind-pack/v1", "predicate": {}}' \
+  "$(sha256sum "$packs/pack.json" | cut -d' ' -f1)" > "$packs/statement.json"
+(
+  cd "$packs"
+  export COSIGN_PASSWORD=""
+  cosign generate-key-pair
+  cosign attest-blob --key cosign.key --statement statement.json --bundle pack.json.sigstore.json \
+    --use-signing-config=false --tlog-upload=false --yes
+)
+kubectl -n "$ns" create configmap clearance-test-packs --from-file="$packs/pack.json" \
+  --from-file="$packs/pack.json.sigstore.json" --from-file="$packs/cosign.pub" >/dev/null
+rm -rf "$packs"
 kubectl -n "$ns" apply -f "$here/postgres.yaml"
 kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
 
@@ -274,6 +292,59 @@ if [ -n "${tfid:-}" ]; then
   done
 else
   echo "$hold_out"; note "FAIL clearance hold: the Terraform plan's change was not cleared"; fail=1
+fi
+
+# 6. The CLI gate pins the core's key (SDK-19): the same checks for a change of a kind loaded from a signed pack. The
+# example chart's ConfigMap alone is tier 1, cleared by policy. The binary is the image's, run here so that gate.yaml's
+# `helm template` and the apply run on this machine. With a wrong pin `gate run` must never start the apply.
+cid=$(docker create "$IMAGE_REPO:$IMAGE_TAG")
+docker cp "$cid:/clearance" "$tfwork/clearance" >/dev/null
+docker rm "$cid" >/dev/null
+cp -R "$here/../../examples/gates/helm" "$tfwork/helm"
+rm "$tfwork/helm/chart/templates/deployment.yaml"
+kubectl -n clearance-test create token fake-provider --audience clearance --duration 10m > "$tfwork/tok"
+gatehead=$(printf 'gate-cli head' | sha256sum | cut -c1-40)
+gatecli() { # gatecli <step> <flags...>
+  local step=$1
+  shift
+  "$tfwork/clearance" gate "$step" --config "$tfwork/helm/gate.yaml" --dir "$tfwork/gate" --url http://127.0.0.1:18080 \
+    --token-file "$tfwork/tok" --app gate-cli --repo example/web --head "$gatehead" --pr 0 --proposer user:gate-proposer \
+    --check ci=pass --check provenance=not-agent "$@" 2>&1
+}
+hold_out=""
+gateid=""
+if hold_out=$(gatecli hold --wait-timeout 60s --trusted-key-file "$tfwork/core-key.pem" --require-token); then
+  gateid=$(echo "$hold_out" | grep -E ' cleared tier ' | head -n 1 | cut -d' ' -f1 || true)
+fi
+if [ -n "$gateid" ]; then
+  note "PASS clearance gate hold with the right pin and --require-token: change $gateid of a pack's kind cleared by policy"
+  for step in release run; do
+    args=(--trusted-key-file "$tfwork/other-key.pem" --require-token)
+    if [ "$step" = release ]; then args+=(--clearance "$gateid"); else args+=(--wait-timeout 60s -- touch "$tfwork/applied"); fi
+    rc=0
+    out=$(gatecli "$step" "${args[@]}") || rc=$?
+    if [ "$rc" -eq 1 ] && grep -F "not signed by a pinned key" <<<"$out" >/dev/null &&
+      ! grep -F " released" <<<"$out" >/dev/null && [ ! -e "$tfwork/applied" ]; then
+      note "PASS clearance gate $step with a wrong pin and --require-token refused, exit 1, nothing applied ($(echo "$out" | tail -n 1 | cut -c1-200))"
+    else
+      echo "$out"; note "FAIL clearance gate $step with a wrong pin exited $rc, for another reason, or applied"; fail=1
+    fi
+  done
+  gatetp=$("$tfwork/clearance" keys thumbprint --key-file "$tfwork/core-key.pem") || gatetp=""
+  if out=$(gatecli release --trusted-key-thumbprint "$gatetp" --require-token --clearance "$gateid") &&
+    grep -F " released" <<<"$out" >/dev/null; then
+    note "PASS clearance gate release with the right thumbprint and --require-token released the change"
+  else
+    echo "$out"; note "FAIL clearance gate release with the right thumbprint did not release the change"; fail=1
+  fi
+  if out=$(gatecli run --wait-timeout 60s --trusted-key-file "$tfwork/core-key.pem" --require-token -- touch "$tfwork/applied") &&
+    [ -e "$tfwork/applied" ]; then
+    note "PASS clearance gate run with the right key file and --require-token applied and reported the change"
+  else
+    echo "$out"; note "FAIL clearance gate run with the right key file did not apply and report the change"; fail=1
+  fi
+else
+  echo "$hold_out"; note "FAIL clearance gate hold: the change of the pack's kind was not cleared"; fail=1
 fi
 rm -rf "$tfwork"
 rm -f "$manifest" "$manifest.legacy"

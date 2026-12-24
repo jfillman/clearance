@@ -1,8 +1,8 @@
 package main
 
 // The gate's trust in the clearance token (SDK-19, docs/gate/trust-model.md): the flags every CLI gate step that acts
-// on a cleared change takes (`clearance hold`, `release`, `register`; `clearance gate` takes the same), and the check
-// they run before saying a change may proceed.
+// on a cleared change takes (`clearance hold`, `release`, `register`, and `clearance gate hold`, `release`, `run`), and the
+// check they run before saying a change may proceed (`clearance gate` runs it through sdk/gate: gate.go, verifyToken).
 //
 //   --trusted-key-file       CLEARANCE_TRUSTED_KEY_FILE         pinned public keys (PEM or JWKS), used directly
 //   --trusted-key-thumbprint CLEARANCE_TRUSTED_KEY_THUMBPRINTS  pinned RFC 7638 thumbprints (repeatable; env comma separated)
@@ -126,6 +126,14 @@ func (t *trustFlags) load(env map[string]string) (*tokenTrust, error) {
 	return tt, nil
 }
 
+// set says whether the gate was given a pin or --require-token.
+func (tt *tokenTrust) set() bool { return tt.pin != nil || tt.require }
+
+// noteUntrusted is the one line a gate step with neither option prints when it proceeds.
+func noteUntrusted(name string, stderr io.Writer) {
+	fmt.Fprintf(stderr, "clearance %s: the clearance token is not pinned or required: this gate trusts the core it calls (%s)\n", name, trustModelDoc)
+}
+
 // tokenWant is what a gate step binds a token to. root is the subject's root as the gate computed it (the plan file's
 // digest, the rendered tree's root); the target and commit are what the core says of the change, which the signed
 // claims must repeat.
@@ -143,8 +151,8 @@ func wantFrom(kind, root string, ans map[string]any) tokenWant {
 // check is the gate's last word on a cleared change: exit 0 (proceed) or 1 (do not proceed). ans is the change as
 // the core answered (GET /v1/clearances/{id}, with its token); base is the core's URL, for its keys.
 func (tt *tokenTrust) check(ctx context.Context, name, base, id string, ans map[string]any, want tokenWant, stderr io.Writer) int {
-	if tt.pin == nil && !tt.require {
-		fmt.Fprintf(stderr, "clearance %s: the clearance token is not pinned or required: this gate trusts the core it calls (%s)\n", name, trustModelDoc)
+	if !tt.set() {
+		noteUntrusted(name, stderr)
 		return exitCleared
 	}
 	tok, _ := ans["token"].(map[string]any)
@@ -235,7 +243,7 @@ func (n liveNonce) CheckNonce(_ context.Context, c *token.Claims) error {
 // its token (GET /v1/clearances/{id}) with the caller's bearer token, then checks it. With neither option it only
 // prints the one line and reads nothing.
 func checkClearedToken(ctx context.Context, name, base, bearer, id, kind, root string, tt *tokenTrust, stderr io.Writer) int {
-	if tt.pin == nil && !tt.require {
+	if !tt.set() {
 		return tt.check(ctx, name, base, id, nil, tokenWant{}, stderr)
 	}
 	st, ans, err := callJSON(ctx, "GET", base, "/v1/clearances/"+url.PathEscape(id), bearer, nil, 30*time.Second)

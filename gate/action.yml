@@ -36,6 +36,18 @@ inputs:
     description: The OIDC token's audience Clearance expects
     required: false
     default: clearance
+  trusted-key-file:
+    description: hold, release, run - Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a token from another key is refused. Beta (docs/gate/trust-model.md)
+    required: false
+    default: ""
+  trusted-key-thumbprint:
+    description: hold, release, run - Pin the core's token signing key by its RFC 7638 thumbprint (`clearance keys thumbprint`); several, comma separated, while rotating. Beta
+    required: false
+    default: ""
+  require-token:
+    description: hold, release, run - true - refuse unless the change's clearance token verifies (against the pin, when one is set). Beta
+    required: false
+    default: "false"
   args:
     description: Further flags for the step (for example --check ci=pass --env staging --no-wait --dry-run)
     required: false
@@ -85,17 +97,34 @@ runs:
         IN_APPLY: ${{ inputs.apply }}
         IN_AUDIENCE: ${{ inputs.audience }}
         IN_ARGS: ${{ inputs.args }}
+        IN_TRUSTED_KEY_FILE: ${{ inputs.trusted-key-file }}
+        IN_TRUSTED_KEY_THUMBPRINT: ${{ inputs.trusted-key-thumbprint }}
+        IN_REQUIRE_TOKEN: ${{ inputs.require-token }}
       run: |
         # IN_ARGS and IN_APPLY are lists of words, split on purpose.
         # shellcheck disable=SC2086
         set +e
         common=(--audience "$IN_AUDIENCE" --config "$IN_CONFIG")
+        # The token's trust (hold, release and run): passed as flags only when given, so a job's CLEARANCE_TRUSTED_KEY_*
+        # and CLEARANCE_REQUIRE_TOKEN still apply when the inputs are empty.
+        trust=()
+        if [ -n "$IN_TRUSTED_KEY_FILE" ]; then trust+=(--trusted-key-file "$IN_TRUSTED_KEY_FILE"); fi
+        IFS=',' read -ra prints <<< "$IN_TRUSTED_KEY_THUMBPRINT"
+        for p in "${prints[@]}"; do
+          p="${p//[[:space:]]/}"
+          if [ -n "$p" ]; then trust+=(--trusted-key-thumbprint "$p"); fi
+        done
+        case "$IN_REQUIRE_TOKEN" in
+          true) trust+=(--require-token) ;;
+          false | "") ;;
+          *) echo "require-token is true or false, not '$IN_REQUIRE_TOKEN'" >&2; exit 2 ;;
+        esac
         case "$IN_STEP" in
           hold)
-            out=$(clearance gate hold "${common[@]}" $IN_ARGS)
+            out=$(clearance gate hold "${common[@]}" "${trust[@]}" $IN_ARGS)
             ;;
           release)
-            out=$(clearance gate release "${common[@]}" --clearance "$IN_CLEARANCE" $IN_ARGS)
+            out=$(clearance gate release "${common[@]}" --clearance "$IN_CLEARANCE" "${trust[@]}" $IN_ARGS)
             ;;
           report)
             report=(--clearance "$IN_CLEARANCE" --exit-code "$IN_EXIT_CODE")
@@ -104,7 +133,7 @@ runs:
             ;;
           run)
             if [ -z "$IN_APPLY" ]; then echo "step run needs the apply input" >&2; exit 2; fi
-            out=$(clearance gate run "${common[@]}" $IN_ARGS -- $IN_APPLY)
+            out=$(clearance gate run "${common[@]}" "${trust[@]}" $IN_ARGS -- $IN_APPLY)
             ;;
           *)
             echo "step is hold, release, report or run, not '$IN_STEP'" >&2

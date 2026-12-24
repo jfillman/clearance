@@ -3,12 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"io"
 	"net/http"
@@ -33,13 +28,13 @@ import (
 // verifies every clearance token.
 func startGateCore(t *testing.T) string {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, _ := x509.MarshalPKCS8PrivateKey(k)
-	keyFile := filepath.Join(t.TempDir(), "signing.pem")
-	os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+	priv, _, _ := keyPair(t)
+	return startGateCoreWithKey(t, priv)
+}
+
+// startGateCoreWithKey is startGateCore with the token signing key in keyFile, or none for "".
+func startGateCoreWithKey(t *testing.T, keyFile string) string {
+	t.Helper()
 	t.Setenv("CLEARANCE_SIGNING_KEY_FILE", keyFile)
 	var entries []string
 	var signers []map[string]string
