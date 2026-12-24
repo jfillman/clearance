@@ -1,0 +1,33 @@
+# The Flyway database-migration gate on the CLI gate (docs/cli-gate.md). `db-migration-scan` runs `flyway info` and reads
+# the SQL of every pending migration; each statement is an item of com.example.db-migration (pack.json), whose rules
+# tier the change: a dropped or rewritten table or data, and a role or grant change, are tier 3 (two people); an index
+# is tier 2 (one owner); anything else is tier 1. Copy this directory, rename the kind under your own reverse-DNS name,
+# sign the pack and give it to your Clearance admin (CLEARANCE_KIND_PACKS); the gate never brings its own rules.
+apiVersion: clearance.gate/v1
+provider: db-migration-ci
+kind:
+  name: com.example.db-migration
+  version: 1
+target:
+  scope: db-main          # the database
+  environment: prod
+  app: billing
+describe:
+  # Flyway reads the connection from the job's FLYWAY_URL, FLYWAY_USER, FLYWAY_PASSWORD and FLYWAY_LOCATIONS. The scan
+  # prints the statements only: the connection details Flyway reports never leave `db-migration-scan`.
+  command: [db-migration-scan, -flyway, flyway, -dir, migrations]
+  format: json
+  items: output.statements
+  map:
+    type: entry.type
+    id: entry.id
+    op: entry.op
+    attrs: "{'change': entry.change, 'migration': entry.migration}"
+# The items carry the statements; the migration files are what is bound, so one edited after the hold is refused.
+bind:
+  files: ["migrations/*.sql"]
+apply:
+  check: rebind
+report:
+  applied: exitCode == 0
+applyPath: none
