@@ -182,6 +182,32 @@ func TestTerraformGateRequireTokenWithNoSigningKey(t *testing.T) {
 	refused("release, pinned in the environment", code, out, stderr)
 }
 
+// --require-token=false beside a pin has no effect, and the step says so in one line: only for the flag, given beside a
+// pin. The variable, the flag without a pin and --require-token itself say nothing.
+func TestRequireTokenFalseBesideAPin(t *testing.T) {
+	const line = "--require-token=false has no effect: a pinned key requires a token"
+	priv, pub, tp := keyPair(t)
+	release, hold, _ := trustCore(t, priv)
+	for _, pin := range [][]string{{"--trusted-key-file", pub}, {"--trusted-key-thumbprint", tp}} {
+		args := append([]string{"--require-token=false"}, pin...)
+		if code, out, stderr := release(args...); code != 0 || !strings.Contains(out, "released") || stderr != "clearance release: "+line+"\n" {
+			t.Fatalf("release %v: exit %d\n%s\n%s", args, code, out, stderr)
+		}
+		if code, _, stderr := hold(args...); code != 0 || strings.Count(stderr, "clearance hold: "+line) != 1 {
+			t.Fatalf("hold %v: exit %d\n%s", args, code, stderr)
+		}
+	}
+	for _, args := range [][]string{{"--require-token=false"}, {"--trusted-key-file", pub}, {"--trusted-key-file", pub, "--require-token"}} {
+		if code, _, stderr := release(args...); code != 0 || strings.Contains(stderr, "no effect") {
+			t.Fatalf("release %v: exit %d\n%s", args, code, stderr)
+		}
+	}
+	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "false")
+	if code, _, stderr := release("--trusted-key-file", pub); code != 0 || stderr != "" {
+		t.Fatalf("release, the variable: exit %d\n%s", code, stderr)
+	}
+}
+
 // The flags are the same on every step that takes them.
 func TestTrustFlagsBind(t *testing.T) {
 	var tf trustFlags

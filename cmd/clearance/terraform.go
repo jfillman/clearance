@@ -331,6 +331,7 @@ func holdWith(ctx context.Context, argv []string, env map[string]string, fetch t
 	if err != nil {
 		return fail(err)
 	}
+	trust.noteOffFlag("hold", stderr)
 	raw, err := marshal(body, false)
 	if err != nil {
 		return fail(err)
@@ -449,6 +450,7 @@ func releaseMain(ctx context.Context, argv []string, env map[string]string, fetc
 		fmt.Fprintf(stderr, "clearance release: %s\n", err)
 		return exitUsage
 	}
+	trust.noteOffFlag("release", stderr)
 	digest, err := hashFile(plan)
 	if err != nil {
 		fmt.Fprintf(stderr, "clearance release: %s\n", err)
