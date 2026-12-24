@@ -1,6 +1,6 @@
-// Package gatewayconformance tests the parts of the gateway conformance test that need no cluster: how the client judges
-// the core's p99, and what the scheduled run reports.
-package gatewayconformance
+// Command main tests the parts of the gateway conformance test that need no cluster: how the client judges the core's p99,
+// and what the scheduled run reports. It is a main package, with no command in it, so that nothing can import it.
+package main
 
 import (
 	"os"
