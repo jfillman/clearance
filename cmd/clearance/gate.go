@@ -1,0 +1,608 @@
+package main
+
+// `clearance gate hold`, `release`, `report` and `run`: the generic CLI gate (SDK-8, docs/cli-gate.md). A gate.yaml
+// (clearance.gate/v1, internal/gate/generic) says how a change of a kind loaded from a signed pack is described from
+// a dry run's output and what it is bound to; the commands put the description through Clearance with the gate SDK
+// (sdk/gate): register and wait, verify the clearance token, re-bind before the apply, and report the outcome through
+// the SDK's outbox. The exit codes are the Terraform gate's: 0 cleared, 3 holding, 1 refused or unreachable, 2 usage.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jfillman/clearance/internal/cli"
+	"github.com/jfillman/clearance/internal/describe"
+	igate "github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/gate/generic"
+	"github.com/jfillman/clearance/internal/pycompat"
+	"github.com/jfillman/clearance/sdk/gate"
+)
+
+func init() {
+	for _, c := range []struct {
+		name, summary string
+		run           func(context.Context, []string, gateDeps, io.Writer, io.Writer) int
+	}{
+		{"gate hold", "beta: describe a change with a gate.yaml, register it and wait for Clearance (CI step): --config gate.yaml", gateHold},
+		{"gate release", "beta: describe and bind the change again and prove it is the cleared one, before the apply (CI step)", gateRelease},
+		{"gate report", "beta: report the apply's outcome with the applied digest (CI step): --clearance <id> --exit-code <n>", gateReport},
+		{"gate run", "beta: hold, release, run the apply and report, in one step: --config gate.yaml -- <apply...>", gateRun},
+	} {
+		run := c.run
+		cli.Register(cli.Command{Name: c.name, Summary: c.summary, Run: func(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+			return run(ctx, args, gateDeps{env: environ()}, stdout, stderr)
+		}})
+	}
+}
+
+// gateDeps are what the commands take from outside: the environment, the describe command's runner and the apply's
+// (tests replace the last two so they need no Flyway, Helm or shell).
+type gateDeps struct {
+	env      map[string]string
+	describe generic.Runner
+	apply    applyRunner
+}
+
+// applyRunner runs the apply's argv; its output is copied to out and returned as the log. A non-zero exit is the code,
+// not an error; an error is an apply that could not start.
+type applyRunner func(ctx context.Context, argv []string, out io.Writer) (code int, log string, err error)
+
+func execApply(ctx context.Context, argv []string, out io.Writer) (int, string, error) {
+	var log bytes.Buffer
+	w := io.MultiWriter(out, &limitedBuffer{b: &log, n: 4 << 20})
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = w, w, os.Stdin
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), log.String(), nil
+	}
+	if err != nil {
+		return -1, log.String(), err
+	}
+	return 0, log.String(), nil
+}
+
+// limitedBuffer keeps the first n bytes (the log report.applied reads) and drops the rest without failing the apply.
+type limitedBuffer struct {
+	b *bytes.Buffer
+	n int
+}
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if room := l.n - l.b.Len(); room > 0 {
+		l.b.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
+
+// gateFlags are the flags the four commands share.
+type gateFlags struct {
+	config, url, audience, tokenFile, dir string
+	scope, env, app                       string
+	repo, head, base, proposer, propKind  string
+	pr                                    *int64
+	checks                                []string
+	timeout                               time.Duration
+}
+
+func (f *gateFlags) bind(fs *flag.FlagSet, env map[string]string) {
+	fs.StringVar(&f.config, "config", "gate.yaml", "the gate's clearance.gate/v1 configuration")
+	fs.StringVar(&f.url, "url", env["CLEARANCE_URL"], "Clearance's gateway (CLEARANCE_URL)")
+	fs.StringVar(&f.audience, "audience", "clearance", "the OIDC token's audience")
+	fs.StringVar(&f.tokenFile, "token-file", "", "a file holding a bearer token Clearance accepts, re-read per request, instead of GitHub's OIDC")
+	fs.StringVar(&f.dir, "dir", defaultGateDir(env), "the gate's directory: the outbox (outbox/) and the changes this job held (changes/)")
+	fs.StringVar(&f.scope, "scope", "", "override target.scope")
+	fs.StringVar(&f.env, "env", "", "override target.environment")
+	fs.StringVar(&f.app, "app", "", "override target.app")
+	fs.StringVar(&f.repo, "repo", "", "owner/name (default GITHUB_REPOSITORY)")
+	fs.StringVar(&f.head, "head", "", "the commit (default: the event's PR head, else GITHUB_SHA)")
+	fs.StringVar(&f.base, "base", "", "the base commit, if any")
+	fs.Func("pr", "default: the event's pull request, else 0 (a pushed commit)", func(s string) error {
+		n, err := strconv.ParseInt(s, 10, 64)
+		if err != nil {
+			return fmt.Errorf("invalid int value: %q", s)
+		}
+		f.pr = &n
+		return nil
+	})
+	fs.StringVar(&f.proposer, "proposer", "", "default: user:$GITHUB_ACTOR")
+	fs.StringVar(&f.propKind, "proposer-kind", "person", "person, agent, system or unknown")
+	fs.Func("check", "name=value, e.g. ci=pass (repeatable)", func(s string) error { f.checks = append(f.checks, s); return nil })
+	fs.DurationVar(&f.timeout, "timeout", 5*time.Minute, "how long to keep trying an unreachable Clearance before exit 1 (release, report)")
+}
+
+func defaultGateDir(env map[string]string) string {
+	if t := env["RUNNER_TEMP"]; t != "" {
+		return filepath.Join(t, "clearance-gate")
+	}
+	return ".clearance-gate"
+}
+
+// gateCtx is a loaded configuration and the inputs of a description.
+type gateCtx struct {
+	f    *gateFlags
+	g    *generic.Gate
+	in   generic.Inputs
+	prov gate.Provenance
+}
+
+func (f *gateFlags) load(name string, env map[string]string) (*gateCtx, error) {
+	if !slices.Contains(igate.ProposerKinds, f.propKind) {
+		return nil, usagef("--proposer-kind is one of %s", strings.Join(igate.ProposerKinds, ", "))
+	}
+	g, err := generic.Load(f.config)
+	if err != nil {
+		return nil, usagef("%s", err)
+	}
+	event := githubEvent(env)
+	prDoc, _ := event["pull_request"].(map[string]any)
+	in := generic.Inputs{Target: generic.Target{Scope: f.scope, Environment: f.env, App: f.app},
+		Repo: firstOf(f.repo, env["GITHUB_REPOSITORY"]), Commit: firstOf(f.head, strAt(prDoc, "head", "sha"), env["GITHUB_SHA"]),
+		Base:        firstOf(f.base, strAt(prDoc, "base", "sha")),
+		DescribedBy: describe.DescribedBy{Provider: g.Config.Provider, Version: strings.TrimPrefix(userAgent(), "clearance-register/")}}
+	if f.pr != nil {
+		in.PR = *f.pr
+	} else if n, ok := pycompat.AsInt(prDoc["number"]); ok {
+		in.PR = n
+	}
+	if in.DescribedBy.Version == "clearance-register" {
+		in.DescribedBy.Version = ""
+	}
+	checks := map[string]string{}
+	for _, c := range f.checks {
+		k, v, _ := strings.Cut(c, "=")
+		if k == "" || v == "" {
+			return nil, usagef("--check is name=value, not %s", pycompat.Repr(c))
+		}
+		checks[k] = v
+	}
+	proposer := f.proposer
+	if proposer == "" {
+		proposer = "unknown"
+		if u := env["GITHUB_ACTOR"]; u != "" {
+			proposer = "user:" + u
+		}
+	}
+	return &gateCtx{f: f, g: g, in: in, prov: gate.Provenance{Proposer: proposer, ProposerKind: f.propKind, Checks: checks}}, nil
+}
+
+// runner is the gate SDK's runner for the configuration's provider: its outbox under --dir, every tier held while
+// Clearance is unreachable (the CLI gate lands nothing it could not have cleared).
+func (c *gateCtx) runner() (*gate.Runner, error) {
+	if c.f.url == "" {
+		return nil, usagef("--url or CLEARANCE_URL is required")
+	}
+	box := filepath.Join(c.f.dir, "outbox")
+	if err := os.MkdirAll(box, 0o700); err != nil {
+		return nil, err
+	}
+	tok := gate.GitHubActionsToken(c.f.audience)
+	if c.f.tokenFile != "" {
+		tok = gate.ServiceAccountToken(c.f.tokenFile)
+	}
+	return gate.New(gate.Config{Core: gate.ClientOptions{BaseURL: c.f.url, Token: tok, Provider: c.g.Config.Provider,
+		UserAgent: userAgent()}, OutboxDir: box,
+		Outage: map[int]gate.OutageAction{0: gate.OutageHold, 1: gate.OutageHold, 2: gate.OutageHold, 3: gate.OutageHold}})
+}
+
+// describeChange runs the describe step.
+func (c *gateCtx) describeChange(ctx context.Context, deps gateDeps, stderr io.Writer) (*generic.Described, error) {
+	return c.g.Describe(ctx, deps.describe, c.in, stderr)
+}
+
+// The changes a job held are kept under --dir/changes, one file per change, so release and report (later steps of
+// the same job) read the description that was registered.
+func changeFile(dir, id string) (string, error) {
+	if !strings.HasPrefix(id, "ch-") || strings.ContainsAny(id, `/\.`) || len(id) > 64 {
+		return "", usagef("--clearance is a change id (ch-...), not %s", pycompat.Repr(id))
+	}
+	return filepath.Join(dir, "changes", id+".json"), nil
+}
+
+func saveChange(dir, id string, d *describe.Description) error {
+	p, err := changeFile(dir, id)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(d, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(p, append(raw, '\n'), 0o600)
+}
+
+func loadChange(dir, id string) (*describe.Description, error) {
+	p, err := changeFile(dir, id)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, usagef("%s: %v (run `clearance gate hold` in this job first, with the same --dir)", p, err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return describe.Parse(v)
+}
+
+func parseGateFlags(name string, f *gateFlags, fs *flag.FlagSet, argv []string, stderr io.Writer, extra bool) ([]string, int, bool) {
+	fs.SetOutput(stderr)
+	if err := fs.Parse(argv); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil, 0, false
+		}
+		return nil, exitUsage, false
+	}
+	if fs.NArg() > 0 && !extra {
+		fmt.Fprintf(stderr, "clearance %s: unrecognized arguments: %s\n", name, strings.Join(fs.Args(), " "))
+		return nil, exitUsage, false
+	}
+	return fs.Args(), 0, true
+}
+
+// exitFor is a usage error's exit 2 or any other error's 1, with the message.
+func exitFor(name string, err error, stderr io.Writer) int {
+	fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+	var u *usageError
+	if errors.As(err, &u) {
+		return exitUsage
+	}
+	return exitDenied
+}
+
+// ---- hold ----
+
+type holdOpts struct {
+	noWait, dryRun bool
+	waitTimeout    time.Duration
+}
+
+func gateHold(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
+	var f gateFlags
+	var o holdOpts
+	fs := flag.NewFlagSet("gate hold", flag.ContinueOnError)
+	f.bind(fs, deps.env)
+	fs.BoolVar(&o.noWait, "no-wait", false, "register and answer; exit 3 when the change is holding")
+	fs.DurationVar(&o.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
+	fs.BoolVar(&o.dryRun, "dry-run", false, "print the change description and stop")
+	if _, code, ok := parseGateFlags("gate hold", &f, fs, argv, stderr, false); !ok {
+		return code
+	}
+	c, err := f.load("gate hold", deps.env)
+	if err != nil {
+		return exitFor("gate hold", err, stderr)
+	}
+	_, _, code := c.hold(ctx, deps, o, stdout, stderr)
+	return code
+}
+
+// hold describes, registers and waits; it returns the change id and the description on exit 0.
+func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, stderr io.Writer) (string, *describe.Description, int) {
+	const name = "gate hold"
+	res, err := c.describeChange(ctx, deps, stderr)
+	if err != nil {
+		return "", nil, exitFor(name, usagef("%s", err), stderr)
+	}
+	d := res.Description
+	if c.g.Config.ApplyPath != "" {
+		fmt.Fprintf(stderr, "clearance %s: applyPath %s is declared; it is not recorded or checked yet (SDK-10)\n", name, c.g.Config.ApplyPath)
+	}
+	if o.dryRun {
+		raw, err := marshal(d, true)
+		if err != nil {
+			return "", nil, exitFor(name, err, stderr)
+		}
+		fmt.Fprintf(stdout, "%s\n", raw)
+		return "", nil, exitCleared
+	}
+	r, err := c.runner()
+	if err != nil {
+		return "", nil, exitFor(name, err, stderr)
+	}
+	_ = r.Flush(ctx) // what an earlier step left in the outbox goes first
+	wctx := ctx
+	if o.waitTimeout > 0 {
+		var cancel context.CancelFunc
+		wctx, cancel = context.WithTimeout(ctx, o.waitTimeout)
+		defer cancel()
+	}
+	ch, err := r.Register(wctx, d, c.prov)
+	if err != nil {
+		fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+		return "", nil, exitDenied
+	}
+	if err := saveChange(c.f.dir, ch.ID, d); err != nil {
+		return "", nil, exitFor(name, err, stderr)
+	}
+	fmt.Fprintf(stdout, "%s %s tier %d\n", ch.ID, ch.State, ch.Tier)
+	state := ch.State
+	var ans *gate.ClearanceAnswer
+	if state == "holding" {
+		req := ch.Requirement
+		if req != nil {
+			fmt.Fprintf(stdout, "holding for people: %d from %s\n", req.Owner, firstOf(req.OwnerGroup, "?"))
+		}
+		if o.noWait {
+			return ch.ID, d, exitHolding
+		}
+		ans, err = r.Wait(wctx, ch.ID)
+		if errors.Is(err, gate.ErrNoDecision) {
+			fmt.Fprintf(stderr, "clearance %s: still holding when the wait ended\n", name)
+			return ch.ID, d, exitHolding
+		}
+		if err != nil {
+			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+			return ch.ID, d, exitDenied
+		}
+		state = ans.State
+		line := fmt.Sprintf("%s %s tier %d", ch.ID, ans.State, ans.Tier)
+		if ans.ClearedBy != nil {
+			line += " cleared_by " + *ans.ClearedBy
+		}
+		fmt.Fprintln(stdout, line)
+	}
+	if state != "cleared" {
+		if ch.DenyReason != nil {
+			fmt.Fprintf(stderr, "denied: %s\n", *ch.DenyReason)
+		}
+		fmt.Fprintf(stderr, "clearance %s: %s is %s, not cleared: do not apply\n", name, ch.ID, state)
+		return ch.ID, d, exitDenied
+	}
+	if o.noWait {
+		fmt.Fprintf(stdout, "root %s\n", d.Subject.Root)
+		return ch.ID, d, exitCleared
+	}
+	if ans == nil {
+		if ans, err = r.Clearance(wctx, ch.ID); err != nil {
+			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+			return ch.ID, d, exitDenied
+		}
+	}
+	if code := verifyToken(wctx, r, name, ch.ID, d, ans, stderr); code != exitCleared {
+		return ch.ID, d, code
+	}
+	fmt.Fprintf(stdout, "root %s\n", d.Subject.Root)
+	return ch.ID, d, exitCleared
+}
+
+// verifyToken checks the change's clearance token against the core's keys and this description, when the core
+// issues tokens. A core with no signing key issues none: the gate then holds to the change's state and root as the
+// core answered them (the Terraform gate's check), and says so.
+func verifyToken(ctx context.Context, r *gate.Runner, name, id string, d *describe.Description, ans *gate.ClearanceAnswer, stderr io.Writer) int {
+	if ans.Token == nil {
+		fmt.Fprintf(stderr, "clearance %s: the core issued no clearance token for %s (it has no signing key): the change's state and root are the check\n", name, id)
+		return exitCleared
+	}
+	if _, err := r.VerifyToken(ctx, id, d, ans.Token); err != nil {
+		fmt.Fprintf(stderr, "clearance %s: the clearance token does not verify: %s: do not apply\n", name, err)
+		return exitDenied
+	}
+	return exitCleared
+}
+
+// ---- release ----
+
+func gateRelease(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
+	var f gateFlags
+	var id string
+	fs := flag.NewFlagSet("gate release", flag.ContinueOnError)
+	f.bind(fs, deps.env)
+	fs.StringVar(&id, "clearance", "", "the change's id, from `clearance gate hold` (required)")
+	if _, code, ok := parseGateFlags("gate release", &f, fs, argv, stderr, false); !ok {
+		return code
+	}
+	if !requireFlags("gate release", stderr, [2]string{"--clearance", id}) {
+		return exitUsage
+	}
+	c, err := f.load("gate release", deps.env)
+	if err != nil {
+		return exitFor("gate release", err, stderr)
+	}
+	_, code := c.release(ctx, deps, id, stdout, stderr)
+	return code
+}
+
+// release describes and binds the change again (apply.check: rebind) and proves it is the cleared one: the change is
+// cleared, its root is the one described now, and its token verifies against this description.
+func (c *gateCtx) release(ctx context.Context, deps gateDeps, id string, stdout, stderr io.Writer) (*describe.Description, int) {
+	const name = "gate release"
+	if _, err := changeFile(c.f.dir, id); err != nil {
+		return nil, exitFor(name, err, stderr)
+	}
+	res, err := c.describeChange(ctx, deps, stderr)
+	if err != nil {
+		return nil, exitFor(name, fmt.Errorf("re-binding: %w", err), stderr)
+	}
+	d := res.Description
+	r, err := c.runner()
+	if err != nil {
+		return nil, exitFor(name, err, stderr)
+	}
+	tctx, cancel := context.WithTimeout(ctx, c.f.timeout)
+	defer cancel()
+	ans, err := r.Clearance(tctx, id)
+	if err != nil {
+		fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+		return nil, exitDenied
+	}
+	if ans.State != "cleared" {
+		fmt.Fprintf(stderr, "clearance %s: %s is %s, not cleared: do not apply\n", name, id, ans.State)
+		return nil, exitDenied
+	}
+	cleared := strings.TrimPrefix(ans.TreeDigest, "sha256:")
+	if cleared == "" || cleared != d.Subject.Root {
+		why := "what is described now is not what was cleared"
+		if held, err := loadChange(c.f.dir, id); err == nil && generic.BoundFiles(held) != generic.BoundFiles(d) {
+			why = "the bound files changed since the hold"
+		}
+		fmt.Fprintf(stderr, "clearance %s: %s: the root is %s but %s was cleared for %s: do not apply\n", name, why, d.Subject.Root, id, firstOf(cleared, "(none)"))
+		return nil, exitDenied
+	}
+	if code := verifyToken(tctx, r, name, id, d, ans, stderr); code != exitCleared {
+		return nil, code
+	}
+	if err := saveChange(c.f.dir, id, d); err != nil {
+		return nil, exitFor(name, err, stderr)
+	}
+	fmt.Fprintf(stdout, "%s released: root %s is the cleared change\n", id, d.Subject.Root)
+	return d, exitCleared
+}
+
+// ---- report ----
+
+func gateReport(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
+	var f gateFlags
+	var id, logPath string
+	exitCode := -1
+	fs := flag.NewFlagSet("gate report", flag.ContinueOnError)
+	f.bind(fs, deps.env)
+	fs.StringVar(&id, "clearance", "", "the change's id, from `clearance gate hold` (required)")
+	fs.IntVar(&exitCode, "exit-code", -1, "the apply's exit status (required)")
+	fs.StringVar(&logPath, "apply-log", "", "the apply's output, read by report.applied and never sent")
+	if _, code, ok := parseGateFlags("gate report", &f, fs, argv, stderr, false); !ok {
+		return code
+	}
+	if !requireFlags("gate report", stderr, [2]string{"--clearance", id}) {
+		return exitUsage
+	}
+	if exitCode < 0 {
+		fmt.Fprintln(stderr, "clearance gate report: the following arguments are required: --exit-code")
+		return exitUsage
+	}
+	c, err := f.load("gate report", deps.env)
+	if err != nil {
+		return exitFor("gate report", err, stderr)
+	}
+	log := ""
+	if logPath != "" {
+		b, err := os.ReadFile(logPath)
+		if err != nil {
+			return exitFor("gate report", usagef("--apply-log: %s", err), stderr)
+		}
+		log = string(b)
+	}
+	return c.report(ctx, id, exitCode, log, "steps", stdout, stderr)
+}
+
+// report posts the apply's outcome: applied as report.applied reads the exit status and the log, and the digest of
+// what was applied, which is the cleared root when the bound files are still the ones the change was cleared for.
+func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode string, stdout, stderr io.Writer) int {
+	const name = "gate report"
+	d, err := loadChange(c.f.dir, id)
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	applied, err := c.g.Applied(exitCode, log)
+	if err != nil {
+		return exitFor(name, usagef("%s", err), stderr)
+	}
+	digest, matched := d.Subject.Root, true
+	if c.g.Config.Bind != nil && len(c.g.Config.Bind.Files) > 0 {
+		files, err := c.g.FileDigests()
+		if err != nil {
+			return exitFor(name, err, stderr)
+		}
+		if fd, _ := generic.FilesDigest(files); fd != generic.BoundFiles(d) {
+			rb, err := generic.Rebound(d, files)
+			if err != nil {
+				return exitFor(name, err, stderr)
+			}
+			digest, matched = rb.Subject.Root, false
+		}
+	}
+	r, err := c.runner()
+	if err != nil {
+		return exitFor(name, err, stderr)
+	}
+	tctx, cancel := context.WithTimeout(ctx, c.f.timeout)
+	defer cancel()
+	if err := r.Outcome(tctx, gate.OutcomeReport{ChangeID: id, Description: d, Applied: applied, Digest: digest,
+		Extra: map[string]any{"mode": mode, "exit_code": exitCode}}); err != nil {
+		fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+		return exitDenied
+	}
+	if !matched {
+		rep := gate.Report{Principal: c.prov.Proposer, Target: d.Subject.Kind + ":" + d.Subject.Root, App: d.Target.App,
+			Result: "the bound files changed after the hold: what was applied is not what was cleared", ChangeID: id,
+			Destination: gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}}
+		if err := r.DigestMismatch(tctx, rep, d.Subject.Root, digest); err != nil {
+			fmt.Fprintf(stderr, "clearance %s: %s\n", name, err)
+		}
+	}
+	if err := r.Flush(tctx); err != nil {
+		fmt.Fprintf(stderr, "clearance %s: the outcome is not recorded yet; it waits in %s: %s\n", name, filepath.Join(c.f.dir, "outbox"), err)
+		return exitDenied
+	}
+	fmt.Fprintf(stdout, "%s outcome recorded: applied=%t matched=%t mode %s\n", id, applied, matched, mode)
+	if !matched {
+		fmt.Fprintf(stderr, "clearance %s: the bound files are not the cleared ones (digest %s): the gate recorded a digest-mismatch exception\n", name, digest)
+		return exitDenied
+	}
+	return exitCleared
+}
+
+// ---- run ----
+
+func gateRun(ctx context.Context, argv []string, deps gateDeps, stdout, stderr io.Writer) int {
+	var f gateFlags
+	var o holdOpts
+	fs := flag.NewFlagSet("gate run", flag.ContinueOnError)
+	f.bind(fs, deps.env)
+	fs.DurationVar(&o.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
+	apply, code, ok := parseGateFlags("gate run", &f, fs, argv, stderr, true)
+	if !ok {
+		return code
+	}
+	if len(apply) == 0 {
+		fmt.Fprintln(stderr, "clearance gate run: the apply follows --: clearance gate run --config gate.yaml -- <apply...>")
+		return exitUsage
+	}
+	c, err := f.load("gate run", deps.env)
+	if err != nil {
+		return exitFor("gate run", err, stderr)
+	}
+	id, _, code := c.hold(ctx, deps, o, stdout, stderr)
+	if code != exitCleared {
+		return code
+	}
+	if _, code := c.release(ctx, deps, id, stdout, stderr); code != exitCleared {
+		return code
+	}
+	run := deps.apply
+	if run == nil {
+		run = execApply
+	}
+	exit, log, err := run(ctx, apply, stdout)
+	if err != nil {
+		fmt.Fprintf(stderr, "clearance gate run: the apply did not start: %s\n", err)
+		exit = 127
+	}
+	if code := c.report(ctx, id, exit, log, "run", stdout, stderr); code != exitCleared {
+		return code
+	}
+	if applied, _ := c.g.Applied(exit, log); !applied {
+		fmt.Fprintf(stderr, "clearance gate run: the apply failed (exit %d): reported applied=false\n", exit)
+		return exitDenied
+	}
+	return exitCleared
+}

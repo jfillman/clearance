@@ -53,7 +53,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Python wheel and sdist `clearance-core-client` | Release assets `clearance_core_client-X.Y.Z-py3-none-any.whl` and the sdist; not on a package index | `sha256sum -c SHA256SUMS` | Beta |
 | Go module packages | `github.com/<owner>/clearance` at the tag: `client/`, `pkg/issuerkeys`, `pkg/syncverify`, `sdk/gate` (the [Go gate SDK](gate-sdk.md)), and `providers/argocd/crd` (embedded installer YAML); `contract/clearance-core.json`, `contract/clearance-api.json`, `contract/sync.schema.json` and `schemas/*.schema.json` are published as release assets, and the Go packages of `contract` and `schemas` are not for import; fetched by `go get` at `vX.Y.Z`, not a release asset | The Go checksum database and your `go.sum`; the tag is cut on `main` by a maintainer | Stable (`client`, `pkg/issuerkeys`, `pkg/syncverify`); Beta (`sdk/gate`, `providers/argocd/crd`); Internal (the Go API of `contract` and `schemas`) |
 | Contract documents | Release assets `clearance-core.json` and `clearance-api.json` | `sha256sum -c SHA256SUMS` | Stable (routes) |
-| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind, policy, clearance-yaml, agent-definition) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
+| Schemas | Release assets `sync.schema.json` and every `*.schema.json` under `schemas/` (evidence, statement, change-attestation, change-description, change-request, kind, policy, clearance-yaml, agent-definition, gate) | `sha256sum -c SHA256SUMS` | Stable (evidence, statement, change-description); Beta (the rest) |
 | Agent-definition schema | Release asset `agent-definition.schema.json`, from the `schemas/` directory: Clearance's schema for an agent definition. Its profile names the sections the core reads; any other profile key must be an object and the core passes it through unread, so a platform may add its own sections and check them with a stricter schema of its own; a definition review counts adding, changing or removing such a section as a change in authority (tier 2). The same holds for a trigger whose `type` is a lower-case word other than `manual`, `interval`, `alert` and `event`: its other fields are free, the core passes it through unread, and a definition review counts any change to it as a change in authority | `sha256sum -c SHA256SUMS` | Beta |
 | `compat.json` (the compatibility table `clearance upgrade check` reads) | Release asset `compat.json` | `sha256sum -c SHA256SUMS` | Beta |
 | Decision-replay corpus | Release asset `golden-corpus.jsonl`: decisions recorded from the reference engine with the Hangar policy pack, for consumers that check their own decision path against the core's. It will leave this list when that pack moves out of the core. | `sha256sum -c SHA256SUMS` | Beta |
@@ -63,6 +63,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | `SHA256SUMS` | Release asset `SHA256SUMS`: one line per other file in the release | Integrity only, not authenticity: it is not signed. Check it against the release page; use the signed image manifest for the images and charts | Stable |
 | Action `register` | `<owner>/clearance/register@vX.Y.Z`, from `register/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
 | Action `terraform` | `<owner>/clearance/terraform@vX.Y.Z`, from `terraform/action.yml`; fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Stable |
+| Action `gate` | `<owner>/clearance/gate@vX.Y.Z`, from `gate/action.yml`: the generic CLI gate ([cli-gate.md](cli-gate.md)); fetched by `uses:` at the tag, not a release asset | Pin the tag's commit SHA; the action builds `clearance` from its own checkout | Experimental |
 
 <!-- /consumers:artifacts -->
 
@@ -70,7 +71,7 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 release's `dist/` directory by bare name (wheel, sdist, SBOM, `compat.json`, the contract documents, the schemas, the image
 manifest, the Sigstore bundles and `trusted_root.json`), sorted, and does not list itself.
 
-The Go module packages and the two actions are not built or signed by the workflow: the tag itself is the publication.
+The Go module packages and the actions are not built or signed by the workflow: the tag itself is the publication.
 Every other Go package is under `internal/` and is not importable. `tools/publicapi/allowlist.txt` lists the importable ones, each
 with its stability in its package comment, and a test fails when a package outside `internal/` is added without both.
 
@@ -100,7 +101,7 @@ Three words. They say what a release will not change under you.
   clearance chart's `directory.kind`, `directory.backstage.url`, `directory.backstage.tokenFile` and
   `directory.backstage.tokenAudience`. `BACKSTAGE_URL`, `BACKSTAGE_TOKEN_FILE` and the chart's `backstage.url` and
   `backstage.tokenAudience` are their deprecated aliases (below).
-- The two actions' inputs and outputs (tables below).
+- The `register` and `terraform` actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
   lists every importable package and a test fails on any other.
@@ -111,6 +112,9 @@ Three words. They say what a release will not change under you.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
+- The generic CLI gate ([cli-gate.md](cli-gate.md), new in this release): the commands `clearance gate hold`,
+  `release`, `report` and `run`, their flags and exit codes (0 cleared, 3 holding, 1 refused or unreachable, 2 usage),
+  and the configuration schema `clearance.gate/v1` (`schemas/gate.schema.json`). Its `gate` action is Experimental.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -142,6 +146,12 @@ Three words. They say what a release will not change under you.
 - The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s.md#audit-detail).
 - The core's ledger alerts (new in this release), in the `clearance-ledger` group of the same opt-in `PrometheusRule`: `ClearanceLedgerStalled` (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off) and `ClearanceLedgerCheckpointFailing` (warning). Their names, severities, expressions and durations may change in a minor release with a CHANGELOG entry; the runbook is [Ledger alerts](core/ledger.md#ledger-alerts).
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
+
+**Experimental**
+
+- The `gate` action (`gate/action.yml`, new in this release; the generic CLI gate's action, [cli-gate.md](cli-gate.md)):
+  its inputs and outputs (table below) may change in any release, with a CHANGELOG entry. Docs write its reference as
+  `<owner>/clearance/gate@<ref>`.
 
 **Internal**
 
@@ -180,9 +190,9 @@ Tools that read them match on these strings.
 
 <!-- /consumers:check-runs -->
 
-### The two actions' inputs and outputs
+### The actions' inputs and outputs
 
-From each action's `action.yml`. Both need `permissions: id-token: write` on the calling job. The `terraform` action's `step` input is `hold`, `release` or `report`; its Required column says which steps need each input (checked against `action.yml` and the `clearance hold`, `release` and `report` commands). An input marked `no` is optional in every step.
+From each action's `action.yml`. Each needs `permissions: id-token: write` on the calling job. The `terraform` action's `step` input is `hold`, `release` or `report`, and the `gate` action's (experimental) `hold`, `release`, `report` or `run`; the Required column says which steps need each input (checked against `action.yml` and the `clearance hold`, `release` and `report` and `clearance gate` commands). An input marked `no` is optional in every step.
 
 <!-- consumers:actions -->
 
@@ -214,6 +224,18 @@ From each action's `action.yml`. Both need `permissions: id-token: write` on the
 | `terraform` | output | `clearance` | | |
 | `terraform` | output | `result` | | |
 | `terraform` | output | `state` | | |
+| `gate` | input | `step` | all steps | |
+| `gate` | input | `url` | all steps | |
+| `gate` | input | `config` | no | `gate.yaml` |
+| `gate` | input | `clearance` | release, report | `""` |
+| `gate` | input | `exit-code` | report | `""` |
+| `gate` | input | `apply-log` | no | `""` |
+| `gate` | input | `apply` | run | `""` |
+| `gate` | input | `audience` | no | `clearance` |
+| `gate` | input | `args` | no | `""` |
+| `gate` | output | `clearance` | | |
+| `gate` | output | `result` | | |
+| `gate` | output | `state` | | |
 
 <!-- /consumers:actions -->
 

@@ -31,9 +31,11 @@
 //	}
 //
 // The change description's types are aliases of the core's (internal/describe), and the client's types are aliases
-// of package client's, so a value means the same thing on both sides. Until the core loads kind packs (SDK-2) it
-// registers the two built-in kinds only: a description of manifest-tree or terraform-plan is registered through the
-// request the core takes today, and any other kind is ErrKindNotRegistrable. docs/gate-sdk.md is the guide.
+// of package client's, so a value means the same thing on both sides. A description of manifest-tree or
+// terraform-plan is registered through those kinds' own request shapes; a description of any other kind (one the
+// core loads from a signed pack, SDK-2) is registered as the description itself. Outcome reports what an apply did
+// (deploy.outcome, through the outbox). docs/gate-sdk.md is the guide; `clearance gate` (docs/cli-gate.md) is a gate
+// built on this package.
 //
 // Stability: Beta (docs/consumers.md): usable and kept working, but the exported API may change in a minor release
 // with a CHANGELOG entry and no deprecation period.

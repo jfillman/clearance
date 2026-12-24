@@ -1,0 +1,2 @@
+replicas: 2
+image: registry.example.com/web:1.0.0
