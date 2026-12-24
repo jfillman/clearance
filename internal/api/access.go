@@ -22,7 +22,9 @@ const (
 	RoleObserver = "observer" // CLEARANCE_API_OBSERVATION_READERS: a machine poller of the observation reads (O-5)
 	// RoleSessionReader is CLEARANCE_API_SESSION_READERS (GW-6): a gateway reading the evidence of the tasks it opened.
 	RoleSessionReader = "session-reader"
-	RoleAny           = "any" // no token asked (the contract, the keys)
+	// RoleRecordReader is CLEARANCE_API_RECORD_READERS (beta): a machine that follows every evidence record on the stream.
+	RoleRecordReader = "record-reader"
+	RoleAny          = "any" // no token asked (the contract, the keys)
 	// RoleSync is any authenticated caller of a mirrored-stream read (C-25): the route admits it and the handler checks the
 	// caller against the stream's registered principals (or CLEARANCE_ADMINS) before it reads a row.
 	RoleSync = "sync"
@@ -76,6 +78,9 @@ var ObservationRoles = []string{RolePerson, RoleDelegate, RoleAuditor, RoleObser
 // EvidenceRoles are the roles of the evidence reads (list, by seq, counts): every person read, and a session reader.
 var EvidenceRoles = append(slices.Clone(PersonRoles), RoleSessionReader)
 
+// StreamRoles are the roles of GET /v1/stream: NotifierChangeRoles, and a record reader, whose only route it is.
+var StreamRoles = append(slices.Clone(NotifierChangeRoles), RoleRecordReader)
+
 // Viewer is who is reading and what they may see (api.py Viewer).
 //
 //	auditor   every read (CLEARANCE_API_AUDITORS)
@@ -91,6 +96,8 @@ var EvidenceRoles = append(slices.Clone(PersonRoles), RoleSessionReader)
 //	          the tasks a session.open with the same caller opened (every session spawned under the task included): a task
 //	          is (caller, task_id). A record with no task_id (a refused open, a call with no live session) is not visible;
 //	          the list, by seq and the counts, nothing else
+//	record-reader   CLEARANCE_API_RECORD_READERS (beta): every evidence record, as stored, on GET /v1/stream?types=records;
+//	          nothing else (no clearance event, change, token or grant feed). It is not All: only the stream's record read knows it
 //	feed      CLEARANCE_API_FEED_READERS: the changes on its clusters, with their tokens (the grant feed); nothing else
 type Viewer struct {
 	Role   string
@@ -110,6 +117,10 @@ func (v *Viewer) FeedOf(cluster string) bool {
 
 // SessionReader is whether the viewer reads only the tasks its own principal opened (GW-6).
 func (v *Viewer) SessionReader() bool { return v.Role == RoleSessionReader }
+
+// AllStreamRecords is whether the viewer sees every record on the stream: an auditor, and a record reader. Only the
+// stream's record read (EvidenceAfter) and its head line ask it, so that no other read widens for a record reader.
+func (v *Viewer) AllStreamRecords() bool { return v.All() || v.Role == RoleRecordReader }
 
 // All is whether the viewer sees every record (an auditor).
 func (v *Viewer) All() bool { return v.Role == RoleAuditor }
@@ -141,6 +152,8 @@ type Access struct {
 	Delegates, Notifiers, Auditors []string // principal globs (fnmatchcase)
 	// SessionReaders are principal globs that read the evidence of the tasks they opened (GW-6).
 	SessionReaders []string
+	// RecordReaders are principal globs of machines that read every evidence record on the stream and nothing else.
+	RecordReaders []string
 	// ObservationReaders are principal globs that read the observation reads (coverage, observations, observation
 	// health, exceptions) and nothing else.
 	ObservationReaders []string
@@ -163,7 +176,7 @@ func (a *Access) Viewer(ctx context.Context, p authn.Principal, onBehalfOf strin
 
 // ViewerFor is Viewer for a route that admits roles. A machine principal may hold several machine roles (a portal's
 // backend is a notifier and an observation reader): the first of them, in the order auditor, feed, notifier, observer,
-// that the route admits is the viewer, else the first it holds (so the route refuses it by that role). A person and a
+// session-reader, record-reader, that the route admits is the viewer, else the first it holds (so the route refuses it by that role). A person and a
 // delegate are unaffected. Empty roles is the first held.
 func (a *Access) ViewerFor(ctx context.Context, p authn.Principal, onBehalfOf string, roles []string) (*Viewer, *apiError) {
 	if onBehalfOf != "" {
@@ -203,6 +216,9 @@ func (a *Access) ViewerFor(ctx context.Context, p authn.Principal, onBehalfOf st
 	}
 	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.SessionReaders) {
 		held = append(held, &Viewer{Role: RoleSessionReader, Person: p.ID})
+	}
+	if !p.IsPerson() && pycompat.MatchAny(p.ID, a.RecordReaders) {
+		held = append(held, &Viewer{Role: RoleRecordReader, Person: p.ID})
 	}
 	if len(held) == 0 {
 		return nil, errorf(403, "%s is not a person, delegate, notifier or auditor", p.ID)
@@ -253,6 +269,15 @@ func allowed(role string, roles []string) bool {
 // ValidateSessionReaders refuses a CLEARANCE_API_SESSION_READERS entry that would match every caller or most of them:
 // a glob with no literal character (`*`, `?*`, `[ab]`) names no gateway. Fail closed at start-up.
 func ValidateSessionReaders(globs []string) error {
+	return requireLiteral("CLEARANCE_API_SESSION_READERS", "the gateway's principal", globs)
+}
+
+// ValidateRecordReaders is ValidateSessionReaders for CLEARANCE_API_RECORD_READERS.
+func ValidateRecordReaders(globs []string) error {
+	return requireLiteral("CLEARANCE_API_RECORD_READERS", "the reader's principal", globs)
+}
+
+func requireLiteral(setting, whose string, globs []string) error {
 	for _, g := range globs {
 		literal := false
 		for i := 0; i < len(g); i++ {
@@ -276,7 +301,7 @@ func ValidateSessionReaders(globs []string) error {
 			}
 		}
 		if !literal {
-			return fmt.Errorf("CLEARANCE_API_SESSION_READERS entry %q has no literal characters: name the gateway's principal, not a pattern that matches any", g)
+			return fmt.Errorf("%s entry %q has no literal characters: name %s, not a pattern that matches any", setting, g, whose)
 		}
 	}
 	return nil

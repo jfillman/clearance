@@ -26,7 +26,7 @@ const APIVersion = "v1"
 // ContractVersion is the contract's info.version: the minor moves with each additive change, the major with a
 // breaking one (that is /v2). 1.0.0 was the pre-OpenAPI document of v0.27.0 to v0.30.x.
 // internal/tools/contractcheck holds a pull request to it.
-const ContractVersion = "1.3.0"
+const ContractVersion = "1.6.0"
 
 // ContractNotes is the contract's note on where writes go.
 const ContractNotes = "GET only. clearance-api reads what the Clearance core committed. Writes go to the core " +
@@ -35,7 +35,7 @@ const ContractNotes = "GET only. clearance-api reads what the Clearance core com
 	"gateway's."
 
 // The contract's extensions on each operation: the roles that may call it (person, delegate, auditor, feed,
-// notifier, any: docs/clearance-api.md, Roles) and, for /v1/stream, that it answers text/event-stream (a buffered
+// notifier, record-reader, any: docs/clearance-api.md, Roles) and, for /v1/stream, that it answers text/event-stream (a buffered
 // proxy must not forward it).
 const (
 	XRoles  = "x-clearance-roles"

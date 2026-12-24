@@ -791,7 +791,7 @@ func (m *memStore) EvidenceAfter(_ context.Context, f EvidenceFilter, v *Viewer,
 	owners := m.owners()
 	out := []Record{}
 	for _, r := range m.recs {
-		if seq, _ := seqOf(r); seq > after && len(out) < limit && m.sees(r, v, owners) && m.matches(r, f) {
+		if seq, _ := seqOf(r); seq > after && len(out) < limit && (v.AllStreamRecords() || m.sees(r, v, owners)) && m.matches(r, f) {
 			out = append(out, r)
 		}
 	}

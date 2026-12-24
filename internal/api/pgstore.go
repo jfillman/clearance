@@ -873,8 +873,11 @@ func (s *PG) Head(ctx context.Context) (int64, error) {
 }
 
 func (s *PG) EvidenceAfter(ctx context.Context, f EvidenceFilter, v *Viewer, after int64, limit int) ([]Record, error) {
-	b := &q{perTask: s.perTask(ctx, v)}
-	with := b.evidenceScope(v)
+	b, with := &q{}, ""
+	if !v.AllStreamRecords() {
+		b.perTask = s.perTask(ctx, v)
+		with = b.evidenceScope(v)
+	}
 	b.evidenceFilter(f)
 	b.add("e.seq > " + b.arg(after))
 	return s.records(ctx, with+"SELECT e.record::text, e.assurance FROM clearance_evidence e WHERE "+b.sql()+
