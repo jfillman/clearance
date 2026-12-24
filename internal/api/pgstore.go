@@ -746,14 +746,14 @@ func (s *PG) SyncHashes(ctx context.Context, id string, from, to int64) ([]strin
 func (s *PG) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return s.R.SyncRecords(ctx, id, from, limit)
 }
-func (s *PG) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return s.R.SyncCheckpoints(ctx, id)
+func (s *PG) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return s.R.SyncCheckpoints(ctx, id, after, limit)
 }
 func (s *PG) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return s.R.LatestSyncCheckpoint(ctx, id)
 }
-func (s *PG) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return s.R.SyncAttestations(ctx, id)
+func (s *PG) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return s.R.SyncAttestations(ctx, id, after, limit)
 }
 
 func (s *PG) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {

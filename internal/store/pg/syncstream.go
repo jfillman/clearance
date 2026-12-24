@@ -135,10 +135,10 @@ func syncRecords(ctx context.Context, q querier, opt Options, id string, from in
 	return out, rows.Err()
 }
 
-func syncCheckpoints(ctx context.Context, q querier, opt Options, id string) ([]store.SyncCheckpoint, error) {
+func syncCheckpoints(ctx context.Context, q querier, opt Options, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, `SELECT stream, size, root, note, received_at FROM clearance_sync_checkpoints WHERE stream = $1 ORDER BY size`, id)
+	rows, err := q.Query(ctx, `SELECT stream, size, root, note, received_at FROM clearance_sync_checkpoints WHERE stream = $1 AND size > $2 ORDER BY size LIMIT $3`, id, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("pg: sync checkpoints: %w", err)
 	}
@@ -218,10 +218,10 @@ func syncNotes(ctx context.Context, q querier, opt Options, id, kind string, lo,
 	return out, rows.Err()
 }
 
-func syncAttestations(ctx context.Context, q querier, opt Options, id string) ([]store.SyncAttestation, error) {
+func syncAttestations(ctx context.Context, q querier, opt Options, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	ctx, cancel := deadline(ctx, opt)
 	defer cancel()
-	rows, err := q.Query(ctx, `SELECT stream, n, note, proof, received_at FROM clearance_sync_attestations WHERE stream = $1 ORDER BY n`, id)
+	rows, err := q.Query(ctx, `SELECT stream, n, note, proof, received_at FROM clearance_sync_attestations WHERE stream = $1 AND n > $2 ORDER BY n LIMIT $3`, id, after, limit)
 	if err != nil {
 		return nil, fmt.Errorf("pg: sync attestations: %w", err)
 	}
@@ -247,8 +247,8 @@ func (r *Reader) SyncHashes(ctx context.Context, id string, from, to int64) ([]s
 func (r *Reader) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return syncRecords(ctx, r.pool, r.opt, id, from, limit)
 }
-func (r *Reader) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return syncCheckpoints(ctx, r.pool, r.opt, id)
+func (r *Reader) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return syncCheckpoints(ctx, r.pool, r.opt, id, after, limit)
 }
 func (r *Reader) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return latestSyncCheckpoint(ctx, r.pool, r.opt, id)
@@ -259,8 +259,8 @@ func (r *Reader) SyncNoteCounts(ctx context.Context, id string) (int64, int64, e
 func (r *Reader) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit int) ([]store.SyncNote, error) {
 	return syncNotes(ctx, r.pool, r.opt, id, kind, lo, hi, limit)
 }
-func (r *Reader) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return syncAttestations(ctx, r.pool, r.opt, id)
+func (r *Reader) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return syncAttestations(ctx, r.pool, r.opt, id, after, limit)
 }
 
 func (t *tx) SyncStream(ctx context.Context, id string) (store.SyncStream, error) {
@@ -294,14 +294,14 @@ func (t *tx) SyncRecords(ctx context.Context, id string, from int64, limit int) 
 	return syncRecords(ctx, q, t.s.opt, id, from, limit)
 }
 
-func (t *tx) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
+func (t *tx) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
 	ctx = t.ctx
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return syncCheckpoints(ctx, q, t.s.opt, id)
+	return syncCheckpoints(ctx, q, t.s.opt, id, after, limit)
 }
 
 func (t *tx) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
@@ -334,14 +334,14 @@ func (t *tx) SyncNotes(ctx context.Context, id, kind string, lo, hi int64, limit
 	return syncNotes(ctx, q, t.s.opt, id, kind, lo, hi, limit)
 }
 
-func (t *tx) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
+func (t *tx) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
 	ctx = t.ctx
 	q, done, err := t.q()
 	if err != nil {
 		return nil, err
 	}
 	defer done()
-	return syncAttestations(ctx, q, t.s.opt, id)
+	return syncAttestations(ctx, q, t.s.opt, id, after, limit)
 }
 
 func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
