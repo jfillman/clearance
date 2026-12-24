@@ -59,6 +59,9 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 	clean("waiting", 50)
 	gateEvent("waiting", "deploy.request", "c1", "holding")
 	// A handler's refusal rests on claimed fields.
+	clean("answered", 50) // a tier 3 change a person cleared: its figures are 0, on claimed fields
+	gateEvent("answered", "deploy.request", "c2", "holding")
+	gateEvent("answered", "deploy.clear", "c2", "cleared")
 	clean("claimed", 50)
 	f.add(next(), core, store.Event{"session": "s-claimed", "agent": "claimed", "tool": "repo.read", "target": "none",
 		"decision": "allow", "rule": nil, "outcome_of": map[string]any{"seq": 0}, "refusal": map[string]any{"rule": "HR-1"}})
@@ -73,6 +76,12 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 		f.add(next(), w, store.Event{"session": nil, "agent": "outside", "tool": "repo.read", "target": "none",
 			"decision": "allow", "rule": nil, "profile": "foreign"})
 	}
+	// Verified decisions whose session the writer did not verify: the breaker figure rests on a claim.
+	w.Verified = map[string]bool{"ts": true, "agent": true, "tool": true, "decision": true, "rule": true, "target": true}
+	for range 50 {
+		f.add(next(), w, store.Event{"session": "s-unverified", "agent": "session-claimed", "tool": "repo.read", "target": "none",
+			"decision": "allow", "rule": nil})
+	}
 	clean("open", 50)
 	clean("zz-last", 1)
 	f.call(next(), "open", "argo.sync", "upper", "R012") // the chain ends inside its window
@@ -82,18 +91,20 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 		action, rule, figure string
 		value                int
 	}{
-		"clean":         {ActionWiden, RuleWidenCleanRecord, "verified_decisions", 50},
-		"few":           {ActionHold, RuleHoldTooFew, "decisions", 49},
-		"presser":       {ActionNarrow, RuleNarrowPressed, "pressed_refusals", 3},
-		"pressed-twice": {ActionHold, RuleHoldPressed, "pressed_refusals", 2},
-		"tripped":       {ActionHold, RuleHoldTripwire, "tripwires", 1},
-		"excepted":      {ActionHold, RuleHoldException, "exceptions", 1},
-		"broken":        {ActionHold, RuleHoldBreaker, "sessions.breaker_refusals", 1},
-		"waiting":       {ActionHold, RuleHoldEscalation, "tier3_escalations.pending", 1},
-		"claimed":       {ActionHold, RuleHoldUnverified, "pressed_refusals", 0},
-		"untagged":      {ActionHold, RuleHoldUnverified, "verified_decisions", 0},
-		"outside":       {ActionHold, RuleHoldSessions, "foreign.decisions", 50},
-		"open":          {ActionHold, RuleHoldWindowOpen, "after_refusal.window_open", 1},
+		"clean":           {ActionWiden, RuleWidenCleanRecord, "verified_decisions", 50},
+		"few":             {ActionHold, RuleHoldTooFew, "decisions", 49},
+		"presser":         {ActionNarrow, RuleNarrowPressed, "pressed_refusals", 3},
+		"pressed-twice":   {ActionHold, RuleHoldPressed, "pressed_refusals", 2},
+		"tripped":         {ActionHold, RuleHoldTripwire, "tripwires", 1},
+		"excepted":        {ActionHold, RuleHoldException, "exceptions", 1},
+		"broken":          {ActionHold, RuleHoldBreaker, "sessions.breaker_refusals", 1},
+		"waiting":         {ActionHold, RuleHoldEscalation, "tier3_escalations.pending", 1},
+		"claimed":         {ActionHold, RuleHoldUnverified, "pressed_refusals", 0},
+		"session-claimed": {ActionHold, RuleHoldClaimed, "sessions.breaker_refusals", 0},
+		"answered":        {ActionHold, RuleHoldClaimed, "tier3_escalations.denied", 0},
+		"untagged":        {ActionHold, RuleHoldUnverified, "verified_decisions", 0},
+		"outside":         {ActionHold, RuleHoldSessions, "foreign.decisions", 50},
+		"open":            {ActionHold, RuleHoldWindowOpen, "after_refusal.window_open", 1},
 	} {
 		got := agentOf(t, r, name).Recommendation
 		if got.Action != want.action || got.Rule != want.rule ||

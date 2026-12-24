@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jfillman/clearance/internal/describe"
@@ -42,7 +43,9 @@ type Map struct {
 	Action string `json:"action,omitempty" yaml:"action,omitempty"`
 	// Op is the op of every element (operations), for output that lists only what will change.
 	Op string `json:"op,omitempty" yaml:"op,omitempty"`
-	// Where keeps only the elements whose member equals the value (a migration whose state is Pending).
+	// Where keeps only the elements whose member equals the value (a migration whose state is Pending): a string or a
+	// boolean compared as text, a number by its value. An element without the member, or with another type there, is an error:
+	// left out, it would be a change nobody sees.
 	Where map[string]string `json:"where,omitempty" yaml:"where,omitempty"`
 	// Before and After are the members holding the two sides (diff). Default "before" and "after".
 	Before string `json:"before,omitempty" yaml:"before,omitempty"`
@@ -118,11 +121,25 @@ func scalar(v any) (string, bool) {
 	case json.Number:
 		return x.String(), true
 	case float64:
-		return fmt.Sprint(x), true
-	case int, int64:
+		return strconv.FormatFloat(x, 'f', -1, 64), true // never 1e+06
+	case int, int64, uint64:
 		return fmt.Sprint(x), true
 	}
 	return "", false
+}
+
+// sameNumber says whether v is a number equal to the number want is written as (1.0 is 1, 1e6 is 1000000).
+func sameNumber(v any, want string) bool {
+	if _, isText := v.(string); isText {
+		return false
+	}
+	s, ok := scalar(v)
+	if !ok {
+		return false
+	}
+	a, errA := strconv.ParseFloat(s, 64)
+	b, errB := strconv.ParseFloat(want, 64)
+	return errA == nil && errB == nil && a == b
 }
 
 // member is an element's member: the key itself, else a dotted path into nested objects (metadata.name).
@@ -190,8 +207,18 @@ elements:
 			return nil, fmt.Errorf("element %d is not an object", i)
 		}
 		for _, k := range wheres {
-			v, _ := member(e, k)
-			if s, _ := scalar(v); s != m.Where[k] {
+			v, ok := member(e, k)
+			if !ok || v == nil {
+				return nil, fmt.Errorf("element %d has no %q, which where reads", i, k)
+			}
+			s, ok := scalar(v)
+			if b, isBool := v.(bool); isBool {
+				s, ok = fmt.Sprint(b), true
+			}
+			if !ok {
+				return nil, fmt.Errorf("element %d: where reads %q, which is not a string, a number or a boolean", i, k)
+			}
+			if s != m.Where[k] && !sameNumber(v, m.Where[k]) {
 				continue elements
 			}
 		}

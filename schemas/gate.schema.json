@@ -200,7 +200,7 @@
                   "additionalProperties": {
                     "type": "string"
                   },
-                  "description": "Only the entries whose member equals the value."
+                  "description": "Only the entries whose member (a string, a number or a boolean) equals the value: text for text, a number by its value. An entry without the member is an error."
                 },
                 "before": {
                   "type": "string",
