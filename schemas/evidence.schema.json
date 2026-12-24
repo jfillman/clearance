@@ -306,6 +306,58 @@
       "x-clearance-group": "source",
       "description": "The gate's view of a change (deployment records): id, app, env, cluster, head, tree, tier, state, objects, and ownerMissing when the change has no owner group."
     },
+    "model": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "apiVersion",
+          "kind",
+          "name",
+          "values"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "apiVersion": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "The model field's JSON pointer (storageUri, runtime or modelFormat)."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "The value the change sets, redacted: a URL's login and query values never shown."
+                }
+              }
+            }
+          }
+        }
+      },
+      "x-clearance-group": "source",
+      "description": "Optional (CF-43): on a registration record (deploy.request, deploy.recorded), per serving object of the change (an InferenceService added or changed), its key and the value each model field is set to, redacted as the change's object values are. A later Argo CD plugin registration of the same target reads it back so its reason says which model it replaces. Claimed: the values are what the verifier sent."
+    },
     "source": {
       "type": "object",
       "properties": {

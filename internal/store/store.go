@@ -258,6 +258,10 @@ type Reader interface {
 	// LatestConfig is the newest deploy.config record the principal wrote (the last enforcement mode recorded for it).
 	// ErrNotFound when there is none.
 	LatestConfig(ctx context.Context, principal string) (Record, error)
+	// LatestModel is the newest registration record (deploy.request or deploy.recorded) of the target (its change's app,
+	// env and cluster) that carries a model member, other than the records of change except (a re-registration of a
+	// change, or a refresh of the same commit, does not read itself). ErrNotFound when there is none.
+	LatestModel(ctx context.Context, app, env, cluster, except string) (Record, error)
 	// HasOutcome is whether any record names the decision at seq as its outcome_of.seq: the one-outcome-per-decision
 	// check, answered by the outcome index on a Postgres store and by a scan in memory.
 	HasOutcome(ctx context.Context, seq int64) (bool, error)

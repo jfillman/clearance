@@ -51,6 +51,10 @@ var MapIndexes = []struct{ Name, DDL string }{
 	// earlier core adopts migration 1 with no DDL change and the build never holds a write.
 	{"clearance_evidence_config", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_config ON clearance_evidence ((record->>'principal'), seq)
   WHERE record->>'tool' = 'deploy.config'`},
+	// store.Reader.LatestModel (CF-43): a target's newest registration record that names its serving objects' models.
+	// Beside clearance_evidence_config, for the same reason.
+	{"clearance_evidence_model", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_model ON clearance_evidence ((record->'change'->>'app'), (record->'change'->>'env'), (record->'change'->>'cluster'), seq)
+  WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') AND record ? 'model'`},
 	{"clearance_evidence_health_src", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_health_src ON clearance_evidence ((record->>'scope'), (COALESCE(record->'source'->>'name', '')), seq, (record->>'ts'))
   WHERE record->>'tool' = 'observation.health'`},
 	// api.PG.Evidence and its counts for one session or one task, newest first. Few records of a chain belong to a session

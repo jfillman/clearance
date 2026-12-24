@@ -367,6 +367,16 @@ built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind
 reverse-DNS name. An agent definition's release carries no `kind`. See
 [change-description.md](change-description.md#kind-packs-sdk-2-beta).
 
+## The model of a registration (CF-43)
+
+One optional Source-group field, additive (the `schema` string is unchanged): `model` on a registration record
+(`deploy.request`, `deploy.recorded`) whose change has an `InferenceService` added or changed. It is a list, one entry per
+such object: `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as
+the change's object values are (a URL's login and query values never shown). It is claimed: the values are what the verifier
+sent. The core reads it back (`store.Reader.LatestModel`) so that an Argo CD plugin registration, which has no base render,
+names the model it replaces ([subjects.md](gate/subjects.md)). `would_have` on `deploy.recorded` gains `reasons`, the
+classification's reason texts at the change's tier.
+
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
 Optional fields, additive (`x-clearance-revision` is 12; the `schema` string is unchanged, so a record is still

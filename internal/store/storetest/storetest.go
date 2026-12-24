@@ -47,6 +47,7 @@ func Run(t *testing.T, open Opener) {
 		{"EventRecord", testEventRecord},
 		{"LatestHealth", testLatestHealth},
 		{"LatestConfig", testLatestConfig},
+		{"LatestModel", testLatestModel},
 		{"HasOutcome", testHasOutcome},
 		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
@@ -486,6 +487,48 @@ func testLatestConfig(t *testing.T, open Opener) {
 		t.Fatalf("%v, %v", got, err)
 	}
 	if _, err := s.LatestConfig(bg, "nobody"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}
+
+// testLatestModel (CF-43): the newest registration record of a target that carries model, from either registration
+// kind, never one of another target, one without model, another kind of record or a record of the change excepted.
+func testLatestModel(t *testing.T, open Opener) {
+	s := open(t, nil)
+	reg := func(tool, id, app, env, cluster string, model bool) store.Event {
+		e := store.Event{"tool": tool, "change": map[string]any{"id": id, "app": app, "env": env, "cluster": cluster}}
+		if model {
+			e["model"] = []any{map[string]any{"name": id}}
+		}
+		return e
+	}
+	appendOne(t, s, reg("deploy.request", "ch-1", "a", "prod", "c1", true))
+	recorded := appendOne(t, s, reg("deploy.recorded", "ch-2", "a", "prod", "c1", true))
+	appendOne(t, s, reg("deploy.request", "ch-3", "a", "prod", "c1", false)) // no model member
+	appendOne(t, s, reg("deploy.clear", "ch-4", "a", "prod", "c1", true))    // not a registration
+	appendOne(t, s, reg("deploy.request", "ch-5", "a", "prod", "c2", true))  // another cluster
+	appendOne(t, s, reg("deploy.request", "ch-6", "a", "dev", "c1", true))   // another env
+	appendOne(t, s, reg("deploy.request", "ch-7", "b", "prod", "c1", true))  // another app
+	got, err := s.LatestModel(bg, "a", "prod", "c1", "")
+	if err != nil || got["hash"] != recorded["hash"] {
+		t.Fatalf("%v, %v", got, err)
+	}
+	last := appendOne(t, s, reg("deploy.request", "ch-8", "a", "prod", "c1", true))
+	appendOne(t, s, reg("deploy.recorded", "ch-9", "a", "prod", "c1", true))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", "ch-9"); err != nil || got["hash"] != last["hash"] {
+		t.Fatalf("except ch-9: %v, %v", got, err)
+	}
+	if _, err := s.LatestModel(bg, "nobody", "prod", "c1", ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	// in a transaction too
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		got, err := tx.LatestModel(bg, "a", "prod", "c1", "ch-9")
+		if err != nil || got["hash"] != last["hash"] {
+			t.Fatalf("tx: %v, %v", got, err)
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -699,6 +699,39 @@ func (v view) latestConfig(principal string) (store.Record, error) {
 	return nil, store.ErrNotFound
 }
 
+func (s *Store) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+	v, err := s.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestModel(app, env, cluster, except)
+}
+
+func (t *tx) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+	v, err := t.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestModel(app, env, cluster, except)
+}
+
+func (v view) latestModel(app, env, cluster, except string) (store.Record, error) {
+	for i := len(v.records) - 1; i >= 0; i-- {
+		r := decode(v.records[i])
+		if r["tool"] != "deploy.request" && r["tool"] != "deploy.recorded" {
+			continue
+		}
+		if _, ok := r["model"]; !ok {
+			continue
+		}
+		c, _ := r["change"].(map[string]any)
+		if c["app"] == app && c["env"] == env && c["cluster"] == cluster && c["id"] != except {
+			return r, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
 func (s *Store) HasOutcome(ctx context.Context, seq int64) (bool, error) {
 	v, err := s.view()
 	if err != nil {

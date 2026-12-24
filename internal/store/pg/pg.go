@@ -1040,6 +1040,16 @@ func (t *tx) LatestConfig(ctx context.Context, principal string) (store.Record, 
 	return latestConfig(ctx, q, t.s.opt, principal)
 }
 
+func (t *tx) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return latestModel(ctx, q, t.s.opt, app, env, cluster, except)
+}
+
 func (t *tx) Assurance(ctx context.Context, seq int64) (string, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
@@ -1192,6 +1202,10 @@ func (r *Reader) LatestHealth(ctx context.Context, scope, source string) (store.
 
 func (r *Reader) LatestConfig(ctx context.Context, principal string) (store.Record, error) {
 	return latestConfig(ctx, r.pool, r.opt, principal)
+}
+
+func (r *Reader) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+	return latestModel(ctx, r.pool, r.opt, app, env, cluster, except)
 }
 
 func (r *Reader) Assurance(ctx context.Context, seq int64) (string, error) {
@@ -1594,6 +1608,20 @@ func eventRecord(ctx context.Context, q querier, opt Options, provider, kind, so
 func latestConfig(ctx context.Context, q querier, opt Options, principal string) (store.Record, error) {
 	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->>'tool' = 'deploy.config' "+
 		"AND (record->>'principal') = $1 ORDER BY seq DESC LIMIT 1", principal)
+	if err != nil {
+		return nil, err
+	}
+	if len(rs) == 0 {
+		return nil, store.ErrNotFound
+	}
+	return rs[0], nil
+}
+
+// latestModel uses clearance_evidence_model: its predicate and its (app, env, cluster, seq) columns are this statement's.
+func latestModel(ctx context.Context, q querier, opt Options, app, env, cluster, except string) (store.Record, error) {
+	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') "+
+		"AND record ? 'model' AND (record->'change'->>'app') = $1 AND (record->'change'->>'env') = $2 AND (record->'change'->>'cluster') = $3 "+
+		"AND (record->'change'->>'id') IS DISTINCT FROM $4 ORDER BY seq DESC LIMIT 1", app, env, cluster, except)
 	if err != nil {
 		return nil, err
 	}
