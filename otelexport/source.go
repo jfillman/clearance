@@ -1,0 +1,165 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// source reads clearance-api. It only ever sends GET.
+type source struct {
+	url       string
+	tokenFile string
+	client    *http.Client
+	// idle ends a stream that has sent nothing for this long: the api sends a comment every 15 seconds.
+	idle time.Duration
+}
+
+// streamed is one record event: the seq of its id line and its data. data is nil when the event was over maxEvent.
+type streamed struct {
+	seq  int64
+	data []byte
+}
+
+// maxEvent bounds one line of the stream. A record is far smaller; one over this is skipped, not buffered.
+const maxEvent = 4 << 20
+
+// get sends one authenticated GET. The projected token is read at every call and never held.
+func (s *source) get(ctx context.Context, path string) (*http.Response, error) {
+	tok, err := os.ReadFile(s.tokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("workload token: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(s.url, "/")+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("clearance-api: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("clearance-api answered %d", resp.StatusCode)
+	}
+	return resp, nil
+}
+
+// head is the newest record's seq, -1 on an empty chain: where a first start begins.
+func (s *source) head(ctx context.Context) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	resp, err := s.get(ctx, "/v1/evidence?limit=1")
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var page struct {
+		Items []struct {
+			Seq *int64 `json:"seq"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxEvent)).Decode(&page); err != nil || page.Items == nil {
+		return 0, errors.New("clearance-api: the evidence list is not readable")
+	}
+	if len(page.Items) == 0 {
+		return -1, nil
+	}
+	if page.Items[0].Seq == nil {
+		return 0, errors.New("clearance-api: the newest record has no seq")
+	}
+	return *page.Items[0].Seq, nil
+}
+
+// stream sends the records after seq to out, in order, until the stream or ctx ends. It closes out, and returns the
+// error that ended it, nil for a stream the api closed.
+func (s *source) stream(ctx context.Context, after int64, out chan<- streamed) error {
+	defer close(out)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watchdog := time.AfterFunc(s.idle, cancel)
+	defer watchdog.Stop()
+	resp, err := s.get(ctx, "/v1/stream?types=records&after="+strconv.FormatInt(after, 10))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	r := bufio.NewReader(resp.Body)
+	var event string
+	var id *int64
+	var data []byte
+	tooLong := false
+	for {
+		watchdog.Reset(s.idle)
+		line, long, err := readLine(r, maxEvent)
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("stream: %w", err)
+		}
+		switch {
+		case len(line) == 0: // the end of an event
+			switch event {
+			case "record":
+				if id == nil {
+					return errors.New("stream: a record event has no id")
+				}
+				ev := streamed{seq: *id, data: data}
+				if tooLong {
+					ev.data = nil
+				}
+				watchdog.Stop() // a slow collector is not a silent stream
+				select {
+				case out <- ev:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			case "error":
+				return errors.New("stream: clearance-api reported a read failure")
+			}
+			event, id, data, tooLong = "", nil, nil, false
+		case bytes.HasPrefix(line, []byte("id: ")):
+			n, err := strconv.ParseInt(string(line[4:]), 10, 64)
+			if err != nil {
+				return errors.New("stream: an event id is not a seq")
+			}
+			id = &n
+		case bytes.HasPrefix(line, []byte("event: ")):
+			event = string(line[7:])
+		case bytes.HasPrefix(line, []byte("data: ")):
+			data, tooLong = line[6:], long
+		}
+	}
+}
+
+// readLine is one line without its newline. A line over max bytes is read to its end and reported long, with only its
+// first max bytes returned.
+func readLine(r *bufio.Reader, max int) (line []byte, long bool, err error) {
+	for {
+		part, err := r.ReadSlice('\n')
+		if room := max - len(line); len(part) > room {
+			long = true
+			line = append(line, part[:room]...)
+		} else {
+			line = append(line, part...)
+		}
+		switch {
+		case err == nil:
+			return bytes.TrimSuffix(line, []byte("\n")), long, nil
+		case !errors.Is(err, bufio.ErrBufferFull):
+			return nil, false, err
+		}
+	}
+}

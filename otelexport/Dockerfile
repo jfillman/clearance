@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1.7
+# Clearance's OpenTelemetry exporter (docs/core/otel.md): the static `clearance-otel` binary on distroless, nonroot, no
+# shell. A different image from Clearance's on purpose, built from its own Go module (otelexport/go.mod) so the core's
+# module and image take no OpenTelemetry SDK or OTLP exporter. The module needs nothing else of this repository. Build
+# from the repository root:
+#   container build -f otelexport/Dockerfile --build-arg VERSION=dev -t clearance-otel:dev .
+# Pinned and reproducible like the core's image (the digests are bumped together with it).
+
+ARG GO_IMAGE=golang:1.26.12-bookworm@sha256:3b99e9aac875be108f84977411858dff8155b1ee26f154a4c025139f7b3353ff
+ARG BASE_IMAGE=gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+
+FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG VERSION=dev
+ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+WORKDIR /src
+COPY otelexport/go.mod otelexport/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY otelexport/*.go ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.version=${VERSION}" \
+      -o /out/clearance-otel .
+
+FROM ${BASE_IMAGE}
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="clearance-otel" \
+      org.opencontainers.image.description="Clearance's OpenTelemetry exporter: a span for each runtime decision, read from the evidence stream" \
+      org.opencontainers.image.source="https://github.com/jfillman/clearance" \
+      org.opencontainers.image.licenses="NOASSERTION" \
+      org.opencontainers.image.version="${VERSION}"
+COPY --from=build /out/clearance-otel /clearance-otel
+USER 65532:65532
+ENTRYPOINT ["/clearance-otel"]
