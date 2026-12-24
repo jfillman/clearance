@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -31,6 +32,9 @@ type record struct {
 	Hash     string `json:"hash"`
 	TS       string `json:"ts"`
 	Boundary string `json:"boundary"`
+	// Schema and Profile decide how the record is read and logged; neither is sent.
+	Schema  string `json:"schema"`
+	Profile string `json:"profile"`
 	// Policy and OutcomeOf are read for their presence only (isDecision).
 	Policy    json.RawMessage `json:"policy"`
 	OutcomeOf json.RawMessage `json:"outcome_of"`
@@ -46,6 +50,33 @@ type record struct {
 // isDecision is whether the record is a runtime decision: the core's own test for one (internal/api/mapstore.go).
 func (r *record) isDecision() bool {
 	return r.Boundary == "runtime" && r.Policy != nil && r.OutcomeOf == nil
+}
+
+// maxName is the longest rule, tool or agent name a span carries, in bytes. A longer one is cut and ends with cutMark.
+const (
+	maxName = 256
+	cutMark = "...(cut)"
+)
+
+// capped is s, or its start and cutMark in n bytes, cut between characters.
+func capped(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	i := n - len(cutMark)
+	for i > 0 && !utf8.RuneStart(s[i]) {
+		i--
+	}
+	return s[:i] + cutMark
+}
+
+// tool is the name of the tool the record says the agent asked to run, "" when it names none. A foreign record with no
+// tier was refused before a tool was classified, so its `tool` is whatever the caller sent as the resource.
+func (r *record) tool() string {
+	if r.Tool == nil || recordEvents[*r.Tool] || (r.Profile == "foreign" && (r.Tier == nil || protocolMethod(*r.Tool))) {
+		return ""
+	}
+	return *r.Tool
 }
 
 // The errors of a record that cannot be mapped. None repeats a value of the record.
@@ -148,18 +179,18 @@ func (s *spanner) add(r *record) error {
 		attribute.String(attrDecision, *r.Decision),
 	}
 	if r.Rule != nil && *r.Rule != "" {
-		attrs = append(attrs, attribute.String(attrRule, *r.Rule))
+		attrs = append(attrs, attribute.String(attrRule, capped(*r.Rule, maxName)))
 	}
 	if r.Tier != nil {
 		attrs = append(attrs, attribute.Int64(attrTier, *r.Tier))
 	}
 	name := "clearance.decision"
-	if r.Tool != nil && *r.Tool != "" && !recordEvents[*r.Tool] {
-		name = operationExecuteTool + " " + *r.Tool
-		attrs = append(attrs, attribute.String(attrOperationName, operationExecuteTool), attribute.String(attrToolName, *r.Tool))
+	if tool := capped(r.tool(), maxName); tool != "" {
+		name = operationExecuteTool + " " + tool
+		attrs = append(attrs, attribute.String(attrOperationName, operationExecuteTool), attribute.String(attrToolName, tool))
 	}
 	if r.Agent != nil && *r.Agent != "" {
-		attrs = append(attrs, attribute.String(attrAgentName, *r.Agent))
+		attrs = append(attrs, attribute.String(attrAgentName, capped(*r.Agent, maxName)))
 	}
 	_, span := s.tracer.Start(context.WithValue(ctx, idsKey{}, id), name, trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithTimestamp(ts), trace.WithAttributes(attrs...))

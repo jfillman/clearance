@@ -25,12 +25,14 @@ type source struct {
 }
 
 // streamed is one record event: the seq of its id line and its data. data is nil when the event was over maxEvent.
+// free, when set, gives the data's bytes back to the queue's budget.
 type streamed struct {
 	seq  int64
 	data []byte
+	free func()
 }
 
-// maxEvent bounds one line of the stream. A record is far smaller; one over this is skipped, not buffered.
+// maxEvent bounds one line of the stream; a record over it is skipped, not buffered.
 const maxEvent = 4 << 20
 
 // get sends one authenticated GET. The projected token is read at every call and never held.
@@ -96,6 +98,7 @@ func (s *source) stream(ctx context.Context, after int64, out chan<- streamed) e
 	defer resp.Body.Close()
 
 	r := bufio.NewReader(resp.Body)
+	queued := newBudget(maxQueueBytes)
 	var event string
 	var id *int64
 	var data []byte
@@ -121,6 +124,11 @@ func (s *source) stream(ctx context.Context, after int64, out chan<- streamed) e
 					ev.data = nil
 				}
 				watchdog.Stop() // a slow collector is not a silent stream
+				n := len(ev.data)
+				if err := queued.acquire(ctx, n); err != nil {
+					return err
+				}
+				ev.free = func() { queued.release(n) }
 				select {
 				case out <- ev:
 				case <-ctx.Done():

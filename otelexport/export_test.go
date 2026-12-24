@@ -88,8 +88,10 @@ type receiver struct {
 	down    bool
 	reject  bool
 	refused int
-	bodies  [][]byte
-	spans   []*tracev1.Span
+	// answer, when set, may refuse a request: a status other than 0 is answered with that body.
+	answer func(spans []*tracev1.Span) (int, string)
+	bodies [][]byte
+	spans  []*tracev1.Span
 }
 
 func (c *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,12 +108,22 @@ func (c *receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	c.bodies = append(c.bodies, body)
+	var spans []*tracev1.Span
 	for _, rs := range req.ResourceSpans {
 		for _, ss := range rs.ScopeSpans {
-			c.spans = append(c.spans, ss.Spans...)
+			spans = append(spans, ss.Spans...)
 		}
 	}
+	if c.answer != nil {
+		if status, text := c.answer(spans); status != 0 {
+			c.refused++
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, text)
+			return
+		}
+	}
+	c.bodies = append(c.bodies, body)
+	c.spans = append(c.spans, spans...)
 	resp := &collectorv1.ExportTraceServiceResponse{}
 	if c.reject {
 		resp.PartialSuccess = &collectorv1.ExportTracePartialSuccess{RejectedSpans: 1, ErrorMessage: "no room"}
@@ -361,7 +373,7 @@ func TestOnlyTheAllowlistLeaves(t *testing.T) {
 		r["policy"] = map[string]any{"ref": mark + "policy"}
 		r["arguments"] = map[string]any{"body": mark + "arguments"}
 		delete(r, "outcome_of")
-		return with(r, "seq", seq, "hash", "ab12", "ts", "2026-12-24T10:00:00Z", "boundary", "runtime", "decision", "allow",
+		return with(r, "schema", "clearance.evidence/v1", "seq", seq, "hash", "ab12", "ts", "2026-12-24T10:00:00Z", "boundary", "runtime", "decision", "allow",
 			"rule", "T-1", "tier", 2, "tool", "repo.pr.open", "agent", "fixer", "trace_id", claimedTrace, "span_id", claimedSpan)
 	}
 	h := newHarness(t)

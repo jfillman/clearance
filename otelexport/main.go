@@ -50,10 +50,14 @@ func configFromEnv(getenv func(string) string) (config, error) {
 			return c, errors.New(name + " is required")
 		}
 	}
-	// The values are not repeated in the errors: an endpoint may hold a credential, and the headers are one.
+	// No credential belongs in the endpoint, which the chart's notes print: a credential goes in the headers. Neither
+	// value is repeated in an error.
 	u, err := url.Parse(getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return c, errors.New("OTEL_EXPORTER_OTLP_ENDPOINT is required: an http or https URL of an OTLP/HTTP receiver")
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return c, errors.New("OTEL_EXPORTER_OTLP_ENDPOINT takes no user, query or fragment: a credential goes in the headers")
 	}
 	if h := getenv("OTEL_EXPORTER_OTLP_HEADERS"); h != "" {
 		for _, pair := range strings.Split(h, ",") {
@@ -89,10 +93,17 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	}
 	// The SDK's own logger repeats the headers it cannot parse. Its errors (a partly rejected batch) come to ours.
 	otel.SetLogger(logr.Discard())
-	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) { log.Warn("OpenTelemetry", "error", err.Error()) }))
+	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {
+		log.Warn("OpenTelemetry", "error", capped(err.Error(), maxExcerpt))
+	}))
 	// The exporter's own retry is off: export.go retries, and moves the position only on success.
+	client, answered, err := receiverClient(getenv("OTEL_EXPORTER_OTLP_CERTIFICATE"))
+	if err != nil {
+		fmt.Fprintln(stderr, "clearance-otel:", err)
+		return 2
+	}
 	collect, err := otlptracehttp.New(ctx, otlptracehttp.WithRetry(otlptracehttp.RetryConfig{}),
-		otlptracehttp.WithTimeout(10*time.Second))
+		otlptracehttp.WithHTTPClient(client))
 	if err != nil {
 		fmt.Fprintln(stderr, "clearance-otel:", err)
 		return 2
@@ -101,7 +112,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		source: &source{url: cfg.apiURL, tokenFile: cfg.tokenFile, idle: time.Minute,
 			client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}},
 		spans: newSpanner(version), collect: collect, position: position(cfg.positionFile), log: log,
-		minWait: time.Second, maxWait: 30 * time.Second,
+		minWait: time.Second, maxWait: 30 * time.Second, answers: answered,
 	}
 	log.Info("clearance-otel starting", "version", version, "api", cfg.apiURL, "genai_conventions", genAIConventionsCommit)
 	err = e.run(ctx)

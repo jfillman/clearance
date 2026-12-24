@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // The names taken from the OpenTelemetry GenAI semantic conventions, in one place. They were read in
 // open-telemetry/semantic-conventions-genai at the commit below (model/gen-ai/registry.yaml and
 // docs/gen-ai/execute-tool.md). Every one of them is at stability "development" there, so they can change: when they do,
@@ -19,3 +21,13 @@ const (
 // operations it was, "session.open" opens a session and invokes nothing, and "foreign.unparsable" is a refused request
 // that named no tool.
 var recordEvents = map[string]bool{"model.call": true, "session.open": true, "foreign.unparsable": true}
+
+// protocolMethod is whether a foreign record's tool is an MCP protocol method: the foreign profile records one under
+// its method name, and no tool ran.
+func protocolMethod(tool string) bool {
+	switch tool {
+	case "initialize", "ping", "tools/list":
+		return true
+	}
+	return strings.HasPrefix(tool, "notifications/")
+}
