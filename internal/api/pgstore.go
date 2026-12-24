@@ -22,7 +22,8 @@ import (
 // statement_timeout on every connection). The queries are api.py PgReadStore's on the core's tables, with one
 // change: a person's own records are found from the chain, not from the gateway's clearance_sessions table (which
 // moves to the gateway's database in R-3). A session's owner is the principal of the first session.open record
-// of its task: the person who opened it, and every session spawned under it shares its task and its principal.
+// of its task: the person who opened it, and every session spawned under it shares its task and its principal. A
+// session reader's ownership is per (verified caller, task_id) instead (see openedByCaller).
 type PG struct {
 	R *pg.Reader
 
@@ -31,6 +32,8 @@ type PG struct {
 	healthSrc atomic.Bool
 	// openIndex: the same for clearance_evidence_session_open and the per-task first-open lookup (see q.perTask).
 	openIndex atomic.Bool
+	// callerOpenIndex: the same for clearance_evidence_session_open_caller, which a session reader's lookup reads.
+	callerOpenIndex atomic.Bool
 }
 
 var _ Store = (*PG)(nil)
@@ -70,12 +73,14 @@ const opened = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.record->>'tas
 	`o.record->>'principal' AS principal FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' ` +
 	`AND o.record->>'task_id' IS NOT NULL ORDER BY o.record->>'task_id', o.seq) `
 
-// openedByCaller is opened keyed on the verified caller of the first session.open record, not the claimed principal: the
-// scope of a session reader (GW-6), a gateway that reads the tasks it opened. A person's run the gateway opened has the
-// person as principal and the gateway as caller.
-const openedByCaller = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.record->>'task_id') o.record->>'task_id' AS task, ` +
-	`o.record->'caller'->>'principal' AS principal FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' ` +
-	`AND o.record->>'task_id' IS NOT NULL ORDER BY o.record->>'task_id', o.seq) `
+// openedByCaller is opened keyed on the pair (verified caller of the session.open record, task_id), not on the claimed
+// principal: the scope of a session reader (GW-6, GW-9), a gateway that reads the tasks it opened. The caller names the
+// task id, so two callers that use the same id have two separate tasks: neither can take the other's by opening it
+// first. A person's run the gateway opened has the person as principal and the gateway as caller.
+const openedByCaller = `WITH opened AS MATERIALIZED (SELECT DISTINCT ON (o.record->'caller'->>'principal', o.record->>'task_id') ` +
+	`o.record->>'task_id' AS task, o.record->'caller'->>'principal' AS principal FROM clearance_evidence o ` +
+	`WHERE o.record->>'tool' = 'session.open' AND o.record->>'task_id' IS NOT NULL ` +
+	`ORDER BY o.record->'caller'->>'principal', o.record->>'task_id', o.seq) `
 
 // evidenceScope is api.py _evidence_scope. It returns the WITH prefix the scope needs ("" for an auditor, and with
 // perTask).
@@ -85,36 +90,59 @@ func (b *q) evidenceScope(v *Viewer) string {
 	}
 	p := b.arg(v.Person)
 	if v.SessionReader() { // only the tasks it opened; a record with no task_id has no owner and is never matched
-		owns, with := b.ownsTask("o.record->'caller'->>'principal'", openedByCaller, p)
-		b.add(owns)
+		// The record's own caller too: the same task_id under another caller is another task.
+		owns, with := b.ownsCallerTask(p)
+		b.add("e.record->'caller'->>'principal' = " + p + " AND " + owns)
 		return with
 	}
-	owns, with := b.ownsTask("o.record->>'principal'", opened, p)
+	owns, with := b.ownsTask(p)
 	b.add("(e.record->>'agent' = ANY(" + b.arg(v.Agents) + ") OR e.record->>'app' = ANY(" + b.arg(v.Apps) + ") " +
 		"OR (e.record->>'session' IS NULL AND e.record->>'principal' = " + p + ") " +
 		"OR (e.record->>'session' IS NOT NULL AND " + owns + "))")
 	return with
 }
 
-// ownsTask is the condition that the first session.open record of e's task names p in `owner`, and the WITH prefix it
-// needs. The first open is chosen among all of the task's opens and only then compared with p: filtering the opens by p
-// first would give the task to a later opener.
-func (b *q) ownsTask(owner, with, p string) (string, string) {
+// ownsTask is the condition that the first session.open record of e's task names p as its principal, and the WITH
+// prefix it needs. The first open is chosen among all of the task's opens and only then compared with p: filtering the
+// opens by p first would give the task to a later opener.
+func (b *q) ownsTask(p string) (string, string) {
 	if !b.perTask {
-		return "e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")", with
+		return "e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")", opened
 	}
 	// One probe of clearance_evidence_session_open. A record with no task_id finds no open.
-	return "(SELECT " + owner + " FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
+	return "(SELECT o.record->>'principal' FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
 		"AND o.record->>'task_id' = e.record->>'task_id' ORDER BY o.seq LIMIT 1) = " + p, ""
 }
 
-// SessionOpenIndex is the index the per-task lookup reads (store/pg MapIndexes).
-const SessionOpenIndex = "clearance_evidence_session_open"
+// ownsCallerTask is ownsTask for a session reader: the task is the pair (caller p, e's task_id), so the first open is
+// the first of that pair's, and only p's own opens can name it.
+func (b *q) ownsCallerTask(p string) (string, string) {
+	if !b.perTask {
+		return "e.record->>'task_id' IN (SELECT task FROM opened WHERE principal = " + p + ")", openedByCaller
+	}
+	// One probe of clearance_evidence_session_open_caller, whatever the number of opens other callers made of the id.
+	return "(SELECT o.record->'caller'->>'principal' FROM clearance_evidence o WHERE o.record->>'tool' = 'session.open' " +
+		"AND o.record->'caller'->>'principal' = " + p + " AND o.record->>'task_id' = e.record->>'task_id' " +
+		"ORDER BY o.seq LIMIT 1) = " + p, ""
+}
+
+// SessionOpenIndex and SessionOpenCallerIndex are the indexes the per-task lookup reads (store/pg MapIndexes): by
+// task for a person, by (caller, task) for a session reader.
+const (
+	SessionOpenIndex       = "clearance_evidence_session_open"
+	SessionOpenCallerIndex = "clearance_evidence_session_open_caller"
+)
 
 // perTask is whether v's read may look up first opens task by task. Without the index each probe would scan the chain, so
 // until the core has built it the read keeps the one-pass list.
 func (s *PG) perTask(ctx context.Context, v *Viewer) bool {
-	return !v.All() && s.indexReady(ctx, SessionOpenIndex, &s.openIndex)
+	switch {
+	case v.All():
+		return false
+	case v.SessionReader():
+		return s.indexReady(ctx, SessionOpenCallerIndex, &s.callerOpenIndex)
+	}
+	return s.indexReady(ctx, SessionOpenIndex, &s.openIndex)
 }
 
 // perTaskFor is perTask for a count: only one of one task or session, whose records are few. A wider count reads many

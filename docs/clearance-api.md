@@ -819,19 +819,24 @@ read evidence only as an auditor (every record) or as a delegate naming a person
 (chart: `api.sessionReaders`) lists principal globs, as `CLEARANCE_API_AUDITORS` does, and a principal that matches one
 may read:
 
-- **only the records whose `task_id` belongs to a task its own principal opened.** A task is opened by the first
-  `session.open` record of that `task_id`; the role keys on that record's verified `caller.principal`
-  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not on the claimed `principal`. It is the
-  task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
-  opened is not, even when the person it ran for (`principal`) is the same;
+- **only its own records of the tasks its own principal opened.** Ownership is per caller: a task, for this role, is the
+  pair of a verified `caller.principal`
+  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not the claimed `principal`, and a `task_id`.
+  A record is visible when its own `caller.principal` is the reader's and a `session.open` record with that caller and
+  that `task_id` exists. Every session spawned under the task is included, since a gateway spawns under its own caller.
+  A task another gateway opened is not, even when the person it ran for (`principal`) is the same, and two gateways that
+  use the same `task_id` have two separate tasks, whichever opened it first. A record of the task that another caller
+  wrote, or that carries no `caller`, is not visible to this role.
   A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
-  tasks it opens by either path. A second `session.open` of the same task by another gateway does not move the task: the
-  first open's caller keeps it;
+  tasks it opens by either path;
+- **so choose task ids at random**: at least 128 bits from a cryptographically secure random number generator (for
+  example 32 hex characters). Two sessions of one gateway that share an id are one task. When a `session.open` asks for
+  no `task_id`, the core uses `t-<session id>` (a leading `s-` removed), which is only as unguessable as the session id
+  the caller sent, so choose session ids the same way;
 - **not a record with no `task_id`.** A refused `session.open` from an evaluation and a call made with no live session carry
   no `task_id`, so no task owns them and this role does not see them (an auditor does). A `session.open` a gateway writes
-  through `POST /v1/records` with a `task_id` is the task's open whatever its `decision`, so the gateway that wrote it
-  owns the task if it is the first open of that `task_id`. A record written before the core recorded
-  `caller` has no owner either;
+  through `POST /v1/records` with a `task_id` opens the task whatever its `decision`, for the gateway that wrote it. A
+  record written before the core recorded `caller` has no owner either;
 - **through three routes:** `listEvidence`, `getEvidence` (a record outside its tasks is a 404) and `countEvidence`
   (`by=cost` and `scope` are refused with a 403: they are the cost and the observation reads). Every other route, the
   change, person, cost and observation reads included, is a 403 for this role, and it may not name a person in the
