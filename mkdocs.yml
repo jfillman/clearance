@@ -9,6 +9,7 @@ nav:
       - What Clearance is: start/what-is-clearance.md
       - The agent path in five minutes: start/the-agent-path.md
       - Quickstart on kind in ten minutes: quickstart-kind.md
+      - "Quickstart, an agent tool call decided and recorded": quickstart-agent.md
       - The agent path in full, what a gateway sends and gets back: agent-path.md
       - What a release publishes and what is stable: consumers.md
       - The Traefik Hub adapter (Unverified): federate-traefik-hub.md

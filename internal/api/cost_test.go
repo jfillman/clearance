@@ -107,7 +107,7 @@ func TestCostCountsUseTheIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []*Viewer{{Role: RoleAuditor, Person: "user:auditor"}, {Role: RolePerson, Person: "user:alice", Agents: []string{}, Apps: []string{}}} {
-		sql, args, err := costSQL(EvidenceFilter{}, v, "task")
+		sql, args, err := costSQL(EvidenceFilter{}, v, "task", false)
 		if err != nil {
 			t.Fatal(err)
 		}

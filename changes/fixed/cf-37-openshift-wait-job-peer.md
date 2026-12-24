@@ -1,1 +1,0 @@
-- The OpenShift example values admit the PreSync wait Job to the core by pod label (`<productDomain>/injected: wait`) from any namespace; before, a cleared change never synced until each application's namespace was admitted by hand. The install guides name the three callers of the core and say that protection starts at a namespace's first clear.

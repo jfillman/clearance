@@ -115,9 +115,11 @@ const (
 	maxConcurrentStreams = 16
 )
 
-// newGRPCServer is the listener's server with its limits.
-func newGRPCServer(creds grpc.ServerOption) *grpc.Server {
-	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams))
+// newGRPCServer is the listener's server with its limits. extra is for tests: a later option wins. A connection that has
+// not finished its handshake is closed after grpc-go's ConnectionTimeout, 120s unless extra names another.
+func newGRPCServer(creds grpc.ServerOption, extra ...grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append([]grpc.ServerOption{creds, grpc.MaxRecvMsgSize(maxRecvMsgSize),
+		grpc.MaxConcurrentStreams(maxConcurrentStreams)}, extra...)...)
 }
 
 // certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a

@@ -1,1 +1,0 @@
-- The receipt index's page size is now read and written atomically, so a test changing it while a background warm-up is still reading no longer trips the race detector.

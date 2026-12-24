@@ -33,8 +33,10 @@ env:
   HELM_VERSION: v3.21.3
   KIND_VERSION: v0.33.0
   KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+# The job names carry the docs-eval prefix so that none matches a required check. GitHub matches required checks by name
+# alone, so a job called install here, waiting for approval, blocked the 0.76.0 release PR.
 jobs:
-  answers:
+  docs-eval-answers:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (startsWith(github.head_ref, 'release-') && startsWith(github.event.pull_request.title, 'Release '))
@@ -82,7 +84,7 @@ jobs:
           path: ${{ runner.temp }}/docs-eval
           if-no-files-found: ignore
 
-  install:
+  docs-eval-install:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.install) ||
       (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-') &&
