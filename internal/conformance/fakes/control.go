@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -26,7 +27,7 @@ const flowTimeout = 2 * time.Minute
 // and serves the status flow reports.
 type control struct {
 	info   conformance.Info
-	role   string
+	roles  []string
 	flow   func(ctx context.Context, a conformance.ApplyRequest, set func(func(*conformance.Status)))
 	client *http.Client
 
@@ -37,9 +38,9 @@ type control struct {
 	cancel  context.CancelFunc
 }
 
-func newControl(info conformance.Info, role string) *control {
+func newControl(info conformance.Info, roles ...string) *control {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &control{info: info, role: role, applies: map[string]*conformance.Status{}, ctx: ctx, cancel: cancel,
+	return &control{info: info, roles: roles, applies: map[string]*conformance.Status{}, ctx: ctx, cancel: cancel,
 		client: &http.Client{Timeout: 10 * time.Second}}
 }
 
@@ -69,8 +70,8 @@ func (c *control) apply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	if a.Role != c.role {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "this provider is a " + c.role + " provider"})
+	if !slices.Contains(c.roles, a.Role) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("this provider's roles are %v", c.roles)})
 		return
 	}
 	c.mu.Lock()
@@ -153,6 +154,33 @@ func (c *control) post(ctx context.Context, url, bearer string, body any, out an
 		}
 	}
 	return resp.StatusCode, nil
+}
+
+// get reads url with bearer into out; errors as post's.
+func (c *control) get(ctx context.Context, url, bearer string, out any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 0, err
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", errUnavailable, err)
+	}
+	defer resp.Body.Close()
+	ans, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return resp.StatusCode, fmt.Errorf("%w: %v", errUnavailable, err)
+	}
+	if resp.StatusCode >= 500 {
+		return resp.StatusCode, fmt.Errorf("%w: status %d", errUnavailable, resp.StatusCode)
+	}
+	if resp.StatusCode/100 != 2 {
+		return resp.StatusCode, fmt.Errorf("status %d: %s", resp.StatusCode, bytes.TrimSpace(ans))
+	}
+	return resp.StatusCode, json.Unmarshal(ans, out)
 }
 
 // applyTarget acts on the target: POST /v1/apply with the content.

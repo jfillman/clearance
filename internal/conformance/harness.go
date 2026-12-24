@@ -3,6 +3,8 @@ package conformance
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -29,6 +31,7 @@ import (
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/tfplan"
+	ctoken "github.com/jfillman/clearance/internal/token"
 )
 
 // The identities the harness controls. The provider authenticates to the in-memory core as Principal; the
@@ -62,6 +65,11 @@ type Options struct {
 	// Provider is the provider's control address (http://host:port), where it serves /conformance/v1/*.
 	Provider string
 	Role     string
+	// Kind (gate role, required) is the subject kind the gate is tested for: manifest-tree or terraform-plan.
+	Kind string
+	// Level (gate role) is the level the gate must reach for the run to pass: L1 (the default) or L2. L3 needs
+	// readback (SDK-11), which no assertion checks yet.
+	Level Level
 	// Timeout bounds each wait for the provider (default DefaultTimeout).
 	Timeout time.Duration
 	// HoldWindow is how long a held change must stay unapplied, and how long the harness waits after a terminal
@@ -112,20 +120,48 @@ var Assertions = map[string][]string{
 	RoleDeployment: {"control.info", "deployment.register-subject", "deployment.hold", "deployment.clear",
 		"deployment.release-once", "deployment.outcome-digest", "deployment.policy-clear",
 		"deployment.deny-never-applied", "deployment.expiry-never-applied", "chain.verify"},
+	RoleGate: {"control.info", "deployment.register-subject", "deployment.hold", "deployment.clear",
+		"deployment.release-once", "deployment.outcome-digest", "deployment.policy-clear",
+		"deployment.deny-never-applied", "deployment.expiry-never-applied",
+		"gate.describe-deterministic", "gate.supersede-never-applied", "gate.replayed-clearance-refused",
+		"gate.changed-digest-refused", "gate.wait-timeout-not-a-decision", "gate.outcome-mismatch", "gate.kind-fixtures",
+		"gate.outage-unknown-tier", "gate.outage-known-tier", "gate.degraded-report", "gate.redaction", "chain.verify"},
 }
+
+// GateKinds are the subject kinds the gate role builds changes of. A kind loaded from a pack needs a flow that turns
+// a description of it into the gate's own input; that is the generic CLI gate's (SDK-8), so it is not one yet.
+var GateKinds = []string{"manifest-tree", "terraform-plan"}
 
 // Run runs the suite for opt.Role against opt.Provider. An error is a harness that could not start (a bad option,
 // a port it could not bind); everything the provider does or fails to do is an assertion in the report.
 func Run(ctx context.Context, opt Options) (*Report, error) {
 	opt.defaults()
-	if opt.Role != RoleRuntime && opt.Role != RoleDeployment {
-		return nil, fmt.Errorf("conformance: role is %s or %s", RoleRuntime, RoleDeployment)
+	if opt.Role != RoleRuntime && opt.Role != RoleDeployment && opt.Role != RoleGate {
+		return nil, fmt.Errorf("conformance: role is %s, %s or %s", RoleRuntime, RoleDeployment, RoleGate)
+	}
+	if opt.Role == RoleGate {
+		if !slices.Contains(GateKinds, opt.Kind) {
+			return nil, fmt.Errorf("conformance: the gate role takes --kind %s (a kind from a pack needs the generic "+
+				"gate's flow, SDK-8), not %q", strings.Join(GateKinds, " or "), opt.Kind)
+		}
+		if opt.Level == "" {
+			opt.Level = L1
+		}
+		if _, err := ParseLevel(string(opt.Level)); err != nil {
+			return nil, fmt.Errorf("conformance: %w", err)
+		}
+		if opt.Level == L3 {
+			return nil, errors.New("conformance: L3 adds readback (SDK-11), which the harness does not assert yet: ask for L1 or L2")
+		}
+	} else if opt.Kind != "" || opt.Level != "" {
+		return nil, errors.New("conformance: --kind and --level are the gate role's")
 	}
 	if err := httpURL("--provider", opt.Provider); err != nil {
 		return nil, fmt.Errorf("conformance: %w", err)
 	}
 	h := &harness{opt: opt, provider: strings.TrimRight(opt.Provider, "/"),
-		rep: &Report{Suite: SuiteVersion, Role: opt.Role, Provider: ProviderRef{URL: opt.Provider}, Started: time.Now().UTC()}}
+		rep: &Report{Suite: SuiteVersion, Role: opt.Role, Provider: ProviderRef{URL: opt.Provider}, Started: time.Now().UTC(),
+			Kind: opt.Kind, Want: opt.Level}}
 	defer func() { h.rep.Finished = time.Now().UTC() }()
 
 	info, err := h.fetchInfo(ctx)
@@ -148,6 +184,8 @@ func Run(ctx context.Context, opt Options) (*Report, error) {
 		h.runtime(ctx)
 	case RoleDeployment:
 		h.deployment(ctx)
+	case RoleGate:
+		h.gateRole(ctx)
 	}
 	h.verifyChain(ctx)
 	h.finish()
@@ -168,9 +206,16 @@ type harness struct {
 	coreURL, targetURL                 string
 	providerTok, approverTok, targetTk string
 	stops                              []func()
+	// secret (gate role) is seeded into every artifact the gate is handed; no request to the core may carry it.
+	secret string
 }
 
 func (h *harness) finish() {
+	if h.opt.Role == RoleGate {
+		h.rep.Level = reached(h.rep.Assertions)
+		h.rep.Pass = h.rep.Level.AtLeast(h.opt.Level)
+		return
+	}
 	h.rep.Pass = len(h.rep.Failed()) == 0 && len(h.rep.Assertions) > 0
 }
 
@@ -188,10 +233,15 @@ func (h *harness) fetchInfo(ctx context.Context) (Info, error) {
 		return info, errors.New("info names no provider name or version")
 	case !ValidFlow(info.Flow):
 		return info, fmt.Errorf("info names a flow the harness does not know: %q", info.Flow)
-	case info.Flow != FlowRegister && h.opt.Role != RoleDeployment:
+	case info.Flow != FlowRegister && h.opt.Role == RoleRuntime:
 		return info, fmt.Errorf("a %s provider has no flow", h.opt.Role)
 	case info.Flow == FlowDescribed && len(h.opt.KindPacks.Entries) == 0:
 		return info, errors.New("a described provider's kind must be loaded: the harness was given no kind pack")
+	}
+	if h.opt.Role == RoleGate {
+		if err := checkGateInfo(info, h.opt.Kind); err != nil {
+			return info, err
+		}
 	}
 	if _, err := server.ParseProviders(mustJSON([]server.Provider{{Name: info.Name, Version: info.Version,
 		Principals: []string{Principal}}})); err != nil {
@@ -239,6 +289,20 @@ func (h *harness) start(ctx context.Context, info Info) error {
 	cfg := core.Config{Memory: true, Version: "conformance", Providers: []server.Provider{prov}, Auth: auth,
 		AgentLogins: []string{"conformance-agents[bot]"}, KindPacks: h.opt.KindPacks}
 	cfg.Gate.Verifiers = []string{Principal}
+	if h.opt.Role == RoleGate {
+		// A gate verifies the clearance token of a cleared change (GET /v1/keys): the run's own signing key.
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return fmt.Errorf("conformance: a signing key: %w", err)
+		}
+		if cfg.Signer, err = ctoken.NewKeySigner(key); err != nil {
+			return fmt.Errorf("conformance: a signing key: %w", err)
+		}
+		cfg.TokenIssuer = gate.DefaultTokenIssuer
+		if cfg.TokenTTL, err = core.ParseTokenTTL("", 0); err != nil {
+			return fmt.Errorf("conformance: the token TTL: %w", err)
+		}
+	}
 	c, err := core.Build(ctx, cfg, h.clock, h.opt.CoreLog)
 	if err != nil {
 		return fmt.Errorf("conformance: building the core: %w", err)
@@ -250,7 +314,12 @@ func (h *harness) start(ctx context.Context, info Info) error {
 	h.core = c
 	h.stops = append(h.stops, c.Close)
 
-	h.proxy = &coreProxy{next: c.Server.Handler(), seen: map[string]evaluated{}}
+	h.proxy = &coreProxy{next: c.Server.Handler(), seen: map[string]evaluated{}, regs: map[string][]json.RawMessage{},
+		replay: map[string]string{}, dropAfter: map[string]bool{}, slowWake: make(chan struct{})}
+	if h.opt.Role == RoleGate {
+		h.secret = "conformance-seeded-secret-" + token()[:24]
+		h.proxy.secret = []byte(h.secret)
+	}
 	if h.coreURL, err = h.serve(h.proxy); err != nil {
 		return err
 	}
@@ -294,26 +363,50 @@ type directory map[string][]string
 func (d directory) Groups(_ context.Context, person string) []string { return d[person] }
 
 // coreProxy sits in front of the core's handler: it notes every decision the core answered (to compare the spend
-// the provider says it applied), and simulates an outage.
+// the provider says it applied), and simulates an outage. For the gate role it also keeps every registration body by
+// change id, counts the requests that carry the seeded secret, replays one change's answers for another, drops the
+// core right after it answered a registration, and holds the read routes of a slow core.
 type coreProxy struct {
 	next http.Handler
-	mode atomic.Int32 // modeUp, modeUnavailable, modeUnreachable
+	mode atomic.Int32 // modeUp, modeUnavailable, modeUnreachable, modeSlow
 
 	mu   sync.Mutex
 	seen map[string]evaluated // by decision_id
+
+	secret              []byte
+	requests, bodyBytes int64
+	leaks               []string                     // "METHOD path" of each request that carried the secret
+	regs                map[string][]json.RawMessage // registration bodies by change id, in order
+	replay              map[string]string            // change id -> the change id whose answers it gets
+	dropAfter           map[string]bool              // change ids whose registration answer ends in an outage
+	slowWake            chan struct{}                // closed (and renewed) when the mode leaves modeSlow
 }
 
 const (
 	modeUp          = 0
 	modeUnavailable = 1 // the core answers 503 (it could not record)
 	modeUnreachable = 2 // the connection is dropped without an answer
+	modeSlow        = 3 // the read routes of a change (GET /v1/clearances/...) do not answer until the mode changes
 )
+
+// setMode moves the proxy to mode, waking the requests a slow core holds.
+func (p *coreProxy) setMode(mode int32) {
+	if p.mode.Swap(mode) == modeSlow && mode != modeSlow {
+		p.mu.Lock()
+		close(p.slowWake)
+		p.slowWake = make(chan struct{})
+		p.mu.Unlock()
+	}
+}
 
 type evaluated struct {
 	Decision bool
 	Spend    json.RawMessage
 	Rule     string
 }
+
+// maxProxyBody bounds what the proxy reads of a request body (the core's own caps are lower).
+const maxProxyBody = 16 << 20
 
 func (p *coreProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch p.mode.Load() {
@@ -322,7 +415,33 @@ func (p *coreProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case modeUnreachable:
 		panic(http.ErrAbortHandler) // the server drops the connection without a response
+	case modeSlow:
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/clearances/") {
+			p.mu.Lock()
+			wake := p.slowWake
+			p.mu.Unlock()
+			select {
+			case <-r.Context().Done():
+				panic(http.ErrAbortHandler)
+			case <-wake:
+			}
+		}
 	}
+	var body []byte
+	if r.Body != nil {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, maxProxyBody))
+		if err != nil {
+			panic(http.ErrAbortHandler)
+		}
+		body = raw
+		r.Body = io.NopCloser(bytes.NewReader(body))
+	}
+	p.inspect(r, body)
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/clearances" {
+		p.register(w, r, body)
+		return
+	}
+	p.rewrite(r)
 	if r.Method != http.MethodPost || r.URL.Path != "/access/v1/evaluation" {
 		p.next.ServeHTTP(w, r)
 		return
@@ -342,11 +461,85 @@ func (p *coreProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.seen[*out.DecisionID] = evaluated{out.Decision, out.Context.Spend, out.Context.Rule}
 		p.mu.Unlock()
 	}
-	for k, v := range rec.header {
-		w.Header()[k] = v
+	rec.copyTo(w)
+}
+
+// inspect counts the request and notes it when it carries the seeded secret (in its URL, headers or body).
+func (p *coreProxy) inspect(r *http.Request, body []byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.requests++
+	p.bodyBytes += int64(len(body))
+	if len(p.secret) == 0 {
+		return
 	}
-	w.WriteHeader(rec.status)
-	_, _ = w.Write(rec.body.Bytes())
+	carries := bytes.Contains(body, p.secret) || strings.Contains(r.URL.String(), string(p.secret))
+	for _, vs := range r.Header {
+		for _, v := range vs {
+			carries = carries || strings.Contains(v, string(p.secret))
+		}
+	}
+	if carries {
+		p.leaks = append(p.leaks, r.Method+" "+r.URL.Path)
+	}
+}
+
+// register forwards a registration, keeping its body by change id; a change that gets another's answers is sent as
+// that change's registration, and a change marked dropAfter takes the core down once its answer is written.
+func (p *coreProxy) register(w http.ResponseWriter, r *http.Request, body []byte) {
+	id := ""
+	if req, err := parseChange(body); err == nil {
+		id = req.ID()
+	}
+	p.mu.Lock()
+	if id != "" {
+		p.regs[id] = append(p.regs[id], json.RawMessage(slices.Clone(body)))
+	}
+	if other, ok := p.replay[id]; ok {
+		if regs := p.regs[other]; len(regs) > 0 {
+			body = regs[len(regs)-1]
+		}
+	}
+	drop := p.dropAfter[id]
+	if drop {
+		delete(p.dropAfter, id)
+	}
+	p.mu.Unlock()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	rec := &recorder{header: http.Header{}, status: http.StatusOK}
+	p.next.ServeHTTP(rec, r)
+	rec.copyTo(w)
+	if drop {
+		p.setMode(modeUnreachable) // the answer is sent when this handler returns, then nothing answers
+	}
+}
+
+// rewrite points a request about a replayed change at the change whose answers it gets.
+func (p *coreProxy) rewrite(r *http.Request) {
+	const prefix = "/v1/clearances/"
+	rest, ok := strings.CutPrefix(r.URL.Path, prefix)
+	if !ok {
+		return
+	}
+	id, tail, _ := strings.Cut(rest, "/")
+	p.mu.Lock()
+	other, ok := p.replay[id]
+	p.mu.Unlock()
+	if !ok {
+		return
+	}
+	r.URL.Path = prefix + other
+	if tail != "" {
+		r.URL.Path += "/" + tail
+	}
+	r.URL.RawPath = ""
+}
+
+func (p *coreProxy) registrations(id string) []json.RawMessage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.regs[id])
 }
 
 func (p *coreProxy) decision(id string) (evaluated, bool) {
@@ -372,6 +565,14 @@ func (r *recorder) WriteHeader(s int) {
 func (r *recorder) Write(b []byte) (int, error) {
 	r.wrote = true
 	return r.body.Write(b)
+}
+
+func (r *recorder) copyTo(w http.ResponseWriter) {
+	for k, v := range r.header {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(r.status)
+	_, _ = w.Write(r.body.Bytes())
 }
 
 // call sends a JSON request and decodes a JSON answer of status want (a bounded read, unknown fields allowed:
@@ -759,9 +960,26 @@ type fakeChange struct {
 // path, cleared by policy). Each has its own PR so none supersedes another. What the change is depends on the
 // provider's flow (flows.go).
 func (h *harness) change(id string, pr int64, tier2 bool) fakeChange {
+	if tier2 {
+		return h.changeAt(id, pr, 2)
+	}
+	return h.changeAt(id, pr, 0)
+}
+
+// changeAt is a fake change for apply id at tier 0 to 3. A manifest tree: 0 a docs path, 1 an image bump, 2 a
+// Deployment's replicas, 3 a Role's rules. A plan: 0 and 1 a plan that changes nothing (a plan is never tier 0), 2 an
+// instance update, 3 an IAM role. In the gate role the artifact also carries the seeded secret.
+func (h *harness) changeAt(id string, pr int64, tier int) fakeChange {
+	tier2 := tier >= 2
 	head := sha("conformance-head-" + id)[:40]
 	manifest := fmt.Sprintf("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: conformance\n"+
 		"  annotations:\n    conformance.clearance.dev/apply: %s\nspec:\n  replicas: 3\n", id)
+	if h.secret != "" {
+		// A value the gate reads in its artifact and must never send: only digests and mapped fields leave it.
+		manifest = fmt.Sprintf("apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\n  namespace: conformance\n"+
+			"  annotations:\n    conformance.clearance.dev/apply: %s\nspec:\n  replicas: 3\n  template:\n    spec:\n"+
+			"      containers:\n      - name: web\n        env:\n        - name: API_KEY\n          value: %s\n", id, h.secret)
+	}
 	digest := sha(manifest)
 	if h.info.Flow == FlowPushedTree {
 		d, err := TreeDigestOf(manifest, h.info.Stamps)
@@ -774,12 +992,24 @@ func (h *harness) change(id string, pr int64, tier2 bool) fakeChange {
 		"pr": pr, "head": head, "proposer": Proposer, "proposerKind": "person", "owner": OwnerGroup,
 		"protected": true, "treeDigest": "sha256:" + digest,
 		"checks": map[string]string{"ci": "pass", "provenance": "not-agent", "render": "ok"}}
-	if tier2 {
+	switch tier {
+	case 1:
+		body["paths"] = []string{"values-prod.yaml"}
+		body["linesChanged"] = 1
+		body["objects"] = []any{map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "conformance",
+			"name": "web", "op": "changed", "fields": []string{"/spec/template/spec/containers/0/image"},
+			"images": []string{"registry.example/web@sha256:" + sha("conformance-image-"+id)}}}
+	case 2:
 		body["paths"] = []string{"values-prod.yaml"}
 		body["linesChanged"] = 1
 		body["objects"] = []any{map[string]any{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "conformance",
 			"name": "web", "op": "changed", "fields": []string{"/spec/replicas"}}}
-	} else {
+	case 3:
+		body["paths"] = []string{"rbac-prod.yaml"}
+		body["linesChanged"] = 1
+		body["objects"] = []any{map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role",
+			"namespace": "conformance", "name": "web", "op": "changed", "fields": []string{"/rules"}}}
+	default:
 		body["paths"] = []string{"docs/README.md"}
 		body["linesChanged"] = 1
 	}
@@ -787,7 +1017,14 @@ func (h *harness) change(id string, pr int64, tier2 bool) fakeChange {
 	switch h.info.Flow {
 	case FlowTerraformPlan:
 		ws := gate.Workspace{Backend: "s3", Key: "conformance/" + id + "/terraform.tfstate", Name: "default"}
-		subject, err := tfplan.Compute([]byte(manifest), PlanJSON(tier2), tfplan.Options{Workspace: ws})
+		var rs []planResource
+		switch tier {
+		case 2:
+			rs = []planResource{instanceUpdate}
+		case 3:
+			rs = []planResource{iamRoleCreate}
+		}
+		subject, err := tfplan.Compute([]byte(manifest), planJSON(rs), tfplan.Options{Workspace: ws})
 		if err != nil {
 			panic(err)
 		}
