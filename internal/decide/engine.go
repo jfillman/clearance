@@ -14,6 +14,7 @@ import (
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/interpreter"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/pyyaml"
 	"github.com/jfillman/clearance/internal/scope"
@@ -301,10 +302,15 @@ func (e *engine) Decide(ctx context.Context, req *EvaluationRequest) *Evaluation
 		}
 	}
 	return &EvaluationResponse{Decision: d.Allow, Context: DecisionContext{
-		Rule: d.Rule, Name: d.Name, Message: d.Message, Hint: d.Hint, Tier: d.Tier, Problems: d.Problems,
+		Rule: d.Rule, Name: d.Name, Message: evidence.CutResult(d.Message), Hint: d.Hint, Tier: d.Tier, Problems: d.Problems,
 		Spend: sp, Grant: g, Policy: e.Policy(),
 	}}
 }
+
+// MaxMessage is the longest message of a decision, in bytes of UTF-8. A message quotes the request (the limits it asked
+// for, the findings of its files), so its length is the caller's; the answer and the record both carry it. Every
+// decision passes through evidence.CutResult once, in Decide, so no message needs a bound where it is made.
+const MaxMessage = evidence.MaxResult
 
 // denialSpend is Session.record_denial (and, for a tripwire, store.trip) as spend.
 func denialSpend(s *SessionState, rule, tool string) Spend {
