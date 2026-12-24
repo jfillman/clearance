@@ -687,12 +687,14 @@ class EvaluationResult(Model):
         Field("decision", "decision", ("bool",), True),
         Field("decision_id", "decision_id", ("nullable", ("str",)), True),
         Field("record", "record", ("nullable", ("ref", "RecordRef")), False),
+        Field("trace_id", "trace_id", ("str",), False),
     )
 
     context: DecisionContext
     decision: bool
     decision_id: str | None
     record: RecordRef | None = None
+    trace_id: str | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)

@@ -185,6 +185,9 @@ type EvaluationResult struct {
 	Context    DecisionContext `json:"context"`
 	DecisionID *string         `json:"decision_id"`
 	Record     *RecordRef      `json:"record,omitempty"`
+	// TraceID is the W3C trace id of the request's traceparent header, echoed by the core (OC-1). Empty when the request
+	// had no valid one. It is the caller's own claim.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // DecisionContext explains the decision and carries the spend the caller must apply.
