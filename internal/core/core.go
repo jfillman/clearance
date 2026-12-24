@@ -868,6 +868,7 @@ func (c *Core) wire(ctx context.Context) error {
 	g.TokenIssuer = cfg.TokenIssuer
 	providers := cfg.Providers
 	g.ProviderOf = func(principal string) (evidence.Provider, bool) { return server.ProviderFor(providers, principal) }
+	var tokenSigning server.TokenSigning // /readyz's tokenSigning: on only once the key is published
 	if cfg.Signer != nil {
 		published, err := c.useKey(ctx, cfg.Signer)
 		if err != nil {
@@ -875,6 +876,7 @@ func (c *Core) wire(ctx context.Context) error {
 		}
 		if published {
 			g.Tokens = &gate.Tokens{Signer: cfg.Signer, Issuer: cfg.TokenIssuer, TTL: cfg.TokenTTL}
+			tokenSigning = server.TokenSigning{Enabled: true, KeyID: cfg.Signer.KeyID()}
 		}
 	} else if !cfg.Gate.Off {
 		c.log.WarnContext(ctx, "gate: no CLEARANCE_SIGNING_KEY_FILE, so no clearance tokens: a gate provider that "+
@@ -1025,7 +1027,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Directory != nil {
 		dirStatus = c.Directory
 	}
-	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, TokenSigning: tokenSigning, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, CorrelationHMACKey: cfg.CorrelationHMACKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		RecordsLimit: cfg.RecordsLimit, RecordsInflight: cfg.RecordsInflight,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
@@ -1315,6 +1317,10 @@ func (c *Core) refreshFeeds(ctx context.Context) {
 	}
 }
 
+// listen opens Run's plain, metrics and verify listeners. A variable so that a test can see which listeners Run opened and on
+// which ports, instead of guessing a free port beforehand.
+var listen = net.Listen
+
 // Run builds the core and serves it on cfg.Listen until ctx ends, then drains requests (ShutdownTimeout), stops
 // the loops and closes the store. ready, when set, gets the bound address once the core is built and serving (the listener itself opens earlier and answers only /healthz and /readyz until then).
 func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr string)) error {
@@ -1329,7 +1335,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	var ln net.Listener
 	if cfg.Listen != tlsutil.Off {
-		if ln, err = net.Listen("tcp", cfg.Listen); err != nil {
+		if ln, err = listen("tcp", cfg.Listen); err != nil {
 			if tlsLn != nil {
 				_ = tlsLn.Close()
 			}
@@ -1385,7 +1391,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	}
 	// The opt-in metrics listener opens with the others, so the verify gauges can be scraped while the chain is verified.
 	if cfg.MetricsListen != "" {
-		mln, err := net.Listen("tcp", cfg.MetricsListen)
+		mln, err := listen("tcp", cfg.MetricsListen)
 		if err != nil {
 			shutdown()
 			return fmt.Errorf("core: metrics listen %s: %w", cfg.MetricsListen, err)
@@ -1449,7 +1455,7 @@ func Run(ctx context.Context, cfg Config, log *slog.Logger, ready func(addr stri
 	// below runs: there is no socket for the public page.
 	var vs *http.Server
 	if cfg.VerifyListen != "" {
-		vln, err := net.Listen("tcp", cfg.VerifyListen)
+		vln, err := listen("tcp", cfg.VerifyListen)
 		if err != nil {
 			stopLoops()
 			<-loopsDone

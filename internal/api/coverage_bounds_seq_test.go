@@ -7,6 +7,7 @@ package api
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -118,6 +119,33 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 					t.Errorf("%s %s until %q: %d records within the bounds, want %d", scope, kind, until, len(got), len(want))
 				}
 			}
+		}
+	}
+
+	// The margin itself: a health record with ts just before from and written after it (the database's clock ahead of the
+	// core's) is still under HealthBefore's ceiling, in the per-source statement and in the one-pass one. The last healthy
+	// record before from is that one, and with no margin the ceiling would be the first record written at or after from,
+	// which has a lower seq.
+	before := evidence.ISO(from)
+	perSource := func() ([]Record, error) {
+		sql, args := healthBeforeSQL(aud, "busy", before)
+		return rd.records(bg, sql, args)
+	}
+	onePass := func() ([]Record, error) {
+		sql, args := healthBeforeOnePassSQL(aud, "busy", before)
+		return rd.records(bg, sql, args)
+	}
+	for name, read := range map[string]func() ([]Record, error){
+		"HealthBefore": func() ([]Record, error) { return rd.HealthBefore(bg, aud, "busy", before) },
+		"per-source":   perSource,
+		"one-pass":     onePass,
+	} {
+		rs, err := read()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !slices.ContainsFunc(rs, func(r Record) bool { return r["ts"] == evidence.ISO(from.Add(-time.Second)) }) {
+			t.Errorf("%s: no record with ts a second before from, written a minute after it, among %d", name, len(rs))
 		}
 	}
 

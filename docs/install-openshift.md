@@ -309,11 +309,14 @@ project listed in `argocd.projects`: the agent switches its source to the plugin
 parent's `ignoreDifferences` entry described there, or the parent puts the original source back.
 
 
-**Protection starts at a namespace's first clear.** The agent labels a namespace protected only once its merged grant is active,
-and the grant exists only after a first change has been cleared for that namespace. Before that, a direct apply (`oc apply`, not
-through Argo CD) to the namespace is neither refused by the admission policy nor reported as an exception. Clear one change for the
+**Refusal starts at a namespace's first clear; reporting starts at the opt-in.** The agent labels a namespace protected only once
+its merged grant is active, and the grant exists only after a first change has been cleared for that namespace. Before that, a
+direct apply (`oc apply`, not through Argo CD) to the namespace is not refused by the admission policy, but the agent's exception
+scan already watches it: from the moment an Application opts in (the annotation or the gate rule), every namespace it targets that
+the agent is configured for is scanned, and the direct apply is reported as a `deploy.exception` (`out-of-band`, `result` "no grant
+annotation", or "hash listed by no grant" when the object carries a stamp) within a scan interval, its detail saying the namespace is opted in and has no clear yet. Clear one change for the
 namespace first; from then on, with `gate.enforce: true`, a write the grant does not list is refused (in the advisory phase, with
-`gate.enforce: false`, it is only warned and audited), and a bypass is reported.
+`gate.enforce: false`, it is only warned and audited), and it is still reported.
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -370,7 +373,8 @@ happens ([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending
 
 - Every render of an opted-in Application is registered. The core classifies it exactly as in enforce mode (tier, rule, class)
   and writes one record, `deploy.recorded`, with coverage `recorded-not-gated`, `enforcement: record-only` and
-  `would_have: {decision, tier, rule, text}`, for example `record-only: would hold at tier 2 by rule kind:InferenceService`.
+  `would_have: {decision, tier, rule, text, reasons}`, for example `record-only: would hold at tier 2 by rule kind:InferenceService`,
+  with `reasons` naming the model (`model is "…/v1"`, then `model changed from "…/v1" to "…/v2"` on the next model).
 - No change is opened, nothing holds, no token or grant is issued, and no PreSync wait Job is created. A hold, a denial or an
   unreachable core is one line on the plugin's stderr and the render goes through. A chart that does not render still fails.
 - A record-only change is **never counted as cleared**: the packet's coverage statement counts it only as

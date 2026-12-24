@@ -304,6 +304,25 @@ to the pack and prints each item's tier and the rules that fired (exit 1 when th
 built-in kind it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
 
+## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
+
+Offline, on files, with no core. See [Rule tables](change-description.md#rule-tables-sdk-13).
+
+```
+clearance kinds fmt <pack.json>
+clearance kinds explain <pack.json | terraform-plan> --table
+clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>]
+                    [--provider <name>] [--scope <scope>] [--environment <env>] [--app <app>]
+```
+
+`kinds fmt` prints the pack (one kind as an object, several as a list) with every rule that a row compiles to written
+as that row; other rules stay CEL. `kinds explain --table` prints each kind's rules as a Markdown table of item type,
+op, tier and why; `terraform-plan` prints the Terraform baseline as rows, and `manifest-tree`, whose tiers are the
+core's Go, has no table (exit 1). `gate init` writes `gate.yaml`, `pack.json` and `fixtures/<sample>.json` in `--out`
+(default `.`), refusing to replace a file (exit 1). The kind is `--name`, default `com.example.<tool>`; every item
+type starts at tier 2. `--provider` (default `<tool>-ci`), `--scope`, `--environment` and `--app` fill `gate.yaml`'s
+`provider` and `target`. All three exit 2 on a usage error and 1 when a file cannot be read or does not load.
+
 ## `clearance support-bundle` (beta)
 
 **Beta**: what the archive holds may change in a minor release. Writes one `tar.gz` for a support case. Nothing is sent
@@ -403,6 +422,21 @@ stops. Its exit codes are its own, and are not the table below ([the gate flow](
 
 The `register` GitHub Action treats 3 as a pass, because the deployment protection rule keeps the deploy job waiting
 until people clear the change ([source: `cmd/clearance/register.go`](https://github.com/jfillman/clearance/blob/main/cmd/clearance/register.go)).
+
+## `clearance gate hold`, `release`, `report` and `run` (CI steps, beta)
+
+The generic CLI gate ([cli-gate.md](cli-gate.md)): a `gate.yaml` (`clearance.gate/v1`) describes a change of a kind
+loaded from a signed pack from a dry run's output, and the four commands hold it, prove it is the cleared change
+before the apply, report the apply's outcome, or do all three around the apply (`run -- <apply...>`). Their exit
+codes are the Terraform gate's, not the table below: 0 cleared (or released, recorded), 3 holding, 1 refused, failed
+or unreachable, 2 usage.
+
+```
+clearance gate hold    --config gate.yaml [--no-wait] [--wait-timeout d] [--dry-run]
+clearance gate release --config gate.yaml --clearance <id>
+clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]
+clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
+```
 
 ## Exit codes
 

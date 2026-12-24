@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -87,14 +89,7 @@ func TestTheVerifySettingsAreValidated(t *testing.T) {
 
 // Run starts the verify listener only when asked, and it serves the page's own paths (a health probe here) and none of the API's.
 func TestRunServesTheVerifyListenerOnlyWhenAsked(t *testing.T) {
-	free := func() string {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer l.Close()
-		return l.Addr().String()
-	}
+	opened := recordListeners(t)
 	run := func(verify string) (string, func()) {
 		ctx, cancel := context.WithCancel(context.Background())
 		addr, done := make(chan string, 1), make(chan error, 1)
@@ -120,26 +115,22 @@ func TestRunServesTheVerifyListenerOnlyWhenAsked(t *testing.T) {
 		}
 		return "", nil
 	}
-	// Off: nothing listens where the page would be.
-	va := free()
-	_, stop := run("")
-	if c, err := net.DialTimeout("tcp", va, 300*time.Millisecond); err == nil {
-		c.Close()
-		t.Error("a listener exists with the verify page off")
+	// Off: the API's listener is the only one Run opens.
+	a, stop := run("")
+	if got := opened(); len(got) != 1 || got[0] != a {
+		t.Errorf("listeners with the verify page off: %v, want only %s", got, a)
 	}
 	stop()
 	// On: its own port answers its own paths, and the API's paths are not there.
-	va = free()
-	api, stop := run(va)
+	before := len(opened())
+	api, stop := run("127.0.0.1:0")
 	defer stop()
-	var resp *http.Response
-	var err error
-	for i := 0; i < 50; i++ {
-		if resp, err = http.Get("http://" + va + "/healthz"); err == nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
+	got := opened()[before:]
+	if len(got) != 2 || got[0] != api || got[1] == api {
+		t.Fatalf("listeners with the verify page on: %v (the API's is %s)", got, api)
 	}
+	va := got[1]
+	resp, err := http.Get("http://" + va + "/healthz") // Run is ready only once the verify listener is open
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatal(resp, err)
 	}
@@ -166,4 +157,23 @@ func TestRunServesTheVerifyListenerOnlyWhenAsked(t *testing.T) {
 		t.Errorf("the API port serves the page: %d", r.StatusCode)
 	}
 	r.Body.Close()
+}
+
+// recordListeners records, until the test ends, the address of every listener Run opens, in the order it opens them.
+func recordListeners(t *testing.T) func() []string {
+	t.Helper()
+	var mu sync.Mutex
+	var addrs []string
+	real := listen
+	listen = func(network, address string) (net.Listener, error) {
+		l, err := real(network, address)
+		if err == nil {
+			mu.Lock()
+			addrs = append(addrs, l.Addr().String())
+			mu.Unlock()
+		}
+		return l, err
+	}
+	t.Cleanup(func() { listen = real })
+	return func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(addrs) }
 }

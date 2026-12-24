@@ -7,6 +7,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/attest"
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/behaviour"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/token"
@@ -176,6 +177,16 @@ var routeTable = []Route{
 		Params:   []string{},
 		Summary:  "The whole chain checked from genesis: ok, count, head, the first bad seq",
 		Response: Verified{}, Errors: []int{401, 403, 503}, serve: (*Server).verifyEvidence},
+	{OperationID: "getBehaviour", Method: "GET", Path: "/v1/behaviour", Roles: []string{RoleAuditor},
+		Params: []string{"agent", "since", "until", "window"},
+		Summary: "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 " +
+			"days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within " +
+			"window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, " +
+			"tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is " +
+			"verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a " +
+			"recommendation (widen, hold, narrow) with its rule and figures; it changes nothing. The report's digest names " +
+			"the document",
+		Response: behaviour.Report{}, Errors: []int{400, 401, 403, 409, 503}, serve: (*Server).getBehaviour},
 	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: EvidenceRoles,
 		Params: []string{"by", "per", "task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since",
 			"until", "outcomes", "installation", "coverage", "scope", "bucket"},
@@ -313,14 +324,14 @@ var routeTable = []Route{
 	{OperationID: "getSyncStream", Method: "GET", Path: "/v1/sync/streams/{id}", Roles: SyncRoles, Params: []string{},
 		Summary: "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified " +
 			"checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one " +
-			"of the stream's registered principals or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
+			"of the stream's registered principals or readers, or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
 			"route is no oracle for which streams exist",
 		Response: syncstream.State{}, Errors: []int{401, 403, 404, 503}, serve: (*Server).getSyncStream},
 	{OperationID: "listSyncRecords", Method: "GET", Path: "/v1/sync/streams/{id}/records", Roles: SyncRoles, Params: []string{"from", "limit"},
 		Summary: "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the " +
 			"stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified " +
 			"checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller " +
-			"must be one of the stream's registered principals or an admin (403 otherwise)",
+			"must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).listSyncRecords},
 	{OperationID: "getGrantFeed", Method: "GET", Path: "/v1/grant-feeds/{cluster}", Roles: []string{RoleFeed, RoleAuditor},
 		Params: []string{},

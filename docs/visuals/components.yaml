@@ -57,7 +57,8 @@ parts:
     page: terraform-gate.md
     about: "the Terraform and CI gates, which hold, release and report a plan through the core"
     summary: Terraform and other CI gates
-    paths: [internal/tfplan, internal/hcprun, terraform, register]
+    # gate: the CLI gate's action (SDK-8), beside the terraform action.
+    paths: [internal/tfplan, internal/hcprun, terraform, register, gate]
   - id: agent-path
     label: Agent path
     short: Agent path
@@ -97,7 +98,8 @@ parts:
     about: "trust, which signs and verifies, and makes evidence packets that verify offline"
     summary: signing, verification and evidence packets
     paths: [internal/verify, internal/packet, internal/provenance, internal/githubapp, internal/token,
-            cmd/clearance-verify, cmd/clearance-witness, charts/clearance-witness, pkg/issuerkeys, internal/assurance]
+            cmd/clearance-verify, cmd/clearance-witness, charts/clearance-witness, pkg/issuerkeys, internal/assurance,
+            internal/behaviour]
   - id: sdk
     label: SDK
     short: SDK
@@ -109,7 +111,9 @@ parts:
             internal/providers/observe-k8s, providers/observe-aws, providers/observe-k8s, internal/opclass, contract,
             schemas,
             # The gate SDK (SDK-3, #501): the spec's sdk part is "kinds, packs, gate SDK".
-            sdk]
+            sdk,
+            # The example gates and their com.example. packs (SDK-8), built on the SDK and its packs.
+            examples]
 excluded:
   # Test, tooling, CI, branding, docs and changelog fragments: not a part of the product's picture.
   - internal/tools

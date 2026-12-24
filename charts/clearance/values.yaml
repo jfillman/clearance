@@ -948,7 +948,7 @@ extauthz:
   modelPaths: []
   tls:
     # A kubernetes.io/tls Secret (tls.crt, tls.key) for the gRPC listener. Empty: plain h2c, for a gateway in the same
-    # trust domain behind a mesh or a NetworkPolicy.
+    # trust domain behind a mesh or a NetworkPolicy. A renewed pair is read at the next handshake, with no restart.
     secretName: ""
     # A ConfigMap holding the CA that signs the gateways' client certificates. Set (with secretName), the adapter requires
     # and verifies a client certificate (mTLS) and records its URI SAN, else its common name, as the calling gateway's

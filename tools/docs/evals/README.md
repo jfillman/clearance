@@ -14,7 +14,8 @@ Do the docs answer real questions, and does the install prompt install? (Work pa
 `.github/workflows/docs-eval.yaml`: on release pull requests (the `release-X.Y.Z` branch, titled `Release X.Y.Z`,
 that changes `VERSION`) and by hand (`workflow_dispatch`, with the model as an input, default `claude-sonnet-5-5`). The
 model API key is the secret `ANTHROPIC_API_KEY` of the GitHub environment `docs-eval`, so only that workflow's two jobs
-can read it. Without the secret both jobs skip with a notice.
+can read it. Without the secret both jobs skip with a notice. The jobs are `docs-eval-answers` and `docs-eval-install`; keep
+the prefix, because GitHub matches required checks by job name alone and the chart workflow has a required `install` job.
 
 ## Running it on your machine
 
