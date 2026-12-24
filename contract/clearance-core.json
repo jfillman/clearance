@@ -6684,6 +6684,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "optional: only changes of this subject kind",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6705,7 +6714,7 @@
                 }
               }
             },
-            "description": "a target, applied, since or until that is not valid, or an unknown parameter"
+            "description": "a target, applied, since, until or kind that is not valid, or an unknown parameter"
           },
           "401": {
             "content": {
@@ -6725,7 +6734,7 @@
                 }
               }
             },
-            "description": "the caller may not do this"
+            "description": "not a registered provider, or one whose protection entries do not name the caller for the scope"
           },
           "404": {
             "content": {
@@ -6753,7 +6762,7 @@
             "bearer": []
           }
         ],
-        "summary": "The changes on one target recorded applied in a time window (SDK-11, experimental): every change to the scope and environment whose outcome says applied, with the outcome's time at or after since and before until, in the order of their outcome records, at most 1000 (complete false: the window holds more). A change cleared but not applied, or failed, is not listed. A CLI gate's readback folds them over its pre-apply inventory (docs/cli-gate.md). For a registered provider; people read changes through clearance-api.",
+        "summary": "The changes on one target recorded applied in a time window (SDK-11, experimental): every change to the scope and environment whose outcome says applied, with the outcome's time at or after since and before until, in the order of their outcome records, at most 1000 (complete false: the window holds more). A change cleared but not applied, or failed, is not listed. A CLI gate's readback folds them over its pre-apply inventory (docs/cli-gate.md). kind keeps one subject kind. For a registered provider whose protection entries name the caller for the scope (\"<principal glob>=<scope>\", as GET /v1/protection reads), or an admin; people read changes through clearance-api.",
         "x-clearance-auth": "provider",
         "x-clearance-max-body": 65536
       },

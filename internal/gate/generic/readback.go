@@ -172,8 +172,9 @@ func (d Difference) Address() string {
 }
 
 // Findings are a readback's differences, classified: Mismatch are in expectations this change set (its own items, a
-// digest-mismatch), Untraced in expectations no applied change explains (the inventory's, another change's, or an
-// item nothing accounts for: an untraced-apply).
+// digest-mismatch), Untraced in expectations no applied change explains (the inventory's, or an item nothing accounts
+// for: an untraced-apply). A difference in an expectation another folded change set is that change's to report (its
+// own readback's digest-mismatch) and is in neither list: one difference is never filed twice.
 type Findings struct {
 	Mismatch []Difference
 	Untraced []Difference
@@ -182,17 +183,26 @@ type Findings struct {
 // Clean says nothing differs.
 func (f Findings) Clean() bool { return len(f.Mismatch) == 0 && len(f.Untraced) == 0 }
 
-// Compare classifies every difference between the expectation and the readback, for the change self. Only declared
-// fields are compared (both sides carry only those). An item the readback finds that no expectation names is
-// untraced. The lists are sorted by address.
-func Compare(self string, exp Expected, got Snapshot) Findings {
+// Scope is what a readback covers. Whole: the readback lists every item of the target, so an item it finds that no
+// expectation names is untraced (an inventory from a readback, inventory: hold). Not whole: the inventory knows only the
+// described items (inventory: dryRun), so such an item is not compared.
+type Scope struct{ Whole bool }
+
+// Compare classifies every difference between the expectation and the readback, for the change self (Inventory, "",
+// for a drift run, which owns no change). Only declared fields are compared (both sides carry only those), and of an
+// item a change created or replaced, only the fields that change declared: a field the target fills itself on create
+// (a default, a generated id) is not value-checked unless the change declares it. Of an item only the inventory
+// explains, a declared field that appeared is untraced. The lists are sorted by address.
+func Compare(self string, exp Expected, got Snapshot, sc Scope) Findings {
 	var f Findings
 	add := func(d Difference) {
-		if d.By == self && self != "" {
+		switch {
+		case d.By == self && self != Inventory:
 			f.Mismatch = append(f.Mismatch, d)
-		} else {
+		case d.By == Inventory:
 			f.Untraced = append(f.Untraced, d)
 		}
+		// Otherwise another folded change set the expectation: its own readback reports the difference.
 	}
 	for k, e := range exp {
 		fs, found := got[k]
@@ -207,16 +217,21 @@ func Compare(self string, exp Expected, got Snapshot) Findings {
 					add(Difference{Item: k, Pointer: p, Expected: fe.Digest, Observed: o, By: fe.By})
 				}
 			}
+			if e.By != Inventory {
+				continue // a change set the item's fields: only the ones it declared are compared
+			}
 			for p, o := range fs {
-				if _, ok := e.Fields[p]; !ok { // expected absent: set with the item's presence
-					add(Difference{Item: k, Pointer: p, Observed: o, By: e.By})
+				if _, ok := e.Fields[p]; !ok {
+					add(Difference{Item: k, Pointer: p, Observed: o, By: Inventory})
 				}
 			}
 		}
 	}
-	for k := range got {
-		if _, ok := exp[k]; !ok {
-			add(Difference{Item: k, Observed: Present, By: Inventory})
+	if sc.Whole {
+		for k := range got {
+			if _, ok := exp[k]; !ok {
+				add(Difference{Item: k, Observed: Present, By: Inventory})
+			}
 		}
 	}
 	sortDiffs(f.Mismatch)

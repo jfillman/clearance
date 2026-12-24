@@ -15,6 +15,8 @@ var (
 	other = ItemKey{"versioned", "2"}
 )
 
+var whole = Scope{Whole: true}
+
 func snap(m map[ItemKey]map[string]string) Snapshot { return Snapshot(m) }
 
 func addrs(ds []Difference) []string {
@@ -77,11 +79,11 @@ func TestReadbackMismatchAndUntraced(t *testing.T) {
 		ValueDigests: map[string]string{"/checksum": "t1"}}}}
 	exp := mustFold(t, inv, self)
 
-	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}, tbl: {"/checksum": "t1"}})); !f.Clean() {
+	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}, tbl: {"/checksum": "t1"}}), whole); !f.Clean() {
 		t.Fatalf("the readback matches: %+v", f)
 	}
 	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}, tbl: {"/checksum": "tX"},
-		other: {"/checksum": "o1"}}))
+		other: {"/checksum": "o1"}}), whole)
 	if got := addrs(f.Mismatch); !reflect.DeepEqual(got, []string{"versioned/1#/checksum"}) {
 		t.Fatalf("mismatch %v", got)
 	}
@@ -89,12 +91,12 @@ func TestReadbackMismatchAndUntraced(t *testing.T) {
 		t.Fatalf("untraced %v", got)
 	}
 	// An edit to an item only the inventory explains is untraced, not this change's mismatch.
-	f = Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "vX"}, tbl: {"/checksum": "t1"}}))
+	f = Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "vX"}, tbl: {"/checksum": "t1"}}), whole)
 	if len(f.Mismatch) != 0 || !reflect.DeepEqual(addrs(f.Untraced), []string{"repeatable/accounts_view#/checksum"}) {
 		t.Fatalf("%+v", f)
 	}
 	// This change's created item missing is this change's mismatch.
-	f = Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}}))
+	f = Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v0"}}), whole)
 	if !reflect.DeepEqual(addrs(f.Mismatch), []string{"versioned/1"}) || f.Mismatch[0].Expected != Present {
 		t.Fatalf("%+v", f)
 	}
@@ -109,15 +111,15 @@ func TestReadbackChangeInBetweenIsFolded(t *testing.T) {
 		{Type: other.Type, ID: other.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "o1"}}}}
 	after := snap(map[ItemKey]map[string]string{view: {"/checksum": "v1"}, tbl: {"/checksum": "t1"}, other: {"/checksum": "o1"}})
 	// a's readback: b was applied after a's hold and before a's apply (chain order b, a).
-	if f := Compare("ch-a", mustFold(t, inv, b, a), after); !f.Clean() {
+	if f := Compare("ch-a", mustFold(t, inv, b, a), after, whole); !f.Clean() {
 		t.Fatalf("a: %+v", f)
 	}
 	// b's readback after both (b's inventory is the same pre-apply state).
-	if f := Compare("ch-b", mustFold(t, inv, b, a), after); !f.Clean() {
+	if f := Compare("ch-b", mustFold(t, inv, b, a), after, whole); !f.Clean() {
 		t.Fatalf("b: %+v", f)
 	}
 	// Without b folded, a would see b's items as untraced: the fold is what explains them.
-	if f := Compare("ch-a", mustFold(t, inv, a), after); len(f.Untraced) != 2 || len(f.Mismatch) != 0 {
+	if f := Compare("ch-a", mustFold(t, inv, a), after, whole); len(f.Untraced) != 2 || len(f.Mismatch) != 0 {
 		t.Fatalf("unfolded: %+v", f)
 	}
 }
@@ -132,17 +134,17 @@ func TestReadbackLaterChangeMovesOnlyItsField(t *testing.T) {
 	if e := exp[view]; e.Fields["/owner"] != (FieldExpect{"w0", Inventory}) || e.Fields["/checksum"] != (FieldExpect{"v1", "ch-b"}) {
 		t.Fatalf("fold %+v", e)
 	}
-	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}})); !f.Clean() {
+	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}}), whole); !f.Clean() {
 		t.Fatalf("%+v", f)
 	}
-	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "wX"}}))
+	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "wX"}}), whole)
 	if !reflect.DeepEqual(addrs(f.Untraced), []string{"repeatable/accounts_view#/owner"}) || f.Untraced[0].Expected != "w0" {
 		t.Fatalf("%+v", f)
 	}
 	// The same with this change's own field: its expectation is kept under a later change to another field.
 	self := AppliedChange{ID: "ch-a", Seq: 25, Items: []AppliedItem{{Type: view.Type, ID: view.ID, Op: "update",
 		ValueDigests: map[string]string{"/owner": "w1"}}}}
-	f = Compare("ch-a", mustFold(t, inv, self, later), snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}}))
+	f = Compare("ch-a", mustFold(t, inv, self, later), snap(map[ItemKey]map[string]string{view: {"/checksum": "v1", "/owner": "w0"}}), whole)
 	if !reflect.DeepEqual(addrs(f.Mismatch), []string{"repeatable/accounts_view#/owner"}) || len(f.Untraced) != 0 {
 		t.Fatalf("%+v", f)
 	}
@@ -153,13 +155,15 @@ func TestReadbackLaterDeleteIsExpectedAbsent(t *testing.T) {
 	self := AppliedChange{ID: "ch-a", Seq: 40, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "t1"}}}}
 	del := AppliedChange{ID: "ch-b", Seq: 41, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "delete"}}}
 	exp := mustFold(t, Snapshot{}, self, del)
-	if f := Compare("ch-a", exp, Snapshot{}); !f.Clean() {
+	if f := Compare("ch-a", exp, Snapshot{}, whole); !f.Clean() {
 		t.Fatalf("%+v", f)
 	}
-	// And the item still there after the delete is not this change's: the delete's expectation failed.
-	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}))
-	if len(f.Mismatch) != 0 || !reflect.DeepEqual(addrs(f.Untraced), []string{"versioned/1"}) {
+	// And the item still there after the delete is not this change's to file: the delete's own readback reports it.
+	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), whole); !f.Clean() {
 		t.Fatalf("%+v", f)
+	}
+	if f := Compare("ch-b", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}}), whole); !reflect.DeepEqual(addrs(f.Mismatch), []string{"versioned/1"}) {
+		t.Fatalf("the deleting change's own readback: %+v", f)
 	}
 }
 
@@ -169,11 +173,13 @@ func TestReadbackReplaceAndSensitive(t *testing.T) {
 	self := AppliedChange{ID: "ch-a", Seq: 5, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "replace",
 		ValueDigests: map[string]string{"/checksum": "t1", "/password": Present}}}}
 	exp := mustFold(t, inv, self)
-	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1", "/owner": "w0"}}))
-	if got := addrs(f.Mismatch); !reflect.DeepEqual(got, []string{"versioned/1#/owner", "versioned/1#/password"}) {
-		t.Fatalf("mismatch %v", got)
+	// /owner is a field the target kept (or filled) that the replace did not declare: not value-checked. The missing
+	// sensitive field is this change's mismatch.
+	f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1", "/owner": "w0"}}), whole)
+	if got := addrs(f.Mismatch); !reflect.DeepEqual(got, []string{"versioned/1#/password"}) || len(f.Untraced) != 0 {
+		t.Fatalf("mismatch %v %+v", got, f)
 	}
-	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1", "/password": Present}})); !f.Clean() {
+	if f := Compare("ch-a", exp, snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1", "/password": Present}}), whole); !f.Clean() {
 		t.Fatalf("%+v", f)
 	}
 }
@@ -205,5 +211,38 @@ func TestReadbackExceptionBody(t *testing.T) {
 	}
 	if _, err := Body("drift", nil); err == nil {
 		t.Fatal("an exception names a difference")
+	}
+}
+
+// Finding (b): a field another folded change set and the readback contradicts is that change's to report, never this
+// change's untraced-apply; the other change's own readback files it as its digest-mismatch.
+func TestReadbackAnotherChangesFieldIsLeftToThatChange(t *testing.T) {
+	inv := snap(map[ItemKey]map[string]string{view: {"/checksum": "v0", "/owner": "w0"}})
+	self := AppliedChange{ID: "ch-a", Seq: 1, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "t1"}}}}
+	other := AppliedChange{ID: "ch-b", Seq: 2, Items: []AppliedItem{{Type: view.Type, ID: view.ID, Op: "update", ValueDigests: map[string]string{"/checksum": "v1"}}}}
+	exp := mustFold(t, inv, self, other)
+	got := snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}, view: {"/checksum": "vX", "/owner": "w0"}})
+	if f := Compare("ch-a", exp, got, whole); !f.Clean() {
+		t.Fatalf("filed by the wrong change: %+v", f)
+	}
+	if f := Compare("ch-b", exp, got, whole); !reflect.DeepEqual(addrs(f.Mismatch), []string{"repeatable/accounts_view#/checksum"}) || len(f.Untraced) != 0 {
+		t.Fatalf("the change that set it: %+v", f)
+	}
+	// A drift run owns no change: the difference is that change's, and drift does not file it either.
+	if f := Compare(Inventory, exp, got, whole); !f.Clean() {
+		t.Fatalf("drift: %+v", f)
+	}
+}
+
+// Not whole (inventory: dryRun): an item outside the described ones is not compared.
+func TestReadbackPartialScopeIgnoresUnknownItems(t *testing.T) {
+	self := AppliedChange{ID: "ch-a", Seq: 1, Items: []AppliedItem{{Type: tbl.Type, ID: tbl.ID, Op: "create", ValueDigests: map[string]string{"/checksum": "t1"}}}}
+	exp := mustFold(t, Snapshot{}, self)
+	got := snap(map[ItemKey]map[string]string{tbl: {"/checksum": "t1"}, other: {"/checksum": "o1"}})
+	if f := Compare("ch-a", exp, got, Scope{}); !f.Clean() {
+		t.Fatalf("%+v", f)
+	}
+	if f := Compare("ch-a", exp, got, whole); len(f.Untraced) != 1 {
+		t.Fatalf("%+v", f)
 	}
 }

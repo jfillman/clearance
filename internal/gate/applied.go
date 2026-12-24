@@ -19,11 +19,13 @@ type AppliedChanges struct {
 
 // AppliedChanges are the changes to scope (a description's target.scope, a change's cluster) and env whose outcome
 // says applied, with the outcome's time at or after since and before until, in outcome seq order (SDK-11's readback
-// fold, D-12). A change cleared but not applied, or failed, is not among them.
-func (s *Service) AppliedChanges(ctx context.Context, scope, env string, since, until time.Time) (*AppliedChanges, error) {
+// fold, D-12), of the kind when one is given. A change cleared but not applied, or failed, is not among them.
+func (s *Service) AppliedChanges(ctx context.Context, scope, env, kind string, since, until time.Time) (*AppliedChanges, error) {
 	if err := s.gateOn(); err != nil {
 		return nil, err
 	}
+	// The kind is filtered here, after the store's window: the store's read is bounded by MaxApplied+1 over all kinds,
+	// so a window cut there is reported incomplete even when the kind's own changes would have fit (fail closed).
 	rows, err := loadAll(s.Store.ChangesApplied(ctx, scope, env, since, until, MaxApplied+1))
 	if err != nil {
 		return nil, fmt.Errorf("gate: %w", err)
@@ -32,6 +34,9 @@ func (s *Service) AppliedChanges(ctx context.Context, scope, env string, since, 
 	for i, c := range rows {
 		if i == MaxApplied {
 			break
+		}
+		if kind != "" && (c.Kind == nil || c.Kind.Name != kind) {
+			continue
 		}
 		out.Items = append(out.Items, c.View())
 	}
