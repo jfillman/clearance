@@ -50,9 +50,9 @@ helm install clearance "$root/charts/clearance" -n "$ns" -f "$here/values.yaml" 
   --wait --timeout 5m
 
 kubectl -n "$test_ns" create configmap scripts --from-file="$here/client.py" --from-file="$here/mcp_server.py"
-config=$(sed "s|\${EXTAUTHZ}|clearance-extauthz.${ns}.svc:9191|" "$here/agentgateway.yaml")
+config=$(sed -e "s|\${EXTAUTHZ}|clearance-extauthz.${ns}.svc:9191|" -e "s|\${TEST_NS}|${test_ns}|" "$here/agentgateway.yaml")
 kubectl -n "$test_ns" create configmap agentgateway --from-literal=config.yaml="$config"
-kubectl -n "$test_ns" apply -f "$here/workloads.yaml"
+kubectl -n "$test_ns" apply -f "$here/workloads.yaml" -f "$here/client.yaml"
 kubectl -n "$test_ns" rollout status deploy/sample-mcp --timeout=180s
 kubectl -n "$test_ns" rollout status deploy/agentgateway --timeout=180s
 kubectl -n "$test_ns" wait --for=condition=Ready pod/client --timeout=180s

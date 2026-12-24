@@ -82,7 +82,8 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 		fmt.Fprintf(stdout, "FAIL %s\n  schema, CEL and classes: %v\n", path, err)
 		return false
 	}
-	rules := len(k.ItemRules) + len(k.ChangeRules) + len(k.Consistency)
+	itemRules, changeRules := k.Rules()
+	rules := len(itemRules) + len(changeRules) + len(k.Consistency)
 	results := k.RunTests()
 	bad := 0
 	for _, r := range results {
@@ -96,7 +97,11 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 	}
 	fmt.Fprintf(stdout, "%s %s version %d (%s)\n", status, k.Name, k.Version, path)
 	fmt.Fprintf(stdout, "  schema            ok\n")
-	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency)\n", rules, len(k.ItemRules), len(k.ChangeRules), len(k.Consistency))
+	rows := ""
+	if len(k.Rows) > 0 {
+		rows = fmt.Sprintf(", %d of them from rows", len(k.Rows))
+	}
+	fmt.Fprintf(stdout, "  CEL               ok (%d rules compiled: %d item, %d change, %d consistency%s)\n", rules, len(itemRules), len(changeRules), len(k.Consistency), rows)
 	fmt.Fprintf(stdout, "  classes           ok\n")
 	for _, name := range classless(k) {
 		fmt.Fprintf(stdout, "    warning: rule %s names no class: when no rule that fires on a change names one, the change is recorded as %s\n",
@@ -111,6 +116,9 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 		if !r.OK() {
 			fmt.Fprintf(stdout, "    FAIL %s: %s\n", r.Name, r.Problem)
 		}
+	}
+	for _, w := range rowWarnings(k) {
+		fmt.Fprintf(stdout, "  warning           %s\n", w)
 	}
 	return bad == 0
 }
@@ -253,4 +261,19 @@ func firingNote(f kinds.Firing) string {
 		return ", class " + strings.Join(f.Class, ", ")
 	}
 	return ""
+}
+
+// rowWarnings are what lint says of a kind's rows without failing it. A fieldsUnder row matches only an item whose
+// every changed field is under its pointers: the right meaning for a row that lowers a tier, but a row that raises
+// above defaultTier then misses an item that changes one of those fields and another (clearance.yaml's
+// tiers.N.items.fields, which raises, matches when any field is under).
+func rowWarnings(k *kinds.Compiled) []string {
+	var out []string
+	for _, r := range k.Rows {
+		if len(r.When.FieldsUnder) > 0 && r.Tier != nil && *r.Tier > k.DefaultTier {
+			out = append(out, fmt.Sprintf("row %s raises to tier %d with fieldsUnder, which matches only an item whose every changed field is under %s; "+
+				"an item that also changes another field does not match", r.Name, *r.Tier, strings.Join(r.When.FieldsUnder, ", ")))
+		}
+	}
+	return out
 }

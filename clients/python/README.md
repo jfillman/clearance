@@ -66,6 +66,45 @@ record is never written twice and an outcome that did land is not turned into a 
 `healthz` and `readyz` bypass the breaker. A half-open breaker lets exactly one probe through; its success closes
 the breaker, its failure opens it for another cooldown.
 
+## Verifying clearance tokens (optional extra)
+
+`verify_token` checks a clearance token the way `sdk/gate`'s `VerifyToken` does. It needs `cryptography`, an optional
+extra; the base install stays dependency-free, and calling `verify_token` or setting a pin without it raises
+`VerifyUnavailable` (an `ImportError`) naming the install line:
+
+```sh
+pip install "clearance-core-client[verify]"   # or: pip install cryptography
+```
+
+```python
+core = CoreClient(
+    "http://clearance-core.clearance-system:8080",
+    trusted_key_file="/etc/clearance/core-key.pem",   # PEM or JWKS; or trusted_thumbprints=["<RFC 7638 thumbprint>"]
+    require_token=True,
+)
+claims = core.verify_token(change_id, token_view, expect={
+    "issuer": "https://clearance.example.com", "kind": "manifest-tree", "root": tree_root,   # required
+    "commit": sha, "scope": "cluster", "environment": "prod", "app": "web",                 # checked when given
+})   # a dict of claims, or TokenVerificationError (.reason)
+```
+
+It checks the DSSE signature (ES256, P-256), the issuer, expiry (30 s of clock leeway), the change id, the nonce the
+core served with the token (`token_view.nonce`), and the subject's kind and root (`manifest-tree`: `tree_root`;
+`terraform-plan`: `plan_digest`). Every doubt is a `TokenVerificationError` whose `reason` is one of `missing`,
+`malformed`, `unknown_key`, `unpinned_key`, `signature`, `expired`, `not_yet_valid`, `issuer`, `replay`, `mismatch`,
+`keys`: do not act on the change.
+
+**Pins** (`trusted_key_file`, `trusted_thumbprints`; the same meaning as the gates' `--trusted-key-file` and
+`--trusted-key-thumbprint`). Without a pin the keys the core serves at `/v1/keys` are trusted, so a substituted core can
+serve its own key and a token signed by it. With a pin, a token verifies only against a pinned key: a key from the file
+is used directly, and a key from `keys()` is used only when its recomputed RFC 7638 thumbprint is pinned. A token from
+any other key is `unpinned_key`. **`require_token`**: a missing token (`None`) is `missing`; without it `verify_token`
+returns `None` for no token and the caller proceeds. Off by default (beta): a client with neither option behaves as before.
+
+The test vectors (a token of each kind, its key as PEM and JWKS, the expected claims and tampered copies, each with the
+reason it is refused) are `schemas/vectors/token-v1.json`; `sdk/gate`'s `TestTokenVectors` and
+`clients/python/tests/test_verify.py` verify the same file.
+
 ## Generated, and versioned with clearance
 
 `src/clearance_client/_models.py` (dataclasses for every schema in the contract, the operation table) and
@@ -82,7 +121,7 @@ which is the version the `vX.Y.Z` tag names (the release workflow checks the two
 ## Tests and the release
 
 ```sh
-cd clients/python && pip install -e '.[test]' && pytest -q
+cd clients/python && pip install -e '.[test]' && pytest -q   # '.[test]' includes the verify extra
 ```
 
 The tests run a real core: they `go build ./cmd/clearance` (or use `CLEARANCE_BIN`) and start

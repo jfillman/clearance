@@ -143,7 +143,7 @@ func TestADescribedChangeIsTieredByItsPacksRulesAndRecordsThePack(t *testing.T) 
 		t.Fatalf("target %+v", out)
 	}
 	sch := evidenceSchema(t)
-	recs := f.records(t, "")
+	recs := f.changeRecords(t)
 	if len(recs) < 1 {
 		t.Fatalf("%d records", len(recs))
 	}
@@ -169,7 +169,7 @@ func TestADescribedChangeIsTieredByItsPacksRulesAndRecordsThePack(t *testing.T) 
 	if m.Kind == nil || *m.Kind != (kinds.Ref{Name: gate.KindManifestTree}) {
 		t.Fatalf("%+v", m.Kind)
 	}
-	for _, r := range g.records(t, "") {
+	for _, r := range g.changeRecords(t) {
 		if k, _ := r["kind"].(map[string]any); k["name"] != gate.KindManifestTree || k["pack_digest"] != "" {
 			t.Errorf("%s: %v", r["tool"], r["kind"])
 		}
