@@ -44,7 +44,44 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   runs from the base branch's workflow (`pull_request_target`) and never runs the pull request's code. See
   [the self-gate](docs/self-gate.md).
 
+- A `pr-auto-update` workflow that keeps pull requests with auto-merge on up to date with `main`, one at a time, using
+  a GitHub App token so the branch update starts the checks. A branch that conflicts gets a `needs-rebase` label and one
+  comment. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+- Behaviour report (beta): `clearance behaviour report` and `GET /v1/behaviour` (auditor, clearance-api contract
+  1.2.0) say, per agent over a period and from the verified chain alone, what was allowed and refused, what followed
+  each refusal, how tier 3 escalations were answered, approval latency, tripwires and exceptions, each marked verified
+  or claimed. Read-only.
+
 - The PreSync wait Job no longer finishes before the agent's grant lists a cleared change. The agent reports the changes an active grant lists (`PUT /v1/grant-reports/{cluster}`, allowed by the provider's `protection` entry for the cluster), the change's answer gains an additive `granted` field, and `clearance-wait` exits 0 on `cleared` only once `granted` is true, or after the new `--granted-timeout` (default 2m) with a warning. The agent runs its grant pass every new `--grant-fast-interval` (5s) while a change is held or cleared and not yet granted. A core without the field is not waited on. Upgrade the core and the agent before the wait image.
+
+- `exceptions.ignoreManagers` in the Argo CD agent chart (the agent's `--ignore-manager`, repeated): field managers whose
+  writes the exception scan does not report as out-of-band, such as OpenShift's own controllers. Default empty: the scan
+  reports every writer without a grant, as before. The scan's log line counts the objects it skipped. The OpenShift example
+  sets the two managers seen in a first run.
+
+- `web.tls.caConfigMap` and `web.tls.caKey` in the `clearance` chart: a CA for the web UI's calls to the core and the api,
+  mounted and read as `CLEARANCE_CA_FILE` (`clearance web` trusts it for those two calls only). With `tls.plainHttp: false`
+  the web UI now calls them over https on `tls.port` and the chart requires the CA, as for slack; clearance-grc keeps its
+  refusal. Default empty: the renders are as before.
+
+- A held model change from the Argo CD plugin names the model it replaces (CF-43). Registration records
+  (`deploy.request`, `deploy.recorded`) carry an optional `serving_models` member: per `InferenceService` of the change,
+  its key and each model field's new value, redacted. A plugin registration of a pushed commit fills the `from` of an
+  added `InferenceService` from the newest admitted registration of a pushed commit of the same target that names that
+  object (a pull request's check and a denied registration are not read), so its reason reads `model changed from
+  "…/v2" to "…/v3" (…; from the model last registered, ch-…)` and no longer only `model is "…/v3"`. A record-only
+  record's `would_have` gains `reasons`, the reason texts at its tier, so it says which model it would hold. A
+  verifier's own `from` is never replaced. Evidence schema revision 14 adds `serving_models` and `would_have.reasons`,
+  both additive. A new store read, `LatestModel`, bounded to the target's newest 500 registration records that carry
+  `serving_models` (`store.LatestModelWindow`): an object named only further back reads as none, and the reason says
+  `model is`.
+- **Upgrade note (CF-43): one more index is built in the background.** After the upgrade the core builds a partial index,
+  `clearance_evidence_serving_models`, on `clearance_evidence` in the background after it starts (`CREATE INDEX
+  CONCURRENTLY`, as `clearance_evidence_config`: no write is held and nothing needs to be done). Until it is valid, the
+  read a plugin registration of an `InferenceService` makes walks the evidence chain, so on a long chain such
+  registrations are slower for that time. A core rolled back to an earlier release ignores the index; drop it by hand if
+  you want it gone (`DROP INDEX CONCURRENTLY clearance_evidence_serving_models`).
 
 - `clearance-docs mcp` (experimental): the docs of a release as an MCP server on stdio, for an AI assistant, offline and
   read-only: `search_docs`, `get_page`, `get_schema` and `explain_code`. `clearance-docs mcp --print-config` prints the
@@ -123,6 +160,14 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   (default `false`; `extauthz.subjects` is required) and registers it at the core as a foreign provider; the image is
   released as `ghcr.io/<owner>/clearance-extauthz` with the other images.
 
+- `clearance-extauthz` limits: at most 1 MiB of a body is read (longer is truncated), a gRPC message is at most 2 MiB and
+  one connection has at most 16 calls at once. A renewed listener certificate is served without a restart, and a cut body
+  from a gateway that gives no size (-1 or unset), or a size longer than the body, is marked truncated.
+
+- A conformance test with a stock gateway: agentgateway in front of a sample MCP server, checked by
+  `clearance-extauthz`, on kind (`tools/gateway-conformance/`), covering an allowed call, a refused one, the core down and
+  the decision latency. [docs/core/extauthz.md](docs/core/extauthz.md) says how to run it and which gateway timeout to set.
+
 - **Client-certificate authentication on the core's https listener (beta, new public surface).** With
   `CLEARANCE_CLIENT_CA_FILE` (chart `tls.clientCAConfigMap`, a ConfigMap holding `ca.pem`; needs `CLEARANCE_TLS_LISTEN` /
   `tls.enabled`) the listener asks for a client certificate and verifies it against that bundle only. A verified certificate's
@@ -181,6 +226,37 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   order. Until the core loads kind packs it registers `manifest-tree` and `terraform-plan` descriptions only.
   `sdk/gate/example` is a whole gate built from it. `docs/gate-sdk.md`.
 
+- Beta: `clearance conformance --role gate --kind manifest-tree|terraform-plan [--level L1|L2]`, a third role of the
+  conformance suite for a deployment gate of one subject kind (SDK-4). It runs the deployment role's assertions on
+  changes of that kind, then refusal (supersession, a replayed clearance and token, an artifact changed after it was
+  cleared, a wait that ends with no decision), describe determinism, outcome mismatch (`digest-mismatch`), redaction
+  of a value seeded into the artifact, the kind's fixture tests and, at L2, the outage rule at every tier and the
+  `deploy.degraded` report after recovery. The report names the level reached (`kind`, `level`, `want`; levels are
+  never written into evidence records) and the run passes when the gate reaches `--level`. The new assertion ids and
+  their levels are in `testdata/conformance/assertions.json`; the runtime and deployment roles are unchanged. The
+  Terraform gate reaches L2 for `terraform-plan`.
+- Beta: `sdk/gate/gatetest`, the gate SDK's test kit: `gatetest.Run` runs the gate role against a gate built on
+  `sdk/gate` from `go test`, with the suite's in-memory core, an outage and a slow core, and fails the test below the
+  level asked for. The SDK's example gate reaches L2 under it.
+
+- The generic CLI gate (SDK-8, beta; [cli-gate.md](docs/cli-gate.md)): `clearance gate hold`, `release`, `report` and
+  `run`, configured by a `gate.yaml` (`clearance.gate/v1`, `schemas/gate.schema.json`). A dry run's output (or a
+  file) is mapped to a change description in CEL with the kind library; the bound files and the redacted output are
+  digested into the fact `bind`; `release` describes and binds again and refuses unless the change is cleared, its
+  root is the cleared root and its token verifies; `report` posts `deploy.outcome` with the applied digest (`mode`
+  `steps` or `run`) and records `digest-mismatch` when the bound files changed or a bound file is gone after the hold
+  (the outcome is still posted, then exit 1). Exit codes are the Terraform gate's (0 cleared, 3 holding, 1 refused or
+  unreachable, 2 usage). The `gate` action (`gate/action.yml`) is experimental.
+  Two examples under `examples/gates/`, Flyway and Helm without Argo CD, each with a `com.example.` pack.
+- Evidence schema revision 13 (additive): `outcome.mode` (`steps` or `run`) and `outcome.exit_code` (integer), the CLI
+  gate's members of a `deploy.outcome`'s `outcome`, both claimed ([evidence.md](docs/evidence.md)).
+- The Go gate SDK registers a change of a kind loaded from a pack as its description, verifies its token against the
+  description's root, and gains `Runner.Outcome` (a `deploy.outcome` through the outbox) and `Runner.Clearance`.
+  `ErrKindNotRegistrable` is deprecated: nothing returns it. The Go client's `ChangeRequest` gains `Description`
+  (the request then carries no `treeDigest` key).
+- The conformance harness gains the deployment flow `described` and `Options.KindPacks`, for a gate whose kind is
+  loaded from a signed pack.
+
 - Beta: the CEL library for subject kinds (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`) and `kinds.Parse` now
   compiles every rule and checks each rule's operational classes (a kind whose CEL does not compile is refused);
   `clearance kinds lint <pack>` and `clearance gate test --kind <pack> --input <description>` check and run a kind pack
@@ -188,6 +264,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   `terraform-plan` change description without registering anything. `tests` in `schemas/kind.schema.json` is unchanged.
 
 ### Changed
+
+- The contract documents' `info.version` follows the [version policy](docs/consumers.md#version-policy): an additive
+  change bumps the minor revision. `clearance-core.json` is now 1.1.0 (the Python client's `CONTRACT_VERSION` with
+  it) and `clearance-api.json` 1.2.0, and CI refuses a contract change that lacks the revision bump it needs.
+
+- With the opt-in on, the Argo CD agent reports out-of-band writes in a namespace from the moment an Application opts into it, not only after the namespace's first clear: the exception scan also reads the in-cluster, configured destination namespaces of the Applications that ask for protection, attributing findings to the Application's app and environment. Admission still refuses only after the first clear. An install that opted in and has no clear yet starts seeing `deploy.exception` (`out-of-band`) records, including one for the objects already in the namespace (docs/upgrade.md).
 
 - Docs: the diagrams are drawn with the diagram-design skill: each is a committed HTML source whose `<svg>` the
   render takes as it is, with the Python standard library, and the docs CI renders it again to check
@@ -214,6 +296,17 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 - Docs: the runtime decision service is described as answering any registered gateway, with Autopilot as one consumer;
   new page `docs/agent-path.md` covers what a gateway sends, what it gets back and what is recorded.
+
+- **The published request schema of `POST /access/v1/evaluation` covers the foreign profile (GW-8).** In
+  `contract/clearance-core.json` the request body is now `anyOf` the native shape (`DecideEvaluationRequest`, closed:
+  the core refuses an unknown member, as before) and the foreign AuthZEN shape (`DecideForeignRequest`, open: the core
+  ignores a member it does not know, so a body that mixes both is accepted from a provider registered with
+  `profile: foreign`, as it always was). The foreign branch requires what `DecodeForeign` requires: `subject.id`,
+  `action.name`, and `resource.id` unless the action is an MCP protocol method. Nothing the core accepts or refuses
+  changes, and the evidence schema stays at revision 12. The generated clients' surface grows and no existing model
+  changes: the Python client gains `ForeignRequest` (with `ForeignSubject`, `ForeignAction`, `ForeignEntity` and
+  `ForeignArgs`), and the Go client gains `ForeignRequest` (and its parts) and `Client.EvaluateForeign`. `EvaluationRequest` and
+  `Client.Evaluate` are as they were; there is no union model.
 
 - **Behaviour change:** `POST /v1/records` now bounds the writes it has in flight: at most 64 requests are in the duplicate
   lookup and the append at once, and a request waits at most 2 s for a slot (less when its own context ends). Without one
@@ -263,6 +356,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
 
 ### Fixed
 
+- The OpenShift example values admit the PreSync wait Job to the core by pod label (`<productDomain>/injected: wait`) from any namespace; before, a cleared change never synced until each application's namespace was admitted by hand. The install guides name the three callers of the core and say that protection starts at a namespace's first clear.
+
 - Docs: the "Using Clearance with AI" diagram no longer calls the operating skill and the docs MCP server "coming"; both have shipped (`skills/clearance-operator/`, `clearance-docs mcp`).
 
 - Docs corrected to the code: `docs/install.md` no longer says an upgrade needs no migration step (migrations are
@@ -277,6 +372,13 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   cluster's agent reported is protected even when `CLEARANCE_PROTECTED_ENVIRONMENTS` does not name it, and a store
   that cannot be read counts as protected. Explain read the static list alone, so it could answer "unprotected, tier
   0" for a change the gate would hold.
+
+- A foreign evaluation reads the policy once. A bundle reload while a request was being evaluated could let the
+  truncated-arguments guard see the old policy and the decision run on the new one, so a call with truncated arguments
+  was decided by a rule that needed them instead of being refused `args-truncated`. The native evaluation, policy
+  explain and policy view read one policy too.
+
+- The receipt index's page size is now read and written atomically, so a test changing it while a background warm-up is still reading no longer trips the race detector.
 
 - Redacting a URL is idempotent again for a value just under the 4096-byte cap: a value that redaction lengthens past
   the cap is now hidden whole on the first pass, so the client, the core and the API show the same text (#486).
