@@ -300,6 +300,28 @@ without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
 ignored.
 
+### The evaluation request's two shapes (GW-8)
+
+In [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json) the
+request body of `POST /access/v1/evaluation` is `anyOf` two schemas. `DecideEvaluationRequest`, the native shape, is
+closed (`additionalProperties: false`, as its parser is strict). `DecideForeignRequest`, the shape of
+[the foreign profile](core/binary-api.md#the-foreign-profile-gw-2), is open (the core ignores a member it does not know)
+and requires `subject.id`, `action.name` and, unless the action is an MCP protocol method, `resource.id`; every other
+member may be absent or null. A body that mixes the two is therefore accepted from a `foreign` provider and refused from
+a native one. The core reads a body by the provider's profile, never by its shape.
+
+The schema is shape only, and where it and a parser differ the core's parser decides:
+
+- The native schema does not say that `subject.type` is `principal`, that `context.now` is there, or which resource type
+  an action takes.
+- The core matches a member name in any case, the schema in one.
+- The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
+  behind a good `action.properties.args` is ignored, while the schema checks both.
+
+The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
+clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
+its parts and `Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
+
 ## Deprecation
 
 A stable item is marked deprecated in the CHANGELOG and on this page for at least one minor release before it is
