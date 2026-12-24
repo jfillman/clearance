@@ -111,10 +111,17 @@ record, as `tools/call` does. The test checks that:
 - with the adapter scaled to zero agentgateway denies it itself (`failureMode: deny`);
 - the whole chain verifies.
 
-It prints p50 and p99 of 1000 decisions sent straight to the core, and fails when that p99 is 50 ms or more (the target of
-[ADR 0009](../adr/0009-foreign-enforcement-points.md)). It also prints the time of a `tools/call` through the gateway,
-which includes agentgateway and the MCP server and has no target. CI runs it on every pull request
-(`.github/workflows/gateway-conformance.yaml`).
+It prints p50 and p99 of 1000 decisions sent straight to the core, and of a `tools/call` through the gateway. The
+target of [ADR 0009](../adr/0009-foreign-enforcement-points.md), p99 under 50 ms, is for the core's decision. The
+end-to-end time includes agentgateway and the MCP server and has no target.
+
+CI runs the test on every pull request (`.github/workflows/gateway-conformance.yaml`). There the functional checks
+above must all pass, but latency is judged loosely, because a busy shared runner can miss 50 ms with nothing wrong:
+the run warns when the core's p99 is above 50 ms and fails only above 250 ms.
+
+The 50 ms is enforced by the scheduled `gateway-latency` workflow (`.github/workflows/gateway-latency.yaml`), which runs
+the same test nightly, and on demand, with `LATENCY_STRICT=1`: it fails when the core's p99 is 50 ms or more. A failed
+run opens an issue labelled `latency-gate`, or comments on the open one.
 
 To run it locally you need Docker, kind, kubectl and Helm. It creates namespaces and installs a chart, so use a new
 cluster:
@@ -124,7 +131,7 @@ docker build --build-arg VERSION=ci -t clearance:ci .
 docker build -f extauthz/Dockerfile --build-arg VERSION=ci -t clearance-extauthz:ci .
 kind create cluster --name gateway-conformance
 kind load docker-image clearance:ci clearance-extauthz:ci --name gateway-conformance
-tools/gateway-conformance/run.sh
+tools/gateway-conformance/run.sh   # LATENCY_STRICT=1 to enforce the 50 ms
 kind delete cluster --name gateway-conformance
 ```
 

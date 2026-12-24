@@ -81,6 +81,7 @@ definition to resolve to.
     completeness, the outcome marker) ship in one additive evidence-schema revision, together with trace correlation
     (claimed `trace_id`, `span_id`, `business_ref`).
 11. **Latency.** The core's decision for a foreign call targets p99 under 50 ms, measured by the conformance test.
+    The nightly `gateway-latency` run enforces it; the pull request run fails only above 250 ms.
 
 To be carried out by: `internal/server` (route and discovery), `internal/decide` (the profile), `internal/tlsutil`
 (client CA), `schemas/agent-definition.schema.json` (`identity.subjects`), the evidence schema and `contract/`, and the
