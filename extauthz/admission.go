@@ -53,12 +53,17 @@ type admission struct {
 	maxDuration time.Duration
 	log         *slog.Logger
 
+	// The listener's bounds (listener.go). conns is set by listen.
+	maxConnections, maxLingering int
+	conns                        *connLimiter
+
 	refused atomic.Int64
 	lastLog atomic.Int64
 }
 
 func newAdmission(maxCalls int, timeout time.Duration, log *slog.Logger) *admission {
-	return &admission{slots: make(chan struct{}, maxCalls), maxDuration: timeout + callReceiveLimit, log: log}
+	return &admission{slots: make(chan struct{}, maxCalls), maxDuration: timeout + callReceiveLimit, log: log,
+		maxConnections: maxConnections, maxLingering: maxLingeringRefusals}
 }
 
 type slotKey struct{}
@@ -76,6 +81,7 @@ func (a *admission) tap(ctx context.Context, info *tap.Info) (context.Context, e
 	case a.slots <- struct{}{}:
 	default:
 		a.refuse()
+		a.lingeringRefusal(ctx)
 		return ctx, status.Error(codes.ResourceExhausted, refusedCallsMessage)
 	}
 	ctx, cancel := context.WithTimeout(ctx, a.maxDuration)
@@ -106,9 +112,14 @@ func (a *admission) intercept(ctx context.Context, req any, _ *grpc.UnaryServerI
 // refuse counts a refusal and logs the count, at most once in refusalLogInterval, off the connection's reader.
 func (a *admission) refuse() {
 	total := a.refused.Add(1)
-	now, last := time.Now().UnixNano(), a.lastLog.Load()
-	if now-last < int64(refusalLogInterval) || !a.lastLog.CompareAndSwap(last, now) {
+	if !due(&a.lastLog) {
 		return
 	}
 	go a.log.Warn("denied: the limit of calls in flight is reached", "max_calls", cap(a.slots), "refused_total", total)
+}
+
+// due reports whether a repeated message may be logged now: at most once in refusalLogInterval.
+func due(last *atomic.Int64) bool {
+	now, then := time.Now().UnixNano(), last.Load()
+	return now-then >= int64(refusalLogInterval) && last.CompareAndSwap(then, now)
 }

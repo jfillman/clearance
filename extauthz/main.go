@@ -134,7 +134,7 @@ const (
 	// tracing headers (tracestate up to 512 bytes) about 1.5 KiB. That is 2 KiB, and 16 KiB leaves 14 KiB for what an
 	// operator adds with the filter's initial_metadata, such as a token.
 	//
-	// It does not limit how many refused streams grpc-go keeps until their grpc-timeout passes.
+	// It does not limit how many refused calls grpc-go keeps; listener.go does.
 	maxHeaderListSize = 16 << 10
 )
 
@@ -142,7 +142,8 @@ const (
 func newGRPCServer(creds grpc.ServerOption, a *admission) *grpc.Server {
 	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams),
 		grpc.MaxHeaderListSize(maxHeaderListSize),
-		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept))
+		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept),
+		grpc.StatsHandler(connContext{}))
 }
 
 // certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a
@@ -222,7 +223,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-extauthz:", err)
 		return 2
 	}
-	gs := newGRPCServer(creds, newAdmission(cfg.maxCalls, cfg.timeout, log))
+	adm := newAdmission(cfg.maxCalls, cfg.timeout, log)
+	gs := newGRPCServer(creds, adm)
 	authv3.RegisterAuthorizationServer(gs, &Server{
 		Core:     &Core{URL: cfg.coreURL, TokenFile: cfg.tokenFile, Client: hc},
 		Settings: cfg.settings, Timeout: cfg.timeout, Log: log,
@@ -231,7 +233,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	healthpb.RegisterHealthServer(gs, hs)
 	log.Info("clearance-extauthz starting", "version", version, "listen", lis.Addr().String(), "core", cfg.coreURL,
 		"mtls", cfg.clientCA != "", "timeout", cfg.timeout.String(), "max_calls", cfg.maxCalls)
-	err = serveUntilDrained(ctx, func() error { return gs.Serve(lis) }, func() {
+	err = serveUntilDrained(ctx, func() error { return gs.Serve(adm.listen(lis)) }, func() {
 		hs.Shutdown()
 		drain(gs, drainPeriod)
 	})

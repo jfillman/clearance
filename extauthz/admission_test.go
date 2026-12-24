@@ -254,14 +254,34 @@ func TestAHeldCallStaysInsideItsMemoryFigure(t *testing.T) {
 	}
 }
 
-func TestABodyThatIsNotUTF8IsNotRead(t *testing.T) {
-	req := fixture(t, "mcp-tools-call")
-	h := req.Attributes.Request.Http
-	h.Body, h.RawBody = "", []byte("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"\xff\"}}")
-	delete(h.Headers, "content-length")
-	h.Size = int64(len(h.RawBody))
-	if ev := Map(req, "", settings); ev.Action.Name != unknownAction || ev.Resource.ID != unknownResource {
-		t.Errorf("mapped %q on %q", ev.Action.Name, ev.Resource.ID)
+func TestOnlyAJudgedCallWithABodyThatIsNotUTF8IsRefusedForIt(t *testing.T) {
+	const call = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s"}}`
+	for _, tc := range []struct {
+		name, path, body string
+		refused          bool
+	}{
+		{"a tool call", "/mcp", strings.Replace(call, "%s", "\xff", 1), true},
+		{"a model call", "/v1/messages", "{\"model\":\"\xff\"}", true},
+		{"a tool call in non-ASCII UTF-8", "/mcp", strings.Replace(call, "%s", "caf\u00e9", 1), false},
+		{"not JSON-RPC, so not read anyway", "/upload", "\xff\xfe\x00", false},
+	} {
+		req := fixture(t, "mcp-tools-call")
+		h := req.Attributes.Request.Http
+		h.Path, h.Body, h.RawBody = tc.path, "", []byte(tc.body)
+		delete(h.Headers, "content-length")
+		h.Size = int64(len(h.RawBody))
+		// A core that allows everything: the refusal is the adapter's own.
+		core := allowingCore()
+		resp, err := server(core).Check(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(resp.GetDeniedResponse().GetBody(), `"reason":"body-not-utf8"`); got != tc.refused {
+			t.Errorf("%s: refused for its bytes %v, want %v", tc.name, got, tc.refused)
+		}
+		if len(core.got) != 1 {
+			t.Errorf("%s: the core was asked %d times, want once, to record it", tc.name, len(core.got))
+		}
 	}
 }
 

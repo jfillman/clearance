@@ -39,7 +39,7 @@ func serveBounded(t *testing.T, core Decider, a *admission) (authv3.Authorizatio
 	if err != nil {
 		t.Fatal(err)
 	}
-	go gs.Serve(lis)
+	go gs.Serve(a.listen(lis))
 	t.Cleanup(gs.Stop)
 	return dial(t, lis.Addr().String()), lis.Addr().String()
 }

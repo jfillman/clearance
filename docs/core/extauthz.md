@@ -39,12 +39,17 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
   method other than `tools/call` keeps its name as the action. The core allows and records the MCP protocol methods
   (`initialize`, `ping`, `tools/list`, `notifications/*`) and refuses the rest as `unsupported-action`, recorded too;
-  the adapter lets nothing through on its own. A body that does not parse, or is not valid UTF-8, maps to action `unknown`, which the core refuses the same way.
+  the adapter lets nothing through on its own. A body that does not parse maps to action `unknown`, which the core refuses the same way.
   Keys are read exactly as written: a body whose top-level or `params` keys repeat, or differ only in case (`"name"` and
   `"Name"`), or that have a key with a non-ASCII character (Go folds `"argumentſ"` to `"arguments"`), maps to action
   `unknown` too, since the core and the MCP server behind the gateway could read different values from it. So does a key
   repeated in an object anywhere inside `arguments`, compared without regard to case (Unicode case folding, as Go
   matches a struct's keys).
+- **A body that is not UTF-8.** A tool call (a JSON-RPC body) or a model call whose body is not valid UTF-8 is not
+  read, and is denied with the reason `body-not-utf8`, whatever the core answers. The core is still asked, with action
+  `unknown` for a tool call or model `unknown` for a model call, so the call is recorded, with the core's own reason.
+  Other bodies, and truncated ones, are mapped as before. Only a gateway that sends `raw_body` (`pack_as_bytes`) can
+  deliver such bytes.
 - **A model call.** A request whose path is one of `extauthz.modelPaths` (default `/v1/chat/completions`,
   `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`), whatever its body's shape, maps to
   `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
@@ -82,8 +87,16 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   - **Raising it.** Raise `resources.limits.memory` with it, by about `8Mi` for each call more (4 MiB, and as much
     again for the rest of the process). Do so when the log shows refusals under ordinary load: typical calls are far
     smaller than the worst case, but the bound counts calls, not bytes.
-  - **What it does not bound.** The number of connections: an idle connection still costs memory, so admit only the
-    gateway to the port (below). A message built by something other than a gateway to decode into far more than its
+  - **Connections.** One pod takes at most 128. One over that is closed as soon as it is accepted, so the gateway's
+    call fails, which it takes as a deny; the adapter logs `closed a new connection: the limit of connections is
+    reached`. A TCP probe still connects. An idle connection keeps its place, so admit only the gateway to the port
+    (below): a peer that reaches it can take all 128.
+  - **Refused calls on a connection.** grpc-go keeps a little memory for a refused call until its `grpc-timeout`
+    passes, or, with none, until the connection ends. A connection that has had 256 calls refused with no
+    `grpc-timeout`, or one longer than `extauthz.timeout` plus 5 seconds, is closed, which frees it; calls in flight
+    on it are denied, and the caller connects again. Keep the gateway filter's `timeout` set, as in the example
+    below, and no longer than that: then its connections are never closed for this.
+  - **What it does not bound.** A message built by something other than a gateway to decode into far more than its
     size, such as very many tiny headers or a path of control characters, can cost more than the 4 MiB.
 - **The listener.** By default it is plain h2c: whatever reaches port 9191 can ask for, and have recorded, decisions
   under any agent identity that `extauthz.subjects` allows. The only peer must be the gateway. With the chart's
