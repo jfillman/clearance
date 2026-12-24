@@ -402,6 +402,18 @@ func TestAPlanTheKindCannotTierIsTier3(t *testing.T) {
 	}
 }
 
+// A description with nil items is an empty plan (tier 1), as with an empty list; the caller's stays nil.
+func TestAPlanWithNilItemsIsAnEmptyPlan(t *testing.T) {
+	d := sweepDescription(nil, false)
+	rs, tier := gate.PlanTier(d, true, false, gate.DefaultPolicy(), nil)
+	if want := []gate.Reason{{Subject: "the plan", Rule: "tf:no-change", Tier: 1}}; tier != 1 || !slices.Equal(rs, want) {
+		t.Fatalf("tier %d %v", tier, rs)
+	}
+	if d.Items != nil {
+		t.Fatal("PlanTier wrote to the caller's description")
+	}
+}
+
 // A caller's fact protected is never read: explain and registration set it from the core's protection.
 func TestTheCoreSetsTheProtectedFact(t *testing.T) {
 	it := resourceItem(gate.Resource{Address: "aws_instance.b", Type: "aws_instance", Actions: []string{"delete"}})

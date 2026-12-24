@@ -304,7 +304,7 @@ workspaces:
 ```
 
 Anything else in the block (an `unprotected` list, `tiers` 0 or 1, a key other than `types`, a value that is not a
-list of strings) is `DG-POLICY`, and, as for the gitops block, the change is denied by policy rather than the file
+list of strings, a `types` glob over 256 characters) is `DG-POLICY`, and, as for the gitops block, the change is denied by policy rather than the file
 ignored. Approvers and the TTL are the file's top-level `approvers` and `ttlDays`, shared by both kinds.
 
 **The record.** The change on record (`GET /v1/clearances`, `/v1/clearances/{id}`) carries `subject`: the request's

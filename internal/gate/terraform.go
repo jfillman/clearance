@@ -102,6 +102,9 @@ func planTier(d *describe.Description, protected, targeted bool, pol Policy, rea
 	if dd.Subject.Facts == nil {
 		dd.Subject.Facts = map[string]any{}
 	}
+	if dd.Items == nil {
+		dd.Items = []describe.Item{} // the rules read change.items as a list: nil would be JSON's null
+	}
 	// The core's, never a caller's.
 	dd.Subject.Facts["protected"], dd.Subject.Facts["targeted"] = protected, targeted
 	ev, err := k.kind.Evaluate(&dd)
