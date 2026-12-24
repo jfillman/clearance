@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 )
@@ -44,6 +45,9 @@ type Evaluation struct {
 	Action   Action  `json:"action"`
 	Resource Entity  `json:"resource"`
 	Context  Context `json:"context"`
+
+	// notUTF8 marks a tool or model call whose body is not UTF-8: it was not read, and is denied whatever the core says.
+	notUTF8 bool
 }
 
 // Entity is a subject or a resource.
@@ -112,11 +116,25 @@ func Map(req *authv3.CheckRequest, gateway string, s Settings) Evaluation {
 	ev.Action.Properties.ArgsTruncated = truncated // whatever the body is, the core is told it was cut
 	// The route decides first: a body sent to a model path is a model call whatever its shape, so a JSON-RPC body cannot
 	// pass a model call off as a tool call.
+	// JSON is UTF-8. The decoder would replace each other byte with a three-byte U+FFFD, so the name sent to the core
+	// would not be the one the server reads, and would cost three times its size while the call is held (callMemory).
+	// Such a tool or model call is not read. Any other body, and a cut one, is mapped as ever. Only a gateway that sends
+	// raw_body can deliver these bytes.
+	invalid := !truncated && !utf8.Valid(body)
 	switch {
 	case isModelPath(ev.Context.Path, s.ModelPaths):
-		mapModel(&ev, body, truncated)
+		if invalid {
+			ev.notUTF8 = true
+			mapModel(&ev, nil, truncated)
+		} else {
+			mapModel(&ev, body, truncated)
+		}
 	case looksLikeJSONRPC(body, truncated):
-		mapMCP(&ev, body, truncated)
+		if invalid {
+			ev.notUTF8 = true
+		} else {
+			mapMCP(&ev, body, truncated)
+		}
 	}
 	return ev
 }

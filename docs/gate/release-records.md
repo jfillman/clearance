@@ -326,11 +326,13 @@ globs, each with its classes. Changing it bumps `version`; the tier rules (class
 A changed or added or removed object of a kind the mapping does not name is `availability` (the fallback): a
 change to a running thing is never classless. A field rule adds a class to the kind's (a Deployment whose
 `envFrom` changed is `availability` and `credential-exposure`). A Terraform resource of an unmapped type that
-changes is also `availability`.
+changes is also `availability`. A change of a kind loaded from a pack has the classes its fired rules name, and
+`availability` when it has items and no fired rule names one.
 
 **A change with no operational effect is `["none"]`, never empty**, and `none` never appears beside another class. That
 covers: a change of only release stamps or other metadata fields (the `release-stamp` and `metadata-only` reasons), a
-manifest change with no object changed (non-runtime paths only), a plan with no resource change, a tag-only or
+manifest change with no object changed (non-runtime paths only), a plan with no resource change, a described change with no
+items whose fired rules name no class, a tag-only or
 description-only update of a type that is unmapped or only an availability concern (a tag on an IAM role or a database keeps
 its class: a tag can drive access), and an agent definition whose reasons carry no change in
 authority (provenance notes only). An agent definition that changes authority is `privilege`. `none` is a class a

@@ -743,14 +743,14 @@ func (m *memStore) SyncHashes(ctx context.Context, id string, from, to int64) ([
 func (m *memStore) SyncRecords(ctx context.Context, id string, from int64, limit int) ([]store.SyncRecord, error) {
 	return m.syn.SyncRecords(ctx, id, from, limit)
 }
-func (m *memStore) SyncCheckpoints(ctx context.Context, id string) ([]store.SyncCheckpoint, error) {
-	return m.syn.SyncCheckpoints(ctx, id)
+func (m *memStore) SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]store.SyncCheckpoint, error) {
+	return m.syn.SyncCheckpoints(ctx, id, after, limit)
 }
 func (m *memStore) LatestSyncCheckpoint(ctx context.Context, id string) (store.SyncCheckpoint, error) {
 	return m.syn.LatestSyncCheckpoint(ctx, id)
 }
-func (m *memStore) SyncAttestations(ctx context.Context, id string) ([]store.SyncAttestation, error) {
-	return m.syn.SyncAttestations(ctx, id)
+func (m *memStore) SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]store.SyncAttestation, error) {
+	return m.syn.SyncAttestations(ctx, id, after, limit)
 }
 func (m *memStore) SyncNoteCounts(ctx context.Context, id string) (int64, int64, error) {
 	return m.syn.SyncNoteCounts(ctx, id)

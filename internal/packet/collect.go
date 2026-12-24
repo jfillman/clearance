@@ -25,7 +25,12 @@ type chain struct {
 	head    evidence.Checkpoint
 }
 
-func readChain(ctx context.Context, r store.Reader) (*chain, error) {
+// recordReader is what reading a chain needs: a store, or a mirrored stream's records.
+type recordReader interface {
+	Records(ctx context.Context, from int64, limit int) ([]store.Record, error)
+}
+
+func readChain(ctx context.Context, r recordReader) (*chain, error) {
 	c := &chain{}
 	v := evidence.NewVerifier()
 	for from := int64(0); ; {
@@ -72,7 +77,8 @@ type ledgerState struct {
 	raw     []byte
 }
 
-func readLedger(ctx context.Context, r store.Reader, c *chain, p Params) (*ledgerState, error) {
+// readLedger reads the checkpoint from r when r keeps one (checkpointReader).
+func readLedger(ctx context.Context, r any, c *chain, p Params) (*ledgerState, error) {
 	ls := &ledgerState{Ledger: Ledger{State: "off"}}
 	cr, ok := r.(checkpointReader)
 	if !ok {

@@ -196,6 +196,17 @@ the stream starts at an anchor), so a copy and its source compare as one string 
 `--stream` uses the same codes, and exit 1 also covers a stream that is not registered in that database. The
 [`clearance verify --stream`](sync.md) command is the fuller check of a mirrored stream and has its own exit 2.
 
+## `clearance packet`
+
+Makes an evidence packet from the chain, or with `--stream <id>` from a mirrored stream on a database
+(`clearance packet (--dsn <dsn> [--stream <id>] | --file <jsonl>) --out <dir>`). The flags, the files and the notice
+about streams that are not included are on [the evidence packet](packet.md). Exit 0: written; 1: no packet was written
+(a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
+error, including `--stream` with `--file`.
+
+[`clearance verify`](verify.md) of a `--stream` packet exits 2, not 0, when a carried record comes after the sender's
+last checkpoint.
+
 ## `clearance chain clear-suspect`
 
 Clears the chain-suspect markers after an investigation. When the core finds a bad record it records a marker and stays
@@ -298,7 +309,9 @@ clearance gate test --kind <pack.json> --input <description.json>
 ```
 
 `kinds lint` checks each pack against `schemas/kind.schema.json`, compiles the CEL of every rule with the kind library,
-checks each rule's `class` against the operational classes, and runs the pack's fixture tests. It prints one block per
+checks each rule's `class` against the operational classes, and runs the pack's fixture tests. A rule that
+names no `class` gets a warning, which does not change the exit code: a change on which no fired rule names a class is
+recorded as `availability`. It prints one block per
 pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
 to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
 built-in kind it prints the bound items only: those tiers are the core's code, and

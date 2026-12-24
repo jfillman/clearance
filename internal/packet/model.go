@@ -142,6 +142,9 @@ type Header struct {
 	// Sections lists the sections this view carries; a view omits sections that do not answer its question, never
 	// the coverage statement.
 	Sections []string `json:"sections"`
+	// MirroredNotRead are the mirrored streams the chain records as accepted: their records are not in the packet.
+	// Absent when the chain records none.
+	MirroredNotRead []MirroredStream `json:"mirrored_streams_not_read,omitempty"`
 }
 
 // Filter is the gate scoping of a view.
@@ -162,6 +165,8 @@ type ChainRef struct {
 	LastSeq  int64 `json:"last_seq"`
 	Window   int   `json:"records_in_window"`
 	Carried  int   `json:"records_carried"`
+	// Stream is set when that chain is a mirrored stream's: another install's, held here.
+	Stream *StreamRef `json:"stream,omitempty"`
 }
 
 // Coverage is the coverage statement.

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -280,8 +281,51 @@ func TestKindsLintWarnsOnARaisingFieldsUnderRow(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "warning           row db:replicas raises to tier 3 with fieldsUnder") {
 		t.Fatalf("%d %q", code, out)
 	}
-	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1}}
+	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1, "class": []any{"availability"}}}
 	if code, out, _ := runCLI("kinds", "lint", writeJSON(t, "nowarn.json", p)); code != 0 || strings.Contains(out, "warning") {
 		t.Fatalf("a lowering row: %d %q", code, out)
+	}
+}
+
+// Samples whose names meet, one of them another's name with a number, each get a fixture of their own.
+func TestGateInitNamesEveryFixtureOnce(t *testing.T) {
+	dir := t.TempDir()
+	args := []string{"gate", "init", "--tool", "x", "--out", filepath.Join(dir, "out")}
+	for i, name := range []string{"first/a-3.json", "first/a.json", "second/a.json"} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(fmt.Sprintf(`[{"type": "t", "id": "id-%d", "action": "create"}]`, i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--sample", path)
+	}
+	if code, out, errw := runCLI(args...); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "out", "fixtures"))
+	if err != nil || len(files) != 3 {
+		t.Fatalf("%v %v", files, err)
+	}
+}
+
+// A number is one type to gate init and to the gate, however the tool writes it: the pack init writes has the row.
+func TestGateInitReadsNumbersAsTheGateDoes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.json")
+	if err := os.WriteFile(path, []byte(`[{"type": 1.0, "id": "x", "action": "create"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errw := runCLI("gate", "init", "--tool", "x", "--out", dir, "--sample", path); code != 0 {
+		t.Fatalf("%d %q %q", code, out, errw)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pack.json"))
+	var k kinds.Kind
+	if err != nil || json.Unmarshal(raw, &k) != nil {
+		t.Fatal(err)
+	}
+	if len(k.Rows) != 1 || !slices.Equal(k.Rows[0].When.Type, []string{"1"}) {
+		t.Fatalf("%+v", k.Rows)
 	}
 }

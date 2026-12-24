@@ -602,6 +602,17 @@ func (p *coreProxy) registrations(id string) []json.RawMessage {
 	return slices.Clone(p.regs[id])
 }
 
+// allRegistrations are the bodies of every registration the provider sent, of all changes, in no set order.
+func (p *coreProxy) allRegistrations() []json.RawMessage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []json.RawMessage
+	for _, regs := range p.regs {
+		out = append(out, regs...)
+	}
+	return out
+}
+
 func (p *coreProxy) decision(id string) (evaluated, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
