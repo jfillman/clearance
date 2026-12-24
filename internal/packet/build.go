@@ -407,6 +407,9 @@ func (b *builder) coverage(pk *Packet) {
 	if n := MirroredNotice(pk.Header.MirroredNotRead); n != "" {
 		cv.Text += " " + n
 	}
+	if b.stream != nil {
+		cv.Text += " " + b.streamHeldWords()
+	}
 	pk.Coverage = cv
 }
 

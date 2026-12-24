@@ -204,6 +204,9 @@ about streams that are not included are on [the evidence packet](packet.md). Exi
 (a chain or stream that does not verify, an unknown, anchored or diverged stream, or a read or write failure); 2: usage
 error, including `--stream` with `--file`.
 
+[`clearance verify`](verify.md) of a `--stream` packet exits 2, not 0, when a carried record comes after the sender's
+last checkpoint.
+
 ## `clearance chain clear-suspect`
 
 Clears the chain-suspect markers after an investigation. When the core finds a bad record it records a marker and stays

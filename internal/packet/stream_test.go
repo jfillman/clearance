@@ -98,7 +98,10 @@ func register(t *testing.T, st *memory.Store, row store.SyncStream) {
 	if row.AnchorHash == "" {
 		row.AnchorHash, row.AnchorFrontier = syncverify.Genesis, []string{}
 	}
-	row.Principals, row.Binding = []string{"a"}, store.SyncBindingCheckpoint
+	row.Principals = []string{"a"}
+	if row.Binding == "" {
+		row.Binding = store.SyncBindingCheckpoint
+	}
 	if err := st.Atomic(bg, func(tx store.Tx) error { return tx.(store.SyncWriter).RegisterSyncStream(bg, row) }); err != nil {
 		t.Fatal(err)
 	}
@@ -231,6 +234,13 @@ func TestStreamPacketOfAWholeSyncMatchesTheSources(t *testing.T) {
 	}
 	g, w := *got.Packet, *want.Packet
 	g.Header.Chain.Stream = nil
+	// A stream's coverage words also say where what is held stops.
+	held := " " + heldWords(snd)
+	if !strings.HasSuffix(g.Coverage.Text, held) {
+		t.Fatalf("coverage words: %s", g.Coverage.Text)
+	}
+	g.Coverage.Text = strings.TrimSuffix(g.Coverage.Text, held)
+	g.Exceptions.Unverified = strings.Replace(g.Exceptions.Unverified, held, "", 1)
 	g.Verification, w.Verification = packet.Verification{}, packet.Verification{}
 	w.Changes = slices.Clone(w.Changes)
 	for i, c := range w.Changes {
@@ -251,7 +261,7 @@ func TestStreamPacketOfAWholeSyncMatchesTheSources(t *testing.T) {
 			t.Fatalf("%s: %s", name, render(rep))
 		}
 	}
-	for _, s := range []string{`mirrored stream "site-a"`, fmt.Sprintf("sender's log as %q", cp.Origin)} {
+	for _, s := range []string{`mirrored stream "site-a"`, fmt.Sprintf("registered there as %q's", cp.Origin), "That label is not signed"} {
 		if !strings.Contains(render(rep), s) {
 			t.Fatalf("the report does not say %q:\n%s", s, render(rep))
 		}
@@ -524,5 +534,140 @@ func TestPacketNamesTheStreamsItDoesNotInclude(t *testing.T) {
 	}
 	if pdf := flat(packet.PDF(res.Packet)); !strings.Contains(pdf, "NOT IN THIS PACKET") || !strings.Contains(pdf, "site-b 2") {
 		t.Fatal("the PDF does not say the records are not included")
+	}
+}
+
+// heldWords is the sentence a stream's packet ends its coverage words with.
+func heldWords(s *sender) string {
+	v, err := canon.Parse(s.recs[len(s.recs)-1].Raw)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return fmt.Sprintf("The last record of this mirrored stream held here is seq %d, dated %s; anything the sender recorded after it is unknown here.",
+		len(s.recs)-1, v.(map[string]any)["ts"])
+}
+
+// A stream that stopped arriving says where it stops, in the coverage words, the verification words and the PDF.
+func TestStreamPacketSaysWhereWhatIsHeldStops(t *testing.T) {
+	src, _ := labChain(t)
+	snd := newSender(t, src)
+	n := int64(len(snd.recs))
+	res := buildStream(t, snd.receiver(n, n), params(t))
+	want := heldWords(snd)
+	if !strings.HasSuffix(res.Packet.Coverage.Text, want) || !strings.Contains(res.Packet.Verification.Chain, want) {
+		t.Fatalf("coverage %q\nchain %q", res.Packet.Coverage.Text, res.Packet.Verification.Chain)
+	}
+	if !strings.Contains(flat(packet.PDF(res.Packet)), "anything the sender recorded after it") {
+		t.Fatal("the PDF does not say it")
+	}
+}
+
+// With no binding nothing shows whose the records are: the packet says only what the registration says, and that no
+// signature from the sender covers them.
+func TestStreamPacketDoesNotStateWhoseTheRecordsAre(t *testing.T) {
+	src, _ := labChain(t)
+	snd := newSender(t, src)
+	n := int64(len(snd.recs))
+	st := memory.New()
+	t.Cleanup(st.Close)
+	register(t, st, store.SyncStream{ID: "site-a", Origin: senderOrigin, VKeys: []string{snd.vkey}, Binding: store.SyncBindingNone})
+	snd.push(st, "site-a", 0, n, 0, nil)
+	res := buildStream(t, st, params(t))
+	all := words(t, res) + render(verify.Verify(written(t, res), verify.Options{}))
+	if strings.Contains(all, "are the sender's") || strings.Contains(all, "whose log is") {
+		t.Fatalf("states whose the records are: %s", all)
+	}
+	v := res.Packet.Verification
+	for _, want := range []string{"registered here as " + senderOrigin + "'s", "no signature from the sender in this packet covers them"} {
+		if !strings.Contains(v.Chain+v.Statement, want) {
+			t.Errorf("lacks %q: %s %s", want, v.Chain, v.Statement)
+		}
+	}
+	if want := fmt.Sprintf("No signature from the sender covers records 0 to %d", n-1); !strings.Contains(v.Statement, want) {
+		t.Errorf("lacks %q: %s", want, v.Statement)
+	}
+}
+
+// A stream's packet with records past the sender's last checkpoint exits 2 from `clearance verify`, attested or not;
+// wholly covered it exits 0. A packet of an install's own chain with such records keeps exiting 0.
+func TestVerifyOfAStreamPacketWithAnUnsignedTailExits2(t *testing.T) {
+	src, _ := labChain(t)
+	vkey, policy := witnessedLab(t, src)
+	cp, err := src.LedgerCheckpoint(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &labber{t: t, st: src}
+	l.add(coreW, gate("2026-11-08T12:00:00Z", "deploy.request", "gate-api", "prod", map[string]any{"change": change("ch-00000000000000f6", "gate-api", "prod", "hangar-prod", 1, "holding"), "subject": manifestSubject('1')}))
+	snd := &sender{t: t}
+	snd.take(src)
+	n := int64(len(snd.recs))
+
+	p := params(t)
+	p.From = mustTime(t, "2026-10-19T00:00:00Z") // past the lab's one attested change: a stream's packet carries no bundle
+	p.WitnessPolicy = policy
+	opts := verify.Options{LogKeys: []byte(vkey + "\n"), LogKeysSrc: "k", WitnessPolicy: policy, WitnessPolicySrc: "p"}
+	verified := func(res *packet.Result) *verify.Report { return verify.Verify(written(t, res), opts) }
+
+	own := p
+	own.LogKeys = []string{vkey}
+	res, err := packet.Build(bg, src, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Packet.Verification.Ledger.NotCheckpointed == 0 {
+		t.Fatal("no tail")
+	}
+	if rep := verified(res); rep.ExitCode() != 0 {
+		t.Fatalf("own chain with a tail: %d\n%s", rep.ExitCode(), render(rep))
+	}
+
+	stream := func(to, attested int64) *memory.Store {
+		st := memory.New()
+		t.Cleanup(st.Close)
+		register(t, st, store.SyncStream{ID: "site-a", Origin: cp.Origin, VKeys: []string{vkey}})
+		snd.push(st, "site-a", 0, cp.Size, cp.Size, &store.SyncCheckpoint{Stream: "site-a", Size: cp.Size, Root: cp.Root, Note: string(cp.Note)})
+		if to > cp.Size {
+			snd.push(st, "site-a", cp.Size, to, attested, nil)
+		}
+		return st
+	}
+	if rep := verified(buildStream(t, stream(cp.Size, cp.Size), p)); rep.ExitCode() != 0 {
+		t.Fatalf("a covered stream: %d\n%s", rep.ExitCode(), render(rep))
+	}
+	res = buildStream(t, stream(n, cp.Size), p)
+	rep := verified(res)
+	if c := check(rep, "after the sender's last checkpoint"); rep.ExitCode() != 2 || c == nil || c.Status != verify.NotCheckpointed {
+		t.Fatalf("a stream with a tail: %d\n%s", rep.ExitCode(), render(rep))
+	}
+	if !strings.Contains(render(rep), "no signature from the sender in this packet covers them") {
+		t.Fatalf("%s", render(rep))
+	}
+}
+
+// A stream's packet has packet.json whatever formats are asked for, so its label cannot be left out.
+func TestStreamPacketAlwaysWritesPacketJSON(t *testing.T) {
+	src, _ := labChain(t)
+	snd := newSender(t, src)
+	n := int64(len(snd.recs))
+	stream := buildStream(t, snd.receiver(n, n), params(t))
+	own, err := packet.Build(bg, src, params(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{packet.FormatCSV, packet.FormatPDF} {
+		for _, c := range []struct {
+			res  *packet.Result
+			want bool
+		}{{stream, true}, {own, false}} {
+			dir := filepath.Join(t.TempDir(), "p")
+			m, err := packet.Write(bg, dir, c.res, []string{format}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := m.Files["packet.json"]; ok != c.want {
+				t.Errorf("--format %s, stream %v: packet.json %v", format, c.want, ok)
+			}
+		}
 	}
 }

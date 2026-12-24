@@ -31,7 +31,7 @@ func PDF(pk *Packet) []byte {
 	d.kv("Observation scopes", orNone(strings.Join(h.Scopes, ", ")))
 	d.kv("Mappings", orNone(strings.Join(h.Mappings, ", ")))
 	if s := h.Chain.Stream; s != nil {
-		d.kv("Mirrored stream", fmt.Sprintf("%s (binding %s, %d records attested), a copy held here of the chain of the sender whose log is %s",
+		d.kv("Mirrored stream", fmt.Sprintf("%s (binding %s, %d records attested), a copy of a chain registered here as %s's",
 			s.ID, s.Binding, s.AttestedCount, s.Origin))
 	}
 	d.kv("Chain", fmt.Sprintf("%d records, head %s, verified from genesis by the job", h.Chain.Count, h.Chain.Head))

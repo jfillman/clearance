@@ -19,7 +19,7 @@ import (
 // toolSyncAccepted is the record the core appends to its own chain for each batch of a mirrored stream it accepts.
 const toolSyncAccepted = "sync.accepted"
 
-// StreamRef names the mirrored stream a packet was read from: the records are the sender's, and Origin names its log.
+// StreamRef names the mirrored stream a packet was read from; Origin is the log name it is registered with.
 type StreamRef struct {
 	ID            string `json:"id"`
 	Origin        string `json:"origin"`
@@ -198,13 +198,25 @@ func BuildStream(ctx context.Context, r store.SyncReader, id string, p Params) (
 }
 
 // The words of a stream's packet. They say what was checked: a checkpoint signed by the sender's log is not one a
-// witness was shown to have countersigned.
+// witness was shown to have countersigned, and whose records they are is what the registration says, which no
+// signature covers by itself.
+
+// streamHeldWords says where what is held here stops: a stream that no longer arrives looks like any other in its
+// records.
+func (b *builder) streamHeldWords() string {
+	if len(b.c.records) == 0 {
+		return "No record of this mirrored stream is held here; anything the sender recorded is unknown here."
+	}
+	last := b.c.records[len(b.c.records)-1]
+	return fmt.Sprintf("The last record of this mirrored stream held here is seq %d, dated %s; anything the sender recorded after it is unknown here.",
+		seqOf(last), str(last, "ts"))
+}
 
 func (b *builder) streamChainWords() string {
 	s := b.stream
-	return fmt.Sprintf("This packet is of the mirrored stream %s, not of this install's own chain: its records are the sender's, whose log is %s. "+
-		"The job read and verified the stream from genesis: %d records, head %s. Every carried record is in %s as the sender hashed it, so its hash can be recomputed.",
-		s.ID, s.Origin, b.c.head.Count, b.c.head.Head, FileRecords)
+	return fmt.Sprintf("This packet is of the mirrored stream %s, not of this install's own chain: its records are registered here as %s's. "+
+		"The job read and verified the stream from genesis: %d records, head %s. Every carried record is in %s as it was hashed, so its hash can be recomputed. %s",
+		s.ID, s.Origin, b.c.head.Count, b.c.head.Head, FileRecords, b.streamHeldWords())
 }
 
 // missingBundles is why a stream's packet carries no attestation bundle.
@@ -218,14 +230,15 @@ func (b *builder) streamVerificationWords(v Verification, carried int) string {
 	if b.ls.cp == nil {
 		out = fmt.Sprintf("NOT CHECKPOINTED. No checkpoint of the sender's log %s is held in full for this mirrored stream, so every record in this packet is %s. "+
 			"The records are linked in a hash chain, verified from genesis by this job, which shows they are consistent with one another; "+
-			"no checkpoint signed by the sender's log covers them here, so it does not show the chain was not rewritten as a whole. No inclusion proofs or checkpoint are carried.",
+			"no signature from the sender in this packet covers them, so it does not show the chain was not rewritten as a whole. No inclusion proofs or checkpoint are carried.",
 			s.Origin, store.AssuranceRecorded)
 	} else {
 		size = l.Size
 		out = fmt.Sprintf("A checkpoint of %d records, signed by the sender's log %s (root %s), covers %d of the %d records carried; each of those has an inclusion proof in %s, built from the stream's record hashes.",
 			l.Size, l.Origin, l.Root, l.Checkpointed, carried, FileProofs)
 		if l.NotCheckpointed > 0 {
-			out += fmt.Sprintf(" %d carried records come after the checkpoint: they are %s, chained but under no checkpoint held.", l.NotCheckpointed, store.AssuranceRecorded)
+			out += fmt.Sprintf(" %d carried records come after the checkpoint: they are %s, chained, and no signature from the sender in this packet covers them.",
+				l.NotCheckpointed, store.AssuranceRecorded)
 		}
 		out += " The job checked the checkpoint's signature under the stream's log keys."
 		switch {
@@ -240,6 +253,9 @@ func (b *builder) streamVerificationWords(v Verification, carried int) string {
 	if s.AttestedCount > size {
 		out += fmt.Sprintf(" Records %d to %d rest on a partial attestation of the sender's (a signed note and a consistency proof), which this packet does not carry.",
 			size, s.AttestedCount-1)
+	}
+	if head := b.c.head.Count; head > s.AttestedCount {
+		out += fmt.Sprintf(" No signature from the sender covers records %d to %d, in this packet or where the stream is held.", s.AttestedCount, head-1)
 	}
 	if len(v.AttestationsMissing) > 0 {
 		out += missingBundles

@@ -111,8 +111,8 @@ func (c *ctx) ledgerCheck() {
 			"This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists."
 		if c.stream() {
 			detail = fmt.Sprintf("this packet holds no checkpoint of the sender's log %q. The records are linked in a hash chain (checked above), which shows they are "+
-				"consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the checkpoint check, "+
-				"and no inclusion proof or countersignature was checked because none exists.", c.pk.Header.Chain.Stream.Origin)
+				"consistent with one another; no signature from the sender in this packet covers them, so it does not show the chain was not rewritten as a whole. "+
+				"This is NOT a pass of the checkpoint check, and no inclusion proof or countersignature was checked because none exists.", c.pk.Header.Chain.Stream.Origin)
 		}
 		c.rep.add(Check{Name: "ledger checkpoint and witnesses", Status: NotCheckpointed, Detail: detail})
 		return
@@ -227,6 +227,26 @@ func (c *ctx) ledgerCheck() {
 	c.rep.add(wit)
 	c.crossCheckLedger(cp)
 	c.proofsCheck(cp)
+}
+
+// streamTailCheck: a mirrored stream's records are another install's, and only that install's signature says they are.
+// Carried records past the last checkpoint have none in the packet, so the packet is not fully verified, as
+// `verify --stream` does not call records verified that no signed note covers. A partial attestation the store holds is
+// not in the packet, so it covers nothing here. A packet of an install's own chain is not judged by this.
+func (c *ctx) streamTailCheck() {
+	if !c.stream() || c.cp == nil {
+		return // with no checkpoint the ledger check already says NOT CHECKPOINTED
+	}
+	after := 0
+	for _, r := range c.recs {
+		if r.seq >= c.cp.size {
+			after++
+		}
+	}
+	if after > 0 {
+		c.rep.add(Check{Name: "stream: records after the sender's last checkpoint", Status: NotCheckpointed,
+			Detail: fmt.Sprintf("%d carried record(s) come after the checkpoint of %d records, and no signature from the sender in this packet covers them", after, c.cp.size)})
+	}
 }
 
 // statedCheckpoint reads what a checkpoint note says without authenticating it.
@@ -350,7 +370,11 @@ func (c *ctx) proofsCheck(cp checkpoint) {
 		chk.Detail += "; the root itself was not authenticated, so this shows only that the records match the checkpoint the packet states"
 	}
 	if after > 0 {
-		chk.Findings = append(chk.Findings, fmt.Sprintf("%d carried record(s) come after the checkpoint: recorded-not-checkpointed, chained but not seen by a witness", after))
+		unseen := "chained but not seen by a witness"
+		if c.stream() {
+			unseen = "chained, and no signature from the sender in this packet covers them"
+		}
+		chk.Findings = append(chk.Findings, fmt.Sprintf("%d carried record(s) come after the checkpoint: recorded-not-checkpointed, %s", after, unseen))
 	}
 	c.rep.add(chk)
 }

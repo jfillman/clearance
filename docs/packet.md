@@ -65,7 +65,7 @@ stream](#a-packet-of-a-mirrored-stream). Flags:
 | `--title` | The freeze's or incident's name |
 | `--app`, `--env`, `--cluster` | Narrow the gate's records (changes, exceptions, break-glass) to one place |
 | `--mapping` | A control mapping, `framework/version` (repeatable; default all) |
-| `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written |
+| `--format` | `json,csv,pdf` (default all three). The originals for offline verification are always written, and `packet.json` always for a `--stream` packet |
 | `--ledger-log-keys`, `--ledger-witness-policy` | The ledger's **public** material: the log's vkeys (one per line, key in use first) and the witness policy file. With them the job checks the checkpoint's signatures and copies them into the packet. Without them the packet says the signatures were not checked here |
 | `--signing-key` | An ECDSA P-256 PEM key: signs the OSCAL component definition |
 
@@ -106,12 +106,17 @@ clearance packet --dsn "$CLEARANCE_DSN" --stream site-a --out ./site-a-2026-10 -
 - **An anchored stream is refused** (exit 1, naming the anchor): the records before the anchor are not held, and the
   inclusion proofs are built from every record hash from the first.
 - **It says what it is.** `header.chain.stream` is `{id, origin, binding, attested_count}`, and the PDF and
-  `clearance verify` say the packet is of a mirrored stream and name the sender's log (`origin`).
+  `clearance verify` say the packet is of a mirrored stream whose records are registered here as `origin`'s. The
+  label is not signed. `packet.json` is always written for a stream, whatever `--format` says.
+- **It says where it stops.** The coverage statement gives the seq and time of the last record held, and says that
+  anything the sender recorded after it is unknown here.
 - **The checkpoint** is the sender's newest one held in full. Its keys are the stream's registered keys unless
   `--ledger-log-keys` is given. Records below its size are `checkpointed`, with proofs; the rest are
   `recorded-not-checkpointed`. The words are "signed by the sender's log". "Witnessed" appears only when you give
   `--ledger-witness-policy` and the checkpoint satisfies it; without that, the control assertion about checkpointed
   records is worded the same way. (The OSCAL file is the mapping's definition and keeps its own wording.)
+- **After the last checkpoint** no signature from the sender in the packet covers a record, and the packet says so.
+  `clearance verify` of such a packet [exits 2](verify.md).
 - **Partial attestations.** When `attested_count` is above the checkpoint's size, the packet says those records rest on
   a partial attestation that it does not carry.
 - **No attestation bundles.** A bundle is kept by the install that made the change. They are listed as missing; this
