@@ -46,6 +46,15 @@ func dockerfiles(t *testing.T, repo string) []string {
 	for _, m := range regexp.MustCompile(`dockerfile:\s*([^\s,}]+)`).FindAllStringSubmatch(string(b), -1) {
 		out = append(out, m[1])
 	}
+	// A Dockerfile beside its own go.mod builds a separate module (extauthz/): it is not built from this module's packages,
+	// so `go list -deps` of this module says nothing about it. TestSeparateModuleImagesCopyTheirFiles guards it instead.
+	kept := out[:0]
+	for _, f := range out {
+		if _, err := os.Stat(filepath.Join(repo, filepath.Dir(f), "go.mod")); err != nil || filepath.Dir(f) == "." {
+			kept = append(kept, f)
+		}
+	}
+	out = kept
 	if len(out) < 5 {
 		t.Fatalf("found only %v in release.yaml: did the matrix change shape?", out)
 	}
@@ -192,5 +201,52 @@ func TestImageContextsCoverGoDeps(t *testing.T) {
 				t.Errorf("%s builds %v, which needs %s/, but its build stage copies only %v: add a COPY for it", file, targets, dir, copies)
 			}
 		})
+	}
+}
+
+// TestSeparateModuleImagesCopyTheirFiles: an image built from a module of its own (a Dockerfile beside a go.mod, such as
+// extauthz/) copies that module's go.mod, go.sum and Go files, and the module has no package below its root that the
+// Dockerfile would leave out.
+func TestSeparateModuleImagesCopyTheirFiles(t *testing.T) {
+	repo := root(t)
+	b, err := os.ReadFile(filepath.Join(repo, ".github/workflows/release.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, m := range regexp.MustCompile(`dockerfile:\s*([^\s,}]+)`).FindAllStringSubmatch(string(b), -1) {
+		dir := filepath.Dir(m[1])
+		if _, err := os.Stat(filepath.Join(repo, dir, "go.mod")); err != nil || dir == "." {
+			continue
+		}
+		n++
+		df, err := os.ReadFile(filepath.Join(repo, m[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(df), "COPY "+dir+"/ ") {
+			continue // the whole module directory is copied (tools/clearance-docs): nothing can be left out
+		}
+		for _, want := range []string{"COPY " + dir + "/go.mod " + dir + "/go.sum", "COPY " + dir + "/*.go"} {
+			if !strings.Contains(string(df), want) {
+				t.Errorf("%s: no %q", m[1], want)
+			}
+		}
+		entries, err := os.ReadDir(filepath.Join(repo, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() == "testdata" {
+				continue
+			}
+			subs, _ := filepath.Glob(filepath.Join(repo, dir, e.Name(), "*.go"))
+			if len(subs) > 0 {
+				t.Errorf("%s: %s/%s has Go files the Dockerfile does not copy", m[1], dir, e.Name())
+			}
+		}
+	}
+	if n == 0 {
+		t.Error("no separate-module image in the release matrix: did extauthz/Dockerfile leave it?")
 	}
 }

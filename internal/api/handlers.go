@@ -60,6 +60,8 @@ const ByCost = "cost"
 // time to the microsecond, optionally an offset.
 var isoTime = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}([T ]\d{2}(:\d{2}(:\d{2}([.,]\d{1,9})?)?)?)?(Z|[+-]\d{2}(:?\d{2}(:?\d{2})?)?)?$`)
 
+var traceID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
 var digits = regexp.MustCompile(`^[0-9]+$`)
 
 func limitOf(q map[string]string) (int, *apiError) {
@@ -101,6 +103,12 @@ func evidenceFilter(q map[string]string, outcomesDefault string) (EvidenceFilter
 	f := EvidenceFilter{Task: q["task"], Session: q["session"], Agent: q["agent"], Tool: q["tool"],
 		Principal: q["principal"], Decision: q["decision"], Rule: q["rule"], App: q["app"], Since: q["since"],
 		Until: q["until"], Outcomes: q["outcomes"]}
+	if t := q["trace"]; t != "" {
+		if !traceID.MatchString(t) {
+			return f, errorf(400, "trace is a W3C trace id (32 lowercase hex characters)")
+		}
+		f.Trace = t
+	}
 	inst, aerr := installationOf(q)
 	if aerr != nil {
 		return f, aerr

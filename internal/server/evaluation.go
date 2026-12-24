@@ -19,6 +19,9 @@ type EvaluationResult struct {
 	Context    decide.DecisionContext `json:"context"`
 	DecisionID *string                `json:"decision_id"`
 	Record     *RecordRef             `json:"record,omitempty"`
+	// TraceID is the W3C trace id the request's traceparent header carried, echoed (OC-1). Absent when the request had no
+	// valid one. It is the caller's own claim, not read by the decision.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // RecordRef names a stored evidence record.
@@ -88,7 +91,10 @@ func (s *Server) evaluate(w http.ResponseWriter, r *http.Request) {
 	eng := s.opt.Engine
 	resp := eng.Decide(r.Context(), req)
 	out := EvaluationResult{Decision: resp.Decision, Context: resp.Context}
+	corr := s.correlate(r, prov) // read after the decision: no input of it
+	out.TraceID = corr.TraceID
 	if ev := eng.RecordFields(req, resp); ev != nil {
+		corr.fields(ev)
 		ev["caller"] = callerField(prov, p)
 		ev["policy"] = policyField(resp.Context.Policy)
 		var rec store.Record
