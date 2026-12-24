@@ -27,9 +27,9 @@ const (
 
 // carry picks the records the packet carries in full: every record from the first to the last in the window (so the
 // chain's prev_hash links between them can be rechecked), and, beside them, the records outside that range the
-// packet's statements read (the last health record before the window of each feed, the core's flips still in force
-// there, and the assessments, resolutions and verifications of the window's observations), so a verifier can rebuild the
-// coverage statement from the file alone.
+// packet's statements read (the last health record before the window of each feed, an earlier dated one that a record
+// of the window directly follows, the core's flips still in force, and the assessments, resolutions and verifications
+// of the window's observations), so a verifier can rebuild the coverage statement from the file alone.
 func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	seqs := map[int64]bool{}
 	if lo >= 0 {
@@ -39,6 +39,7 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	}
 	lastHealth := map[string]int64{}
 	health := map[string][]Record{} // by scope: the health records a statement is built from
+	previous := map[string]int64{}  // by feed: the newest of those read so far
 	for _, r := range b.c.records {
 		tool, seq := str(r, "tool"), seqOf(r)
 		if !isObserved(tool) || !b.scopeWanted(str(r, "scope")) {
@@ -49,11 +50,23 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 		}
 		switch tool {
 		case evidence.KindHealth:
-			if sc := str(r, "scope"); b.ts(r) < b.to {
+			sc, source := str(r, "scope"), str(obj(r, "source"), "name")
+			feed := sc + "\x00" + source
+			if b.ts(r) < b.to {
 				health[sc] = append(health[sc], r)
+				if source != "" && obj(r, "health") != nil { // a record the statement reads
+					// A state holds up to the time of the next record by seq, which is not always the next by time: the one
+					// before a record of the window is read from the window's start even when a later one is dated before it.
+					// Records dated before the window need no such rule: up to the last of them the span they cover lies before
+					// the window, and no statement reads it.
+					if p, ok := previous[feed]; ok && b.ts(r) >= b.from && b.ts(b.c.records[p]) < b.from {
+						seqs[p] = true
+					}
+					previous[feed] = seq
+				}
 			}
 			if b.ts(r) < b.from {
-				lastHealth[str(r, "scope")+"\x00"+str(obj(r, "source"), "name")] = seq
+				lastHealth[feed] = seq
 			}
 		case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
 			if a, ok := aboutSeq(r); ok && b.inWin[a] {
