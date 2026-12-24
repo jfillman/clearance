@@ -178,6 +178,45 @@ type Models struct {
 	Routes []string `json:"routes"`
 }
 
+// ForeignRequest is a plain AuthZEN 1.0 Access Evaluation, as a gateway with no session state sends it from a provider
+// registered with profile foreign (decide.ForeignRequest, GW-2; the contract's DecideForeignRequest). It is its own
+// request model: EvaluationRequest is the native shape and is unchanged, and Client.EvaluateForeign sends this one.
+// SubjectID, ActionName and, unless the action is an MCP protocol method, ResourceID are required: a request without
+// them is an unparsable-request deny, not an error. Args is the call's arguments, a JSON object, in
+// Action.Properties.Args (or Context.Args); nil sends none.
+type ForeignRequest struct {
+	Subject  ForeignSubject `json:"subject"`
+	Action   ForeignAction  `json:"action"`
+	Resource ForeignEntity  `json:"resource"`
+	Context  ForeignArgs    `json:"context"`
+}
+
+// ForeignSubject is the agent's identity as the gateway verified it; Type is any string and is not read.
+type ForeignSubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// ForeignEntity is the resource: for a tool call, the tool.
+type ForeignEntity struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// ForeignAction is the action: tools/call (the MCP form) or tool.call, or an MCP protocol method.
+type ForeignAction struct {
+	Name       string      `json:"name"`
+	Properties ForeignArgs `json:"properties"`
+}
+
+// ForeignArgs is where the call's arguments, and whether they are all there, may be sent. Gateway is
+// context.gateway (any JSON value; the core records a short string and no rule reads it).
+type ForeignArgs struct {
+	Args          json.RawMessage `json:"args"`
+	ArgsTruncated *bool           `json:"args_truncated"`
+	Gateway       json.RawMessage `json:"gateway"`
+}
+
 // EvaluationResult is the evaluation's answer. Decision false is a deny, not an error. DecisionID is nil when the
 // core did not record the decision (then no outcome is taken).
 type EvaluationResult struct {

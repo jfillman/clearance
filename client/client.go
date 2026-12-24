@@ -187,6 +187,19 @@ func (c *Client) Evaluate(ctx context.Context, req *EvaluationRequest) (*Evaluat
 	return &out, nil
 }
 
+// EvaluateForeign asks for a decision with a plain AuthZEN request, as a provider registered with profile foreign
+// does (ForeignRequest). The answer is a 200 whether the core decided or refused (an unparsable request is a deny
+// with Context.Reason, not an error); the errors and the retry rules are Evaluate's.
+func (c *Client) EvaluateForeign(ctx context.Context, req *ForeignRequest) (*EvaluationResult, error) {
+	var out EvaluationResult
+	err := c.call(ctx, call{op: "evaluate", method: "POST", path: "/access/v1/evaluation", body: req,
+		retry: retryAny}, &out)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Outcome reports an allowed decision's result, once. Retried only when the request cannot have been acted on (a
 // failed dial, a 503): a second outcome is refused (409), so a blind retry could turn a success into an error.
 func (c *Client) Outcome(ctx context.Context, decisionID string, req *OutcomeRequest) (*RecordRef, error) {
