@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -955,8 +956,8 @@ func checkReceiptBinding(pl *receipt.Payload, pk store.Packet, meta packet.Meta,
 	return ""
 }
 
-// receiptPageSize is how many records one read of the chain takes when the receipt index is built (a variable so a test can make it short).
-var receiptPageSize = 5000
+// receiptPageSize is how many records one read of the chain takes when the receipt index is built (atomic so a test can make it short while a background warm-up is still reading it).
+var receiptPageSize = func() *atomic.Int64 { v := new(atomic.Int64); v.Store(5000); return v }()
 
 // receiptWarm is closed once the receipt index has been read.
 func (s *Server) receiptWarm() chan struct{} {
@@ -991,7 +992,7 @@ func (s *Server) receiptIndex(ctx context.Context) (map[string]ReceiptRecorded, 
 		s.receiptsPart = map[string]ReceiptRecorded{}
 	}
 	idx := s.receiptsPart
-	page := receiptPageSize
+	page := int(receiptPageSize.Load())
 	for from := s.receiptsNext; ; {
 		recs, err := s.opt.Store.Records(ctx, from, page)
 		if err != nil {
