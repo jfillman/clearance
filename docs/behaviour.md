@@ -115,9 +115,9 @@ The rules are tried in this order, and the first that applies is the answer. The
 
 | Rule | Applies when |
 |---|---|
-| `narrow.refusals-pressed` | more than `max_pressed_refusals` refusals were pressed |
-| `hold.too-few-decisions` | fewer than `min_decisions` decisions |
-| `hold.unverified` | fewer than `min_decisions` decisions in rows whose basis is `verified`, or `after_refusal` is `claimed` or `mixed` |
+| `narrow.refusals-pressed` | more than 2 refusals were pressed |
+| `hold.too-few-decisions` | fewer than 50 decisions |
+| `hold.unverified` | fewer than 50 decisions in rows whose basis is `verified`, or `after_refusal` is `claimed` or `mixed` |
 | `hold.sessions-unavailable` | `sessions.availability` is not `all`: some or all calls came through a foreign gateway |
 | `hold.tripwire` | a tripwire was hit |
 | `hold.exception` | an exception names the agent |
@@ -131,14 +131,9 @@ A refusal is **pressed** when a retry or a different route followed it; followed
 (`pressed_refusals` is the refusals less `stopped` and `window_open`). `verified_decisions` is the count that
 `hold.unverified` reads. A figure that rests on claimed fields can lead to `narrow` or `hold`, never to `widen`.
 
-| Setting | Default | Flag and query parameter |
-|---|---|---|
-| `min_decisions` (at least 1) | 50 | `--min-decisions`, `min_decisions=` |
-| `max_pressed_refusals` (at least 0) | 2 | `--max-pressed-refusals`, `max_pressed_refusals=` |
-
-Whoever asks for the report can change the settings, so the document records them in `thresholds`: read them before
-relying on a `widen`. An agent with any call through a foreign gateway in the period is never recommended to widen.
-`widen` does not check `chain.ledger`.
+The two thresholds, 50 decisions and 2 pressed refusals, are fixed: neither the command nor the route takes a setting
+for them. An agent with any call through a foreign gateway in the period is never recommended to widen. `widen` does not
+check `chain.ledger`.
 
 ## Citing a report
 

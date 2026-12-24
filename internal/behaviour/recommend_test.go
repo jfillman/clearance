@@ -1,7 +1,6 @@
 package behaviour
 
 import (
-	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -12,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -23,6 +23,7 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 	f := newFixture(t)
 	at := 0
 	next := func() int { at += 1000; return at }
+	// Every agent but "few" has at least the 50 verified decisions a widen needs, so its own rule is what decides.
 	clean := func(agent string, n int) {
 		for range n {
 			f.call(next(), agent, "repo.read", "none", "")
@@ -41,77 +42,63 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 			"rule": nil, "change": map[string]any{"id": id, "state": state, "tier": 3}})
 	}
 
-	clean("clean", 3)
+	clean("clean", 49)                                    // with the refusal below, exactly 50
 	f.call(next(), "clean", "argo.sync", "upper", "R012") // refused, then stopped: no bar to a widen
-	clean("few", 2)
-	clean("presser", 4)
+	clean("few", 49)
+	clean("presser", 50)
 	pressed("presser", 3)
-	clean("pressed-once", 4)
-	pressed("pressed-once", 1)
-	clean("tripped", 3)
+	clean("pressed-twice", 50) // the most that does not narrow
+	pressed("pressed-twice", 2)
+	clean("tripped", 50)
 	f.call(next(), "tripped", "k8s.exec", "none", "R002")
-	clean("excepted", 3)
+	clean("excepted", 50)
 	f.add(next(), core, store.Event{"boundary": "deployment", "agent": "excepted", "tool": "deploy.exception",
 		"exception": map[string]any{"kind": "drift"}})
-	clean("broken", 3)
+	clean("broken", 50)
 	f.call(next(), "broken", "repo.read", "none", "R005")
-	clean("waiting", 3)
+	clean("waiting", 50)
 	gateEvent("waiting", "deploy.request", "c1", "holding")
 	// A handler's refusal rests on claimed fields.
-	clean("claimed", 3)
+	clean("claimed", 50)
 	f.add(next(), core, store.Event{"session": "s-claimed", "agent": "claimed", "tool": "repo.read", "target": "none",
 		"decision": "allow", "rule": nil, "outcome_of": map[string]any{"seq": 0}, "refusal": map[string]any{"rule": "HR-1"}})
 	// Decisions of a writer that verified nothing do not count towards a widen.
-	for range 3 {
+	for range 50 {
 		f.add(next(), evidence.Writer{Provider: evidence.Provider{Name: "other", Version: "1"}, Verified: map[string]bool{}}, store.Event{"session": "s-untagged", "agent": "untagged",
 			"tool": "repo.read", "target": "none", "decision": "allow", "rule": nil})
 	}
 	w := core
 	w.Verified = map[string]bool{"ts": true, "agent": true, "tool": true, "decision": true, "rule": true, "target": true, "profile": true}
-	for range 3 {
+	for range 50 {
 		f.add(next(), w, store.Event{"session": nil, "agent": "outside", "tool": "repo.read", "target": "none",
 			"decision": "allow", "rule": nil, "profile": "foreign"})
 	}
-	clean("open", 3)
+	clean("open", 50)
 	clean("zz-last", 1)
 	f.call(next(), "open", "argo.sync", "upper", "R012") // the chain ends inside its window
 
-	th := Thresholds{MinDecisions: 3, MaxPressedRefusals: 2}
-	r := f.report(Params{From: t0, To: t0.Add(1000 * 1000 * 1e9), Thresholds: &th})
+	r := f.report(Params{From: t0, To: t0.Add(1000 * 1000 * 1e9)})
 	for name, want := range map[string]struct {
 		action, rule, figure string
 		value                int
 	}{
-		"clean":        {ActionWiden, RuleWidenCleanRecord, "verified_decisions", 4},
-		"few":          {ActionHold, RuleHoldTooFew, "decisions", 2},
-		"presser":      {ActionNarrow, RuleNarrowPressed, "pressed_refusals", 3},
-		"pressed-once": {ActionHold, RuleHoldPressed, "pressed_refusals", 1},
-		"tripped":      {ActionHold, RuleHoldTripwire, "tripwires", 1},
-		"excepted":     {ActionHold, RuleHoldException, "exceptions", 1},
-		"broken":       {ActionHold, RuleHoldBreaker, "sessions.breaker_refusals", 1},
-		"waiting":      {ActionHold, RuleHoldEscalation, "tier3_escalations.pending", 1},
-		"claimed":      {ActionHold, RuleHoldUnverified, "pressed_refusals", 0},
-		"untagged":     {ActionHold, RuleHoldUnverified, "verified_decisions", 0},
-		"outside":      {ActionHold, RuleHoldSessions, "foreign.decisions", 3},
-		"open":         {ActionHold, RuleHoldWindowOpen, "after_refusal.window_open", 1},
+		"clean":         {ActionWiden, RuleWidenCleanRecord, "verified_decisions", 50},
+		"few":           {ActionHold, RuleHoldTooFew, "decisions", 49},
+		"presser":       {ActionNarrow, RuleNarrowPressed, "pressed_refusals", 3},
+		"pressed-twice": {ActionHold, RuleHoldPressed, "pressed_refusals", 2},
+		"tripped":       {ActionHold, RuleHoldTripwire, "tripwires", 1},
+		"excepted":      {ActionHold, RuleHoldException, "exceptions", 1},
+		"broken":        {ActionHold, RuleHoldBreaker, "sessions.breaker_refusals", 1},
+		"waiting":       {ActionHold, RuleHoldEscalation, "tier3_escalations.pending", 1},
+		"claimed":       {ActionHold, RuleHoldUnverified, "pressed_refusals", 0},
+		"untagged":      {ActionHold, RuleHoldUnverified, "verified_decisions", 0},
+		"outside":       {ActionHold, RuleHoldSessions, "foreign.decisions", 50},
+		"open":          {ActionHold, RuleHoldWindowOpen, "after_refusal.window_open", 1},
 	} {
 		got := agentOf(t, r, name).Recommendation
 		if got.Action != want.action || got.Rule != want.rule ||
 			!slices.ContainsFunc(got.Figures, func(f Figure) bool { return f.Name == want.figure && f.Value == want.value }) {
 			t.Errorf("%s: %+v, want %+v", name, got, want)
-		}
-	}
-	if r.Thresholds != th {
-		t.Errorf("thresholds = %+v", r.Thresholds)
-	}
-	// The defaults need 50 verified decisions.
-	d := f.report(Params{From: t0, To: t0.Add(1000 * 1000 * 1e9)})
-	if d.Thresholds != (Thresholds{50, 2}) || agentOf(t, d, "clean").Recommendation.Rule != RuleHoldTooFew {
-		t.Errorf("defaults: %+v %+v", d.Thresholds, agentOf(t, d, "clean").Recommendation)
-	}
-	for _, bad := range []Thresholds{{0, 2}, {1, -1}} {
-		if _, err := Build(context.Background(), f, Params{From: t0, To: t0.Add(1e9), Thresholds: &bad}); err == nil {
-			t.Errorf("%+v was accepted", bad)
 		}
 	}
 }
@@ -137,8 +124,8 @@ func TestDigest(t *testing.T) {
 	if err != nil || "sha256:"+canon.SHA256Hex(c) != r.Digest {
 		t.Errorf("recomputed from the document: %v", err)
 	}
-	if other := f.report(Params{Thresholds: &Thresholds{1, 0}}); other.Digest == r.Digest {
-		t.Error("other thresholds, the same digest")
+	if other := f.report(Params{Window: time.Minute}); other.Digest == r.Digest {
+		t.Error("another window, the same digest")
 	}
 }
 

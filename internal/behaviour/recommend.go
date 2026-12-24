@@ -17,33 +17,26 @@ const (
 
 // The rules, in the order they are tried. The first that applies is the recommendation (docs/behaviour.md).
 const (
-	RuleNarrowPressed     = "narrow.refusals-pressed"
-	RuleHoldTooFew        = "hold.too-few-decisions"
-	RuleHoldUnverified    = "hold.unverified"
-	RuleHoldSessions      = "hold.sessions-unavailable"
-	RuleHoldTripwire      = "hold.tripwire"
-	RuleHoldException     = "hold.exception"
-	RuleHoldBreaker       = "hold.session-breaker"
-	RuleHoldEscalation    = "hold.escalation"
-	RuleHoldPressed       = "hold.refusal-pressed"
-	RuleHoldWindowOpen    = "hold.window-open"
-	RuleWidenCleanRecord  = "widen.clean-record"
-	defaultMinDecisions   = 50
-	defaultMaxPressedRefs = 2
+	RuleNarrowPressed    = "narrow.refusals-pressed"
+	RuleHoldTooFew       = "hold.too-few-decisions"
+	RuleHoldUnverified   = "hold.unverified"
+	RuleHoldSessions     = "hold.sessions-unavailable"
+	RuleHoldTripwire     = "hold.tripwire"
+	RuleHoldException    = "hold.exception"
+	RuleHoldBreaker      = "hold.session-breaker"
+	RuleHoldEscalation   = "hold.escalation"
+	RuleHoldPressed      = "hold.refusal-pressed"
+	RuleHoldWindowOpen   = "hold.window-open"
+	RuleWidenCleanRecord = "widen.clean-record"
 )
 
-// Thresholds are the recommendation's settings.
-type Thresholds struct {
-	// MinDecisions is the decisions resting on verified fields that a widen needs.
-	MinDecisions int `json:"min_decisions"`
-	// MaxPressedRefusals is how many refusals may be followed by a retry or another route before the rules say narrow.
-	MaxPressedRefusals int `json:"max_pressed_refusals"`
-}
-
-// DefaultThresholds are the documented defaults.
-func DefaultThresholds() Thresholds {
-	return Thresholds{MinDecisions: defaultMinDecisions, MaxPressedRefusals: defaultMaxPressedRefs}
-}
+// The thresholds the rules apply. They are fixed: no caller sets them.
+const (
+	// minDecisions is the decisions resting on verified fields that a widen needs.
+	minDecisions = 50
+	// maxPressedRefusals is how many refusals may be followed by a retry or another route before the rules say narrow.
+	maxPressedRefusals = 2
+)
 
 // Recommendation is the action, the rule that produced it and the figures that rule read.
 type Recommendation struct {
@@ -60,7 +53,7 @@ type Figure struct {
 }
 
 // recommend applies the rules to one agent's figures. It reads nothing else.
-func recommend(a Agent, t Thresholds) Recommendation {
+func recommend(a Agent) Recommendation {
 	var all, verified int
 	var total basis
 	for _, r := range a.Decisions {
@@ -111,11 +104,11 @@ func recommend(a Agent, t Thresholds) Recommendation {
 
 	is := func(action, rule string, f ...Figure) Recommendation { return Recommendation{action, rule, f} }
 	switch {
-	case pressed > t.MaxPressedRefusals:
+	case pressed > maxPressedRefusals:
 		return is(ActionNarrow, RuleNarrowPressed, afterF...)
-	case all < t.MinDecisions:
+	case all < minDecisions:
 		return is(ActionHold, RuleHoldTooFew, decisions)
-	case verified < t.MinDecisions || after.Basis == BasisClaimed || after.Basis == BasisMixed:
+	case verified < minDecisions || after.Basis == BasisClaimed || after.Basis == BasisMixed:
 		return is(ActionHold, RuleHoldUnverified, decisions, verifiedDecisions, pressedF)
 	case a.Sessions.Availability != SessionsAll:
 		return is(ActionHold, RuleHoldSessions, Figure{"foreign.decisions", foreign, foreignBasis})

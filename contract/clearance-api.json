@@ -773,9 +773,6 @@
           "schema": {
             "type": "string"
           },
-          "thresholds": {
-            "$ref": "#/components/schemas/BehaviourThresholds"
-          },
           "to": {
             "type": "string"
           },
@@ -790,7 +787,6 @@
           "from",
           "retry_window_seconds",
           "schema",
-          "thresholds",
           "to",
           "unattributed_refusals"
         ],
@@ -822,21 +818,6 @@
           "basis",
           "breaker_refusals",
           "count"
-        ],
-        "type": "object"
-      },
-      "BehaviourThresholds": {
-        "properties": {
-          "max_pressed_refusals": {
-            "type": "integer"
-          },
-          "min_decisions": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "max_pressed_refusals",
-          "min_decisions"
         ],
         "type": "object"
       },
@@ -5328,22 +5309,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "in": "query",
-            "name": "min_decisions",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "max_pressed_refusals",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
@@ -5413,7 +5378,7 @@
             "bearer": []
           }
         ],
-        "summary": "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a recommendation (widen, hold, narrow) with its rule and figures, set by min_decisions (default 50) and max_pressed_refusals (default 2); it changes nothing. The report's digest names the document",
+        "summary": "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is verified from genesis as it is read; a chain that does not verify gives 409 and no report. Each agent has a recommendation (widen, hold, narrow) with its rule and figures; it changes nothing. The report's digest names the document",
         "x-clearance-roles": [
           "auditor"
         ]

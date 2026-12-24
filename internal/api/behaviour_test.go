@@ -12,7 +12,6 @@ func TestBehaviourRoute(t *testing.T) {
 		h.status(t, 403, "GET", "/v1/behaviour", "tower", "user:bob")
 		h.status(t, 401, "GET", "/v1/behaviour", "", "")
 		for _, q := range []string{"since=yesterday", "until=x", "window=0s", "window=48h", "window=soon", "day=1",
-			"min_decisions=0", "min_decisions=x", "max_pressed_refusals=-1",
 			"since=2026-02-01T00:00:00Z&until=2026-01-01T00:00:00Z"} {
 			h.status(t, 400, "GET", "/v1/behaviour?"+q, "audit", "")
 		}
@@ -27,10 +26,6 @@ func TestBehaviourRoute(t *testing.T) {
 		rec := v["agents"].([]any)[0].(map[string]any)["recommendation"].(map[string]any)
 		if rec["rule"] == "" || len(rec["figures"].([]any)) == 0 || v["digest"] == "" {
 			t.Errorf("recommendation: %v, digest %v", rec, v["digest"])
-		}
-		th := h.ok("/v1/behaviour?min_decisions=7&max_pressed_refusals=0", "audit")["thresholds"].(map[string]any)
-		if num(th["min_decisions"]) != 7 || num(th["max_pressed_refusals"]) != 0 {
-			t.Errorf("thresholds: %v", th)
 		}
 	})
 }

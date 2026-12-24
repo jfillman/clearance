@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/jfillman/clearance/internal/behaviour"
@@ -40,20 +39,6 @@ func (s *Server) getBehaviour(w http.ResponseWriter, r *http.Request, _ *Viewer)
 			return
 		}
 	}
-	th := behaviour.DefaultThresholds()
-	if v := q["min_decisions"]; v != "" {
-		if th.MinDecisions, err = strconv.Atoi(v); err != nil || th.MinDecisions < 1 {
-			writeError(w, http.StatusBadRequest, "min_decisions is a number, at least 1")
-			return
-		}
-	}
-	if v := q["max_pressed_refusals"]; v != "" {
-		if th.MaxPressedRefusals, err = strconv.Atoi(v); err != nil || th.MaxPressedRefusals < 0 {
-			writeError(w, http.StatusBadRequest, "max_pressed_refusals is a number, at least 0")
-			return
-		}
-	}
-	p.Thresholds = &th
 	select {
 	case s.behaviourSem <- struct{}{}:
 		defer func() { <-s.behaviourSem }()
