@@ -4,21 +4,18 @@ package main
 //
 //	CLEARANCE_PACKET_MEM=1 CLEARANCE_PACKET_MEM_DIR=/path/to/profiles \
 //	  go test ./cmd/clearance -run TestPacketMemoryProfile -count=1 -v -timeout 60m
-//	go tool pprof -top -inuse_space /path/to/profiles/n100000-file-nocp-05-built.pprof
-//	go tool pprof -top -inuse_space -base <dir>/n100000-file-nocp-00-base.pprof <dir>/n100000-file-nocp-05-built.pprof
+//	go tool pprof -top -inuse_space /path/to/profiles/n100000-file-nocp-04-built.pprof
+//	go tool pprof -top -inuse_space -base <dir>/n100000-file-nocp-00-base.pprof <dir>/n100000-file-nocp-04-built.pprof
 //
 // CLEARANCE_PACKET_MEM_N is the record counts (default "10000,100000"). CLEARANCE_TEST_DSN adds the Postgres source.
 //
 // At each point it forces a collection, prints HeapAlloc (and what it gained over the point 00-base) and TotalAlloc
-// since 00-base, and writes a heap profile. The points inside Build come from the store's calls. packet.Write has no
-// hook, so its files are made here a second time, the way write.go makes them and held as it holds them; the harness
-// fails if those bytes are not the ones Write wrote.
+// since 00-base, and writes a heap profile. The points come from the job itself (packet.WithProbe): of the pages of the
+// chain every fiftieth is one, of the proofs every tenth thousand; the last line gives the largest of a run.
 
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +68,8 @@ type goldMeter struct {
 	dir, prefix string
 	baseHeap    int64
 	baseTotal   uint64
+	peak        int64
+	peakAt      string
 }
 
 func (m *goldMeter) at(point string) {
@@ -82,7 +81,10 @@ func (m *goldMeter) at(point string) {
 	if point == "00-base" {
 		m.baseHeap, m.baseTotal = int64(s.HeapAlloc), s.TotalAlloc
 	}
-	fmt.Printf("%-32s %-28s HeapAlloc=%8.1fMiB (%+9.1f) TotalAlloc=%9.1fMiB\n", m.prefix, point,
+	if gained := int64(s.HeapAlloc) - m.baseHeap; gained > m.peak {
+		m.peak, m.peakAt = gained, point
+	}
+	fmt.Printf("%-32s %-44s HeapAlloc=%8.1fMiB (%+9.1f) TotalAlloc=%9.1fMiB\n", m.prefix, point,
 		float64(s.HeapAlloc)/(1<<20), float64(int64(s.HeapAlloc)-m.baseHeap)/(1<<20), float64(s.TotalAlloc-m.baseTotal)/(1<<20))
 	f, err := os.Create(filepath.Join(m.dir, m.prefix+"-"+point+".pprof"))
 	if err != nil {
@@ -94,113 +96,56 @@ func (m *goldMeter) at(point string) {
 	}
 }
 
-// goldMetered takes points from the calls Build makes: the checkpoint is asked for once the chain has been read, and
-// the first attestation once the sections and the proofs are built.
-type goldMetered struct {
-	store.Reader
-	m        *goldMeter
-	attested bool
-}
-
-func (g *goldMetered) LedgerCheckpoint(ctx context.Context) (store.LedgerCheckpoint, error) {
-	g.m.at("03-chain-read")
-	return g.Reader.(interface {
-		LedgerCheckpoint(context.Context) (store.LedgerCheckpoint, error)
-	}).LedgerCheckpoint(ctx)
-}
-
-func (g *goldMetered) Attestation(ctx context.Context, id string) (store.Attestation, error) {
-	if !g.attested {
-		g.attested = true
-		g.m.at("04-sections-and-proofs")
-	}
-	return g.Reader.Attestation(ctx, id)
-}
-
-// goldReplay makes the files of res as write.go does, taking a point after each step, and returns their digests.
-func goldReplay(t *testing.T, m *goldMeter, res *packet.Result) map[string]string {
-	t.Helper()
-	files := map[string][]byte{}
-	check := func(err error) {
-		if err != nil {
-			t.Fatal(err)
+// goldPoints takes the meter's points from the job's own.
+func goldPoints(m *goldMeter) context.Context {
+	pages, proofs := 0, 0
+	stage := map[string]string{"chain-read": "02-chain-read", "replayed": "03-sections", "built": "04-built"}
+	return packet.WithProbe(context.Background(), func(point string) {
+		switch point {
+		case "page":
+			if pages++; pages%50 == 0 {
+				m.at(fmt.Sprintf("01-page-%04d", pages))
+			}
+		case "proofs":
+			if proofs++; proofs%10 == 0 {
+				m.at(fmt.Sprintf("10-proofs-%06d", proofs*1000))
+			}
+		default:
+			if p, ok := stage[point]; ok {
+				m.at(p)
+			} else if !strings.HasPrefix(point, "begin ") {
+				m.at("10-" + strings.NewReplacer(" ", "-", "/", "-").Replace(point))
+			}
 		}
-	}
-	// canonJSON, step by step.
-	encode := func(point string, v any) []byte {
-		raw, err := json.Marshal(v)
-		check(err)
-		m.at(point + "-a-marshalled")
-		parsed, err := canon.Parse(raw)
-		check(err)
-		m.at(point + "-b-parsed")
-		out, err := canon.Canonical(parsed)
-		check(err)
-		m.at(point + "-c-canonical")
-		runtime.KeepAlive(raw)
-		runtime.KeepAlive(parsed)
-		return out
-	}
-	pk := res.Packet
-	oscal, err := packet.OSCAL(res.Mappings)
-	check(err)
-	files[packet.FileOSCAL] = oscal
-	pk.Verification.OSCAL = packet.FileOSCAL + " (unsigned: no signing key was given to the job)"
-	var rec []byte
-	for _, r := range res.Records {
-		c, err := canon.Canonical(r)
-		check(err)
-		rec = append(append(rec, c...), '\n')
-	}
-	files[packet.FileRecords] = rec
-	m.at("10-records-jsonl")
-	if len(res.Proofs) > 0 {
-		files[packet.FileProofs] = encode("11-proofs", map[string]any{"schema": "clearance.packet-proofs/v1", "origin": pk.Verification.Ledger.Origin,
-			"tree_size": pk.Verification.Ledger.Size, "root": pk.Verification.Ledger.Root, "proofs": res.Proofs})
-	}
-	for n, b := range map[string][]byte{packet.FileCheckpoint: res.Checkpoint, packet.FileLogKeys: res.LogKeys, packet.FilePolicy: res.WitnessPolicy} {
-		if len(b) > 0 {
-			files[n] = b
-		}
-	}
-	for id, b := range res.Bundles {
-		files[packet.DirAttestations+"/"+id+".json"] = b
-	}
-	files["packet.json"] = append(encode("12-packet-json", pk), '\n')
-	m.at("12-packet-json-d-held")
-	csvs, err := packet.CSVs(pk)
-	check(err)
-	for n, b := range csvs {
-		files["csv/"+n] = b
-	}
-	m.at("13-csv")
-	files["packet.pdf"] = packet.PDF(pk)
-	m.at("14-pdf")
-	out := map[string]string{}
-	for n, b := range files {
-		out[n] = fmt.Sprintf("%x", sha256.Sum256(b))
-	}
-	runtime.KeepAlive(res)
-	return out
+	})
 }
 
 // goldMeasure builds and writes one packet from r with the points.
-func goldMeasure(t *testing.T, m *goldMeter, r store.Reader) {
+func goldMeasure(t *testing.T, m *goldMeter, r packet.Source) {
 	t.Helper()
-	ctx := context.Background()
-	res, err := packet.Build(ctx, &goldMetered{Reader: r, m: m}, goldParams(t, packet.Params{}))
+	ctx := goldPoints(m)
+	res, err := packet.Build(ctx, r, goldParams(t, packet.Params{}))
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.at("05-built")
-	replayed := goldReplay(t, m, res)
-	m.at("20-before-write")
-	man, err := packet.Write(ctx, filepath.Join(t.TempDir(), "p"), res, nil, nil)
-	if err != nil {
+	if _, err := packet.Write(ctx, filepath.Join(t.TempDir(), "p"), res, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	m.at("21-written")
-	goldSame(t, "the harness's copy of write.go has drifted", man.Files, replayed)
+	m.at("20-written")
+	if err := res.Close(); err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("%-32s largest: %+.1fMiB at %s\n", m.prefix, float64(m.peak)/(1<<20), m.peakAt)
+}
+
+// goldDumpLedger is a dump beside the checkpoint of its chain, which a dump alone does not have.
+type goldDumpLedger struct {
+	*dump
+	cp store.LedgerCheckpoint
+}
+
+func (g goldDumpLedger) LedgerCheckpoint(context.Context) (store.LedgerCheckpoint, error) {
+	return g.cp, nil
 }
 
 func goldDump(t *testing.T, path string, st *memory.Store, n int) {
@@ -274,33 +219,34 @@ func TestPacketMemoryProfile(t *testing.T) {
 				}
 				return st, recs
 			}
-			// --file. A dump holds no checkpoint, so the command cannot make a checkpointed packet of one; "file-cp" adds a
-			// checkpoint to the loaded store, to show what the proofs cost beside the dump's own reading.
+			// --file. A dump holds no checkpoint, so the command cannot make a checkpointed packet of one; "file-cp" adds
+			// one, to show what the proofs cost beside the dump's own reading.
 			t.Run(fmt.Sprintf("n%d-file-%s", n, tag), func(t *testing.T) {
 				file := filepath.Join(t.TempDir(), "chain.jsonl")
 				src, hashes := fill(t)
 				goldDump(t, file, src, n)
+				var cp store.LedgerCheckpoint
+				if checkpointed {
+					goldCheckpoint(t, src, hashes, int64(n))
+					var err error
+					if cp, err = src.LedgerCheckpoint(context.Background()); err != nil {
+						t.Fatal(err)
+					}
+				}
 				src.Close()
-				src = nil
+				src, hashes = nil, nil
+				d, err := openDump(context.Background(), file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer d.Close()
 				m := meter(t, "file")
 				m.at("00-base")
-				recs, err := readJSONL(file)
-				if err != nil {
-					t.Fatal(err)
-				}
-				m.at("01-dump-parsed")
-				st, err := memory.Load(recs)
-				if err != nil {
-					t.Fatal(err)
-				}
-				defer st.Close()
-				m.at("02-dump-loaded")
-				runtime.KeepAlive(recs)
-				recs = nil
 				if checkpointed {
-					goldCheckpoint(t, st, hashes, int64(n))
+					goldMeasure(t, m, goldDumpLedger{d, cp})
+				} else {
+					goldMeasure(t, m, d)
 				}
-				goldMeasure(t, m, st)
 			})
 			// The memory store: 00-base holds the store's own copy of the chain.
 			t.Run(fmt.Sprintf("n%d-memory-%s", n, tag), func(t *testing.T) {

@@ -9,15 +9,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/packet"
 	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
 	"github.com/jfillman/clearance/internal/store/pg"
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -131,16 +132,21 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return fail(err)
 	}
 
-	var r store.Reader
+	// A hangup ends the job as an interrupt does (main), so nothing of the packet is left; under nohup it does not.
+	if !signal.Ignored(syscall.SIGHUP) {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, syscall.SIGHUP)
+		defer stop()
+	}
+	var r packet.Source
 	var sr store.SyncReader
 	if *file != "" {
-		recs, err := readJSONL(*file)
+		d, err := openDump(ctx, *file)
 		if err != nil {
 			return fail(err)
 		}
-		if r, err = memory.Load(recs); err != nil {
-			return fail(err)
-		}
+		defer d.Close()
+		r = d
 	} else {
 		opt, err := dbOptions()
 		if err != nil {
@@ -162,6 +168,7 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if err != nil {
 		return fail(err)
 	}
+	defer res.Close()
 	m, err := packet.Write(ctx, *out, res, strings.Split(*format, ","), signer)
 	if err != nil {
 		return fail(err)
@@ -244,7 +251,43 @@ func packetOSCAL(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	return 0
 }
 
-// readJSONL reads a chain dump, one record a line (blank lines skipped; lines split on "\n" only).
+// jsonlReader reads the records of a chain dump, one a line (blank lines skipped; lines split on "\n" only).
+type jsonlReader struct {
+	sc *bufio.Scanner
+	n  int64 // the records read
+}
+
+func newJSONLReader(r io.Reader) *jsonlReader {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), maxLine)
+	return &jsonlReader{sc: sc}
+}
+
+// next is the next record and the line it is on, which is good until the next call. It ends with io.EOF.
+func (j *jsonlReader) next() (rec store.Record, line []byte, err error) {
+	for j.sc.Scan() {
+		line = j.sc.Bytes()
+		if len(bytes.Trim(line, " \t\r")) == 0 {
+			continue
+		}
+		v, err := canon.Parse(line)
+		if err != nil {
+			return nil, nil, fmt.Errorf("record %d: %w", j.n, err)
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, nil, fmt.Errorf("record %d is not a JSON object", j.n)
+		}
+		j.n++
+		return m, line, nil
+	}
+	if err := j.sc.Err(); err != nil {
+		return nil, nil, err
+	}
+	return nil, nil, io.EOF
+}
+
+// readJSONL reads a whole chain dump.
 func readJSONL(path string) ([]store.Record, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -252,24 +295,80 @@ func readJSONL(path string) ([]store.Record, error) {
 	}
 	defer f.Close()
 	var out []store.Record
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), maxLine)
-	for sc.Scan() {
-		line := sc.Bytes()
-		if len(bytes.Trim(line, " \t\r")) == 0 {
-			continue
+	for j := newJSONLReader(f); ; {
+		r, _, err := j.next()
+		if err == io.EOF {
+			return out, nil
 		}
-		v, err := canon.Parse(line)
 		if err != nil {
-			return nil, fmt.Errorf("record %d: %w", len(out), err)
+			return nil, err
 		}
-		m, ok := v.(map[string]any)
-		if !ok {
-			return nil, fmt.Errorf("record %d is not a JSON object", len(out))
-		}
-		out = append(out, m)
+		out = append(out, r)
 	}
-	return out, sc.Err()
+}
+
+// dump is a chain dump read once from its start, so it may be a pipe. It holds no more than the records asked for, and
+// it has no ledger checkpoint and no attestations.
+type dump struct {
+	f    *os.File
+	j    *jsonlReader
+	stop func() bool
+}
+
+func openDump(ctx context.Context, path string) (*dump, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	// A pipe nobody writes to blocks the read; closing it is what ends that.
+	return &dump{f: f, j: newJSONLReader(f), stop: context.AfterFunc(ctx, func() { _ = f.Close() })}, nil
+}
+
+func (d *dump) Close() error {
+	d.stop()
+	return d.f.Close()
+}
+
+// Records gives the next records. A packet asks for them in order, which is the only order there is.
+func (d *dump) Records(ctx context.Context, from int64, limit int) ([]store.Record, error) {
+	if from != d.j.n {
+		return nil, fmt.Errorf("a dump is read in order: record %d was asked for, %d is next", from, d.j.n)
+	}
+	var out []store.Record
+	for len(out) < limit {
+		r, line, err := d.j.next()
+		if err == io.EOF {
+			break
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return nil, err
+		}
+		// The values are those of the canonical record, however the dump writes them.
+		c, err := canon.Canonical(r)
+		if err != nil {
+			return nil, fmt.Errorf("record %d: %w", d.j.n-1, err)
+		}
+		if !bytes.Equal(c, line) {
+			v, err := canon.Parse(c)
+			if err != nil {
+				return nil, fmt.Errorf("record %d: %w", d.j.n-1, err)
+			}
+			r = v.(map[string]any)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (d *dump) LedgerCheckpoint(context.Context) (store.LedgerCheckpoint, error) {
+	return store.LedgerCheckpoint{}, store.ErrNotFound
+}
+
+func (d *dump) Attestation(context.Context, string) (store.Attestation, error) {
+	return store.Attestation{}, store.ErrNotFound
 }
 
 func orDev(v string) string {

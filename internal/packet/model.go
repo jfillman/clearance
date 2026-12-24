@@ -46,7 +46,7 @@ type Params struct {
 	Version string
 	// Filtered are the per-rule counts of events the observation pipeline's noise rules dropped in the window
 	// (internal/observe/pipeline). A collector reports them in the noise-filtered check of its health records, which
-	// are in the chain: when Filtered is nil the packet sums those over its window (chainFiltered); counts the caller
+	// are in the chain: when Filtered is nil the packet sums those over its window (builder.filtered); counts the caller
 	// supplies are used as they are. Empty: the packet says nothing was reported, not that nothing was filtered.
 	Filtered []FilteredRule
 	// LogKeys and WitnessPolicy are the ledger's public verification material, when the job was given it: the

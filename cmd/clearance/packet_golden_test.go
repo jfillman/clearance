@@ -260,7 +260,7 @@ func goldOpenPG(t testing.TB, dsn string) (*pg.Store, *pg.Reader) {
 
 // goldFileReader is what packetRun does with --file. It is the one place here that knows how: a change that reads the
 // dump another way changes this function (TestPacketGoldenFileCommand runs the command itself).
-func goldFileReader(t testing.TB, recs []store.Record) store.Reader {
+func goldFileReader(t testing.TB, recs []store.Record) packet.Source {
 	t.Helper()
 	var b bytes.Buffer
 	for _, r := range recs {
@@ -275,16 +275,12 @@ func goldFileReader(t testing.TB, recs []store.Record) store.Reader {
 	if err := os.WriteFile(f, b.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	read, err := readJSONL(f)
+	d, err := openDump(context.Background(), f)
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := memory.Load(read)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(st.Close)
-	return st
+	t.Cleanup(func() { d.Close() })
+	return d
 }
 
 type goldCase struct {
@@ -495,13 +491,14 @@ func TestPacketGoldens(t *testing.T) {
 					_, vkey := goldKey(t, goldOrigin)
 					p.LogKeys = []string{vkey}
 				}
-				run := func(t *testing.T, r store.Reader, source string) []byte {
+				run := func(t *testing.T, r packet.Source, source string) []byte {
 					res, err := packet.Build(context.Background(), r, p)
 					if err != nil {
 						t.Fatal(err)
 					}
+					defer res.Close()
 					goldExpect(t, ch.name, res)
-					if c.cp != "" && source != "file" && (res.Packet.Verification.Ledger.State != "checkpointed" || len(res.Proofs) == 0) {
+					if c.cp != "" && source != "file" && (res.Packet.Verification.Ledger.State != "checkpointed" || res.Packet.Verification.Ledger.ProofsCarried == 0) {
 						t.Errorf("no checkpoint in the packet: %+v", res.Packet.Verification.Ledger)
 					}
 					man, dir := goldWrite(t, res, c, label+"."+source)
@@ -573,8 +570,9 @@ func TestPacketGoldenStreams(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if (size > 0) != (len(res.Proofs) > 0) {
-					t.Errorf("%d proofs with a checkpoint of %d", len(res.Proofs), size)
+				defer res.Close()
+				if n := res.Packet.Verification.Ledger.ProofsCarried; (size > 0) != (n > 0) {
+					t.Errorf("%d proofs with a checkpoint of %d", n, size)
 				}
 				man, dir := goldWrite(t, res, c, label+"."+source)
 				goldListsEveryFile(t, dir, man)
