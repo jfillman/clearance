@@ -44,6 +44,8 @@ verify-attestation` take them as `--certificate-identity` and `--certificate-oid
 | Image `clearance-witness` | `ghcr.io/<owner>/clearance-witness:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-slack` | `ghcr.io/<owner>/clearance-slack:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-grc` | `ghcr.io/<owner>/clearance-grc:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-extauthz` (the Envoy ext_authz adapter, beta) | `ghcr.io/<owner>/clearance-extauthz:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
+| Image `clearance-docs` (the docs MCP server, experimental) | `ghcr.io/<owner>/clearance-docs:vX.Y.Z` | `cosign verify`, as above | Stable (name and tag scheme) |
 | Image `clearance-vanta-mock` (a test double for the GRC push, for tests only) | `ghcr.io/<owner>/clearance-vanta-mock:vX.Y.Z` | `cosign verify`, as above | Internal |
 | Chart `clearance` | `oci://ghcr.io/<owner>/charts/clearance`, version `X.Y.Z` | `cosign verify ghcr.io/<owner>/charts/clearance@<digest>`; the digest is in the release notes and the signed image manifest | Stable (published values keys) |
 | Chart `clearance-argocd-agent` | `oci://ghcr.io/<owner>/charts/clearance-argocd-agent`, version `X.Y.Z` | `cosign verify` on the chart digest, as above | Stable (published values keys) |
