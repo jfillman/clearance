@@ -29,7 +29,8 @@ import (
 	"regexp"
 )
 
-// SuiteVersion names this assertion set. It changes when an assertion is added, removed or tightened; it is the
+// SuiteVersion names this assertion set. It changes when an existing role's assertion set changes (an assertion of it
+// added, removed or tightened); a new role (gate, SDK-4) does not change it, since a stamp names its role. It is the
 // value a provider's evidence record may carry as provider.conformance once the core can stamp it.
 const SuiteVersion = "clearance-conformance/v1"
 

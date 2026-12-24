@@ -165,8 +165,9 @@ func exampleFlow(t *testing.T, broken bool) gatetest.Flow {
 			_, err := env.Deploy(context.WithoutCancel(ctx), env.Artifact())
 			return err
 		}
-		if g.applied != nil {
-			if err := env.Outcome(context.WithoutCancel(ctx), *g.applied, observed); err != nil {
+		if g.applied != nil && !g.applied.Degraded { // a degraded apply's deploy.degraded report is in the outbox
+			if err := env.Runner.Outcome(context.WithoutCancel(ctx), gate.OutcomeReport{ChangeID: g.applied.ChangeID,
+				Description: &g.desc, Applied: true, Digest: observed}); err != nil {
 				return err
 			}
 		}

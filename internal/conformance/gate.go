@@ -173,7 +173,7 @@ func (h *harness) gateSupersede(ctx context.Context) {
 	const id, title = "gate.supersede-never-applied", "a superseded change is never applied"
 	old := h.changeAt("gt-superseded", 11, 2)
 	newer := h.changeAt("gt-superseding", 11, 2)
-	h.refusedAfter(ctx, old, id, title, func() error {
+	h.refusedAfter(ctx, old, id, title, func(changeID string) error {
 		var out struct {
 			State string `json:"state"`
 		}
@@ -182,8 +182,8 @@ func (h *harness) gateSupersede(ctx context.Context) {
 			"Authorization", "Bearer "+h.providerTok); err != nil {
 			return err
 		}
-		if c, err := h.storedChange(ctx, old.changeID); err != nil || c.State != gate.StateSuperseded {
-			return fmt.Errorf("the newer head did not supersede %s (%v)", old.changeID, err)
+		if c, err := h.storedChange(ctx, changeID); err != nil || c.State != gate.StateSuperseded {
+			return fmt.Errorf("the newer head did not supersede %s (%v)", changeID, err)
 		}
 		return nil
 	})

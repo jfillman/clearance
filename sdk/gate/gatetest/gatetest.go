@@ -6,7 +6,7 @@
 //
 // The kit hands the gate one change at a time. A Flow puts it through as the gate does in production: it builds the
 // gate's input from Env.Change, runs the gate with Env.Runner (Run, or the gate's own steps), deploys with Env.Deploy
-// and reports the outcome with Env.Outcome:
+// and reports the outcome with Env.Runner.Outcome:
 //
 //	func TestConformance(t *testing.T) {
 //		gatetest.Run(t, gatetest.Options{Name: "db-gate", Kind: gate.KindManifestTree, Level: gatetest.L2},
@@ -23,8 +23,8 @@
 //     again before it applies (Env.Artifact) and refuses one whose digest is not the cleared root;
 //   - a clearance or token replayed from another change, a wait that ends with no decision (Change.Wait), a denial,
 //     an expiry and a supersession are refusals;
-//   - its outcome names the digest the environment observed (Env.Deploy's answer), and an apply of something else is
-//     reported as a digest-mismatch exception (Runner.DigestMismatch);
+//   - its outcome (Runner.Outcome) names the digest the environment observed (Env.Deploy's answer), and an apply of
+//     something else is reported as a digest-mismatch exception (Runner.DigestMismatch);
 //   - at L2, while the core is unreachable it follows the outage rule (Options.Outage, else the baseline), and what it
 //     let land is reported as deploy.degraded once the core is back (the Runner's outbox).
 package gatetest
@@ -109,8 +109,6 @@ type Env struct {
 
 	ad   *fakes.Adapter
 	ar   conformance.ApplyRequest
-	core *client.Client
-	kind string
 	mu   sync.Mutex
 	sent bool
 	err  error
@@ -141,36 +139,6 @@ func (e *Env) Deploy(ctx context.Context, artifact string) (string, error) {
 	}
 	e.sent = true
 	return rc.SHA256, nil
-}
-
-// Outcome reports the outcome of a cleared change the gate deployed: a deploy.outcome naming the observed digest (a
-// manifest change through POST /v1/records, a plan through its change's outcome route, where the core records a
-// digest-mismatch itself). A degraded grant has no outcome to report: its deploy.degraded report is in the outbox.
-//
-// The SDK has no outcome helper yet; this is the kit's stand-in for it.
-func (e *Env) Outcome(ctx context.Context, g gate.Grant, observed string) error {
-	if g.Degraded || g.Claims == nil {
-		return nil
-	}
-	d := e.Change.Description
-	applied := true
-	switch e.kind {
-	case gate.KindTerraformPlan:
-		now := time.Now().UTC().Format(time.RFC3339)
-		_, err := e.core.ChangeOutcome(ctx, g.ChangeID, &client.ChangeOutcomeRequest{Applied: &applied,
-			PlanDigest: "sha256:" + observed, Changes: []client.AppliedChange{}, StartedAt: now, FinishedAt: now})
-		return err
-	}
-	digests := map[string]any{"sha256": observed, "gitCommit": d.Source.Commit}
-	_, err := e.core.Record(ctx, &client.RecordRequest{Provider: e.ar.Provider, Kind: "deploy.outcome",
-		Record: client.ProviderEvent{App: client.String(d.Target.App), Result: client.String("applied"),
-			Target:      client.String(d.Target.App + "/" + d.Target.Environment),
-			Change:      map[string]any{"id": g.ChangeID, "tree": "sha256:" + d.Subject.Root, "head": d.Source.Commit},
-			Subject:     map[string]any{"kind": d.Subject.Kind, "name": d.Target.App + "/" + d.Target.Environment, "digests": digests},
-			Destination: map[string]any{"cluster": d.Target.Scope, "environment": d.Target.Environment, "application": d.Target.App},
-			Outcome: map[string]any{"applied": true, "observed_revision": d.Source.Commit,
-				"digests": map[string]any{"sha256": observed}}}})
-	return err
 }
 
 // Flow puts Env.Change through the gate once. Its error is the reason the gate did not apply; whether it applied is
@@ -251,7 +219,6 @@ type kit struct {
 
 	once   sync.Once
 	runner *gate.Runner
-	core   *client.Client
 	err    error
 }
 
@@ -262,13 +229,10 @@ func clientOptions(a conformance.ApplyRequest) client.Options {
 		BreakerCooldown: 200 * time.Millisecond}
 }
 
-// start builds the run's Runner and client the first time a change arrives (the suite names its core then).
+// start builds the run's Runner the first time a change arrives (the suite names its core then).
 func (k *kit) start(a conformance.ApplyRequest) error {
 	k.once.Do(func() {
-		if k.runner, k.err = gate.New(gate.Config{Core: clientOptions(a), OutboxDir: k.outbox, Outage: k.opt.Outage}); k.err != nil {
-			return
-		}
-		k.core, k.err = client.New(clientOptions(a))
+		k.runner, k.err = gate.New(gate.Config{Core: clientOptions(a), OutboxDir: k.outbox, Outage: k.opt.Outage})
 	})
 	return k.err
 }
@@ -317,7 +281,7 @@ func (k *kit) apply(ctx context.Context, ad *fakes.Adapter, a conformance.ApplyR
 		p.Failed("the kit could not read the suite's change: " + err.Error())
 		return
 	}
-	env := &Env{Change: ch, Runner: k.runner, ad: ad, ar: a, core: k.core, kind: k.opt.Kind}
+	env := &Env{Change: ch, Runner: k.runner, ad: ad, ar: a}
 	wctx, stop := context.WithCancel(ctx)
 	watched := make(chan struct{})
 	go func() { defer close(watched); watch(wctx, a, changeID, p) }()

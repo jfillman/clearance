@@ -230,8 +230,8 @@ names the level the gate reached, L1 or L2, and `gatetest.Run` fails the test be
 The kit hands the gate one change at a time, as an `Env`, and a `Flow` puts it through the way the gate does in
 production: it builds the gate's input from `Env.Change` (the core's own description of the change, its provenance and
 the artifact), runs the gate with `Env.Runner` (the kit's Runner: the suite's core, an outbox that lasts the run,
-`Options.Outage`), deploys with `Env.Deploy` (which answers the digest the environment observed) and reports with
-`Env.Outcome`.
+`Options.Outage`), deploys with `Env.Deploy` (which answers the digest the environment observed) and reports the
+outcome with `Env.Runner.Outcome` ([Reports](#reports)).
 
 ```go
 func TestConformance(t *testing.T) {
@@ -245,8 +245,10 @@ func TestConformance(t *testing.T) {
 				defer cancel()
 			}
 			res, err := env.Runner.Run(ctx, g)
-			if err == nil && res.Applied {
-				err = env.Outcome(context.WithoutCancel(ctx), *res.Grant, g.observed)
+			if err == nil && res.Applied && !res.Grant.Degraded {
+				d := env.Change.Description
+				err = env.Runner.Outcome(context.WithoutCancel(ctx), gate.OutcomeReport{
+					ChangeID: res.Grant.ChangeID, Description: &d, Applied: true, Digest: g.observed})
 			}
 			return err
 		})
@@ -256,9 +258,8 @@ func TestConformance(t *testing.T) {
 What a gate must do to pass, beyond what `Runner.Run` already does: read its artifact again before it applies and
 refuse one whose digest is not the cleared root (`Env.Artifact` is the changed artifact when the suite changed it),
 report a `digest-mismatch` (`Runner.DigestMismatch`) when the environment observed another digest, and honour
-`Change.Wait`. The applied state is whether the flow called `Env.Deploy`. `Env.Outcome` is the kit's stand-in for an
-outcome helper this package does not have yet (a manifest change's `deploy.outcome` through `POST /v1/records`, a
-plan's through its outcome route).
+`Change.Wait`. The applied state is whether the flow called `Env.Deploy`. A change landed under the outage rule has
+no outcome to report: its `deploy.degraded` report is in the outbox.
 
 `sdk/gate/example/main_test.go` runs the example gate this way to L2 (`TestTheExampleGateConformance`), and a broken
 copy that deploys when its wait ends, which fails `gate.wait-timeout-not-a-decision` and reaches no level
