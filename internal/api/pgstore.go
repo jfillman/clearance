@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jfillman/clearance/internal/behaviour"
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
@@ -89,7 +90,7 @@ func (b *q) evidenceScope(v *Viewer) string {
 
 func (b *q) evidenceFilter(f EvidenceFilter) {
 	for _, c := range []struct{ field, v string }{{"task_id", f.Task}, {"session", f.Session}, {"agent", f.Agent},
-		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}} {
+		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace}} {
 		b.eq("e.record->>'"+c.field+"'", c.v)
 	}
 	if f.Installation != "" {
@@ -581,6 +582,9 @@ func (s *PG) ByPR(ctx context.Context, tools []string, f PRFilter, v *Viewer) ([
 	return s.records(ctx, with+"SELECT e.record::text, e.assurance FROM clearance_evidence e WHERE "+b.sql()+
 		" ORDER BY e.seq DESC LIMIT "+b.arg(MaxLimit), b.args)
 }
+
+// ChainSource is the reader itself: records and the ledger checkpoint.
+func (s *PG) ChainSource() behaviour.Source { return s.R }
 
 func (s *PG) Verify(ctx context.Context) (Verified, error) {
 	cp, err := s.R.Verify(ctx, nil)

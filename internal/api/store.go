@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/jfillman/clearance/internal/behaviour"
 	"github.com/jfillman/clearance/internal/store"
 )
 
@@ -23,6 +24,8 @@ const (
 // EvidenceFilter is the evidence list's and counts' filters; "" is unset.
 type EvidenceFilter struct {
 	Task, Session, Agent, Tool, Principal, Decision, Rule, App string
+	// Trace keeps the records whose claimed trace_id is it (OC-1; 32 lowercase hex).
+	Trace string
 	// Installation keeps the records of one GitHub App installation (principal app:<id>).
 	Installation string
 	// Coverage keeps the records whose coverage is one of these states (evidence.Coverage); empty is every record.
@@ -145,6 +148,9 @@ type Store interface {
 	ByPR(ctx context.Context, tools []string, f PRFilter, v *Viewer) ([]Record, error)
 	// Verify checks the whole chain from genesis.
 	Verify(ctx context.Context) (Verified, error)
+	// ChainSource is the whole chain for the behaviour report, which verifies it as it reads (unscoped: the route is
+	// the auditor's).
+	ChainSource() behaviour.Source
 	// Changes is up to limit of the gate's changes the viewer may see, by updated_at newest first, below after.
 	Changes(ctx context.Context, f ChangeFilter, v *Viewer, limit int, after string) ([]json.RawMessage, error)
 	// Change is one change's stored record (nil when there is none); the caller checks visibility.

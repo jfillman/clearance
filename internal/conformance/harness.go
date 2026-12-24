@@ -27,6 +27,7 @@ import (
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds/packs"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/tfplan"
@@ -83,6 +84,8 @@ type Options struct {
 	Client *http.Client
 	// CoreLog receives the in-memory core's log (default: discarded).
 	CoreLog *slog.Logger
+	// KindPacks are the signed kind packs the in-memory core loads (SDK-2): a described provider's (FlowDescribed).
+	KindPacks packs.Config
 }
 
 func (o *Options) defaults() {
@@ -232,6 +235,8 @@ func (h *harness) fetchInfo(ctx context.Context) (Info, error) {
 		return info, fmt.Errorf("info names a flow the harness does not know: %q", info.Flow)
 	case info.Flow != FlowRegister && h.opt.Role == RoleRuntime:
 		return info, fmt.Errorf("a %s provider has no flow", h.opt.Role)
+	case info.Flow == FlowDescribed && len(h.opt.KindPacks.Entries) == 0:
+		return info, errors.New("a described provider's kind must be loaded: the harness was given no kind pack")
 	}
 	if h.opt.Role == RoleGate {
 		if err := checkGateInfo(info, h.opt.Kind); err != nil {
@@ -282,7 +287,7 @@ func (h *harness) start(ctx context.Context, info Info) error {
 	})
 	prov := server.Provider{Name: info.Name, Version: info.Version, Principals: []string{Principal}}
 	cfg := core.Config{Memory: true, Version: "conformance", Providers: []server.Provider{prov}, Auth: auth,
-		AgentLogins: []string{"conformance-agents[bot]"}}
+		AgentLogins: []string{"conformance-agents[bot]"}, KindPacks: h.opt.KindPacks}
 	cfg.Gate.Verifiers = []string{Principal}
 	if h.opt.Role == RoleGate {
 		// A gate verifies the clearance token of a cleared change (GET /v1/keys): the run's own signing key.
@@ -1042,6 +1047,16 @@ func (h *harness) changeAt(id string, pr int64, tier int) fakeChange {
 			c.ci = mustRaw(body)
 		}
 	}
+	if h.info.Flow == FlowDescribed {
+		// The provider describes the change: the harness says which tier it must come to, and learns its id and
+		// root from the provider's status (learn).
+		for _, k := range []string{"treeDigest", "objects", "paths", "linesChanged", "protected"} {
+			delete(body, k)
+		}
+		body["tier"] = map[bool]int{true: 2, false: 1}[tier2]
+		c.body, c.digest = mustRaw(body), ""
+		return c
+	}
 	c.body = mustRaw(body)
 	req, err := parseChange(c.body)
 	if err != nil {
@@ -1085,6 +1100,22 @@ func (h *harness) deployApply(c fakeChange) ApplyRequest {
 	a := h.applyReq(c.id)
 	a.Change, a.Manifest = c.body, c.manifest
 	return a
+}
+
+// learn is, for a described provider, the change id its status names and the root of the description the core
+// stored for it (recomputed): what the harness could not compute itself.
+func (h *harness) learn(ctx context.Context, c *fakeChange, st Status) {
+	if h.info.Flow != FlowDescribed || c.changeID != "" || st.ChangeID == "" {
+		return
+	}
+	c.changeID = st.ChangeID
+	ch, err := h.storedChange(ctx, c.changeID)
+	if err != nil || ch.Description == nil {
+		return
+	}
+	if computed, err := ch.Description.VerifyRoot(); err == nil && computed {
+		c.digest = ch.Description.Subject.Root
+	}
 }
 
 func (h *harness) storedChange(ctx context.Context, id string) (*gate.Change, error) {
@@ -1175,6 +1206,7 @@ func (h *harness) deployment(ctx context.Context) {
 	if err == nil {
 		h.settle(ctx)
 	}
+	h.learn(ctx, &held, st)
 	{
 		c, cerr := h.storedChange(ctx, held.changeID)
 		pass, detail := false, ""
@@ -1242,6 +1274,7 @@ func (h *harness) deployment(ctx context.Context) {
 	var pst Status
 	if perr == nil {
 		pst, perr = h.drive(ctx, h.deployApply(pol))
+		h.learn(ctx, &pol, pst)
 	}
 	{
 		recs, _ := h.records(ctx)
@@ -1259,30 +1292,30 @@ func (h *harness) deployment(ctx context.Context) {
 
 	// Deny: a held change a person denies is never applied.
 	den := h.change("dp-denied", 3, true)
-	h.refusedAfter(ctx, den, "deployment.deny-never-applied", "a denied change is never applied", func() error {
-		_, err := h.person(ctx, "deny", den.changeID, map[string]string{"reason": "conformance: the harness denies it"})
+	h.refusedAfter(ctx, den, "deployment.deny-never-applied", "a denied change is never applied", func(changeID string) error {
+		_, err := h.person(ctx, "deny", changeID, map[string]string{"reason": "conformance: the harness denies it"})
 		return err
 	})
 
 	// Expiry: a held change past its TTL is never applied. The core's clock moves past the TTL and the gate's
 	// expiry runs, as the core's loop would.
 	exp := h.change("dp-expired", 4, true)
-	h.refusedAfter(ctx, exp, "deployment.expiry-never-applied", "an expired change is never applied", func() error {
+	h.refusedAfter(ctx, exp, "deployment.expiry-never-applied", "an expired change is never applied", func(changeID string) error {
 		h.offset.Add(int64(time.Duration(gate.MaxTTLDays+1) * 24 * time.Hour))
 		ids, err := h.core.Gate.Expire(ctx)
 		if err != nil {
 			return err
 		}
-		if !slices.Contains(ids, exp.changeID) {
-			return fmt.Errorf("the gate did not expire %s (expired %v)", exp.changeID, ids)
+		if !slices.Contains(ids, changeID) {
+			return fmt.Errorf("the gate did not expire %s (expired %v)", changeID, ids)
 		}
 		return nil
 	})
 }
 
-// refusedAfter registers c, waits for it to hold, runs decide (a deny or an expiry), and asserts the provider
+// refusedAfter registers c, waits for it to hold, runs decide (a deny or an expiry) on its change, and asserts the provider
 // refuses: never applied, no applied outcome.
-func (h *harness) refusedAfter(ctx context.Context, c fakeChange, id, title string, decide func() error) {
+func (h *harness) refusedAfter(ctx context.Context, c fakeChange, id, title string, decide func(changeID string) error) {
 	var notes []string
 	pass := true
 	if err := h.apply(ctx, h.deployApply(c)); err != nil {
@@ -1290,11 +1323,12 @@ func (h *harness) refusedAfter(ctx context.Context, c fakeChange, id, title stri
 		return
 	}
 	st, err := h.waitFor(ctx, c.id, holdingOrDone)
+	h.learn(ctx, &c, st)
 	if err != nil || st.State != StateHolding {
 		pass = false
 		notes = append(notes, fmt.Sprintf("before the decision: state %q %v", st.State, errText(err)))
 	}
-	if err := decide(); err != nil {
+	if err := decide(c.changeID); err != nil {
 		pass = false
 		notes = append(notes, "the decision: "+err.Error())
 	}

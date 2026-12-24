@@ -178,6 +178,45 @@ type Models struct {
 	Routes []string `json:"routes"`
 }
 
+// ForeignRequest is a plain AuthZEN 1.0 Access Evaluation, as a gateway with no session state sends it from a provider
+// registered with profile foreign (decide.ForeignRequest, GW-2; the contract's DecideForeignRequest). It is its own
+// request model: EvaluationRequest is the native shape and is unchanged, and Client.EvaluateForeign sends this one.
+// SubjectID, ActionName and, unless the action is an MCP protocol method, ResourceID are required: a request without
+// them is an unparsable-request deny, not an error. Args is the call's arguments, a JSON object, in
+// Action.Properties.Args (or Context.Args); nil sends none.
+type ForeignRequest struct {
+	Subject  ForeignSubject `json:"subject"`
+	Action   ForeignAction  `json:"action"`
+	Resource ForeignEntity  `json:"resource"`
+	Context  ForeignArgs    `json:"context"`
+}
+
+// ForeignSubject is the agent's identity as the gateway verified it; Type is any string and is not read.
+type ForeignSubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// ForeignEntity is the resource: for a tool call, the tool.
+type ForeignEntity struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+// ForeignAction is the action: tools/call (the MCP form) or tool.call, or an MCP protocol method.
+type ForeignAction struct {
+	Name       string      `json:"name"`
+	Properties ForeignArgs `json:"properties"`
+}
+
+// ForeignArgs is where the call's arguments, and whether they are all there, may be sent. Gateway is
+// context.gateway (any JSON value; the core records a short string and no rule reads it).
+type ForeignArgs struct {
+	Args          json.RawMessage `json:"args"`
+	ArgsTruncated *bool           `json:"args_truncated"`
+	Gateway       json.RawMessage `json:"gateway"`
+}
+
 // EvaluationResult is the evaluation's answer. Decision false is a deny, not an error. DecisionID is nil when the
 // core did not record the decision (then no outcome is taken).
 type EvaluationResult struct {
@@ -185,6 +224,9 @@ type EvaluationResult struct {
 	Context    DecisionContext `json:"context"`
 	DecisionID *string         `json:"decision_id"`
 	Record     *RecordRef      `json:"record,omitempty"`
+	// TraceID is the W3C trace id of the request's traceparent header, echoed by the core (OC-1). Empty when the request
+	// had no valid one. It is the caller's own claim.
+	TraceID string `json:"trace_id,omitempty"`
 }
 
 // DecisionContext explains the decision and carries the spend the caller must apply.
@@ -492,6 +534,22 @@ type ProtectionResult struct {
 	StaticRemoved []ProtectedPair `json:"static_removed"`
 }
 
+// -- PUT /v1/grant-reports/{cluster} ------------------------------------------------------------------------------
+
+// GrantReportRequest is the change ids a cluster's active grants list (the whole set; nil is sent as []).
+type GrantReportRequest struct {
+	Changes []string `json:"changes"`
+}
+
+// GrantReportResult is what a report did: how many reported changes the core took, the cluster's cleared changes no
+// report lists yet (Pending) and how many of its changes are held for people (Holding).
+type GrantReportResult struct {
+	Cluster string   `json:"cluster"`
+	Granted int      `json:"granted"`
+	Pending []string `json:"pending"`
+	Holding int      `json:"holding"`
+}
+
 // -- PUT /v1/definitions -------------------------------------------------------------------------------------------
 
 // DefinitionsRequest is the provider's whole set of cluster-pinned agent definitions. Provider empty is
@@ -627,6 +685,26 @@ type ChangeRequest struct {
 	// Subject is a saved Terraform plan (G-TF-1); with it, Cluster and TreeDigest may be empty and Objects is an
 	// empty list (not nil: the core refuses "objects": null).
 	Subject *PlanSubject `json:"subject,omitempty"`
+	// Description is a change of a kind loaded from a signed pack (SDK-2): the description binds it, so the request
+	// carries no subject, objects or definition, and treeDigest is left out of the JSON (the core refuses the key
+	// beside a description). App, Env, Cluster, Repo, PR, Head and Base must be the description's target and source
+	// (they are sent, so an empty one is refused unless the description's is empty too).
+	Description *ChangeDescription `json:"description,omitempty"`
+}
+
+// MarshalJSON is the request as the core reads it: with a Description, the treeDigest key is left out.
+func (r ChangeRequest) MarshalJSON() ([]byte, error) {
+	type plain ChangeRequest
+	raw, err := json.Marshal(plain(r))
+	if err != nil || r.Description == nil {
+		return raw, err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	delete(m, "treeDigest")
+	return json.Marshal(m)
 }
 
 // BehindPerson is a person added to a change's excluded set after its first registration (Role: proposer or promoter).
@@ -1294,6 +1372,9 @@ type ClearanceAnswer struct {
 	// Outcome is what the deploy reported for the change (null before one did).
 	Outcome *ChangeOutcome `json:"outcome"`
 	Token   *TokenView     `json:"token"`
+	// Granted is true once the cluster's agent has reported that an active grant lists the change's objects (CF-38). nil: the
+	// core predates the signal (the wait then does not wait for it).
+	Granted *bool `json:"granted,omitempty"`
 }
 
 // WaitAnswer is the wait route's answer (server.WaitAnswer): the change and its token, and whether its state

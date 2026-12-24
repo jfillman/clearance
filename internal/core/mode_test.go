@@ -242,7 +242,7 @@ var recorderSafe = map[string]bool{"healthz": true, "getVersion": true, "readyz"
 	"publishTargets": true, "getClearance": true, "waitClearance": true, "listBreakglass": true, "getLedgerKeys": true,
 	"getLedgerVKeys": true, "rotateLedgerKey": true, "reviewDefinition": true, "publishPacket": true, "deliverPacket": true,
 	"revokeDelivery": true, "revokeRecipientKey": true, "listStatements": true,
-	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true,
+	"revokeStatement": true, "getPacket": true, "getPacketSample": true, "acceptReceipt": true, "reportProtection": true, "reportGranted": true,
 	"getProtection": true}
 
 func TestEveryRouteIsClassifiedForTheRecorder(t *testing.T) {

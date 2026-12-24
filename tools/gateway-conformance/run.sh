@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# The gateway conformance test (GW-4, ADR 0009): the core, clearance-extauthz and agentgateway in front of a sample MCP
+# server, on a kind cluster that kubectl already points at (.github/workflows/gateway-conformance.yaml makes one). It
+# proves that an MCP handshake completes, that an allowed tools/call runs and is recorded, that a refused one is denied
+# with the rule id and recorded, and that a call is denied while the core (or the adapter) is scaled to zero; and it
+# measures the decision latency. docs/core/extauthz.md says how to run it locally.
+#
+# The images clearance:ci and clearance-extauthz:ci (IMAGE_TAG) must already be loaded into the cluster.
+# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$here/../..
+ns=clearance
+test_ns=clearance-gw4
+IMAGE_TAG=${IMAGE_TAG:-ci}
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+fail=0
+out=$(mktemp)
+
+dump() {
+  echo "::group::diagnostics"
+  kubectl get pods,svc,networkpolicy -A -o wide || true
+  kubectl -n "$ns" describe pods || true
+  kubectl -n "$ns" logs deploy/clearance-core --tail=100 || true
+  kubectl -n "$ns" logs deploy/clearance-api --tail=50 || true
+  kubectl -n "$ns" logs deploy/clearance-extauthz --tail=100 || true
+  kubectl -n "$test_ns" describe pods || true
+  kubectl -n "$test_ns" logs deploy/agentgateway --tail=100 || true
+  kubectl -n "$test_ns" logs deploy/sample-mcp --tail=50 || true
+  echo "::endgroup::"
+}
+trap 'rc=$?; rm -f "$out"; if [ $rc -ne 0 ]; then dump; fi' EXIT
+
+kubectl create namespace "$ns"
+kubectl create namespace "$test_ns"
+# A random password, never printed.
+pw=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
+kubectl -n "$ns" create secret generic clearance-db-password --from-literal=password="$pw" >/dev/null
+kubectl -n "$ns" create secret generic clearance-db \
+  --from-literal=uri="postgres://clearance:${pw}@postgres.${ns}.svc:5432/clearance?sslmode=disable" >/dev/null
+unset pw
+kubectl -n "$ns" create configmap clearance-gw4-agents --from-file=demo-agent.yaml="$here/agent.yaml"
+kubectl -n "$ns" apply -f "$root/tools/chart-install-test/postgres.yaml"
+kubectl -n "$ns" rollout status deploy/postgres --timeout=180s
+
+helm install clearance "$root/charts/clearance" -n "$ns" -f "$here/values.yaml" \
+  --set image.repository=clearance --set image.tag="$IMAGE_TAG" --set image.pullPolicy=Never \
+  --set extauthz.image.repository=clearance-extauthz --set extauthz.image.tag="$IMAGE_TAG" \
+  --wait --timeout 5m
+
+kubectl -n "$test_ns" create configmap scripts --from-file="$here/client.py" --from-file="$here/mcp_server.py"
+config=$(sed "s|\${EXTAUTHZ}|clearance-extauthz.${ns}.svc:9191|" "$here/agentgateway.yaml")
+kubectl -n "$test_ns" create configmap agentgateway --from-literal=config.yaml="$config"
+kubectl -n "$test_ns" apply -f "$here/workloads.yaml"
+kubectl -n "$test_ns" rollout status deploy/sample-mcp --timeout=180s
+kubectl -n "$test_ns" rollout status deploy/agentgateway --timeout=180s
+kubectl -n "$test_ns" wait --for=condition=Ready pod/client --timeout=180s
+
+phase() {
+  echo "== $1"
+  kubectl -n "$test_ns" exec client -- python3 /scripts/client.py "$1" | tee -a "$out" || fail=1
+}
+
+# scale <component> <replicas>: and wait until that many of its pods exist.
+scale() {
+  kubectl -n "$ns" scale "deploy/clearance-$1" --replicas="$2"
+  if [ "$2" = 0 ]; then
+    kubectl -n "$ns" wait --for=delete pod -l "app.kubernetes.io/component=$1" --timeout=120s
+  else
+    kubectl -n "$ns" rollout status "deploy/clearance-$1" --timeout=180s
+  fi
+}
+
+phase handshake
+phase allowed
+phase refused
+scale core 0
+phase core-down
+scale core 1
+phase recovered
+scale extauthz 0
+phase adapter-down
+scale extauthz 2
+phase latency
+phase verify
+
+{
+  echo "### Gateway conformance (agentgateway)"
+  echo
+  # The latency table the client printed after its SUMMARY line, then every check.
+  awk '/^SUMMARY$/ {t=1; next} t && /^\|/ {print; next} {t=0}' "$out"
+  echo
+  echo '```'
+  grep -E '^(PASS|FAIL) ' "$out" || true
+  echo '```'
+} >> "$summary"
+
+# Nothing passed means nothing ran.
+grep -q '^PASS ' "$out" || fail=1
+exit "$fail"

@@ -80,15 +80,16 @@ type Options struct {
 
 // Server is the read API. Build it with New.
 type Server struct {
-	opt        Options
-	log        *slog.Logger
-	handler    http.Handler
-	hub        *hub
-	verify     *verifier     // nil: no attestation trust configured
-	mapSem     chan struct{} // MaxConcurrentMapReads: a Map read holds one reader connection per statement
-	covSem     chan struct{} // Options.CoverageConcurrency: coverage computations in flight
-	covC       *covCache
-	covWaiters atomic.Int64 // coverage reads waiting for a slot
+	opt          Options
+	log          *slog.Logger
+	handler      http.Handler
+	hub          *hub
+	verify       *verifier     // nil: no attestation trust configured
+	behaviourSem chan struct{} // one behaviour report at a time: each reads the whole chain
+	mapSem       chan struct{} // MaxConcurrentMapReads: a Map read holds one reader connection per statement
+	covSem       chan struct{} // Options.CoverageConcurrency: coverage computations in flight
+	covC         *covCache
+	covWaiters   atomic.Int64 // coverage reads waiting for a slot
 }
 
 // New builds the server.
@@ -105,7 +106,8 @@ func New(opt Options) (*Server, error) {
 	if opt.CoverageConcurrency <= 0 {
 		opt.CoverageConcurrency = DefaultCoverageConcurrency
 	}
-	s := &Server{opt: opt, covSem: make(chan struct{}, opt.CoverageConcurrency), covC: &covCache{ttl: opt.CoverageCacheTTL}, log: opt.Log, hub: newHub(opt.Store, opt.StreamPoll, opt.Log), verify: newVerifier(opt.Attest), mapSem: make(chan struct{}, MaxConcurrentMapReads)}
+	s := &Server{opt: opt, covSem: make(chan struct{}, opt.CoverageConcurrency), covC: &covCache{ttl: opt.CoverageCacheTTL}, log: opt.Log, hub: newHub(opt.Store, opt.StreamPoll, opt.Log), verify: newVerifier(opt.Attest), mapSem: make(chan struct{}, MaxConcurrentMapReads),
+		behaviourSem: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	for _, rt := range Routes() {
 		if rt.serve == nil {

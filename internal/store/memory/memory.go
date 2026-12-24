@@ -917,6 +917,30 @@ func (t *tx) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	return t.changesWhere(func(c store.Change) bool { return c.State == "holding" })
 }
 
+func (s *Store) CountHolding(ctx context.Context, cluster string) (int, error) {
+	held, err := s.ChangesHolding(ctx)
+	return countCluster(held, cluster), err
+}
+
+func (t *tx) CountHolding(ctx context.Context, cluster string) (int, error) {
+	held, err := t.ChangesHolding(ctx)
+	return countCluster(held, cluster), err
+}
+
+// countCluster is how many of cs name cluster in their record.
+func countCluster(cs []store.Change, cluster string) int {
+	n := 0
+	for _, c := range cs {
+		var r struct {
+			Cluster string `json:"cluster"`
+		}
+		if json.Unmarshal(c.Record, &r) == nil && r.Cluster == cluster {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *Store) ChangesUndelivered(ctx context.Context) ([]store.Change, error) {
 	return s.changesWhere(store.Undelivered)
 }

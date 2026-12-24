@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jfillman/clearance/internal/behaviour"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,7 +132,7 @@ func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 
 func (m *memStore) matches(r Record, f EvidenceFilter) bool {
 	for field, want := range map[string]string{"task_id": f.Task, "session": f.Session, "agent": f.Agent,
-		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App} {
+		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace} {
 		if want == "" {
 			continue
 		}
@@ -542,6 +544,22 @@ func (m *memStore) ByPR(_ context.Context, tools []string, f PRFilter, v *Viewer
 		}
 	}
 	return out, m.fail
+}
+
+func (m *memStore) ChainSource() behaviour.Source { return memChain{m} }
+
+type memChain struct{ m *memStore }
+
+func (c memChain) Records(_ context.Context, from int64, limit int) ([]store.Record, error) {
+	c.m.mu.RLock()
+	defer c.m.mu.RUnlock()
+	var out []store.Record
+	for i := from; i < int64(len(c.m.recs)) && len(out) < limit; i++ {
+		rec := maps.Clone(c.m.recs[i])
+		delete(rec, "assurance")
+		out = append(out, rec)
+	}
+	return out, c.m.fail
 }
 
 func (m *memStore) Verify(context.Context) (Verified, error) {

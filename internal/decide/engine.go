@@ -22,7 +22,8 @@ import (
 
 // Engine decides. It is safe for concurrent use; Decide is a pure function of its request and the policy in force.
 // The policy is compiled once per bundle version (New) and replaced whole when a degraded bundle's source answers
-// (Reload): every call works on one compiled policy from start to end.
+// (Reload): every call works on one compiled policy from start to end. A caller that makes more than one call for
+// one request takes a Snapshot and makes them all on it.
 type Engine struct {
 	cur  atomic.Pointer[engine]
 	core BundleData
@@ -99,6 +100,13 @@ func (e *Engine) Degraded() []*Bundle {
 
 func (e *Engine) get() *engine { return e.cur.Load() }
 
+// Snapshot is one compiled policy. A Reload does not change it, so what its methods say agrees with what its Decide
+// does.
+type Snapshot struct{ *engine }
+
+// Snapshot is the policy in force now.
+func (e *Engine) Snapshot() Snapshot { return Snapshot{e.get()} }
+
 // Policy names what decides: the core and every bundle, the digest over all of it, and each bundle's own version
 // and state.
 func (e *Engine) Policy() PolicyRef { return e.get().Policy() }
@@ -139,9 +147,7 @@ func (e *Engine) Decide(ctx context.Context, req *EvaluationRequest) *Evaluation
 // method, which the caller has checked with ProtocolMethod. It is decided as a tier 0 call that every agent may make,
 // by the same rules as any call, so a tripwire or a bundle's expression that names the method still denies it.
 func (e *Engine) DecideProtocol(ctx context.Context, req *EvaluationRequest) *EvaluationResponse {
-	r := *req
-	r.protocol = true
-	return e.get().Decide(ctx, &r)
+	return e.get().DecideProtocol(ctx, req)
 }
 
 // EvaluateActivation runs the rules over a raw activation (engine.EvaluateActivation).
@@ -154,10 +160,17 @@ func (e *Engine) Trace(ctx context.Context, req *EvaluationRequest) []RuleVerdic
 	return e.get().Trace(ctx, req)
 }
 
-// RecordFields are the record fields for a decision (engine.RecordFields). Call it with the response Decide gave:
-// a Reload between the two can only change the recorded `app`, never the decision.
+// RecordFields are the record fields for a decision (engine.RecordFields). Call it with the response Decide gave,
+// both on one Snapshot: on the Engine, a Reload between the two changes the recorded `app`.
 func (e *Engine) RecordFields(req *EvaluationRequest, resp *EvaluationResponse) store.Event {
 	return e.get().RecordFields(req, resp)
+}
+
+// DecideProtocol is Engine.DecideProtocol on this policy.
+func (e *engine) DecideProtocol(ctx context.Context, req *EvaluationRequest) *EvaluationResponse {
+	r := *req
+	r.protocol = true
+	return e.Decide(ctx, &r)
 }
 
 // Policy names what decides: the core and every bundle, the digest over all of it, and each bundle's own version.
