@@ -295,3 +295,23 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		}
 	}
 }
+
+// 1.0 is 1 in a row's condition, whatever the attr or fact is called.
+func TestARowsConditionTakesAWholeNumberAsWritten(t *testing.T) {
+	for _, name := range []string{"rows", "description", "attrs", "subjectSchema"} {
+		m := pack()
+		delete(m, "itemRules")
+		delete(m, "changeRules")
+		m["tests"] = []any{}
+		m["rows"] = []any{map[string]any{"name": "r", "when": map[string]any{"fact": map[string]any{name: json.Number("1.0")}}, "tier": 3}}
+		raw, _ := json.Marshal(m)
+		c, err := Parse(raw)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if got, ok := literal(c.Format().Rows[0].When.Fact[name]); !ok || got != "1" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
