@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -62,14 +61,7 @@ func TestMetricsHandlerServesRuntimeAndVerifyGauges(t *testing.T) {
 
 // Run opens the metrics listener only when asked, and the service port does not serve /metrics.
 func TestRunServesMetricsOnlyWhenAsked(t *testing.T) {
-	free := func() string {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer l.Close()
-		return l.Addr().String()
-	}
+	opened := recordListeners(t)
 	run := func(metrics string) (string, func()) {
 		ctx, cancel := context.WithCancel(context.Background())
 		addr, done := make(chan string, 1), make(chan error, 1)
@@ -95,11 +87,10 @@ func TestRunServesMetricsOnlyWhenAsked(t *testing.T) {
 		}
 		return "", nil
 	}
-	off := free()
+	// Off: the service's listener is the only one Run opens.
 	svc, stop := run("")
-	if c, err := net.DialTimeout("tcp", off, 300*time.Millisecond); err == nil {
-		c.Close()
-		t.Error("a listener exists with the metrics listener off")
+	if got := opened(); len(got) != 1 || got[0] != svc {
+		t.Errorf("listeners with the metrics listener off: %v, want only %s", got, svc)
 	}
 	if r, err := http.Get("http://" + svc + "/metrics"); err == nil {
 		r.Body.Close()
@@ -109,9 +100,15 @@ func TestRunServesMetricsOnlyWhenAsked(t *testing.T) {
 	}
 	stop()
 
-	m := free()
-	svc, stop = run(m)
+	before := len(opened())
+	svc, stop = run("127.0.0.1:0")
 	defer stop()
+	got := opened()[before:]
+	// The metrics listener opens after the service's and before the core is built.
+	if len(got) != 2 || got[0] != svc || got[1] == svc {
+		t.Fatalf("listeners with the metrics listener on: %v (the service's is %s)", got, svc)
+	}
+	m := got[1]
 	r, err := http.Get("http://" + m + "/metrics")
 	if err != nil {
 		t.Fatal(err)
