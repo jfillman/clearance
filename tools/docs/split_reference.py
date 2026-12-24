@@ -1,22 +1,27 @@
 #!/usr/bin/env python3
-"""Split docs/gate.md and docs/core.md into folders of pages, map their old anchors, and prove nothing was lost
-(work package DOC-6, decision D-2).
+"""Split long docs pages into folders of pages, map their old anchors, and prove nothing was lost (work packages DOC-6
+and DOC-14, decision D-2).
 
-  split_reference.py split    cut the two old pages (read from --old-ref) into docs/gate/*.md and docs/core/*.md.
-                              A page that already exists keeps its front matter; only its body is rewritten.
+  split_reference.py split [NAME ...]  cut old pages (each read from its commit in OLD_REFS) into docs/NAME/*.md.
+                              A page that already exists keeps its front matter; only its body is rewritten. With no
+                              NAME, every page that is not FROZEN.
   split_reference.py anchors  write docs/javascripts/reference-anchors.js: every anchor of the old pages mapped to
-                              the new page and anchor, read from the old pages (--old-ref) and the new ones.
+                              the new page and anchor, read from the old pages and the new ones.
   split_reference.py links    rewrite links into the old anchors in the other docs pages to the new pages.
-  split_reference.py words    compare the old pages with the new: words per page, and every line that differs.
+  split_reference.py words [NAME ...]  compare the old pages with the new: words per page, and every line that differs.
+
+If an old page changes on main before its split merges: keep docs/NAME.md as the stub, set OLD_REFS[NAME] to the commit
+on main that has the change, then run `split NAME`, `anchors`, `links` and `skill_refs.py write`.
 
 Text is moved, not rewritten. The only changes the split makes: a title (H1) on each new page, headings promoted so a
 page's top heading is an H2, and link targets (one folder deeper, or a section that moved to another page).
-The plan below names each page by the line of the old file where each of its parts starts; a part runs to the next
-part's line. The split asserts the heading at every start line and that the parts tile the old file, so a plan that
-no longer matches the old file stops with a message.
+The plan below names each page by where each of its parts starts in the old file; a part runs to the next part's
+start, so a section added to the old file goes with the part before it. A start is a heading line written in full (it
+must be in the old file exactly once), or, for gate and core, a line number (the split asserts the heading there). The
+parts tile the old file, so a plan that no longer matches it stops with a message.
 
 Python standard library only.
-Usage: tools/docs/split_reference.py {split,anchors,links,words} [--old-ref REF]
+Usage: tools/docs/split_reference.py {split,anchors,links,words} [NAME ...]
 """
 import argparse
 import json
@@ -28,10 +33,20 @@ from collections import Counter
 from pathlib import Path
 
 DOCS = Path("docs")
-OLD_REF = "c1d9e75f"  # the commit the old pages are read from: the last one before the split
+# page: the commit its old text is read from, the last one on main before its split
+OLD_REFS = {
+    "gate": "c1d9e75f",
+    "core": "c1d9e75f",
+    "install-argocd-plugin": "1ce96c36",
+    "install": "1ce96c36",
+    "upgrade": "1ce96c36",
+    "observe-k8s": "1ce96c36",
+}
+# Pages whose split has merged and whose new pages have been edited since: splitting them again would undo the edits.
+FROZEN = ("gate", "core")
 MAX_WORDS = 6000
 
-# page: (file, title, [(line of the old file where a part starts, what the heading there starts with)])
+# page: (file, title, [(line of the old file where a part starts, what the heading there starts with) or heading line])
 GATE = [
     ("design", "The deployment gate: design and tiers", [
         (17, "# The deployment gate"), (36, "## What exists"), (49, "## Vocabulary"), (63, "## Tiers at the"),
@@ -89,7 +104,42 @@ CORE = [
         (1363, "## Workload authentication"), (1484, "## Signing key sets")]),
     ("store", "The Go core: the store, building and testing", [(1528, "## The store"), (1718, "## Building and testing")]),
 ]
-PLANS = {"gate": GATE, "core": CORE}
+ARGOCD_PLUGIN = [
+    ("sidecar", "Installing the Argo CD plugin: prerequisites, the sidecar and doctor", [
+        "# Installing the Argo CD plugin (`clearance-cmp`)"]),
+    ("settings", "The Argo CD plugin: settings, last-known-good and render limits", ["## Every setting"]),
+    ("operating", "The Argo CD plugin: metrics, gating, turning off and upgrades", [
+        "## Metrics and alerts (optional, off by default)", "## Upgrade and rollback"]),
+    ("troubleshooting", "The Argo CD plugin: troubleshooting", ["## Troubleshooting"]),
+]
+
+INSTALL = [
+    ("chart", "Installing Clearance: the chart, sizing and operation", [
+        "# Installing Clearance", "## The clearance token signing key"]),
+    ("values", "Chart values: image, callers, identities and database", ["## Every value"]),
+    ("values-workloads", "Chart values: workloads, the ledger, network and routes", ["### Workloads"]),
+]
+
+UPGRADE = [
+    ("how-upgrades-work", "Upgrading Clearance: how upgrades work", [
+        "# Upgrading, rolling back and version skew", "## Adding a migration"]),
+    ("settings-and-names", "Upgrading: chart value renames and vocabulary settings", [
+        "## Chart value renames", "## Argo CD provider: the three vocabulary settings"]),
+    ("restore-and-recover", "Upgrading: restoring a backup and recovering from chain-suspect", [
+        "## Restoring from a backup"]),
+    ("notes-by-release", "Upgrading: notes for each release", [
+        "## 0.69.1: the change id covers the app, environment and cluster"]),
+]
+
+OBSERVE_K8S = [
+    ("collector", "The Kubernetes audit collector: what it does and how to run it", [
+        "# The Kubernetes audit collector", "## The health check, and what a pod cannot read", "## The audit policy"]),
+    ("design", "The Kubernetes audit collector: design choices", ["## Design choices"]),
+    ("openshift", "The Kubernetes audit collector on OpenShift", [
+        "## OpenShift: audit through the cluster log forwarder (OS-8)"]),
+]
+PLANS = {"gate": GATE, "core": CORE, "install-argocd-plugin": ARGOCD_PLUGIN, "install": INSTALL, "upgrade": UPGRADE,
+         "observe-k8s": OBSERVE_K8S}
 # The few edits to the moved text that the split makes (the rest is moved as it was): (page, old text, new text).
 # Both are checked against the code at VERSION: the status line (admission, the grant-expiry webhook, exceptions and
 # outcome records are built) and the tier 1 line limit (internal/gate/classify.go: tier 1 holds while the lines are
@@ -102,8 +152,9 @@ EDITS = [
 ]
 
 
-def old_lines_of(name, ref):
-    out = subprocess.run(["git", "show", "%s:docs/%s.md" % (ref, name)], check=True, capture_output=True, text=True)
+def old_lines_of(name):
+    out = subprocess.run(["git", "show", "%s:docs/%s.md" % (OLD_REFS[name], name)], check=True, capture_output=True,
+                         text=True)
     return out.stdout.split("\n")
 
 
@@ -157,13 +208,31 @@ def front_matter_split(text):
     return [], lines
 
 
+def plan_of(name, old):
+    """PLANS[name] with every part as (line number, what the heading there starts with)."""
+    heads = [i + 1 for i, _, _ in heading_lines(old)]
+    out = []
+    for fn, title, parts in PLANS[name]:
+        found = []
+        for part in parts:
+            if isinstance(part, str):
+                at = [ln for ln in heads if old[ln - 1].rstrip() == part]
+                if len(at) != 1:
+                    sys.exit("%s.md: the heading %r is in the old page %d times, not once" % (name, part, len(at)))
+                part = (at[0], part)
+            found.append(part)
+        out.append((fn, title, found))
+    return out
+
+
 def check_plan(name, old):
     """{start line: end line (exclusive)} of every part, after checking the plan against the old file."""
+    plan = plan_of(name, old)
     heads = {i + 1 for i, _, _ in heading_lines(old)}
-    starts = sorted(s for _, _, parts in PLANS[name] for s, _ in parts)
+    starts = sorted(s for _, _, parts in plan for s, _ in parts)
     if len(set(starts)) != len(starts):
         sys.exit("%s.md: a part starts twice" % name)
-    for _, _, parts in PLANS[name]:
+    for _, _, parts in plan:
         for s, prefix in parts:
             if s not in heads or not old[s - 1].startswith(prefix):
                 sys.exit("%s.md: line %d is %r, but the plan expects a heading starting %r" % (name, s, old[s - 1][:60], prefix))
@@ -177,7 +246,7 @@ def check_plan(name, old):
 def owner_of_lines(name, old):
     bounds = check_plan(name, old)
     owner = {}
-    for fn, _, parts in PLANS[name]:
+    for fn, _, parts in plan_of(name, old):
         for s, _ in parts:
             for ln in range(s, bounds[s]):
                 owner[ln] = fn
@@ -199,7 +268,7 @@ def retarget(line, name, fn, maps):
         if path == "":
             dest = maps[name].get(frag)
             return target if dest in (None, fn) else "%s.md#%s" % (dest, frag)
-        if path in ("gate.md", "core.md"):
+        if path.endswith(".md") and path[:-3] in PLANS:
             other = path[:-3]
             dest = maps[other].get(frag) if frag else None
             if dest is None:
@@ -226,12 +295,16 @@ def part_shifts(parts, old):
 
 
 def cmd_split(args):
-    old = {n: old_lines_of(n, args.old_ref) for n in PLANS}
+    names = args.names or [n for n in PLANS if n not in FROZEN]
+    for name in names:
+        if name in FROZEN:
+            sys.exit("%s: its pages have been edited since the split (FROZEN); splitting again would undo that" % name)
+    old = {n: old_lines_of(n) for n in PLANS}
     maps = {n: old_anchor_pages(n, old[n]) for n in PLANS}
-    for name in PLANS:
+    for name in names:
         (DOCS / name).mkdir(exist_ok=True)
         owner, bounds = owner_of_lines(name, old[name])
-        for fn, title, parts in PLANS[name]:
+        for fn, title, parts in plan_of(name, old[name]):
             shifts = part_shifts(parts, old[name])
             moved = []
             for s, _ in sorted(parts):
@@ -285,14 +358,14 @@ def new_anchor_table(name, old):
 
 
 JS_HEAD = """/* Generated by tools/docs/split_reference.py anchors; do not edit.
-   gate.md and core.md were split into folders of pages (DOC-6, decision D-2). A link into one of the old anchors,
+   Long pages were split into folders of pages (DOC-6 and DOC-14, decision D-2). A link into one of the old anchors,
    /gate/#the-signed-grant-feed-c-10-built for one, opens the stub page; this maps the anchor to its new page and
    anchor and moves the reader there. With JavaScript off the stub lists the new pages. */
 (function () {
   "use strict";
   var MAP = """
 JS_TAIL = """;
-  var m = /\\/(gate|core)(\\/(index\\.html)?)?$/.exec(location.pathname);
+  var m = /\\/(PAGES)(\\/(index\\.html)?)?$/.exec(location.pathname);
   if (!m || !location.hash) return;
   var dest = (MAP[m[1]] || {})[decodeURIComponent(location.hash.slice(1))];
   if (!dest) return;
@@ -304,21 +377,21 @@ JS_TAIL = """;
 def cmd_anchors(args):
     out = {}
     for name in PLANS:
-        table = new_anchor_table(name, old_lines_of(name, args.old_ref))
+        table = new_anchor_table(name, old_lines_of(name))
         out[name] = {a: "%s/%s/#%s" % (name, fn, slug) for a, (fn, slug) in table.items()}
     Path("docs/javascripts").mkdir(exist_ok=True)
-    Path("docs/javascripts/reference-anchors.js").write_text(JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL)
+    Path("docs/javascripts/reference-anchors.js").write_text(JS_HEAD + json.dumps(out, indent=1, sort_keys=True) + JS_TAIL.replace("PAGES", "|".join(PLANS)))
     print("wrote docs/javascripts/reference-anchors.js: " + ", ".join("%s %d anchors" % (k, len(v)) for k, v in out.items()))
 
 
 def cmd_links(args):
-    old = {n: old_lines_of(n, args.old_ref) for n in PLANS}
+    old = {n: old_lines_of(n) for n in PLANS}
     maps = {n: old_anchor_pages(n, old[n]) for n in PLANS}
-    pat = re.compile(r"(\]\((?:\.\./|docs/)*)(gate|core)\.md#([^)\s]+)")
+    pat = re.compile(r"(\]\((?:\.\./|docs/)*)(%s)\.md#([^)\s]+)" % "|".join(PLANS))
     changed = 0
     for path in sorted(DOCS.rglob("*.md")) + [Path("README.md"), Path("register/README.md")]:
         rel = path.relative_to(DOCS) if path.is_relative_to(DOCS) else path
-        if rel.parts[0] in ("gate", "core") or str(rel) in ("gate.md", "core.md"):
+        if str(rel) in ["%s.md" % n for n in PLANS]:  # the stubs
             continue
         fence, out = False, []
         text = path.read_text()
@@ -363,8 +436,8 @@ def cmd_words(args):
                     ok = False
                     print("%s/%s.md: %d words, over %d" % (name, fn, n, MAX_WORDS))
         return 0 if ok else 1
-    for name in PLANS:
-        _, old_body = front_matter_split("\n".join(old_lines_of(name, args.old_ref)))
+    for name in args.names or PLANS:
+        _, old_body = front_matter_split("\n".join(old_lines_of(name)))
         new_body, sizes = [], []
         for fn, _, _ in PLANS[name]:
             text = (DOCS / name / (fn + ".md")).read_text()
@@ -388,9 +461,12 @@ def cmd_words(args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("command", choices=("split", "anchors", "links", "words"))
-    ap.add_argument("--old-ref", default=OLD_REF)
+    ap.add_argument("names", nargs="*", metavar="NAME", help="split, words: these old pages only")
     ap.add_argument("--sizes", action="store_true", help="words: only check the size of each page")
     args = ap.parse_args()
+    for name in args.names:
+        if name not in PLANS:
+            ap.error("unknown page %r (one of %s)" % (name, ", ".join(PLANS)))
     return {"split": cmd_split, "anchors": cmd_anchors, "links": cmd_links, "words": cmd_words}[args.command](args) or 0
 
 
