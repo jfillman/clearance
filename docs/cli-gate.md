@@ -226,7 +226,8 @@ readback:
   marks sensitive is compared by presence only: map it to `'present'` (`has(entry.password) ? dyn('present') : null`)
   **and** list its pointer in the configuration's `sensitive` (for example `sensitive: [/password]`). For a listed
   pointer, one under it or one that contains it, the gate refuses anything but `'present'` or `null` before anything
-  is sent or kept. The gate does not read the pack, so a sensitive field missing from `sensitive` rests on the mapping.
+  is sent or kept. The gate does not read the pack, so a sensitive field left off the list rests on the pack's mapping
+  and the core's refusal.
   The core is the second check: it refuses a digest for a sensitive field and an undeclared pointer (`DG-UNBOUND`).
 - **Values never leave the runner.** A readback's values are hashed on the runner at once; only digests are compared,
   kept (`--dir`/changes/`<id>`.inventory.json, `--dir`/drift) or sent.
@@ -260,7 +261,8 @@ readback:
   first run records a baseline; each later run folds the changes applied since the baseline over it and records what
   none explains as one `drift` exception, then keeps the readback as the new baseline, so the same difference is
   never counted twice. The baseline is local while this is experimental; no chain record holds it.
-- **Not built.** The packet does not yet list which fields were value-checked, presence-only or not value-checked.
+- **Not built.** The evidence packet does not show applied values yet: it does not say which fields were value-checked,
+  presence-only or not checked.
 
 ## What is not built
 
