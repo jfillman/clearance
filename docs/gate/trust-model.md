@@ -92,18 +92,18 @@ Where each command checks:
   never sees a held change cleared: a change held for people (exit 3) is not checked by `register`. The GitHub App's
   deployment protection rule, which runs in the core, decides it later, and the gate's pin does not reach that answer.
 
-## What a pin does not stop: a blocked answer
+## When the core does not answer
 
-A pin or a required token stops a **false** answer: a `cleared` that the pinned key did not sign. It does not stop a
-**blocked** one. When the core cannot be reached, there is no token to check, and the outage policy decides:
+While the core cannot be reached there is no token to check. The baseline [outage policy](../gate-sdk.md#the-outage-rule)
+lets an SDK gate (`Run`) apply tiers 0 and 1 and record them. It goes by the tier the core last gave, and no signature
+covers that: something in the path that can answer for the core and then stop answering could name a low tier.
 
-- **An SDK gate (`Run`) lets tiers 0 and 1 through and records them** (`deploy.degraded`), and holds tiers 2 and 3. This
-  is the approved [outage policy](../gate-sdk.md#the-outage-rule), and a pin or `Config.RequireToken` does not change it. A
-  change the core never answered for has no known tier and is held.
-- The tier it uses is the one the core last gave, and no signature covers it. So something in the path that can answer
-  for the core and then stop answering could name a low tier and have an SDK gate apply the change, recorded.
-- **A gate that must hold every tier in an outage should use `clearance gate`** ([cli-gate.md](../cli-gate.md)), which
-  lands nothing without an answer. An SDK gate can also set `Config.Outage` to `hold` for tiers 0 and 1.
+- **With a pin or `Config.RequireToken`, an SDK gate holds every tier** until the core answers with a token that
+  verifies. `New` refuses a `Config.Outage` that says `allow-and-record` beside either one.
+- **With neither**, tiers 0 and 1 still go through and are recorded (`deploy.degraded`), and tiers 2 and 3 hold.
+- The CLI gates land nothing without an answer, whatever the options.
+
+The cost is availability: a pinned SDK gate stops applying low-tier changes for as long as the core is down.
 
 ## Getting the pin
 

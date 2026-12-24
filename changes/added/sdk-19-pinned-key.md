@@ -12,4 +12,6 @@
   the token is not pinned or required. `sdk/gate` (Beta API change): `Config.TrustedKeys`, `TrustedThumbprints` and
   `RequireToken`, `LoadTrustedKeys`, `Runner.Pinned`, `Runner.RequireToken`, `ErrUnpinnedKey` and `ErrNoToken`;
   `VerifyFeed` follows the pin too, and `VerifyToken` checks tokens of kinds loaded from a pack (bound to their root as
-  `tree_root`) instead of refusing them.
+  `tree_root`) instead of refusing them. With a pin or `RequireToken`, `Run` holds every tier while the core is
+  unreachable, tiers 0 and 1 included, and `New` refuses a `Config.Outage` of `allow-and-record`: the tier is the core's
+  unsigned word.

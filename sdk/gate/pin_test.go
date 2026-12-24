@@ -351,33 +351,180 @@ func unsigned(t *testing.T, raw []byte) []byte {
 	return out
 }
 
-// A pin stops a false answer, not a blocked one (docs/gate/trust-model.md): when the core cannot be reached after it
-// gave a tier 1 change's tier, the outage rule applies the change and records it, though the core's key is not the
-// pinned one and RequireToken is set. Config.Outage holds the tier instead.
-func TestAPinDoesNotChangeTheOutageRule(t *testing.T) {
+// outageRunner is a Runner on url with a fast outage policy and the trust settings of cfg.
+func outageRunner(t *testing.T, url string, cfg Config) *Runner {
+	t.Helper()
+	cfg.Core = ClientOptions{BaseURL: url, Token: client.StaticToken(coretest.Principal), Provider: coretest.Provider,
+		Timeout: 2 * time.Second, BreakerCooldown: 200 * time.Millisecond}
+	cfg.OutboxDir = t.TempDir()
+	r, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A core outage right after a tier 1 change was cleared: a gate that pins the key or requires a token holds it until
+// its context ends and reports the deny, where the baseline would apply it (TestCoreOutage).
+func TestAPinHoldsEveryTierInAnOutage(t *testing.T) {
 	core := coretest.Start(t, "", nil)
-	proxy := coretest.NewProxy(t, core.URL)
-	proxy.Drop(func(r *http.Request) bool { return r.Method == http.MethodGet })
-	run := func(h byte, wait time.Duration, outage map[int]OutageAction) (*Result, *testGate, error) {
-		r, err := New(Config{Core: ClientOptions{BaseURL: proxy.URL, Token: client.StaticToken(coretest.Principal),
-			Provider: coretest.Provider, Timeout: 2 * time.Second, BreakerCooldown: 200 * time.Millisecond}, OutboxDir: t.TempDir(),
-			TrustedKeys: []*ecdsa.PublicKey{newSigner(t).Public()}, RequireToken: true, Outage: outage})
-		if err != nil {
-			t.Fatal(err)
-		}
-		g := tree(head(h), "pass")
-		res, err := r.Run(ctxFor(t, wait), g)
-		return res, g, err
+	signer, err := token.LoadKeyFile(core.KeyFile)
+	if err != nil {
+		t.Fatal(err)
 	}
-	res, g, err := run('e', 10*time.Second, nil)
-	if err != nil || !res.Applied || !g.grant.Degraded || g.grant.Claims != nil || g.grant.Tier != 1 {
-		t.Fatalf("allow-and-record: %+v %+v %v", res, g.grant, err)
+	for i, c := range []struct {
+		name string
+		cfg  Config
+	}{
+		{"key file", Config{TrustedKeys: []*ecdsa.PublicKey{signer.Public()}}},
+		{"thumbprint", Config{TrustedThumbprints: []string{thumb(t, signer)}}},
+		{"RequireToken", Config{RequireToken: true}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			proxy := coretest.NewProxy(t, core.URL)
+			proxy.Drop(func(r *http.Request) bool { return r.Method == http.MethodGet })
+			r := outageRunner(t, proxy.URL, c.cfg)
+			g := tree(head(byte('a'+i)), "pass")
+			res, err := r.Run(ctxFor(t, 2*time.Second), g)
+			if !errors.Is(err, ErrNoDecision) || res == nil || res.Change.Tier != 1 || res.Proceed || g.applied.Load() != 0 {
+				t.Fatalf("%+v %v", res, err)
+			}
+			for tier := -1; tier <= 3; tier++ {
+				if a := r.outageAction(tier, string(OutageAllowAndRecord)); a != OutageHold {
+					t.Errorf("tier %d: %s", tier, a)
+				}
+			}
+		})
 	}
-	if recs := devRecords(t, core.URL, "deploy.degraded"); len(recs) != 1 || recs[0]["decision"] != "allow" {
+	recs := devRecords(t, core.URL, "deploy.degraded")
+	if len(recs) != 3 {
 		t.Fatalf("records %v", recs)
 	}
-	res, g, err = run('f', 2*time.Second, map[int]OutageAction{0: OutageHold, 1: OutageHold})
-	if !errors.Is(err, ErrNoDecision) || res.Proceed || g.applied.Load() != 0 {
-		t.Fatalf("configured hold: %+v %v", res, err)
+	for _, rec := range recs {
+		if op, _ := rec["outage_policy"].(map[string]any); rec["decision"] != "deny" || op["conforms"] != true {
+			t.Fatalf("record %v", rec)
+		}
+	}
+}
+
+// The outage ends: the held change proceeds once the core answers again with a token the pinned key signed, and
+// nothing is applied before that.
+func TestAPinnedGateProceedsWhenTheCoreReturns(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	signer, err := token.LoadKeyFile(core.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := coretest.NewProxy(t, core.URL)
+	r := outageRunner(t, proxy.URL, Config{TrustedKeys: []*ecdsa.PublicKey{signer.Public()}})
+	g := tree(head('a'), "pass")
+	var dropped, early atomic.Int32
+	proxy.Drop(func(r *http.Request) bool {
+		if r.Method != http.MethodGet {
+			return false
+		}
+		early.Add(g.applied.Load())
+		return dropped.Add(1) <= 4 // the core is back for the fifth read
+	})
+	res, err := r.Run(ctxFor(t, 30*time.Second), g)
+	if err != nil || !res.Applied || g.grant.Degraded || g.grant.Claims == nil || g.grant.Claims.Clearance.ID != res.Change.ID {
+		t.Fatalf("%+v %+v %v", res, g.grant, err)
+	}
+	if dropped.Load() < 5 || early.Load() != 0 || g.applied.Load() != 1 {
+		t.Fatalf("%d reads, applied during the outage %d, applied %d", dropped.Load(), early.Load(), g.applied.Load())
+	}
+}
+
+// forgedCore answers for the core without its key: it registers every change with reg, answers the first len(waits)
+// reads with waits, and then drops every connection.
+func forgedCore(t *testing.T, reg string, waits ...string) *httptest.Server {
+	t.Helper()
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := func(body string) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/clearances" {
+			answer(reg)
+			return
+		}
+		if r.Method == http.MethodGet {
+			if n := int(reads.Add(1)); n <= len(waits) {
+				answer(waits[n-1])
+				return
+			}
+		}
+		panic(http.ErrAbortHandler) // silent from here on
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// Something that answers for the core names tier 0 and then goes silent. No signature covers the tier, so a gate that
+// pins the key or requires a token applies nothing; with neither the baseline still applies the change and records it.
+func TestAForgedTierThenSilence(t *testing.T) {
+	const tier0 = `"tier": 0, "outage": "allow-and-record"}`
+	forgeries := map[string][]string{
+		"registered as holding, tier 0": {`{"id": "ch-forged", "state": "holding", ` + tier0},
+		"registered as cleared, tier 0": {`{"id": "ch-forged", "state": "cleared", ` + tier0},
+		"registered at tier 3, then re-classified as tier 0": {`{"id": "ch-forged", "state": "holding", "tier": 3, "outage": "hold"}`,
+			`{"id": "ch-forged", "state": "holding", "changed": true, "tier": 0}`},
+	}
+	for name, answers := range forgeries {
+		for _, c := range []struct {
+			name  string
+			cfg   Config
+			lands bool
+		}{
+			{"key file", Config{TrustedKeys: []*ecdsa.PublicKey{newSigner(t).Public()}}, false},
+			{"thumbprint", Config{TrustedThumbprints: []string{thumb(t, newSigner(t))}}, false},
+			{"RequireToken", Config{RequireToken: true}, false},
+			{"neither", Config{}, true},
+		} {
+			t.Run(name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				r := outageRunner(t, forgedCore(t, answers[0], answers[1:]...).URL, c.cfg)
+				g := tree(head('a'), "pass")
+				res, err := r.Run(ctxFor(t, 3*time.Second), g)
+				if c.lands {
+					if err != nil || !res.Applied || !g.grant.Degraded || g.grant.Tier != 0 {
+						t.Fatalf("the baseline: %+v %+v %v", res, g.grant, err)
+					}
+					return
+				}
+				if !errors.Is(err, ErrNoDecision) || res == nil || res.Proceed || res.Grant != nil || g.applied.Load() != 0 {
+					t.Fatalf("applied on a forged tier: %+v %v", res, err)
+				}
+			})
+		}
+	}
+}
+
+// New refuses an outage table that would let a tier through beside a pin or RequireToken, and takes one that holds.
+func TestNewRefusesAllowAndRecordWithARequiredToken(t *testing.T) {
+	base := Config{Core: ClientOptions{BaseURL: "http://127.0.0.1:1", Token: client.StaticToken("x"), Provider: "p"}, OutboxDir: t.TempDir()}
+	s := newSigner(t)
+	for name, set := range map[string]func(*Config){
+		"key file":     func(c *Config) { c.TrustedKeys = []*ecdsa.PublicKey{s.Public()} },
+		"thumbprint":   func(c *Config) { c.TrustedThumbprints = []string{thumb(t, s)} },
+		"RequireToken": func(c *Config) { c.RequireToken = true },
+	} {
+		for tier := range 2 {
+			cfg := base
+			set(&cfg)
+			cfg.Outage = map[int]OutageAction{tier: OutageAllowAndRecord}
+			if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), "holds every tier while the core is unreachable") {
+				t.Errorf("%s, tier %d allowed: %v", name, tier, err)
+			}
+			cfg.Outage = map[int]OutageAction{tier: OutageHold}
+			if _, err := New(cfg); err != nil {
+				t.Errorf("%s, tier %d held: %v", name, tier, err)
+			}
+		}
+	}
+	base.Outage = map[int]OutageAction{0: OutageAllowAndRecord, 1: OutageAllowAndRecord}
+	if _, err := New(base); err != nil {
+		t.Errorf("neither setting: %v", err)
 	}
 }
