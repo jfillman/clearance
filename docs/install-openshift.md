@@ -370,7 +370,8 @@ happens ([gate.md](gate/plugin.md#record-only-mode-os-3-built-live-check-pending
 
 - Every render of an opted-in Application is registered. The core classifies it exactly as in enforce mode (tier, rule, class)
   and writes one record, `deploy.recorded`, with coverage `recorded-not-gated`, `enforcement: record-only` and
-  `would_have: {decision, tier, rule, text}`, for example `record-only: would hold at tier 2 by rule kind:InferenceService`.
+  `would_have: {decision, tier, rule, text, reasons}`, for example `record-only: would hold at tier 2 by rule kind:InferenceService`,
+  with `reasons` naming the model (`model is "…/v1"`, then `model changed from "…/v1" to "…/v2"` on the next model).
 - No change is opened, nothing holds, no token or grant is issued, and no PreSync wait Job is created. A hold, a denial or an
   unreachable core is one line on the plugin's stderr and the render goes through. A chart that does not render still fails.
 - A record-only change is **never counted as cleared**: the packet's coverage statement counts it only as

@@ -157,18 +157,33 @@ func IsInferenceService(ch ObjectChange) bool {
 
 // modelReasons are the extra tier-2 reasons of an updated InferenceService whose model changed, one per changed model
 // field, worded for the approver: "model changed from X to Y" when the verifier sent the values.
-func modelReasons(ch ObjectChange) []Reason {
+func modelReasons(ch ObjectChange) []Reason { return modelReasonsFrom(ch, nil) }
+
+// modelReasonsFrom is modelReasons with where the core filled an added object's From from (CF-43): such a value is
+// worded as a change and names the registration it was read from.
+func modelReasonsFrom(ch ObjectChange, from map[string]modelSource) []Reason {
 	if !IsInferenceService(ch) {
 		return nil
 	}
 	var out []Reason
 	if ch.Op == "added" {
 		// An added object has no before: the verifier sends the values it is being changed to (the Argo CD plugin),
-		// and the reason says what the model is.
+		// and the reason says what the model is. When a From is known (the verifier's, or the model the core last
+		// recorded for the object, CF-43) and differs, the reason says what it changed from.
 		for _, v := range ch.Values {
-			if render.IsModelField(v.Field) && v.To != "" {
-				out = append(out, Reason{fmt.Sprintf("%s: model is %s (%s)", ch.Subject(), showValue(v.To), v.Field), "model-change", 2})
+			if !render.IsModelField(v.Field) || v.To == "" {
+				continue
 			}
+			if v.From != "" && redactURL(v.From) != redactURL(v.To) {
+				note := ""
+				if s, ok := from[modelKey(ch.Group(), ch.Kind, ch.Namespace, ch.Name, v.Field)]; ok && s.Value == v.From {
+					note = s.note()
+				}
+				out = append(out, Reason{fmt.Sprintf("%s: model changed from %s to %s (%s%s)", ch.Subject(), showValue(v.From),
+					showValue(v.To), v.Field, note), "model-change", 2})
+				continue
+			}
+			out = append(out, Reason{fmt.Sprintf("%s: model is %s (%s)", ch.Subject(), showValue(v.To), v.Field), "model-change", 2})
 		}
 		return out
 	}
@@ -321,7 +336,7 @@ func Classify(req ChangeRequest, baseline Policy, tools review.Registry, problem
 	for _, it := range d.Items {
 		obj := ItemObject(it)
 		reasons = append(reasons, objectTier(obj, pol))
-		reasons = append(reasons, modelReasons(obj)...)
+		reasons = append(reasons, modelReasonsFrom(obj, req.modelFrom)...)
 	}
 	tier := maxTier(reasons)
 	if tier == 1 && req.LinesChanged > int64(pol.MaxLinesTier1) {
