@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // LiveWaitSpec is the live wait Job's spec, for the scan test in package agent_test.
@@ -43,3 +44,9 @@ func CoreAnswered(a *Agent) bool {
 	defer a.repMu.Unlock()
 	return a.coreAnswered
 }
+
+// GrantDelay is the wait before the next grant pass.
+func (a *Agent) GrantDelay() time.Duration { return a.grantDelay() }
+
+// GrantedIDs is grantedIDs, for the test of a namespace with two active grants.
+var GrantedIDs = grantedIDs

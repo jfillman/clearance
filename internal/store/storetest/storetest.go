@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -613,11 +614,18 @@ func ids(cs []store.Change, err error) string {
 	return b.String()
 }
 
+func count(n int, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return strconv.Itoa(n)
+}
+
 func testChanges(t *testing.T, open Opener) {
 	s := open(t, nil)
 	put(t, s,
 		change("c3", "app", "holding", "o/r", 1, "h1", "2026-01-03"),
-		change("c1", "app", "holding", "o/r", 1, "h1", "2026-01-01"),
+		change("c1", "app", "holding", "o/r", 1, "h1", "2026-01-01", `"cluster":"k1"`),
 		change("c2", "app", "cleared", "o/r", 2, "h2", "2026-01-02",
 			`"deployments":[{"answer":"approved","delivered":false}]`),
 		change("c4", "app", "cleared", "o/r", 2, "h2", "2026-01-04",
@@ -635,6 +643,8 @@ func testChanges(t *testing.T, open Opener) {
 		{"ForPR", ids(s.ChangesForPR(bg, "o/r", 1)), "c1 c3 "},
 		{"ForHead", ids(s.ChangesForHead(bg, "o/r", "h2")), "c2 c4 "},
 		{"Holding", ids(s.ChangesHolding(bg)), "c1 c3 "},
+		{"CountHolding k1", count(s.CountHolding(bg, "k1")), "1"},
+		{"CountHolding other", count(s.CountHolding(bg, "k2")), "0"},
 		{"Cleared", ids(s.ChangesCleared(bg, "app", "prod")), "c2 c4 c5 c6 "},
 		{"Cleared other env", ids(s.ChangesCleared(bg, "app", "dev")), ""},
 		{"Undelivered", ids(s.ChangesUndelivered(bg)), "c2 c6 "},

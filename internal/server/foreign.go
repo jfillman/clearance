@@ -159,6 +159,9 @@ func (s *Server) foreignAnswer(w http.ResponseWriter, r *http.Request, p authn.P
 	resp.Context.Spend = decide.Spend{} // there is no session to apply it to
 	resp.Context.Reason = reason
 	out := EvaluationResult{Decision: resp.Decision, Context: resp.Context}
+	corr := s.correlate(r, prov)
+	corr.fields(ev)
+	out.TraceID = corr.TraceID
 	var rec store.Record
 	err := s.opt.Store.Atomic(r.Context(), func(tx store.Tx) error {
 		var err error
