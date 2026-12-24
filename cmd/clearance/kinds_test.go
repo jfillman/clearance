@@ -43,6 +43,10 @@ func TestKindsLint(t *testing.T) {
 		if code != 0 || !strings.Contains(out, n+" version 1") || !strings.Contains(out, "CEL               ok") {
 			t.Errorf("%s: %d %q %q", n, code, out, errw)
 		}
+		// The core computes a built-in kind's classes itself, so its rules need none.
+		if strings.Contains(out, "names no class") {
+			t.Errorf("%s: a class warning for a built-in kind: %q", n, out)
+		}
 	}
 	code, out, errw := runCLI("kinds", "lint", writeJSON(t, "good.json", testPack(3)))
 	if code != 0 || !strings.Contains(out, "fixture tests     1 run, 1 passed") {
@@ -65,6 +69,29 @@ func TestKindsLint(t *testing.T) {
 	}
 	if code, _, _ = runCLI("kinds", "lint"); code != 2 {
 		t.Fatal(code)
+	}
+}
+
+// A rule with no class is a warning that says what is recorded, never a failure (#549).
+func TestKindsLintWarnsOfARuleWithNoClass(t *testing.T) {
+	code, out, _ := runCLI("kinds", "lint", writeJSON(t, "classed.json", testPack(3)))
+	if code != 0 || strings.Contains(out, "warning") {
+		t.Fatalf("every rule names a class: %d %q", code, out)
+	}
+	p := testPack(3)
+	delete(p["itemRules"].([]any)[0].(map[string]any), "class")
+	p["changeRules"] = []any{map[string]any{"name": "db:many", "when": "size(change.items) > 100", "tier": 2}}
+	code, out, errw := runCLI("kinds", "lint", writeJSON(t, "classless.json", p))
+	if code != 0 || errw != "" {
+		t.Fatalf("a warning is not a failure: %d %q %q", code, out, errw)
+	}
+	for _, rule := range []string{"db:drop", "db:many"} {
+		if !strings.Contains(out, "warning: rule "+rule+" names no class") {
+			t.Errorf("no warning for %s: %q", rule, out)
+		}
+	}
+	if !strings.Contains(out, "the change is recorded as availability\n") {
+		t.Errorf("the warning does not say what is recorded: %q", out)
 	}
 }
 

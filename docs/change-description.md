@@ -185,7 +185,10 @@ standard library alone, written from this page. A vector is added, never changed
 - **`defaultTier`** is the tier of a known item no item rule fires on: 1, 2 or 3, never 0.
 - **`itemRules`**: CEL over `item` and `change`. An item's tier is the highest tier of the rules that fire on it, or
   `defaultTier` when none does. `types` limits a rule to some item types. `class` names operational classes from
-  I-1's versioned list (checked at load).
+  I-1's versioned list (checked at load). It is optional. A change is recorded with the classes its fired rules name.
+  When it has items and no fired rule names a class, or no rule fires, it is recorded as `availability`, the mapping's
+  fallback, as a Kubernetes kind the mapping does not name is. It is `none` only when it has no items and no fired
+  rule names a class.
 - **`changeRules`**: CEL over the whole description. They run after the item maximum and only raise it. A rule with
   `tier` makes the change at least that tier (1 to 3). The rules with `raise` that fire then lift it by their largest
   `raise`, to at least their largest `floor`, at most 3. Terraform's "`-target`: one tier up, at least 2" is
@@ -242,7 +245,8 @@ or a `refused` code (`DG-UNBOUND` for a description the kind cannot bind, `DG-CO
 invariants are the core's, after it.
 
 - `clearance kinds lint <pack.json>...` checks a pack offline: the schema, the CEL of every rule, the classes, and runs
-  the fixtures. Exit 0 only when every pack passes, 1 when one fails, 2 on a usage error.
+  the fixtures. A rule with no `class` is a warning, not a failure. Exit 0 only when every pack passes, 1 when one
+  fails, 2 on a usage error.
 - `clearance gate test --kind <pack.json> --input <description.json>` binds a description to a pack and prints each
   item's tier and the rules that fired, with no core. A built-in kind's tiers are the core's Go code, so for those it
   prints the bound items and says the tiers are not evaluated here.
@@ -379,8 +383,8 @@ before anything is written, then tiers it in this order:
    change needs its checks and provenance, and a change with no items and nothing that tiers it is tier 1 (`no-items`).
 
 The decision's reasons list every rule that fired, and the change keeps `firing`: each rule with its tier and its
-operational classes. Those classes are the record's `operational_class`. The token's `subjects.kind` is the kind's
-name, `tree_root` its root and `target.cluster` the scope.
+operational classes. Those classes are the record's `operational_class`, or `availability` when the change has
+items and no fired rule names one. The token's `subjects.kind` is the kind's name, `tree_root` its root and `target.cluster` the scope.
 
 **A gate pins its kind and its cluster.** The root covers the items and the facts, but not the kind's name. So a
 submitter could register the same items under another loaded kind with looser rules. The gate that applies the
