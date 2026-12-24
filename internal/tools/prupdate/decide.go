@@ -34,8 +34,9 @@ type PR struct {
 	HeadSHA     string    // head commit
 	AutoMergeAt time.Time // when auto-merge was enabled; zero when it is off
 	Labels      []string
-	Comments    []string // bodies of the latest comments, to find our own marker
-	Checks      []Check  // contexts of the head commit
+	Comments    []string  // bodies of the latest comments, to find our own marker
+	Checks      []Check   // contexts of the head commit
+	UpdatedAt   time.Time // last activity on the pull request (a branch update counts)
 }
 
 // Plan is the outcome of Decide.
@@ -70,9 +71,13 @@ func candidate(pr PR, base string) bool {
 	return pr.Base == base && !pr.Draft && !pr.Fork && !pr.AutoMergeAt.IsZero()
 }
 
+// startGrace is how long a head with no required check reported yet still counts as in flight: its checks have not
+// started (a branch update was just pushed). After that it is treated as stalled and does not hold the queue.
+const startGrace = 15 * time.Minute
+
 // requiredState folds the required checks of pr into one state. A head with no required check reported yet counts as
-// pending: its checks have not started (a branch update was just pushed).
-func requiredState(pr PR) string {
+// pending for startGrace after the pull request's last activity, and as success (not blocking) after that.
+func requiredState(pr PR, now time.Time) string {
 	pending, seen := false, false
 	for _, c := range pr.Checks {
 		if !c.Required {
@@ -86,7 +91,10 @@ func requiredState(pr PR) string {
 			pending = true
 		}
 	}
-	if pending || !seen {
+	if pending {
+		return CheckPending
+	}
+	if !seen && now.Sub(pr.UpdatedAt) < startGrace {
 		return CheckPending
 	}
 	return CheckSuccess
@@ -96,7 +104,7 @@ func requiredState(pr PR) string {
 // on). If an up-to-date candidate still waits on a required check, it is in flight and nothing else is updated. Otherwise
 // the BEHIND candidates are ordered by when auto-merge was enabled (ties: lower number); a head already reported as
 // conflicting is left out until it changes. An up-to-date candidate whose required check failed never blocks the queue.
-func Decide(prs []PR, base string) Plan {
+func Decide(prs []PR, base string, now time.Time) Plan {
 	var behind []PR
 	skippedConflict := 0
 	for _, pr := range prs {
@@ -104,7 +112,7 @@ func Decide(prs []PR, base string) Plan {
 			continue
 		}
 		if pr.MergeState != mergeStateBehind {
-			if requiredState(pr) == CheckPending && pr.MergeState != "DIRTY" {
+			if requiredState(pr, now) == CheckPending && pr.MergeState != "DIRTY" {
 				return Plan{InFlight: pr.Number, Reason: fmt.Sprintf("#%d is up to date and waiting on required checks", pr.Number)}
 			}
 			continue

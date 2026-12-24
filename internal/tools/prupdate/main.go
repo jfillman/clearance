@@ -20,6 +20,8 @@ import (
 	"time"
 )
 
+var now = time.Now
+
 const needsRebaseLabel = "needs-rebase"
 
 // API is what run needs from GitHub; *Client implements it.
@@ -51,7 +53,7 @@ func run(ctx context.Context, api API, base string, dryRun bool) (string, error)
 			}
 		}
 	}
-	plan := Decide(prs, base)
+	plan := Decide(prs, base, now())
 	if plan.InFlight != 0 || len(plan.Order) == 0 {
 		return "No update: " + plan.Reason + ".", nil
 	}

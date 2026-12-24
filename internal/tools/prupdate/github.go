@@ -136,7 +136,7 @@ const listQuery = `query($owner:String!,$name:String!,$base:String!,$cursor:Stri
     pullRequests(states:OPEN,baseRefName:$base,first:50,after:$cursor){
       pageInfo{hasNextPage endCursor}
       nodes{
-        number isDraft isCrossRepository mergeStateStatus headRefOid baseRefName
+        number isDraft isCrossRepository mergeStateStatus headRefOid baseRefName updatedAt
         autoMergeRequest{enabledAt}
         labels(first:50){nodes{name}}
         comments(last:50){nodes{body}}
@@ -146,10 +146,10 @@ const listQuery = `query($owner:String!,$name:String!,$base:String!,$cursor:Stri
 }`
 
 // checksQuery is built per pull request because isRequired takes the pull request number.
-const checksQuery = `query($owner:String!,$name:String!){
+const checksQuery = `query($owner:String!,$name:String!,$cursor:String){
   repository(owner:$owner,name:$name){
     pullRequest(number:%d){
-      commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
+      commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{
         __typename
         ... on CheckRun{name status conclusion isRequired(pullRequestNumber:%d)}
         ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
@@ -198,12 +198,13 @@ func (c *Client) ListPRs(ctx context.Context, base string) ([]PR, error) {
 						EndCursor   string `json:"endCursor"`
 					} `json:"pageInfo"`
 					Nodes []struct {
-						Number            int    `json:"number"`
-						IsDraft           bool   `json:"isDraft"`
-						IsCrossRepository bool   `json:"isCrossRepository"`
-						MergeStateStatus  string `json:"mergeStateStatus"`
-						HeadRefOid        string `json:"headRefOid"`
-						BaseRefName       string `json:"baseRefName"`
+						Number            int       `json:"number"`
+						IsDraft           bool      `json:"isDraft"`
+						IsCrossRepository bool      `json:"isCrossRepository"`
+						MergeStateStatus  string    `json:"mergeStateStatus"`
+						HeadRefOid        string    `json:"headRefOid"`
+						BaseRefName       string    `json:"baseRefName"`
+						UpdatedAt         time.Time `json:"updatedAt"`
 						AutoMergeRequest  *struct {
 							EnabledAt time.Time `json:"enabledAt"`
 						} `json:"autoMergeRequest"`
@@ -220,7 +221,7 @@ func (c *Client) ListPRs(ctx context.Context, base string) ([]PR, error) {
 		for _, n := range pr.Nodes {
 			p := PR{
 				Number: n.Number, Base: n.BaseRefName, Draft: n.IsDraft, Fork: n.IsCrossRepository,
-				MergeState: n.MergeStateStatus, HeadSHA: n.HeadRefOid,
+				MergeState: n.MergeStateStatus, HeadSHA: n.HeadRefOid, UpdatedAt: n.UpdatedAt,
 			}
 			if n.AutoMergeRequest != nil {
 				p.AutoMergeAt = n.AutoMergeRequest.EnabledAt
@@ -243,7 +244,7 @@ func (c *Client) ListPRs(ctx context.Context, base string) ([]PR, error) {
 
 // LoadChecks fills in the check contexts of the head commit of pr.
 func (c *Client) LoadChecks(ctx context.Context, pr *PR) error {
-	var data struct {
+	type checksData = struct {
 		Repository struct {
 			PullRequest struct {
 				Commits struct {
@@ -251,6 +252,10 @@ func (c *Client) LoadChecks(ctx context.Context, pr *PR) error {
 						Commit struct {
 							StatusCheckRollup *struct {
 								Contexts struct {
+									PageInfo struct {
+										HasNextPage bool   `json:"hasNextPage"`
+										EndCursor   string `json:"endCursor"`
+									} `json:"pageInfo"`
 									Nodes []struct {
 										Typename   string `json:"__typename"`
 										Name       string `json:"name"`
@@ -268,28 +273,45 @@ func (c *Client) LoadChecks(ctx context.Context, pr *PR) error {
 			} `json:"pullRequest"`
 		} `json:"repository"`
 	}
+	var data checksData
 	q := fmt.Sprintf(checksQuery, pr.Number, pr.Number, pr.Number)
-	if err := c.graphQL(ctx, q, map[string]any{"owner": c.Owner, "name": c.Repo}, &data); err != nil {
-		return err
-	}
 	pr.Checks = nil
-	for _, n := range data.Repository.PullRequest.Commits.Nodes {
-		if n.Commit.StatusCheckRollup == nil {
-			continue
+	cursor := ""
+	for page := 0; page < 20; page++ {
+		vars := map[string]any{"owner": c.Owner, "name": c.Repo}
+		if cursor != "" {
+			vars["cursor"] = cursor
 		}
-		for _, x := range n.Commit.StatusCheckRollup.Contexts.Nodes {
-			ch := Check{Required: x.IsRequired}
-			if x.Typename == "StatusContext" {
-				ch.Name = x.Context
-				ch.State = statusState(x.State)
-			} else {
-				ch.Name = x.Name
-				ch.State = runState(x.Status, x.Conclusion)
+		data = checksData{}
+		if err := c.graphQL(ctx, q, vars, &data); err != nil {
+			return err
+		}
+		more := false
+		for _, n := range data.Repository.PullRequest.Commits.Nodes {
+			roll := n.Commit.StatusCheckRollup
+			if roll == nil {
+				continue
 			}
-			pr.Checks = append(pr.Checks, ch)
+			for _, x := range roll.Contexts.Nodes {
+				ch := Check{Required: x.IsRequired}
+				if x.Typename == "StatusContext" {
+					ch.Name = x.Context
+					ch.State = statusState(x.State)
+				} else {
+					ch.Name = x.Name
+					ch.State = runState(x.Status, x.Conclusion)
+				}
+				pr.Checks = append(pr.Checks, ch)
+			}
+			if roll.Contexts.PageInfo.HasNextPage {
+				more, cursor = true, roll.Contexts.PageInfo.EndCursor
+			}
+		}
+		if !more {
+			return nil
 		}
 	}
-	return nil
+	return fmt.Errorf("more than 2000 check contexts on #%d", pr.Number)
 }
 
 func runState(status, conclusion string) string {

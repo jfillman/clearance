@@ -48,6 +48,10 @@ func loadFixture(t *testing.T) []PR {
 	return prs
 }
 
+var testNow = time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+func decide(prs []PR, base string) Plan { return Decide(prs, base, testNow) }
+
 func byNum(prs []PR, n int) *PR {
 	for i := range prs {
 		if prs[i].Number == n {
@@ -58,7 +62,7 @@ func byNum(prs []PR, n int) *PR {
 }
 
 func TestOldestArmedFirstAndIneligibleNeverTouched(t *testing.T) {
-	plan := Decide(loadFixture(t), "main")
+	plan := decide(loadFixture(t), "main")
 	// 11 and 12 share a time (lower number first), 10 is later; 13 draft, 14 fork, 15 auto-merge off, 16 other base.
 	if want := []int{11, 12, 10}; !reflect.DeepEqual(plan.Order, want) {
 		t.Fatalf("order = %v, want %v", plan.Order, want)
@@ -77,17 +81,24 @@ func TestOneInFlightBlocks(t *testing.T) {
 	f := byNum(prs, 10)
 	f.MergeState = "BLOCKED"
 	f.Checks = req(CheckPending)
-	plan := Decide(prs, "main")
+	plan := decide(prs, "main")
 	if plan.InFlight != 10 || len(plan.Order) != 0 {
 		t.Fatalf("plan = %+v, want #10 in flight and nothing to update", plan)
 	}
 }
 
-func TestUpToDateWithNoChecksYetIsInFlight(t *testing.T) {
+func TestUpToDateWithNoChecksYetIsInFlightOnlyBriefly(t *testing.T) {
 	prs := loadFixture(t)
-	byNum(prs, 10).MergeState = "BLOCKED"
-	if plan := Decide(prs, "main"); plan.InFlight != 10 {
+	f := byNum(prs, 10)
+	f.MergeState = "BLOCKED"
+	f.UpdatedAt = testNow.Add(-2 * time.Minute)
+	if plan := decide(prs, "main"); plan.InFlight != 10 {
 		t.Fatalf("plan = %+v", plan)
+	}
+	// Checks that never started must not hold the queue forever.
+	f.UpdatedAt = testNow.Add(-2 * startGrace)
+	if plan := decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 2 {
+		t.Fatalf("stalled plan = %+v", plan)
 	}
 }
 
@@ -98,7 +109,7 @@ func TestIneligibleUpToDateDoesNotBlock(t *testing.T) {
 		p.MergeState = "BLOCKED"
 		p.Checks = req(CheckPending)
 	}
-	if plan := Decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 3 {
+	if plan := decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 3 {
 		t.Fatalf("plan = %+v", plan)
 	}
 }
@@ -108,7 +119,7 @@ func TestFailedHeadIsSkippedAndDoesNotBlock(t *testing.T) {
 	f := byNum(prs, 10)
 	f.MergeState = "BLOCKED"
 	f.Checks = req(CheckFailure)
-	plan := Decide(prs, "main")
+	plan := decide(prs, "main")
 	if plan.InFlight != 0 || !reflect.DeepEqual(plan.Order, []int{11, 12}) {
 		t.Fatalf("plan = %+v", plan)
 	}
@@ -119,7 +130,7 @@ func TestGreenUpToDateDoesNotBlock(t *testing.T) {
 	f := byNum(prs, 10)
 	f.MergeState = "CLEAN"
 	f.Checks = req(CheckSuccess)
-	if plan := Decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 2 {
+	if plan := decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 2 {
 		t.Fatalf("plan = %+v", plan)
 	}
 }
@@ -128,18 +139,18 @@ func TestHeadWithConflictNoticeIsLeftOut(t *testing.T) {
 	prs := loadFixture(t)
 	f := byNum(prs, 11)
 	f.Comments = []string{"hello " + ConflictMarker(f.HeadSHA)}
-	if plan := Decide(prs, "main"); !reflect.DeepEqual(plan.Order, []int{12, 10}) {
+	if plan := decide(prs, "main"); !reflect.DeepEqual(plan.Order, []int{12, 10}) {
 		t.Fatalf("plan = %+v", plan)
 	}
 	// A new head gets another chance.
 	f.HeadSHA = "bbbb"
-	if plan := Decide(prs, "main"); plan.Order[0] != 11 {
+	if plan := decide(prs, "main"); plan.Order[0] != 11 {
 		t.Fatalf("plan = %+v", plan)
 	}
 }
 
 func TestNothingBehind(t *testing.T) {
-	plan := Decide(nil, "main")
+	plan := decide(nil, "main")
 	if len(plan.Order) != 0 || plan.InFlight != 0 || plan.Reason == "" {
 		t.Fatalf("plan = %+v", plan)
 	}

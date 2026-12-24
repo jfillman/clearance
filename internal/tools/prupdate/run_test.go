@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type fakeAPI struct {
@@ -91,6 +92,7 @@ func TestRunAllConflict(t *testing.T) {
 func TestRunInFlightDoesNothing(t *testing.T) {
 	prs := loadFixture(t)
 	byNum(prs, 10).MergeState = "BLOCKED"
+	byNum(prs, 10).UpdatedAt = time.Now()
 	f := &fakeAPI{prs: prs}
 	line, err := run(context.Background(), f, "main", false)
 	if err != nil || len(f.calls) != 0 || !strings.Contains(line, "#10") {
@@ -248,7 +250,34 @@ func TestHTTPGraphQL(t *testing.T) {
 	if fmt.Sprint(prs[0].Checks) != fmt.Sprint(want) {
 		t.Fatalf("checks = %+v", prs[0].Checks)
 	}
-	if requiredState(prs[0]) != CheckPending {
+	if requiredState(prs[0], time.Now()) != CheckPending {
 		t.Fatal("required state should be pending")
+	}
+}
+
+func TestHTTPChecksPaginate(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		calls++
+		if calls == 1 {
+			if strings.Contains(string(b), `"cursor"`) {
+				t.Errorf("first page must not send a cursor: %s", b)
+			}
+			io.WriteString(w, `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"c1"},"nodes":[
+			 {"__typename":"CheckRun","name":"a","status":"COMPLETED","conclusion":"SUCCESS","isRequired":false}]}}}}]}}}}}`)
+			return
+		}
+		if !strings.Contains(string(b), `"cursor":"c1"`) {
+			t.Errorf("second page must send the cursor: %s", b)
+		}
+		io.WriteString(w, `{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false},"nodes":[
+		 {"__typename":"CheckRun","name":"go","status":"COMPLETED","conclusion":"FAILURE","isRequired":true}]}}}}]}}}}}`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), APIURL: srv.URL, GraphQLURL: srv.URL, Token: "t", Owner: "o", Repo: "r"}
+	pr := PR{Number: 5}
+	if err := c.LoadChecks(context.Background(), &pr); err != nil || len(pr.Checks) != 2 || requiredState(pr, time.Now()) != CheckFailure {
+		t.Fatalf("checks = %+v err = %v", pr.Checks, err)
 	}
 }
