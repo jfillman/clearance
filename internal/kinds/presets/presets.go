@@ -125,10 +125,31 @@ func scalar(v any) (string, bool) {
 	return "", false
 }
 
+// member is an element's member: the key itself, else a dotted path into nested objects (metadata.name).
+func member(e map[string]any, name string) (any, bool) {
+	if v, ok := e[name]; ok {
+		return v, true
+	}
+	if !strings.Contains(name, ".") {
+		return nil, false
+	}
+	var v any = e
+	for _, k := range strings.Split(name, ".") {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if v, ok = m[k]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
 func join(e map[string]any, members []string, skipEmpty bool) (string, error) {
 	var parts []string
 	for _, mem := range members {
-		v, ok := e[mem]
+		v, ok := member(e, mem)
 		if !ok || v == nil {
 			if skipEmpty {
 				continue
@@ -169,7 +190,8 @@ elements:
 			return nil, fmt.Errorf("element %d is not an object", i)
 		}
 		for _, k := range wheres {
-			if s, _ := scalar(e[k]); s != m.Where[k] {
+			v, _ := member(e, k)
+			if s, _ := scalar(v); s != m.Where[k] {
 				continue elements
 			}
 		}
@@ -188,10 +210,11 @@ elements:
 				it.Op = m.Op
 				break
 			}
-			member := orS(m.Action, "action")
-			a, ok := scalar(e[member])
+			mem := orS(m.Action, "action")
+			av, _ := member(e, mem)
+			a, ok := scalar(av)
 			if !ok {
-				return nil, fmt.Errorf("element %d (%s %s) has no %q", i, typ, id, member)
+				return nil, fmt.Errorf("element %d (%s %s) has no %q", i, typ, id, mem)
 			}
 			if slices.Contains(NotAChange, word(a)) {
 				continue
@@ -202,8 +225,8 @@ elements:
 			}
 			it.Op = op
 		case Diff:
-			before, hasB := e[orS(m.Before, "before")]
-			after, hasA := e[orS(m.After, "after")]
+			before, hasB := member(e, orS(m.Before, "before"))
+			after, hasA := member(e, orS(m.After, "after"))
 			hasB, hasA = hasB && before != nil, hasA && after != nil
 			switch {
 			case !hasB && !hasA:
@@ -256,7 +279,7 @@ func (p Proposal) List(output any) ([]any, error) {
 
 var (
 	typeMembers   = []string{"type", "kind", "resourceType", "resource_type", "objectType", "category"}
-	idMembers     = []string{"id", "address", "name", "key", "version", "path", "script"}
+	idMembers     = []string{"id", "address", "name", "key", "version", "path", "script", "filepath", "description"}
 	actionMembers = []string{"action", "change", "operation", "op", "changeType", "change_type"}
 	stateMembers  = []string{"state", "status"}
 )
@@ -275,16 +298,18 @@ func Propose(sample any) (Proposal, error) {
 	for i, e := range list {
 		elems[i] = e.(map[string]any)
 	}
+	// all: every element has the member, a non-empty string or a number.
 	all := func(k string) bool {
 		for _, e := range elems {
-			if _, ok := scalar(e[k]); !ok {
+			v, _ := member(e, k)
+			if s, ok := scalar(v); !ok || s == "" {
 				return false
 			}
 		}
 		return true
 	}
 	some := func(k string) bool {
-		return slices.ContainsFunc(elems, func(e map[string]any) bool { _, ok := e[k]; return ok })
+		return slices.ContainsFunc(elems, func(e map[string]any) bool { _, ok := member(e, k); return ok })
 	}
 	first := func(cands []string) string {
 		for _, c := range cands {
@@ -304,6 +329,8 @@ func Propose(sample any) (Proposal, error) {
 	if some("before") || some("after") {
 		m.Preset = Diff
 	}
+	// Kubernetes objects (a rendered chart, kubectl output): type apiVersion/kind, id namespace/name.
+	k8s := all("apiVersion") && all("kind") && all("metadata.name")
 	switch {
 	case all("apiVersion") && all("kind"):
 		m.Type = []string{"apiVersion", "kind"}
@@ -316,9 +343,14 @@ func Propose(sample any) (Proposal, error) {
 		}
 		m.Type = []string{t}
 	}
-	if some("namespace") && all("name") {
+	switch {
+	case k8s && some("metadata.namespace"):
+		m.ID = []string{"metadata.namespace", "metadata.name"}
+	case k8s:
+		m.ID = []string{"metadata.name"}
+	case some("namespace") && all("name"):
 		m.ID = []string{"namespace", "name"}
-	} else {
+	default:
 		id := first(idMembers)
 		if id == "" {
 			return Proposal{}, fmt.Errorf("no member names every element's id (looked for %s)", strings.Join(idMembers, ", "))
@@ -328,6 +360,11 @@ func Propose(sample any) (Proposal, error) {
 	if m.Preset == Operations {
 		if a := first(actionMembers); a != "" {
 			m.Action = a
+		} else if k8s {
+			// A rendered manifest is the state to apply, not a list of actions: each object is an update (the
+			// kind's rules tier it; a create of an object that does not exist yet is the apply's to make).
+			m.Op = describe.OpUpdate
+			p.Notes = append(p.Notes, "the elements are Kubernetes objects with no action member: every object is an update")
 		} else {
 			state := ""
 			value := ""

@@ -264,3 +264,17 @@ func TestKindsFmt(t *testing.T) {
 		t.Fatalf("no pack: %d", code)
 	}
 }
+
+// kinds lint warns, without failing, when a fieldsUnder row raises above defaultTier.
+func TestKindsLintWarnsOnARaisingFieldsUnderRow(t *testing.T) {
+	p := testPack(3)
+	p["rows"] = []any{map[string]any{"name": "db:replicas", "when": map[string]any{"fieldsUnder": []any{"/replicas"}}, "tier": 3}}
+	code, out, _ := runCLI("kinds", "lint", writeJSON(t, "warn.json", p))
+	if code != 0 || !strings.Contains(out, "warning           row db:replicas raises to tier 3 with fieldsUnder") {
+		t.Fatalf("%d %q", code, out)
+	}
+	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1}}
+	if code, out, _ := runCLI("kinds", "lint", writeJSON(t, "nowarn.json", p)); code != 0 || strings.Contains(out, "warning") {
+		t.Fatalf("a lowering row: %d %q", code, out)
+	}
+}

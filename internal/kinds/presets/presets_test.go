@@ -136,3 +136,34 @@ func TestAPresetRefusesWhatItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// Kubernetes objects (a rendered chart) are read by nested members, each an update; a member that is empty on some
+// element (a repeatable migration's version) is not proposed as the id.
+func TestProposeOnObjectsAndPartlyEmptyIDs(t *testing.T) {
+	objs := []any{
+		map[string]any{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "web-config", "namespace": "web"}},
+		map[string]any{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": map[string]any{"name": "reader"}},
+	}
+	p, err := Propose(objs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := p.Map.Items(objs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ops(items); !slices.Equal(got, []string{"update v1/ConfigMap web/web-config", "update rbac.authorization.k8s.io/v1/ClusterRole reader"}) {
+		t.Fatalf("%v (%+v)", got, p.Map)
+	}
+	migrations := map[string]any{"migrations": []any{
+		map[string]any{"category": "Versioned", "version": "1", "type": "SQL", "state": "Pending", "filepath": "V1__a.sql"},
+		map[string]any{"category": "Repeatable", "version": "", "type": "SQL", "state": "Pending", "filepath": "R__b.sql"},
+	}}
+	p, err = Propose(migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(p.Map.ID, []string{"filepath"}) {
+		t.Fatalf("id %v", p.Map.ID)
+	}
+}

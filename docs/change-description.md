@@ -284,7 +284,7 @@ must hold, and gives either a `tier` or a `raise` with an optional `floor`:
 |---|---|
 | `type` | the item's type matches one of the fnmatch globs |
 | `op` | the item's op is one of these |
-| `fieldsUnder` | the item names at least one changed field, and every one is at or under one of these JSON pointers (an update naming no fields does not match) |
+| `fieldsUnder` | the item names at least one changed field, and every one is at or under one of these JSON pointers (an update naming no fields does not match). This is the meaning for a row that lowers a tier (Terraform's tag-only). It differs from `clearance.yaml` `tiers.N.items` `fields`, which raises and matches when *any* field is under: a `fieldsUnder` row above `defaultTier` misses an item that also changes another field, and `kinds lint` warns about one |
 | `attr` | each named attr of the item equals the value (a string, a boolean or an integer); an attr the item leaves out does not match |
 | `fact` | each named fact of the description equals the value; a fact the description leaves out does not match |
 
