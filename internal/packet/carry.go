@@ -57,6 +57,8 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 				if source != "" && obj(r, "health") != nil { // a record the statement reads
 					// A state holds up to the time of the next record by seq, which is not always the next by time: the one
 					// before a record of the window is read from the window's start even when a later one is dated before it.
+					// Records dated before the window need no such rule: up to the last of them the span they cover lies before
+					// the window, and no statement reads it.
 					if p, ok := previous[feed]; ok && b.ts(r) >= b.from && b.ts(b.c.records[p]) < b.from {
 						seqs[p] = true
 					}
