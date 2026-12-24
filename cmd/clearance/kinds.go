@@ -123,7 +123,7 @@ func lintKind(stdout io.Writer, path string, raw []byte) bool {
 	return bad == 0
 }
 
-// classless are the item and change rules of k that name no operational class. None for a built-in kind: the core
+// classless are the item rules, change rules and table rows of k that name no operational class. None for a built-in kind: the core
 // computes its classes from the objects or resources that changed, never from its rules.
 func classless(k *kinds.Compiled) []string {
 	if _, builtin := kinds.BuiltinNames[k.Name]; builtin {
@@ -136,6 +136,11 @@ func classless(k *kinds.Compiled) []string {
 		}
 	}
 	for _, r := range k.ChangeRules {
+		if len(r.Class) == 0 {
+			out = append(out, r.Name)
+		}
+	}
+	for _, r := range k.Rows {
 		if len(r.Class) == 0 {
 			out = append(out, r.Name)
 		}

@@ -81,11 +81,18 @@ func TestKindsLintWarnsOfARuleWithNoClass(t *testing.T) {
 	p := testPack(3)
 	delete(p["itemRules"].([]any)[0].(map[string]any), "class")
 	p["changeRules"] = []any{map[string]any{"name": "db:many", "when": "size(change.items) > 100", "tier": 2}}
+	p["rows"] = []any{
+		map[string]any{"name": "db:update", "when": map[string]any{"op": []any{"update"}}, "tier": 2},
+		map[string]any{"name": "db:create", "when": map[string]any{"op": []any{"create"}}, "tier": 1, "class": []any{"availability"}},
+	}
 	code, out, errw := runCLI("kinds", "lint", writeJSON(t, "classless.json", p))
 	if code != 0 || errw != "" {
 		t.Fatalf("a warning is not a failure: %d %q %q", code, out, errw)
 	}
-	for _, rule := range []string{"db:drop", "db:many"} {
+	if strings.Contains(out, "rule db:create names no class") {
+		t.Errorf("a warning for a table row that names a class: %q", out)
+	}
+	for _, rule := range []string{"db:drop", "db:many", "db:update"} {
 		if !strings.Contains(out, "warning: rule "+rule+" names no class") {
 			t.Errorf("no warning for %s: %q", rule, out)
 		}
