@@ -144,7 +144,10 @@ log keys (`--log-keys`). The report says the packet is of a mirrored stream, and
 than the one the packet names. The stream label is not signed: checking the checkpoint with keys you got from the
 sender is what proves whose records it covers. Carried records after the last checkpoint have no signature of the
 sender's in the packet, so the verifier exits 2, as `verify --stream` does for records that are only received. A
-partial attestation is not carried and does not count. A packet of an install's own chain is not judged this way.
+partial attestation is not carried and does not count. A packet of an install's own chain is not judged this way: such
+records are a finding there, and the exit code can still be 0. So exit 2 for them depends on the label. If someone who
+handled the packet removed it, the packet is judged as an install's own chain. When you receive a packet, read the
+findings for records after the checkpoint, and do not rely on the exit code alone.
 With no checkpoint the report says none of the sender's log is held, and exits 2.
 
 ## Offline, and installable alone
