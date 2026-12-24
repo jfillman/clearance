@@ -57,7 +57,17 @@ type Options struct {
 	Readyz func(context.Context) (int, []byte, error)
 	// Err is where the chain-suspect line goes (stderr); nil: nowhere.
 	Err io.Writer
+	// GrantedTimeout is how long a change that is cleared but not yet granted (the agent has not reported an active grant that
+	// lists it) is waited for, from the first time it was seen cleared; past it the wait exits 0 with a warning (the admission
+	// policy is still the control). Zero: DefaultGrantedTimeout; negative: do not wait for the grant. A core that does not
+	// answer `granted` (an older one) is not waited for.
+	GrantedTimeout time.Duration
+	// GrantedPoll is the time between two reads of a cleared change that is not yet granted (zero: 2 s).
+	GrantedPoll time.Duration
 }
+
+// DefaultGrantedTimeout bounds the wait for the agent's grant (the agent's pass is 30 s, or 5 s while a change waits).
+const DefaultGrantedTimeout = 2 * time.Minute
 
 // suspectCheckEvery is the least time between two reads of /readyz.
 const suspectCheckEvery = 30 * time.Second
@@ -112,6 +122,14 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 		}
 	}
 	state := ""
+	var clearedAt time.Time // when the change was first seen cleared and not granted (CF-38)
+	grantedTimeout, grantedPoll := o.GrantedTimeout, o.GrantedPoll
+	if grantedTimeout == 0 {
+		grantedTimeout = DefaultGrantedTimeout
+	}
+	if grantedPoll <= 0 {
+		grantedPoll = 2 * time.Second
+	}
 	var lastCheck time.Time
 	// suspect reads /readyz at most once every 30 s; true: the core is in chain-suspect, and the line is written.
 	suspect := func() (string, bool) {
@@ -141,12 +159,29 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 			return ExitTimeout, msg
 		}
 		remaining := deadline.Sub(o.Now())
+		if remaining <= 0 && !clearedAt.IsZero() {
+			// Cleared, and only the agent's grant is awaited: the overall bound ends the wait as the grant bound does. The
+			// change is read once more first, so one revoked in the last poll interval is not let through as cleared.
+			ans, err := core.Clearance(ctx, o.ChangeID)
+			switch {
+			case err != nil:
+				return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s could not be read again before --timeout ended (%v); nothing was applied", o.ChangeID, err)
+			case ans.State == "cleared" && ans.Granted != nil && *ans.Granted:
+				return ExitCleared, fmt.Sprintf("clearance cleared: change %s", ans.ID)
+			case ans.State == "cleared":
+				return ExitCleared, fmt.Sprintf("clearance cleared: change %s; WARNING: no active grant listed it before --timeout ended, so the sync may be refused by the admission policy until the agent writes it", ans.ID)
+			case ans.State == "holding":
+				return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is %q again after %s; nothing was applied", ans.ID, ans.State, o.Timeout)
+			default:
+				return ExitFailed, fmt.Sprintf("clearance %s: change %s will not clear (%s); nothing was applied", ans.State, ans.ID, ans.State)
+			}
+		}
 		if remaining <= 0 {
 			return ExitTimeout, fmt.Sprintf("clearance awaiting approval: change %s is still %q after %s; nothing was applied", o.ChangeID, state, o.Timeout)
 		}
 		var ans *client.ClearanceAnswer
 		var err error
-		if state == "" {
+		if state == "" || !clearedAt.IsZero() {
 			ans, err = core.Clearance(ctx, o.ChangeID)
 		} else {
 			var w *client.WaitAnswer
@@ -189,6 +224,22 @@ func Wait(ctx context.Context, core Core, o Options) (int, string) {
 			if ans.ClearedBy != nil {
 				by = " by " + *ans.ClearedBy
 			}
+			if ans.Granted != nil && !*ans.Granted && grantedTimeout > 0 {
+				// Cleared, but no active grant lists the change yet: Argo CD's sync would be refused by the admission policy
+				// until the agent writes it. Wait for the agent's report, to a bound.
+				if clearedAt.IsZero() {
+					clearedAt = o.Now()
+					logf("change %s is cleared%s; waiting for the agent's grant (at most %s)", ans.ID, by, grantedTimeout)
+				}
+				if waited := o.Now().Sub(clearedAt); waited >= grantedTimeout {
+					return ExitCleared, fmt.Sprintf("clearance cleared: change %s%s; WARNING: no active grant listed it after %s, so the sync may be refused by the admission policy until the agent writes it", ans.ID, by, waited.Truncate(time.Second))
+				}
+				o.Sleep(ctx, grantedPoll)
+				if ctx.Err() != nil {
+					return ExitFailed, "clearance awaiting approval: interrupted"
+				}
+				continue
+			}
 			return ExitCleared, fmt.Sprintf("clearance cleared: change %s%s", ans.ID, by)
 		case "holding":
 		default:
@@ -206,6 +257,7 @@ func main() {
 	statusURL := fs.String("status-url", os.Getenv("CLEARANCE_STATUS_URL"), "where to read /readyz from, when the core's own Service drops a not-ready core: the core's -status Service (CLEARANCE_STATUS_URL); empty: --url")
 	tokenFile := fs.String("token-file", orDefault(os.Getenv("CLEARANCE_TOKEN_FILE"), "/var/run/secrets/tokens/clearance"), "the projected service-account token, audience clearance")
 	caFile := fs.String("ca-file", orDefault(os.Getenv("CLEARANCE_CA_FILE"), defaultCA()), "extra root certificates (PEM) for an https core: a private in-cluster CA (CLEARANCE_CA_FILE; default /etc/clearance-ca/ca.crt when that file is mounted)")
+	grantedTimeout := fs.Duration("granted-timeout", orDefaultDur(os.Getenv("CLEARANCE_GRANTED_TIMEOUT"), DefaultGrantedTimeout), "how long a cleared change is waited for until the agent's active grant lists it (CLEARANCE_GRANTED_TIMEOUT); past it the wait exits 0 with a warning; negative: do not wait for the grant")
 	termLog := fs.String("termination-log", "/dev/termination-log", "where the last line is written for Kubernetes")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		os.Exit(ExitUsage)
@@ -226,7 +278,7 @@ func main() {
 		os.Exit(ExitUsage)
 	}
 	code, msg := Wait(context.Background(), c, Options{ChangeID: *id, Timeout: *timeout, Poll: *poll, Backoff: 5 * time.Second, Out: os.Stdout,
-		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr})
+		Readyz: readyzReader(readyBase, *caFile), Err: os.Stderr, GrantedTimeout: *grantedTimeout})
 	fmt.Println(msg)
 	if code != ExitCleared {
 		_ = os.WriteFile(*termLog, []byte(msg), 0o644)
@@ -261,6 +313,16 @@ func defaultCA() string {
 		return p
 	}
 	return ""
+}
+
+func orDefaultDur(v string, d time.Duration) time.Duration {
+	if v == "" {
+		return d
+	}
+	if x, err := time.ParseDuration(v); err == nil {
+		return x
+	}
+	return d
 }
 
 func orDefault(v, d string) string {

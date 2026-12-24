@@ -201,8 +201,9 @@ class CoreClient:
 
     # -- the routes ------------------------------------------------------------------------------------------------
 
-    def evaluate(self, request: m.EvaluationRequest | Mapping[str, Any]) -> m.EvaluationResult:
-        """Ask for a decision. A deny is a result with decision False, not an exception."""
+    def evaluate(self, request: m.EvaluationRequest | m.ForeignRequest | Mapping[str, Any]) -> m.EvaluationResult:
+        """Ask for a decision. A deny is a result with decision False, not an exception. A provider registered with
+        profile foreign sends a ForeignRequest (a plain AuthZEN 1.0 request); any other sends an EvaluationRequest."""
         return self._call("evaluate", request, retry=_RETRY_ANY)
 
     def outcome(self, decision_id: str, request: m.OutcomeRequest | Mapping[str, Any]) -> m.RecordRef:

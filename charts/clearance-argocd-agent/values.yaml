@@ -142,6 +142,15 @@ tls:
 grantInterval: 30s
 scanInterval: 1m
 
+# The exception scan. ignoreManagers are field managers whose writes are not reported as out-of-band: an object whose newest
+# write is by one of them is not an exception (a platform controller that writes into a protected namespace, for example the
+# OpenShift image-registry pull-secret controller). Each is passed as --ignore-manager. Default empty: every writer without a
+# grant is reported. The scan's log line counts the objects it skipped, so an ignored write is not silent. A field manager name is
+# supplied by the writing client and is not authenticated: list a manager only when write access to the protected objects is
+# limited to that controller, because a write under a listed name is never reported, whatever it changed.
+exceptions:
+  ignoreManagers: []
+
 # The annotation opt-in (G-ARGO-10c). OFF: the agent does what it did before and its RBAC is what it was. On, the agent
 # switches an Application carrying clearance.hangar.io/protect: "true" to the Clearance plugin (its original sources
 # handed over as the plugin's `sources`), builds one merged ClearanceGrant per namespace from the cleared trees of every

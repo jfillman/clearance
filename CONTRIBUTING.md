@@ -56,6 +56,12 @@ time or equipment may need your employer's written approval.
 4. Open a pull request and describe what changed and why.
 5. A change to an item listed as stable in [docs/consumers.md](docs/consumers.md) follows the version policy on that page.
 
+`main` requires branches to be up to date, so the `pr-auto-update` workflow merges `main` into one pull request at a
+time that has auto-merge on (the one armed first, and only when no up-to-date pull request is still waiting on a
+required check); a branch that conflicts gets one comment and the `needs-rebase` label, which is removed once the
+conflict is gone. To keep a pull request out of
+it, turn auto-merge off.
+
 ## GitHub Actions are pinned by commit SHA
 
 A workflow or composite action uses a third-party action as `owner/repo@<full commit SHA> # <version>`, never by

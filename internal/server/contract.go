@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,11 +57,14 @@ const ContractPath = "contract/clearance-core.json"
 type PlainText string
 
 func Contract() ([]byte, error) {
-	g := &schemaGen{defs: map[string]any{}, strict: map[reflect.Type]bool{}}
+	g := &schemaGen{defs: map[string]any{}, strict: map[reflect.Type]bool{}, open: map[reflect.Type]bool{}}
 	// Request types first: a type reachable from a request body is decoded strictly wherever it appears.
 	for _, rt := range Routes() {
 		if rt.Request != nil {
 			g.markStrict(reflect.TypeOf(rt.Request))
+		}
+		for _, also := range rt.RequestAlso {
+			g.markOpen(reflect.TypeOf(also))
 		}
 	}
 	for _, p := range PublishedSchemas {
@@ -102,8 +106,16 @@ func Contract() ([]byte, error) {
 		}
 		switch {
 		case rt.Request != nil:
+			body := g.schema(reflect.TypeOf(rt.Request))
+			if len(rt.RequestAlso) > 0 {
+				alts := []any{body}
+				for _, also := range rt.RequestAlso {
+					alts = append(alts, g.schema(reflect.TypeOf(also)))
+				}
+				body = map[string]any{"anyOf": alts, "description": rt.RequestAlsoNote}
+			}
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{
-				"application/json": map[string]any{"schema": g.schema(reflect.TypeOf(rt.Request))}}}
+				"application/json": map[string]any{"schema": body}}}
 		case rt.RequestNote != "":
 			op["requestBody"] = map[string]any{"required": rt.Method == "POST" && rt.RequestNote != `{"reason": string}`,
 				"content": map[string]any{"application/json": map[string]any{
@@ -177,7 +189,10 @@ func Contract() ([]byte, error) {
 type schemaGen struct {
 	defs   map[string]any
 	strict map[reflect.Type]bool
-	err    error
+	// open are the types of a body that is read leniently (Route.RequestAlso): an object that takes members it does
+	// not name, whose required members come from `contract` tags like a strict one's, and whose other members may be null.
+	open map[reflect.Type]bool
+	err  error
 }
 
 var (
@@ -188,6 +203,8 @@ var (
 	tRaw       = reflect.TypeOf(json.RawMessage(nil))
 	tDecided   = reflect.TypeOf(gate.Decided{})
 	tMarshaler = reflect.TypeOf((*json.Marshaler)(nil)).Elem()
+
+	tForeignRequest = reflect.TypeOf(decide.ForeignRequest{})
 )
 
 // special are the types whose JSON is not their Go shape.
@@ -227,6 +244,58 @@ func (g *schemaGen) markStrict(t reflect.Type) {
 			g.markStrict(f.Type)
 		}
 	}
+}
+
+// markOpen marks t and the structs reachable from it as read leniently.
+func (g *schemaGen) markOpen(t reflect.Type) {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct || g.open[t] {
+		return
+	}
+	if _, sp := g.special(t); sp {
+		return
+	}
+	g.open[t] = true
+	for i := 0; i < t.NumField(); i++ {
+		if f := t.Field(i); f.IsExported() && f.Tag.Get("json") != "-" {
+			g.markOpen(f.Type)
+		}
+	}
+}
+
+// nullable makes a member's schema take null too.
+func nullable(s map[string]any) map[string]any {
+	if len(s) == 0 {
+		return s // any value
+	}
+	if typ, ok := s["type"].(string); ok && len(s) == 1 {
+		return map[string]any{"type": []any{typ, "null"}}
+	}
+	if typ, ok := s["type"].([]any); ok && len(s) == 1 && slices.Contains(typ, any("null")) {
+		return s
+	}
+	if _, ok := s["oneOf"]; ok && len(s) == 1 {
+		return s // a pointer's: already one of [schema, null]
+	}
+	return map[string]any{"oneOf": []any{s, map[string]any{"type": "null"}}}
+}
+
+// contractTags are a field's `contract` tag, a comma list: required (a member the body must have), nonempty (a string
+// that is not "") and object (a raw JSON member that is an object, or null).
+func contractTags(f reflect.StructField) (required, nonEmpty, object bool) {
+	for _, tag := range strings.Split(f.Tag.Get("contract"), ",") {
+		switch tag {
+		case "required":
+			required = true
+		case "nonempty":
+			nonEmpty = true
+		case "object":
+			object = true
+		}
+	}
+	return
 }
 
 func defName(t reflect.Type) string {
@@ -284,6 +353,18 @@ func (g *schemaGen) schema(t reflect.Type) map[string]any {
 		if g.strict[t] {
 			def["additionalProperties"] = false
 		}
+		if g.open[t] {
+			def["additionalProperties"] = true // said, not left to the default: the core ignores a member it does not know
+		}
+		if t == tForeignRequest {
+			// DecodeForeign: resource.id is required unless the action is an MCP protocol method (decide.ProtocolMethod).
+			def["anyOf"] = []any{
+				map[string]any{"required": []any{"resource"}, "properties": map[string]any{"resource": map[string]any{"type": "object",
+					"required": []any{"id"}, "properties": map[string]any{"id": map[string]any{"type": "string", "minLength": 1}}}}},
+				map[string]any{"properties": map[string]any{"action": map[string]any{"properties": map[string]any{"name": map[string]any{
+					"type": "string", "pattern": decide.ProtocolMethodPattern, "maxLength": decide.MaxProtocolMethod}}}}},
+			}
+		}
 		if len(required) > 0 {
 			sort.Strings(required)
 			def["required"] = required
@@ -320,6 +401,16 @@ func (g *schemaGen) fields(t reflect.Type, props map[string]any, required *[]str
 			continue
 		}
 		props[name] = g.schema(f.Type)
+		req, nonEmpty, object := contractTags(f)
+		if object {
+			props[name] = map[string]any{"type": []any{"object", "null"}}
+		}
+		if nonEmpty {
+			props[name] = map[string]any{"type": "string", "minLength": 1}
+		}
+		if g.open[t] && !req {
+			props[name] = nullable(props[name].(map[string]any))
+		}
 		if e := f.Tag.Get("enum"); e != "" {
 			// enum:"a,b" on a string field: the only values it takes (a oneOf can then tell its members apart by them).
 			if f.Type.Kind() != reflect.String {
@@ -333,8 +424,8 @@ func (g *schemaGen) fields(t reflect.Type, props map[string]any, required *[]str
 			props[name] = map[string]any{"type": "string", "enum": vals}
 		}
 		omit := strings.Contains(opts, "omitempty")
-		if g.strict[t] {
-			if f.Tag.Get("contract") == "required" {
+		if g.strict[t] || g.open[t] {
+			if req {
 				*required = append(*required, name)
 			}
 		} else if !omit {
