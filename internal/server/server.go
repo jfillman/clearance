@@ -83,6 +83,8 @@ type Options struct {
 	OnOutcome func(store.Record)
 	// Attestation is what /readyz says of the change attestation signer (C-2).
 	Attestation Attestation
+	// TokenSigning is what /readyz says of the clearance token signing key (SDK-18).
+	TokenSigning TokenSigning
 	// Ledger is the evidence ledger (C-3), whose status /readyz reports; nil: the ledger is off.
 	Ledger interface {
 		Status(context.Context) ledger.Status
@@ -155,6 +157,10 @@ type Server struct {
 	// outcomeMu serializes outcomes in this process; the has-an-outcome check (store.Reader.HasOutcome) runs in the same
 	// transaction as the append it guards.
 	outcomeMu sync.Mutex
+
+	// afterForeignGuard, when set (a test's hook, nil otherwise), runs between a foreign evaluation's truncation guard
+	// and its decision.
+	afterForeignGuard func()
 
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
@@ -590,7 +596,8 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 			degraded = append(degraded, b.Name)
 		}
 	}
-	ready := Ready{OK: true, Mode: s.mode(), Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, Indexes: s.indexStatus(), KeySets: s.keySets()}
+	ts := s.opt.TokenSigning
+	ready := Ready{OK: true, Mode: s.mode(), Policy: pol, Head: seq, Degraded: degraded, Attestation: s.opt.Attestation, TokenSigning: &ts, Indexes: s.indexStatus(), KeySets: s.keySets()}
 	if s.opt.Ledger != nil {
 		st := s.opt.Ledger.Status(ctx)
 		ready.Ledger = &st
@@ -689,6 +696,9 @@ type Ready struct {
 	Degraded []string `json:"degraded,omitempty"`
 	// Attestation says whether the change attestation signer (C-2) runs. Off is not unready: nothing else depends on it.
 	Attestation Attestation `json:"attestation"`
+	// TokenSigning says whether the core signs clearance tokens and with which key (SDK-18): keyId is the RFC 7638 thumbprint of the
+	// active public key, the kid GET /v1/keys serves for it. Off (no key, or none published) is not unready. A core that predates SDK-18 leaves it out.
+	TokenSigning *TokenSigning `json:"tokenSigning,omitempty"`
 	// Ledger is the evidence ledger's status (C-3): its state, how many records are under a witnessed checkpoint, and
 	// whether a tier 3 change would wait. Absent when the ledger is off. Never unready: an outage of the ledger holds
 	// tier 3 changes, it does not take the core out of service.
@@ -741,6 +751,12 @@ type Attestation struct {
 	Enabled bool   `json:"enabled"`
 	Backend string `json:"backend,omitempty"` // keyless | static
 	Detail  string `json:"detail,omitempty"`
+}
+
+// TokenSigning is /readyz's tokenSigning: whether clearance tokens are signed and the thumbprint to pin.
+type TokenSigning struct {
+	Enabled bool   `json:"enabled"`
+	KeyID   string `json:"keyId,omitempty"`
 }
 
 // ErrorResponse is every refusal of this package's routes.

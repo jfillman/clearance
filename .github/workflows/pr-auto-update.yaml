@@ -1,0 +1,51 @@
+name: pr-auto-update
+# main requires branches to be up to date, so every merge leaves the other auto-merge pull requests BEHIND. This workflow
+# merges main into one of them at a time (internal/tools/prupdate has the selection rule and its tests): the one whose
+# auto-merge was enabled first, and only when no up-to-date pull request is still waiting on a required check. A branch
+# update made with GITHUB_TOKEN starts no workflows, so the update is made with a GitHub App token
+# (AUTOMATION_APP_ID, AUTOMATION_APP_PRIVATE_KEY); without them the run fails at the token step and changes nothing.
+# It never checks out pull request code: only main, to build the tool. To keep a pull request out of it, turn its
+# auto-merge off (CONTRIBUTING.md).
+on:
+  push:
+    branches: [main]
+  schedule:
+    # The fallback when a push event is missed or a pull request only became eligible later.
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print the pull request that would be updated and change nothing"
+        type: boolean
+        default: false
+concurrency:
+  group: pr-auto-update
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+          # No cache: this job holds an App token, and a cache could be written by another run.
+          cache: false
+      - id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.AUTOMATION_APP_ID }}
+          private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          # No permission-* inputs: the token carries the App's installed permissions, including `workflows`, which
+          # update-branch needs when main changed a workflow file.
+      - name: Update the next pull request
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+        run: go run ./internal/tools/prupdate
