@@ -1,0 +1,31 @@
+package api
+
+import "testing"
+
+func TestBehaviourRoute(t *testing.T) {
+	each(t, world{events: fixtureEvents()}, func(t *testing.T, h *harness) {
+		h.status(t, 403, "GET", "/v1/behaviour", "alice", "")
+		h.status(t, 403, "GET", "/v1/behaviour", "tower", "user:bob")
+		h.status(t, 401, "GET", "/v1/behaviour", "", "")
+		for _, q := range []string{"since=yesterday", "until=x", "window=0s", "window=48h", "window=soon", "day=1",
+			"since=2026-02-01T00:00:00Z&until=2026-01-01T00:00:00Z"} {
+			h.status(t, 400, "GET", "/v1/behaviour?"+q, "audit", "")
+		}
+		v := h.ok("/v1/behaviour?since=2000-01-01T00:00:00Z&window=10m", "audit")
+		chain := v["chain"].(map[string]any)
+		if v["schema"] != "clearance.behaviour-report/v1" || num(chain["records"]) != 11 || num(v["retry_window_seconds"]) != 600 {
+			t.Errorf("report: %v", v)
+		}
+		if len(v["agents"].([]any)) == 0 {
+			t.Errorf("no agents: %v", v)
+		}
+	})
+}
+
+func TestBehaviourRouteRefusesABrokenChain(t *testing.T) {
+	stored := readJSONL(t, "../evidence/testdata/python-chain.jsonl")
+	stored[2]["tool"] = "edited"
+	each(t, world{raw: stored}, func(t *testing.T, h *harness) {
+		h.status(t, 409, "GET", "/v1/behaviour", "audit", "")
+	})
+}

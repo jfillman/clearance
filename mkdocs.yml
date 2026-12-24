@@ -49,6 +49,7 @@ nav:
           - Parents and the merged grant: gate/annotation-parent.md
           - Opt-in order of operations, crashes and RBAC: gate/annotation-safety.md
       - The Terraform gate in plain CI: terraform-gate.md
+      - The generic CLI gate, clearance gate (Beta): cli-gate.md
       - The change description and subject kinds: change-description.md
       - The Go gate SDK, sdk/gate (Beta): gate-sdk.md
       - The provider protocol and conformance: provider-protocol.md
@@ -63,6 +64,7 @@ nav:
       - Verifying images, offline and from a mirror: verify-images.md
       - Assurance providers and receipts: assurance.md
       - The sampling call: sampling.md
+      - The behaviour report: behaviour.md
       - The verification statement and the hosted verify page: statement.md
       - GRC push, Vanta first: grc-push.md
   - Using Clearance with AI:

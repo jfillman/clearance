@@ -19,8 +19,16 @@ func TestConformanceCommand(t *testing.T) {
 	good := fakes.NewDeployment("fake-deploy", "1.0.0")
 	broken := fakes.NewRuntime("fake-runtime-broken", "1.0.0")
 	broken.ActOnDeny = true
-	gs, bs := httptest.NewServer(good.Handler()), httptest.NewServer(broken.Handler())
-	t.Cleanup(func() { good.Close(); broken.Close(); gs.Close(); bs.Close() })
+	gate := fakes.NewDeployment("fake-gate", "1.0.0") // apply ids are once per provider: its own for the gate role
+	gs, bs, gt := httptest.NewServer(good.Handler()), httptest.NewServer(broken.Handler()), httptest.NewServer(gate.Handler())
+	t.Cleanup(func() {
+		good.Close()
+		broken.Close()
+		gate.Close()
+		gs.Close()
+		bs.Close()
+		gt.Close()
+	})
 	fast := []string{"--hold-window", "150ms", "--poll-interval", "20ms", "--timeout", "10s"}
 
 	cases := []struct {
@@ -34,6 +42,12 @@ func TestConformanceCommand(t *testing.T) {
 			[]string{"PASS deployment.hold", "PASS deployment.outcome-digest", "PASS chain.verify", "0 failed"}, true},
 		{"a runtime provider that acts on deny", append([]string{"--provider", bs.URL, "--role", "runtime"}, fast...), 1,
 			[]string{"FAIL runtime.deny-not-acted", "PASS runtime.allow-acted-once", "1 failed"}, true},
+		{"a conformant gate (SDK-4)", append([]string{"--provider", gt.URL, "--role", "gate", "--kind", "manifest-tree",
+			"--level", "L2"}, fast...), 0,
+			[]string{"PASS gate.replayed-clearance-refused", "PASS gate.outage-known-tier", "level L2 reached (wanted L2)"}, true},
+		{"the gate role without a kind", []string{"--provider", gs.URL, "--role", "gate"}, 2, nil, false},
+		{"the gate role at L3", []string{"--provider", gs.URL, "--role", "gate", "--kind", "manifest-tree", "--level", "L3"}, 2, nil, false},
+		{"a kind outside the gate role", []string{"--provider", gs.URL, "--role", "deployment", "--kind", "manifest-tree"}, 2, nil, false},
 		{"no role", []string{"--provider", gs.URL}, 2, nil, false},
 		{"an unknown role", []string{"--provider", gs.URL, "--role", "both"}, 2, nil, false},
 	}

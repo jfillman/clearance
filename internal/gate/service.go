@@ -424,6 +424,10 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			out = existing
 			return nil
 		}
+		// A plugin's added InferenceService names the model it replaces: From from the target's last registration (CF-43).
+		if err := fillLastModel(ctx, tx, &req); err != nil {
+			return err
+		}
 		var c Classification
 		var cerr error
 		if !req.Protected {
@@ -453,7 +457,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.DenyReason, ch.DeniedBy, ch.DecidedAt, ch.UpdatedAt = strp(ge.Message), strp("policy"), &now, now
 			w.put(ch)
 			if existing == nil {
-				w.record(p.ID, nil, "deploy.request", ch, "allow", nil, fmt.Sprintf("tier %d: denied (%s)", ch.Tier, ge.Rule), body)
+				w.record(p.ID, nil, "deploy.request", ch, "allow", nil, fmt.Sprintf("tier %d: denied (%s)", ch.Tier, ge.Rule), body, modelExtra(ch.Objects))
 			}
 			w.record("policy", nil, "deploy.deny", ch, "deny", &ge.Rule, ge.Message, map[string]any{"rule": ge.Rule})
 			out = ch
@@ -492,7 +496,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			}
 			ch.State = ""
 			w.opened(ch, to)
-			w.record(p.ID, nil, "deploy.request", ch, "allow", nil, c.Why, body, map[string]any{"change": ch.recordChange()})
+			w.record(p.ID, nil, "deploy.request", ch, "allow", nil, c.Why, body, map[string]any{"change": ch.recordChange()}, modelExtra(ch.Objects))
 		} else {
 			ch = existing
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
@@ -1154,25 +1158,30 @@ func (w *writer) refused(c *Change, person string, via *string, ge *Error) {
 // packet counts it as authorized-and-verified. The returned view carries the decision it would have taken in state
 // and tier, and enforcement "record-only"; it was never stored.
 func (s *Service) registerRecordOnly(ctx context.Context, p authn.Principal, req ChangeRequest, body any) (*Change, error) {
-	var c Classification
-	var cerr error
-	if !req.Protected {
-		c = unprotected(req, s.Policy)
-	} else {
-		var problems []review.Problem
-		if req.Definition != nil {
-			problems = s.definitionProblems(req)
-		}
-		c, cerr = Classify(req, s.Policy, s.Tools, problems)
-	}
-	var ge *Error
-	if errors.As(cerr, &ge) {
-		c = Classification{3, []Reason{{"clearance.yaml", "policy:loosens", 3}}, "deny", &ge.Rule, ge.Message, nil, s.Policy}
-	} else if cerr != nil {
-		return nil, cerr
-	}
 	var out *Change
 	err := s.op(ctx, func(tx store.Tx, w *writer) error {
+		// Classified in the transaction, after the target's last registration is read (CF-43): a plugin's added
+		// InferenceService names the model it replaces, as an enforce registration's does.
+		if err := fillLastModel(ctx, tx, &req); err != nil {
+			return err
+		}
+		var c Classification
+		var cerr error
+		if !req.Protected {
+			c = unprotected(req, s.Policy)
+		} else {
+			var problems []review.Problem
+			if req.Definition != nil {
+				problems = s.definitionProblems(req)
+			}
+			c, cerr = Classify(req, s.Policy, s.Tools, problems)
+		}
+		var ge *Error
+		if errors.As(cerr, &ge) {
+			c = Classification{3, []Reason{{"clearance.yaml", "policy:loosens", 3}}, "deny", &ge.Rule, ge.Message, nil, s.Policy}
+		} else if cerr != nil {
+			return cerr
+		}
 		if err := w.recordModeChange(tx, p.ID, EnforcementRecordOnly); err != nil {
 			return err
 		}
@@ -1185,7 +1194,7 @@ func (s *Service) registerRecordOnly(ctx context.Context, p authn.Principal, req
 		w.recordVerified([]string{"enforcement", "would_have"}, func() store.Record {
 			return w.record(p.ID, nil, "deploy.recorded", ch, "allow", nil, would["text"].(string), body, map[string]any{
 				"coverage": evidence.CoverageRecordedNotGated, "enforcement": EnforcementRecordOnly, "would_have": would,
-				"change": summary})
+				"change": summary}, modelExtra(ch.Objects))
 		})
 		out = ch
 		return nil
@@ -1219,6 +1228,16 @@ func WouldHave(c Classification) map[string]any {
 	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": text}
 	if rule != "" {
 		m["rule"] = rule
+	}
+	// The reasons at the change's tier (CF-43), so a record-only record says which model it would hold, not only the rule.
+	var reasons []any
+	for _, r := range c.Reasons {
+		if r.Tier == c.Tier {
+			reasons = append(reasons, r.Subject)
+		}
+	}
+	if len(reasons) > 0 {
+		m["reasons"] = reasons
 	}
 	return m
 }

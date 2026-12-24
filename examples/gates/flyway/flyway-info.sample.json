@@ -1,0 +1,12 @@
+{
+  "schemaVersion": null,
+  "database": "app",
+  "flywayVersion": "10.20.1",
+  "url": "jdbc:postgresql://db.example.internal:5432/app?user=flyway&password=example-only",
+  "migrations": [
+    {"category": "Versioned", "version": "1", "description": "create accounts", "type": "SQL", "state": "Pending",
+     "filepath": "migrations/V1__create_accounts.sql", "installedOnUTC": "", "installedBy": ""},
+    {"category": "Repeatable", "version": "", "description": "accounts view", "type": "SQL", "state": "Pending",
+     "filepath": "migrations/R__accounts_view.sql", "installedOnUTC": "", "installedBy": ""}
+  ]
+}

@@ -98,7 +98,8 @@ of the same commit is a new change that is held or cleared on its merits. The re
 | --- | --- |
 | `coverage` | `recorded-not-gated` (schema `clearance.evidence/v1.1`) |
 | `enforcement` | `record-only` (verified: the core's) |
-| `would_have` | `{decision, tier, rule, text}` (verified), for example `"record-only: would hold at tier 2 by rule kind:InferenceService"` |
+| `would_have` | `{decision, tier, rule, text, reasons}` (verified), for example `"record-only: would hold at tier 2 by rule kind:InferenceService"`; `reasons` (CF-43) are the classification's reason texts at the change's tier, so the record says which model it would hold (`InferenceService ns/name: model changed from "…/v1" to "…/v2" (…)`) |
+| `serving_models` | per `InferenceService` of the change, its key and each model field's new value, redacted (CF-43, evidence revision 14, [subjects.md](subjects.md)); the next plugin registration of the same target reads it to name the model it replaces |
 | `change.state` | `record-only`: the change was never opened |
 
 **Honesty.** A change synced in record-only mode is **never counted as cleared**. The packet's coverage statement lists
