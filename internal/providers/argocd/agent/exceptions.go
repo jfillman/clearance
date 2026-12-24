@@ -69,6 +69,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 	}
 	sort.Strings(names)
 	seen := map[string]bool{}
+	ignored := map[string]int{} // objects skipped because their newest write is by an ignored field manager
 	var errs []error
 	for _, ns := range names {
 		idx, app := grantIndex(grants, ns, a.now())
@@ -101,7 +102,14 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				if o.Owned || slices.Contains(a.cfg.Ignore, o.Kind+"/"+o.Name) || isWaitJob(o, a.cfg.Wait) {
 					continue
 				}
-				if f := judge(o, idx, a.extraGateKeys()...); f != nil {
+				f := judge(o, idx, a.extraGateKeys()...)
+				// Only an unstamped object is skipped for a listed manager: a stamped object still has to match
+				// its grant, whoever wrote it (a field manager name is client-set).
+				if f != nil && f.reason == ReasonNoStamp && o.Manager != "" && slices.Contains(a.cfg.IgnoreManagers, o.Manager) {
+					ignored[o.Manager]++
+					continue
+				}
+				if f != nil {
 					f.detail += note
 					found = append(found, *f)
 				}
@@ -129,6 +137,13 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 				errs = append(errs, err)
 			}
 		}
+	}
+	if len(ignored) > 0 { // an ignored write is not silent: the scan counts it
+		total := 0
+		for _, n := range ignored {
+			total += n
+		}
+		a.log.Info("exception scan skipped objects written by ignored field managers", "objects", total, "managers", ignored)
 	}
 	if complete {
 		a.mu.Lock()
