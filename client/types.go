@@ -495,6 +495,22 @@ type ProtectionResult struct {
 	StaticRemoved []ProtectedPair `json:"static_removed"`
 }
 
+// -- PUT /v1/grant-reports/{cluster} ------------------------------------------------------------------------------
+
+// GrantReportRequest is the change ids a cluster's active grants list (the whole set; nil is sent as []).
+type GrantReportRequest struct {
+	Changes []string `json:"changes"`
+}
+
+// GrantReportResult is what a report did: how many reported changes the core took, the cluster's cleared changes no
+// report lists yet (Pending) and how many of its changes are held for people (Holding).
+type GrantReportResult struct {
+	Cluster string   `json:"cluster"`
+	Granted int      `json:"granted"`
+	Pending []string `json:"pending"`
+	Holding int      `json:"holding"`
+}
+
 // -- PUT /v1/definitions -------------------------------------------------------------------------------------------
 
 // DefinitionsRequest is the provider's whole set of cluster-pinned agent definitions. Provider empty is
@@ -1317,6 +1333,9 @@ type ClearanceAnswer struct {
 	// Outcome is what the deploy reported for the change (null before one did).
 	Outcome *ChangeOutcome `json:"outcome"`
 	Token   *TokenView     `json:"token"`
+	// Granted is true once the cluster's agent has reported that an active grant lists the change's objects (CF-38). nil: the
+	// core predates the signal (the wait then does not wait for it).
+	Granted *bool `json:"granted,omitempty"`
 }
 
 // WaitAnswer is the wait route's answer (server.WaitAnswer): the change and its token, and whether its state

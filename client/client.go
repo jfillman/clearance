@@ -279,6 +279,21 @@ func (c *Client) ReportProtection(ctx context.Context, cluster string, req *Prot
 	return &out, nil
 }
 
+// ReportGranted reports the change ids the cluster's active grants list (the whole set). Reporting the same set again
+// changes nothing, so it is retried as an evaluation is.
+func (c *Client) ReportGranted(ctx context.Context, cluster string, req *GrantReportRequest) (*GrantReportResult, error) {
+	body := *req
+	if body.Changes == nil {
+		body.Changes = []string{}
+	}
+	var out GrantReportResult
+	if err := c.call(ctx, call{op: "reportGranted", method: "PUT", path: "/v1/grant-reports/" + url.PathEscape(cluster), body: &body,
+		retry: retryAny}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // RegisterChange registers (or re-evaluates) a change; the caller is a verifier. Registering is idempotent, so it
 // is retried as an evaluation is.
 func (c *Client) RegisterChange(ctx context.Context, req *ChangeRequest) (*Change, error) {

@@ -1100,6 +1100,16 @@ func (t *tx) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	return changes(ctx, q, t.s.opt, "state = 'holding'", nil)
 }
 
+func (t *tx) CountHolding(ctx context.Context, cluster string) (int, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return 0, err
+	}
+	defer done()
+	return countHolding(ctx, q, t.s.opt, cluster)
+}
+
 func (t *tx) ChangesUndelivered(ctx context.Context) ([]store.Change, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
@@ -1206,6 +1216,21 @@ func (r *Reader) ChangesCleared(ctx context.Context, app, env string) ([]store.C
 
 func (r *Reader) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	return changes(ctx, r.pool, r.opt, "state = 'holding'", nil)
+}
+
+func (r *Reader) CountHolding(ctx context.Context, cluster string) (int, error) {
+	return countHolding(ctx, r.pool, r.opt, cluster)
+}
+
+// countHolding counts the held changes whose record names cluster (the state index narrows it to held changes).
+func countHolding(ctx context.Context, q querier, opt Options, cluster string) (int, error) {
+	ctx, cancel := deadline(ctx, opt)
+	defer cancel()
+	var n int
+	if err := q.QueryRow(ctx, "SELECT count(*) FROM clearance_changes WHERE state = 'holding' AND record->>'cluster' = $1", cluster).Scan(&n); err != nil {
+		return 0, fmt.Errorf("pg: %w", err)
+	}
+	return n, nil
 }
 
 func (r *Reader) ChangesUndelivered(ctx context.Context) ([]store.Change, error) {
