@@ -3,10 +3,12 @@
 # server, on a kind cluster that kubectl already points at (.github/workflows/gateway-conformance.yaml makes one). It
 # proves that an MCP handshake completes, that an allowed tools/call runs and is recorded, that a refused one is denied
 # with the rule id and recorded, and that a call is denied while the core (or the adapter) is scaled to zero; and it
-# measures the decision latency. docs/core/extauthz.md says how to run it locally.
+# measures the decision latency: it warns when the core's p99 is above 50 ms and fails above 250 ms, or, with
+# LATENCY_STRICT set, fails at 50 ms. docs/core/extauthz.md says how to run it locally.
 #
 # The images clearance:ci and clearance-extauthz:ci (IMAGE_TAG) must already be loaded into the cluster.
-# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY when set. Exits non-zero on a failure.
+# Prints PASS/FAIL lines; writes a Markdown summary to $GITHUB_STEP_SUMMARY and core_p99_ms to $GITHUB_OUTPUT when set.
+# Exits non-zero on a failure.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -59,7 +61,7 @@ kubectl -n "$test_ns" wait --for=condition=Ready pod/client --timeout=180s
 
 phase() {
   echo "== $1"
-  kubectl -n "$test_ns" exec client -- python3 /scripts/client.py "$1" | tee -a "$out" || fail=1
+  kubectl -n "$test_ns" exec client -- python3 /scripts/client.py "$@" | tee -a "$out" || fail=1
 }
 
 # scale <component> <replicas>: and wait until that many of its pods exist.
@@ -82,7 +84,7 @@ phase recovered
 scale extauthz 0
 phase adapter-down
 scale extauthz 2
-phase latency
+phase latency ${LATENCY_STRICT:+--strict}
 phase verify
 
 {
@@ -95,6 +97,9 @@ phase verify
   grep -E '^(PASS|FAIL) ' "$out" || true
   echo '```'
 } >> "$summary"
+
+# The core's p99, for the scheduled run's report (report.sh). Empty when the latency phase did not get that far.
+echo "core_p99_ms=$(awk -F'|' '/^\| core decision/ {gsub(/ /, "", $5); print $5}' "$out")" >> "${GITHUB_OUTPUT:-/dev/null}"
 
 # Nothing passed means nothing ran.
 grep -q '^PASS ' "$out" || fail=1

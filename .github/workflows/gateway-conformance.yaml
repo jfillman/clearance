@@ -3,11 +3,23 @@ name: gateway-conformance
 # on a fresh kind cluster (tools/gateway-conformance/run.sh): an allowed tool call, a refused one and one with the core
 # down, each checked in the evidence chain, and the decision latency in the job summary. No path filter: it is meant to
 # be a required check, and a required check that does not run blocks a pull request.
+# Latency here only warns above the 50 ms core p99 target and fails above 250 ms, because a busy shared runner misses
+# 50 ms with nothing wrong. gateway-latency.yaml calls this workflow nightly with `strict`, which enforces the 50 ms.
 on:
   pull_request:
   push:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      strict:
+        description: fail when the core's decision p99 is 50 ms or more
+        type: boolean
+        default: false
+    outputs:
+      core_p99_ms:
+        description: the core's decision p99; empty when the run did not measure it
+        value: ${{ jobs.agentgateway-conformance.outputs.core_p99_ms }}
 permissions:
   contents: read
 env:
@@ -18,6 +30,8 @@ jobs:
   agentgateway-conformance:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      core_p99_ms: ${{ steps.conformance.outputs.core_p99_ms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
@@ -37,6 +51,9 @@ jobs:
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
       - run: kind load docker-image clearance:ci clearance-extauthz:ci --name clearance
       - name: conformance test
+        id: conformance
         env:
           IMAGE_TAG: ci
+          # Empty on a pull request or push, which have no inputs.
+          LATENCY_STRICT: ${{ inputs.strict && '1' || '' }}
         run: tools/gateway-conformance/run.sh
