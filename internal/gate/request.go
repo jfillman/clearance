@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/kinds"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
@@ -236,6 +237,15 @@ func ParseRequest(v any) (ChangeRequest, error) {
 			return ""
 		}
 		return str
+	}
+	for _, c := range []struct {
+		k   string
+		max int
+	}{{"repo", MaxRepo}, {"owner", MaxOwner}} {
+		v, _ := d[c.k].(string)
+		if lerr := evidence.CheckIdentifier(c.k, v, c.max); lerr != nil {
+			return ChangeRequest{}, bad("%s", lerr)
+		}
 	}
 	r := ChangeRequest{Subject: plan, Description: desc}
 	r.App, r.Env, r.Cluster = s("app", nameRx, true, ""), s("env", nameRx, true, ""), s("cluster", nameRx, plan == nil && desc == nil, "")

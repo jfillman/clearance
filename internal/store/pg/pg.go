@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -729,6 +730,9 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 	if err := t.tx.QueryRow(ctx,
 		"INSERT INTO clearance_evidence (seq, hash, prev_hash, record) VALUES ($1, $2, $3, $4) RETURNING record::text",
 		t.head.Count, hash, t.head.Head, string(full)).Scan(&back); err != nil {
+		if long := idTooLong(err); long != nil {
+			return nil, long
+		}
 		return nil, fmt.Errorf("pg: append: %w", err)
 	}
 	// "The record column stores exactly what was hashed": prove it on the way in, so jsonb's normalisation
@@ -739,6 +743,36 @@ func (t *tx) Append(ctx context.Context, event store.Event, w evidence.Writer) (
 	t.head = evidence.Checkpoint{Count: t.head.Count + 1, Head: hash}
 	t.written = append(t.written, store.WrittenKeyOf(rec, w))
 	return rec, nil
+}
+
+// indexedIDs are the record fields that are the caller's to choose in the indexes over clearance_evidence.
+var indexedIDs = map[string]string{
+	"clearance_evidence_session":             "session",
+	"clearance_evidence_task":                "task_id",
+	"clearance_evidence_session_open":        "task_id",
+	"clearance_evidence_session_open_caller": "task_id",
+	"clearance_evidence_change":              "change.id",
+	"clearance_evidence_receipt":             "effect.repo or effect.pr",
+	"clearance_evidence_app":                 "principal",
+	"clearance_evidence_event":               "source.event_id",
+}
+
+// idTooLong is the *store.IDTooLongError of a failed insert of a record, nil for any other failure. SQLSTATE 54000
+// (program_limit_exceeded) is also other limits, so it counts only when the database names one of indexedIDs' indexes,
+// or says it could not make an index row (a value too big even for a page, where it names none). It is for the
+// insert of a record alone: the same code from another statement says nothing about an identifier.
+func idTooLong(err error) *store.IDTooLongError {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) || pe.Code != "54000" {
+		return nil
+	}
+	if field, ok := indexedIDs[pe.ConstraintName]; ok {
+		return &store.IDTooLongError{Field: field}
+	}
+	if strings.HasPrefix(pe.Message, "index row ") {
+		return &store.IDTooLongError{}
+	}
+	return nil
 }
 
 func mustObject(text string) map[string]any {

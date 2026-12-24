@@ -60,6 +60,17 @@ type SuspectGuard interface {
 // ErrNotFound is returned by single-row reads.
 var ErrNotFound = errors.New("store: not found")
 
+// IDTooLongError is an append the database refused because an identifier is too long for the index over it. Nothing
+// was written. It names the record's field, "" when the database does not say which, and never holds the value.
+type IDTooLongError struct{ Field string }
+
+func (e *IDTooLongError) Error() string {
+	if e.Field == "" {
+		return "an identifier is too long to index"
+	}
+	return e.Field + " is too long to index"
+}
+
 // ServingObject names one serving object (an InferenceService) of a target across API versions: its API group (the
 // part of apiVersion before the "/", "" for the core group), kind, namespace and name. store.Reader.LatestModel
 // matches it against a registration record's serving_models entries (CF-43).
