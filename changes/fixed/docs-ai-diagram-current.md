@@ -1,1 +1,0 @@
-- Docs: the "Using Clearance with AI" diagram no longer calls the operating skill and the docs MCP server "coming"; both have shipped (`skills/clearance-operator/`, `clearance-docs mcp`).
