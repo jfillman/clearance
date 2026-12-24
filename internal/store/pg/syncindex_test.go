@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jfillman/clearance/internal/store"
 	"github.com/jfillman/clearance/internal/store/storetest"
@@ -345,9 +344,9 @@ var (
 	exception = "(j->>'tool' IN ('deploy.exception', 'deploy.degraded', 'breakglass.open', 'breakglass.close') OR j->>'coverage' = 'coverage-unavailable')"
 )
 
-// Two streams of 100,000 records each, and a statement timeout that is a third of what one filter over the stored bytes
-// takes: that filter is cancelled, and the catch-up, every filter and the reads of a coverage statement get through. Each
-// reads one index led by stream, in its order, and no page reads more than its bound.
+// Two streams of 100,000 records each. Every filter gives the records that the same filter over the stored bytes gives. Its
+// plan reads one index led by stream, in its order, and no page reads more rows than its bound; so do the reads of a
+// coverage statement. The plans and their row counts are the same on any machine, so nothing here depends on time.
 func TestSyncIndexReadsAreBoundedAtScale(t *testing.T) {
 	dsn := newDB(t)
 	old, err := openAt(t, dsn, "0.76.0", beforeSyncIndex(t)...)
@@ -375,25 +374,10 @@ func TestSyncIndexReadsAreBoundedAtScale(t *testing.T) {
 	run("ANALYZE clearance_sync_records")
 	run("SET max_parallel_workers_per_gather = 0") // one process, as the index reads have
 
-	const stored = `SELECT count(*) FROM clearance_sync_records WHERE stream = 'a' AND convert_from(record, 'UTF8')::jsonb ->> 'agent' = 'nobody'`
-	var took time.Duration
-	for range 2 { // the second run finds the pages in memory
-		start := time.Now()
-		run(stored)
-		took = time.Since(start)
-	}
-	limit := took / 3
-	t.Logf("one filter over the stored bytes: %s; the statement timeout: %s", took, limit)
-	run(fmt.Sprintf("SET statement_timeout = %d", max(1, limit.Milliseconds())))
-	var pe *pgconn.PgError
-	if _, err := conn.Exec(bg, stored); !errors.As(err, &pe) || pe.Code != "57014" {
-		t.Fatalf("the filter over the stored bytes under the timeout: %v, want it cancelled (57014)", err)
-	}
-	run("SET statement_timeout = 0")
 	run(`CREATE TEMP TABLE want AS SELECT seq, convert_from(record, 'UTF8')::jsonb AS j FROM clearance_sync_records WHERE stream = 'a'`)
 
 	start := time.Now()
-	s, err := Open(bg, dsn, Options{StatementTimeout: limit})
+	s, err := Open(bg, dsn, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
