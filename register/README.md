@@ -50,7 +50,7 @@ binary refuses `--paths-from-git`, which only the Python command had (paths are 
 **Pinning the core's key** (Beta, off by default). `trusted-key-file` (a PEM public key or JWKS file),
 `trusted-key-thumbprint` (RFC 7638 thumbprints, comma separated) and `require-token: true` make `register` check the
 clearance token only of a change cleared at registration: signed by the pinned key, for this change and this tree. A token from
-another key, or with `require-token` no token, fails the step. A held change is decided later by the protection rule,
+another key, or no token, fails the step (a pin implies `require-token`). A held change is decided later by the protection rule,
 in the core. See [docs/gate/trust-model.md](../docs/gate/trust-model.md).
 
 **What the change binds to.** `treeDigest` is the manifest-tree digest of `after`

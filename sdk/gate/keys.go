@@ -163,7 +163,8 @@ func (r *Runner) withTrustedKeys(ctx context.Context, verify func(token.KeySet) 
 // Pinned says whether the gate pins the core's key (Config.TrustedKeys or TrustedThumbprints).
 func (r *Runner) Pinned() bool { return r.pin != nil }
 
-// RequireToken is Config.RequireToken: a cleared change may land only with a token that verifies.
+// RequireToken says a cleared change may land only with a token that verifies: Config.RequireToken is set, or the gate
+// pins the core's key.
 func (r *Runner) RequireToken() bool { return r.require }
 
 // LoadTrustedKeys reads Config.TrustedKeys from a file: PEM "PUBLIC KEY" blocks (as `clearance keys thumbprint --out`

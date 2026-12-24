@@ -145,10 +145,10 @@ func TestTerraformGatePinnedKey(t *testing.T) {
 	}
 }
 
-// A core with no signing key issues no token: --require-token refuses (Done when 3); a pin alone proceeds on the
-// state and the digest, and says so.
+// A core with no signing key issues no token: --require-token refuses (Done when 3), and so does a pin alone, given as
+// a flag or in the environment, whatever --require-token says. With neither the gate proceeds as before.
 func TestTerraformGateRequireTokenWithNoSigningKey(t *testing.T) {
-	_, pub, _ := keyPair(t)
+	_, pub, tp := keyPair(t)
 	release, hold, id := trustCore(t, "")
 	if code, out, stderr := release("--require-token"); code != 1 || strings.Contains(out, "released") ||
 		!strings.Contains(stderr, id+" has no clearance token") {
@@ -157,10 +157,29 @@ func TestTerraformGateRequireTokenWithNoSigningKey(t *testing.T) {
 	if code, _, stderr := hold("--require-token"); code != 1 || !strings.Contains(stderr, "has no clearance token") {
 		t.Fatalf("hold, require: exit %d\n%s", code, stderr)
 	}
-	if code, out, stderr := release("--trusted-key-file", pub); code != 0 || !strings.Contains(out, "released") ||
-		!strings.Contains(stderr, "proceeding on the change's state and digest") {
-		t.Fatalf("pin only: exit %d\n%s\n%s", code, out, stderr)
+	refused := func(what string, code int, out, stderr string) {
+		t.Helper()
+		if code != 1 || strings.Contains(out, "released") || strings.Contains(out, "plan sha256:") || !strings.Contains(stderr, id+" has no clearance token") {
+			t.Fatalf("%s: exit %d\n%s\n%s", what, code, out, stderr)
+		}
 	}
+	for _, args := range [][]string{
+		{"--trusted-key-file", pub},
+		{"--trusted-key-thumbprint", tp},
+		{"--trusted-key-file", pub, "--require-token=false"},
+	} {
+		code, out, stderr := release(args...)
+		refused("release "+strings.Join(args, " "), code, out, stderr)
+		code, out, stderr = hold(args...)
+		refused("hold "+strings.Join(args, " "), code, out, stderr)
+	}
+	if code, out, stderr := release(); code != 0 || !strings.Contains(out, "released") || !strings.Contains(stderr, "not pinned or required") {
+		t.Fatalf("no option: exit %d\n%s\n%s", code, out, stderr)
+	}
+	t.Setenv("CLEARANCE_TRUSTED_KEY_THUMBPRINTS", tp)
+	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "false")
+	code, out, stderr := release()
+	refused("release, pinned in the environment", code, out, stderr)
 }
 
 // The flags are the same on every step that takes them.

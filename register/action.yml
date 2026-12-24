@@ -30,15 +30,15 @@ inputs:
     required: false
     default: clearance
   trusted-key-file:
-    description: Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a token from another key is refused. Checked only for a change cleared at registration. Beta (docs/gate/trust-model.md)
+    description: Pin the core's token signing key - a PEM public key or JWKS file (`clearance keys thumbprint --out`); a token from another key, or no token, is refused (a pin implies require-token). Checked only for a change cleared at registration. Beta (docs/gate/trust-model.md)
     required: false
     default: ""
   trusted-key-thumbprint:
-    description: Pin the core's token signing key by its RFC 7638 thumbprint (`clearance keys thumbprint`); several, comma separated, while rotating. Beta
+    description: Pin the core's token signing key by its RFC 7638 thumbprint (`clearance keys thumbprint`); several, comma separated, while rotating. Implies require-token. Beta
     required: false
     default: ""
   require-token:
-    description: true - refuse unless the change's clearance token verifies (against the pin, when one is set). Beta
+    description: true - refuse unless the change's clearance token verifies (against the pin, when one is set). false does not undo a pin, which always requires one. Beta
     required: false
     default: "false"
   args:
