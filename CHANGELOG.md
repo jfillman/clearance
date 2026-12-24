@@ -205,6 +205,12 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   the records of a trace; a partial index on `trace_id` is built in the background with the others. No new evidence
   field: revision 12 (GW-2, OC-1) already declares all three.
 
+- A successful `GET /readyz` reports `tokenSigning: {enabled, keyId}`: whether the core signs clearance tokens and the RFC 7638
+  thumbprint of the active key, the `kid` `GET /v1/keys` serves for it (`enabled: false`, no `keyId`, when the core has no
+  key; readiness is unchanged). New `clearance keys thumbprint` (`--key-file` or `--url`, `--out` for the public key as
+  PEM) prints the thumbprint to pin and reports a JWKS `kid` that is not its key's thumbprint as a mismatch (exit 1).
+  Beta; see [Getting the pin](docs/core/tokens.md#getting-the-pin).
+
 - Beta: kind packs. The core loads third-party subject kinds from signed packs (`CLEARANCE_KIND_PACKS`,
   `CLEARANCE_KIND_SIGNERS`, `CLEARANCE_KIND_TRUSTED_ROOT`; chart `gate.kindPacks`, `gate.kindSigners`,
   `gate.kindTrustedRoot`): a pack that is unsigned, signed by an unlisted signer, claims a reserved name or collides
