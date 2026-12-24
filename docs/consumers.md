@@ -275,12 +275,21 @@ Each contract document keeps its own `info.version` as an **API revision**, sepa
 revision is additive (a new route, a new optional field); a major revision is breaking. The revision a release shipped is
 in that release's copy of the document, which is also a release asset.
 
-| Contract document | Current revision | First shipped in |
+| Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
+| `clearance-core.json` | 1.1.0 | v0.76.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
+| `clearance-api.json` | 1.2.0 | v0.76.0 |
 
 The current revision is read from `contract/*.json` on `main`; when a release changes one, this table gains a row for it.
+Up to v0.75.0 an additive change did not move the revision, so two releases with the same revision can differ by added
+routes and fields.
+
+CI checks each pull request's two documents against the base branch's (`internal/tools/contractcheck`). An additive
+change fails without a new minor revision. A breaking one fails without a new major revision: a route, field or component
+removed, a field newly required in a request or newly optional in a response, a response's type or set of values changed,
+a request's narrowed, and any change the check cannot show to be additive.
 (`contract/sync.schema.json` carries no `info.version`: it is a schema, covered by the table above.)
 
 While the core is 0.x:
