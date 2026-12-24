@@ -6,7 +6,7 @@ brief: >-
   answers for it, could therefore clear a change. A gate can pin the core's token signing key (a public key file or
   RFC 7638 thumbprints) so that only a token signed by a pinned key counts and a missing token refuses, or require a
   verified token without a pin. The page covers what each option adds, how to get the pin, how to rotate it,
-  and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
+  the Argo CD agent's metrics for its trusted keys, and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
 audience: [operate, author]
 depth: 3
 component: trust
