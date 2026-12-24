@@ -1,0 +1,34 @@
+# The Flyway example of the CLI gate (docs/cli-gate.md): every pending migration `flyway info` lists is an item of
+# com.example.flyway-migration (pack.json). Copy this directory, rename the kind under your own reverse-DNS name, sign
+# the pack and give it to your Clearance admin (CLEARANCE_KIND_PACKS); the gate never brings its own rules.
+apiVersion: clearance.gate/v1
+provider: flyway-ci
+kind:
+  name: com.example.flyway-migration
+  version: 1
+target:
+  scope: db-main          # the database
+  environment: prod
+  app: billing
+describe:
+  # A dry run: what Flyway would apply, with the connection from the job's FLYWAY_* environment.
+  command: [flyway, info, -outputType=json, -locations=filesystem:migrations]
+  format: json
+  items: output.migrations.filter(m, m.state == 'Pending')
+  map:
+    type: "entry.category == 'Repeatable' ? 'repeatable' : 'versioned'"
+    id: "entry.category == 'Repeatable' ? entry.description : entry.version"
+    op: "entry.category == 'Repeatable' ? 'update' : 'create'"
+    attrs: "{'description': entry.description}"
+# Only the migrations' list is bound: the connection details Flyway prints (url, user) are redacted before the output
+# is hashed, and nothing but the mapped members above leaves the runner.
+redact:
+  keep: [/migrations]
+bind:
+  files: ["migrations/*.sql"]
+  output: true
+apply:
+  check: rebind
+report:
+  applied: exitCode == 0
+applyPath: none

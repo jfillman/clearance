@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jfillman/clearance/internal/behaviour"
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/store"
@@ -602,6 +603,9 @@ func (s *PG) ByPR(ctx context.Context, tools []string, f PRFilter, v *Viewer) ([
 	return s.records(ctx, with+"SELECT e.record::text, e.assurance FROM clearance_evidence e WHERE "+b.sql()+
 		" ORDER BY e.seq DESC LIMIT "+b.arg(MaxLimit), b.args)
 }
+
+// ChainSource is the reader itself: records and the ledger checkpoint.
+func (s *PG) ChainSource() behaviour.Source { return s.R }
 
 func (s *PG) Verify(ctx context.Context) (Verified, error) {
 	cp, err := s.R.Verify(ctx, nil)
