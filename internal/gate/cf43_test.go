@@ -62,11 +62,11 @@ func TestAPluginModelChangeNamesTheLastRegisteredModel(t *testing.T) {
 	if !strings.Contains(got, want) {
 		t.Fatalf("reason %q, want %q", got, want)
 	}
-	// the record carries the model member: the object's key and its new value
+	// the record carries the serving_models member: the object's key and its new value
 	r := lastRecord(t, f, "deploy.request")
-	m, _ := r["model"].([]any)
+	m, _ := r["serving_models"].([]any)
 	if len(m) != 1 {
-		t.Fatalf("model %v", r["model"])
+		t.Fatalf("serving_models %v", r["serving_models"])
 	}
 	obj := m[0].(map[string]any)
 	vals := obj["values"].([]any)
@@ -122,8 +122,8 @@ func TestARecordOnlyRecordCarriesTheModelReason(t *testing.T) {
 	if !found {
 		t.Fatalf("would_have.reasons %q name no model", reasons)
 	}
-	if _, ok := r["model"].([]any); !ok {
-		t.Fatalf("deploy.recorded has no model member: %v", r)
+	if _, ok := r["serving_models"].([]any); !ok {
+		t.Fatalf("deploy.recorded has no serving_models member: %v", r)
 	}
 }
 
@@ -184,8 +184,8 @@ func TestTheModelMemberAndReasonShowNoLogin(t *testing.T) {
 		if strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "user:") || strings.Contains(string(raw), "sig=abc") {
 			t.Fatalf("%s leaks a credential: %s", tool, raw)
 		}
-		if !strings.Contains(string(raw), `"model":`) {
-			t.Fatalf("%s has no model member", tool)
+		if !strings.Contains(string(raw), `"serving_models":`) {
+			t.Fatalf("%s has no serving_models member", tool)
 		}
 	}
 }
@@ -201,7 +201,7 @@ func anyStrings(v any) []string {
 	return out
 }
 
-// The evidence schema accepts the registration records' model member and would_have.reasons.
+// The evidence schema accepts the registration records' serving_models member and would_have.reasons.
 func TestTheSchemaAcceptsTheModelMembers(t *testing.T) {
 	f := newGate(t)
 	f.register(t, "ci", pluginModel(1, "s3://models/llama/v1", "", "record-only"))
@@ -209,8 +209,8 @@ func TestTheSchemaAcceptsTheModelMembers(t *testing.T) {
 	sch := evidenceSchema(t)
 	for _, tool := range []string{"deploy.recorded", "deploy.request"} {
 		r := lastRecord(t, f, tool)
-		if _, ok := r["model"]; !ok {
-			t.Fatalf("%s has no model", tool)
+		if _, ok := r["serving_models"]; !ok {
+			t.Fatalf("%s has no serving_models", tool)
 		}
 		raw, _ := json.Marshal(r)
 		inst, _ := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
@@ -218,12 +218,41 @@ func TestTheSchemaAcceptsTheModelMembers(t *testing.T) {
 			t.Errorf("%s: %v", tool, err)
 		}
 	}
-	// and refuses a model member of another shape
+	// and refuses a serving_models member of another shape
 	r := lastRecord(t, f, "deploy.request")
-	r["model"] = []any{map[string]any{"kind": "InferenceService", "values": []any{}}}
+	r["serving_models"] = []any{map[string]any{"kind": "InferenceService", "values": []any{}}}
 	raw, _ := json.Marshal(r)
 	inst, _ := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 	if err := sch.Validate(inst); err == nil {
-		t.Error("a model member with no name and no values was accepted")
+		t.Error("a serving_models member with no name and no values was accepted")
+	}
+}
+
+// Only an admitted registration of a pushed commit names the model a plugin change replaces (A-126 a): a pull
+// request's check registration and a denied registration of the same object are skipped, and a newer registration
+// that names another InferenceService does not hide the older one that names this one.
+func TestOnlyAnAdmittedPushedRegistrationOfTheObjectIsRead(t *testing.T) {
+	f := newGate(t)
+	v1 := f.register(t, "ci", pluginModel(1, "s3://models/llama/v1", "", ""))
+	// a pull request's check of the same object, at v8
+	o := inferenceService(nil, []any{map[string]any{"field": storageURI, "from": "", "to": "s3://models/llama/v8"}})
+	o["op"] = "added"
+	f.register(t, "ci", change(map[string]any{"objects": objs(o), "head": strings.Repeat("8", 40)}))
+	// a denied plugin registration (an unattributed proposer), at v9
+	denied := pluginModel(3, "s3://models/llama/v9", "", "")
+	denied["proposerKind"] = "unknown"
+	if d := f.register(t, "ci", denied); d.State != gate.StateDenied {
+		t.Fatalf("denied registration is %s", d.State)
+	}
+	// a newer plugin registration of another InferenceService of the target
+	other := inferenceService(nil, []any{map[string]any{"field": storageURI, "from": "", "to": "s3://models/other/v1"}})
+	other["op"], other["name"] = "added", "other"
+	f.register(t, "ci", change(map[string]any{"pr": json.Number("0"), "base": nil, "head": strings.Repeat("e", 40),
+		"treeDigest": canon.SHA256Hex([]byte("other")), "objects": objs(other)}))
+	v2 := f.register(t, "ci", pluginModel(5, "s3://models/llama/v2", "", ""))
+	got := modelReason(t, v2.Reasons)
+	want := `model changed from "s3://models/llama/v1" to "s3://models/llama/v2" (` + storageURI + `; from the model last registered, ` + v1.ID + ")"
+	if !strings.Contains(got, want) {
+		t.Fatalf("reason %q, want %q", got, want)
 	}
 }

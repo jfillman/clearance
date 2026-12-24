@@ -58,14 +58,18 @@ class: a capacity change is `availability` (the class table above) and an exposu
   diffs the two rendered trees. Every other kind is tiered as before, and the plugin's values are not a new trust source:
   the core classifies the object as it always did.
 - **The model an added `InferenceService` replaces (CF-43).** Every registration record (`deploy.request`, and
-  `deploy.recorded` in record-only mode) carries `model`: per `InferenceService` of the change, its key and each model
-  field's new value, redacted as above ([evidence.md](../evidence.md#the-model-of-a-registration-cf-43)). When the plugin
-  registers a pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads the
-  newest registration record of the same app, environment and cluster that carries `model` (another change's: a
-  re-registration of the same commit does not read itself), and, for the same object and field, fills `from` with the
-  value recorded there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
+  `deploy.recorded` in record-only mode) carries `serving_models`: per `InferenceService` of the change, its key and each
+  model field's new value, redacted as above
+  ([evidence.md](../evidence.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
+  pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
+  object (group, kind, namespace and name, across API versions), the newest admitted registration of a pushed commit of
+  the same app, environment and cluster whose `serving_models` names it: a `deploy.request` whose change was not denied,
+  or a record-only `deploy.recorded`. A pull request's check registration, a denied registration and the change's own
+  earlier records (a re-registration of the same commit) are not read, and a newer registration that names only other
+  objects does not hide it. For each model field that record names, the core fills `from` with the value recorded
+  there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
   (/spec/predictor/model/storageUri; from the model last registered, ch-…)`, or `last recorded in record-only mode, ch-…`
-  when the record was a record-only one. No such record, none naming the object, or the same value: `model is` as above.
+  when the record was a record-only one. No such record, none naming the field, or the same value: `model is` as above.
   A `from` the verifier sent is never replaced. The filled `from` is stored on the change's objects like any other.
 
 **Unknown cluster-scoped kinds.** A changed object with no namespace whose kind no table names (not a tier-3 kind, not a kind

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -699,32 +700,40 @@ func (v view) latestConfig(principal string) (store.Record, error) {
 	return nil, store.ErrNotFound
 }
 
-func (s *Store) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+func (s *Store) LatestModel(ctx context.Context, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
 	v, err := s.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.latestModel(app, env, cluster, except)
+	return v.latestModel(app, env, cluster, object, except)
 }
 
-func (t *tx) LatestModel(ctx context.Context, app, env, cluster, except string) (store.Record, error) {
+func (t *tx) LatestModel(ctx context.Context, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
 	v, err := t.view()
 	if err != nil {
 		return nil, err
 	}
-	return v.latestModel(app, env, cluster, except)
+	return v.latestModel(app, env, cluster, object, except)
 }
 
-func (v view) latestModel(app, env, cluster, except string) (store.Record, error) {
+func (v view) latestModel(app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
 	for i := len(v.records) - 1; i >= 0; i-- {
 		r := decode(v.records[i])
 		if r["tool"] != "deploy.request" && r["tool"] != "deploy.recorded" {
 			continue
 		}
-		if _, ok := r["model"]; !ok {
+		models, _ := r["serving_models"].([]any)
+		if !slices.ContainsFunc(models, object.Names) {
+			continue
+		}
+		// a pushed commit's (target repo@head; a pull request's is repo#pr@head), and not denied
+		if target, _ := r["target"].(string); strings.Contains(target, "#") {
 			continue
 		}
 		c, _ := r["change"].(map[string]any)
+		if c["state"] == "denied" {
+			continue
+		}
 		if c["app"] == app && c["env"] == env && c["cluster"] == cluster && c["id"] != except {
 			return r, nil
 		}

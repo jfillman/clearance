@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/evidence"
@@ -58,6 +59,30 @@ type SuspectGuard interface {
 
 // ErrNotFound is returned by single-row reads.
 var ErrNotFound = errors.New("store: not found")
+
+// ServingObject names one serving object (an InferenceService) of a target across API versions: its API group (the
+// part of apiVersion before the "/", "" for the core group), kind, namespace and name. store.Reader.LatestModel
+// matches it against a registration record's serving_models entries (CF-43).
+type ServingObject struct{ Group, Kind, Namespace, Name string }
+
+// APIGroup is the API group of an apiVersion: the part before the "/", or "" when there is none.
+func APIGroup(apiVersion string) string {
+	g, _, found := strings.Cut(apiVersion, "/")
+	if !found {
+		return ""
+	}
+	return g
+}
+
+// Names says whether one serving_models entry of a record ({apiVersion, kind, namespace, name, values}) is o.
+func (o ServingObject) Names(entry any) bool {
+	m, _ := entry.(map[string]any)
+	api, _ := m["apiVersion"].(string)
+	kind, _ := m["kind"].(string)
+	ns, _ := m["namespace"].(string)
+	name, _ := m["name"].(string)
+	return APIGroup(api) == o.Group && kind == o.Kind && ns == o.Namespace && name == o.Name
+}
 
 // Event is what a caller records: its fields, before the envelope (seq, schema, boundary, coverage, provider,
 // subject, verified, claimed, prev_hash, hash) is added. An event may set boundary, coverage, subject and intent. Values must be what encoding/json would produce from JSON: string, bool,
@@ -258,10 +283,12 @@ type Reader interface {
 	// LatestConfig is the newest deploy.config record the principal wrote (the last enforcement mode recorded for it).
 	// ErrNotFound when there is none.
 	LatestConfig(ctx context.Context, principal string) (Record, error)
-	// LatestModel is the newest registration record (deploy.request or deploy.recorded) of the target (its change's app,
-	// env and cluster) that carries a model member, other than the records of change except (a re-registration of a
-	// change, or a refresh of the same commit, does not read itself). ErrNotFound when there is none.
-	LatestModel(ctx context.Context, app, env, cluster, except string) (Record, error)
+	// LatestModel is the newest admitted registration record of a pushed commit (pr 0) of the target (its change's app,
+	// env and cluster) whose serving_models names object: a deploy.request whose change was not denied, or a
+	// record-only deploy.recorded (record-only is never refused). A pull request's check registration and a denied one
+	// are skipped, and so are the records of change except (a re-registration of a change, or a refresh of the same
+	// commit, does not read itself). ErrNotFound when there is none.
+	LatestModel(ctx context.Context, app, env, cluster string, object ServingObject, except string) (Record, error)
 	// HasOutcome is whether any record names the decision at seq as its outcome_of.seq: the one-outcome-per-decision
 	// check, answered by the outcome index on a Postgres store and by a scan in memory.
 	HasOutcome(ctx context.Context, seq int64) (bool, error)

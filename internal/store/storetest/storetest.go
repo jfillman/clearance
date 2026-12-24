@@ -491,39 +491,70 @@ func testLatestConfig(t *testing.T, open Opener) {
 	}
 }
 
-// testLatestModel (CF-43): the newest registration record of a target that carries model, from either registration
-// kind, never one of another target, one without model, another kind of record or a record of the change excepted.
+// testLatestModel (CF-43): the newest admitted registration record of a pushed commit of a target whose serving_models
+// names the object, from either registration kind, across API versions of its group. Never one of another target,
+// one naming another object (a newer one does not hide an older match), one without serving_models, another kind of
+// record, a pull request's check, a denied registration or a record of the change excepted.
 func testLatestModel(t *testing.T, open Opener) {
 	s := open(t, nil)
-	reg := func(tool, id, app, env, cluster string, model bool) store.Event {
-		e := store.Event{"tool": tool, "change": map[string]any{"id": id, "app": app, "env": env, "cluster": cluster}}
-		if model {
-			e["model"] = []any{map[string]any{"name": id}}
+	type opt struct {
+		api, name, state, target string
+		none                     bool
+	}
+	reg := func(tool, id, app, env, cluster string, o opt) store.Event {
+		if o.api == "" {
+			o.api = "serving.kserve.io/v1beta1"
+		}
+		if o.name == "" {
+			o.name = "llm"
+		}
+		if o.state == "" {
+			o.state = "holding"
+		}
+		if o.target == "" {
+			o.target = "org/repo@abcdef0"
+		}
+		e := store.Event{"tool": tool, "target": o.target, "change": map[string]any{"id": id, "app": app, "env": env, "cluster": cluster, "state": o.state}}
+		if !o.none {
+			e["serving_models"] = []any{map[string]any{"apiVersion": o.api, "kind": "InferenceService", "namespace": "ns", "name": o.name,
+				"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": id}}}}
 		}
 		return e
 	}
-	appendOne(t, s, reg("deploy.request", "ch-1", "a", "prod", "c1", true))
-	recorded := appendOne(t, s, reg("deploy.recorded", "ch-2", "a", "prod", "c1", true))
-	appendOne(t, s, reg("deploy.request", "ch-3", "a", "prod", "c1", false)) // no model member
-	appendOne(t, s, reg("deploy.clear", "ch-4", "a", "prod", "c1", true))    // not a registration
-	appendOne(t, s, reg("deploy.request", "ch-5", "a", "prod", "c2", true))  // another cluster
-	appendOne(t, s, reg("deploy.request", "ch-6", "a", "dev", "c1", true))   // another env
-	appendOne(t, s, reg("deploy.request", "ch-7", "b", "prod", "c1", true))  // another app
-	got, err := s.LatestModel(bg, "a", "prod", "c1", "")
+	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
+	appendOne(t, s, reg("deploy.request", "ch-1", "a", "prod", "c1", opt{}))
+	recorded := appendOne(t, s, reg("deploy.recorded", "ch-2", "a", "prod", "c1", opt{api: "serving.kserve.io/v1", state: "record-only"}))
+	appendOne(t, s, reg("deploy.request", "ch-3", "a", "prod", "c1", opt{none: true}))                // no serving_models
+	appendOne(t, s, reg("deploy.clear", "ch-4", "a", "prod", "c1", opt{}))                            // not a registration
+	appendOne(t, s, reg("deploy.request", "ch-5", "a", "prod", "c2", opt{}))                          // another cluster
+	appendOne(t, s, reg("deploy.request", "ch-6", "a", "dev", "c1", opt{}))                           // another env
+	appendOne(t, s, reg("deploy.request", "ch-7", "b", "prod", "c1", opt{}))                          // another app
+	appendOne(t, s, reg("deploy.request", "ch-8", "a", "prod", "c1", opt{name: "other"}))             // another object
+	appendOne(t, s, reg("deploy.request", "ch-9", "a", "prod", "c1", opt{api: "other.example/v1"}))   // another group
+	appendOne(t, s, reg("deploy.request", "ch-10", "a", "prod", "c1", opt{target: "org/repo#7@abc"})) // a pull request's check
+	appendOne(t, s, reg("deploy.request", "ch-11", "a", "prod", "c1", opt{state: "denied"}))          // denied
+	got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "")
 	if err != nil || got["hash"] != recorded["hash"] {
 		t.Fatalf("%v, %v", got, err)
 	}
-	last := appendOne(t, s, reg("deploy.request", "ch-8", "a", "prod", "c1", true))
-	appendOne(t, s, reg("deploy.recorded", "ch-9", "a", "prod", "c1", true))
-	if got, err := s.LatestModel(bg, "a", "prod", "c1", "ch-9"); err != nil || got["hash"] != last["hash"] {
-		t.Fatalf("except ch-9: %v, %v", got, err)
+	other := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "other"}
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", other, ""); err != nil || got["change"].(map[string]any)["id"] != "ch-8" {
+		t.Fatalf("other: %v, %v", got, err)
 	}
-	if _, err := s.LatestModel(bg, "nobody", "prod", "c1", ""); !errors.Is(err, store.ErrNotFound) {
+	last := appendOne(t, s, reg("deploy.request", "ch-12", "a", "prod", "c1", opt{state: "cleared"}))
+	appendOne(t, s, reg("deploy.recorded", "ch-13", "a", "prod", "c1", opt{state: "record-only"}))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-13"); err != nil || got["hash"] != last["hash"] {
+		t.Fatalf("except ch-13: %v, %v", got, err)
+	}
+	if _, err := s.LatestModel(bg, "nobody", "prod", "c1", llm, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.LatestModel(bg, "a", "prod", "c1", store.ServingObject{Kind: "InferenceService", Namespace: "ns", Name: "nobody"}, ""); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	// in a transaction too
 	if err := s.Atomic(bg, func(tx store.Tx) error {
-		got, err := tx.LatestModel(bg, "a", "prod", "c1", "ch-9")
+		got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, "ch-13")
 		if err != nil || got["hash"] != last["hash"] {
 			t.Fatalf("tx: %v, %v", got, err)
 		}

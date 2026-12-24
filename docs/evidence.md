@@ -367,15 +367,22 @@ built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind
 reverse-DNS name. An agent definition's release carries no `kind`. See
 [change-description.md](change-description.md#kind-packs-sdk-2-beta).
 
-## The model of a registration (CF-43)
+## The serving models of a registration (revision 14: CF-43)
 
-One optional Source-group field, additive (the `schema` string is unchanged): `model` on a registration record
-(`deploy.request`, `deploy.recorded`) whose change has an `InferenceService` added or changed. It is a list, one entry per
-such object: `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as
-the change's object values are (a URL's login and query values never shown). It is claimed: the values are what the verifier
-sent. The core reads it back (`store.Reader.LatestModel`) so that an Argo CD plugin registration, which has no base render,
-names the model it replaces ([subjects.md](gate/subjects.md)). `would_have` on `deploy.recorded` gains `reasons`, the
-classification's reason texts at the change's tier.
+Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string is unchanged, so a record is still
+`clearance.evidence/v1`, or `v1.1` for a record-only one):
+
+| Field | Group | On | Tag |
+|---|---|---|---|
+| `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+
+The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
+render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same
+app, environment and cluster that names the object, and fills the `from` the plugin could not send
+([subjects.md](gate/subjects.md)). A pull request's check registration and a denied one are not read. The field is not
+`model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's; the revision number is the next
+free one at the time the change merges.
 
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
