@@ -16,7 +16,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 )
 
 // Transports.

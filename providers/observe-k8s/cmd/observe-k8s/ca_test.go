@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The collector reaches an https core signed by a private CA only with CLEARANCE_CA_FILE: both the Go client (records,

@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Flows a deployment provider can declare in Info.Flow. They differ in what the provider registers and what its

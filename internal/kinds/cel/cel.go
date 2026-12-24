@@ -35,7 +35,7 @@ import (
 	"github.com/google/cel-go/common/types/traits"
 	"github.com/google/cel-go/interpreter"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // MaxCost is the cost limit of one expression's evaluation, in cel-go's cost units (one per node, and the library's

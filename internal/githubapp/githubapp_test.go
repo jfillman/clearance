@@ -27,16 +27,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/githubapp"
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 var secret = []byte("s3cret")

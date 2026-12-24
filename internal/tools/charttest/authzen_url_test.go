@@ -3,7 +3,7 @@ package charttest
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/core"
 )
 
 // GW-2: authzen.publicURL is CLEARANCE_AUTHZEN_PUBLIC_URL. Unset renders nothing (the route is 404); a value is passed

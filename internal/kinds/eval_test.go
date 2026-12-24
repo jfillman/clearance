@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/describe"
 )
 
 func mustParse(t *testing.T, m map[string]any) *Compiled {

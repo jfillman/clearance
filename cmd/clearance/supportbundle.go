@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/cli"
 )
 
 // `clearance support-bundle` (N-11, beta): one tar.gz for a support case: the doctor's output, the versions, the names of the

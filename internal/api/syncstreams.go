@@ -5,9 +5,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/syncstream"
 )
 
 // syncCaller is the principal that asked, and whether it may be treated as itself: a delegate acting for a person is not

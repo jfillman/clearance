@@ -3,9 +3,9 @@ package gate
 import (
 	"context"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The change description (SDK-1, schemas/change-description.schema.json, docs/change-description.md): aliases of the

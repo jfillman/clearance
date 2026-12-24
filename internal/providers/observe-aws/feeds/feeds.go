@@ -19,9 +19,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-aws/collector"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/digest"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/collector"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/digest"
 )
 
 // Endpoints override the service URLs (tests, VPC endpoints). S3 is path-style when set.

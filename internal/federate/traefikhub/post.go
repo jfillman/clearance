@@ -9,8 +9,8 @@ import (
 	"os"
 	"regexp"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/recordretry"
 )
 
 // Key is the record's identity for de-duplication: the SHA-256 of its decision line. The same Hub line read twice

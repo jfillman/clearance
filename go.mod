@@ -1,4 +1,4 @@
-module github.com/jfillman/clearance
+module clearancehq.dev/clearance
 
 go 1.26.0
 

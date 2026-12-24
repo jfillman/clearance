@@ -4,9 +4,9 @@ package review_test
 // (test_the_gate_tiers_a_definition_release, test_a_malformed_definition_release_is_refused) are in internal/gate.
 
 import (
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
 	"encoding/json"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,10 +14,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/review"
 )
 
 const img = "ghcr.io/jfillman/autopilot-agent-runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

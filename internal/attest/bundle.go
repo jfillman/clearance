@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // BundleMediaType is the Sigstore bundle format the attestation is kept in (v0.2: a certificate chain, so a

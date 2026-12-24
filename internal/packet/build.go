@@ -9,12 +9,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // MaxWindow is the longest window one packet speaks for.

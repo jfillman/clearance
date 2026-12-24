@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // stubSigner wraps a KeySigner so a test can make the signing step fail or return a signature the token package must

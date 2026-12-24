@@ -14,7 +14,7 @@ import (
 	"github.com/gobwas/glob"
 	"go.yaml.in/yaml/v3"
 
-	globv1 "github.com/jfillman/clearance/internal/argosrc/globv1"
+	globv1 "clearancehq.dev/clearance/internal/argosrc/globv1"
 )
 
 const skipRenderingMarker = "+argocd:skip-file-rendering"

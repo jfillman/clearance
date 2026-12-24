@@ -23,10 +23,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 // The two shapes. The first is authzen-mcp's built-in default for tools/call: subject identity/$token.sub, action = the

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/providers/argocd/crd"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/providers/argocd/crd"
 )
 
 // OS-2: the chart template is the one source of the admission policy, and providers/argocd/crd/admission.yaml (the file

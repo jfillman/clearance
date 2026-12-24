@@ -8,10 +8,10 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/syncrecv"
-	"github.com/jfillman/clearance/internal/syncstream"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/syncstream"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // Witness cosignatures on mirrored checkpoints (docs/sync.md, Witness cosignatures; C-25a).

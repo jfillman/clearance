@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/personcli"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/personcli"
 )
 
 // The person commands (docs/cli.md): sign-in, the read commands (clearance-api) and the write commands (the core),

@@ -10,14 +10,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/attestor"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/attestor"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 type flaky struct {

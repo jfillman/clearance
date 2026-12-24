@@ -17,14 +17,14 @@ import (
 
 	f_log "github.com/transparency-dev/formats/log"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/sampling"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The sampling call (P-2): GET /v1/packets/{id}/sample?n=&seed=&stratify=. A recipient holding a packet credential draws a

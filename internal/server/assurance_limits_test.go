@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/assurance"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/assurance"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 func p1Published(t *testing.T, readsPerHour int) (*fixture, *fakeRecipient, *fakeRecipient, *packet.Bundle, server.Delivery) {

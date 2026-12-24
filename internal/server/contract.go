@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/schemas"
 )
 
 //go:generate go run ../../tools/contract -o ../../contract/clearance-core.json

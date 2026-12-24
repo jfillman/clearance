@@ -23,17 +23,17 @@
 package provenance
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"regexp"
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/scope"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // PRTools are the tools whose receipt is a pull request: the core's and the loaded policy bundles' (vocab).

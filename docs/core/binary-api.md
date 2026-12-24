@@ -23,7 +23,7 @@ where each module went.
 
 The core decides and records. Any gateway that registers as a provider (Autopilot's is one) or a gate provider (the Argo CD sync, the GitHub App, `clearance
 register`) asks it for a decision and writes its records through it; the core enforces nothing itself and holds no
-session. It is one Go module, `github.com/jfillman/clearance`, built as one static binary.
+session. It is one Go module, `clearancehq.dev/clearance`, built as one static binary.
 
 ## The binary
 

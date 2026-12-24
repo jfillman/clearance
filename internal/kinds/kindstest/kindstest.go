@@ -16,11 +16,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // KindName is the test pack's kind.

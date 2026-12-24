@@ -3,7 +3,7 @@ package store
 import (
 	"encoding/json"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Undelivered is pg.py PgChanges.undelivered's test on one change: its record's deployments hold an element with

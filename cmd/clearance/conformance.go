@@ -9,8 +9,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/conformance"
 )
 
 func init() {

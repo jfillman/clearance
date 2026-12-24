@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/targets"
+	"clearancehq.dev/clearance/internal/targets"
 )
 
 // The declared target registry (GET /v1/targets): what the sources that publish (PUT /v1/targets/{source} on the core)

@@ -22,11 +22,11 @@
 package server
 
 import (
+	dirfile "clearancehq.dev/clearance/internal/directory/file"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	dirfile "github.com/jfillman/clearance/internal/directory/file"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -35,19 +35,19 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/githubapp"
-	"github.com/jfillman/clearance/internal/hcprun"
-	"github.com/jfillman/clearance/internal/httpjson"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/review"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/syncrecv"
-	"github.com/jfillman/clearance/internal/syncsend"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/syncsend"
 )
 
 // Server timeouts. Reads allow the largest body (a 25 MiB webhook) over a slow link; handlers are cut at

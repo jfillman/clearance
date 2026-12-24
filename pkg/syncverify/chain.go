@@ -3,8 +3,8 @@ package syncverify
 import (
 	"errors"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // Batch is the continuation a mirror request states (docs/sync.md, POST /v1/sync/records): the records, the position

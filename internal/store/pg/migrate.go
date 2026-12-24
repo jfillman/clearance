@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/compat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Migration kinds (N-6e). A release may ship any number of expand migrations, and contract migrations only for shapes that

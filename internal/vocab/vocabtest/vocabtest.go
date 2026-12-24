@@ -6,7 +6,7 @@ package vocabtest
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // AgentLogin is the lab's agents' GitHub App login (its AGENT_LOGINS).

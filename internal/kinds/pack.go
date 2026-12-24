@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // SDK-2: kind packs. A pack is a file of one clearance.kind/v1 kind, or a JSON array of them, signed by a Sigstore

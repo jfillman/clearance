@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/recordretry"
-	"github.com/jfillman/clearance/internal/recordretry/retrytest"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/internal/recordretry/retrytest"
 )
 
 // Two 429s (the client waits out the first itself, Record the second), then the record is written, once.

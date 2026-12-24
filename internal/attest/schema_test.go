@@ -7,8 +7,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/attestor"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/attestor"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // schemas/change-attestation.schema.json and the statement the signer writes agree: what BuildStatement makes

@@ -20,9 +20,9 @@ import (
 
 	"github.com/transparency-dev/merkle/rfc6962"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // staticBundle signs the test statement with a fresh static key and returns the bundle, the key set that verifies it

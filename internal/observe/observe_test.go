@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 var t0 = time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/recordretry"
 )
 
 // maxBody caps what the agent reads from clearance-api (a feed lists at most 2000 tokens).

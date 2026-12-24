@@ -37,10 +37,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // The bindings a stream is registered with (docs/sync.md, Binding a continuation to its sender).

@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/api"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/api"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // signer is a throwaway key, per test.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // kind is "ok", "YAMLError" (*Error) or "ValueError" (*ValueError): the two failure classes callers tell apart.

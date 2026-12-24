@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The durable outbox: every report the gate makes is written here first, one fsynced file per report, and sent from

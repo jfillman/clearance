@@ -13,11 +13,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // pageSize is how many records or hashes one read takes: memory stays at one page however long the stream.

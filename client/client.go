@@ -2,11 +2,11 @@ package client
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/tlsutil"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/tlsutil"
 	"io"
 	"math/rand/v2"
 	"net"

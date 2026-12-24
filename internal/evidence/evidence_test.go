@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 var update = flag.Bool("update", false, "rewrite testdata/go-extended.jsonl (then run python_chain.py verify on it)")

@@ -15,7 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // Exec runs a program and returns its stdout; a failure carries its stderr.

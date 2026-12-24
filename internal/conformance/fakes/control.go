@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance"
 )
 
 // flowTimeout bounds one apply's whole flow (a deployment provider polling a held change).

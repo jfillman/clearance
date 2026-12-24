@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/syncrecv"
 )
 
 // killStreamStore ends the whole process at the chosen point of the second write (the first is the stream's registration):

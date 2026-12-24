@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/kinds/kindstest"
+	"clearancehq.dev/clearance/internal/kinds/kindstest"
 )
 
 // SDK-2: the core loads the configured kind packs at start, hands them to the gate, and refuses to start on a pack

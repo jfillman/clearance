@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 func grant(ns, name, id string, valid bool, expires time.Time, objs map[string]agent.GrantObject) agent.Grant {

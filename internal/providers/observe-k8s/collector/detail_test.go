@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/auditpolicy"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/auditpolicy"
 )
 
 func detail(nss ...string) rigOpt { return func(c *Config, _ *Deps) { c.DetailNS = nss } }

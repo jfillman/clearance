@@ -2,21 +2,21 @@ package gate
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/vocab"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/httpjson"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/httpjson"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Body caps: server.py's MAX_BODY for a registration, _body's 64 KiB for a person's call.

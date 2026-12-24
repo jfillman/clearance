@@ -25,7 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/jfillman/clearance/internal/store/pg/iamauth"
+	"clearancehq.dev/clearance/internal/store/pg/iamauth"
 )
 
 // Modes of database.auth.

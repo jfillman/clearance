@@ -26,7 +26,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Issuer is the OIDC issuer the fake Fulcio records in its certificates.

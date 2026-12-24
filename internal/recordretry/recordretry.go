@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // MinWait is the shortest wait between two sends of one record, whatever Retry-After says (a proxy's 0 must not spin).

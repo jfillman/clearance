@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 var bg = context.Background()

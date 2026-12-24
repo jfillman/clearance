@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/assurance"
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/assurance"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // revLab is a core with a signing key, two registered recipients, a published packet and, on demand, deliveries.

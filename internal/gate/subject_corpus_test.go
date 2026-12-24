@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 var recordCorpus = flag.Bool("record", false, "rewrite testdata/golden/subjects.jsonl from the corpus cases")

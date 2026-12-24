@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/sampling"
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/sampling"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // sampleLab is a lab packet whose records are clearing records of five changes (four cleared, one not), and a sample of it drawn

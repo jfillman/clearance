@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/gate"
 )
 
 // v0.73.0's wording of a model-change reason, copied from internal/gate/classify.go at that tag (v0.64.0 has the same):

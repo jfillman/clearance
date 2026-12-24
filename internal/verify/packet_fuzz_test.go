@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/verify"
+	"clearancehq.dev/clearance/internal/verify"
 )
 
 // A packet is a directory anyone can hand a reviewer. Its three entry files are the manifest, packet.json and the

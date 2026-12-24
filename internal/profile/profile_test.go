@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/profile"
 )
 
 const agents = "../../tests/fixtures/agents"

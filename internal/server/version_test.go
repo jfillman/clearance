@@ -9,8 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 func versioned(t *testing.T, dsn string) *fixture {

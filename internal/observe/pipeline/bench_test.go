@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // benchEvents is the Kubernetes and AWS corpora: the whole per-event path, Normalize through Correlate, across

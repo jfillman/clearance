@@ -3,8 +3,8 @@ package server
 import (
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/compat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/compat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // VersionResponse is GET /v1/version's answer (N-6b, N-6c).

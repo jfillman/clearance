@@ -41,7 +41,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // The legacy files, embedded.

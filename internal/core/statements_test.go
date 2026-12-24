@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // The public verify page does not exist unless CLEARANCE_VERIFY_LISTEN is set: no listener, and no setting of it enables it.

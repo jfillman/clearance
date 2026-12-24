@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Review fixes for G-ARGO-10c (pull request 175). Each test names the finding it pins.

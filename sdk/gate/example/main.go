@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/sdk/gate"
+	"clearancehq.dev/clearance/sdk/gate"
 )
 
 func main() {

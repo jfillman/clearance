@@ -1,10 +1,10 @@
 package api
 
 import (
+	"clearancehq.dev/clearance/internal/tlsutil"
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/tlsutil"
 	"io"
 	"log/slog"
 	"net"
@@ -15,20 +15,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/directory/backstage"
-	dirfile "github.com/jfillman/clearance/internal/directory/file"
-	dirsettings "github.com/jfillman/clearance/internal/directory/settings"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/store/pg"
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
-	"github.com/jfillman/clearance/internal/token"
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/directory/backstage"
+	dirfile "clearancehq.dev/clearance/internal/directory/file"
+	dirsettings "clearancehq.dev/clearance/internal/directory/settings"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // Config is clearance-api's deployment, read by FromEnv:

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/authn"
 )
 
 // A machine principal that is a notifier but not an observation reader is refused the observation reads, and the

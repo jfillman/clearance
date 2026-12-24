@@ -1,15 +1,15 @@
 package api
 
 import (
+	"clearancehq.dev/clearance/internal/syncstream"
 	"encoding/json"
-	"github.com/jfillman/clearance/internal/syncstream"
 	"net/http"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Route is one operation of the route table: what the mux serves and what the contract says (api.py ROUTES, the

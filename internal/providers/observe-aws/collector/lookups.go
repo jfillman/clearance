@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/detect"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/detect"
 )
 
 // ApplySource lists the applies the evidence chain records (detect.HTTPEvidence).

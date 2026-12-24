@@ -1,8 +1,8 @@
 package agent
 
 import (
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // SEP-18 (D-1, docs/product-domain.md): the gate's namespace labels (protected, protected-by, environment), the

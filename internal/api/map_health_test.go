@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 // A health chain per scope, all in the last minute before `before`: seq 0 the collector healthy, seq 1 the core's

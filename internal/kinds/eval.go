@@ -10,8 +10,8 @@ import (
 
 	gocel "github.com/google/cel-go/cel"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // ErrBuiltin is Evaluate's answer for a built-in kind: its tiers are the core's Go (internal/gate), not rules.

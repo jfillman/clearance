@@ -12,11 +12,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-aws/scope"
-	"github.com/jfillman/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-aws/scope"
+	"clearancehq.dev/clearance/internal/recordretry"
 )
 
 // ProviderName is the provider (and source.name) every record carries. Health is kept per (scope, source), so one

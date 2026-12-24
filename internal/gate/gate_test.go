@@ -6,11 +6,11 @@ package gate_test
 // which is not part of this package. On R-1b's memory store.
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jfillman/clearance/internal/vocab"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,13 +19,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 const (

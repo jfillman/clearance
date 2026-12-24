@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // ObjectChange is one Kubernetes object the change touches, as the verifier describes it.

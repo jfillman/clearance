@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // TestAgainstPyYAML: yaml.safe_load's value (as repr) or failure class, from tools/golden/gen_vectors.py.

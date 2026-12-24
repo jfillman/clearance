@@ -4,8 +4,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/kinds"
 )
 
 // SDK-1: the built-in kinds on the generic change description (internal/describe). A verifier still registers a

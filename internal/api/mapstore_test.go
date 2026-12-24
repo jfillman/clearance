@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // memStore's Map reads: the reference the Postgres statements (mapstore.go) are held against.

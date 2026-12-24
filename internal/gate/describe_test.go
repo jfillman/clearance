@@ -16,12 +16,12 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/definitions/deftest"
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/definitions/deftest"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/kinds"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/schemas"
 )
 
 func corpusRequests(t *testing.T) []gate.ChangeRequest {

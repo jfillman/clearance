@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // stampedConfigMap is what Argo CD applies: the ConfigMap with the gate's stamp naming the grant.

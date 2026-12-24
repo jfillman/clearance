@@ -14,8 +14,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/providers/argocd/crd"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/providers/argocd/crd"
 )
 
 // The chart's copy of the ClearanceGrant CRD is the provider's file, byte for byte (the chart cannot read outside its

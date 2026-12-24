@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/targets"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/targets"
 )
 
 var mapNow = time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)

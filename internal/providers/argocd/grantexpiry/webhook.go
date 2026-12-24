@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/product"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // Mode is how the webhook answers. In audit it always allows, and a write it would refuse gets a warning (and, when the

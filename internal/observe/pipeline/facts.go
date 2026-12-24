@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate/render"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // Grant is a clearance as the record store knows it: its id and the digests of the objects it rendered.

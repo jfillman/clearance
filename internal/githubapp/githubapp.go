@@ -15,6 +15,7 @@
 package githubapp
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"crypto"
 	"crypto/hmac"
@@ -29,16 +30,15 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"log/slog"
 	"os"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Constants of github_app.py.

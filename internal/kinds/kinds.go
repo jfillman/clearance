@@ -29,13 +29,13 @@ import (
 	gocel "github.com/google/cel-go/cel"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/describe"
-	kcel "github.com/jfillman/clearance/internal/kinds/cel"
-	"github.com/jfillman/clearance/internal/opclass"
-	"github.com/jfillman/clearance/internal/product"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/describe"
+	kcel "clearancehq.dev/clearance/internal/kinds/cel"
+	"clearancehq.dev/clearance/internal/opclass"
+	"clearancehq.dev/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // APIVersion is the kind format's version.

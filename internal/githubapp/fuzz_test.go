@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/githubapp"
 )
 
 // FuzzWebhookPayload: any body, signed or not, under any event name, is answered without panicking; only a correct

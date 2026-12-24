@@ -1,7 +1,7 @@
-github.com/jfillman/clearance/client
-github.com/jfillman/clearance/contract
-github.com/jfillman/clearance/pkg/issuerkeys
-github.com/jfillman/clearance/pkg/syncverify
-github.com/jfillman/clearance/providers/argocd/crd
-github.com/jfillman/clearance/schemas
-github.com/jfillman/clearance/sdk/gate
+clearancehq.dev/clearance/client
+clearancehq.dev/clearance/contract
+clearancehq.dev/clearance/pkg/issuerkeys
+clearancehq.dev/clearance/pkg/syncverify
+clearancehq.dev/clearance/providers/argocd/crd
+clearancehq.dev/clearance/schemas
+clearancehq.dev/clearance/sdk/gate

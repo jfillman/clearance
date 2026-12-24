@@ -9,12 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/provenance"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/provenance"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // The client's wire types are the core's, field for field: same JSON names, same omitempty, same shapes. The

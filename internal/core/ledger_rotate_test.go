@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/ledger"
 )
 
 var rotT0 = time.Date(2026, 11, 29, 9, 0, 0, 0, time.UTC)

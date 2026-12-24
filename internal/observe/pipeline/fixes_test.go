@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/vocab"
+	"clearancehq.dev/clearance/internal/vocab"
 )
 
 // fx is a Kubernetes audit event with the parts the 0.41.1 fixes read: the response status (code, reason, message), the

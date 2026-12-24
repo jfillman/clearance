@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // releasedWorld has web-prod gated by the rule, then released by an exemption the core took (its pair removed from the

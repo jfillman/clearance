@@ -10,8 +10,8 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/jfillman/clearance/internal/describe"
-	"github.com/jfillman/clearance/schemas"
+	"clearancehq.dev/clearance/internal/describe"
+	"clearancehq.dev/clearance/schemas"
 )
 
 // pack is a third party's kind, written as the worked database-migration example: item types with a glob, facts,

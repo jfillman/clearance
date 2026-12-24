@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/jfillman/clearance/internal/receipt"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/receipt"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // packetDoc is the part of packet.json the verifier reads. It is its own small copy of the shape (the verifier does

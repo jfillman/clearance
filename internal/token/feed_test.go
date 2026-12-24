@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func feedOf(t *testing.T, s *token.KeySigner, seq int64, toks ...token.Token) (token.Feed, []byte) {

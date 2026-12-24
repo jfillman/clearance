@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // inflightFixture is the observed fixture with the records rate off (SC-5 is not under test) and the given bound.

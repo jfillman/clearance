@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/packet"
 )
 
 // EvidenceFields are every property an evidence item carries to a hub, and (with the item's id, title and link) the

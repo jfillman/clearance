@@ -14,7 +14,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/evidence"
 )
 
 // LockKey is pg.py's LOCK_KEY ("clr0"): one Clearance writer per database, Python or Go.

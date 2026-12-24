@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/jfillman/clearance/tools/clearance-docs/internal/docsmcp"
+	"clearancehq.dev/clearance/tools/clearance-docs/internal/docsmcp"
 )
 
 func TestDocsMCPPrintConfig(t *testing.T) {

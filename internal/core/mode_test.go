@@ -17,11 +17,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/githubapp"
-	"github.com/jfillman/clearance/internal/hcprun"
-	"github.com/jfillman/clearance/internal/ledger"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/syncrecv"
+	"clearancehq.dev/clearance/internal/githubapp"
+	"clearancehq.dev/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/ledger"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/syncrecv"
 )
 
 // recorderEnv is a valid hosted-recorder environment: ledger on with a minted key, the receiver on (an admin is its way in).

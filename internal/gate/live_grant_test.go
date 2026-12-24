@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func (f *fixture) applyOutcome(t *testing.T, id string) {

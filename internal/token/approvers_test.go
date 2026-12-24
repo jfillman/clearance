@@ -3,7 +3,7 @@ package token_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func TestApproversStatementNeedsVerifiedDistinctPeople(t *testing.T) {

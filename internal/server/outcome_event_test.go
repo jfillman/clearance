@@ -7,11 +7,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/core"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/store"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
+	"clearancehq.dev/clearance/internal/core"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 )
 
 // The Argo CD agent gives each deploy.outcome a stable source.event_id, so a second post of one operation's outcome

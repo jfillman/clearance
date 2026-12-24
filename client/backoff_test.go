@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // With RetryBackoff set, the retries of an unavailable core wait a jittered, doubling time between attempts (and never

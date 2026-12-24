@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/client"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 // Third-round review fixes for G-ARGO-10c (pull request 175).

@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 )
 
 // PG is the Store in Postgres. It uses its own tables (clearance_slack_*) and, in a deployment, its own role: the

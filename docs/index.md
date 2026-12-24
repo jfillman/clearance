@@ -144,4 +144,4 @@ Verify the evidence, offline.
 
 It is part of the [Hangar](https://hangarplatform.dev) platform family. Autopilot, the family's agent gateway and
 runtime, is one consumer of the decision service and its native one, but Clearance installs alone: the core knows
-nothing about Autopilot or any other platform. Source: [github.com/jfillman/clearance](https://github.com/jfillman/clearance).
+nothing about Autopilot or any other platform. Source: [clearancehq.dev/clearance](https://github.com/jfillman/clearance).

@@ -3,8 +3,8 @@ package packet_test
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/store/memory"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/store/memory"
 )
 
 // An observation can carry several resolutions: the collector's still-live when it was emitted, and a later reverted

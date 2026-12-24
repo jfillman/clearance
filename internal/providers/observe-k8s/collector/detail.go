@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/auditpolicy"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/auditpolicy"
 )
 
 // DetailHold is how long one undetailed write keeps its namespace among the DetailGaps.

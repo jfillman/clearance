@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/conformance/fakes"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance/fakes"
 )
 
 // lineWriter calls fn for each line written to it.

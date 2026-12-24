@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/jfillman/clearance/internal/conformance"
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // Runtime is a fake runtime provider, the Autopilot gateway's shape: for each call it asks the core, applies the

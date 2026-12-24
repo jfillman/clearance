@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/bundles"
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/bundles"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
 )
 
 func contract(t *testing.T, version int) []byte {

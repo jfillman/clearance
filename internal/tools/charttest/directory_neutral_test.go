@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/directory/settings"
+	"clearancehq.dev/clearance/internal/directory/settings"
 )
 
 // backstageDeprecation is the comment a render on the deprecated backstage.url carries in each env list (SEP-3).

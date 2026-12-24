@@ -25,7 +25,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/canon"
 )
 
 // Names and limits.

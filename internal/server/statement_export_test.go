@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // ResetStatementIndexForTest drops the in-memory index of statements and the kept results, as a restart does, and reads the

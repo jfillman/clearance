@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store/pg/chaingen"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store/pg/chaingen"
 )
 
 // The start-time measurements (FS-1): how fast verifyStream reads a chain, and how long a full Open takes, per core.

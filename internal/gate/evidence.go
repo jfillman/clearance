@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // EvidenceGate is the evidence ledger's outage knob as the gate sees it (C-3, internal/ledger.Service).

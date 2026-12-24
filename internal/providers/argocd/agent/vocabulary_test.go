@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 
-	"github.com/jfillman/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/argocd/agent"
 )
 
 // defaultsAgent is the agent over the world's cluster with the three vocabulary settings left empty (the built-in

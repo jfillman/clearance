@@ -21,10 +21,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/receiver"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/queue"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/receiver"
 )
 
 // Core is the part of the core's client the collector uses.

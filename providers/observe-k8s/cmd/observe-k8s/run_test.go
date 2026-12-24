@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
-	agent "github.com/jfillman/clearance/internal/providers/argocd/agent"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/collector"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/queue"
-	"github.com/jfillman/clearance/internal/providers/observe-k8s/readers"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
+	agent "clearancehq.dev/clearance/internal/providers/argocd/agent"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/collector"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/queue"
+	"clearancehq.dev/clearance/internal/providers/observe-k8s/readers"
 )
 
 const eksFixture = "../../../../internal/providers/observe-k8s/readers/testdata/eks.jsonl"

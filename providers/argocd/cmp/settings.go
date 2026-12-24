@@ -11,7 +11,7 @@ package main
 // test changed, on purpose, with the reason in the release notes.
 
 // SettingRule is what a setting does when it is not set.
-import "github.com/jfillman/clearance/internal/product"
+import "clearancehq.dev/clearance/internal/product"
 
 type SettingRule string
 

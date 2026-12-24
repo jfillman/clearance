@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/attest"
-	"github.com/jfillman/clearance/internal/attest/attesttest"
-	"github.com/jfillman/clearance/internal/cli"
-	"github.com/jfillman/clearance/internal/token"
+	"clearancehq.dev/clearance/internal/attest"
+	"clearancehq.dev/clearance/internal/attest/attesttest"
+	"clearancehq.dev/clearance/internal/cli"
+	"clearancehq.dev/clearance/internal/token"
 )
 
 func runCLI(args ...string) (int, string, string) {

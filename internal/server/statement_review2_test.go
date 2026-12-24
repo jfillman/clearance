@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/packet"
-	"github.com/jfillman/clearance/internal/server"
-	"github.com/jfillman/clearance/internal/statement"
+	"clearancehq.dev/clearance/internal/packet"
+	"clearancehq.dev/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/statement"
 )
 
 // doctored publishes a copy of the lab's packet changed by mutate (files edited or removed), with its manifest rewritten to match:

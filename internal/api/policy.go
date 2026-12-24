@@ -6,9 +6,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
-	"github.com/jfillman/clearance/internal/profile"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/profile"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 // PolicyDoc is GET /v1/policy (api.py policy_view): the rules in evaluation order with their pack, the tool

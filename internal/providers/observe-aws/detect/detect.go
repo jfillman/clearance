@@ -21,8 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/recordretry"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/recordretry"
 )
 
 // ProviderName is the provider the core registers the detector as (CLEARANCE_PROVIDERS).

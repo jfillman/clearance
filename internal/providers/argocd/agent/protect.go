@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The protected pairs and the namespace labels of the opt-in (G-ARGO-10c).

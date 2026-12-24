@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // ledgerKeysDDL is migration 2: the ledger's public keys (C-19). The partial unique index is the backstop of the

@@ -6,8 +6,8 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // SEP-18: observe-k8s's own annotations follow its step: the receiver marks a cut body under the legacy key at step 1

@@ -3,9 +3,9 @@ package decide
 import (
 	"encoding/json"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // RecordFields are the evidence-record fields the Python gateway writes for this decision (dispatch.py _audit,

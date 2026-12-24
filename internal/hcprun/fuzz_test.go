@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/hcprun"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/hcprun"
 )
 
 type recorder struct {

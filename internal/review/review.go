@@ -4,9 +4,9 @@
 package review
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"cmp"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"maps"
 	"math/big"
 	"regexp"
@@ -14,9 +14,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/canon"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/canon"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/pycompat"
 )
 
 var (

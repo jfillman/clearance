@@ -1,11 +1,11 @@
 package gate
 
 import (
+	"clearancehq.dev/clearance/internal/vocab"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jfillman/clearance/internal/vocab"
 	"log/slog"
 	"regexp"
 	"sort"
@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/definitions"
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/review"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/definitions"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/review"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Config is the gate's part of the deployment (Gateway's constructor arguments; R-1d/R-2 map the environment).

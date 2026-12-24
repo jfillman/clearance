@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // previousReleasePacket is an evidence packet the previous release (v0.74.0, its published image) made and signed: a

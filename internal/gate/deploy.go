@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // DeploymentResult is deployment_requested's answer.

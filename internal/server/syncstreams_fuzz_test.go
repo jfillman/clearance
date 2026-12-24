@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/pkg/syncverify"
+	"clearancehq.dev/clearance/pkg/syncverify"
 )
 
 // FuzzSyncRecords feeds the mirror route's envelope decoder and the record parser arbitrary bodies: never a panic; an

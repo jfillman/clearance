@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/product"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/product"
 )
 
 // Core is the Clearance core as the agent uses it: its own records, and the break-glass windows open now.

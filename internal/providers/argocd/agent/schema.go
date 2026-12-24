@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The installed ClearanceGrant CRD must carry the fields the opt-in writes. An API server prunes what the schema lacks, so

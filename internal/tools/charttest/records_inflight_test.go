@@ -3,7 +3,7 @@ package charttest
 import (
 	"testing"
 
-	"github.com/jfillman/clearance/internal/server"
+	"clearancehq.dev/clearance/internal/server"
 )
 
 // SC-9: core.recordsInflight.max and .wait are CLEARANCE_RECORDS_INFLIGHT and CLEARANCE_RECORDS_INFLIGHT_WAIT. Unset

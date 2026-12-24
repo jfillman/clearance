@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/conformance"
+	"clearancehq.dev/clearance/internal/conformance"
 )
 
 // Deployment is a fake deployment provider, a deployment gate's shape (the Argo CD gate, the Terraform gate):

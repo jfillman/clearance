@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 func scrape(t *testing.T, c *Collector) string {

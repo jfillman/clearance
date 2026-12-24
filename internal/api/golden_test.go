@@ -7,18 +7,18 @@ package api
 
 import (
 	"bytes"
+	"clearancehq.dev/clearance/internal/decide/decidetest"
+	"clearancehq.dev/clearance/internal/vocab/vocabtest"
 	"context"
 	"encoding/json"
-	"github.com/jfillman/clearance/internal/decide/decidetest"
-	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"testing"
 
-	"github.com/jfillman/clearance/internal/authn"
-	"github.com/jfillman/clearance/internal/gate"
-	"github.com/jfillman/clearance/internal/store/pg"
+	"clearancehq.dev/clearance/internal/authn"
+	"clearancehq.dev/clearance/internal/gate"
+	"clearancehq.dev/clearance/internal/store/pg"
 )
 
 type goldenAnswer struct {

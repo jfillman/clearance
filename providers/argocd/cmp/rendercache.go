@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/client"
+	"clearancehq.dev/clearance/client"
 )
 
 // The pre-render cache (hardening S2): an unchanged Application skips the render and the core call.

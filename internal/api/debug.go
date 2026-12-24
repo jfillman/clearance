@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/deprecation"
-	"github.com/jfillman/clearance/internal/runtimemetrics"
+	"clearancehq.dev/clearance/internal/deprecation"
+	"clearancehq.dev/clearance/internal/runtimemetrics"
 )
 
 // Two opt-in listeners for seeing the process's memory, both off by default and never on the service port:

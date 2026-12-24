@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jfillman/clearance/internal/store/pg/dbauth"
+	"clearancehq.dev/clearance/internal/store/pg/dbauth"
 )
 
 func storeConformance(t *testing.T, st Store) {

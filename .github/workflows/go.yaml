@@ -113,12 +113,12 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: tools/fuzz-all.sh 10s
         env:
-          FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
+          FUZZ_EXCLUDE: '^clearancehq\.dev/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - if: github.event_name == 'pull_request'
         run: tools/fuzz-changed.sh "origin/$BASE_REF" 10s
         env:
           BASE_REF: ${{ github.base_ref }}
-          FUZZ_EXCLUDE: '^github\.com/jfillman/clearance/(providers/argocd/cmp|internal/argosrc)$'
+          FUZZ_EXCLUDE: '^clearancehq\.dev/clearance/(providers/argocd/cmp|internal/argosrc)$'
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
   # The plugin's image smoke test, upgrade test, fuzzing, soak and HA checks are .github/workflows/cmp.yaml, which the
   # release workflow also calls before it builds an image.

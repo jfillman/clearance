@@ -14,10 +14,10 @@ import (
 	"github.com/google/cel-go/common/types/ref"
 	"github.com/google/cel-go/interpreter"
 
-	"github.com/jfillman/clearance/internal/pycompat"
-	"github.com/jfillman/clearance/internal/pyyaml"
-	"github.com/jfillman/clearance/internal/scope"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/pycompat"
+	"clearancehq.dev/clearance/internal/pyyaml"
+	"clearancehq.dev/clearance/internal/scope"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // Engine decides. It is safe for concurrent use; Decide is a pure function of its request and the policy in force.

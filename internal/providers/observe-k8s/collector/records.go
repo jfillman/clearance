@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jfillman/clearance/client"
-	"github.com/jfillman/clearance/internal/observe/pipeline"
+	"clearancehq.dev/clearance/client"
+	"clearancehq.dev/clearance/internal/observe/pipeline"
 )
 
 // ProviderName is the provider the core registers the collector as (CLEARANCE_PROVIDERS, kinds observation,

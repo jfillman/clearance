@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 
-	"github.com/jfillman/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/argosrc"
 )
 
 // GlobEngineEnv is the glob engine of a Directory source's include and exclude (CF-5). Exactly one of:

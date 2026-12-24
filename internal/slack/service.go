@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	clearclient "github.com/jfillman/clearance/client"
+	clearclient "clearancehq.dev/clearance/client"
 )
 
 // FileSecret reads a mounted secret file on each call; on a read error it returns "" (the call then fails as

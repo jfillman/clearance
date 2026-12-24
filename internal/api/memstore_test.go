@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/internal/evidence"
-	"github.com/jfillman/clearance/internal/store"
+	"clearancehq.dev/clearance/internal/evidence"
+	"clearancehq.dev/clearance/internal/store"
 )
 
 // memStore is Store over records and changes held in memory: the read adapter the HTTP tests run on without a

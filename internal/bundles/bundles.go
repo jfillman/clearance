@@ -34,7 +34,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jfillman/clearance/internal/decide"
+	"clearancehq.dev/clearance/internal/decide"
 )
 
 // EnvVars are the variables FromEnv reads.

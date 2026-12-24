@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/jfillman/clearance/pkg/issuerkeys"
+	"clearancehq.dev/clearance/pkg/issuerkeys"
 )
 
 // DefaultMaxTokenAge is the longest lifetime (exp - iat) a service-account token may have in jwks mode.

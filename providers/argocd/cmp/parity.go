@@ -18,8 +18,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/jfillman/clearance/internal/argosrc"
-	"github.com/jfillman/clearance/internal/gate/render"
+	"clearancehq.dev/clearance/internal/argosrc"
+	"clearancehq.dev/clearance/internal/gate/render"
 )
 
 // `clearance-cmp parity` is G-ARGO-10b's parity suite: for each Application it renders the Application's original
