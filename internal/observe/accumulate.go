@@ -306,7 +306,7 @@ type feedFold struct {
 
 func (d *feedFold) add(x hrec) {
 	x.state = d.hold.next(x)
-	d.hold.flips = d.hold.flips[:0] // only FlipRecords reads the seqs, and a flip can stay in force for ever
+	d.hold.flips = d.hold.flips[:0] // only FlipTrail reads the seqs, and a flip can stay in force for ever
 	if d.last == nil {
 		d.line.add(Blind, "never-seen", d.line.w.From, x.ts, nil)
 	} else {

@@ -301,3 +301,28 @@ func refBuild(in Input, now time.Time) Statement {
 	st.Text = words(st)
 	return st
 }
+
+// refFlipRecords is for a reader that keeps only some of health (one scope's health records), those read says yes to by
+// seq: an evidence packet. It gives the seqs of the other records that must be kept too, so that the rule of a core
+// flip reads each kept record as it reads it among all of health: every flip in force at a kept record and, should one
+// of those end before a later kept record, the collector's healthy record that ended it. A seq may be given more than
+// once, or be one read already says yes to; the order is not defined.
+func refFlipRecords(health []Record, read func(seq int64) bool) []int64 {
+	var out []int64
+	for _, l := range refBySource(health) {
+		var h refFlipHold
+		var ends []int64 // the records that ended a flip in out, since the last kept record
+		taken := 0       // h.flips[:taken] are in out
+		for _, r := range l {
+			h.next(r)
+			if len(h.flips) == 0 && taken > 0 {
+				ends, taken = append(ends, r.seq), 0
+			}
+			if read(r.seq) {
+				out = append(append(out, ends...), h.flips[taken:]...)
+				ends, taken = nil, len(h.flips)
+			}
+		}
+	}
+	return out
+}
