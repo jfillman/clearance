@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/keepalive"
 )
 
 var version = "dev"
@@ -143,7 +144,9 @@ func newGRPCServer(creds grpc.ServerOption, a *admission) *grpc.Server {
 	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams),
 		grpc.MaxHeaderListSize(maxHeaderListSize),
 		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept),
-		grpc.StatsHandler(connContext{}))
+		grpc.StatsHandler(connContext{}),
+		grpc.ConnectionTimeout(a.connectionTimeout),
+		grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionIdle: a.maxIdle}))
 }
 
 // certFiles is the listener's certificate, read from its files at every handshake, so a renewed one is served without a

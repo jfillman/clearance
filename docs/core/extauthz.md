@@ -89,8 +89,10 @@ with a projected workload token, like the Slack and GRC services. The chart turn
     smaller than the worst case, but the bound counts calls, not bytes.
   - **Connections.** One pod takes at most 128. One over that is closed as soon as it is accepted, so the gateway's
     call fails, which it takes as a deny; the adapter logs `closed a new connection: the limit of connections is
-    reached`. A TCP probe still connects. An idle connection keeps its place, so admit only the gateway to the port
-    (below): a peer that reaches it can take all 128.
+    reached`. A TCP probe still connects. A connection that has not finished its handshake after 10 seconds is closed,
+    and one with no call in flight for 5 minutes is told to go away (a GOAWAY, which cuts no call) and closed; the
+    gateway connects again when it next calls. A peer that reaches the port and keeps its connections busy, or opens
+    new ones, can still take all 128, so admit only the gateway to the port (below).
   - **Refused calls on a connection.** grpc-go keeps a little memory for a refused call until its `grpc-timeout`
     passes, or, with none, until the connection ends. A connection that has had 256 calls refused with no
     `grpc-timeout`, or one longer than `extauthz.timeout` plus 5 seconds, is closed, which frees it; calls in flight

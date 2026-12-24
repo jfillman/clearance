@@ -56,6 +56,7 @@ type admission struct {
 	// The listener's bounds (listener.go). conns is set by listen.
 	maxConnections, maxLingering int
 	conns                        *connLimiter
+	connectionTimeout, maxIdle   time.Duration
 
 	refused atomic.Int64
 	lastLog atomic.Int64
@@ -63,7 +64,8 @@ type admission struct {
 
 func newAdmission(maxCalls int, timeout time.Duration, log *slog.Logger) *admission {
 	return &admission{slots: make(chan struct{}, maxCalls), maxDuration: timeout + callReceiveLimit, log: log,
-		maxConnections: maxConnections, maxLingering: maxLingeringRefusals}
+		maxConnections: maxConnections, maxLingering: maxLingeringRefusals,
+		connectionTimeout: connectionTimeout, maxIdle: maxConnectionIdle}
 }
 
 type slotKey struct{}

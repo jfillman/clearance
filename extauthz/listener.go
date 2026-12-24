@@ -13,6 +13,10 @@ package main
 // grpc-timeout, or one longer than an admitted call may take. A shorter one (Envoy sends its filter's timeout) frees
 // itself and is not counted, so a gateway that keeps the adapter full is not disconnected.
 //
+// A place among the 128 is also given back by time: a connection that has not finished its handshake (TLS and HTTP/2)
+// is closed after connectionTimeout, and one with no call in flight for maxConnectionIdle is told to go away (GOAWAY,
+// which cuts no call) and closed; the caller connects again when it next calls.
+//
 // At the bounds: 128 connections at no more than 120 KiB are 15 MiB, and 128 x 256 = 32768 refused calls kept, at the
 // 330 bytes TestRefusedStreamsDoNotAccumulate measures, are 11 MiB. With the 64 MiB for calls in flight that is 90 MiB
 // of the 108 MiB GOMEMLIMIT of the chart's default limit.
@@ -32,6 +36,10 @@ const (
 	// maxConnections is room for several gateway replicas, each with a connection for every worker thread.
 	maxConnections       = 128
 	maxLingeringRefusals = 256
+	// connectionTimeout is far longer than a handshake takes and, unlike grpc-go's 120s, soon frees a stalled one's place.
+	connectionTimeout = 10 * time.Second
+	// maxConnectionIdle keeps a gateway's connection over ordinary quiet spells, and frees a forgotten one's place.
+	maxConnectionIdle = 5 * time.Minute
 )
 
 // connContext gives each connection a context that is cancelled when the connection ends, which every call's context
@@ -67,7 +75,8 @@ type connLimiter struct {
 	mu   sync.Mutex
 	open map[string]*limitedConn // by remote address, which is how a call's peer names its connection
 
-	lastLog atomic.Int64
+	// One for each message, so that neither hides the other.
+	capLog, lingerLog atomic.Int64
 }
 
 // limitedConn is one counted connection. lingering is guarded by the listener's mu.
@@ -100,7 +109,7 @@ func (l *connLimiter) Accept() (net.Conn, error) {
 		}
 		l.mu.Unlock()
 		_ = c.Close()
-		if due(&l.lastLog) {
+		if due(&l.capLog) {
 			l.a.log.Warn("closed a new connection: the limit of connections is reached", "max_connections", l.a.maxConnections)
 		}
 	}
@@ -137,7 +146,7 @@ func (a *admission) lingeringRefusal(ctx context.Context) {
 		return
 	}
 	_ = c.Close()
-	if due(&a.conns.lastLog) {
+	if due(&a.conns.lingerLog) {
 		go a.log.Warn("closed a connection: too many calls refused on it with no short grpc-timeout", "max_refusals", a.maxLingering)
 	}
 }

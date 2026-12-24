@@ -178,3 +178,65 @@ func TestTheConnectionOverTheCapIsClosedAndAFreedPlaceIsTaken(t *testing.T) {
 		t.Errorf("after a place was freed: %v", err)
 	}
 }
+
+// serveCapped serves core on a listener that takes a.maxConnections.
+func serveCapped(t *testing.T, core Decider, a *admission) string {
+	t.Helper()
+	gs := newGRPCServer(grpc.Creds(nil), a)
+	authv3.RegisterAuthorizationServer(gs, server(core))
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go gs.Serve(a.listen(lis))
+	t.Cleanup(gs.Stop)
+	return lis.Addr().String()
+}
+
+func openConns(a *admission) int {
+	a.conns.mu.Lock()
+	defer a.conns.mu.Unlock()
+	return len(a.conns.open)
+}
+
+func TestAStalledHandshakeGivesItsPlaceBack(t *testing.T) {
+	a := newAdmission(4, time.Second, slog.Default())
+	a.maxConnections, a.connectionTimeout = 1, 2*time.Second
+	addr := serveCapped(t, allowingCore(), a)
+	silent, err := net.Dial("tcp", addr) // connects and sends nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	waitFor(t, "the silent connection to take the place", func() bool { return openConns(a) == 1 })
+	waitFor(t, "the place to be given back", func() bool { return openConns(a) == 0 })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := dial(t, addr).Check(ctx, fixture(t, "mcp-tools-call")); err != nil {
+		t.Errorf("a call in the freed place: %v", err)
+	}
+}
+
+func TestAnIdleConnectionGivesItsPlaceBackAndCutsNoCall(t *testing.T) {
+	const idle = 300 * time.Millisecond
+	a := newAdmission(4, 5*time.Second, slog.Default())
+	a.maxConnections, a.maxIdle = 1, idle
+	core := &heldCore{release: make(chan struct{})}
+	client := dial(t, serveCapped(t, core, a))
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req := fixture(t, "mcp-tools-call")
+	done := make(chan error, 1)
+	go func() { _, err := client.Check(ctx, req); done <- err }()
+	waitFor(t, "the call to be in flight", func() bool { return core.count() == 1 })
+	time.Sleep(3 * idle) // a call in flight for far longer than the idle limit
+	close(core.release)
+	if err := <-done; err != nil {
+		t.Fatalf("the call in flight: %v", err)
+	}
+	waitFor(t, "the idle connection's place to be given back", func() bool { return openConns(a) == 0 })
+	// The same client connects again by itself.
+	if _, err := client.Check(ctx, req); err != nil {
+		t.Errorf("a call after the idle close: %v", err)
+	}
+}
