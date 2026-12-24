@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/url"
 	"strconv"
@@ -33,8 +34,9 @@ const (
 // the filter's max_request_bytes.
 const partialBodyHeader = "x-envoy-auth-partial-body"
 
-// maxBody is the most of a body the adapter reads. A longer one is treated as truncated.
-const maxBody = 8 << 20
+// maxBody is the most of a body the adapter reads. A longer one is treated as truncated. It is below maxRecvMsgSize, so
+// a body a little over it still arrives, and its denial is recorded at the core.
+const maxBody = 1 << 20
 
 // Evaluation is the foreign request the core is asked, and what the adapter claims about the gateway.
 type Evaluation struct {
@@ -102,7 +104,8 @@ func Map(req *authv3.CheckRequest, gateway string, s Settings) Evaluation {
 		Context:  Context{Gateway: gateway, Method: httpReq.GetMethod(), Path: pathOnly(httpReq.GetPath())},
 	}
 	body := bodyOf(httpReq)
-	truncated := headers[partialBodyHeader] == "true" || len(body) > maxBody || shorterThanDeclared(headers, body)
+	truncated := headers[partialBodyHeader] == "true" || len(body) > maxBody || shorterThanDeclared(headers, body) ||
+		cutWithoutASign(httpReq.GetSize(), body)
 	if len(body) > maxBody {
 		body = body[:maxBody]
 	}
@@ -221,6 +224,25 @@ func lowerHeaders(h map[string]string) map[string]string {
 func shorterThanDeclared(headers map[string]string, body []byte) bool {
 	n, err := strconv.Atoi(headers["content-length"])
 	return err == nil && n > len(body)
+}
+
+// cutWithoutASign is a cut body that says nothing about it: some gateways (agentgateway over gRPC) send the size -1
+// (unknown) and no partial-body header, and a chunked request has no content-length. With the size unknown, a body that
+// reaches maxBody, or a JSON object or array that ends before it is complete, is taken as cut. A gateway limit below
+// maxBody that happens to cut right after a complete value cannot be seen.
+func cutWithoutASign(size int64, body []byte) bool {
+	if size != -1 {
+		return false
+	}
+	if len(body) >= maxBody {
+		return true
+	}
+	b := bytes.TrimSpace(body)
+	if len(b) == 0 || (b[0] != '{' && b[0] != '[') {
+		return false
+	}
+	var v json.RawMessage
+	return errors.Is(json.NewDecoder(bytes.NewReader(b)).Decode(&v), io.ErrUnexpectedEOF)
 }
 
 func pathOnly(p string) string {

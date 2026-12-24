@@ -28,15 +28,18 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   with the reason `core-unavailable`. When the failure comes before the request reaches the core, nothing is recorded; when
   the connection fails after the core has decided (the core records a decision before it writes the answer), the core
   may have recorded it, but the adapter has no confirmed `decision_id` and denies. Set the gateway filter's
-  `failure_mode_allow` to `false` as well; the adapter never relies on it.
+  `failure_mode_allow` to `false` as well; the adapter never relies on it. Set the gateway's ext\_authz timeout above
+  `extauthz.timeout` (the example below uses 3s against 2s). A gateway that gives up first, as one whose default is also
+  2s can, denies on its own and the caller never sees the adapter's reason.
 - **The agent.** `subject.id` is, in order: the ext\_authz context extension `clearance.agent`
   (`extauthz.agentExtension`, set in the gateway's own route configuration, so a client cannot choose it), else the
   downstream certificate's principal (`attributes.source.principal`), else, only when `extauthz.agentHeader` is set, that
   request header. With none of them it is `unidentified`, which the core refuses and records (`subject-not-permitted`).
 - **An MCP `tools/call`.** A body that is a JSON-RPC object (a member name is read after JSON decoding, so `"\u006asonrpc"` is `"jsonrpc"`) maps to `action.name` = the JSON-RPC `method`, `resource` =
   `{type: tool, id: params.name}` and `action.properties.args` = `params.arguments` (when it is a non-null value). Any
-  method other than `tools/call` (`initialize`, `tools/list`, ...) keeps its name as the action, which the core refuses as
-  `unsupported-action` and records. A body that does not parse maps to action `unknown`, which the core refuses the same way.
+  method other than `tools/call` keeps its name as the action. The core allows and records the MCP protocol methods
+  (`initialize`, `ping`, `tools/list`, `notifications/*`) and refuses the rest as `unsupported-action`, recorded too;
+  the adapter lets nothing through on its own. A body that does not parse maps to action `unknown`, which the core refuses the same way.
   Keys are read exactly as written: a body whose top-level or `params` keys repeat, or differ only in case (`"name"` and
   `"Name"`), or that have a key with a non-ASCII character (Go folds `"argumentſ"` to `"arguments"`), maps to action
   `unknown` too, since the core and the MCP server behind the gateway could read different values from it. So does a key
@@ -46,7 +49,7 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   `/v1/completions`, `/v1/embeddings`, `/v1/messages`, `/v1/responses`), whatever its body's shape, maps to
   `action.name` = `model.call`, `resource` = `{type: model, id: <the body's "model">}` and `args` = `{"path": <the request
   path>}`. The route decides first, so a JSON-RPC body sent to a model path is a model call, never a tool call; a
-  `"model"` key that repeats or differs only in case leaves the model `unknown`. The prompt is never sent. The core's foreign profile decides `tools/call` and `tool.call` only, so today it
+  `"model"` key that repeats or differs only in case leaves the model `unknown`. The prompt is never sent. The core's foreign profile does not decide `model.call`, so today it
   refuses a model call as `unsupported-action`; the mapping is in place for the profile to decide it.
 - **A truncated body.** When the gateway sent a partial body (Envoy adds `x-envoy-auth-partial-body: true` to the
   `CheckRequest` when the body is cut at the filter's `max_request_bytes`, and a `content-length` longer than the body
@@ -56,7 +59,20 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   denied, whatever the tool; raise the filter's `max_request_bytes` for a route whose calls are larger. A cut model call
   keeps `model.call` but its model is `unknown`, for the same reason (a second `"model"` could follow the cut). Configure the filter with `with_request_body`
   and `allow_partial_message: true`: without `allow_partial_message` Envoy itself fails the request when the body is
-  over the limit.
+  over the limit. A gateway that sends the size `-1` (unknown) and no partial-body header, as agentgateway does over
+  gRPC, gives a chunked request no sign of a cut: the adapter then takes a body of 1 MiB or more, or a JSON object or
+  array that ends early, as cut. A lower gateway limit that cuts right after a complete value cannot be seen.
+- **Limits.** The adapter reads at most 1 MiB of a body; a longer one is treated as truncated. It accepts a gRPC message
+  of at most 2 MiB: a larger one is a gRPC error, which the gateway takes as a deny, and nothing is recorded, so keep
+  `max_request_bytes` at 1048576 or below. It serves at most 16 calls at once on one connection; the gateway queues the
+  rest or opens another connection. These bound one connection, not the pod's memory over many of them.
+- **The listener.** By default it is plain h2c: whatever reaches port 9191 can ask for, and have recorded, decisions
+  under any agent identity that `extauthz.subjects` allows. The only peer must be the gateway. With the chart's
+  `networkPolicy.enabled` (the default) no pod may reach the port until `networkPolicy.extauthz.from` names the gateway;
+  that holds only where the cluster's network plugin enforces NetworkPolicy. Where it does not, or the path between
+  them is not trusted, use TLS with `extauthz.tls.secretName`, and mTLS with `extauthz.tls.clientCAConfigMap` so that
+  only the gateway is served. A renewed certificate and key are read at the next handshake, with no restart; a renewed
+  client CA, or core CA, needs a restart.
 - **Stopping.** On SIGTERM the adapter drains for up to 10 seconds, then closes any stream a client still holds open
   (a health `Watch`), so a stop is never held by a client.
 - **The calling gateway.** When `extauthz.tls.secretName` and `extauthz.tls.clientCAConfigMap` are set, the adapter
