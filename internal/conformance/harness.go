@@ -27,6 +27,7 @@ import (
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/kinds"
 	"github.com/jfillman/clearance/internal/kinds/packs"
 	"github.com/jfillman/clearance/internal/server"
 	"github.com/jfillman/clearance/internal/store"
@@ -65,7 +66,8 @@ type Options struct {
 	// Provider is the provider's control address (http://host:port), where it serves /conformance/v1/*.
 	Provider string
 	Role     string
-	// Kind (gate role, required) is the subject kind the gate is tested for: manifest-tree or terraform-plan.
+	// Kind (gate role, required) is the subject kind the gate is tested for: manifest-tree, terraform-plan, or a kind
+	// of a pack in KindPacks (a gate of the described flow, SDK-17).
 	Kind string
 	// Level (gate role) is the level the gate must reach for the run to pass: L1 (the default) or L2. L3 needs
 	// readback (SDK-11), which no assertion checks yet.
@@ -85,6 +87,7 @@ type Options struct {
 	// CoreLog receives the in-memory core's log (default: discarded).
 	CoreLog *slog.Logger
 	// KindPacks are the signed kind packs the in-memory core loads (SDK-2): a described provider's (FlowDescribed).
+	// In the gate role the harness also loads them itself, the same way, for a Kind that is not built in.
 	KindPacks packs.Config
 }
 
@@ -128,8 +131,9 @@ var Assertions = map[string][]string{
 		"gate.outage-unknown-tier", "gate.outage-known-tier", "gate.degraded-report", "gate.redaction", "chain.verify"},
 }
 
-// GateKinds are the subject kinds the gate role builds changes of. A kind loaded from a pack needs a flow that turns
-// a description of it into the gate's own input; that is the generic CLI gate's (SDK-8), so it is not one yet.
+// GateKinds are the built-in subject kinds the gate role builds changes of. A kind of a pack the run loads
+// (Options.KindPacks) is one too (SDK-17): its gate declares the described flow (FlowDescribed), and the harness
+// tests it with the pack's own rules and fixture tests.
 var GateKinds = []string{"manifest-tree", "terraform-plan"}
 
 // Run runs the suite for opt.Role against opt.Provider. An error is a harness that could not start (a bad option,
@@ -139,10 +143,14 @@ func Run(ctx context.Context, opt Options) (*Report, error) {
 	if opt.Role != RoleRuntime && opt.Role != RoleDeployment && opt.Role != RoleGate {
 		return nil, fmt.Errorf("conformance: role is %s, %s or %s", RoleRuntime, RoleDeployment, RoleGate)
 	}
+	var packKind *kinds.Loaded
 	if opt.Role == RoleGate {
 		if !slices.Contains(GateKinds, opt.Kind) {
-			return nil, fmt.Errorf("conformance: the gate role takes --kind %s (a kind from a pack needs the generic "+
-				"gate's flow, SDK-8), not %q", strings.Join(GateKinds, " or "), opt.Kind)
+			k, err := loadPackKind(ctx, opt)
+			if err != nil {
+				return nil, err
+			}
+			packKind = k
 		}
 		if opt.Level == "" {
 			opt.Level = L1
@@ -159,7 +167,7 @@ func Run(ctx context.Context, opt Options) (*Report, error) {
 	if err := httpURL("--provider", opt.Provider); err != nil {
 		return nil, fmt.Errorf("conformance: %w", err)
 	}
-	h := &harness{opt: opt, provider: strings.TrimRight(opt.Provider, "/"),
+	h := &harness{opt: opt, provider: strings.TrimRight(opt.Provider, "/"), kind: packKind,
 		rep: &Report{Suite: SuiteVersion, Role: opt.Role, Provider: ProviderRef{URL: opt.Provider}, Started: time.Now().UTC(),
 			Kind: opt.Kind, Want: opt.Level}}
 	defer func() { h.rep.Finished = time.Now().UTC() }()
@@ -208,6 +216,27 @@ type harness struct {
 	stops                              []func()
 	// secret (gate role) is seeded into every artifact the gate is handed; no request to the core may carry it.
 	secret string
+	// kind (gate role) is the pack kind the run is for, as the harness loaded it (nil for a built-in kind).
+	kind *kinds.Loaded
+}
+
+// loadPackKind loads the run's kind packs as the core does (each verified against a listed signer, then
+// kinds.ParsePack) and returns opt.Kind from them.
+func loadPackKind(ctx context.Context, opt Options) (*kinds.Loaded, error) {
+	if len(opt.KindPacks.Entries) == 0 {
+		return nil, fmt.Errorf("conformance: the gate role takes --kind %s, or a kind of a pack the run loads "+
+			"(Options.KindPacks; the CLI takes no pack yet), not %q", strings.Join(GateKinds, " or "), opt.Kind)
+	}
+	ld, err := packs.Load(ctx, opt.KindPacks, opt.CoreLog)
+	if err != nil {
+		return nil, fmt.Errorf("conformance: the kind packs: %w", err)
+	}
+	k, ok := ld.Kind(opt.Kind)
+	if !ok {
+		return nil, fmt.Errorf("conformance: no pack the run loads has kind %q (it has %s)", opt.Kind,
+			strings.Join(ld.Set().Names(), ", "))
+	}
+	return k, nil
 }
 
 func (h *harness) finish() {
@@ -315,7 +344,7 @@ func (h *harness) start(ctx context.Context, info Info) error {
 	h.stops = append(h.stops, c.Close)
 
 	h.proxy = &coreProxy{next: c.Server.Handler(), seen: map[string]evaluated{}, regs: map[string][]json.RawMessage{},
-		replay: map[string]string{}, dropAfter: map[string]bool{}, slowWake: make(chan struct{})}
+		replay: map[string]string{}, dropAfter: map[string]bool{}, heads: map[string]string{}, slowWake: make(chan struct{})}
 	if h.opt.Role == RoleGate {
 		h.secret = "conformance-seeded-secret-" + token()[:24]
 		h.proxy.secret = []byte(h.secret)
@@ -377,8 +406,9 @@ type coreProxy struct {
 	requests, bodyBytes int64
 	leaks               []string                     // "METHOD path" of each request that carried the secret
 	regs                map[string][]json.RawMessage // registration bodies by change id, in order
-	replay              map[string]string            // change id -> the change id whose answers it gets
-	dropAfter           map[string]bool              // change ids whose registration answer ends in an outage
+	replay              map[string]string            // change id or headKey -> the change id whose answers it gets
+	dropAfter           map[string]bool              // change ids or headKeys whose registration answer ends in an outage
+	heads               map[string]string            // head commit -> the id of the change last registered for it
 	slowWake            chan struct{}                // closed (and renewed) when the mode leaves modeSlow
 }
 
@@ -484,25 +514,44 @@ func (p *coreProxy) inspect(r *http.Request, body []byte) {
 	}
 }
 
+// headKey is how the proxy knows a change by its head commit, before it knows the change's id: a described change's
+// id is the gate's to compute (its root is in it), so the harness marks it by the commit it handed the gate.
+func headKey(head string) string { return "head:" + head }
+
 // register forwards a registration, keeping its body by change id; a change that gets another's answers is sent as
-// that change's registration, and a change marked dropAfter takes the core down once its answer is written.
+// that change's registration, and a change marked dropAfter takes the core down once its answer is written. A change
+// is marked by its id or by its headKey.
 func (p *coreProxy) register(w http.ResponseWriter, r *http.Request, body []byte) {
-	id := ""
+	id, head := "", ""
 	if req, err := parseChange(body); err == nil {
-		id = req.ID()
+		id, head = req.ID(), req.Head
 	}
 	p.mu.Lock()
+	keys := []string{id}
 	if id != "" {
 		p.regs[id] = append(p.regs[id], json.RawMessage(slices.Clone(body)))
-	}
-	if other, ok := p.replay[id]; ok {
-		if regs := p.regs[other]; len(regs) > 0 {
-			body = regs[len(regs)-1]
+		if head != "" {
+			p.heads[head] = id
+			keys = append(keys, headKey(head))
 		}
 	}
-	drop := p.dropAfter[id]
-	if drop {
-		delete(p.dropAfter, id)
+	for _, k := range keys {
+		if other, ok := p.replay[k]; ok {
+			if regs := p.regs[other]; len(regs) > 0 {
+				body = regs[len(regs)-1]
+			}
+			if id != "" {
+				p.replay[id] = other // its routes are pointed at the other change too (rewrite)
+			}
+			break
+		}
+	}
+	drop := false
+	for _, k := range keys {
+		if p.dropAfter[k] {
+			drop = true
+			delete(p.dropAfter, k)
+		}
 	}
 	p.mu.Unlock()
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -534,6 +583,13 @@ func (p *coreProxy) rewrite(r *http.Request) {
 		r.URL.Path += "/" + tail
 	}
 	r.URL.RawPath = ""
+}
+
+// idOf is the id of the change last registered for head ("" when none was).
+func (p *coreProxy) idOf(head string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.heads[head]
 }
 
 func (p *coreProxy) registrations(id string) []json.RawMessage {
@@ -954,6 +1010,21 @@ type fakeChange struct {
 	// ci is the registration a pull request's check made before the provider ran (pushed-tree, cleared by policy):
 	// the provider finds that change by its tree.
 	ci json.RawMessage
+	// reg (described flow, gate role) is a registration of the run's pack kind at the change's tier that the harness
+	// sends itself, as a pull request's CI would (SDK-2's description shape), and regID its id; regErr says why
+	// there is none.
+	reg    json.RawMessage
+	regID  string
+	regErr error
+}
+
+// key is what the proxy knows c's registration by before the provider sends it: its change id, or, for a described
+// change whose id the harness has not learned yet, its head commit.
+func (c fakeChange) key() string {
+	if c.changeID != "" {
+		return c.changeID
+	}
+	return headKey(c.head)
 }
 
 // change is a fake change for apply id: tier 2 (a Deployment's replicas, one owner must clear) or tier 0 (a docs
@@ -1049,12 +1120,16 @@ func (h *harness) changeAt(id string, pr int64, tier int) fakeChange {
 	}
 	if h.info.Flow == FlowDescribed {
 		// The provider describes the change: the harness says which tier it must come to, and learns its id and
-		// root from the provider's status (learn).
+		// root from what the provider registered (learn).
 		for _, k := range []string{"treeDigest", "objects", "paths", "linesChanged", "protected"} {
 			delete(body, k)
 		}
-		body["tier"] = map[bool]int{true: 2, false: 1}[tier2]
+		t := h.describedTier(tier)
+		body["tier"] = t
 		c.body, c.digest = mustRaw(body), ""
+		if h.kind != nil {
+			c.reg, c.regID, c.regErr = h.kindRegistration(body, head, pr, t)
+		}
 		return c
 	}
 	c.body = mustRaw(body)
@@ -1102,13 +1177,21 @@ func (h *harness) deployApply(c fakeChange) ApplyRequest {
 	return a
 }
 
-// learn is, for a described provider, the change id its status names and the root of the description the core
-// stored for it (recomputed): what the harness could not compute itself.
+// learn is, for a described provider, the id of the change it registered for c's head (else the id its status
+// names) and the root of the description the core stored for it (recomputed): what the harness could not compute
+// itself.
 func (h *harness) learn(ctx context.Context, c *fakeChange, st Status) {
-	if h.info.Flow != FlowDescribed || c.changeID != "" || st.ChangeID == "" {
+	if h.info.Flow != FlowDescribed || c.changeID != "" {
 		return
 	}
-	c.changeID = st.ChangeID
+	id := h.proxy.idOf(c.head)
+	if id == "" {
+		id = st.ChangeID
+	}
+	if id == "" {
+		return
+	}
+	c.changeID = id
 	ch, err := h.storedChange(ctx, c.changeID)
 	if err != nil || ch.Description == nil {
 		return
