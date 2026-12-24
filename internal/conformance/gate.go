@@ -102,13 +102,15 @@ func (h *harness) gateRole(ctx context.Context) {
 	h.gateRedaction(ctx)
 }
 
-// tierZero says whether the run's pack kind can tier a change 0: only an item rule of tier 0 can (a kind's default
-// tier is 1 to 3, and a change rule only raises). A built-in kind's run has no pack kind.
+// tierZero says whether the run's pack kind can tier a change 0: only an item rule of tier 0 can, written in CEL or as
+// a row of the rule table (a kind's default tier is 1 to 3, and a change rule only raises). A built-in kind's run has
+// no pack kind.
 func (h *harness) tierZero() bool {
 	if h.kind == nil {
 		return false
 	}
-	for _, r := range h.kind.ItemRules {
+	items, _ := h.kind.Rules()
+	for _, r := range items {
 		if r.Tier != nil && *r.Tier == 0 {
 			return true
 		}

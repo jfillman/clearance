@@ -3,5 +3,6 @@
   tier-2 types replaces the matching rules. No behaviour change: every recorded Terraform plan gives the same tiers and
   reasons, and `clearance hold`, `release`, `report` and `terraform/action.yml` are unchanged. `clearance kinds lint`
   and the conformance check `gate.kind-fixtures` now run the kind's 14 fixtures. One new refusal: a
-  `workspaces.tiers` glob in `clearance.yaml` over 256 characters is `DG-POLICY`. Argo CD's `manifest-tree` stays in
-  Go ([The terraform-plan subject](docs/gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
+  `workspaces.tiers` glob in `clearance.yaml` over 256 characters is `DG-POLICY`, and the file's schema refuses
+  it too. Argo CD's `manifest-tree` stays in Go
+  ([The terraform-plan subject](docs/gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
