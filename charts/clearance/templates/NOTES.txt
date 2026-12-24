@@ -5,6 +5,12 @@ Clearance {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
   api:  http://{{ include "clearance.apiName" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}   ({{ .Values.api.replicas }} replicas)
 {{- end }}
 
+{{- if .Values.otelExport.enabled }}
+  otel: spans for runtime decisions go to {{ .Values.otelExport.endpoint }}
+NOTE: clearance-otel CAN READ ALL EVIDENCE. Its service account {{ include "clearance.otelPrincipal" . }} is an auditor at
+      clearance-api. Guard that account and its image as you would any auditor (docs/core/otel.md).
+{{- end }}
+
 Callers authenticate with a projected service-account token for the audience "{{ .Values.audience }}".
 {{- if not .Values.providers }}
 

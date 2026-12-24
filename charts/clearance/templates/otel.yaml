@@ -1,0 +1,102 @@
+{{- if .Values.otelExport.enabled }}
+{{- $o := .Values.otelExport }}
+{{- if not $o.endpoint }}{{ fail "otelExport.endpoint is required with otelExport.enabled: the OTLP/HTTP receiver's base URL (docs/core/otel.md)" }}{{ end }}
+{{- if not .Values.api.enabled }}{{ fail "otelExport.enabled needs api.enabled: the exporter reads clearance-api's record stream" }}{{ end }}
+# clearance-otel (docs/core/otel.md). Its service account is an auditor at the api: it can read all evidence.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "clearance.otelName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel
+spec:
+  accessModes: [{{ $o.persistence.accessMode }}]
+  {{- with $o.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $o.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "clearance.otelName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: otel
+spec:
+  # One: the position file has one writer. Recreate, so that the old pod has let go of the volume.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "otel") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "clearance.selector" (dict "ctx" . "component" "otel") | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "clearance.otelName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      {{- with (include "clearance.pullSecrets" . | fromYamlArray) }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "clearance.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: otel
+          image: {{ include "clearance.otelImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            {{- with include "clearance.goMemLimitEnv" (dict "ctx" $ "resources" $o.resources) }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            - {name: CLEARANCE_API_URL, value: {{ include "clearance.internalURL" (dict "ctx" . "component" "api") | quote }}}
+            - {name: CLEARANCE_OTEL_SA_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+            - {name: CLEARANCE_OTEL_POSITION_FILE, value: /var/lib/clearance-otel/position}
+            - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ $o.endpoint | quote }}}
+            {{- with $o.headersSecret }}
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . | quote }}
+                  key: headers
+            {{- end }}
+            {{- if $o.caConfigMap }}
+            - {name: OTEL_EXPORTER_OTLP_CERTIFICATE, value: /etc/clearance-otel/otlp-ca/ca.crt}
+            {{- end }}
+          resources:
+            {{- toYaml $o.resources | nindent 12 }}
+          securityContext:
+            {{- include "clearance.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+            - {name: position, mountPath: /var/lib/clearance-otel}
+            {{- if $o.caConfigMap }}
+            - {name: otlp-ca, mountPath: /etc/clearance-otel/otlp-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        # The exporter's credential at the api: a projected service-account token, read at every connection.
+        - name: clearance-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: clearance
+                  audience: {{ .Values.audience | quote }}
+                  expirationSeconds: 3600
+        - name: position
+          persistentVolumeClaim:
+            claimName: {{ include "clearance.otelName" . }}
+        {{- with $o.caConfigMap }}
+        - name: otlp-ca
+          configMap:
+            name: {{ . | quote }}
+            items: [{key: ca.crt, path: ca.crt}]
+        {{- end }}
+{{- end }}

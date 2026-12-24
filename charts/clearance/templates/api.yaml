@@ -163,7 +163,12 @@ spec:
             - name: CLEARANCE_GATEWAY_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.api.auditors }}
+            {{- $auditors := .Values.api.auditors }}
+            {{- if .Values.otelExport.enabled }}
+            {{- /* clearance-otel reads every record, so it is an auditor (docs/core/otel.md). */}}
+            {{- $auditors = append ($auditors | default list) (include "clearance.otelPrincipal" .) }}
+            {{- end }}
+            {{- with $auditors }}
             - name: CLEARANCE_API_AUDITORS
               value: {{ include "clearance.csv" . | quote }}
             {{- end }}
