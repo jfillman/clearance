@@ -20,7 +20,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/jfillman/clearance/examples/gates/db-migration/scan"
+	"github.com/jfillman/clearance/examples/gates/db-migration/internal/scan"
 	"github.com/jfillman/clearance/sdk/gate"
 )
 
