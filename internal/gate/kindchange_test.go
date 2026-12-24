@@ -635,3 +635,113 @@ func TestReRegistrationAfterAPackReloadRecordsTheNewPacksRules(t *testing.T) {
 		t.Fatalf("stored %+v %+v", stored.Kind, stored.Firing)
 	}
 }
+
+// A described change with items is never recorded as none (#549): with no class from a fired rule it has the mapping's
+// fallback, availability. A class a fired rule names is recorded alone, and a change with no items is still none.
+func TestADescribedChangeWithNoNamedClassHasTheFallbackClass(t *testing.T) {
+	k := kindstest.Kind()
+	k["itemRules"] = []any{
+		map[string]any{"name": "db:drop", "types": []any{"table"}, "when": "item.op == 'delete'", "tier": 3, "class": []any{"data-integrity"}},
+		map[string]any{"name": "db:index", "types": []any{"index"}, "when": "true", "tier": 2},
+	}
+	k["changeRules"] = []any{
+		map[string]any{"name": "db:no-window", "when": "!has(change.subject.facts.window)", "tier": 2},
+		map[string]any{"name": "db:mysql", "when": "change.subject.facts.engine == 'mysql'", "tier": 2, "class": []any{"privilege"}},
+	}
+	raw, err := json.Marshal(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noWindow := map[string]any{"engine": "postgres"}
+	for _, c := range []struct {
+		name  string
+		facts map[string]any
+		items []kindstest.Item
+		fired []string
+		want  []string
+	}{
+		{"an item rule with no class", nil, []kindstest.Item{item("index", "users_email", "create")}, []string{"db:index"}, []string{"availability"}},
+		{"a change rule with no class", noWindow, []kindstest.Item{item("table", "public.orders", "update")}, []string{"db:no-window"}, []string{"availability"}},
+		{"no rule fires", nil, []kindstest.Item{item("table", "public.orders", "update")}, nil, []string{"availability"}},
+		{"a rule names a class", nil, []kindstest.Item{item("table", "public.users", "delete")}, []string{"db:drop"}, []string{"data-integrity"}},
+		{"a class beside a rule with none", nil, []kindstest.Item{item("table", "public.users", "delete"), item("index", "users_email", "create")},
+			[]string{"db:drop", "db:index"}, []string{"data-integrity"}},
+		{"no items", nil, nil, nil, []string{"none"}},
+		{"no items, a rule with no class", noWindow, nil, []string{"db:no-window"}, []string{"none"}},
+		{"no items, a rule names a class", map[string]any{"engine": "mysql", "window": "night"}, nil, []string{"db:mysql"}, []string{"privilege"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := kindGate(t, raw)
+			out := f.register(t, "billing", described(kindstest.Description(t, "prod", c.facts, c.items...), nil))
+			var fired []string
+			for _, fr := range out.Firing {
+				fired = append(fired, fr.Rule)
+			}
+			if !slices.Equal(fired, c.fired) {
+				t.Fatalf("fired %v, want %v", fired, c.fired)
+			}
+			if !slices.Equal(out.OperationalClasses, c.want) || out.ClassMapping != gate.OperationalClassMapping() {
+				t.Fatalf("classes %v (%s), want %v", out.OperationalClasses, out.ClassMapping, c.want)
+			}
+			recs := f.records(t, "")
+			if len(recs) == 0 {
+				t.Fatal("no records")
+			}
+			for _, r := range recs {
+				if got := classesOf(t, r); !slices.Equal(got, c.want) {
+					t.Errorf("%s: classes %v, want %v", r["tool"], got, c.want)
+				}
+			}
+		})
+	}
+}
+
+// A held change registered again has its classes computed again, so it names the mapping that computed them, not the
+// one it was stored with (#549): stored before I-1 with neither, and stored under an older mapping.
+func TestAHeldChangeRegisteredAgainNamesTheMappingOfItsNewClasses(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		classes []string
+		mapping string
+	}{
+		{"stored with an empty mapping", nil, ""},
+		{"stored with an older mapping", []string{gate.OpClassNone}, "opclass/1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := kindGate(t, kindstest.Pack(t))
+			desc := kindstest.Description(t, "prod", nil, item("table", "public.orders", "update", "/columns/total"))
+			// Held for its missing CI, so the second registration, with it, clears the change and writes a record.
+			held := f.register(t, "billing", described(desc, map[string]any{"checks": map[string]any{"provenance": "not-agent"}}))
+			if held.State != gate.StateHolding {
+				t.Fatalf("state %s", held.State)
+			}
+			stored := f.get(t, held.ID)
+			stored.OperationalClasses, stored.ClassMapping = c.classes, c.mapping
+			f.seed(t, stored)
+			if got := f.get(t, held.ID); !slices.Equal(got.OperationalClasses, c.classes) || got.ClassMapping != c.mapping {
+				t.Fatalf("stored %v (%q)", got.OperationalClasses, got.ClassMapping)
+			}
+			before := len(f.records(t, ""))
+
+			again := f.register(t, "billing", described(desc, nil))
+			if again.ID != held.ID || again.State != gate.StateCleared {
+				t.Fatalf("%s %s, want %s cleared", again.ID, again.State, held.ID)
+			}
+			want := []string{gate.ClassAvailability}
+			for _, ch := range []*gate.Change{again, f.get(t, held.ID)} {
+				if !slices.Equal(ch.OperationalClasses, want) || ch.ClassMapping != gate.OperationalClassMapping() {
+					t.Errorf("the change: classes %v (%q), want %v (%s)", ch.OperationalClasses, ch.ClassMapping, want, gate.OperationalClassMapping())
+				}
+			}
+			recs := f.records(t, "")[before:]
+			if len(recs) == 0 {
+				t.Fatal("the second registration wrote no record")
+			}
+			for _, r := range recs {
+				if got := classesOf(t, r); !slices.Equal(got, want) || r["class_mapping"] != gate.OperationalClassMapping() {
+					t.Errorf("%s: classes %v (%v), want %v (%s)", r["tool"], got, r["class_mapping"], want, gate.OperationalClassMapping())
+				}
+			}
+		})
+	}
+}

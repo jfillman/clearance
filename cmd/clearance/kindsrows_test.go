@@ -280,7 +280,7 @@ func TestKindsLintWarnsOnARaisingFieldsUnderRow(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "warning           row db:replicas raises to tier 3 with fieldsUnder") {
 		t.Fatalf("%d %q", code, out)
 	}
-	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1}}
+	p["rows"] = []any{map[string]any{"name": "db:tags", "when": map[string]any{"fieldsUnder": []any{"/tags"}}, "tier": 1, "class": []any{"availability"}}}
 	if code, out, _ := runCLI("kinds", "lint", writeJSON(t, "nowarn.json", p)); code != 0 || strings.Contains(out, "warning") {
 		t.Fatalf("a lowering row: %d %q", code, out)
 	}

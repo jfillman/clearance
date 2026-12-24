@@ -506,7 +506,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			// fired and the description as sent this time, never the first registration's.
 			ch.Kind, ch.Description, ch.Firing = kindRef(req), req.Description, kindFiring(req, c.Policy)
 			if req.Description != nil {
-				ch.OperationalClasses = OperationalClasses(ch, c.Policy)
+				ch.OperationalClasses, ch.ClassMapping = OperationalClasses(ch, c.Policy), OperationalClassMapping()
 			}
 			ch.PolicyRef, ch.PolicyVersion, ch.RepoPolicyDigest = policyRefOf(req), c.Policy.Version, c.Policy.RepoPolicyDigest
 			w.takeTree(ch, req, c.Policy)
