@@ -112,7 +112,9 @@ type builder struct {
 	p  Params
 	c  *chain
 	ls *ledgerState
-	r  store.Reader
+	// r is the store the chain was read from; nil for a mirrored stream's packet, whose records are another install's.
+	r      store.Reader
+	stream *StreamRef
 
 	from, to string // ISO bounds, compared with a record's ts as text, as the api does
 	inWin    map[int64]bool
@@ -277,6 +279,7 @@ func (b *builder) build(ctx context.Context, maps []Mapping) (*Result, error) {
 	b.acceptances(pk)
 	res := &Result{Packet: pk, Window: b.inWin, Mappings: maps, Bundles: map[string][]byte{}}
 	pk.Assertions = b.evaluate(pk, maps)
+	b.senderSigned(pk.Assertions)
 	b.carry(ctx, res, lo, hi)
 	b.verification(ctx, pk, res)
 	b.trim(pk)
@@ -290,8 +293,9 @@ func (b *builder) header(pk *Packet, lo, hi int64, maps []Mapping) {
 	p := b.p
 	h := Header{View: p.View, Title: p.Title, GeneratedAt: evidence.ISO(p.Now), Producer: "clearance " + p.Version,
 		From: b.from, To: b.to, Scopes: b.scopes, ScopesNamed: len(p.Scopes) > 0, Filter: Filter{App: p.App, Env: p.Env, Cluster: p.Cluster},
-		Sections: sectionsByView[p.View],
-		Chain:    ChainRef{Count: b.c.head.Count, Head: b.c.head.Head, Verified: true, FirstSeq: lo, LastSeq: hi, Window: len(b.inWin)}}
+		Sections:        sectionsByView[p.View],
+		Chain:           ChainRef{Count: b.c.head.Count, Head: b.c.head.Head, Verified: true, FirstSeq: lo, LastSeq: hi, Window: len(b.inWin), Stream: b.stream},
+		MirroredNotRead: mirroredStreams(b.c.records)}
 	if h.Scopes == nil {
 		h.Scopes = []string{}
 	}
@@ -400,6 +404,9 @@ func (b *builder) coverage(pk *Packet) {
 	}
 	cv.Degraded = b.degraded(cv.Scopes)
 	cv.Text = coverageWords(cv, b)
+	if n := MirroredNotice(pk.Header.MirroredNotRead); n != "" {
+		cv.Text += " " + n
+	}
 	pk.Coverage = cv
 }
 

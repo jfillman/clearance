@@ -97,13 +97,23 @@ func (c *ctx) ledgerCheck() {
 	}
 	if !c.exists(fileCheckpoint) {
 		if claims {
-			c.rep.add(Check{Name: "ledger checkpoint", Status: Fail, Detail: "the packet says it has a witnessed checkpoint (or carries proofs for one) and the checkpoint file is missing: " +
-				"a checkpoint removed to make the packet look unwitnessed, or a packet cut short"})
+			detail := "the packet says it has a witnessed checkpoint (or carries proofs for one) and the checkpoint file is missing: " +
+				"a checkpoint removed to make the packet look unwitnessed, or a packet cut short"
+			if c.stream() {
+				detail = "the packet says it has a checkpoint of the sender's log (or carries proofs for one) and the checkpoint file is missing: " +
+					"the checkpoint was removed, or the packet was cut short"
+			}
+			c.rep.add(Check{Name: "ledger checkpoint", Status: Fail, Detail: detail})
 			return
 		}
 		detail := "this packet has no witnessed checkpoint, so no independent witness has seen the chain these records are on. " +
 			"The records are linked in a hash chain (checked above), which shows they are consistent with one another; it does not show the chain was not rewritten as a whole. " +
 			"This is NOT a pass of the witness check, and no inclusion proof or countersignature was checked because none exists."
+		if c.stream() {
+			detail = fmt.Sprintf("this packet holds no checkpoint of the sender's log %q. The records are linked in a hash chain (checked above), which shows they are "+
+				"consistent with one another; it does not show the chain was not rewritten as a whole. This is NOT a pass of the checkpoint check, "+
+				"and no inclusion proof or countersignature was checked because none exists.", c.pk.Header.Chain.Stream.Origin)
+		}
 		c.rep.add(Check{Name: "ledger checkpoint and witnesses", Status: NotCheckpointed, Detail: detail})
 		return
 	}
@@ -125,6 +135,9 @@ func (c *ctx) ledgerCheck() {
 	}
 
 	sig := Check{Name: "ledger: checkpoint signed by the log", Trust: trustWords(kt)}
+	if c.stream() {
+		sig.Name = "ledger: checkpoint signed by the sender's log"
+	}
 	wit := Check{Name: "ledger: witness countersignatures", Trust: trustWords(pt)}
 	var cp checkpoint
 	if len(vs) == 0 {
@@ -237,6 +250,9 @@ func (c *ctx) crossCheckLedger(cp checkpoint) {
 	}
 	l := p.Verification.Ledger
 	var bad []string
+	if s := p.Header.Chain.Stream; s != nil && s.Origin != cp.origin {
+		bad = append(bad, fmt.Sprintf("packet.json names the sender's log %q, the checkpoint says %q", s.Origin, cp.origin))
+	}
 	if l.Origin != cp.origin {
 		bad = append(bad, fmt.Sprintf("packet.json says the log is %q, the checkpoint says %q", l.Origin, cp.origin))
 	}

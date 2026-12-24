@@ -81,6 +81,9 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 	v := Verification{Records: FileRecords, Ledger: b.ls.Ledger}
 	v.Chain = fmt.Sprintf("The job read and verified the chain from genesis: %d records, head %s. Every stored record is carried in %s as it was hashed, so its hash can be recomputed.",
 		b.c.head.Count, b.c.head.Head, FileRecords)
+	if b.stream != nil {
+		v.Chain = b.streamChainWords()
+	}
 	l := &v.Ledger
 	for _, r := range res.Records {
 		if b.ls.assurance(seqOf(r)) == store.AssuranceCheckpointed {
@@ -127,6 +130,10 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 		if c.Attestation == nil || !isChangeID(c.ID) {
 			continue
 		}
+		if b.stream != nil { // the same change id in this install's store is another install's change
+			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
+			continue
+		}
 		at, err := b.r.Attestation(ctx, c.ID)
 		if err != nil || len(at.Bundle) == 0 {
 			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
@@ -140,7 +147,11 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 	if v.Attestations > 0 || len(v.AttestationsMissing) > 0 {
 		v.AttestationDir = DirAttestations
 	}
-	v.Statement = b.verificationWords(v, len(res.Records))
+	if b.stream != nil {
+		v.Statement = b.streamVerificationWords(v, len(res.Records))
+	} else {
+		v.Statement = b.verificationWords(v, len(res.Records))
+	}
 	pk.Verification = v
 }
 
