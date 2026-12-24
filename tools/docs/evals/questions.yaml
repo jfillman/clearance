@@ -158,7 +158,7 @@ questions:
     facts:
       - Exactly one replica with the Recreate strategy.
       - It holds Postgres's advisory writer lock, so a second core fails to start instead of forking the evidence chain.
-    pages: [install.md]
+    pages: [install/chart.md]
     checked: charts/clearance/templates (core Deployment replicas 1, strategy Recreate); internal/store/pg (advisory writer lock)
 
   - id: O-6

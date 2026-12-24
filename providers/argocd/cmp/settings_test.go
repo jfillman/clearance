@@ -136,7 +136,7 @@ func TestNoNewRequiredSetting(t *testing.T) {
 
 // Every setting has a row in the install guide's "Every setting" table, with its default.
 func TestEverySettingIsDocumented(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "install-argocd-plugin.md"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "install-argocd-plugin", "settings.md"))
 	if err != nil {
 		t.Fatal(err)
 	}

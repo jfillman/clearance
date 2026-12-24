@@ -49,11 +49,16 @@ AUDIENCE = "operate"
 # Full copies: what the install prompt has an assistant read first, upgrading and troubleshooting by symptom.
 # src under docs/ -> name under references/pages/.
 PAGES = (
-    ("install.md", "install.md"),
+    ("install/chart.md", "install.md"),
+    ("install/values.md", "install-values.md"),
+    ("install/values-workloads.md", "install-values-workloads.md"),
     ("quickstart-kind.md", "quickstart-kind.md"),
     ("verify-images.md", "verify-images.md"),
     ("product-domain.md", "product-domain.md"),
-    ("upgrade.md", "upgrade.md"),
+    ("upgrade/how-upgrades-work.md", "upgrade-how-upgrades-work.md"),
+    ("upgrade/settings-and-names.md", "upgrade-settings-and-names.md"),
+    ("upgrade/restore-and-recover.md", "upgrade-restore-and-recover.md"),
+    ("upgrade/notes-by-release.md", "upgrade-notes-by-release.md"),
     ("start/troubleshooting.md", "troubleshooting.md"),
 )
 PROMPTS = (("ai/install-prompt.md", "install-prompt.md"), ("ai/docs-prompt.md", "docs-prompt.md"))

@@ -54,11 +54,6 @@ OVERSIZE = {
     "evidence.md": 8285,
     "provider-protocol.md": 8162,
     "sync.md": 9954,
-    # DOC-14's four, at their size until the split in the next commit.
-    "install-argocd-plugin.md": 16201,
-    "install.md": 8758,
-    "observe-k8s.md": 8854,
-    "upgrade.md": 8757,
 }
 BRIEF_MAX_WORDS = 150
 AUDIENCES = ("evaluate", "operate", "author", "audit")

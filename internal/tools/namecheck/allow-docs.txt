@@ -16,6 +16,8 @@ docs/gate/release-records.md 4
 docs/gate/render-any-source.md 2
 docs/grc-push.md 1
 docs/index.md 1
-docs/install-argocd-plugin.md 4
+docs/install-argocd-plugin/operating.md 2
+docs/install-argocd-plugin/settings.md 2
 docs/product-domain.md 10
-docs/upgrade.md 4
+docs/upgrade/notes-by-release.md 1
+docs/upgrade/settings-and-names.md 3

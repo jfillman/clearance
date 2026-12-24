@@ -66,7 +66,7 @@ R5. Secrets stay out of sight. Never put a password, private key, token or DSN w
     The secret's value is never echoed; say only that it was created.
 R6. On a failure, stop. Show the error. If it carries a code (such as DG-UNBOUND or CMP-RENDER-FETCH), fetch
     https://docs.clearancehq.dev/e/<CODE>/; if that page does not exist (404), use the page the error names
-    or, for a CMP- code, install-argocd-plugin.md#error-codes. Propose a fix; do not improvise around it.
+    or, for a CMP- code, install-argocd-plugin/troubleshooting.md#error-codes. Propose a fix; do not improvise around it.
 R7. Images and charts that are not Clearance's (Postgres, nginx, Argo CD) are not covered by Clearance's
     signatures. Before you apply one, show me its image references and pins and say they are not verified.
 
@@ -196,7 +196,7 @@ Each step follows a page of these docs or the quickstart script at the release t
 | Install command, minimal values, `productDomain`, `image.digest`, NetworkPolicy values, the ClusterRoleBinding | [Installing Clearance](https://docs.clearancehq.dev/install.md) |
 | The `cosign verify` identity and issuer | [Verifying images](https://docs.clearancehq.dev/verify-images.md#online); every image and chart of a release is signed with it |
 | The stand-in issuer, the core's values, Argo CD and its chart version, the guestbook Application, held, cleared, synced | [The quickstart](https://docs.clearancehq.dev/quickstart-kind.md) and `hack/quickstart-kind.sh` |
-| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
+| The plugin sidecar values and `doctor` | [Installing the Argo CD plugin](https://docs.clearancehq.dev/install-argocd-plugin/sidecar.md#run-doctor-first) and `docs/examples/argo-cd-repo-server-values.yaml` |
 | `helm test` output `ok <n> head <hash>` | `clearance chain verify` ([Installing Clearance](https://docs.clearancehq.dev/install.md)) |
 
 Before it was published, a separate assistant that had only this prompt and the operate bundle ran shape A against
