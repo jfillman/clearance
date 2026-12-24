@@ -3,6 +3,7 @@ package gate
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/authn"
@@ -20,8 +21,14 @@ import (
 // CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (Config.RequireVerifiedApplyPath) names the targets that require a
 // verified path, in CLEARANCE_PROTECTED_ENVIRONMENTS' grammar ([<kind glob>:]<cluster glob>/<env glob>); empty
 // requires it nowhere. A registration for such a target classified at tier 2 or above whose path is not verified
-// is refused DG-APPLY-PATH (403), and nothing is written. Since no recorded status is verified yet, every such
-// registration at tier 2 or above is refused while the list names its target.
+// is refused DG-APPLY-PATH (403), and nothing is written. No recorded status is verified yet, so such a list would
+// refuse every one of them: until the core records verified, the core does not start with a list (internal/core
+// FromEnv) and the chart does not render one, and this refusal is only the fail-closed backstop.
+
+// DefaultApplyPathTimeout bounds all the GitHub reads of one registration's apply path together (an installation
+// lookup, a token, the rules). A GitHub that hangs must not outlast the server's write timeout and fail the hold: past
+// it the path is recorded as claimed.
+const DefaultApplyPathTimeout = 5 * time.Second
 
 // RequireApplyPathTier is the lowest tier at which a target that requires a verified apply path refuses one that
 // is not.
@@ -45,6 +52,12 @@ func (s *Service) assessApplyPath(ctx context.Context, p authn.Principal, req Ch
 		if s.ApplyPathRules != nil {
 			rules = s.ApplyPathRules
 		}
+		wait := s.ApplyPathTimeout
+		if wait <= 0 {
+			wait = DefaultApplyPathTimeout
+		}
+		ctx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
 		return ptrResult(RecordedStatus(applypath.EnvironmentRule(ctx, rules, s.ApplyPathAppID, lower(repo), env)))
 	case applypath.RoleTrust:
 		return &applypath.Result{Declared: req.ApplyPath, Status: applypath.Claimed,

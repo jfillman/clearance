@@ -76,16 +76,18 @@ func TestTheTrustedRegistryRuleFiresFromTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestTheRequireVerifiedApplyPathSetting(t *testing.T) {
-	cfg, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": "com.example.*:*/prod, db-*/prod"}))
-	if err != nil || strings.Join(cfg.Gate.RequireVerifiedApplyPath, "|") != "com.example.*:*/prod|db-*/prod" {
-		t.Fatal(cfg.Gate.RequireVerifiedApplyPath, err)
+// Nothing is recorded verified yet, so the core refuses to start with the setting, and says why (SDK-10).
+func TestTheRequireVerifiedApplyPathSettingIsRefusedAtStart(t *testing.T) {
+	for _, v := range []string{"*/prod", "com.example.*:*/prod, db-*/prod", "prod"} {
+		_, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": v}))
+		if err == nil || !strings.Contains(err.Error(), "CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH") || !strings.Contains(err.Error(), "never verified") {
+			t.Fatalf("%q: %v", v, err)
+		}
 	}
-	cfg, err = FromEnv(env(map[string]string{}))
-	if err != nil || cfg.Gate.RequireVerifiedApplyPath != nil {
-		t.Fatal("unset requires a verified apply path nowhere", cfg.Gate.RequireVerifiedApplyPath, err)
-	}
-	if _, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": "prod"})); err == nil {
-		t.Fatal("an entry that is not <cluster>/<env> is refused")
+	for _, v := range []string{"", " , "} {
+		cfg, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": v}))
+		if err != nil || cfg.Gate.RequireVerifiedApplyPath != nil {
+			t.Fatalf("%q: %v %v", v, cfg.Gate.RequireVerifiedApplyPath, err)
+		}
 	}
 }

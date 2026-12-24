@@ -12,8 +12,8 @@ Refusals and decisions of the gate: registering a change, clearing and denying i
 
 - Where you see it: HTTP 403 on registering a change
 - What it means: The target requires a verified apply path at tier 2 and above, and the change does not show one.
-- The usual cause: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH lists the target and the change is tier 2 or above. The core records every apply path as claimed for now (failed or none when it saw no path), never verified, so every such registration is refused.
-- The fix: Take the target off CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH until the core records verified apply paths; clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path).
+- The usual cause: The core requires a verified apply path for the target (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). The core records none as verified yet and does not start with that setting, so this code is reserved and not seen today.
+- The fix: Unset CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (chart: gate.requireVerifiedApplyPath); clearance doctor gate checks the path from your side (docs/cli-gate.md, The apply path).
 - Page: https://docs.clearancehq.dev/e/DG-APPLY-PATH/
 
 ### DG-APPROVER-AUTOMATION

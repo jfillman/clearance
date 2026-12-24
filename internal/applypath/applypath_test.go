@@ -55,6 +55,11 @@ const trustOK = `{"Version":"2012-10-17","Statement":[{"Sid":"GitHubProd","Effec
  "Condition":{"StringEquals":{"token.actions.githubusercontent.com:aud":"sts.amazonaws.com",
    "token.actions.githubusercontent.com:sub":"repo:example-org/deploy:environment:prod"}}}]}`
 
+// beside is trustOK with a second Allow statement after the pinned one.
+func beside(fields string) string {
+	return strings.TrimSuffix(trustOK, "]}") + `,{"Effect":"Allow",` + fields + `}]}`
+}
+
 func TestApplyPathTrustNamesEnvironment(t *testing.T) {
 	for _, c := range []struct {
 		name, policy string
@@ -73,6 +78,17 @@ func TestApplyPathTrustNamesEnvironment(t *testing.T) {
 			`["repo:example-org/deploy:environment:prod","repo:example-org/deploy:pull_request"]`, 1), false, "admits sub"},
 		{"no sub condition", strings.Replace(trustOK, `,
    "token.actions.githubusercontent.com:sub":"repo:example-org/deploy:environment:prod"`, "", 1), false, "any GitHub workflow"},
+		{"the sub in another case", strings.Replace(trustOK, "example-org/deploy", "Example-Org/deploy", 1), false, "admits sub"},
+		{"a wildcard action, pinned", strings.Replace(trustOK, `"sts:AssumeRoleWithWebIdentity"`, `"sts:Assume*"`, 1), true, ""},
+		{"beside it, a wildcard action with no sub", beside(`"Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"},"Action":"sts:AssumeRoleWith*"`), false, "any GitHub workflow"},
+		{"beside it, a one-character wildcard", beside(`"Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"},"Action":["sts:TagSession","sts:AssumeRoleWithWebIdentit?"]`), false, "any GitHub workflow"},
+		{"beside it, a NotAction", beside(`"Principal":{"Federated":"arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"},"NotAction":"sts:TagSession"`), false, "any GitHub workflow"},
+		{"beside it, any principal", beside(`"Principal":"*","Action":"sts:AssumeRoleWithWebIdentity"`), false, "wildcard principal"},
+		{"beside it, any AWS principal", beside(`"Principal":{"AWS":"*"},"Action":"sts:AssumeRole"`), false, "wildcard principal"},
+		{"beside it, any provider", beside(`"Principal":{"Federated":["*"]},"Action":"*"`), false, "wildcard principal"},
+		{"beside it, a NotPrincipal", beside(`"NotPrincipal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"`), false, "wildcard principal"},
+		{"beside it, a wildcard principal that may only tag", beside(`"Principal":"*","Action":"sts:TagSession"`), true, ""},
+		{"beside it, a named account", beside(`"Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"`), true, ""},
 		{"no GitHub statement", `{"Statement":{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},"Action":"sts:AssumeRole"}}`,
 			false, "no statement"},
 	} {
@@ -85,6 +101,11 @@ func TestApplyPathTrustNamesEnvironment(t *testing.T) {
 				t.Fatalf("ok %v why %q, want ok %v why ~%q", ok, why, c.ok, c.why)
 			}
 		})
+	}
+	// The repository is written as GitHub writes it: a mixed-case one is not lowered.
+	mixed := strings.Replace(trustOK, "example-org/deploy", "Example-Org/Deploy", 1)
+	if ok, why, err := TrustNamesEnvironment(mixed, "Example-Org/Deploy", "prod"); err != nil || !ok {
+		t.Fatal(ok, why, err)
 	}
 	if _, _, err := TrustNamesEnvironment("not json", "example-org/deploy", "prod"); err == nil {
 		t.Fatal("a policy that does not parse is an error")

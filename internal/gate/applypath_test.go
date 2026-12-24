@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/authn"
@@ -246,5 +247,38 @@ func TestApplyPathRecordedStatusNeverVerified(t *testing.T) {
 		if got := gate.RecordedStatus(applypath.Result{Status: s, Detail: "d"}); got.Status != s || got.Detail != "d" {
 			t.Fatalf("%s: %+v", s, got)
 		}
+	}
+}
+
+// hangingRules is a GitHub that never answers: it returns only when the read's context ends.
+type hangingRules struct{ left time.Duration }
+
+func (h *hangingRules) ProtectionRules(ctx context.Context, _, _ string) ([]applypath.Rule, bool, error) {
+	if d, ok := ctx.Deadline(); ok {
+		h.left = time.Until(d)
+	}
+	select {
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	case <-time.After(10 * time.Second):
+		return nil, false, errors.New("the read had no deadline")
+	}
+}
+
+// A GitHub that hangs ends in claimed at the overall deadline, and the hold still registers.
+func TestApplyPathAHangingGitHubEndsInClaimed(t *testing.T) {
+	f, _ := apGate(t)
+	h := &hangingRules{}
+	f.svc.ApplyPathRules, f.svc.ApplyPathTimeout = h, 50*time.Millisecond
+	c := f.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
+	if c.State != "holding" || c.ApplyPath == nil || c.ApplyPath.Status != applypath.Claimed ||
+		!strings.Contains(c.ApplyPath.Detail, context.DeadlineExceeded.Error()) {
+		t.Fatalf("%s %+v", c.State, c.ApplyPath)
+	}
+	if h.left <= 0 || h.left > 50*time.Millisecond {
+		t.Fatalf("the read had %s left", h.left)
+	}
+	if gate.DefaultApplyPathTimeout != 5*time.Second {
+		t.Fatal(gate.DefaultApplyPathTimeout)
 	}
 }

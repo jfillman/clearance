@@ -165,18 +165,15 @@ says the core saw the rule), and the field is claimed in the record. A later ver
 
 | Declared | The core's check | Status |
 | --- | --- | --- |
-| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `claimed` (recorded so for now even when the core saw the rule). `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable) |
+| `github-environment` | The caller's verified GitHub Actions token names an `environment`, and through the core's GitHub App that environment in the token's repository has an enabled deployment protection rule of this App | `claimed` (recorded so for now even when the core saw the rule). `failed` when GitHub answers without the rule (or with it disabled), or the job ran outside any environment. `claimed` when the core cannot look (no GitHub App, a caller that is not a workflow token, GitHub unreachable, or no answer to all its reads within 5 seconds) |
 | `role-trust` | None: the registration names no role | `claimed`. `clearance doctor gate` checks it |
 | `admission` | None | `claimed` |
 | `none` | — | `none` ("no apply path" in the packet) |
 
-**Requiring it.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core lists the targets that require a verified apply
-path, in the grammar of `CLEARANCE_PROTECTED_ENVIRONMENTS` (`[<kind glob>:]<cluster glob>/<env glob>`, comma-separated).
-Unset requires none. A registration for a listed target classified at tier 2 or above whose apply path is not
-`verified` (claimed, failed, `none`, or not declared at all) is refused `DG-APPLY-PATH` (403) and nothing is written;
-the hold exits 1. Below tier 2 nothing is required, and a record-only registration is never refused by it. Since the
-core records no apply path as `verified` yet, every listed registration at tier 2 and above is refused today, whatever
-it declares; the core logs a warning at start. Leave the setting unset until a later version records `verified`.
+**Requiring it: not available yet.** `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` on the core (chart value
+`gate.requireVerifiedApplyPath`) is reserved for the targets that must show a `verified` apply path at tier 2 and above.
+The core records no apply path as `verified` yet, so a listed target would refuse every such change. The chart therefore
+does not render with a value, and the core does not start with one; both say why. Leave it unset.
 
 **Checking it before you rely on it.** `clearance doctor gate --config gate.yaml` checks the declared path from the
 operator's side and prints `verified`, `claimed` or `failed` per item (exit 1 when one failed):
@@ -192,7 +189,9 @@ clearance doctor gate --config db/gate.yaml --repo example-org/db --environment 
   `--read-role`, a read-only role it assumes. Every `Allow` statement that lets GitHub's OIDC provider
   (`token.actions.githubusercontent.com`) assume the role must pin `token.actions.githubusercontent.com:sub` to
   `repo:<repo>:environment:<environment>` and nothing else. A wildcard, a branch or another environment fails, and so
-  does a statement with no `sub` condition. Statements for other principals are not judged.
+  does a statement with no `sub` condition. The comparison is case-sensitive, as IAM's is, so give `--repo` in GitHub's
+  own spelling. A wildcard action counts as every action it matches, and a statement that lets a wildcard principal
+  (or a `NotPrincipal`) assume the role fails. Statements for other, named principals are not judged.
 - `admission` is `claimed`; `none` prints "no apply path".
 
 The packet prints each change's apply path as its records carry it (`claimed` or `failed` today), or "no apply path".

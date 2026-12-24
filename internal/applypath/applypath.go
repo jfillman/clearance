@@ -111,7 +111,9 @@ const GitHubOIDCHost = "token.actions.githubusercontent.com"
 // TrustNamesEnvironment checks the role-trust path on an IAM role's trust policy (a JSON document, or the
 // URL-encoded form GetRole returns): every Allow statement that lets GitHub's OIDC provider assume the role must pin
 // the token's sub to repo's environment, "repo:<repo>:environment:<environment>", with StringEquals, or StringLike
-// whose patterns match nothing else. A policy with no such statement fails too: GitHub's workflows cannot assume it,
+// whose patterns match nothing else. Both are compared with case, as IAM does, so repo is written as GitHub writes it.
+// Wildcard actions count as the actions they match, and an Allow that lets a wildcard principal (or a NotPrincipal)
+// assume the role fails, whatever its conditions. A policy with no such statement fails too: GitHub's workflows cannot assume it,
 // so it is not the apply role of a gate in GitHub Actions. ok is false with why; a policy that does not parse is an error.
 func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why string, err error) {
 	doc := strings.TrimSpace(policy)
@@ -133,10 +135,16 @@ func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why strin
 	if repo == "" || environment == "" {
 		return false, "", errors.New("a repository and an environment are needed to read the trust")
 	}
-	want := "repo:" + strings.ToLower(repo) + ":environment:" + environment
+	want := "repo:" + repo + ":environment:" + environment
 	github := 0
 	for i, s := range stmts {
-		if s.Effect != "Allow" || !s.federatedGitHub() || !s.allows("sts:AssumeRoleWithWebIdentity") {
+		if s.Effect != "Allow" {
+			continue
+		}
+		if s.anyPrincipal() && slices.ContainsFunc(assumeActions, s.allows) {
+			return false, fmt.Sprintf("statement %s lets a wildcard principal assume the role", s.name(i)), nil
+		}
+		if !s.federatedGitHub() || !s.allows("sts:AssumeRoleWithWebIdentity") {
 			continue
 		}
 		github++
@@ -158,11 +166,13 @@ func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why strin
 }
 
 type statement struct {
-	Sid       string
-	Effect    string
-	Principal json.RawMessage
-	Action    json.RawMessage
-	Condition map[string]map[string]json.RawMessage
+	Sid          string
+	Effect       string
+	Principal    json.RawMessage
+	NotPrincipal json.RawMessage
+	Action       json.RawMessage
+	NotAction    json.RawMessage
+	Condition    map[string]map[string]json.RawMessage
 }
 
 func statements(raw json.RawMessage) ([]statement, error) {
@@ -219,13 +229,47 @@ func (s statement) federatedGitHub() bool {
 	return false
 }
 
-func (s statement) allows(action string) bool {
-	for _, a := range strOrList(s.Action) {
-		if strings.EqualFold(a, action) || a == "*" || strings.EqualFold(a, "sts:*") {
+// assumeActions are the actions that assume a role.
+var assumeActions = []string{"sts:AssumeRole", "sts:AssumeRoleWithWebIdentity", "sts:AssumeRoleWithSAML"}
+
+// anyPrincipal says whether the statement's principal is open: "*", a value with a wildcard, NotPrincipal, or a
+// principal this reader does not understand.
+func (s statement) anyPrincipal() bool {
+	var p map[string]json.RawMessage
+	if len(s.NotPrincipal) > 0 || json.Unmarshal(s.Principal, &p) != nil {
+		return true
+	}
+	for _, raw := range p {
+		vals := strOrList(raw)
+		if vals == nil || slices.ContainsFunc(vals, func(v string) bool { return strings.ContainsAny(v, "*?") }) {
 			return true
 		}
 	}
 	return false
+}
+
+// allows says whether the statement covers action: an Action that matches it, or a NotAction that does not. IAM's
+// wildcards (* and ?) match, and actions are compared without case.
+func (s statement) allows(action string) bool {
+	matches := func(pattern string) bool { return wildcard(strings.ToLower(pattern), strings.ToLower(action)) }
+	if len(s.NotAction) > 0 {
+		return !slices.ContainsFunc(strOrList(s.NotAction), matches)
+	}
+	return slices.ContainsFunc(strOrList(s.Action), matches)
+}
+
+// wildcard matches an IAM pattern: * is any run of characters, ? any one.
+func wildcard(pattern, v string) bool {
+	if pattern == "" {
+		return v == ""
+	}
+	switch pattern[0] {
+	case '*':
+		return wildcard(pattern[1:], v) || (v != "" && wildcard(pattern, v[1:]))
+	case '?':
+		return v != "" && wildcard(pattern[1:], v[1:])
+	}
+	return v != "" && v[0] == pattern[0] && wildcard(pattern[1:], v[1:])
 }
 
 // subjects are the sub values the statement's conditions allow, and their operator ("StringEquals" or
@@ -243,12 +287,12 @@ func (s statement) subjects() ([]string, string) {
 }
 
 // subjectOnly says whether the condition value v (under op) admits want and nothing else: equal, or a StringLike
-// pattern with no wildcard that is want.
+// pattern with no wildcard that is want. IAM compares both with case.
 func subjectOnly(op, v, want string) bool {
 	if op == "StringLike" && strings.ContainsAny(v, "*?") {
 		return false
 	}
-	return strings.EqualFold(v, want)
+	return v == want
 }
 
 // TrustReader reads an IAM role's trust policy (the doctor's AWS reader, internal/applypath/awsiam).

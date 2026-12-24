@@ -313,7 +313,8 @@ func ApplyPathLine(ap *ApplyPath) string {
 	return "apply path " + ap.Declared + " (" + ap.Status + ")"
 }
 
-// ApplyPath is a change's declared apply path and its status: verified, claimed, failed, or none (no apply path).
+// ApplyPath is a change's declared apply path and its status: claimed, failed or none (no apply
+// path); verified is reserved.
 type ApplyPath struct {
 	Declared string `json:"declared"`
 	Status   string `json:"status"`

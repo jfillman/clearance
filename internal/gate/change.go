@@ -165,7 +165,7 @@ type Change struct {
 	// Firing are the kind's rules that fired on a described change, with the classes they name.
 	Firing []kinds.Firing `json:"firing,omitempty"`
 	// ApplyPath is the apply path the registration declared and what the core found of it (SDK-10): declared,
-	// status (verified, claimed, failed, none), the GitHub environment read and why. Absent when none was declared.
+	// status (claimed, failed or none; verified is reserved), the GitHub environment read and why. Absent when none was declared.
 	ApplyPath *applypath.Result `json:"apply_path,omitempty"`
 }
 

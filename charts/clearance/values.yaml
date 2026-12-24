@@ -167,9 +167,8 @@ gate:
   # A change to any other environment is cleared at tier 0 (reason unprotected) and recorded. Empty: EVERY
   # environment is protected (fail closed): list them to let the rest through.
   protectedEnvironments: []
-  # CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH (SDK-10, experimental): "[<kind glob>:]<cluster glob>/<env glob>" entries, the
-  # targets where a registration at tier 2 and above must show a verified apply path or is refused DG-APPLY-PATH. The
-  # core records every apply path as claimed for now, so a listed target refuses all of them. Empty: required nowhere.
+  # Reserved (SDK-10, experimental): the targets that will require a verified apply path at tier 2 and above. The core
+  # records no apply path as verified yet, so the chart refuses to render with a value here. Leave it empty.
   requireVerifiedApplyPath: []
   # CLEARANCE_KIND_PACKS: signed kind packs (clearance.kind/v1) the core loads on top of its built-in kinds, comma-separated.
   # Each entry is a path to a pack file mounted in the core pod (core.extraVolumes / core.extraVolumeMounts) with its Sigstore

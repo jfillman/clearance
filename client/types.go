@@ -901,7 +901,7 @@ type Change struct {
 }
 
 // ApplyPath is a declared apply path as the core found it: Declared (github-environment, role-trust, admission,
-// none), Status (verified, claimed, failed, none), the GitHub environment the check read and why.
+// none), Status (claimed, failed or none; verified is reserved), the GitHub environment the check read and why.
 type ApplyPath struct {
 	Declared    string `json:"declared"`
 	Status      string `json:"status"`

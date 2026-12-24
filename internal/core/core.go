@@ -38,10 +38,9 @@
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
 //	CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
-//	                              comma-separated [<kind glob>:]<cluster glob>/<env glob> entries (SDK-10, experimental):
-//	                              the targets where a registration at tier 2 or above must show a verified apply path,
-//	                              or is refused DG-APPLY-PATH. The core records apply paths as claimed for now,
-//	                              so every such registration is refused. Unset: none
+//	                              reserved (SDK-10, experimental): the targets that will require a verified apply path at
+//	                              tier 2 and above. The core records no apply path as verified yet, so it refuses to start
+//	                              with a value. Leave it unset
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
@@ -330,11 +329,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	if cfg.Gate.Protected, err = gate.ParseProtected(list(get("CLEARANCE_PROTECTED_ENVIRONMENTS", ""))); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_PROTECTED_ENVIRONMENTS: %w", err)
 	}
-	if cfg.Gate.RequireVerifiedApplyPath, err = gate.ParseProtected(list(get("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", ""))); err != nil {
-		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH: %w", err)
-	}
-	if len(cfg.Gate.RequireVerifiedApplyPath) == 0 {
-		cfg.Gate.RequireVerifiedApplyPath = nil
+	if v := list(get("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", "")); len(v) > 0 {
+		// Nothing is recorded verified yet, so a listed target would refuse every change at tier 2 and above: say so
+		// now, not at someone's hold.
+		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set (%s), and this version cannot meet it: the core records "+
+			"every apply path as claimed, failed or none, never verified, so every change to those targets at tier 2 and above would "+
+			"be refused. Unset it (chart: gate.requireVerifiedApplyPath; docs/cli-gate.md, The apply path)", strings.Join(v, ","))
 	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
@@ -919,11 +919,6 @@ func (c *Core) wire(ctx context.Context) error {
 	}
 	if !cfg.Gate.Off && len(cfg.Gate.Protected) == 0 {
 		c.log.InfoContext(ctx, "gate: no CLEARANCE_PROTECTED_ENVIRONMENTS, so every environment is protected")
-	}
-	if !cfg.Gate.Off && len(cfg.Gate.RequireVerifiedApplyPath) > 0 {
-		c.log.InfoContext(ctx, "gate: a verified apply path is required at tier 2 and above", "targets", cfg.Gate.RequireVerifiedApplyPath)
-		c.log.WarnContext(ctx, "gate: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set and the core records every apply path as claimed "+
-			"for now, so every registration it names at tier 2 and above is refused DG-APPLY-PATH")
 	}
 	if cfg.Ledger != nil {
 		lst, ok := c.Store.(store.Ledger)

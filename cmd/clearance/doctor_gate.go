@@ -70,7 +70,7 @@ func doctorGateWith(ctx context.Context, args []string, deps doctorGateDeps, std
 		fmt.Fprintln(stdout, "  applyPath is not declared: Clearance records no apply path for this gate's holds")
 		return 0
 	case applypath.None:
-		fmt.Fprintln(stdout, "  no apply path: nothing the gate names forces applies through it, and a target that requires a verified apply path refuses its holds at tier 2 and above")
+		fmt.Fprintln(stdout, "  no apply path: nothing the gate names forces applies through it")
 		return 0
 	case applypath.Admission:
 		items = append(items, applypath.Result{Declared: declared, Status: applypath.Claimed, Detail: "admission is not checked by the doctor"})

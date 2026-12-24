@@ -339,7 +339,7 @@
         "admission",
         "none"
       ],
-      "description": "The apply path the provider declares (SDK-10, D-8; experimental): what forces every apply through it. The core records it with what it found (verified, claimed, failed or none: evidence apply_path), and refuses DG-APPLY-PATH where the target requires a verified path at tier 2 and above (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH). Absent: none declared."
+      "description": "The apply path the provider declares (SDK-10, D-8; experimental): what forces every apply through it. The core records it with what it found (evidence apply_path: claimed, failed or none; verified is reserved). Absent: none declared."
     },
     "treeDigest": {
       "description": "The manifest-tree digest (docs/gate.md); for a Terraform plan absent or the plan's digest. A placeholder (64 copies of one digit, or sha256 of nothing) is flagged tree:unbound, or refused DG-UNBOUND where the deployment says so.",

@@ -64,7 +64,7 @@ type Config struct {
 	Fresh Freshness `json:"fresh"`
 	// RequireVerifiedApplyPath are the targets that require a verified apply path at tier 2 and above
 	// (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH, SDK-10), "[<kind glob>:]<cluster glob>/<env glob>" as ParseProtected
-	// reads them. Empty (the default): none does.
+	// reads them. Empty (the default): none does. FromEnv refuses any other value until the core records verified.
 	RequireVerifiedApplyPath []string `json:"requireVerifiedApplyPath,omitempty"`
 }
 
@@ -118,6 +118,8 @@ type Service struct {
 	// (the GitHub App), and ApplyPathAppID is the App's id a rule must name. nil: the path is recorded as claimed.
 	ApplyPathRules applypath.RuleLister
 	ApplyPathAppID string
+	// ApplyPathTimeout bounds those reads together, per registration; 0 is DefaultApplyPathTimeout.
+	ApplyPathTimeout time.Duration
 	// OnAnswered is called (non-blocking, after the commit) when a waiting GitHub deployment got its answer: the
 	// GitHub App's delivery poke.
 	OnAnswered []func()
