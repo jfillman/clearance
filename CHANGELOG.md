@@ -44,6 +44,8 @@ Entries before v0.26.1 were reconstructed on 2026-11-02 from the commits between
   runs from the base branch's workflow (`pull_request_target`) and never runs the pull request's code. See
   [the self-gate](docs/self-gate.md).
 
+- The PreSync wait Job no longer finishes before the agent's grant lists a cleared change. The agent reports the changes an active grant lists (`PUT /v1/grant-reports/{cluster}`, allowed by the provider's `protection` entry for the cluster), the change's answer gains an additive `granted` field, and `clearance-wait` exits 0 on `cleared` only once `granted` is true, or after the new `--granted-timeout` (default 2m) with a warning. The agent runs its grant pass every new `--grant-fast-interval` (5s) while a change is held or cleared and not yet granted. A core without the field is not waited on. Upgrade the core and the agent before the wait image.
+
 - `clearance-docs mcp` (experimental): the docs of a release as an MCP server on stdio, for an AI assistant, offline and
   read-only: `search_docs`, `get_page`, `get_schema` and `explain_code`. `clearance-docs mcp --print-config` prints the
   JSON to add it to an assistant. It is a separate program in its own Go module (`tools/clearance-docs`), published as the
