@@ -319,12 +319,20 @@ items, so a gate config's `map:` is usually one line:
 A preset reads names, never values: only the type, the id, the op and the changed pointers reach the item. An action
 it does not know, or an element without its type or id, is an error, never a guess.
 
-**`clearance gate init --tool <name> --sample <file>...`** (experimental) reads samples of a tool's JSON output,
-proposes where the items are and the preset that reads them, and writes three things, never replacing a file:
-`gate.yaml` (the gate config, `clearance.gate/v1`: `kind`, `target`, `describe.items` and `describe.map`), `pack.json`
-(a kind `com.example.<tool>` listing every item type seen, each with a starter row at tier 2 and `defaultTier` 2,
-never lower) and `fixtures/<sample>.json` (one change description per sample, also the pack's fixture test). The pack
-and fixtures pass `clearance kinds lint` and `clearance gate test` as written. Set the tiers, then sign the pack.
+**`clearance gate init --tool <name> --sample <file>...`** (experimental) reads samples of a tool's output (JSON, or a
+YAML stream for a `.yaml` file), proposes where the items are and the preset that reads them, and writes three things,
+never replacing a file:
+
+- `gate.yaml`, the gate config as the CLI gate loads it ([cli-gate.md](cli-gate.md), `clearance.gate/v1`):
+  `provider`, `kind`, `target`, and `describe` with `input` (the first sample, so `clearance gate hold --dry-run` runs
+  on it as written; replace it with the tool's dry-run `command`), `format`, `items` and `map` as a one-line preset.
+- `pack.json`, a kind `com.example.<tool>` listing every item type seen, each with a starter row at tier 2 and
+  `defaultTier` 2, never lower.
+- `fixtures/<sample>.json`, one change description per sample, also the pack's fixture test: the description
+  `gate hold --dry-run` gives.
+
+The pack and the fixtures pass `clearance kinds lint` and `clearance gate test`, and the config passes
+`clearance gate hold --dry-run`, as written. Set the tiers, then sign the pack.
 
 ```
 clearance gate init --tool flyway --sample flyway-info.json --out gates/db

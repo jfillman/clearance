@@ -311,7 +311,8 @@ Offline, on files, with no core. See [Rule tables](change-description.md#rule-ta
 ```
 clearance kinds fmt <pack.json>
 clearance kinds explain <pack.json | terraform-plan> --table
-clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>] [--environment <env>]
+clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>]
+                    [--provider <name>] [--scope <scope>] [--environment <env>] [--app <app>]
 ```
 
 `kinds fmt` prints the pack (one kind as an object, several as a list) with every rule that a row compiles to written
@@ -319,7 +320,8 @@ as that row; other rules stay CEL. `kinds explain --table` prints each kind's ru
 op, tier and why; `terraform-plan` prints the Terraform baseline as rows, and `manifest-tree`, whose tiers are the
 core's Go, has no table (exit 1). `gate init` writes `gate.yaml`, `pack.json` and `fixtures/<sample>.json` in `--out`
 (default `.`), refusing to replace a file (exit 1). The kind is `--name`, default `com.example.<tool>`; every item
-type starts at tier 2. All three exit 2 on a usage error and 1 when a file cannot be read or does not load.
+type starts at tier 2. `--provider` (default `<tool>-ci`), `--scope`, `--environment` and `--app` fill `gate.yaml`'s
+`provider` and `target`. All three exit 2 on a usage error and 1 when a file cannot be read or does not load.
 
 ## `clearance support-bundle` (beta)
 

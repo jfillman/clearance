@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/jfillman/clearance/internal/cli"
 	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/gate"
@@ -212,7 +214,10 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	fs.Var(&samples, "sample", "a file of the tool's dry-run output, as JSON (repeat for more)")
 	name := fs.String("name", "", "the kind's name, reverse-DNS (default com.example.<tool>)")
 	dir := fs.String("out", ".", "the directory to write gate.yaml, pack.json and fixtures/ in")
-	env := fs.String("environment", "dev", "the environment the fixtures' changes land in")
+	env := fs.String("environment", "dev", "target.environment: the environment the gate's changes land in")
+	scope := fs.String("scope", "example", "target.scope: the database, cluster or account the gate changes")
+	app := fs.String("app", "", "target.app: the application the changes belong to (default the tool's name)")
+	provider := fs.String("provider", "", "the registered provider the gate reports as (default <tool>-ci)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>]")
 		fs.PrintDefaults()
@@ -232,6 +237,19 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	if kindName == "" {
 		kindName = "com.example." + slug(*tool)
 	}
+	if *app == "" {
+		*app = slug(*tool)
+	}
+	if *provider == "" {
+		*provider = slug(*tool) + "-ci"
+	}
+	// The samples are read as the gate reads its output: JSON, or YAML (a stream, read as the list of its
+	// documents) for a .yaml or .yml file. All samples have the first one's format.
+	format := "json"
+	if ext := strings.ToLower(filepath.Ext(samples[0])); ext == ".yaml" || ext == ".yml" {
+		format = "yaml"
+	}
+	tgt := describe.Target{Scope: *scope, Environment: *env, App: *app}
 	// Read every sample; the first proposes the map, and the others must read with it.
 	var prop presets.Proposal
 	type sample struct {
@@ -244,11 +262,9 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail("%v", err)
 		}
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.UseNumber()
-		var v any
-		if err := dec.Decode(&v); err != nil || dec.Decode(&struct{}{}) != io.EOF {
-			return fail("%s is not one JSON document (gate init reads the tool's JSON output)", path)
+		v, err := readSample(path, raw, format)
+		if err != nil {
+			return fail("%v", err)
 		}
 		if i == 0 {
 			if prop, err = presets.Propose(v); err != nil {
@@ -318,7 +334,7 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			break
 		}
 		for _, s := range read {
-			d, err := fixtureDescription(kindName, *env, slug(*tool), s.items)
+			d, err := fixtureDescription(kindName, tgt, *provider, slug(*tool), s.items)
 			if err != nil {
 				return fail("fixture %s: %v", s.base, err)
 			}
@@ -351,7 +367,11 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 	if err := writeIndented(&pack, k); err != nil {
 		return fail("%v", err)
 	}
-	files := map[string][]byte{"gate.yaml": gateYAML(*tool, kindName, *env, samples, prop), "pack.json": pack.Bytes()}
+	input, err := relativeTo(*dir, samples[0])
+	if err != nil {
+		return fail("%v", err)
+	}
+	files := map[string][]byte{"gate.yaml": gateYAML(*tool, *provider, kindName, tgt, input, format, samples, prop), "pack.json": pack.Bytes()}
 	for base, b := range fixtures {
 		files[filepath.Join("fixtures", base+".json")] = b
 	}
@@ -386,7 +406,7 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // fixtureDescription is a change description of the kind over the items, with placeholder source and provider.
-func fixtureDescription(kind, env, tool string, items []describe.Item) (*describe.Description, error) {
+func fixtureDescription(kind string, target describe.Target, provider, tool string, items []describe.Item) (*describe.Description, error) {
 	if items == nil {
 		items = []describe.Item{}
 	}
@@ -396,10 +416,10 @@ func fixtureDescription(kind, env, tool string, items []describe.Item) (*describ
 	}
 	d := &describe.Description{
 		Subject:     describe.Subject{Kind: kind, Version: 1, RootFn: describe.RootMerkle1, Root: root},
-		Target:      describe.Target{Environment: env},
+		Target:      target,
 		Items:       items,
 		Source:      describe.Source{Repo: "example/" + tool, Commit: strings.Repeat("0", 40)},
-		DescribedBy: describe.DescribedBy{Provider: "clearance-gate"},
+		DescribedBy: describe.DescribedBy{Provider: provider},
 	}
 	return d, d.Validate()
 }
@@ -414,9 +434,66 @@ func yqList(xs []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
-// gateYAML is the proposed gate config. clearance.gate/v1 is SDK-8's; this writes the members its card names (kind,
-// target, describe with items and map), the map as a preset.
-func gateYAML(tool, kind, env string, samples []string, p presets.Proposal) []byte {
+// readSample reads a sample as the gate reads its output (internal/gate/generic): one JSON document, or a YAML stream
+// read as the list of its documents, empty documents left out.
+func readSample(path string, raw []byte, format string) (any, error) {
+	if format == "yaml" {
+		dec := yaml.NewDecoder(bytes.NewReader(raw))
+		docs := []any{}
+		for {
+			var v any
+			err := dec.Decode(&v)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				return nil, fmt.Errorf("%s is not YAML: %v", path, err)
+			}
+			if v != nil {
+				docs = append(docs, v)
+			}
+		}
+		// Through JSON, so the presets see what the gate's CEL sees: string keys, numbers.
+		b, err := json.Marshal(docs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %v", path, err)
+		}
+		raw = b
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || dec.Decode(&struct{}{}) != io.EOF {
+		return nil, fmt.Errorf("%s is not one JSON document (gate init reads the tool's JSON output, or YAML in a .yaml file)", path)
+	}
+	return v, nil
+}
+
+// relativeTo is path as the gate config in dir names it: relative to dir, slash-separated (absolute when the two are
+// far apart).
+func relativeTo(dir, path string) (string, error) {
+	ad, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	ap, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	r, err := filepath.Rel(ad, ap)
+	if err != nil {
+		return "", err
+	}
+	if strings.HasPrefix(filepath.ToSlash(r), "../../../") { // far apart: the absolute path reads better
+		return filepath.ToSlash(ap), nil
+	}
+	return filepath.ToSlash(r), nil
+}
+
+// gateYAML is the proposed gate config, clearance.gate/v1 (schemas/gate.schema.json, SDK-8), with the map as a
+// preset. It reads the first sample (describe.input), so `clearance gate hold --dry-run` runs on it as written; for
+// real use the input is replaced by the tool's dry-run command.
+func gateYAML(tool, provider, kind string, tgt describe.Target, input, format string, samples []string, p presets.Proposal) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Proposed by `clearance gate init` (experimental) from %s. Review every line before use.\n", strings.Join(samples, ", "))
 	for _, n := range p.Notes {
@@ -424,12 +501,19 @@ func gateYAML(tool, kind, env string, samples []string, p presets.Proposal) []by
 	}
 	b.WriteString("# Every item type starts at tier 2 in pack.json: set the tiers there, sign the pack, and have an admin load it.\n")
 	b.WriteString("apiVersion: clearance.gate/v1\n")
-	fmt.Fprintf(&b, "kind: %s\n", yq(kind))
+	fmt.Fprintf(&b, "provider: %s   # the provider registered for this gate (CLEARANCE_PROVIDERS)\n", yq(provider))
+	b.WriteString("kind:\n")
+	fmt.Fprintf(&b, "  name: %s\n", yq(kind))
+	b.WriteString("  version: 1\n")
 	b.WriteString("target:\n")
-	b.WriteString("  scope: \"\"            # the database, cluster or account the gate changes\n")
-	fmt.Fprintf(&b, "  environment: %s\n", yq(env))
+	fmt.Fprintf(&b, "  scope: %s   # the database, cluster or account the gate changes\n", yq(tgt.Scope))
+	fmt.Fprintf(&b, "  environment: %s\n", yq(tgt.Environment))
+	fmt.Fprintf(&b, "  app: %s\n", yq(tgt.App))
 	b.WriteString("describe:\n")
-	fmt.Fprintf(&b, "  command: [%s]   # the dry-run command whose JSON output looks like the sample: add its arguments\n", yq(tool))
+	fmt.Fprintf(&b, "  # The sample, so `clearance gate hold --dry-run` runs on it. For real use replace input with the dry run\n")
+	fmt.Fprintf(&b, "  # whose output looks like it: command: [%s, ...]\n", tool)
+	fmt.Fprintf(&b, "  input: %s\n", yq(input))
+	fmt.Fprintf(&b, "  format: %s\n", format)
 	items := "output"
 	for _, k := range p.Path {
 		if regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`).MatchString(k) {

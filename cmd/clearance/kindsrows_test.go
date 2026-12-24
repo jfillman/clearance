@@ -10,31 +10,33 @@ import (
 	"strings"
 	"testing"
 
-	"go.yaml.in/yaml/v3"
-
+	"github.com/jfillman/clearance/internal/gate/generic"
 	"github.com/jfillman/clearance/internal/kinds"
-	"github.com/jfillman/clearance/internal/kinds/presets"
 )
 
-// SDK-13 Done when 2: gate init on the Flyway and Helm samples writes configs that pass kinds lint and gate test
-// as written; every item type starts at tier 2.
+// SDK-13 Done when 2: gate init on the Flyway and Helm samples (ours, and SDK-8's examples') writes configs that pass
+// kinds lint, gate test and `gate hold --dry-run` as written; every item type starts at tier 2.
 func TestGateInitOnTheFlywayAndHelmSamples(t *testing.T) {
 	for _, tc := range []struct{ tool, sample string }{
 		{"flyway", "../../internal/kinds/presets/testdata/flyway-info.json"},
 		{"helm", "../../internal/kinds/presets/testdata/helm-diff.json"},
+		{"flyway", "../../examples/gates/flyway/flyway-info.sample.json"},
+		{"helm", "../../examples/gates/helm/helm-template.sample.yaml"},
 	} {
+		name := tc.tool + " " + filepath.Base(tc.sample)
 		dir := t.TempDir()
 		code, out, errw := runCLI("gate", "init", "--tool", tc.tool, "--sample", tc.sample, "--out", dir)
 		if code != 0 {
-			t.Fatalf("%s: gate init %d %q %q", tc.tool, code, out, errw)
+			t.Fatalf("%s: gate init %d %q %q", name, code, out, errw)
 		}
 		pack := filepath.Join(dir, "pack.json")
-		fixture := filepath.Join(dir, "fixtures", strings.TrimSuffix(filepath.Base(tc.sample), ".json")+".json")
+		base := filepath.Base(tc.sample)
+		fixture := filepath.Join(dir, "fixtures", slug(strings.TrimSuffix(base, filepath.Ext(base)))+".json")
 		if code, out, errw := runCLI("kinds", "lint", pack); code != 0 || !strings.Contains(out, "fixture tests     1 run, 1 passed") {
-			t.Fatalf("%s: kinds lint %d %q %q", tc.tool, code, out, errw)
+			t.Fatalf("%s: kinds lint %d %q %q", name, code, out, errw)
 		}
 		if code, out, errw := runCLI("gate", "test", "--kind", pack, "--input", fixture); code != 0 || !strings.Contains(out, "change tier 2") {
-			t.Fatalf("%s: gate test %d %q %q", tc.tool, code, out, errw)
+			t.Fatalf("%s: gate test %d %q %q", name, code, out, errw)
 		}
 		// The pack never guesses lower than 2.
 		raw, _ := os.ReadFile(pack)
@@ -43,46 +45,51 @@ func TestGateInitOnTheFlywayAndHelmSamples(t *testing.T) {
 			t.Fatal(err)
 		}
 		if k.Name != "com.example."+tc.tool || k.DefaultTier != 2 || len(k.Rows) == 0 || len(k.ItemRules) != 0 {
-			t.Fatalf("%s: %s default %d, %d rows", tc.tool, k.Name, k.DefaultTier, len(k.Rows))
+			t.Fatalf("%s: %s default %d, %d rows", name, k.Name, k.DefaultTier, len(k.Rows))
 		}
 		for _, r := range k.Rows {
 			if r.Tier == nil || *r.Tier != 2 {
-				t.Fatalf("%s: row %s is not at tier 2", tc.tool, r.Name)
+				t.Fatalf("%s: row %s is not at tier 2", name, r.Name)
 			}
 		}
-		// gate.yaml is YAML, and its map is the preset the sample reads with, in one line.
-		y, _ := os.ReadFile(filepath.Join(dir, "gate.yaml"))
-		var cfg struct {
-			APIVersion string `yaml:"apiVersion"`
-			Kind       string `yaml:"kind"`
-			Describe   struct {
-				Items string      `yaml:"items"`
-				Map   presets.Map `yaml:"map"`
-			} `yaml:"describe"`
-		}
-		if err := yaml.Unmarshal(y, &cfg); err != nil {
-			t.Fatalf("%s: gate.yaml: %v\n%s", tc.tool, err, y)
-		}
-		sample, _ := os.ReadFile(tc.sample)
-		var v any
-		dec := json.NewDecoder(bytes.NewReader(sample))
-		dec.UseNumber()
-		_ = dec.Decode(&v)
-		want, err := presets.Propose(v)
+		// gate.yaml is clearance.gate/v1 as SDK-8 loads it, with the map a one-line preset.
+		cfgPath := filepath.Join(dir, "gate.yaml")
+		g, err := generic.Load(cfgPath)
 		if err != nil {
+			y, _ := os.ReadFile(cfgPath)
+			t.Fatalf("%s: SDK-8 refuses gate.yaml: %v\n%s", name, err, y)
+		}
+		if g.Config.Kind.Name != k.Name || g.Config.Describe.Map.Preset == nil {
+			t.Fatalf("%s: %+v", name, g.Config)
+		}
+		y, _ := os.ReadFile(cfgPath)
+		if n := strings.Count(string(y), "map:"); n != 1 || !regexp.MustCompile(`(?m)^  map: \{preset: .*\}$`).Match(y) {
+			t.Fatalf("%s: the map is not one line:\n%s", name, y)
+		}
+		// `gate hold --dry-run` describes the sample with it, and the description is the fixture's and tiers as it.
+		code, desc, errw := runCLI("gate", "hold", "--dry-run", "--config", cfgPath, "--repo", "example/"+tc.tool, "--head", strings.Repeat("0", 40))
+		if code != 0 {
+			t.Fatalf("%s: gate hold --dry-run %d %q", name, code, errw)
+		}
+		held := filepath.Join(dir, "held.json")
+		if err := os.WriteFile(held, []byte(desc), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		a, _ := json.Marshal(cfg.Describe.Map)
-		b, _ := json.Marshal(want.Map)
-		if cfg.APIVersion != "clearance.gate/v1" || cfg.Kind != k.Name || !bytes.Equal(a, b) {
-			t.Fatalf("%s: gate.yaml %+v, map %s, want %s", tc.tool, cfg, a, b)
+		if code, out, errw := runCLI("gate", "test", "--kind", pack, "--input", held); code != 0 || !strings.Contains(out, "change tier 2") {
+			t.Fatalf("%s: gate test of the dry run %d %q %q", name, code, out, errw)
 		}
-		if n := strings.Count(string(y), "map:"); n != 1 || !regexp.MustCompile(`(?m)^  map: \{.*\}$`).Match(y) {
-			t.Fatalf("%s: the map is not one line:\n%s", tc.tool, y)
+		var a, b map[string]any
+		fx, _ := os.ReadFile(fixture)
+		_ = json.Unmarshal(fx, &a)
+		_ = json.Unmarshal([]byte(desc), &b)
+		ra, _ := json.Marshal(a["items"])
+		rb, _ := json.Marshal(b["items"])
+		if !bytes.Equal(ra, rb) || a["subject"].(map[string]any)["root"] != b["subject"].(map[string]any)["root"] {
+			t.Fatalf("%s: the dry run's items %s, the fixture's %s", name, rb, ra)
 		}
 		// Negative: gate init never replaces a file.
 		if code, _, errw := runCLI("gate", "init", "--tool", tc.tool, "--sample", tc.sample, "--out", dir); code != 1 || !strings.Contains(errw, "exists") {
-			t.Fatalf("%s: a second gate init: %d %q", tc.tool, code, errw)
+			t.Fatalf("%s: a second gate init: %d %q", name, code, errw)
 		}
 	}
 	// Usage errors and a sample it cannot read.
