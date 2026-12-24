@@ -53,6 +53,11 @@ field, a wrong type or trailing data is a `400`):
 | `action.properties` | `args` (the tool's arguments, a JSON object), `est_tokens` (required for `model.call`), `limits`, `task_id`, `trigger`, and for a person's run `run` and `via`. |
 | `context` | `now` (required), the session's state (`session`, `live`), the agent's definition (`agent`), the path and field `scope`, the model routes, a `hold`, and `new_session_id` for a spawn. |
 
+Choose `task_id` and the session ids at random, with at least 128 bits from a cryptographically secure random number
+generator (for example 32 hex characters). A gateway that reads its evidence back with the
+[session-reader role](clearance-api.md#the-session-reader-role-gw-6) owns a task per caller: its (`caller.principal`,
+`task_id`) pair. With no `task_id` the core uses `t-<session id>`, only as unguessable as the session id sent.
+
 A request is at most 8 MiB, and `context.now` must be within the core's clock skew limit (5 minutes by default) of the
 core's own clock; the record's timestamp is that `now`.
 

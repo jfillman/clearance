@@ -1,6 +1,7 @@
 # agentgateway's own configuration (standalone mode): one MCP backend (the sample server), with every request on the
 # route checked over ext_authz (gRPC) by clearance-extauthz, and denied when the check cannot be made.
-# ${EXTAUTHZ} is the adapter's Service address (run.sh).
+# ${EXTAUTHZ} is the adapter's Service address and ${TEST_NS} the namespace of the sample server; run.sh and
+# hack/quickstart-agent.sh substitute both.
 binds:
   - port: 3000
     listeners:
@@ -10,7 +11,7 @@ binds:
                   targets:
                     - name: sample
                       mcp:
-                        host: http://sample-mcp.clearance-gw4.svc:8000/mcp
+                        host: http://sample-mcp.${TEST_NS}.svc:8000/mcp
             policies:
               extAuthz:
                 host: ${EXTAUTHZ}

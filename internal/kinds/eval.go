@@ -115,7 +115,7 @@ func (c *Compiled) Evaluate(d *describe.Description) (*Evaluation, error) {
 	for i, it := range d.Items {
 		res := ItemResult{Type: it.Type, ID: it.ID, Tier: c.DefaultTier, Firing: []Firing{}}
 		fired := false
-		for j, r := range c.ItemRules {
+		for j, r := range c.itemRules {
 			if len(r.Types) > 0 && !pycompat.MatchAny(it.Type, r.Types) {
 				continue
 			}
@@ -138,7 +138,7 @@ func (c *Compiled) Evaluate(d *describe.Description) (*Evaluation, error) {
 	}
 	raise, floor := 0, 0
 	out.Change = []Firing{}
-	for j, r := range c.ChangeRules {
+	for j, r := range c.changeRules {
 		ok, rerr := run(c.changeProgs[j], map[string]any{"item": map[string]any{}, "change": change})
 		f := Firing{Rule: r.Name, Subject: "the change", Class: slices.Clone(r.Class), Reason: r.Reason}
 		switch {
