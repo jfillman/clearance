@@ -369,7 +369,7 @@ reverse-DNS name. An agent definition's release carries no `kind`. See
 
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
-Optional fields, additive (`x-clearance-revision` was 12 for them, and is 13 with
+Optional fields, additive (`x-clearance-revision` was 12 for them, and is 15 with
 `business_ref_key`; the `schema` string is unchanged, so a record is still
 `clearance.evidence/v1`), one revision for the foreign profile ([core.md](core/binary-api.md#the-foreign-profile-gw-2)) and for
 trace correlation:
@@ -383,7 +383,7 @@ trace correlation:
 | `outcome_state` | outcome | the same: `not-observed`. (`outcome`, the deployment result object, is a different field.) | verified |
 | `reason` | decision | already optional; a foreign refusal's code (`unknown-agent`, `approval-required`, a rule's name, ...) | verified |
 | `trace_id`, `span_id`, `business_ref` | provenance | a record the gateway reports a trace or a business object for (OC-1) | claimed |
-| `business_ref_key` | provenance | revision 13 (OC-3): a record whose `business_ref` is hashed: the id of the key it was hashed with | verified |
+| `business_ref_key` | provenance | revision 15 (OC-3): a record whose `business_ref` is hashed: the id of the key it was hashed with | verified |
 
 On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
 the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
@@ -403,7 +403,7 @@ checks them. They are written on every decision it records, native and foreign, 
 | `business_ref` | the `baggage` header's one key named by `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`; unset by default, so no baggage is read) | the HMAC-SHA-256 (hex) of the value under the core's correlation key; the value itself only when the calling provider has `intent_capture: full`, as for `intent` |
 | `business_ref_key` | the correlation key | the first 16 hex of SHA-256 over the key, on every record with a hashed `business_ref` |
 
-- `business_ref` is a **keyed** hash (revision 13): without the key, a reader of records cannot confirm a guessed order
+- `business_ref` is a **keyed** hash (revision 15): without the key, a reader of records cannot confirm a guessed order
   or ticket number by hashing it. The key is a file of at least 32 random bytes
   (`CLEARANCE_CORRELATION_HMAC_KEY_FILE`, chart `core.correlation.hmacKey.existingSecret`), and the core does not start
   with `businessKey` set and no key. Whoever holds the key, or may ask the lookup below, can still test a guess.
