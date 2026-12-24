@@ -179,6 +179,12 @@ func (s *Service) op(ctx context.Context, fn func(tx store.Tx, w *writer) error)
 			failed = w.fail
 			return w.fail
 		}
+		var long *store.IDTooLongError
+		if errors.As(result, &long) {
+			// The database refused the insert, so the transaction cannot commit: roll it back and answer with why.
+			failed = result
+			return result
+		}
 		w.signFeeds() // the touched clusters' grant feeds, in this transaction
 		if w.err != nil {
 			return w.err
@@ -250,7 +256,7 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	ev := store.Event{
 		"ts": pycompat.ISO(w.now), "task_id": strOrNil(c.TaskID), "session": nil, "parent": nil, "principal": principal,
 		"agent": strOrNil(c.Agent), "tool": tool, "tier": nil, "decision": decision, "rule": strOrNil(rule),
-		"target": c.TargetOf(), "args_sha256": pycompat.ArgsDigest(args), "result": result, "app": c.App,
+		"target": c.TargetOf(), "args_sha256": pycompat.ArgsDigest(args), "result": evidence.CutResult(result), "app": c.App,
 		"boundary": "deployment", "change": c.Summary(), "subject": c.recordSubject(), "policy": c.PolicyGroup(),
 	}
 	for _, x := range extra {
@@ -1242,18 +1248,24 @@ func WouldHave(c Classification) map[string]any {
 	if rule != "" {
 		text += " by rule " + rule
 	}
-	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": text}
+	// A rule names a kind, a path or a field of the request, and a reason an object or a path: what the record holds
+	// of them is bounded as a result is (the reasons as a whole list).
+	m := map[string]any{"decision": c.Decision, "tier": json.Number(fmt.Sprint(c.Tier)), "text": evidence.CutResult(text)}
 	if rule != "" {
-		m["rule"] = rule
+		m["rule"] = evidence.CutResult(rule)
 	}
 	// The reasons at the change's tier (CF-43), so a record-only record says which model it would hold, not only the rule.
-	var reasons []any
+	var subjects []string
 	for _, r := range c.Reasons {
 		if r.Tier == c.Tier {
-			reasons = append(reasons, r.Subject)
+			subjects = append(subjects, r.Subject)
 		}
 	}
-	if len(reasons) > 0 {
+	if len(subjects) > 0 {
+		var reasons []any
+		for _, s := range evidence.CutResults(subjects) {
+			reasons = append(reasons, s)
+		}
 		m["reasons"] = reasons
 	}
 	return m

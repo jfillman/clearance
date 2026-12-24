@@ -188,7 +188,7 @@
     "repo": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_.-]+(:[0-9]{1,5})?(/[A-Za-z0-9_.-]+)+$",
-      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased."
+      "description": "owner/name for GitHub, <host>/<path> for another CI issuer (a GitLab project path may have subgroups); compared lowercased. At most 512 bytes."
     },
     "pr": {
       "type": "integer",
@@ -307,7 +307,7 @@
       ]
     },
     "owner": {
-      "description": "The app's owner group; absent: the core looks it up.",
+      "description": "The app's owner group, at most 200 bytes; absent: the core looks it up.",
       "oneOf": [
         {
           "type": "null"
