@@ -18,14 +18,18 @@ func init() {
 		Summary: "prove a provider follows the provider protocol (docs/provider-protocol.md)", Run: conformanceCmd})
 }
 
-// conformanceCmd is `clearance conformance --provider <url> --role runtime|deployment [--report file]`: an in-memory
-// core and a fake target, the provider driven through its test-only control interface. One PASS or FAIL line per
-// assertion; exit 0 when every assertion passes, 1 when one fails, 2 on a usage or harness error.
+// conformanceCmd is `clearance conformance --provider <url> --role runtime|deployment [--report file]`, or
+// `--role gate --kind <kind> [--level L1|L2]` for a deployment gate (SDK-4): an in-memory core and a fake target, the
+// provider driven through its test-only control interface. One PASS or FAIL line per assertion; exit 0 when every
+// assertion passes (the gate role: when the gate reaches the level asked for), 1 when not, 2 on a usage or harness
+// error.
 func conformanceCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("conformance", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	provider := fs.String("provider", "", "the provider's conformance control address (http://host:port)")
-	role := fs.String("role", "", "the role to test: runtime or deployment")
+	role := fs.String("role", "", "the role to test: runtime, deployment or gate")
+	kind := fs.String("kind", "", "gate role: the subject kind the gate puts through (manifest-tree or terraform-plan)")
+	level := fs.String("level", "", "gate role: the level the gate must reach, L1 (default) or L2")
 	report := fs.String("report", "", "write the JSON report to this file")
 	timeout := fs.Duration("timeout", conformance.DefaultTimeout, "how long to wait for the provider at each step")
 	hold := fs.Duration("hold-window", conformance.DefaultHoldWindow,
@@ -35,7 +39,8 @@ func conformanceCmd(ctx context.Context, args []string, stdout, stderr io.Writer
 	advertise := fs.String("advertise-host", "", "the host the provider reaches them at (default: --listen-host)")
 	verbose := fs.Bool("verbose", false, "log the in-memory core to stderr")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: clearance conformance --provider <url> --role runtime|deployment [--report file]")
+		fmt.Fprintln(stderr, "usage: clearance conformance --provider <url> --role runtime|deployment [--report file]\n"+
+			"       clearance conformance --provider <url> --role gate --kind <kind> [--level L1|L2] [--report file]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *provider == "" || *role == "" {
@@ -44,7 +49,8 @@ func conformanceCmd(ctx context.Context, args []string, stdout, stderr io.Writer
 		}
 		return 2
 	}
-	opt := conformance.Options{Provider: *provider, Role: *role, Timeout: *timeout, HoldWindow: *hold,
+	opt := conformance.Options{Provider: *provider, Role: *role, Kind: *kind, Level: conformance.Level(*level),
+		Timeout: *timeout, HoldWindow: *hold,
 		PollInterval: *poll, ListenHost: *listen, AdvertiseHost: *advertise}
 	if *verbose {
 		opt.CoreLog = slog.New(slog.NewJSONHandler(stderr, nil))

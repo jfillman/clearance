@@ -1,0 +1,9 @@
+[
+  {"number": 10, "base": "main", "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000010", "autoMergeAt": "2026-12-23T10:00:00Z"},
+  {"number": 11, "base": "main", "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000011", "autoMergeAt": "2026-12-23T09:00:00Z"},
+  {"number": 12, "base": "main", "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000012", "autoMergeAt": "2026-12-23T09:00:00Z"},
+  {"number": 13, "base": "main", "draft": true, "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000013", "autoMergeAt": "2026-12-23T08:00:00Z"},
+  {"number": 14, "base": "main", "fork": true, "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000014", "autoMergeAt": "2026-12-23T08:00:00Z"},
+  {"number": 15, "base": "main", "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000015"},
+  {"number": 16, "base": "release", "mergeState": "BEHIND", "head": "aaaa000000000000000000000000000000000016", "autoMergeAt": "2026-12-23T08:00:00Z"}
+]
