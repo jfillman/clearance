@@ -303,7 +303,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	// cluster's 2.8 million records a window two weeks back passed the statement timeout. Bounded, it reads the hour of
 	// margin past from, whatever the window's age, with the plan for its values and with the generic plan alike.
 	past := evidence.ISO(to.Add(-96 * time.Hour))
-	sql, args = healthBeforeSQL(v, scope, past)
+	sql, args = healthBeforeSQL(v, scope, past, false)
 	p = explain(t, conn, sql, args, true)
 	if msg := noScan(p); msg != "" {
 		t.Errorf("HealthBefore of a past window: %s", msg)
@@ -320,7 +320,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		}
 	}
 	// the one-pass statement, used until clearance_evidence_health_src is valid, is bounded above the same way
-	sql, args = healthBeforeOnePassSQL(v, scope, past)
+	sql, args = healthBeforeOnePassSQL(v, scope, past, false)
 	p = explain(t, conn, sql, args, true)
 	t.Logf("HealthBefore (one pass) of a past window: %d rows read", int(rowsRead(p)))
 	if rowsRead(p) > 6000 {
@@ -381,7 +381,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	}
 	rs, err := rd.PG.HealthBefore(bg, v, scope, past)
 	seqsOf("HealthBefore of a past window", rs, err)
-	sql, args = healthBeforeOnePassSQL(v, scope, past)
+	sql, args = healthBeforeOnePassSQL(v, scope, past, false)
 	rs, err = rd.PG.records(bg, sql, args)
 	seqsOf("HealthBefore (one pass) of a past window", rs, err)
 }
