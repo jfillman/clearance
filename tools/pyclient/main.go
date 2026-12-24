@@ -192,7 +192,7 @@ func Models(contract []byte) ([]byte, error) {
 			x := op{id: o.OperationID, method: strings.ToUpper(method), path: path, auth: o.Auth, maxBody: o.MaxBody}
 			if o.RequestBody != nil {
 				if s, ok := o.RequestBody.Content["application/json"]; ok {
-					x.request = g.refName(s.Schema)
+					x.request = g.requestName(s.Schema)
 				}
 			}
 			for _, code := range sortedKeys(o.Responses) {
@@ -413,6 +413,17 @@ func (g *gen) refName(s schema) string {
 		return g.refTarget(ref)
 	}
 	return ""
+}
+
+// requestName is a request body's class. A body that is anyOf several shapes (GW-8: the native evaluation and the
+// foreign one) has no union in the client: the operation's model is the first, the contract's own request type, and
+// each other shape is a separate model (every component has its class), which the caller passes in its place.
+func (g *gen) requestName(s schema) string {
+	if alts, ok := s["anyOf"].([]any); ok && len(alts) > 0 {
+		first, _ := alts[0].(map[string]any)
+		return g.refName(schema(first))
+	}
+	return g.refName(s)
 }
 
 // responseName is an answer schema's class: a $ref, or an allOf of a $ref and an object adding fields, which
