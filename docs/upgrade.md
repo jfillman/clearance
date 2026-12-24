@@ -7,7 +7,7 @@ brief: >-
   then contract, and some releases are marked no-rollback. Compatibility is data: a table of per-release schema
   and minimum core versions. The clearance upgrade check command reads it, and CI runs a whole-install upgrade
   test. The page also covers chart value renames, restoring from a backup, recovering from a suspect chain, and
-  a section per release that changes behaviour for upgraders, from 0.69.1 to 0.75.0.
+  a section per release that changes behaviour for upgraders, from 0.69.1 to 0.77.0.
 audience: [operate]
 depth: 3
 component: install
@@ -607,6 +607,20 @@ label, and so admission's refusal, still waits for the merged grant: only the re
   The detail says the namespace is opted in and has no clear yet. Each is reported once; an object that a clear later covers is forgotten.
 - To keep that first batch short, clear one change for each opted-in namespace before the upgrade, and list the platform
   controllers that write there in `exceptions.ignoreManagers`.
+
+## 0.77.0: each registering principal gets a config record at its first registration
+
+The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change
+(the Argo CD plugin's, a CI check's, a Terraform gate's or an SDK client's), in either enforcement mode. Before, a principal
+that only ever ran in `enforce` never had its mode on the chain ([the config record](gate/plugin.md)). No value, flag or
+field changes.
+
+- **An existing install gets one `deploy.config` record for each registering principal that has none yet**, at that
+  principal's first registration after the upgrade: `enforcement` is set, there is no `previous_enforcement`, and the result
+  reads "enforcement is enforce (first registration from this principal)" (or `record-only`). A principal that already has
+  one gets no first record: it gets a record only when its mode changes, as before.
+- A stored config record with no `enforcement` string counts as no record, so that principal's next registration writes a
+  first record.
 
 ## Adding a migration
 
