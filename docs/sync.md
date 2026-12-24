@@ -502,7 +502,8 @@ created by a first write.
 - **`principals`** are the globs of the callers that may write and read the stream (1 to 32).
 - **`readers`** (optional, **beta**) are the globs of the callers that may read the stream and never write it (0 to 32, under the
   rules of `principals`; `null` is `400`). A caller in both lists writes, by `principals`. A receiver from before this field
-  answers it `400`: upgrade the receiver before you send it.
+  answers it `400`: upgrade the receiver before you send it. **`["*"]` gives every signed-in caller the whole stream**,
+  unredacted: the only caller it leaves out is a delegate acting for a person.
 - **`binding`** is `checkpoint` or `none` ([above](#binding-a-continuation-to-its-sender)).
 - **`anchor`** (optional) is where the stream starts, `{count, hash, frontier}` ([above](#the-anchor-and-its-frontier)); absent,
   from genesis. An anchor above 0 without its frontier is `400`, and so is a frontier that is not the compact range of `count`

@@ -192,7 +192,9 @@ Migration 7 (`sync-stream-readers`, release 0.77.0) is an expand migration: one 
 the read-only callers of a mirrored stream ([sync.md](sync.md#registering-a-stream)). A core of the release before runs on the new
 schema, so rolling back works, but it ignores the list: a reader gets `403`, and a `PUT` that has `readers` is `400`. **A `PUT`
 without it, on the older core, leaves the stored list alone, so after the upgrade the old readers have access again.** Send each
-registration again after upgrading if a reader was meant to be removed.
+registration again after upgrading if a reader was meant to be removed. The migration takes a brief exclusive lock on
+`clearance_sync_streams`, which is small, and sets no `lock_timeout`: a long backup that is reading the table could delay the
+core's start (a migration that takes more than 5 minutes fails the start).
 
 Migration 8 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
 and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
