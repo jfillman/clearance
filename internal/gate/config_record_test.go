@@ -5,9 +5,13 @@ package gate_test
 // whatever the mode, with no previous_enforcement.
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/evidence"
+	"github.com/jfillman/clearance/internal/gate"
+	"github.com/jfillman/clearance/internal/store"
 )
 
 func TestAFirstRegistrationInEnforceWritesAConfigRecord(t *testing.T) {
@@ -131,5 +135,37 @@ func (f *fixture) registerAs(t *testing.T, p authn.Principal, body any) {
 	t.Helper()
 	if _, err := f.svc.Register(f.ctx, p, body); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A stored deploy.config with no enforcement string counts as no record: the next registration writes a first record
+// (no previous_enforcement), in enforce too, and not a switch from an invented enforce.
+func TestAStoredConfigRecordWithNoEnforcementCountsAsNoRecord(t *testing.T) {
+	f := newGate(t)
+	ev := store.Event{"ts": evidence.ISO(f.clock.now()), "tool": gate.KindConfig, "boundary": "deployment",
+		"principal": principals["ci"].ID, "target": principals["ci"].ID, "agent": nil, "decision": "allow",
+		"args_sha256": strings.Repeat("0", 64), "result": "malformed"}
+	err := f.st.Atomic(f.ctx, func(tx store.Tx) error {
+		_, err := tx.Append(f.ctx, ev, evidence.Core("test"))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.register(t, "ci", change(map[string]any{"objects": replicas}))
+	recs := f.records(t, "deploy.config")
+	if len(recs) != 2 {
+		t.Fatalf("%d config records, want the seeded one and a first record", len(recs))
+	}
+	r := recs[1]
+	if r["enforcement"] != "enforce" || r["result"] != "enforcement is enforce (first registration from this principal)" {
+		t.Fatalf("%v", r)
+	}
+	if _, ok := r["previous_enforcement"]; ok {
+		t.Fatalf("a record with no mode named a previous mode: %v", r["previous_enforcement"])
+	}
+	f.register(t, "ci", change(map[string]any{"objects": imageBump}))
+	if n := len(f.records(t, "deploy.config")); n != 2 {
+		t.Fatalf("a second registration wrote %d config records", n)
 	}
 }

@@ -1223,7 +1223,7 @@ func WouldHave(c Classification) map[string]any {
 	return m
 }
 
-// KindConfig is the record the core writes when a plugin principal's enforcement mode changes (OS-3).
+// KindConfig is the record the core writes when a principal's enforcement mode changes (OS-3).
 const KindConfig = "deploy.config"
 
 // recordModeChange writes one deploy.config record when mode differs from the last enforcement recorded for the
@@ -1242,13 +1242,15 @@ func (w *writer) recordModeChange(tx store.Tx, principal, mode string) error {
 		"enforcement": mode,
 	}
 	verified := []string{"enforcement"}
-	if err != nil { // store.ErrNotFound: the first registration from this principal
+	prev := ""
+	if err == nil {
+		prev, _ = last["enforcement"].(string)
+	}
+	// No record, or a stored record with no enforcement string, counts as no record: nothing shows a previous mode, so
+	// none is invented (CF-42).
+	if prev == "" {
 		ev["result"] = fmt.Sprintf("enforcement is %s (first registration from this principal)", mode)
 	} else {
-		prev, _ := last["enforcement"].(string)
-		if prev == "" {
-			prev = EnforcementEnforce
-		}
 		if prev == mode {
 			return nil
 		}

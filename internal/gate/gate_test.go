@@ -440,7 +440,7 @@ func (f *fixture) records(t *testing.T, tool string) []store.Record {
 	return out
 }
 
-// changeRecords is every record of the chain except the core's deploy.config records: a plugin principal's first
+// changeRecords is every record of the chain except the core's deploy.config records: every principal's first
 // registration writes one (CF-42), and it belongs to the principal, not to a change.
 func (f *fixture) changeRecords(t *testing.T) []store.Record {
 	t.Helper()

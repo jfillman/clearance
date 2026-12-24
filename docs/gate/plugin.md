@@ -110,14 +110,14 @@ carries `enforcement: record-only` and, in `state` and `tier`, the decision the 
 enforcing install. Moving to enforce is one value change (`CLEARANCE_CMP_MODE=enforce`, or remove it), done after the
 admission policy is in Deny and grant expiry is `enforce` (the order the agent chart already enforces).
 
-**The config record.** The core writes one `deploy.config` record on the **first registration it sees from a plugin
-principal**, whatever the mode: `enforcement` (the mode, verified), no `previous_enforcement`, and a result line
+**The config record.** The core writes one `deploy.config` record on the **first registration it sees from any principal
+that registers a change** (the plugin's, a CI check's, a Terraform gate's or an SDK client's), whatever the mode: `enforcement` (the mode, verified), no `previous_enforcement`, and a result line
 "enforcement is enforce (first registration from this principal)" (or `record-only`). After that it writes one on the first
 registration whose enforcement differs from the last enforcement recorded for that principal: `enforcement` (the new mode)
 and `previous_enforcement`, both verified, and a result line "enforcement changed from record-only to enforce". The same mode
 twice writes nothing, so every principal's mode, and every switch, is on the chain. The record is written at the
 registration, not at the moment the value changes (there is no endpoint for the mode). An install upgraded from a core
-without this record gets one first-registration record per plugin principal at its next registration. The record opens no change, and the packet lists it under
+without this record gets one first-registration record per registering principal at its next registration. A stored config record with no `enforcement` string counts as no record. The record opens no change, and the packet lists it under
 policy changes of an unscoped packet, so a reader sees when the mode changed. The record names a principal, not an app, so a packet
 scoped to an app, environment or cluster does not list it (`gateMatch` keeps only records of that place; `TestAFirstRegistrationInEnforceWritesAConfigRecord`,
 `TestAFirstRegistrationInRecordOnlyWritesOneConfigRecord`, `TestSwitchFromRecordOnlyToEnforceWritesExactlyOneConfigRecord`,
