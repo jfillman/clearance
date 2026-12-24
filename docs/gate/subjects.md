@@ -249,7 +249,13 @@ OIDC token, which registers for its own repository only, `DG-REPO`):
 
 **The Terraform baseline** (`GatePolicy`: `TFTier3Types`, `TFTagFields`), the maximum over the plan's resource
 changes (no-op and read entries are skipped) and its paths (the path rules apply: a `clearance.yaml` in the infra
-repo is tier 3):
+repo is tier 3). The table is the rules of the embedded kind `terraform-plan`
+(`internal/kinds/builtin/terraform-plan.json`), run by the same engine as a kind loaded from a pack: `clearance kinds
+lint` runs its fixtures. Each resource change gives one reason, the first item rule that fires on it (the rules are
+in order of tier), or `tf:<action>` at the default tier 2 when none fires. A policy that sets other `TFTier3Types`,
+`TFTagFields` or tier-2 types (a `clearance.yaml`'s `workspaces.tiers`) replaces the `tf-type` rows and the
+`tf:tag-only` fields of the kind, so it has exactly the effect it had. The core sets the fact `protected` itself; a
+caller's value is never read.
 
 | Rule | Tier | Reason (subject, rule) |
 |---|---|---|

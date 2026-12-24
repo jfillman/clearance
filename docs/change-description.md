@@ -197,7 +197,8 @@ standard library alone, written from this page. A vector is added, never changed
 - **Schemas** (`subjectSchema`, `attrs`) are draft 2020-12 and refer only to themselves: another `$schema`, an
   embedded `$id`, or a `$ref` that is not `#...` is refused.
 - **`builtin: true`** says the kind's tiers are the core's Go code, not rules. Only a built-in kind may say so, and
-  then it has no rules. SDK-6 moves Terraform's tier table into rules and drops it.
+  then it has no rules. `manifest-tree` says so. `terraform-plan` no longer does: since SDK-6 its tier table is its
+  rules and fixtures ([The terraform-plan subject](gate/subjects.md#the-terraform-plan-subject-g-tf-1)).
 
 `kinds.Parse` checks names, the root function, the types and globs, the schemas (they compile), tiers, the shape of
 every rule, and rule names unique across the kind. It also compiles every rule's CEL with the library below and checks
@@ -244,7 +245,7 @@ invariants are the core's, after it.
 - `clearance kinds lint <pack.json>...` checks a pack offline: the schema, the CEL of every rule, the classes, and runs
   the fixtures. Exit 0 only when every pack passes, 1 when one fails, 2 on a usage error.
 - `clearance gate test --kind <pack.json> --input <description.json>` binds a description to a pack and prints each
-  item's tier and the rules that fired, with no core. A built-in kind's tiers are the core's Go code, so for those it
+  item's tier and the rules that fired, with no core. For `manifest-tree`, whose tiers are the core's Go code, it
   prints the bound items and says the tiers are not evaluated here.
 - `POST /v1/clearance-policy/explain` takes a description and returns `{kind, version, tier, reasons, scope}`: the tier
   the core's baseline rules give it and every rule that set one, each with the subject it fired on. It answers for

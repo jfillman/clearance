@@ -338,8 +338,8 @@ func (h *harness) gateOutcomeMismatch(ctx context.Context) {
 	h.rep.add(id, title, pass, detail)
 }
 
-// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A built-in kind's tiers are the core's Go, so its
-// definition carries none.
+// gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A kind whose tiers are the core's Go (builtin:
+// manifest-tree) carries none; terraform-plan's are its rules, and its fixtures run here (SDK-6).
 func (h *harness) gateFixtures() {
 	const id, title = "gate.kind-fixtures", "the kind's fixture tests pass"
 	k, err := kinds.Builtin(h.opt.Kind)

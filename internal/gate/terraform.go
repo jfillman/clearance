@@ -2,11 +2,13 @@ package gate
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jfillman/clearance/internal/describe"
+	"github.com/jfillman/clearance/internal/kinds"
 )
 
 // TypeRule is one category of Terraform resource types the baseline makes tier 3, by fnmatch glob.
@@ -17,23 +19,16 @@ type TypeRule struct {
 
 // DefaultTerraformTier3 is the baseline's tier-3 resource types (G-TF-1): identity and access, security groups and
 // firewalls, network ACLs, keys, and databases, for the AWS, Google Cloud, Azure and Kubernetes providers. A change of
-// any kind to one of these is tier 3, a tag included.
+// any kind to one of these is tier 3, a tag included. They are the tf-type rows of the embedded kind terraform-plan
+// (internal/kinds/builtin/terraform-plan.json, SDK-6), in its order.
 func DefaultTerraformTier3() []TypeRule {
-	return []TypeRule{
-		{"iam", []string{"aws_iam_*", "aws_ssoadmin_*", "aws_organizations_policy*", "aws_lambda_permission",
-			"aws_s3_bucket_policy", "aws_sqs_queue_policy", "aws_sns_topic_policy", "aws_ecr_repository_policy",
-			"aws_secretsmanager_secret_policy", "google_*_iam_*", "google_service_account*", "google_organization_policy",
-			"azurerm_role_assignment", "azurerm_role_definition", "azurerm_user_assigned_identity", "azuread_*",
-			"kubernetes_*role*", "kubernetes_service_account*"}},
-		{"security-group", []string{"aws_security_group", "aws_security_group_rule", "aws_default_security_group",
-			"aws_vpc_security_group_*", "google_compute_firewall*", "azurerm_network_security_group", "azurerm_network_security_rule"}},
-		{"network-acl", []string{"aws_network_acl", "aws_network_acl_*", "aws_default_network_acl"}},
-		{"kms", []string{"aws_kms_*", "google_kms_*", "azurerm_key_vault*"}},
-		{"database", []string{"aws_db_*", "aws_rds_*", "aws_dynamodb_*", "aws_docdb_*", "aws_neptune_*", "aws_redshift_*",
-			"aws_elasticache_*", "aws_memorydb_*", "aws_dax_*", "aws_keyspaces_*", "aws_timestreamwrite_*",
-			"google_sql_*", "google_spanner_*", "google_bigtable_*", "google_firestore_*", "google_alloydb_*",
-			"azurerm_*sql*", "azurerm_cosmosdb_*", "azurerm_redis_*"}},
+	var out []TypeRule
+	for _, r := range planBaseline().kind.ItemRules {
+		if cat, ok := strings.CutPrefix(r.Name, ruleTFType); ok && cat != tier2Category {
+			out = append(out, TypeRule{cat, slices.Clone(r.Types)})
+		}
 	}
+	return out
 }
 
 // DefaultPlanTTLDays is how long a saved Terraform plan holds before it expires: one day, 24 hours (G-TF-2), because a
@@ -41,20 +36,11 @@ func DefaultTerraformTier3() []TypeRule {
 const DefaultPlanTTLDays = 1
 
 // DefaultTagFields are the attributes a tag-only or description-only update touches (tier 1): the JSON pointer is
-// one of these or under one.
-var DefaultTagFields = []string{"/tags", "/tags_all", "/labels", "/description"}
+// one of these or under one. They are the fields of the embedded kind's tf:tag-only rule.
+var DefaultTagFields = planBaseline().tags
 
 // replaceByRequest is Terraform's action_reason for a resource `-replace` named.
 const replaceByRequest = "replace_by_request"
-
-func (p Policy) tier3Category(typ string) string {
-	for _, r := range p.TFTier3Types {
-		if globs(typ, r.Types) {
-			return r.Category
-		}
-	}
-	return ""
-}
 
 // WorkspaceProtected is whether a workspace is protected: the verifier says so (the request's protected, true unless
 // it says false), or clearance.yaml's workspaces.protected names its state key or its name.
@@ -72,26 +58,6 @@ func tagOnly(fields, tags []string) bool {
 		}
 	}
 	return true
-}
-
-// resourceTier is the Terraform tier table for one resource change (docs/gate.md, The terraform-plan subject):
-// destroy or replace in a protected workspace is 3; a tier-3 type is 3 whatever the change; a tag-only or
-// description-only update is 1; everything else is 2.
-func resourceTier(r Resource, protected bool, pol Policy) Reason {
-	act := r.action()
-	if (act == "destroy" || act == "replace") && protected {
-		return Reason{r.Address, "tf:" + act, 3}
-	}
-	if cat := pol.tier3Category(r.Type); cat != "" {
-		return Reason{r.Address, "tf-type:" + cat, 3}
-	}
-	if act == "update" && tagOnly(r.Fields, pol.TFTagFields) {
-		if globs(r.Type, pol.TFTier2Types) {
-			return Reason{r.Address, "tf-type:tier2", 2}
-		}
-		return Reason{r.Address, "tf:tag-only", 1}
-	}
-	return Reason{r.Address, "tf:" + act, 2}
 }
 
 // setBy names what set the tier: the subjects of the reasons at it, at most five and how many more.
@@ -112,41 +78,100 @@ func setBy(reasons []Reason, tier int) string {
 // render (a plan is not rendered; its digest is the subject).
 var checksPlanOK = checksOK[:2]
 
-// planTier is the tier a plan's description gives under pol, with the reasons that set it appended to reasons: each
-// resource change's tier, a plan that changes nothing at tier 1, then -target or -replace one tier up with a floor
-// of 2. Classify (classifyPlan) and Explain share it, so what a registration gives and what explain says cannot differ.
+// planTier is the tier a plan's description gives under pol, with the reasons that set it appended to reasons. The
+// tiers are the embedded kind terraform-plan's rules (SDK-6, internal/kinds/builtin/terraform-plan.json), or the
+// policy's variant of them (planKind), run by the kind engine (kinds.Compiled.Evaluate) with the facts protected and
+// targeted set by the core. Each resource change gives one reason, as the Go table did: the first item rule that
+// fires on it (the rules are in order of tier, so it is its tier), or tf:<action> at the default tier when none
+// fires; a plan that changes nothing is tier 1; then -target or -replace one tier up with a floor of 2, over the tier
+// the path rules and the resources give together. Classify (classifyPlan) and Explain share it, so what a
+// registration gives and what explain says cannot differ. A kind that cannot tier the plan (a policy table that does
+// not compile; a description that does not bind, which registration and explain refuse before this) is tier 3,
+// never lower.
 func planTier(d *describe.Description, protected, targeted bool, pol Policy, reasons []Reason) ([]Reason, int) {
-	changed := 0
-	var replaced []string
-	for _, it := range d.Items {
-		r := ItemResource(it)
-		changed++
-		reasons = append(reasons, resourceTier(r, protected, pol))
-		if r.ActionReason == replaceByRequest {
-			replaced = append(replaced, r.Address)
+	failed := func(err error) ([]Reason, int) {
+		reasons = append(reasons, Reason{"the plan", "tf:kind: the plan could not be tiered, so it is tier 3: " + err.Error(), 3})
+		return reasons, 3
+	}
+	k, err := planKind(pol)
+	if err != nil {
+		return failed(err)
+	}
+	dd := *d
+	dd.Subject.Facts = maps.Clone(d.Subject.Facts)
+	if dd.Subject.Facts == nil {
+		dd.Subject.Facts = map[string]any{}
+	}
+	// The core's, never a caller's.
+	dd.Subject.Facts["protected"], dd.Subject.Facts["targeted"] = protected, targeted
+	ev, err := k.kind.Evaluate(&dd)
+	if err != nil {
+		return failed(err)
+	}
+	ruleReason := func(f kinds.Firing) string {
+		r := k.reason(f.Rule)
+		if f.Error != "" {
+			r += ": the rule could not be evaluated, so it raises to tier 3: " + f.Error
+		}
+		return r
+	}
+	for i, it := range ev.Items {
+		addr := d.Items[i].ID
+		if len(it.Firing) == 0 {
+			reasons = append(reasons, Reason{addr, "tf:" + ItemResource(d.Items[i]).action(), it.Tier})
+			continue
+		}
+		first := it.Firing[0]
+		reasons = append(reasons, Reason{addr, ruleReason(first), first.Tier})
+		for _, f := range it.Firing[1:] {
+			if f.Tier > first.Tier { // only a rule that errored (tier 3) after a lower one: never in the kind's order
+				reasons = append(reasons, Reason{addr, ruleReason(f), f.Tier})
+			}
 		}
 	}
 	tier := maxTier(reasons)
-	if changed == 0 {
-		reasons = append(reasons, Reason{"the plan", "tf:no-change", 1})
-		tier = max(tier, 1)
-	}
-	if targeted || len(replaced) > 0 {
-		up := min(3, max(2, tier+1))
-		if targeted {
-			reasons = append(reasons, Reason{"the plan", "tf:targeted", up})
+	raise, floor := 0, 0
+	var raised []kinds.Firing
+	for _, f := range ev.Change {
+		r := k.changeRule(f.Rule)
+		switch {
+		case f.Error != "" || r == nil || r.Raise == nil:
+			reasons = append(reasons, Reason{"the plan", ruleReason(f), f.Tier})
+			tier = max(tier, f.Tier)
+		default:
+			raise, floor = max(raise, *r.Raise), max(floor, ptr0(r.Floor))
+			raised = append(raised, f)
 		}
-		for _, a := range replaced {
-			reasons = append(reasons, Reason{a, "tf:replace-requested", up})
+	}
+	if raise > 0 {
+		// Over the tier the path rules and the resources give together, as the Go table did: the kind engine's own
+		// raise sees only the items.
+		up := min(3, max(floor, tier+raise))
+		for _, f := range raised {
+			if f.Rule != ruleReplaceRequested {
+				reasons = append(reasons, Reason{"the plan", k.reason(f.Rule), up})
+				continue
+			}
+			for _, it := range d.Items {
+				if ItemResource(it).ActionReason == replaceByRequest {
+					reasons = append(reasons, Reason{it.ID, k.reason(f.Rule), up})
+				}
+			}
 		}
 		tier = up
 	}
 	return reasons, tier
 }
 
-// classifyPlan is Classify for a terraform-plan subject: the path rules, each resource change's tier, a plan that
-// changes nothing at tier 1, then -target or -replace one tier up with a floor of 2, then provenance and the checks.
-// The resource changes are the description's items (describe.go): a no-op or a read is not one.
+func ptr0(p *int) int {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+// classifyPlan is Classify for a terraform-plan subject: the path rules, the plan's tier (planTier), then provenance
+// and the checks. The resource changes are the description's items (describe.go): a no-op or a read is not one.
 func classifyPlan(req ChangeRequest, d *describe.Description, pol Policy, reasons []Reason) Classification {
 	s := req.Subject
 	pol.TTLDays = pol.planTTLDays() // a plan goes stale: it holds 24 hours, not the gitops week (G-TF-2)
