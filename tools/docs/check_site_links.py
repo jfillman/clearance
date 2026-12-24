@@ -131,8 +131,11 @@ def main():
             bad.append("--old-site: no split page is whole in %s" % ", ".join(args.old_site))
         out = json.loads(subprocess.run(["node", "-e", NODE, args.js], input=json.dumps(cases), text=True,
                                         capture_output=True, check=True).stdout)
-        ok = 0
+        ok = stay = 0
         for (name, i), dest in zip(names, out):
+            if not dest and "%s/index.html" % name in pages and i in pages["%s/index.html" % name].ids:
+                stay += 1  # the page's own furniture (the map, the copy button), which the stub has too
+                continue
             if not dest:
                 bad.append("old anchor /%s/#%s: the stub does not move it" % (name, i))
                 continue
@@ -142,7 +145,7 @@ def main():
                 bad.append("old anchor /%s/#%s: moves to %s, which does not exist" % (name, i, dest))
             else:
                 ok += 1
-        print("old anchors: %d of %d land on their new place (%s)" % (ok, len(names), ", ".join(
+        print("old anchors: %d of %d land on their new place, %d are still on the stub (%s)" % (ok, len(names), stay, ", ".join(
             "%s %d" % (n, sum(1 for x, _ in names if x == n)) for n in seen)))
     for b in bad:
         print("  " + b)
