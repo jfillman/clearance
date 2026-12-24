@@ -2,7 +2,7 @@
 summary: "clearance-otel sends an OpenTelemetry span for each runtime decision, built from an allowlist of the record's fields."
 brief: >-
   clearance-otel is an optional image that reads clearance-api's record stream and sends a span for each runtime
-  decision over OTLP/HTTP. Its service account is an auditor, so it can read all evidence. The page gives the chart
+  decision over OTLP/HTTP. Its service account is a record reader, so it can read every evidence record. The page gives the chart
   values, the span's ids and attributes, what is never sent, delivery and its limits.
 audience: [operate, audit]
 depth: 3
@@ -19,14 +19,18 @@ The span is made from the record, so it cannot disagree with it.
 
 ## It can read all evidence
 
-**The exporter's service account can read all evidence.** `otelExport.enabled` adds it to `CLEARANCE_API_AUDITORS`,
-because no narrower role reads every record. Whoever can use that account's projected token, create a pod that runs as
-it, or change the image it runs, can read everything clearance-api serves an auditor. Guard the namespace, the account
-and the image as you would any other auditor.
+**The exporter's service account can read every evidence record, which names people and what they did.**
+`otelExport.enabled` adds it to `CLEARANCE_API_RECORD_READERS` (the [record-reader role](../clearance-api.md#the-record-reader-role-beta),
+beta), beside your own `api.recordReaders` entries. Whoever can use that account's projected token, create a pod that
+runs as it, or change the image it runs, can read every record. Guard the namespace, the account and the image
+accordingly.
 
-An auditor reads more than evidence: every change of the deployment gate, **including the live clearance token of a
-cleared change** (`GET /v1/clearances/{id}`, and the feed of a cluster). The exporter calls neither. What the exporter *sends* is much narrower (below), but that is a
-property of its code, not a limit on the account.
+The role reads nothing else: no clearance token, no change, no grant feed. The only request it may make with its
+account is `GET /v1/stream?types=records` (the routes that ask no token answer it as they answer anyone), and that is
+the only one the exporter makes. This holds while the account is in no other list: a glob of yours in `api.auditors`
+that matches it gives it an auditor's reads, and one in `api.notifiers` or `api.feedReaders` gets it refused the
+records. What the exporter *sends* is much narrower than what it can read (below), but that is a property of its code,
+not a limit on the account.
 
 ## Turning it on
 
@@ -38,7 +42,7 @@ otelExport:
 
 | Value | Default | Meaning |
 |---|---|---|
-| `otelExport.enabled` | `false` | Deploys one replica, its service account and volume, and makes the account an auditor. With it off the chart renders as it did without these values. Needs `api.enabled`. |
+| `otelExport.enabled` | `false` | Deploys one replica, its service account and volume, and makes the account a record reader. With it off the chart renders as it did without these values. Needs `api.enabled`. |
 | `otelExport.endpoint` | | Required. The OTLP/HTTP receiver's base URL; spans go to `<endpoint>/v1/traces`. No user, query or fragment. |
 | `otelExport.headersSecret` | `""` | A Secret whose key `headers` holds `OTEL_EXPORTER_OTLP_HEADERS`: `name=value` pairs separated by commas. |
 | `otelExport.caConfigMap` | `""` | The OTLP receiver's CA (not Clearance's own, which is what a `caConfigMap` under `tls` names): a ConfigMap whose key `ca.crt` signed the receiver's certificate. Empty: the system's roots. |
@@ -132,7 +136,8 @@ Any other `OTEL_*` variable that is set has no effect, and a warning at start na
 - **At least once.** The position is a file on the volume: the last seq that was accepted by the receiver, skipped, or
   passed over because it was no decision. A restart resumes from it, so spans can be sent twice: after a restart in the
   middle of a batch, or after a full batch was held (below). A record sent twice has the same ids.
-- **First start.** It begins at the head of the chain: earlier decisions are not sent.
+- **First start.** It begins at the head of the chain, which the stream names before its first record: earlier decisions
+  are not sent, and one recorded from then on is.
 - **Receiver down.** It retries with backoff, up to 30 seconds apart, and does not move.
 - **Partly rejected.** When the receiver accepts a request and rejects some of its spans (an OTLP partial success), the
   exporter logs it and moves on: OTLP says not to resend it.
@@ -152,6 +157,7 @@ Any other `OTEL_*` variable that is set has no effect, and a warning at start na
 ## Limits
 
 - One replica. While it is down no spans are sent; it catches up when it returns.
+- A 403 from clearance-api is logged with the setting to fix and retried; the position holds.
 - A request the receiver keeps refusing (a wrong header, a wrong path) holds the position until it is fixed. Watch the
   log.
 - A receiver that answers 400 or 413 to everything holds the position. Watch the log for `the position is held`. A

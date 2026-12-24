@@ -877,7 +877,8 @@ and counted.
 
 ### The record-reader role (beta)
 
-A program that copies the evidence chain elsewhere follows the record stream. An `auditor` credential would do it, but
+A program that copies the evidence chain elsewhere follows the record stream; [clearance-otel](core/otel.md) is one, and
+the chart's `otelExport.enabled` adds its service account. An `auditor` credential would do it, but
 an auditor also reads every change with its clearance token. `CLEARANCE_API_RECORD_READERS` (chart:
 `api.recordReaders`, empty by default) lists principal globs of service accounts that may:
 
