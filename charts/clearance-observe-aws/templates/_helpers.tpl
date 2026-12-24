@@ -41,3 +41,22 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- $g := (.Values.global | default dict) -}}
 {{- toYaml (concat ($g.imagePullSecrets | default list) (.Values.imagePullSecrets | default list)) -}}
 {{- end -}}
+
+{{- /* A role the collector assumes with its own identity (aws.reader, aws.trailReader): refuses one that could not work, naming the
+       setting and never the external id, and renders "true" when it is set. The binary refuses the same at start. */ -}}
+{{- define "observe-aws.role" -}}
+{{- $n := printf "aws.%s" .key -}}
+{{- $r := index .ctx.Values.aws .key | default dict -}}
+{{- $arn := $r.roleARN | default "" -}}
+{{- $id := $r.externalId | default "" -}}
+{{- if and $id (not $arn) }}{{ fail (printf "%s.externalId is set without %s.roleARN" $n $n) }}{{ end -}}
+{{- if and $arn (not $id) }}{{ fail (printf "%s.externalId is required with %s.roleARN" $n $n) }}{{ end -}}
+{{- if $arn -}}
+{{- if or (lt (len $id) 2) (gt (len $id) 1224) (not (regexMatch "^[A-Za-z0-9_+=,.@:/-]+$" $id)) }}{{ fail (printf "%s.externalId must be 2 to 1224 characters of A-Z a-z 0-9 _+=,.@:/-" $n) }}{{ end -}}
+{{- if not (regexMatch "^arn:aws(-[a-z]+)*:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+$" $arn) }}{{ fail (printf "%s.roleARN is not an IAM role ARN (arn:aws:iam::<account>:role/<name>): %q" $n $arn) }}{{ end -}}
+{{- $in := index (splitList ":" $arn) 4 -}}
+{{- if and (eq .key "reader") (ne $in (toString .ctx.Values.account)) }}{{ fail (printf "aws.reader.roleARN is in account %s, not in account %s, the one observed" $in (toString .ctx.Values.account)) }}{{ end -}}
+{{- if and (eq .key "trailReader") .ctx.Values.aws.trailRoleARN }}{{ fail "aws.trailReader and aws.trailRoleARN are both set: they are two ways to read the logging account, keep one" }}{{ end -}}
+true
+{{- end -}}
+{{- end -}}

@@ -2,8 +2,10 @@ package charttest
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -191,5 +193,105 @@ func TestObserveAWSChartRequiresApplyRoles(t *testing.T) {
 	if out, err := observeHelm(t, "-f", "../../../charts/clearance-observe-aws/ci/minimal-values.yaml", "--set", "ruleset.applyRoles=null",
 		"--set", "rules_bundle=x"); err != nil {
 		t.Errorf("a rules_bundle needs no applyRoles: %v %s", err, out)
+	}
+}
+
+const observeAWSMinimal = "../../../charts/clearance-observe-aws/ci/minimal-values.yaml"
+
+// With no reader the render is main's, byte for byte (the golden file is the render of main's chart before aws.reader,
+// aws.trailReader and ruleRegions existed), and naming the empty values changes nothing.
+func TestObserveAWSReaderDefaultsRenderAsBefore(t *testing.T) {
+	golden, err := os.ReadFile("testdata/observe-aws-no-reader.golden.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"default": nil,
+		"empty": {"--set", "aws.reader.roleARN=", "--set", "aws.reader.externalId=", "--set", "aws.trailReader.roleARN=",
+			"--set", "aws.trailReader.externalId=", "--set", "ruleRegions=null"},
+	} {
+		got, err := observeHelm(t, append([]string{"-f", observeAWSMinimal}, args...)...)
+		if err != nil {
+			t.Fatal(got)
+		}
+		if len(golden) < 4000 || got != string(golden) {
+			t.Errorf("%s: the render (%d bytes) differs from main's (%d bytes)", name, len(got), len(golden))
+		}
+	}
+}
+
+func TestObserveAWSReaderRendersInTheConfigMapAndNoSecret(t *testing.T) {
+	text, err := observeHelm(t, "-f", observeAWSMinimal, "--set", "aws.trailRoleARN=",
+		"--set", "aws.reader.roleARN=arn:aws:iam::111122223333:role/observe-reader", "--set", "aws.reader.externalId=reader-ext-id",
+		"--set", "aws.trailReader.roleARN=arn:aws:iam::444455556666:role/observe-trail", "--set", "aws.trailReader.externalId=trail-ext-id",
+		"--set", "ruleRegions={us-east-1,eu-west-1}")
+	if err != nil {
+		t.Fatal(text)
+	}
+	var cfg map[string]any
+	dec := yaml.NewDecoder(strings.NewReader(text))
+	for {
+		var o obj
+		if err := dec.Decode(&o); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if o["kind"] == "Secret" {
+			t.Error("a Secret is rendered")
+		}
+		if o["kind"] == "ConfigMap" && get(o, "metadata", "name") == "clearance-observe-aws" {
+			if err := json.Unmarshal([]byte(get(o, "data", "config.json").(string)), &cfg); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for k, want := range map[string]any{
+		"reader":      map[string]any{"roleARN": "arn:aws:iam::111122223333:role/observe-reader", "externalId": "reader-ext-id"},
+		"trailReader": map[string]any{"roleARN": "arn:aws:iam::444455556666:role/observe-trail", "externalId": "trail-ext-id"},
+		"ruleRegions": []any{"us-east-1", "eu-west-1"},
+	} {
+		if !reflect.DeepEqual(cfg[k], want) {
+			t.Errorf("config.json %s = %v, want %v", k, cfg[k], want)
+		}
+	}
+	if strings.Count(text, "reader-ext-id") != 1 || strings.Count(text, "trail-ext-id") != 1 || strings.Contains(text, "OBSERVE_TRAIL_ROLE_ARN") {
+		t.Error("the external ids belong in the ConfigMap only, and trailReader replaces OBSERVE_TRAIL_ROLE_ARN")
+	}
+}
+
+func TestObserveAWSReaderRefusals(t *testing.T) {
+	const reader, trail = "aws.reader.roleARN=arn:aws:iam::111122223333:role/r", "aws.trailReader.roleARN=arn:aws:iam::444455556666:role/t"
+	for name, tc := range map[string]struct {
+		set  []string
+		want string
+	}{
+		"role without external id":  {[]string{reader}, "aws.reader.externalId is required"},
+		"external id without role":  {[]string{"aws.reader.externalId=ext-id-value"}, "aws.reader.externalId is set without aws.reader.roleARN"},
+		"external id too short":     {[]string{reader, "aws.reader.externalId=x"}, "aws.reader.externalId must be"},
+		"external id too long":      {[]string{reader, "aws.reader.externalId=" + strings.Repeat("x", 1225)}, "aws.reader.externalId must be"},
+		"external id bad character": {[]string{reader, "aws.reader.externalId=ext-id-value!"}, "aws.reader.externalId must be"},
+		"not a role":                {[]string{"aws.reader.roleARN=arn:aws:iam::111122223333:user/r", "aws.reader.externalId=ext-id-value"}, "aws.reader.roleARN is not an IAM role ARN"},
+		"another account": {[]string{"aws.reader.roleARN=arn:aws:iam::444455556666:role/r", "aws.reader.externalId=ext-id-value"},
+			"aws.reader.roleARN is in account 444455556666, not in account 111122223333"},
+		"trail: no external id": {[]string{trail, "aws.trailRoleARN="}, "aws.trailReader.externalId is required"},
+		"trail: no role":        {[]string{"aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN="}, "aws.trailReader.externalId is set without"},
+		"trail: not a role":     {[]string{"aws.trailReader.roleARN=t", "aws.trailReader.externalId=ext-id-value", "aws.trailRoleARN="}, "aws.trailReader.roleARN is not an IAM role ARN"},
+		"both trail roles":      {[]string{trail, "aws.trailReader.externalId=ext-id-value"}, "aws.trailReader and aws.trailRoleARN are both set"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			args := []string{"-f", observeAWSMinimal}
+			for _, s := range tc.set {
+				args = append(args, "--set-string", s)
+			}
+			out, err := observeHelm(t, args...)
+			if err == nil || !strings.Contains(out, tc.want) || strings.Contains(out, "ext-id-value") {
+				t.Fatalf("want a refusal mentioning %q and not the external id, got %v %s", tc.want, err, out)
+			}
+		})
+	}
+	longest := strings.Repeat("x", 1224)
+	if out, err := observeHelm(t, "-f", observeAWSMinimal, "--set-string", reader, "--set-string", "aws.reader.externalId="+longest); err != nil {
+		t.Errorf("the longest external id is refused: %s", out)
 	}
 }
