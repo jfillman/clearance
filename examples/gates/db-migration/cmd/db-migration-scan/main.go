@@ -19,7 +19,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/jfillman/clearance/examples/gates/db-migration/scan"
+	"github.com/jfillman/clearance/examples/gates/db-migration/internal/scan"
 )
 
 func main() {

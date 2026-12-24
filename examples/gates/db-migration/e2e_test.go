@@ -1,4 +1,9 @@
-package dbmigration
+// The end-to-end test of the database-migration example: the Flyway gate on the
+// CLI gate (gate.yaml) and the same gate in Go (dbgate), each put through a real `clearance core` with the signed pack.
+// The gates themselves are in cmd/db-migration-scan, cmd/db-migration-gate and internal/dbgate.
+//
+// It is package main, so that nothing can import the example's directory (internal/tools/publicapi).
+package main
 
 // The example, end to end: a real `clearance core --memory`, the pack com.example.db-migration signed and loaded, and
 // each gate put through the same scenarios: tier 1 clears by policy, an index (tier 2) clears for one owner, a dropped

@@ -6,7 +6,7 @@ written twice, to show where a team graduates:
 | | Where | Built on | Use it when |
 | --- | --- | --- | --- |
 | **The CLI gate** | [`gate.yaml`](gate.yaml) and `db-migration-scan` | `clearance gate hold`, `release`, `report` or `run` ([docs/cli-gate.md](../../../docs/cli-gate.md)) | a configuration file says everything the gate does |
-| **The Go gate** | [`dbgate/`](dbgate) and [`cmd/db-migration-gate`](cmd/db-migration-gate) | `sdk/gate` ([docs/gate-sdk.md](../../../docs/gate-sdk.md)) | the gate needs code of its own |
+| **The Go gate** | [`internal/dbgate/`](internal/dbgate) and [`cmd/db-migration-gate`](cmd/db-migration-gate) | `sdk/gate` ([docs/gate-sdk.md](../../../docs/gate-sdk.md)) | the gate needs code of its own |
 
 Both describe the same change (one item per statement of every pending migration, bound to the migration files), so
 for the same migrations they give the same root, and both are tiered by one signed pack, `com.example.db-migration`.
@@ -26,7 +26,7 @@ statement it does not recognise is tier 3.
 | creates, alters or drops an index (not with `CASCADE`) | 2 | one owner | `db:index` |
 | holds only statements on the harmless list | 1 | cleared by policy | (the default tier) |
 
-The harmless list, each only in the plain form ([`scan/classify.go`](scan/classify.go)):
+The harmless list, each only in the plain form ([`internal/scan/classify.go`](internal/scan/classify.go)):
 
 - `CREATE TABLE name (...)`, not `AS` a query and not `PARTITION OF`;
 - `ALTER TABLE ... ADD COLUMN` of a built-in type, with at most `NULL`, `NOT NULL` and a constant `DEFAULT`;
@@ -37,7 +37,7 @@ A statement is also held at tier 3 where another splitter could cut it different
 holding `;`, an `E'...'` or dollar-quoted string holding `;`, or a plain string with a backslash before a quote (which a
 server with `standard_conforming_strings` off reads as an escape).
 
-`db-migration-scan` is the one place SQL is read ([`scan/`](scan)). It reads each statement's text, not the database: a
+`db-migration-scan` is the one place SQL is read ([`internal/scan/`](internal/scan)). It reads each statement's text, not the database: a
 trigger or a column default already there runs on an insert the list calls harmless. Only each statement's kind leaves
 the runner (`table`, `drop-column`, the migration's version): never the SQL, never the connection Flyway prints.
 
@@ -85,7 +85,7 @@ clearance gate test --kind pack.json --input description.json      # tier 3: db:
 
 ## Run it
 
-The scenarios of the CI job are a test, [`e2e_test.go`](e2e_test.go): `DBMIG_E2E=1 go test ./examples/gates/db-migration/`
+The scenarios of the CI job are a test, [`e2e_test.go`](e2e_test.go): `DBMIG_E2E=1 go test ./examples/gates/db-migration/...`
 builds the binaries, signs the pack with a throwaway key of its own, starts `clearance core --memory`, and puts both
 gates through the scenarios with a script standing in for Flyway and PostgreSQL. CI
 ([`.github/workflows/db-migration-gate.yaml`](../../../.github/workflows/db-migration-gate.yaml)) runs the same
@@ -103,7 +103,7 @@ scenarios with real Flyway on a PostgreSQL in a kind cluster, with the pack sign
 ## In your own pipeline
 
 1. Copy this directory. Rename the kind (`com.example.db-migration`, in `pack.json`, `mkpack/main.go`, `gate.yaml` and
-   `dbgate`) under your own reverse-DNS name, regenerate the pack, and sign it
+   `internal/dbgate`) under your own reverse-DNS name, regenerate the pack, and sign it
    ([docs/change-description.md](../../../docs/change-description.md#signing-a-pack)). Give it to your Clearance admin
    (`CLEARANCE_KIND_PACKS`, `CLEARANCE_KIND_SIGNERS`): a gate never brings its own rules, and a change of a kind the core
    has not loaded is refused.
