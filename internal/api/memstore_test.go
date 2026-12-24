@@ -132,7 +132,7 @@ func (m *memStore) sees(r Record, v *Viewer, owners map[string]string) bool {
 
 func (m *memStore) matches(r Record, f EvidenceFilter) bool {
 	for field, want := range map[string]string{"task_id": f.Task, "session": f.Session, "agent": f.Agent,
-		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App} {
+		"tool": f.Tool, "principal": f.Principal, "decision": f.Decision, "rule": f.Rule, "app": f.App, "trace_id": f.Trace} {
 		if want == "" {
 			continue
 		}

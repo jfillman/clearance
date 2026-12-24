@@ -90,7 +90,7 @@ func (b *q) evidenceScope(v *Viewer) string {
 
 func (b *q) evidenceFilter(f EvidenceFilter) {
 	for _, c := range []struct{ field, v string }{{"task_id", f.Task}, {"session", f.Session}, {"agent", f.Agent},
-		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}} {
+		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace}} {
 		b.eq("e.record->>'"+c.field+"'", c.v)
 	}
 	if f.Installation != "" {

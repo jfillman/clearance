@@ -32,6 +32,7 @@ type Config struct {
 	MaxBodyBytes     int64         // CLEARANCE_WEB_MAX_BODY_BYTES: request body limit
 	MaxResponseBytes int64         // CLEARANCE_WEB_MAX_RESPONSE_BYTES: non-stream answer limit
 	RequestTimeout   time.Duration // CLEARANCE_WEB_REQUEST_TIMEOUT: deadline of a non-stream forwarded call
+	CAFile           string        // CLEARANCE_CA_FILE: extra root certificates (PEM) for https calls to the core and the api only
 	TLSCertFile      string        // CLEARANCE_WEB_TLS_CERT: serve TLS here (else a gateway terminates it)
 	TLSKeyFile       string        // CLEARANCE_WEB_TLS_KEY
 }
@@ -46,7 +47,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		Issuer: getenv("CLEARANCE_WEB_ISSUER"), ClientID: getenv("CLEARANCE_WEB_CLIENT_ID"),
 		ClientSecretFile: getenv("CLEARANCE_WEB_CLIENT_SECRET_FILE"), UpstreamAudience: getenv("CLEARANCE_WEB_UPSTREAM_AUDIENCE"),
 		APIURL: getenv("CLEARANCE_WEB_API_URL"), CoreURL: getenv("CLEARANCE_WEB_CORE_URL"),
-		GatewayURL:  getenv("CLEARANCE_WEB_GATEWAY_URL"),
+		GatewayURL: getenv("CLEARANCE_WEB_GATEWAY_URL"), CAFile: getenv("CLEARANCE_CA_FILE"),
 		TLSCertFile: getenv("CLEARANCE_WEB_TLS_CERT"), TLSKeyFile: getenv("CLEARANCE_WEB_TLS_KEY"),
 	}
 	var errs []error
