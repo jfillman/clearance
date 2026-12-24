@@ -53,9 +53,26 @@ func lastRecord(t *testing.T, f *fixture, tool string) store.Record {
 	return recs[len(recs)-1]
 }
 
+// clearFully clears a held change by people until it is cleared (CF-45: only a cleared change's model ran).
+func clearFully(t *testing.T, f *fixture, id string) {
+	t.Helper()
+	for _, who := range []string{"erin", "fay", "root"} {
+		if f.get(t, id).State == gate.StateCleared {
+			return
+		}
+		if _, err := f.svc.Clear(f.ctx, principals[who], id, ""); err != nil {
+			t.Fatalf("clear %s as %s: %v", id, who, err)
+		}
+	}
+	if st := f.get(t, id).State; st != gate.StateCleared {
+		t.Fatalf("%s is %s after every clear", id, st)
+	}
+}
+
 func TestAPluginModelChangeNamesTheLastRegisteredModel(t *testing.T) {
 	f := newGate(t)
 	v2 := f.register(t, "ci", pluginModel(1, "s3://models/llama/v2", "", ""))
+	clearFully(t, f, v2.ID)
 	v3 := f.register(t, "ci", pluginModel(2, "s3://models/llama/v3", "", ""))
 	got := modelReason(t, v3.Reasons)
 	want := `model changed from "s3://models/llama/v2" to "s3://models/llama/v3" (` + storageURI + `; from the model last registered, ` + v2.ID + ")"
@@ -234,6 +251,7 @@ func TestTheSchemaAcceptsTheModelMembers(t *testing.T) {
 func TestOnlyAnAdmittedPushedRegistrationOfTheObjectIsRead(t *testing.T) {
 	f := newGate(t)
 	v1 := f.register(t, "ci", pluginModel(1, "s3://models/llama/v1", "", ""))
+	clearFully(t, f, v1.ID)
 	// a pull request's check of the same object, at v8
 	o := inferenceService(nil, []any{map[string]any{"field": storageURI, "from": "", "to": "s3://models/llama/v8"}})
 	o["op"] = "added"
@@ -255,4 +273,50 @@ func TestOnlyAnAdmittedPushedRegistrationOfTheObjectIsRead(t *testing.T) {
 	if !strings.Contains(got, want) {
 		t.Fatalf("reason %q, want %q", got, want)
 	}
+}
+
+// CF-45: a held model change names only a model that ran. v2 is cleared; v4 is held and then denied, or held and then
+// superseded: neither ran, so v5 says "from v2". A cleared v3 that a later head superseded did run, and is named.
+func TestAHeldModelChangeNamesOnlyAModelThatRan(t *testing.T) {
+	for _, end := range []string{"denied", "superseded"} {
+		t.Run(end, func(t *testing.T) {
+			f := newGate(t)
+			v2 := f.register(t, "ci", pluginModel(1, "s3://models/llama/v2", "", ""))
+			clearFully(t, f, v2.ID)
+			v4 := f.register(t, "ci", pluginModel(2, "s3://models/llama/v4", "", ""))
+			if v4.State != gate.StateHolding {
+				t.Fatalf("v4 is %s", v4.State)
+			}
+			if end == "denied" {
+				if _, err := f.svc.Deny(f.ctx, principals["erin"], v4.ID, "no", ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v5 := f.register(t, "ci", pluginModel(3, "s3://models/llama/v5", "", "")) // supersedes v4 if it still holds
+			if st := f.get(t, v4.ID).State; st != end {
+				t.Fatalf("v4 is %s, want %s", st, end)
+			}
+			got := modelReason(t, v5.Reasons)
+			want := `model changed from "s3://models/llama/v2" to "s3://models/llama/v5" (` + storageURI + `; from the model last registered, ` + v2.ID + ")"
+			if !strings.Contains(got, want) {
+				t.Fatalf("reason %q, want %q", got, want)
+			}
+		})
+	}
+	t.Run("cleared then superseded", func(t *testing.T) {
+		f := newGate(t)
+		v2 := f.register(t, "ci", pluginModel(1, "s3://models/llama/v2", "", ""))
+		clearFully(t, f, v2.ID)
+		v3 := f.register(t, "ci", pluginModel(2, "s3://models/llama/v3", "", ""))
+		clearFully(t, f, v3.ID)
+		v4 := f.register(t, "ci", pluginModel(3, "s3://models/llama/v4", "", ""))
+		if st := f.get(t, v3.ID).State; st != gate.StateSuperseded {
+			t.Fatalf("v3 is %s", st)
+		}
+		got := modelReason(t, v4.Reasons)
+		want := `model changed from "s3://models/llama/v3" to "s3://models/llama/v4" (` + storageURI + `; from the model last registered, ` + v3.ID + ")"
+		if !strings.Contains(got, want) {
+			t.Fatalf("reason %q, want %q", got, want)
+		}
+	})
 }

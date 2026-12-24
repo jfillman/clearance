@@ -38,6 +38,35 @@
       },
       "additionalProperties": false
     },
+    "aws": {
+      "type": "object",
+      "description": "The AWS roles (values.yaml; docs/observe-aws.md).",
+      "properties": {
+        "reader": {
+          "type": "object",
+          "description": "Beta. A role in the observed account, assumed with aws.roleARN's session. externalId is required with it.",
+          "properties": {
+            "roleARN": {"type": "string"},
+            "externalId": {"type": "string"}
+          },
+          "additionalProperties": false
+        },
+        "trailReader": {
+          "type": "object",
+          "description": "Beta. A role in the logging account, assumed the same way, instead of aws.trailRoleARN.",
+          "properties": {
+            "roleARN": {"type": "string"},
+            "externalId": {"type": "string"}
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "ruleRegions": {
+      "type": "array",
+      "description": "Beta. The regions that hold the rules and an AWS Config recorder. Empty: region alone.",
+      "items": {"type": "string", "minLength": 1}
+    },
     "podSecurity": {
       "type": "object",
       "description": "Pod and container user IDs. fixed (default): uid and gid 65532. platform: runAsUser, runAsGroup and fsGroup omitted so the platform (OpenShift restricted-v2 SCC) assigns them.",

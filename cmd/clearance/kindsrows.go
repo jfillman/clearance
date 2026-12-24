@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -281,10 +282,8 @@ func gateInit(_ context.Context, args []string, stdout, stderr io.Writer) int {
 			return fail("%s: %v", path, err)
 		}
 		base := slug(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
-		for _, s := range read {
-			if s.base == base {
-				base = fmt.Sprintf("%s-%d", base, i+1)
-			}
+		for n, stem := i+1, base; slices.ContainsFunc(read, func(s sample) bool { return s.base == base }); n++ {
+			base = fmt.Sprintf("%s-%d", stem, n)
 		}
 		read = append(read, sample{base, items})
 	}
@@ -467,7 +466,7 @@ func readSample(path string, raw []byte, format string) (any, error) {
 	if err := dec.Decode(&v); err != nil || dec.Decode(&struct{}{}) != io.EOF {
 		return nil, fmt.Errorf("%s is not one JSON document (gate init reads the tool's JSON output, or YAML in a .yaml file)", path)
 	}
-	return v, nil
+	return presets.Normalize(v)
 }
 
 // relativeTo is path as the gate config in dir names it: relative to dir, slash-separated (absolute when the two are

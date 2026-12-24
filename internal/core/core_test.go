@@ -1,12 +1,17 @@
 package core
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/tlsutil"
 	"github.com/jfillman/clearance/internal/tlsutil/tlstest"
 	"github.com/jfillman/clearance/internal/vocab/vocabtest"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -303,5 +308,37 @@ func TestACoreWhoseClientCAFileCannotBeUsedDoesNotStart(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("%s: the core started with an unusable client CA file", name)
 		}
+	}
+}
+
+// OC-3: the business key needs the HMAC key, of at least 32 bytes.
+func TestTheCorrelationHMACKeySetting(t *testing.T) {
+	dir := t.TempDir()
+	file := func(n int) string {
+		p := filepath.Join(dir, fmt.Sprint(n))
+		if err := os.WriteFile(p, bytes.Repeat([]byte("k"), n), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	base := map[string]string{"CLEARANCE_DSN": "postgres://x", "CLEARANCE_CORRELATION_BUSINESS_KEY": "ticket"}
+	with := func(path string) (Config, error) {
+		m := maps.Clone(base)
+		m["CLEARANCE_CORRELATION_HMAC_KEY_FILE"] = path
+		return FromEnv(env(m))
+	}
+	_, err := with("")
+	if !errors.Is(err, correlation.ErrNoKey) || !strings.Contains(err.Error(), "CLEARANCE_CORRELATION_BUSINESS_KEY") ||
+		!strings.Contains(err.Error(), "CLEARANCE_CORRELATION_HMAC_KEY_FILE") {
+		t.Errorf("no key: %v", err)
+	}
+	for _, p := range []string{file(31), filepath.Join(dir, "absent")} {
+		if _, err := with(p); err == nil || !strings.Contains(err.Error(), "CLEARANCE_CORRELATION_HMAC_KEY_FILE") {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	cfg, err := with(file(32))
+	if err != nil || len(cfg.CorrelationHMACKey) != 32 {
+		t.Fatalf("%d %v", len(cfg.CorrelationHMACKey), err)
 	}
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/ledger"
+	"github.com/jfillman/clearance/internal/observe"
 	"github.com/jfillman/clearance/internal/store"
 )
 
@@ -26,8 +27,9 @@ const (
 
 // carry picks the records the packet carries in full: every record from the first to the last in the window (so the
 // chain's prev_hash links between them can be rechecked), and, beside them, the records outside that range the
-// packet's statements read (the last health record before the window of each feed, and the assessments,
-// resolutions and verifications of the window's observations), so a verifier can rebuild the coverage statement from the file alone.
+// packet's statements read (the last health record before the window of each feed, an earlier dated one that a record
+// of the window directly follows, the core's flips still in force, and the assessments, resolutions and verifications
+// of the window's observations), so a verifier can rebuild the coverage statement from the file alone.
 func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	seqs := map[int64]bool{}
 	if lo >= 0 {
@@ -36,6 +38,8 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 		}
 	}
 	lastHealth := map[string]int64{}
+	health := map[string][]Record{} // by scope: the health records a statement is built from
+	previous := map[string]int64{}  // by feed: the newest of those read so far
 	for _, r := range b.c.records {
 		tool, seq := str(r, "tool"), seqOf(r)
 		if !isObserved(tool) || !b.scopeWanted(str(r, "scope")) {
@@ -46,8 +50,23 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 		}
 		switch tool {
 		case evidence.KindHealth:
+			sc, source := str(r, "scope"), str(obj(r, "source"), "name")
+			feed := sc + "\x00" + source
+			if b.ts(r) < b.to {
+				health[sc] = append(health[sc], r)
+				if source != "" && obj(r, "health") != nil { // a record the statement reads
+					// A state holds up to the time of the next record by seq, which is not always the next by time: the one
+					// before a record of the window is read from the window's start even when a later one is dated before it.
+					// Records dated before the window need no such rule: up to the last of them the span they cover lies before
+					// the window, and no statement reads it.
+					if p, ok := previous[feed]; ok && b.ts(r) >= b.from && b.ts(b.c.records[p]) < b.from {
+						seqs[p] = true
+					}
+					previous[feed] = seq
+				}
+			}
 			if b.ts(r) < b.from {
-				lastHealth[str(r, "scope")+"\x00"+str(obj(r, "source"), "name")] = seq
+				lastHealth[feed] = seq
 			}
 		case evidence.KindAssessment, evidence.KindResolution, evidence.KindVerification:
 			if a, ok := aboutSeq(r); ok && b.inWin[a] {
@@ -60,6 +79,12 @@ func (b *builder) carry(ctx context.Context, res *Result, lo, hi int64) {
 	}
 	for s := range b.extra {
 		seqs[s] = true
+	}
+	// A flip the core wrote holds until the collector reports healthy, however many records come in between.
+	for _, h := range health {
+		for _, s := range observe.FlipRecords(h, func(seq int64) bool { return seqs[seq] }) {
+			seqs[s] = true
+		}
 	}
 	order := make([]int64, 0, len(seqs))
 	for s := range seqs {
@@ -81,6 +106,9 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 	v := Verification{Records: FileRecords, Ledger: b.ls.Ledger}
 	v.Chain = fmt.Sprintf("The job read and verified the chain from genesis: %d records, head %s. Every stored record is carried in %s as it was hashed, so its hash can be recomputed.",
 		b.c.head.Count, b.c.head.Head, FileRecords)
+	if b.stream != nil {
+		v.Chain = b.streamChainWords()
+	}
 	l := &v.Ledger
 	for _, r := range res.Records {
 		if b.ls.assurance(seqOf(r)) == store.AssuranceCheckpointed {
@@ -127,6 +155,10 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 		if c.Attestation == nil || !isChangeID(c.ID) {
 			continue
 		}
+		if b.stream != nil { // the same change id in this install's store is another install's change
+			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
+			continue
+		}
 		at, err := b.r.Attestation(ctx, c.ID)
 		if err != nil || len(at.Bundle) == 0 {
 			v.AttestationsMissing = append(v.AttestationsMissing, c.ID)
@@ -140,7 +172,11 @@ func (b *builder) verification(ctx context.Context, pk *Packet, res *Result) {
 	if v.Attestations > 0 || len(v.AttestationsMissing) > 0 {
 		v.AttestationDir = DirAttestations
 	}
-	v.Statement = b.verificationWords(v, len(res.Records))
+	if b.stream != nil {
+		v.Statement = b.streamVerificationWords(v, len(res.Records))
+	} else {
+		v.Statement = b.verificationWords(v, len(res.Records))
+	}
 	pk.Verification = v
 }
 

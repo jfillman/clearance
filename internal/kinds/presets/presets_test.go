@@ -109,6 +109,11 @@ func TestAPresetRefusesWhatItCannotRead(t *testing.T) {
 		"no type":           {Map{Preset: Operations, Op: "create"}, []any{map[string]any{"id": "1"}}},
 		"an empty id":       {Map{Preset: Operations, Op: "create"}, []any{map[string]any{"type": "t", "id": ""}}},
 		"an object id":      {Map{Preset: Operations, Op: "create"}, []any{map[string]any{"type": "t", "id": map[string]any{}}}},
+		"where: no member":  {Map{Preset: Operations, Op: "create", Where: map[string]string{"state": ""}}, []any{map[string]any{"type": "t", "id": "1"}}},
+		"where: another":    {Map{Preset: Operations, Op: "create", Where: map[string]string{"state": "Pending"}}, []any{map[string]any{"type": "t", "id": "1"}}},
+		"where: no parent":  {Map{Preset: Operations, Op: "create", Where: map[string]string{"meta.state": "Pending"}}, []any{map[string]any{"type": "t", "id": "1"}}},
+		"where: null":       {Map{Preset: Operations, Op: "create", Where: map[string]string{"state": ""}}, []any{map[string]any{"type": "t", "id": "1", "state": nil}}},
+		"where: an object":  {Map{Preset: Operations, Op: "create", Where: map[string]string{"state": "Pending"}}, []any{map[string]any{"type": "t", "id": "1", "state": map[string]any{}}}},
 		"neither side":      {Map{Preset: Diff}, []any{map[string]any{"type": "t", "id": "1"}}},
 		"not an object":     {Map{Preset: Operations, Op: "create"}, []any{"x"}},
 		"an unknown preset": {Map{Preset: "rows"}, nil},
@@ -124,6 +129,20 @@ func TestAPresetRefusesWhatItCannotRead(t *testing.T) {
 	items, err := Map{Preset: Operations}.Items([]any{map[string]any{"type": "t", "id": "1", "action": "no-op"}})
 	if err != nil || len(items) != 0 {
 		t.Fatalf("a no-op: %v %v", items, err)
+	}
+	// where compares a string, a number or a boolean as text; an element of another value is not an item.
+	for _, tc := range []struct {
+		want    string
+		yes, no any
+	}{{"true", true, false}, {"1", json.Number("1"), int64(2)}, {"1", json.Number("1.0"), "1.0"},
+		{"1000000", float64(1000000), float64(1000001)}, {"1000000", json.Number("1e6"), int64(1000001)},
+		{"9007199254740993", int64(9007199254740993), int64(9007199254740992)},
+		{"12345678901234567890", float64(12345678901234567890), int64(1)}, {"", "", "x"}} {
+		items, err := Map{Preset: Operations, Op: "create", Where: map[string]string{"pending": tc.want}}.Items([]any{
+			map[string]any{"type": "t", "id": "yes", "pending": tc.yes}, map[string]any{"type": "t", "id": "no", "pending": tc.no}})
+		if err != nil || len(items) != 1 || items[0].ID != "yes" {
+			t.Errorf("where pending %q: %v %v", tc.want, items, err)
+		}
 	}
 	// Propose refuses a sample with no list, and one with no action and no pending state.
 	for name, v := range map[string]any{
@@ -154,6 +173,10 @@ func TestProposeOnObjectsAndPartlyEmptyIDs(t *testing.T) {
 	}
 	if got := ops(items); !slices.Equal(got, []string{"update v1/ConfigMap web/web-config", "update rbac.authorization.k8s.io/v1/ClusterRole reader"}) {
 		t.Fatalf("%v (%+v)", got, p.Map)
+	}
+	// A sample with no namespace: the map still reads one, so two objects of one name in two namespaces are two items.
+	if p, err = Propose(objs[1:]); err != nil || !slices.Equal(p.Map.ID, []string{"metadata.namespace", "metadata.name"}) {
+		t.Fatalf("%v %+v", err, p.Map)
 	}
 	migrations := map[string]any{"migrations": []any{
 		map[string]any{"category": "Versioned", "version": "1", "type": "SQL", "state": "Pending", "filepath": "V1__a.sql"},

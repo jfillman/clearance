@@ -84,7 +84,7 @@ installed() {
 }
 
 up() {
-  local engine="${CONTAINER_ENGINE:-}" t log_vkey witness_cosig pw image
+  local engine="${CONTAINER_ENGINE:-}" t log_vkey witness_cosig pw image existing=""
   step "checking the tools"
   if [ -z "$engine" ]; then if command -v docker > /dev/null; then engine=docker; else engine=podman; fi; fi
   for t in "$engine" kind kubectl helm go curl; do command -v "$t" > /dev/null || die "$t is not on PATH"; done
@@ -96,6 +96,7 @@ up() {
   step "the kind cluster $cluster"
   if [ -n "$(kind get nodes --name "$cluster" 2> /dev/null)" ]; then
     echo "it exists: reusing it"
+    existing=1
   else
     rm -f "$work/seen.json" # checkpoints of an earlier cluster's log are not this one's
     kubectl config current-context > "$work/previous-context" 2> /dev/null || : > "$work/previous-context"
@@ -183,6 +184,16 @@ Y
     --set image.repository=localhost/clearance --set image.tag="$tag" --set image.pullPolicy=Never \
     --set extauthz.image.repository=localhost/clearance-extauthz --set extauthz.image.tag="$tag" \
     --wait --timeout 5m > /dev/null
+
+  if [ -n "$existing" ]; then
+    # The images were built again under the same tag, so the charts changed nothing in the pods: start them again.
+    for t in "$ns/clearance-core" "$ns/clearance-api" "$ns/clearance-extauthz" "$ns_witness/clearance-witness"; do
+      k -n "${t%/*}" rollout restart "deploy/${t#*/}" > /dev/null
+    done
+    for t in "$ns/clearance-core" "$ns/clearance-api" "$ns/clearance-extauthz" "$ns_witness/clearance-witness"; do
+      k -n "${t%/*}" rollout status "deploy/${t#*/}" --timeout=300s
+    done
+  fi
 
   step "agentgateway in front of a sample MCP server"
   k -n "$ns_demo" create serviceaccount auditor --dry-run=client -o yaml | k apply -f - > /dev/null
