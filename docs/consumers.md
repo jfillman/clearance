@@ -126,6 +126,9 @@ Three words. They say what a release will not change under you.
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
   this release; it may change in a minor release with a CHANGELOG entry until it is promoted to Stable.
+- The `record-reader` role (new in this release; [clearance-api.md](clearance-api.md#the-record-reader-role-beta)):
+  `CLEARANCE_API_RECORD_READERS`, the chart value `api.recordReaders` (Beta, unlike the chart values above) and the
+  `id: <seq>` line a record stream begins with.
 - The Argo CD glob engine setting: the plugin sidecar's `CLEARANCE_ARGOCD_GLOB` (`3.5` default, or `3.6`). The agent
   chart's `argocd.globEngine`, which renders it into the sidecar patch, is a new values key and follows the Stable
   chart-values rule above like every other key; only the sidecar setting is Beta
