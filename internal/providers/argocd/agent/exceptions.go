@@ -173,7 +173,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 
 // optedInNamespaces is the destination namespaces of the Applications that ask for protection (the annotation or the
 // gate rule) and may have it, limited to the in-cluster ones the agent is configured for: each with the Application a
-// finding there is attributed to (the first by key whose environment is known; else the first, and the scan waits). With a gate rule configured and none
+// finding there is attributed to (the smallest key whose environment is known; else the smallest key, and the scan waits). With a gate rule configured and none
 // loaded, a rule-gated Application would read as ungated and its namespace would drop out: that is a failed read.
 func (a *Agent) optedInNamespaces(ctx context.Context) (map[string]appClass, error) {
 	if a.cfg.OptIn.Rule.File != "" && a.currentRule() == nil {
@@ -192,7 +192,10 @@ func (a *Agent) optedInNamespaces(ctx context.Context) (map[string]appClass, err
 			if !inCluster(c.app) {
 				continue
 			}
-			if prev, ok := out[ns]; !ok || (!prev.envKnown() && c.envKnown()) {
+			prev, ok := out[ns]
+			// Prefer an Application whose environment is resolved, then the smaller key, so the pick does not
+			// depend on the order ListApplications returned.
+			if !ok || (!prev.envKnown() && c.envKnown()) || (prev.envKnown() == c.envKnown() && c.key() < prev.key()) {
 				out[ns] = c
 			}
 		}

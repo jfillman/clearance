@@ -572,7 +572,7 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
   now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
   the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
 
-## 0.76.0: an opted-in namespace is reported on before its first clear
+## 0.77.0: an opted-in namespace is reported on before its first clear
 
 With the opt-in on, the Argo CD agent's exception scan now watches every in-cluster namespace an Application opts into (the
 annotation or the gate rule) that the agent is configured for, from the opt-in, not only from the namespace's first clear. The
