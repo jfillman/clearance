@@ -212,6 +212,7 @@ unset, so the core's default applies. Lists are joined with commas.
 | `gate.modelRoutes` | `MODEL_ROUTES` | `alias=upstream` pairs a definition release may name. |
 | `gate.runtimeImagesExtra` | `RUNTIME_IMAGES_EXTRA` | Globs a definition's `runtime.image` may match. |
 | `gate.protectedEnvironments` | `CLEARANCE_PROTECTED_ENVIRONMENTS` | `[<kind glob>:]<cluster glob>/<env glob>` entries the gate protects. **Empty: every environment is protected** (fail closed); a change anywhere else is cleared at tier 0 (`unprotected`) and recorded ([gate.md](https://docs.clearancehq.dev/gate/exceptions.md#protected-environments)). |
+| `gate.requireVerifiedApplyPath` | `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` | *Experimental (SDK-10).* `[<kind glob>:]<cluster glob>/<env glob>` entries where a registration at tier 2 and above must show a verified apply path, or is refused `DG-APPLY-PATH`. Empty: required nowhere ([cli-gate.md](https://docs.clearancehq.dev/cli-gate.md#the-apply-path)). |
 | `gate.kindPacks` | `CLEARANCE_KIND_PACKS` | Signed kind packs to load: file paths (bundle at `<file>.sigstore.json`) or `source:<name>` ([change-description.md](https://docs.clearancehq.dev/change-description.md#kind-packs-sdk-2-beta)). Empty: only the built-in kinds. Needs `gate.kindSigners`. Beta. |
 | `gate.kindSigners` | `CLEARANCE_KIND_SIGNERS` | Who may sign a kind pack: `{publicKeyFile}` or `{identity, issuer}` entries, matched exactly. |
 | `gate.kindTrustedRoot` | `CLEARANCE_KIND_TRUSTED_ROOT` | A Sigstore `trusted-root.json` path, for keyless signers. |

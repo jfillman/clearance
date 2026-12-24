@@ -2086,6 +2086,16 @@ Full page: https://docs.clearancehq.dev/e/DF-TRIPWIRE.md
 
 ---
 
+# DG-APPLY-PATH
+
+Source: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md (depth 3)
+
+The target requires a verified apply path at tier 2 and above, and the change does not show one.
+
+Full page: https://docs.clearancehq.dev/e/DG-APPLY-PATH.md
+
+---
+
 # DG-APPROVER-AUTOMATION
 
 Source: https://docs.clearancehq.dev/e/DG-APPROVER-AUTOMATION.md (depth 3)

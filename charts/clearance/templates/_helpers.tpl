@@ -363,6 +363,10 @@ needs no cluster-scoped object; an explicit true with jwks is refused so the gra
 - name: CLEARANCE_PROTECTED_ENVIRONMENTS
   value: {{ include "clearance.csv" . | quote }}
 {{- end }}
+{{- with .Values.gate.requireVerifiedApplyPath }}
+- name: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
+  value: {{ include "clearance.csv" . | quote }}
+{{- end }}
 {{- with .Values.gate.breakglassMaxTTL }}
 - name: CLEARANCE_BREAKGLASS_MAX_TTL
   value: {{ . | quote }}
