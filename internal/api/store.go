@@ -23,6 +23,8 @@ const (
 // EvidenceFilter is the evidence list's and counts' filters; "" is unset.
 type EvidenceFilter struct {
 	Task, Session, Agent, Tool, Principal, Decision, Rule, App string
+	// Trace keeps the records whose claimed trace_id is it (OC-1; 32 lowercase hex).
+	Trace string
 	// Installation keeps the records of one GitHub App installation (principal app:<id>).
 	Installation string
 	// Coverage keeps the records whose coverage is one of these states (evidence.Coverage); empty is every record.

@@ -110,6 +110,9 @@ type Options struct {
 	// AuthzenPublicURL is the https base URL (no path) GET /.well-known/authzen-configuration names as the PDP
 	// (CLEARANCE_AUTHZEN_PUBLIC_URL). Empty: the route answers 404. It is never taken from a request.
 	AuthzenPublicURL string
+	// CorrelationBusinessKey is the one baggage key (CLEARANCE_CORRELATION_BUSINESS_KEY, core.correlation.businessKey)
+	// whose value an evaluation's record keeps as business_ref (OC-1). Empty (the default): no baggage is read.
+	CorrelationBusinessKey string
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
