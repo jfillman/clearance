@@ -1,0 +1,26 @@
+name: traefik-hub-conformance
+# GW-4's Traefik Hub half, run on demand only: Hub needs a licence token (repository secret TRAEFIK_HUB_TOKEN). This is
+# the place for it, not the test: without the secret the job says it was skipped, and with it the job fails until the
+# test is written, so that it can never report a pass it did not make.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  traefik-hub-conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TRAEFIK_HUB_TOKEN: ${{ secrets.TRAEFIK_HUB_TOKEN }}
+    steps:
+      - name: skip without a licence token
+        if: env.TRAEFIK_HUB_TOKEN == ''
+        run: |
+          msg="Skipped: the repository secret TRAEFIK_HUB_TOKEN is not set, so nothing was tested against Traefik Hub."
+          echo "::notice::$msg"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+      - name: the Traefik Hub test is not written yet
+        if: env.TRAEFIK_HUB_TOKEN != ''
+        run: |
+          echo "::error::TRAEFIK_HUB_TOKEN is set, but the Traefik Hub conformance test is not written yet (GW-4)."
+          exit 1

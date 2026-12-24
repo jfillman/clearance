@@ -1,0 +1,30 @@
+# agentgateway's own configuration (standalone mode): one MCP backend (the sample server), with every request on the
+# route checked over ext_authz (gRPC) by clearance-extauthz, and denied when the check cannot be made.
+# ${EXTAUTHZ} is the adapter's Service address (run.sh).
+binds:
+  - port: 3000
+    listeners:
+      - routes:
+          - backends:
+              - mcp:
+                  targets:
+                    - name: sample
+                      mcp:
+                        host: http://sample-mcp.clearance-gw4.svc:8000/mcp
+            policies:
+              extAuthz:
+                host: ${EXTAUTHZ}
+                failureMode: deny
+                # Above the adapter's own limit (extauthz.timeout, 2s), so that a slow or missing core is answered by the
+                # adapter, with its reason; agentgateway's default is also 2s, which would win the race.
+                policies:
+                  http:
+                    requestTimeout: 3s
+                protocol:
+                  grpc:
+                    context:
+                      # The agent's identity, set by the gateway's own configuration, so a client cannot choose it.
+                      clearance.agent: spiffe://cluster.local/ns/agents/sa/demo-agent
+                includeRequestBody:
+                  maxRequestBytes: 65536
+                  allowPartialMessage: true
