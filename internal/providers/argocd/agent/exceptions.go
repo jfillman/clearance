@@ -29,8 +29,8 @@ type finding struct {
 	detail string
 }
 
-// ScanExceptions is one pass of the exception loop: it compares the objects of every protected namespace with that
-// namespace's grants and posts a deploy.exception for each object no grant covers, once per finding (the state keeps
+// ScanExceptions is one pass of the exception loop: it compares the objects of every protected namespace (and, with the
+// opt-in on, of every namespace an Application opts into, labelled yet or not) with that namespace's grants and posts a deploy.exception for each object no grant covers, once per finding (the state keeps
 // what was reported; a finding that goes away is forgotten, so it is reported again if it comes back). A scan that
 // could not read everything forgets nothing.
 func (a *Agent) ScanExceptions(ctx context.Context) error {
@@ -46,23 +46,46 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 	if werr != nil { // the core tags a report in a window itself; this only adds the window to the detail
 		a.log.Warn("break-glass windows not read", "err", werr)
 	}
-	names := make([]string, 0, len(nss))
+	complete := true
+	// With the opt-in on, a namespace an Application opts into is watched from the opt-in, not from its first clear: the
+	// label (and so admission) still waits for the merged grant, only the report starts earlier. A failed read leaves the
+	// scan to the labelled namespaces and forgets nothing.
+	var optedIn map[string]appClass
+	if a.cfg.OptIn.Enabled {
+		var oerr error
+		if optedIn, oerr = a.optedInNamespaces(ctx); oerr != nil {
+			a.log.Warn("the opted-in namespaces not read: only the labelled ones are scanned this pass", "err", oerr)
+			complete = false
+		}
+	}
+	names := make([]string, 0, len(nss)+len(optedIn))
 	for ns := range nss {
 		names = append(names, ns)
 	}
+	for ns := range optedIn {
+		if _, labelled := nss[ns]; !labelled {
+			names = append(names, ns)
+		}
+	}
 	sort.Strings(names)
 	seen := map[string]bool{}
-	complete := true
 	var errs []error
 	for _, ns := range names {
 		idx, app := grantIndex(grants, ns, a.now())
+		labels, labelled := nss[ns]
+		env := labels[LabelEnvironment]
+		note := ""
+		if !labelled { // opted in, not labelled yet: the intent's Application says who it is for
+			c := optedIn[ns]
+			app, env = c.gateApp, c.env
+			note = "; namespace " + ns + " is opted in and has no clear yet (it is not labelled protected, so the write was not refused)"
+		}
 		if app == "" {
-			app = nss[ns][LabelApp]
+			app = labels[LabelApp]
 		}
 		if app == "" {
 			app = ns
 		}
-		env := nss[ns][LabelEnvironment]
 		if env == "" {
 			env = a.cfg.Environment
 		}
@@ -79,6 +102,7 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 					continue
 				}
 				if f := judge(o, idx, a.extraGateKeys()...); f != nil {
+					f.detail += note
 					found = append(found, *f)
 				}
 			}
@@ -121,6 +145,35 @@ func (a *Agent) ScanExceptions(ctx context.Context) error {
 		a.mu.Unlock()
 	}
 	return errors.Join(errs...)
+}
+
+// optedInNamespaces is the destination namespaces of the Applications that ask for protection (the annotation or the
+// gate rule) and may have it, limited to the in-cluster ones the agent is configured for: each with the Application a
+// finding there is attributed to (the first by key whose environment is known). With a gate rule configured and none
+// loaded, a rule-gated Application would read as ungated and its namespace would drop out: that is a failed read.
+func (a *Agent) optedInNamespaces(ctx context.Context) (map[string]appClass, error) {
+	if a.cfg.OptIn.Rule.File != "" && a.currentRule() == nil {
+		return nil, errors.New("the gate rule is configured and not loaded")
+	}
+	v, err := a.optInView(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing the Applications: %w", err)
+	}
+	out := map[string]appClass{}
+	for ns, cs := range v.intent {
+		if !a.configured(ns) {
+			continue
+		}
+		for _, c := range cs {
+			if !inCluster(c.app) {
+				continue
+			}
+			if prev, ok := out[ns]; !ok || (prev.envErr != nil && c.envErr == nil) {
+				out[ns] = c
+			}
+		}
+	}
+	return out, nil
 }
 
 func fingerprint(f finding) string {
