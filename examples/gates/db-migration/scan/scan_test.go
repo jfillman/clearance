@@ -247,6 +247,26 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
+		env string
+		ok  bool
+	}{
+		{"JAVA_ARGS=-Duser.home=/s3cret", false},
+		{"CLASSPATH=/s3cret/x.jar", false},
+		{"JAVA_TOOL_OPTIONS=-javaagent:/s3cret/x.jar", false},
+		{"JDK_JAVA_OPTIONS=-Duser.home=/s3cret", false},
+		{"_JAVA_OPTIONS=-Duser.home=/s3cret", false},
+		{"CLASSPATH=", true},
+		{"JAVA_HOME=/opt/java", true},
+	} {
+		err := CheckSetup([]string{tc.env}, nil, "no-such-flyway")
+		name, _, _ := strings.Cut(tc.env, "=")
+		if (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.env, err)
+		} else if err != nil && (!strings.Contains(err.Error(), name+" is set") || strings.Contains(err.Error(), "s3cret")) {
+			t.Errorf("%s: the refusal must name the variable and not its value: %v", tc.env, err)
+		}
+	}
+	for _, tc := range []struct {
 		conf string
 		ok   bool
 	}{

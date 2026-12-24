@@ -49,7 +49,8 @@ Flyway can run SQL that is in no migration, so the gate refuses what it does not
   (`afterMigrate.sql`), subdirectories, links, script configuration, undo, baseline or non-SQL migrations;
 - no file holds `${` (a placeholder, filled with SQL the gate has not read);
 - the only `FLYWAY_*` variables are `FLYWAY_URL`, `FLYWAY_USER`, `FLYWAY_PASSWORD` and `FLYWAY_CONNECT_RETRIES` (so no
-  `initSql`, locations or callbacks). In the home directory (`$HOME` and the
+  `initSql`, locations or callbacks), and `JAVA_ARGS`, `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` and
+  `_JAVA_OPTIONS` are not set. In the home directory (`$HOME` and the
   account's, which Java uses) and in the installation's `conf/` there is no `flyway.toml` or `flyway.user.toml`, and a
   `flyway.conf` may hold only blank lines and `#` comments (Flyway 8 and 9, which this gate does not support, ship one
   that sets `flyway.locations` and is refused). The `flyway` command is the installation's own launcher or a link to it,
@@ -57,6 +58,9 @@ Flyway can run SQL that is in no migration, so the gate refuses what it does not
 - Flyway is given a copy of the checked files as its only location. The CLI gate makes it in `checked/`
   (the gate's own directory: it is replaced each time, so keep nothing there, and ignore it in git), binds it, and
   applies it with `db-migration-scan -apply`; running `flyway migrate` yourself goes around the gate.
+
+The gate trusts the runner. Whoever can change the job's environment, the Flyway installation (its `jars/`, `drivers/`
+and `lib/` too) or the gate's own files can go around it; protect those as you protect the job's database credentials.
 
 `pack.json` is generated, because its fixture tests carry computed roots: edit the rules or the cases in
 [`mkpack/main.go`](mkpack/main.go) and run `go run ./examples/gates/db-migration/mkpack > examples/gates/db-migration/pack.json`

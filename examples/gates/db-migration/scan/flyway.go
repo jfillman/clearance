@@ -114,6 +114,10 @@ func Snapshot(src, dst string) error {
 // allowedEnv is the Flyway configuration the gate accepts from the environment: how to reach the database.
 var allowedEnv = map[string]bool{"FLYWAY_URL": true, "FLYWAY_USER": true, "FLYWAY_PASSWORD": true, "FLYWAY_CONNECT_RETRIES": true}
 
+// refusedEnv is read by the Flyway launcher (JAVA_ARGS, CLASSPATH) or by Java itself: each can add code, or move the home
+// Flyway reads its configuration from. JAVA_HOME only names the Java to run.
+var refusedEnv = []string{"JAVA_ARGS", "CLASSPATH", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"}
+
 // configFiles are the TOML files Flyway loads without being asked (ConfigUtils.getDefaultTomlConfigFileLocations in
 // 10.20.1): from the installation's conf directory, the user's home and the directory it runs in, which is Exec's new
 // empty one. Flyway merges them, so any of them can add an initSql or a location.
@@ -156,7 +160,10 @@ func installation(flyway string) (string, error) {
 // directory, a flyway.toml, a flyway.user.toml or a flyway.conf that sets anything.
 func CheckSetup(environ, homes []string, flyway string) error {
 	for _, kv := range environ {
-		k, _, _ := strings.Cut(kv, "=")
+		k, v, _ := strings.Cut(kv, "=")
+		if v != "" && slices.Contains(refusedEnv, k) {
+			return fmt.Errorf("%s is set: it can add code to Flyway or change where it reads its configuration; unset it for this step", k)
+		}
 		if strings.HasPrefix(strings.ToUpper(k), "FLYWAY_") && !allowedEnv[k] {
 			return fmt.Errorf("%s is set: this gate takes only the connection (FLYWAY_URL, FLYWAY_USER, FLYWAY_PASSWORD, FLYWAY_CONNECT_RETRIES) from the environment", k)
 		}
