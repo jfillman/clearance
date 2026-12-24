@@ -469,11 +469,9 @@ func goldSet() (chains []*goldChain, cases map[string][]goldCase) {
 		{name: "cp-mid-incident", cp: "cp", keys: true, p: incident},
 		{name: "cp-all", cp: "all", keys: true},
 	}
-	if os.Getenv("CLEARANCE_GOLDEN_CORE_FLIP") == "1" {
-		flip := goldCoreFlip() // held back: see goldCoreFlip
-		chains = append(chains, flip)
-		cases[flip.name] = []goldCase{{name: "packet"}}
-	}
+	flip := goldCoreFlip()
+	chains = append(chains, flip)
+	cases[flip.name] = []goldCase{{name: "packet"}}
 	return chains, cases
 }
 

@@ -315,9 +315,7 @@ func goldMixed() *goldChain {
 }
 
 // goldCoreFlip is a flip the core wrote, held by the collector's degraded records, with the window starting after the
-// flip. NOT in the golden set yet: the fix on branch packet-carry-core-flip changes which records such a packet carries,
-// and so its bytes. It runs only with CLEARANCE_GOLDEN_CORE_FLIP=1; once that fix is in, drop the gate in
-// TestPacketGoldens and generate its golden.
+// flip: the packet carries the flip beside the last record before the window (#637).
 func goldCoreFlip() *goldChain {
 	c := &goldChain{name: "core-flip"}
 	c.add(goldObs, goldHealth("2026-10-09T20:00:00Z", "acct-one", "cloudtrail", "healthy", 86400))
