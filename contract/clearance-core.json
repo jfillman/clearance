@@ -4274,6 +4274,16 @@
                 "type": "null"
               }
             ]
+          },
+          "tokenSigning": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TokenSigning"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5693,6 +5703,20 @@
         "required": [
           "keyid",
           "sig"
+        ],
+        "type": "object"
+      },
+      "TokenSigning": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "keyId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },

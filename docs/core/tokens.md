@@ -218,6 +218,22 @@ uneven. The signature code is the standard library's (`crypto/ecdsa`); there is 
   `Public()`, `Sign(ctx, sha256 digest) -> DER`), which is what the KMS signing APIs above take and return; the
   token code does not change for it. A hosted Clearance (C-13) needs it.
 
+### Getting the pin
+
+A verifier that pins the core's key (a gate, SDK-19) needs the key's RFC 7638 thumbprint, the same value as its `kid`
+in `GET /v1/keys`. Take it from the source, not from the core being checked:
+
+- **From the key file, before deploy (preferred)**: `clearance keys thumbprint --key-file signing.pem` prints the
+  thumbprint of a PEM public or private key; add `--out core-key.pem` to write the public key as PEM, the form a gate
+  pins as a key file.
+- **From a running core, once, out of band**: `clearance keys thumbprint --url https://<core>` reads `GET /v1/keys`
+  and prints the thumbprint of each key, recomputed from the key itself and not copied from `kid`. A `kid` that is not
+  its key's thumbprint is reported as a `MISMATCH` and the command exits 1. Do it from a place you already trust,
+  never from the gate's own path to the core. `--out` needs exactly one key.
+- **What the core says**: `GET /readyz` carries `tokenSigning: {enabled, keyId}`, `keyId` the thumbprint of the active
+  key. A core with no signing key reports `enabled: false` with no `keyId` and stays ready. It is a report, not a pin:
+  compare it with the pin you already hold.
+
 ## Change attestations
 
 **Status: Built** (C-2), **tested against fakes**. The static backend and the whole path (outcome, statement, DSSE,

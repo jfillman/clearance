@@ -854,6 +854,7 @@ func (c *Core) wire(ctx context.Context) error {
 	g.TokenIssuer = cfg.TokenIssuer
 	providers := cfg.Providers
 	g.ProviderOf = func(principal string) (evidence.Provider, bool) { return server.ProviderFor(providers, principal) }
+	var tokenSigning server.TokenSigning // /readyz's tokenSigning: on only once the key is published
 	if cfg.Signer != nil {
 		published, err := c.useKey(ctx, cfg.Signer)
 		if err != nil {
@@ -861,6 +862,7 @@ func (c *Core) wire(ctx context.Context) error {
 		}
 		if published {
 			g.Tokens = &gate.Tokens{Signer: cfg.Signer, Issuer: cfg.TokenIssuer, TTL: cfg.TokenTTL}
+			tokenSigning = server.TokenSigning{Enabled: true, KeyID: cfg.Signer.KeyID()}
 		}
 	} else if !cfg.Gate.Off {
 		c.log.WarnContext(ctx, "gate: no CLEARANCE_SIGNING_KEY_FILE, so no clearance tokens: a gate provider that "+
@@ -1011,7 +1013,7 @@ func (c *Core) wire(ctx context.Context) error {
 	if c.Directory != nil {
 		dirStatus = c.Directory
 	}
-	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
+	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, TokenSigning: tokenSigning, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
 		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		RecordsLimit: cfg.RecordsLimit, RecordsInflight: cfg.RecordsInflight,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
