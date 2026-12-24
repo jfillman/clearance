@@ -50,8 +50,8 @@ Flyway can run SQL that is in no migration, so the gate refuses what it does not
 - no file holds `${` (a placeholder, filled with SQL the gate has not read);
 - the only `FLYWAY_*` variables are `FLYWAY_URL`, `FLYWAY_USER`, `FLYWAY_PASSWORD` and `FLYWAY_CONNECT_RETRIES` (so no
   `initSql`, locations or callbacks). In the home directory and beside Flyway there is no `flyway.toml`, and a
-  `flyway.conf` may hold only blank lines and `#` comments (Flyway 8 and 9 ship one that sets `flyway.locations`:
-  comment that line out). Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
+  `flyway.conf` may hold only blank lines and `#` comments (Flyway 8 and 9, which this gate does not support, ship one
+  that sets `flyway.locations` and is refused). Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
 - Flyway is given a copy of the checked files as its only location. The CLI gate makes it in `checked/`
   (the gate's own directory: it is replaced each time, so keep nothing there, and ignore it in git), binds it, and
   applies it with `db-migration-scan -apply`; running `flyway migrate` yourself goes around the gate.
@@ -107,8 +107,8 @@ scenarios with real Flyway on a PostgreSQL in a kind cluster, with the pack sign
    `db-migration-scan -apply`). The Go gate:
    run `db-migration-gate` in its place (`-dry-run` prints what it would register).
 
-Flyway is expected to print `flyway info -outputType=json` as JSON with `state` and `filepath` for each migration (10.x
-does). The Go gate holds every tier while Clearance cannot be reached (`dbgate.Outage`), where the SDK's baseline
+Supported: Flyway 10.x, tested in CI with 10.20.1. Flyway is expected to print `flyway info -outputType=json` as JSON
+with `state` and `filepath` for each migration. The Go gate holds every tier while Clearance cannot be reached (`dbgate.Outage`), where the SDK's baseline
 would let a tier 0 or 1 change land and record it afterwards, and it refuses to apply without a verified clearance
 token; `-wait` bounds the wait only, never a migration that has started. `applyPath: none` in `gate.yaml` says nothing forces a migration through the gate yet: SDK-10 records and checks
 that.

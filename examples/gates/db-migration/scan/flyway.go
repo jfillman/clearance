@@ -134,7 +134,7 @@ func CheckSetup(environ []string, home, flyway string) error {
 	for _, d := range dirs {
 		toml := filepath.Join(d, "flyway.toml")
 		if _, err := os.Lstat(toml); !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("%s exists: this gate runs Flyway without a configuration file", toml)
+			return fmt.Errorf("%s exists: this gate runs %s without a configuration file", toml, supportedFlyway)
 		}
 		if err := setsNothing(filepath.Join(d, "flyway.conf")); err != nil {
 			return err
@@ -142,6 +142,9 @@ func CheckSetup(environ []string, home, flyway string) error {
 	}
 	return nil
 }
+
+// supportedFlyway is what the refusals name: the line this gate supports and the version CI runs (ci/install-flyway.sh).
+const supportedFlyway = "Flyway 10.x (tested with 10.20.1)"
 
 // setsNothing accepts a flyway.conf that is absent or holds only blank lines and # comments. Any other line, and a file
 // that cannot be read, is refused. Lines end at \n or \r, as Flyway reads them.
@@ -155,7 +158,7 @@ func setsNothing(conf string) error {
 	}
 	for i, line := range strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' || r == '\r' }) {
 		if l := strings.Trim(line, " \t\f"); l != "" && !strings.HasPrefix(l, "#") {
-			return fmt.Errorf("%s: a line that is not a comment (non-empty line %d): this gate runs Flyway with no configuration file that sets anything; comment it out", conf, i+1)
+			return fmt.Errorf("%s: a line that is not a comment (non-empty line %d): this gate supports %s, with no configuration file that sets anything; comment it out", conf, i+1, supportedFlyway)
 		}
 	}
 	return nil

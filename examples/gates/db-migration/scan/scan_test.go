@@ -260,6 +260,8 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 		write(t, h, "flyway.conf", tc.conf)
 		if err := CheckSetup(nil, h, "no-such-flyway"); (err == nil) != tc.ok {
 			t.Errorf("flyway.conf %q: %v", tc.conf, err)
+		} else if err != nil && !strings.Contains(err.Error(), supportedFlyway) {
+			t.Errorf("flyway.conf %q: the refusal does not name the supported Flyway: %v", tc.conf, err)
 		}
 	}
 	unreadable := t.TempDir()
