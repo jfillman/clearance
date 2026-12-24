@@ -1,7 +1,8 @@
 // Command observe-aws is the AWS collector (O-4): it drains the EventBridge queue, reads the S3 trail with digest-chain
 // validation, reconciles AWS Config items with the events that caused them, runs G-TF-5's two detectors as stages,
 // and reports each account's health. It holds no secret: Clearance sees it as a projected service account token, AWS
-// as web-identity roles assumed per run (a read-only role in the observed account, and one in the logging account).
+// as web-identity roles assumed per run (a read-only role in the observed account, and one in the logging account), or as
+// its own identity, which then assumes a reader role in each of those accounts.
 package main
 
 import (
@@ -48,6 +49,9 @@ type fileConfig struct {
 	UntracedEach string             `json:"untracedEvery"` // default 30m
 	DriftEach    string             `json:"driftEvery"`    // default 24h
 	TerraformBin string             `json:"terraform"`
+	Reader       roleConfig         `json:"reader"`      // the role in the observed account, assumed with the collector's own identity; empty: the own identity reads
+	TrailReader  roleConfig         `json:"trailReader"` // the role in the logging account, assumed the same way; an alternative to OBSERVE_TRAIL_ROLE_ARN
+	RuleRegions  []string           `json:"ruleRegions"` // the regions that hold the rules and a Config recorder; empty: region alone
 }
 
 func dur(s string, d time.Duration) time.Duration {
@@ -112,6 +116,10 @@ func run() error {
 	if fc.Account == "" || fc.Region == "" || fc.QueueURL == "" {
 		return errors.New("--config needs account, region and queueURL")
 	}
+	src, err := newAWSClients(&fc, nil, nil)
+	if err != nil {
+		return err
+	}
 	var rs *pipeline.RuleSet
 	if *rulesFile != "" {
 		b, err := os.ReadFile(*rulesFile)
@@ -137,25 +145,10 @@ func run() error {
 		return err
 	}
 	ev := &detect.HTTPEvidence{Base: *apiURL, Token: tok, HTTP: hc}
-	// Observed account: the queue, Config, EventBridge, the state bucket. Logging account: the trail bucket and
-	// the CloudTrail describe calls. Both roles are assumed from the pod's projected token.
-	labAWS := &detect.AWS{Region: fc.Region, Creds: detect.EnvCreds}
-	lab := &feeds.API{AWS: labAWS}
-	tokenPath := os.Getenv("AWS_WEB_IDENTITY_TOKEN_FILE")
+	lab := &feeds.API{AWS: src.account}
 	var trail *collector.TrailReader
-	ctl := collector.Control{Recorders: lab.Recorders, Rules: lab.Rules}
-	if len(fc.DataBuckets) > 0 {
-		// The account's own trails (the data events of the state bucket), read with the observed-account role.
-		ctl.DataTrails = func(ctx context.Context) ([]collector.TrailState, error) { return lab.TrailsIn(ctx, fc.Account) }
-	}
-	if fc.TrailBucket != "" {
-		role := os.Getenv("OBSERVE_TRAIL_ROLE_ARN")
-		if role == "" || tokenPath == "" {
-			return errors.New("the S3 trail is configured: set OBSERVE_TRAIL_ROLE_ARN (the logging account's read role) and AWS_WEB_IDENTITY_TOKEN_FILE")
-		}
-		logAWS := &detect.AWS{Region: orS(fc.TrailRegion, fc.Region), Creds: detect.WebIdentityCreds(role, tokenPath)}
-		logging := &feeds.API{AWS: logAWS}
-		ctl.Trails = logging.Trails
+	if src.trail != nil {
+		logging := &feeds.API{AWS: src.trail}
 		trail = &collector.TrailReader{Objects: feeds.S3{API: logging}, Keys: &feeds.PublicKeys{API: logging}, Bucket: fc.TrailBucket,
 			Prefix: fc.TrailPrefix, Regions: fc.Regions}
 	}
@@ -163,8 +156,7 @@ func run() error {
 	rec := &collector.Reconciler{Settle: dur(fc.Settle, 15*time.Minute)}
 	col := &collector.Collector{Cfg: collector.Config{Accounts: []string{fc.Account}, Version: version}, Pipe: pipeline.New(rs, lk, vocab.Vocabulary{}),
 		Filter: &scope.Filter{DataBuckets: fc.DataBuckets, MaxWave: map[bool]int{false: 1, true: 2}[fc.SecondWave]}, Rec: rec, Core: cc, Lookups: lk, Log: log}
-	hl := &collector.Health{Cfg: collector.HealthConfig{Account: fc.Account, Trail: fc.TrailName, DataTrail: fc.DataTrail, DataBuckets: fc.DataBuckets, Rules: fc.Rules,
-		MustCoverRegions: fc.Regions}, Ctl: ctl, Trail: trail, Col: col, Core: cc}
+	hl := &collector.Health{Cfg: healthConfig(&fc), Ctl: src.control(&fc), Trail: trail, Col: col, Core: cc}
 	hl.Start()
 	drain := &collector.Drainer{Q: &feeds.SQS{API: lab, QueueURL: fc.QueueURL}, Col: col, Health: hl, Log: log}
 	tasks := []*collector.Task{
@@ -188,9 +180,8 @@ func run() error {
 		}})
 	}
 	if len(fc.Workspaces) > 0 || *stage != "" {
-		aws := &detect.AWS{Region: fc.Region, Creds: detect.EnvCreds}
 		d := &detect.Detector{Cfg: detect.Config{Workspaces: fc.Workspaces, Version: version}, Plan: detect.Terraform{Bin: orS(fc.TerraformBin, "terraform")},
-			State: aws, Trail: aws, Ev: ev, Core: cc, Log: log}
+			State: src.detector, Trail: src.detector, Ev: ev, Core: cc, Log: log}
 		switch *stage {
 		case "drift":
 			return d.Drift(context.Background())
