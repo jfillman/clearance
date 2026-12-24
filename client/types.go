@@ -1171,6 +1171,8 @@ type Ready struct {
 	Degraded []string `json:"degraded,omitempty"`
 	// Attestation is the change attestation signer's status (C-2): whether it runs, with which backend, or why it is off.
 	Attestation Attestation `json:"attestation"`
+	// TokenSigning is whether the core signs clearance tokens and the thumbprint of its key (SDK-18); absent from a core that predates it.
+	TokenSigning *TokenSigning `json:"tokenSigning,omitempty"`
 	// Ledger is the evidence ledger's status (C-3); absent when the ledger is off.
 	Ledger *LedgerStatus `json:"ledger,omitempty"`
 	// Sync is the sync sender's progress and errors (C-26); absent when the sender is off.
@@ -1334,6 +1336,13 @@ type LedgerWitness struct {
 	State  string `json:"state"` // ok | unavailable | rejected
 	Detail string `json:"detail,omitempty"`
 	At     string `json:"at,omitempty"`
+}
+
+// TokenSigning is /readyz's tokenSigning: KeyID is the RFC 7638 thumbprint of the key the core signs with, the kid GET /v1/keys serves
+// for it; empty when Enabled is false.
+type TokenSigning struct {
+	Enabled bool   `json:"enabled"`
+	KeyID   string `json:"keyId,omitempty"`
 }
 
 // Attestation is the change attestation signer's status in GET /readyz.
