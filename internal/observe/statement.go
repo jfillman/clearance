@@ -202,7 +202,17 @@ type hrec struct {
 	core bool
 }
 
+// hrecs is each source's health records in seq order, each read with the state the rules give it.
 func hrecs(rs []Record) map[string][]hrec {
+	out := bySource(rs)
+	for _, l := range out {
+		holdCoreFlip(l)
+	}
+	return out
+}
+
+// bySource groups health records by source, each in seq order and with the state the record states.
+func bySource(rs []Record) map[string][]hrec {
 	out := map[string][]hrec{}
 	for _, r := range rs {
 		h := sub(r, "health")
@@ -226,33 +236,68 @@ func hrecs(rs []Record) map[string][]hrec {
 	}
 	for src, l := range out {
 		sort.Slice(l, func(i, j int) bool { return l[i].seq < l[j].seq })
-		out[src] = holdCoreFlip(l)
 	}
 	return out
 }
 
-// holdCoreFlip applies the rule that a flip the core wrote (an operation on monitoring: blind when it succeeded,
-// degraded when it did not) is ended only by a record from the collector itself with state healthy. A degraded or
-// blind collector record in between does not end it: while the flip holds, each record's state is the worse of its own
-// and the flip's. recs are in seq order.
-func holdCoreFlip(recs []hrec) []hrec {
-	held := ""
+// flipHold is the rule that a flip the core wrote (an operation on monitoring: blind when it succeeded, degraded when
+// it did not) is ended only by a record from the collector itself with state healthy. A degraded or blind collector
+// record in between does not end it: while the flip holds, each record's state is the worse of its own and the flip's.
+// It takes one source's records in seq order.
+type flipHold struct {
+	state string  // the worst state of the flips in force; "" when none is
+	flips []int64 // the seqs of the core records in force
+}
+
+// next applies the rule to r and gives the state r is read as.
+func (h *flipHold) next(r hrec) string {
+	switch {
+	case r.core:
+		if h.state == "" {
+			h.state = r.state
+		} else {
+			h.state = worse(h.state, r.state)
+		}
+		h.flips = append(h.flips, r.seq)
+	case h.state != "" && r.state == Healthy:
+		h.state, h.flips = "", nil // the collector's own checks say healthy: the flip is over
+	case h.state != "":
+		return worse(r.state, h.state)
+	}
+	return r.state
+}
+
+// holdCoreFlip applies flipHold to recs, which are one source's in seq order.
+func holdCoreFlip(recs []hrec) {
+	var h flipHold
 	for i := range recs {
-		r := &recs[i]
-		switch {
-		case r.core:
-			if held == "" {
-				held = r.state
-			} else {
-				held = worse(held, r.state)
+		recs[i].state = h.next(recs[i])
+	}
+}
+
+// FlipRecords is for a reader that keeps only some of health (one scope's health records), those read says yes to by
+// seq: an evidence packet. It gives the seqs of the other records that must be kept too, so that the rule of a core
+// flip reads each kept record as it reads it among all of health: every flip in force at a kept record and, should one
+// of those end before a later kept record, the collector's healthy record that ended it. A seq may be given more than
+// once, or be one read already says yes to; the order is not defined.
+func FlipRecords(health []Record, read func(seq int64) bool) []int64 {
+	var out []int64
+	for _, l := range bySource(health) {
+		var h flipHold
+		var ends []int64 // the records that ended a flip in out, since the last kept record
+		taken := 0       // h.flips[:taken] are in out
+		for _, r := range l {
+			h.next(r)
+			if len(h.flips) == 0 && taken > 0 {
+				ends, taken = append(ends, r.seq), 0
 			}
-		case held != "" && r.state == Healthy:
-			held = "" // the collector's own checks say healthy: the flip is over
-		case held != "":
-			r.state = worse(r.state, held)
+			if read(r.seq) {
+				out = append(append(out, ends...), h.flips[taken:]...)
+				ends, taken = nil, len(h.flips)
+			}
 		}
 	}
-	return recs
+	return out
 }
 
 // Timeline is one source's states over w: each health record holds from its time until the next record or until
