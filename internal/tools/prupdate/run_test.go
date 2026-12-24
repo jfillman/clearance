@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,19 +18,35 @@ type fakeAPI struct {
 	prs      []PR
 	conflict map[int]bool
 	calls    []string
+	fail     map[string]error // by call, such as "update 11"
+	states   []string         // merge state of #10 on each successive ListPRs
+	lists    int
 }
 
-func (f *fakeAPI) ListPRs(context.Context, string) ([]PR, error) { return f.prs, nil }
-func (f *fakeAPI) LoadChecks(context.Context, *PR) error         { return nil }
+func (f *fakeAPI) ListPRs(context.Context, string) ([]PR, error) {
+	if f.lists < len(f.states) {
+		byNum(f.prs, 10).MergeState = f.states[f.lists]
+	}
+	f.lists++
+	return append([]PR(nil), f.prs...), nil
+}
+func (f *fakeAPI) LoadChecks(_ context.Context, p *PR) error {
+	return f.fail[fmt.Sprintf("checks %d", p.Number)]
+}
+func (f *fakeAPI) LoadPushTime(_ context.Context, p *PR) error { return nil }
 func (f *fakeAPI) UpdateBranch(_ context.Context, n int, sha string) error {
 	f.calls = append(f.calls, fmt.Sprintf("update %d %s", n, sha))
 	if f.conflict[n] {
 		return ErrConflict
 	}
-	return nil
+	return f.fail[fmt.Sprintf("update %d", n)]
 }
 func (f *fakeAPI) AddLabel(_ context.Context, n int, l string) error {
 	f.calls = append(f.calls, fmt.Sprintf("label %d %s", n, l))
+	return f.fail[fmt.Sprintf("label %d", n)]
+}
+func (f *fakeAPI) RemoveLabel(_ context.Context, n int, l string) error {
+	f.calls = append(f.calls, fmt.Sprintf("unlabel %d %s", n, l))
 	return nil
 }
 func (f *fakeAPI) Comment(_ context.Context, n int, b string) error {
@@ -92,7 +109,7 @@ func TestRunAllConflict(t *testing.T) {
 func TestRunInFlightDoesNothing(t *testing.T) {
 	prs := loadFixture(t)
 	byNum(prs, 10).MergeState = "BLOCKED"
-	byNum(prs, 10).UpdatedAt = time.Now()
+	byNum(prs, 10).HeadPushedAt = time.Now()
 	f := &fakeAPI{prs: prs}
 	line, err := run(context.Background(), f, "main", false)
 	if err != nil || len(f.calls) != 0 || !strings.Contains(line, "#10") {
@@ -213,6 +230,7 @@ type fakeAPIOverHTTP struct {
 
 func (f *fakeAPIOverHTTP) ListPRs(context.Context, string) ([]PR, error) { return f.prs, nil }
 func (f *fakeAPIOverHTTP) LoadChecks(context.Context, *PR) error         { return nil }
+func (f *fakeAPIOverHTTP) LoadPushTime(context.Context, *PR) error       { return nil }
 
 func TestHTTPGraphQL(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -279,5 +297,102 @@ func TestHTTPChecksPaginate(t *testing.T) {
 	pr := PR{Number: 5}
 	if err := c.LoadChecks(context.Background(), &pr); err != nil || len(pr.Checks) != 2 || requiredState(pr, time.Now()) != CheckFailure {
 		t.Fatalf("checks = %+v err = %v", pr.Checks, err)
+	}
+}
+
+func TestRunDirtyIsLabelledWithoutUpdate(t *testing.T) {
+	prs := loadFixture(t)
+	byNum(prs, 11).MergeState = "DIRTY"
+	f := &fakeAPI{prs: prs}
+	line, err := run(context.Background(), f, "main", false)
+	want := []string{"comment 11 true", "label 11 needs-rebase", "update 12 " + byNum(prs, 12).HeadSHA}
+	if err != nil || strings.Join(f.calls, "|") != strings.Join(want, "|") || !strings.Contains(line, "#11 conflicts") {
+		t.Fatalf("calls = %v line = %q err = %v", f.calls, line, err)
+	}
+	// Once commented and labelled, the same head is left alone.
+	p := byNum(f.prs, 11)
+	p.Comments, p.Labels, f.calls = []string{ConflictMarker(p.HeadSHA)}, []string{needsRebaseLabel}, nil
+	if _, err := run(context.Background(), f, "main", false); err != nil || len(f.calls) != 1 {
+		t.Fatalf("calls = %v err = %v", f.calls, err)
+	}
+}
+
+func noSleep(t *testing.T) *int {
+	t.Helper()
+	n, old := 0, sleep
+	sleep = func(context.Context, time.Duration) error { n++; return nil }
+	t.Cleanup(func() { sleep = old })
+	return &n
+}
+
+func TestRunRequeriesUnknown(t *testing.T) {
+	slept := noSleep(t)
+	f := &fakeAPI{prs: loadFixture(t), states: []string{"UNKNOWN", "BEHIND"}}
+	if _, err := run(context.Background(), f, "main", false); err != nil || f.lists != 2 || *slept != 1 || len(f.calls) != 1 {
+		t.Fatalf("lists = %d slept = %d calls = %v err = %v", f.lists, *slept, f.calls, err)
+	}
+}
+
+func TestRunUnknownIsBounded(t *testing.T) {
+	slept := noSleep(t)
+	f := &fakeAPI{prs: loadFixture(t), states: []string{"UNKNOWN", "UNKNOWN", "UNKNOWN", "UNKNOWN"}}
+	if _, err := run(context.Background(), f, "main", false); err != nil || f.lists != unknownTries || *slept != unknownTries-1 {
+		t.Fatalf("lists = %d slept = %d err = %v", f.lists, *slept, err)
+	}
+}
+
+func TestRunErrorOnOneDoesNotStopTheOthers(t *testing.T) {
+	boom := errors.New("HTTP 403: refusing to allow a GitHub App\nto update a workflow")
+	f := &fakeAPI{prs: loadFixture(t), fail: map[string]error{"update 11": boom}}
+	line, err := run(context.Background(), f, "main", false)
+	if !errors.Is(err, boom) || !strings.Contains(line, "Updated #12") || !strings.Contains(line, "#11 failed") || strings.Contains(line, "\n") {
+		t.Fatalf("line = %q err = %v", line, err)
+	}
+}
+
+func TestRunChecksAndLabelErrorsDoNotStop(t *testing.T) {
+	prs := loadFixture(t)
+	byNum(prs, 10).MergeState = "BLOCKED"
+	byNum(prs, 12).MergeState = "DIRTY"
+	f := &fakeAPI{prs: prs, fail: map[string]error{"checks 10": errors.New("x"), "label 12": errors.New("y")}}
+	line, err := run(context.Background(), f, "main", false)
+	if err == nil || !strings.Contains(line, "Updated #11") || !strings.Contains(line, "#10 failed") || !strings.Contains(line, "#12 failed") {
+		t.Fatalf("line = %q err = %v", line, err)
+	}
+}
+
+func TestRunNoRequiredChecksIsSaidAndLabelRemoved(t *testing.T) {
+	prs := loadFixture(t)
+	p := byNum(prs, 10)
+	p.MergeState, p.Labels = "CLEAN", []string{needsRebaseLabel}
+	f := &fakeAPI{prs: prs}
+	line, err := run(context.Background(), f, "main", false)
+	if err != nil || !strings.Contains(line, "no required checks seen on #10") || f.calls[0] != "unlabel 10 needs-rebase" {
+		t.Fatalf("calls = %v line = %q err = %v", f.calls, line, err)
+	}
+}
+
+func TestHTTPPushTimeAndRemoveLabel(t *testing.T) {
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Method+" "+r.URL.RequestURI())
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, `[{"after":"other","timestamp":"2026-12-23T11:00:00Z"},{"after":"abc","timestamp":"2026-12-23T10:00:00Z"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{HTTP: srv.Client(), APIURL: srv.URL, Token: "t", Owner: "o", Repo: "r"}
+	pr := PR{Number: 5, HeadRef: "topic/a", HeadSHA: "abc"}
+	if err := c.LoadPushTime(context.Background(), &pr); err != nil || pr.HeadPushedAt.Hour() != 10 {
+		t.Fatalf("pushed = %v err = %v", pr.HeadPushedAt, err)
+	}
+	if err := c.RemoveLabel(context.Background(), 5, needsRebaseLabel); err != nil {
+		t.Fatal(err)
+	}
+	want := "GET /repos/o/r/activity?per_page=30&ref=refs%2Fheads%2Ftopic%2Fa|DELETE /repos/o/r/issues/5/labels/needs-rebase"
+	if strings.Join(seen, "|") != want {
+		t.Fatalf("requests = %v", seen)
 	}
 }

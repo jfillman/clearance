@@ -7,11 +7,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
 
-// Client is the thin GitHub network layer: one GraphQL query for the pull requests and three REST calls.
+// Client is the thin GitHub network layer: GraphQL queries for the pull requests and a few REST calls.
 type Client struct {
 	HTTP       *http.Client
 	APIURL     string // https://api.github.com
@@ -27,7 +28,7 @@ var ErrConflict = fmt.Errorf("merge conflict")
 // ErrHeadMoved is returned by UpdateBranch when the head changed after it was read.
 var ErrHeadMoved = fmt.Errorf("head moved")
 
-func (c *Client) do(ctx context.Context, method, url string, body any, out any) (int, []byte, error) {
+func (c *Client) do(ctx context.Context, method, target string, body any, out any) (int, []byte, error) {
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -36,7 +37,7 @@ func (c *Client) do(ctx context.Context, method, url string, body any, out any) 
 		}
 		rd = bytes.NewReader(b)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, rd)
+	req, err := http.NewRequestWithContext(ctx, method, target, rd)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -61,7 +62,7 @@ func (c *Client) do(ctx context.Context, method, url string, body any, out any) 
 	}
 	if out != nil && resp.StatusCode/100 == 2 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return resp.StatusCode, raw, fmt.Errorf("decode %s %s: %w", method, url, err)
+			return resp.StatusCode, raw, fmt.Errorf("decode %s %s: %w", method, target, err)
 		}
 	}
 	return resp.StatusCode, raw, nil
@@ -111,6 +112,42 @@ func (c *Client) AddLabel(ctx context.Context, number int, label string) error {
 	return nil
 }
 
+// RemoveLabel removes one label from a pull request. A label that is already gone is not an error.
+func (c *Client) RemoveLabel(ctx context.Context, number int, label string) error {
+	status, raw, err := c.do(ctx, http.MethodDelete, c.repoURL("/issues/%d/labels/%s", number, url.PathEscape(label)), nil, nil)
+	if err != nil {
+		return err
+	}
+	if status/100 != 2 && status != http.StatusNotFound {
+		return fmt.Errorf("unlabel #%d: HTTP %d: %s", number, status, truncate(raw))
+	}
+	return nil
+}
+
+// LoadPushTime sets pr.HeadPushedAt to the time the head was pushed to its branch, from the repository activity log.
+// When the log has no entry for the head yet, the value is left as it is.
+func (c *Client) LoadPushTime(ctx context.Context, pr *PR) error {
+	var entries []struct {
+		After     string    `json:"after"`
+		Timestamp time.Time `json:"timestamp"`
+	}
+	q := url.Values{"ref": {"refs/heads/" + pr.HeadRef}, "per_page": {"30"}}
+	status, raw, err := c.do(ctx, http.MethodGet, c.repoURL("/activity")+"?"+q.Encode(), nil, &entries)
+	if err != nil {
+		return err
+	}
+	if status/100 != 2 {
+		return fmt.Errorf("activity of #%d: HTTP %d: %s", pr.Number, status, truncate(raw))
+	}
+	for _, e := range entries {
+		if e.After == pr.HeadSHA {
+			pr.HeadPushedAt = e.Timestamp
+			return nil
+		}
+	}
+	return nil
+}
+
 // Comment adds one comment to a pull request.
 func (c *Client) Comment(ctx context.Context, number int, body string) error {
 	status, raw, err := c.do(ctx, http.MethodPost, c.repoURL("/issues/%d/comments", number), map[string]string{"body": body}, nil)
@@ -136,7 +173,7 @@ const listQuery = `query($owner:String!,$name:String!,$base:String!,$cursor:Stri
     pullRequests(states:OPEN,baseRefName:$base,first:50,after:$cursor){
       pageInfo{hasNextPage endCursor}
       nodes{
-        number isDraft isCrossRepository mergeStateStatus headRefOid baseRefName updatedAt
+        number isDraft isCrossRepository mergeStateStatus headRefOid headRefName baseRefName
         autoMergeRequest{enabledAt}
         labels(first:50){nodes{name}}
         comments(last:50){nodes{body}}
@@ -149,7 +186,7 @@ const listQuery = `query($owner:String!,$name:String!,$base:String!,$cursor:Stri
 const checksQuery = `query($owner:String!,$name:String!,$cursor:String){
   repository(owner:$owner,name:$name){
     pullRequest(number:%d){
-      commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{
+      commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{
         __typename
         ... on CheckRun{name status conclusion isRequired(pullRequestNumber:%d)}
         ... on StatusContext{context state isRequired(pullRequestNumber:%d)}
@@ -198,13 +235,13 @@ func (c *Client) ListPRs(ctx context.Context, base string) ([]PR, error) {
 						EndCursor   string `json:"endCursor"`
 					} `json:"pageInfo"`
 					Nodes []struct {
-						Number            int       `json:"number"`
-						IsDraft           bool      `json:"isDraft"`
-						IsCrossRepository bool      `json:"isCrossRepository"`
-						MergeStateStatus  string    `json:"mergeStateStatus"`
-						HeadRefOid        string    `json:"headRefOid"`
-						BaseRefName       string    `json:"baseRefName"`
-						UpdatedAt         time.Time `json:"updatedAt"`
+						Number            int    `json:"number"`
+						IsDraft           bool   `json:"isDraft"`
+						IsCrossRepository bool   `json:"isCrossRepository"`
+						MergeStateStatus  string `json:"mergeStateStatus"`
+						HeadRefOid        string `json:"headRefOid"`
+						BaseRefName       string `json:"baseRefName"`
+						HeadRefName       string `json:"headRefName"`
 						AutoMergeRequest  *struct {
 							EnabledAt time.Time `json:"enabledAt"`
 						} `json:"autoMergeRequest"`
@@ -221,7 +258,7 @@ func (c *Client) ListPRs(ctx context.Context, base string) ([]PR, error) {
 		for _, n := range pr.Nodes {
 			p := PR{
 				Number: n.Number, Base: n.BaseRefName, Draft: n.IsDraft, Fork: n.IsCrossRepository,
-				MergeState: n.MergeStateStatus, HeadSHA: n.HeadRefOid, UpdatedAt: n.UpdatedAt,
+				MergeState: n.MergeStateStatus, HeadSHA: n.HeadRefOid, HeadRef: n.HeadRefName,
 			}
 			if n.AutoMergeRequest != nil {
 				p.AutoMergeAt = n.AutoMergeRequest.EnabledAt
@@ -250,6 +287,7 @@ func (c *Client) LoadChecks(ctx context.Context, pr *PR) error {
 				Commits struct {
 					Nodes []struct {
 						Commit struct {
+							CommittedDate     time.Time `json:"committedDate"`
 							StatusCheckRollup *struct {
 								Contexts struct {
 									PageInfo struct {
@@ -288,6 +326,7 @@ func (c *Client) LoadChecks(ctx context.Context, pr *PR) error {
 		}
 		more := false
 		for _, n := range data.Repository.PullRequest.Commits.Nodes {
+			pr.HeadPushedAt = n.Commit.CommittedDate
 			roll := n.Commit.StatusCheckRollup
 			if roll == nil {
 				continue

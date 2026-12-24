@@ -58,7 +58,8 @@ time or equipment may need your employer's written approval.
 
 `main` requires branches to be up to date, so the `pr-auto-update` workflow merges `main` into one pull request at a
 time that has auto-merge on (the one armed first, and only when no up-to-date pull request is still waiting on a
-required check); a branch that conflicts gets the `needs-rebase` label and one comment. To keep a pull request out of
+required check); a branch that conflicts gets one comment and the `needs-rebase` label, which is removed once the
+conflict is gone. To keep a pull request out of
 it, turn auto-merge off.
 
 ## GitHub Actions are pinned by commit SHA

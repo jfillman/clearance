@@ -14,8 +14,12 @@ const (
 	CheckFailure = "failure"
 )
 
-// mergeStateBehind is GitHub's mergeStateStatus for a branch that is not up to date with its base.
-const mergeStateBehind = "BEHIND"
+// GitHub mergeStateStatus values the rule treats specially.
+const (
+	mergeStateBehind  = "BEHIND"  // not up to date with the base
+	mergeStateDirty   = "DIRTY"   // conflicts with the base
+	mergeStateUnknown = "UNKNOWN" // GitHub is still computing it
+)
 
 // Check is one check context on a pull request's head commit.
 type Check struct {
@@ -32,11 +36,14 @@ type PR struct {
 	Fork        bool      // the head lives in another repository
 	MergeState  string    // GitHub mergeStateStatus
 	HeadSHA     string    // head commit
+	HeadRef     string    // head branch name
 	AutoMergeAt time.Time // when auto-merge was enabled; zero when it is off
 	Labels      []string
-	Comments    []string  // bodies of the latest comments, to find our own marker
-	Checks      []Check   // contexts of the head commit
-	UpdatedAt   time.Time // last activity on the pull request (a branch update counts)
+	Comments    []string // bodies of the latest comments, to find our own marker
+	Checks      []Check  // contexts of the head commit
+	// HeadPushedAt is when the head was pushed (the commit date when the push time is not known). It is filled in
+	// only for up-to-date candidates.
+	HeadPushedAt time.Time
 }
 
 // Plan is the outcome of Decide.
@@ -45,6 +52,12 @@ type Plan struct {
 	InFlight int
 	// Order lists the pull requests to update, first choice first. Empty when InFlight is set or nothing is behind.
 	Order []int
+	// Conflicted lists the candidates that conflict with the base (DIRTY): they are labelled and commented, not updated.
+	Conflicted []int
+	// Unlabel lists the candidates that carry the needs-rebase label and no longer need it.
+	Unlabel []int
+	// NoChecks lists the up-to-date candidates whose head has no required check reported.
+	NoChecks []int
 	// Reason says, in one sentence, why Order is empty (or what it holds).
 	Reason string
 }
@@ -75,60 +88,95 @@ func candidate(pr PR, base string) bool {
 // started (a branch update was just pushed). After that it is treated as stalled and does not hold the queue.
 const startGrace = 15 * time.Minute
 
+func hasRequired(pr PR) bool {
+	for _, c := range pr.Checks {
+		if c.Required {
+			return true
+		}
+	}
+	return false
+}
+
+func hasLabel(pr PR, label string) bool {
+	for _, l := range pr.Labels {
+		if l == label {
+			return true
+		}
+	}
+	return false
+}
+
 // requiredState folds the required checks of pr into one state. A head with no required check reported yet counts as
-// pending for startGrace after the pull request's last activity, and as success (not blocking) after that.
+// pending for startGrace after it was pushed, and as success (not blocking) after that.
 func requiredState(pr PR, now time.Time) string {
-	pending, seen := false, false
+	if !hasRequired(pr) {
+		if now.Sub(pr.HeadPushedAt) < startGrace {
+			return CheckPending
+		}
+		return CheckSuccess
+	}
+	state := CheckSuccess
 	for _, c := range pr.Checks {
 		if !c.Required {
 			continue
 		}
-		seen = true
 		switch c.State {
 		case CheckFailure:
 			return CheckFailure
 		case CheckPending:
-			pending = true
+			state = CheckPending
 		}
 	}
-	if pending {
-		return CheckPending
-	}
-	if !seen && now.Sub(pr.UpdatedAt) < startGrace {
-		return CheckPending
-	}
-	return CheckSuccess
+	return state
 }
 
 // Decide is the pure selection rule. It looks at candidates only (base branch `base`, not draft, not a fork, auto-merge
-// on). If an up-to-date candidate still waits on a required check, it is in flight and nothing else is updated. Otherwise
-// the BEHIND candidates are ordered by when auto-merge was enabled (ties: lower number); a head already reported as
-// conflicting is left out until it changes. An up-to-date candidate whose required check failed never blocks the queue.
+// on). A DIRTY candidate conflicts: it is reported in Conflicted and never updated. If an up-to-date candidate still
+// waits on a required check, it is in flight and nothing is updated. Otherwise the BEHIND candidates are ordered by when
+// auto-merge was enabled (ties: lower number); a head already reported as conflicting is left out until it changes. An
+// up-to-date candidate whose required check failed never blocks the queue.
 func Decide(prs []PR, base string, now time.Time) Plan {
+	var plan Plan
 	var behind []PR
-	skippedConflict := 0
+	waitingRebase := 0
 	for _, pr := range prs {
 		if !candidate(pr, base) {
 			continue
 		}
+		if pr.MergeState == mergeStateDirty {
+			plan.Conflicted = append(plan.Conflicted, pr.Number)
+			waitingRebase++
+			continue
+		}
+		reported := pr.MergeState == mergeStateBehind && HasConflictMarker(pr)
+		if hasLabel(pr, needsRebaseLabel) && pr.MergeState != mergeStateUnknown && !reported {
+			plan.Unlabel = append(plan.Unlabel, pr.Number)
+		}
 		if pr.MergeState != mergeStateBehind {
-			if requiredState(pr, now) == CheckPending && pr.MergeState != "DIRTY" {
-				return Plan{InFlight: pr.Number, Reason: fmt.Sprintf("#%d is up to date and waiting on required checks", pr.Number)}
+			if !hasRequired(pr) {
+				plan.NoChecks = append(plan.NoChecks, pr.Number)
+			}
+			if plan.InFlight == 0 && requiredState(pr, now) == CheckPending {
+				plan.InFlight = pr.Number
 			}
 			continue
 		}
-		if HasConflictMarker(pr) {
-			skippedConflict++
+		if reported {
+			waitingRebase++
 			continue
 		}
 		behind = append(behind, pr)
 	}
+	if plan.InFlight != 0 {
+		plan.Reason = fmt.Sprintf("#%d is up to date and waiting on required checks", plan.InFlight)
+		return plan
+	}
 	if len(behind) == 0 {
-		reason := "no auto-merge pull request is behind " + base
-		if skippedConflict > 0 {
-			reason += fmt.Sprintf(" (%d waiting for a rebase)", skippedConflict)
+		plan.Reason = "no auto-merge pull request is behind " + base
+		if waitingRebase > 0 {
+			plan.Reason += fmt.Sprintf(" (%d waiting for a rebase)", waitingRebase)
 		}
-		return Plan{Reason: reason}
+		return plan
 	}
 	sort.SliceStable(behind, func(i, j int) bool {
 		a, b := behind[i], behind[j]
@@ -137,9 +185,9 @@ func Decide(prs []PR, base string, now time.Time) Plan {
 		}
 		return a.Number < b.Number
 	})
-	order := make([]int, len(behind))
-	for i, pr := range behind {
-		order[i] = pr.Number
+	for _, pr := range behind {
+		plan.Order = append(plan.Order, pr.Number)
 	}
-	return Plan{Order: order, Reason: fmt.Sprintf("%d behind, oldest armed first", len(order))}
+	plan.Reason = fmt.Sprintf("%d behind, oldest armed first", len(plan.Order))
+	return plan
 }

@@ -91,12 +91,12 @@ func TestUpToDateWithNoChecksYetIsInFlightOnlyBriefly(t *testing.T) {
 	prs := loadFixture(t)
 	f := byNum(prs, 10)
 	f.MergeState = "BLOCKED"
-	f.UpdatedAt = testNow.Add(-2 * time.Minute)
+	f.HeadPushedAt = testNow.Add(-2 * time.Minute)
 	if plan := decide(prs, "main"); plan.InFlight != 10 {
 		t.Fatalf("plan = %+v", plan)
 	}
 	// Checks that never started must not hold the queue forever.
-	f.UpdatedAt = testNow.Add(-2 * startGrace)
+	f.HeadPushedAt = testNow.Add(-2 * startGrace)
 	if plan := decide(prs, "main"); plan.InFlight != 0 || len(plan.Order) != 2 {
 		t.Fatalf("stalled plan = %+v", plan)
 	}
@@ -171,5 +171,29 @@ func TestCheckStateMapping(t *testing.T) {
 		if got := statusState(s); got != want {
 			t.Errorf("statusState(%s) = %s, want %s", s, got, want)
 		}
+	}
+}
+
+func TestDirtyIsAConflictNotAnUpdate(t *testing.T) {
+	prs := loadFixture(t)
+	byNum(prs, 11).MergeState = "DIRTY"
+	byNum(prs, 13).MergeState = "DIRTY" // a draft is still never touched
+	plan := decide(prs, "main")
+	if !reflect.DeepEqual(plan.Conflicted, []int{11}) || !reflect.DeepEqual(plan.Order, []int{12, 10}) || plan.InFlight != 0 {
+		t.Fatalf("plan = %+v", plan)
+	}
+}
+
+func TestUnlabel(t *testing.T) {
+	prs := loadFixture(t)
+	for _, n := range []int{10, 11, 12, 13} {
+		byNum(prs, n).Labels = []string{needsRebaseLabel}
+	}
+	p := byNum(prs, 11)
+	p.Comments = []string{ConflictMarker(p.HeadSHA)} // still the conflicting head
+	byNum(prs, 12).MergeState = "DIRTY"
+	// 10 is behind with a new head; 11 still conflicts; 12 conflicts; 13 is a draft.
+	if plan := decide(prs, "main"); !reflect.DeepEqual(plan.Unlabel, []int{10}) {
+		t.Fatalf("plan = %+v", plan)
 	}
 }
