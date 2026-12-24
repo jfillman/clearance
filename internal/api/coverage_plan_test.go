@@ -142,7 +142,11 @@ func preparedBlocks(t *testing.T, conn *pgx.Conn, mode, sql string, args []any) 
 	defer conn.Exec(bg, "DEALLOCATE page") //nolint:errcheck // the next call prepares it again
 	lits := make([]string, len(args))
 	for i, a := range args {
-		lits[i] = "'" + strings.ReplaceAll(fmt.Sprint(a), "'", "''") + "'"
+		v := fmt.Sprint(a)
+		if tm, ok := a.(time.Time); ok { // fmt's form is not one Postgres reads
+			v = tm.Format(time.RFC3339Nano)
+		}
+		lits[i] = "'" + strings.ReplaceAll(v, "'", "''") + "'"
 	}
 	var out []byte
 	if err := tx.QueryRow(bg, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE page("+strings.Join(lits, ", ")+")").Scan(&out); err != nil {
@@ -289,6 +293,36 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	t.Logf("HealthBefore: %d rows read of the scope's 8440 health records (7000 before the window)", int(rowsRead(p)))
 	if rowsRead(p) > 3000 {
 		t.Errorf("HealthBefore read %d rows: it walks the scope's health history", int(rowsRead(p)))
+	}
+
+	// The health look-back of a window four days in the past (W-249): about 5000 health records were written after its
+	// from. Without a seq ceiling the anchor probe walked every healthy record written since from backwards, fetching each
+	// to test its ts, and the range walked on to the newest: the read grew with the time since the window, and on a test
+	// cluster's 2.8 million records a window two weeks back passed the statement timeout. Bounded, it reads the hour of
+	// margin past from, whatever the window's age, with the plan for its values and with the generic plan alike.
+	past := evidence.ISO(to.Add(-96 * time.Hour))
+	sql, args = healthBeforeSQL(v, scope, past)
+	p = explain(t, conn, sql, args, true)
+	if msg := noScan(p); msg != "" {
+		t.Errorf("HealthBefore of a past window: %s", msg)
+	}
+	t.Logf("HealthBefore of a past window: %d rows read (about 5000 health records written after its from)", int(rowsRead(p)))
+	if rowsRead(p) > 500 {
+		t.Errorf("HealthBefore of a past window read %d rows: it walks the health written since the window", int(rowsRead(p)))
+	}
+	for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
+		blocks, p := preparedBlocks(t, conn, mode, sql, args)
+		t.Logf("HealthBefore of a past window, %s: %.0f blocks, %.0f rows", mode, blocks, p.Rows)
+		if blocks > 2000 {
+			t.Errorf("HealthBefore of a past window, %s: read %.0f blocks for %.0f rows", mode, blocks, p.Rows)
+		}
+	}
+	// the one-pass statement, used until clearance_evidence_health_src is valid, is bounded above the same way
+	sql, args = healthBeforeOnePassSQL(v, scope, past)
+	p = explain(t, conn, sql, args, true)
+	t.Logf("HealthBefore (one pass) of a past window: %d rows read", int(rowsRead(p)))
+	if rowsRead(p) > 6000 {
+		t.Errorf("HealthBefore (one pass) of a past window read %d rows: it reads the health written since the window", int(rowsRead(p)))
 	}
 }
 
