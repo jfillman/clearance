@@ -9,6 +9,6 @@
   the change's view (`apply_path`) and the packet's change rows (the PDF prints "no apply path" for `none`).
   `CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH` (`[<kind>:]<cluster>/<env>` entries; unset: none) refuses a registration at
   tier 2 and above whose apply path is not verified (`DG-APPLY-PATH`, 403); while apply paths are recorded claimed it
-  refuses every such registration. The contracts move to clearance-core.json 1.2.0 and clearance-api.json 1.3.0 (additive). `clearance doctor gate --config gate.yaml`
+  refuses every such registration. The contracts move to clearance-core.json 1.3.0 and clearance-api.json 1.3.0 (additive). `clearance doctor gate --config gate.yaml`
   checks the path from the operator's side, including an AWS apply role's trust policy through `iam:GetRole`. That
   read adds the module `github.com/aws/aws-sdk-go-v2/service/iam` (D-11).
