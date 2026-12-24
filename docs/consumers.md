@@ -284,7 +284,7 @@ in that release's copy of the document, which is also a release asset.
 | Contract document | Revision | First shipped in |
 |---|---|---|
 | `clearance-core.json` | 1.0.0 | v0.27.0 |
-| `clearance-core.json` | 1.1.0 | v0.76.0 |
+| `clearance-core.json` | 1.2.0 | v0.76.0 |
 | `clearance-api.json` | 1.1.0 | v0.31.0 |
 | `clearance-api.json` | 1.2.0 | v0.76.0 |
 
