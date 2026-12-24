@@ -181,6 +181,10 @@ spec:
             - name: CLEARANCE_API_SESSION_READERS
               value: {{ include "clearance.csv" . | quote }}
             {{- end }}
+            {{- with .Values.api.recordReaders }}
+            - name: CLEARANCE_API_RECORD_READERS
+              value: {{ include "clearance.csv" . | quote }}
+            {{- end }}
             {{- with .Values.api.feedReaders }}
             - name: CLEARANCE_API_FEED_READERS
               value: {{ include "clearance.feedReaders" . | quote }}
