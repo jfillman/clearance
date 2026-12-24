@@ -275,6 +275,9 @@ type Reader interface {
 	// change by app, environment and tree digest, since Argo syncs the merge commit, not the PR head).
 	ChangesCleared(ctx context.Context, app, env string) ([]Change, error)
 	ChangesHolding(ctx context.Context) ([]Change, error)
+	// CountHolding is how many changes in state holding name cluster in their record (CF-38's grant report): a count, not
+	// the records, so a report every few seconds costs one indexed read.
+	CountHolding(ctx context.Context, cluster string) (int, error)
 	// TreePeople is the people behind the tree key (ErrNotFound when none is recorded): one primary-key read.
 	TreePeople(ctx context.Context, key string) (TreePeople, error)
 	// TreePeopleForTarget are the target's records that hold an author, merger or promoter (HasSource), written or grown at or after since, newest first, at most limit

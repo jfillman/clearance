@@ -74,6 +74,7 @@ func run() error {
 		stateNS       = fs.String("state-namespace", env("POD_NAMESPACE", ""), "the namespace of the agent's state ConfigMap")
 		grantGV       = fs.String("grant-api", env("CLEARANCE_GRANT_API", agent.DefaultGrantAPI.Group+"/"+agent.DefaultGrantAPI.Version), "the legacy ClearanceGrant CRD's group/version (with --product-domain the new group is the domain, at this version)")
 		grantEvry     = fs.Duration("grant-interval", 30*time.Second, "grant sync interval")
+		grantFast     = fs.Duration("grant-fast-interval", 5*time.Second, "grant sync interval while the core says a change is held for people or cleared and not yet granted (CF-38)")
 		scanEvry      = fs.Duration("scan-interval", time.Minute, "exception scan interval")
 		repost        = fs.Bool("repost-on-start", false, "post each Application's last operation again on start (each outcome carries a stable source.event_id, so the core records an operation it already has only once)")
 		waitImage     = fs.String("wait-image", env("CLEARANCE_WAIT_IMAGE", ""), "the pinned image of the gate's PreSync wait Job, as the admission policy's exemption has it (empty: the Job is reported as out-of-band)")
@@ -184,7 +185,7 @@ func run() error {
 		writer = agent.Fenced(kube, e)
 	}
 	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, AppLabel: *appLabel, EnvLabel: *envLabel, ReleaseAnnotation: *relAnn, Issuer: *issuer, Version: version,
-		GrantInterval: *grantEvry, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
+		GrantInterval: *grantEvry, GrantFastInterval: *grantFast, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
 		StateNS: *stateNS, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
 			ReportEvery: *optReport, MaxGrantBytes: *optBytes,

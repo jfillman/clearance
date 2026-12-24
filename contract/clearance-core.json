@@ -1500,6 +1500,9 @@
                 "type": "null"
               }
             ]
+          },
+          "trace_id": {
+            "type": "string"
           }
         },
         "required": [
@@ -2263,6 +2266,12 @@
           "expires_at": {
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
+          },
+          "granted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "head": {
             "type": "string"
@@ -3033,6 +3042,47 @@
           "backend",
           "key",
           "name"
+        ],
+        "type": "object"
+      },
+      "GrantReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "type": "object"
+      },
+      "GrantReportResult": {
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "granted": {
+            "type": "integer"
+          },
+          "holding": {
+            "type": "integer"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster",
+          "granted",
+          "holding",
+          "pending"
         ],
         "type": "object"
       },
@@ -5722,6 +5772,12 @@
             "description": "Python datetime.isoformat() of an aware time",
             "type": "string"
           },
+          "granted": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "head": {
             "type": "string"
           },
@@ -7682,6 +7738,121 @@
         "summary": "The Clearance GitHub App's webhook: verified by its signature, queued, answered at once.",
         "x-clearance-auth": "github-signature",
         "x-clearance-max-body": 26214400
+      }
+    },
+    "/v1/grant-reports/{cluster}": {
+      "put": {
+        "operationId": "reportGranted",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantReportResult"
+                }
+              }
+            },
+            "description": "what was taken, and what is still pending"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is not valid (strict decoding, or a field the route refuses)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no bearer token, or one the authenticator refused"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the caller may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no such resource"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the provider's Clearance-Provider version is outside the range this core accepts (code provider_version_unsupported)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the body is over the route's cap"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the store could not record it: treat as unreachable (fail closed)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The change ids a cluster's agent has granted: cleared changes whose objects an active, valid grant now lists. The set replaces the cluster's earlier one. GET /v1/clearances/{id} answers granted: true for a change in it, which the PreSync wait Job waits for before it lets Argo CD sync. The answer lists the cluster's cleared changes not yet reported (pending) and how many are held for people (holding), so the agent can run its grant pass at once. Writes no record. Only a provider whose `protection` list pairs the caller's principal with this cluster.",
+        "x-clearance-auth": "provider",
+        "x-clearance-max-body": 1048576
       }
     },
     "/v1/keys": {
