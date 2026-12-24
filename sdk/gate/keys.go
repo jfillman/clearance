@@ -117,9 +117,8 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 	switch d.Subject.Kind {
 	case KindTerraformPlan:
 		exp.PlanDigest = d.Subject.Root
-	case KindManifestTree: // the core may keep the root with or without its sha256: prefix: compared below
-	default:
-		exp.TreeRoot = d.Subject.Root // a kind loaded from a pack (SDK-2): the core binds its root as tree_root
+	case KindManifestTree:
+	default: // a kind loaded from a pack: the token's tree_root is the description's root
 	}
 	opts := token.Options{Issuer: r.issuer, Now: r.now, Expect: exp, Nonces: liveNonce(tv.Nonce)}
 	var c *Claims
@@ -132,8 +131,7 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
 		return nil, err
 	}
 	// What token.Expect does not hold: the root in either form the core keeps it, and the rest of the target.
-	if d.Subject.Kind == KindManifestTree &&
-		strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:") != strings.TrimPrefix(d.Subject.Root, "sha256:") {
+	if d.Subject.Kind != KindTerraformPlan && strings.TrimPrefix(c.Subjects.TreeRoot, "sha256:") != strings.TrimPrefix(d.Subject.Root, "sha256:") {
 		return nil, fmt.Errorf("%w: the tree root is %q, not %q", ErrDigestMismatch, c.Subjects.TreeRoot, d.Subject.Root)
 	}
 	if c.Subjects.Kind != d.Subject.Kind {

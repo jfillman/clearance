@@ -47,13 +47,17 @@ func (c checks) Set(v string) error {
 
 // fileGate is the example's Gate: the description is a file, the provenance is flags.
 type fileGate struct {
-	path        string
-	prov        gate.Provenance
-	appliedRoot string
-	out         io.Writer
+	path string
+	prov gate.Provenance
+	out  io.Writer
+	// deploy is the deploy step: it lands the change and says the root it applied ("" when it cannot say). nil
+	// prints the grant instead (the example deploys nothing). A real deploy step reads its artifact again first and
+	// refuses one whose digest is not the cleared root.
+	deploy func(ctx context.Context, d gate.Description, gr gate.Grant) (appliedRoot string, err error)
 
-	desc    gate.Description // what Describe read: the description Run registered
-	applied *gate.Grant
+	desc        gate.Description // what Describe read: the description Run registered
+	applied     *gate.Grant
+	appliedRoot string // what the deploy step said it applied
 }
 
 func (g *fileGate) Describe(context.Context) (gate.Description, error) {
@@ -77,7 +81,14 @@ func (g *fileGate) Describe(context.Context) (gate.Description, error) {
 func (g *fileGate) Provenance(context.Context) (gate.Provenance, error) { return g.prov, nil }
 
 // Apply is where a real gate deploys. The example prints what it was let through with.
-func (g *fileGate) Apply(_ context.Context, gr gate.Grant) error {
+func (g *fileGate) Apply(ctx context.Context, gr gate.Grant) error {
+	if g.deploy != nil {
+		root, err := g.deploy(ctx, g.desc, gr)
+		if err != nil {
+			return err
+		}
+		g.appliedRoot = root
+	}
 	g.applied = &gr
 	if gr.Degraded {
 		_, err := fmt.Fprintf(g.out, "applied %s tier %d without the core (allow-and-record)\n", gr.ChangeID, gr.Tier)
@@ -112,9 +123,18 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "example:", err)
 		return 2
 	}
-	g := &fileGate{path: *desc, prov: gate.Provenance{Proposer: *proposer, Checks: cs}, appliedRoot: *appliedRoot, out: stdout}
+	g := &fileGate{path: *desc, prov: gate.Provenance{Proposer: *proposer, Checks: cs}, out: stdout}
+	if *appliedRoot != "" {
+		g.deploy = func(context.Context, gate.Description, gate.Grant) (string, error) { return *appliedRoot, nil }
+	}
 	ctx, cancel := context.WithTimeout(ctx, *wait)
 	defer cancel()
+	return putThrough(ctx, r, g, stdout, stderr)
+}
+
+// putThrough runs g through r and reports a digest-mismatch when the deploy step applied a root other than the
+// cleared one. The exit status is run's.
+func putThrough(ctx context.Context, r *gate.Runner, g *fileGate, stdout, stderr io.Writer) int {
 	res, err := r.Run(ctx, g)
 	switch {
 	case errors.Is(err, gate.ErrNoDecision):
@@ -136,7 +156,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		}
 		if bare(g.appliedRoot) != bare(cleared) {
 			d := g.desc
-			rep := gate.Report{Principal: *proposer, Target: d.Subject.Kind + ":" + d.Subject.Root,
+			rep := gate.Report{Principal: g.prov.Proposer, Target: d.Subject.Kind + ":" + d.Subject.Root,
 				Result: "applied a different root", App: d.Target.App, ChangeID: g.applied.ChangeID,
 				Destination: gate.Destination{Cluster: d.Target.Scope, Environment: d.Target.Environment}}
 			if err := r.DigestMismatch(ctx, rep, bare(cleared), bare(g.appliedRoot)); err != nil {

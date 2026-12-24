@@ -39,13 +39,14 @@ A gate, end to end:
     }
 
 The change description's types are aliases of the core's (internal/describe),
-and the client's types are aliases of package client's, so a value means
-the same thing on both sides. Until the core loads kind packs (SDK-2) it
-registers the two built-in kinds only: a description of manifest-tree or
-terraform-plan is registered through the request the core takes today,
-and any other kind is ErrKindNotRegistrable (VerifyToken checks a token of
-any kind). Config.TrustedKeys and TrustedThumbprints pin the core's token key
-(docs/gate/trust-model.md). docs/gate-sdk.md is the guide.
+and the client's types are aliases of package client's, so a value means the
+same thing on both sides. A description of manifest-tree or terraform-plan
+is registered through those kinds' own request shapes; a description of any
+other kind (one the core loads from a signed pack, SDK-2) is registered as the
+description itself. Outcome reports what an apply did (deploy.outcome, through
+the outbox). docs/gate-sdk.md is the guide; `clearance gate` (docs/cli-gate.md)
+is a gate built on this package. Config.TrustedKeys and TrustedThumbprints pin
+the core's token key (docs/gate/trust-model.md).
 
 Stability: Beta (docs/consumers.md): usable and kept working, but the exported
 API may change in a minor release with a CHANGELOG entry and no deprecation
@@ -105,9 +106,12 @@ var (
     do not act on this token or feed.
 
 var ErrKindNotRegistrable = errors.New("gate: the core registers manifest-tree and terraform-plan changes only")
-    ErrKindNotRegistrable is a description of a kind the core cannot register
-    yet: until the core loads kind packs (SDK-2), POST /v1/clearances takes the
-    two built-in kinds only, manifest-tree and terraform-plan.
+    ErrKindNotRegistrable was the error for a description of a kind other than
+    the two built-in ones, before the core loaded kind packs (SDK-2).
+
+    Deprecated: a change of any other kind is now registered as its description
+    (a kind loaded from a signed pack), and its token is verified against the
+    description's root; nothing returns this error. It will be removed.
 
 var ErrNoDecision = errors.New("gate: no decision")
     ErrNoDecision is a wait the caller's context ended before the core decided:
@@ -287,6 +291,26 @@ const (
 	// OutageHold lands nothing until the core is back.
 	OutageHold OutageAction = "hold"
 )
+type OutcomeReport struct {
+	// ChangeID is the change the apply was for (ch-...); required.
+	ChangeID string
+	// Description is the change as it was cleared: the record's subject, destination and app come from it; required.
+	Description *Description
+	// Applied says the apply ran to completion.
+	Applied bool
+	// Digest is the digest of what was applied, bare hex; empty means the description's root. The core compares it
+	// with the cleared change's (the change's outcome then says matched); a gate that sees a difference also reports
+	// DigestMismatch.
+	Digest string
+	// Result is the record's result; default "applied", or "failed" when Applied is false.
+	Result string
+	// Extra are further members of the record's outcome object (claimed, like every member), such as mode.
+	// applied and digests are the report's own and cannot be set here.
+	Extra map[string]any
+}
+    OutcomeReport is what an apply of a change did, for its deploy.outcome
+    record (docs/provider-protocol.md, Report the outcome).
+
 type Provenance struct {
 	// Proposer is the principal that proposed the change (user:<name>); required.
 	Proposer string
@@ -347,6 +371,11 @@ func New(cfg Config) (*Runner, error)
     to the core: call Flush (Run does) to send what a previous run left in the
     outbox.
 
+func (r *Runner) Clearance(ctx context.Context, changeID string) (*ClearanceAnswer, error)
+    Clearance reads a change's state and its live token from the core (GET
+    /v1/clearances/{id}), as Wait answers for a decided change. It retries
+    through a core outage until ctx ends (ErrNoDecision).
+
 func (r *Runner) DigestMismatch(ctx context.Context, rep Report, expected, observed string) error
     DigestMismatch reports that what was applied is not what was cleared:
     rep.ChangeID names the change, expected and observed are the two digests.
@@ -368,6 +397,11 @@ func (r *Runner) Flush(ctx context.Context) error
 
 func (r *Runner) OutOfBand(ctx context.Context, rep Report, objects []ObjectRef) error
     OutOfBand reports live objects with no grant, or a hash no grant lists.
+
+func (r *Runner) Outcome(ctx context.Context, rep OutcomeReport) error
+    Outcome puts a deploy.outcome report in the outbox and sends the outbox.
+    nil means the report is on disk and either recorded or waiting for the core;
+    an error means it is not on disk, or the core refused it.
 
 func (r *Runner) Pinned() bool
     Pinned says whether the gate pins the core's key (Config.TrustedKeys or
