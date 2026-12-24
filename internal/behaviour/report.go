@@ -1,6 +1,8 @@
 // Package behaviour is the behaviour report (AR-1): what each agent did over a period, computed from the evidence chain
 // alone and served by `clearance behaviour report` and GET /v1/behaviour (docs/behaviour.md defines every figure).
 //
+// Each agent also gets a recommendation (AR-2, recommend.go), and the document a digest a review can cite.
+//
 // It is read-only by construction: it takes a Source, which can read records and the ledger's checkpoint and nothing
 // else. The chain is verified from genesis with the evidence package's verifier as it is read; a chain that does not
 // verify, or that disagrees with the ledger's checkpoint, gives no report.
@@ -73,16 +75,22 @@ type Params struct {
 	From, To time.Time     // decisions with From <= ts < To
 	Agent    string        // one agent; "" is every agent
 	Window   time.Duration // 0 is DefaultWindow
+	// Thresholds are the recommendation's settings; nil is DefaultThresholds.
+	Thresholds *Thresholds
 }
 
 // Report is the behaviour report.
 type Report struct {
-	Schema             string  `json:"schema"`
-	From               string  `json:"from"`
-	To                 string  `json:"to"`
-	RetryWindowSeconds int64   `json:"retry_window_seconds"`
-	Chain              Chain   `json:"chain"`
-	Agents             []Agent `json:"agents"`
+	Schema             string `json:"schema"`
+	From               string `json:"from"`
+	To                 string `json:"to"`
+	RetryWindowSeconds int64  `json:"retry_window_seconds"`
+	// Thresholds are the settings every agent's recommendation was made with.
+	Thresholds Thresholds `json:"thresholds"`
+	// Digest names this document: sha256: and the SHA-256 of its canonical JSON without the digest member.
+	Digest string  `json:"digest"`
+	Chain  Chain   `json:"chain"`
+	Agents []Agent `json:"agents"`
 	// UnattributedRefusals are refusals in the period whose record names no agent (an unknown agent at a foreign
 	// gateway, a call on no session): they are in no agent's figures.
 	UnattributedRefusals Count `json:"unattributed_refusals"`
@@ -116,6 +124,8 @@ type Agent struct {
 	Exceptions   []Named       `json:"exceptions"`
 	Sessions     Sessions      `json:"sessions"`
 	Foreign      *Foreign      `json:"foreign,omitempty"`
+	// Recommendation is what the figures above suggest about the agent's limit. It changes nothing.
+	Recommendation Recommendation `json:"recommendation"`
 }
 
 // DecisionRow counts the decision records of one boundary, verdict and rule.
@@ -607,6 +617,13 @@ func empty(a Agent) bool {
 }
 
 func (p *Params) normalize() error {
+	if p.Thresholds == nil {
+		d := DefaultThresholds()
+		p.Thresholds = &d
+	}
+	if p.Thresholds.MinDecisions < 1 || p.Thresholds.MaxPressedRefusals < 0 {
+		return errors.New("behaviour: min decisions is at least 1 and max pressed refusals at least 0")
+	}
 	if p.Window == 0 {
 		p.Window = DefaultWindow
 	}
@@ -663,7 +680,7 @@ func Build(ctx context.Context, src Source, p Params) (*Report, error) {
 	}
 	head := v.Checkpoint()
 	out := &Report{Schema: Schema, From: p.From.UTC().Format(time.RFC3339), To: p.To.UTC().Format(time.RFC3339),
-		RetryWindowSeconds: int64(p.Window / time.Second), Agents: []Agent{},
+		RetryWindowSeconds: int64(p.Window / time.Second), Thresholds: *p.Thresholds, Agents: []Agent{},
 		Chain: Chain{Records: head.Count, Head: head.Head, Ledger: "no-checkpoint"}}
 	if cp != nil {
 		if cp.Size > int64(len(hashes)) {
@@ -687,9 +704,15 @@ func Build(ctx context.Context, src Source, p Params) (*Report, error) {
 	sort.Strings(names)
 	for _, n := range names {
 		if a := b.figures(n); !empty(a) {
+			a.Recommendation = recommend(a, *p.Thresholds)
 			out.Agents = append(out.Agents, a)
 		}
 	}
 	out.UnattributedRefusals = b.unattributed.count()
+	d, err := digest(out)
+	if err != nil {
+		return nil, fmt.Errorf("behaviour: the report's digest: %w", err)
+	}
+	out.Digest = d
 	return out, nil
 }

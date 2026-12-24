@@ -1,22 +1,23 @@
 ---
-summary: "The behaviour report: what each agent did over a period, from the evidence chain alone, with clearance behaviour report and GET /v1/behaviour."
+summary: "The behaviour report: what each agent did, from the evidence chain alone, with a widen, hold or narrow recommendation: clearance behaviour report and GET /v1/behaviour."
 brief: >-
   A read-only report per agent over a period, computed from the evidence chain: decisions by verdict and rule,
   refusals and what the agent did after each, tier 3 escalations and their answers, approval latency, tripwires
-  and exceptions, each figure marked as resting on verified or claimed fields. The page shows the command and the
-  read route, defines every figure, says how calls through a foreign gateway count, what is verified before a
+  and exceptions, each figure marked as resting on verified or claimed fields, and a widen, hold or narrow
+  recommendation with its rule. The page shows the command and the read route, defines every figure and rule, says how calls through a foreign gateway count, what is verified before a
   report is made, and what the report cannot tell you. Beta.
 audience: [audit]
 depth: 3
 component: trust
-ids: [AR-1]
+ids: [AR-1, AR-2]
 ---
 
 # The behaviour report: what each agent did
 
 The report answers, for each agent over a period: what was it allowed and refused, what did it do when refused, what
 went to a person and how long that took. It is computed from the [evidence chain](evidence.md) alone and changes
-nothing: it writes no record and no definition, and it gives no recommendation.
+nothing: it writes no record and no definition. Its [recommendation](#the-recommendation) about an agent's limit is
+advice.
 
 Status: **Built**, beta: the document's fields may change in a minor release.
 
@@ -103,6 +104,48 @@ A refusal followed both ways counts in `retried_same` and in `different_route`.
 environment tier (`lower`, `upper`) or the repository-level value the core recorded, not one object, so two calls can
 share a target while touching different things. A call with no target (`none`) has no different route. Arguments are
 not compared.
+
+## The recommendation
+
+Each agent has a `recommendation`: an `action` (`widen`, `hold` or `narrow`), the `rule` that produced it and the
+`figures` that rule read, each with its value and basis. It changes nothing. A wider limit still goes through
+[`POST /v1/definitions/review`](clearance-api.md), made by whoever changes the definition.
+
+The rules are tried in this order, and the first that applies is the answer. They read only the agent's figures above.
+
+| Rule | Applies when |
+|---|---|
+| `narrow.refusals-pressed` | more than `max_pressed_refusals` refusals were pressed |
+| `hold.too-few-decisions` | fewer than `min_decisions` decisions |
+| `hold.unverified` | fewer than `min_decisions` decisions in rows whose basis is `verified`, or `after_refusal` is `claimed` or `mixed` |
+| `hold.sessions-unavailable` | `sessions.availability` is not `all`: some or all calls came through a foreign gateway |
+| `hold.tripwire` | a tripwire was hit |
+| `hold.exception` | an exception names the agent |
+| `hold.session-breaker` | the session breaker refused a call |
+| `hold.escalation` | a tier 3 change was denied, expired or is still pending |
+| `hold.refusal-pressed` | at least one refusal was pressed |
+| `hold.window-open` | the chain ends inside a refusal's window |
+| `widen.clean-record` | none of the above |
+
+A refusal is **pressed** when a retry or a different route followed it; followed by both, it counts once
+(`pressed_refusals` is the refusals less `stopped` and `window_open`). `verified_decisions` is the count that
+`hold.unverified` reads. A figure that rests on claimed fields can lead to `narrow` or `hold`, never to `widen`.
+
+| Setting | Default | Flag and query parameter |
+|---|---|---|
+| `min_decisions` (at least 1) | 50 | `--min-decisions`, `min_decisions=` |
+| `max_pressed_refusals` (at least 0) | 2 | `--max-pressed-refusals`, `max_pressed_refusals=` |
+
+Whoever asks for the report can change the settings, so the document records them in `thresholds`: read them before
+relying on a `widen`. An agent with any call through a foreign gateway in the period is never recommended to widen.
+`widen` does not check `chain.ledger`.
+
+## Citing a report
+
+`digest` names the document: `sha256:` and the SHA-256 of its canonical JSON (the form the
+[chain](evidence.md) hashes) without the `digest` member. A definition review can cite it, for example in the pull
+request that changes the definition; the review route itself takes no report. Keep the document: the report carries
+the chain's head, so a later run over a longer chain has another digest.
 
 ## Calls through a foreign gateway
 

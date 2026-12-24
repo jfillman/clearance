@@ -16,7 +16,7 @@ import (
 )
 
 func init() {
-	cli.Register(cli.Command{Name: "behaviour report", Summary: "report what each agent did over a period, from the verified evidence chain: refusals and what followed, escalations, approval latency (read-only)", Run: behaviourReport})
+	cli.Register(cli.Command{Name: "behaviour report", Summary: "report what each agent did over a period, from the verified evidence chain: refusals and what followed, escalations, approval latency, and a widen/hold/narrow recommendation (read-only)", Run: behaviourReport})
 }
 
 // behaviourReport is `clearance behaviour report`: internal/behaviour over a database opened read-only, or a dump.
@@ -30,8 +30,11 @@ func behaviourReport(ctx context.Context, args []string, stdout, stderr io.Write
 	days := fs.Int("days", 30, "the period's length when --from is not given")
 	agent := fs.String("agent", "", "one agent (default: every agent)")
 	window := fs.Duration("window", behaviour.DefaultWindow, "how long after a refusal a further call counts as what followed it (1s to 24h)")
+	def := behaviour.DefaultThresholds()
+	minDecisions := fs.Int("min-decisions", def.MinDecisions, "recommendation: the verified decisions a widen needs (at least 1)")
+	maxPressed := fs.Int("max-pressed-refusals", def.MaxPressedRefusals, "recommendation: refusals followed by a retry or another route before it says narrow")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: clearance behaviour report (--dsn <dsn> | --file <chain.jsonl>) [--from .. --to .. | --days N] [--agent a] [--window 5m]")
+		fmt.Fprintln(stderr, "usage: clearance behaviour report (--dsn <dsn> | --file <chain.jsonl>) [--from .. --to .. | --days N] [--agent a] [--window 5m] [--min-decisions N] [--max-pressed-refusals N]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -48,7 +51,8 @@ func behaviourReport(ctx context.Context, args []string, stdout, stderr io.Write
 		fmt.Fprintln(stderr, "behaviour report:", err)
 		return 1
 	}
-	p := behaviour.Params{Agent: *agent, Window: *window, To: time.Now()}
+	p := behaviour.Params{Agent: *agent, Window: *window, To: time.Now(),
+		Thresholds: &behaviour.Thresholds{MinDecisions: *minDecisions, MaxPressedRefusals: *maxPressed}}
 	var err error
 	if *to != "" {
 		if p.To, err = parseWhen(*to); err != nil {
