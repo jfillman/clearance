@@ -280,6 +280,8 @@ The type globs (fnmatch on the resource type), by category: **iam** `aws_iam_*`,
 `aws_elasticache_*`, `aws_memorydb_*`, `aws_dax_*`, `aws_keyspaces_*`, `aws_timestreamwrite_*`, `google_sql_*`,
 `google_spanner_*`, `google_bigtable_*`, `google_firestore_*`, `google_alloydb_*`, `azurerm_*sql*`,
 `azurerm_cosmosdb_*`, `azurerm_redis_*`. `GET /v1/clearance-policy` serves them under `terraform`.
+`clearance kinds explain terraform-plan --table` prints this table as rule rows
+([Rule tables](../change-description.md#rule-tables-sdk-13)); a test checks the two agree.
 
 **Protected workspaces.** A Terraform change is protected by its environment, as a GitOps change is: the core decides
 from `gate.protectedEnvironments`, a request that says `protected: false` is refused (`DG-PROTECTED`), and a change to

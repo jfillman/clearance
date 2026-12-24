@@ -142,3 +142,6 @@ denied either way. [agentgateway.yaml](https://github.com/jfillman/clearance/blo
 is the configuration the test uses.
 
 With Traefik Hub there is no test yet.
+
+[The agent quickstart](../quickstart-agent.md) runs the same gateway and sample server, and takes you from two calls to
+two verified records.

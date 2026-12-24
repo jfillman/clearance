@@ -440,6 +440,19 @@ func (f *fixture) records(t *testing.T, tool string) []store.Record {
 	return out
 }
 
+// changeRecords is every record of the chain except the core's deploy.config records: every principal's first
+// registration writes one (CF-42), and it belongs to the principal, not to a change.
+func (f *fixture) changeRecords(t *testing.T) []store.Record {
+	t.Helper()
+	var out []store.Record
+	for _, r := range f.records(t, "") {
+		if r["tool"] != gate.KindConfig {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func (f *fixture) register(t *testing.T, who string, body any) *gate.Change {
 	t.Helper()
 	c, err := f.svc.Register(f.ctx, principals[who], body)
@@ -492,7 +505,7 @@ func TestATier1ChangeIsClearedByPolicyWithTwoRecords(t *testing.T) {
 	if out.State != "cleared" || *out.ClearedBy != "policy" || out.Tier != 1 {
 		t.Fatal(out)
 	}
-	recs := f.records(t, "")
+	recs := f.changeRecords(t)
 	var got [][3]any
 	for _, r := range recs {
 		got = append(got, [3]any{r["tool"], r["principal"], r["decision"]})
@@ -509,8 +522,8 @@ func TestATier1ChangeIsClearedByPolicyWithTwoRecords(t *testing.T) {
 		t.Fatal(r0)
 	}
 	// again: nothing changes, nothing is recorded
-	if out := f.register(t, "ci", change(map[string]any{"objects": imageBump})); out.State != "cleared" || len(f.records(t, "")) != 2 {
-		t.Fatal(out.State, len(f.records(t, "")))
+	if out := f.register(t, "ci", change(map[string]any{"objects": imageBump})); out.State != "cleared" || len(f.changeRecords(t)) != 2 {
+		t.Fatal(out.State, len(f.changeRecords(t)))
 	}
 }
 
@@ -530,7 +543,7 @@ func TestAHoldingChangeClearsWhenCIPassesOnReRegistration(t *testing.T) {
 	if out.State != "holding" || out.Tier != 2 || out.Requirement.Owner != 1 {
 		t.Fatal(out)
 	}
-	recs := f.records(t, "")
+	recs := f.changeRecords(t)
 	if !strings.HasPrefix(recs[len(recs)-1]["result"].(string), "tier 2: holding for 1 from group:default/team-gate") {
 		t.Fatal(recs[len(recs)-1]["result"])
 	}
@@ -539,7 +552,7 @@ func TestAHoldingChangeClearsWhenCIPassesOnReRegistration(t *testing.T) {
 		t.Fatal(out)
 	}
 	var tools []any
-	for _, r := range f.records(t, "") {
+	for _, r := range f.changeRecords(t) {
 		tools = append(tools, r["tool"])
 	}
 	if !reflect.DeepEqual(tools, []any{"deploy.request", "deploy.clear"}) {
@@ -666,7 +679,7 @@ func TestAnUnknownProposerAndALooseningPolicyAreDeniedByPolicy(t *testing.T) {
 		t.Fatal(out)
 	}
 	var got [][2]any
-	for _, r := range f.records(t, "") {
+	for _, r := range f.changeRecords(t) {
 		got = append(got, [2]any{r["tool"], r["rule"]})
 	}
 	if !reflect.DeepEqual(got, [][2]any{{"deploy.request", nil}, {"deploy.deny", "DG-PROVENANCE"}}) {
@@ -1074,7 +1087,7 @@ func TestEveryDeploymentRecordCarriesThePolicyRefEngineAndVerdict(t *testing.T) 
 		out.Checks["admission"] != "pass" {
 		t.Fatal(out)
 	}
-	recs := f.records(t, "")
+	recs := f.changeRecords(t)
 	if len(recs) != 2 {
 		t.Fatal(len(recs))
 	}
@@ -1223,7 +1236,7 @@ func TestThePolicyGroupSitsBesideTheC1FieldsOnEveryDeployRecord(t *testing.T) {
 	if _, err := f.svc.Clear(f.ctx, principals["erin"], out.ID, ""); err != nil {
 		t.Fatal(err)
 	}
-	recs := f.records(t, "")
+	recs := f.changeRecords(t)
 	if len(recs) < 4 {
 		t.Fatal(len(recs))
 	}

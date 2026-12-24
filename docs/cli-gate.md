@@ -117,7 +117,7 @@ applyPath: none
 | `kind` | The subject kind and version: a kind loaded from a signed pack. The built-in kinds have their own gates |
 | `target` | `scope` (the cluster, account or database), `environment`, `app`. After the flags, all three must be set |
 | `describe.command` / `describe.input` | Exactly one: a program and its arguments, run with no shell (it must exit 0; its standard output is the output), or a file. A dry run, never the apply |
-| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash` |
+| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`. Or `map` is a mapping preset, one line such as `{preset: operations, type: [api, kind], id: [namespace, name], action: change}` (experimental, [Rule tables](change-description.md#rule-tables-sdk-13)): it reads names only, never values, and refuses an action it does not know |
 | `describe.facts` | Fact name to CEL over `output`, as the kind's `subjectSchema` declares them. `bind` is the gate's own |
 | `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound. It does not filter `describe.map` or `describe.facts`: what they select is sent |
 | `bind.files` | Globs (`**` allowed) under the configuration's directory; each must match a file. Their sha256s, by path, are hashed into `facts.bind.files` |
@@ -188,16 +188,20 @@ when a report may have to wait for Clearance: a report not sent yet waits only t
 
 ## Conformance
 
-Until `clearance conformance --role gate` exists (SDK-4), both examples run the deployment role's ten assertions
-through the real `hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
-[provider-protocol.md](provider-protocol.md#flows-a-deployment-provider-can-declare)): a change the pack tiers 2 is held
-until a person clears it and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied or
-expired one is never applied; the evidence chain verifies. The CI job `gate-action` lints the action, lints both
+Both examples reach L1 of the conformance suite's gate role for their pack kinds (SDK-17, beta), through the real
+`hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
+[provider-protocol.md](provider-protocol.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
+and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied, expired, superseded or replayed
+change, one whose bound files changed after the hold and one whose wait ended with no decision are never applied;
+bound files changed under the apply are reported as a `digest-mismatch`; the value seeded into the bound file never
+reaches Clearance; the pack's fixture tests pass; the evidence chain verifies. They pass L2's assertions too (the CLI
+gate holds every tier while Clearance is unreachable), though the test asks for L1. The CI job `gate-action` lints the action, lints both
 packs and dry-runs the hold of both examples (a real `helm template`, a stand-in `flyway info`).
 
 ## What is not built
 
-- `clearance conformance --role gate` and conformance levels (SDK-4).
+- A flag of `clearance conformance` for kind packs: a pack kind's gate role runs from Go (`conformance.Run` with
+  `Options.KindPacks`).
 - Recording and checking `applyPath` (SDK-10); readback and drift (SDK-11).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.
