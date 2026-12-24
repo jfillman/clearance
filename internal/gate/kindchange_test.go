@@ -684,6 +684,7 @@ func TestADescribedChangeWithNoNamedClassHasTheFallbackClass(t *testing.T) {
 				t.Fatalf("classes %v (%s), want %v", out.OperationalClasses, out.ClassMapping, c.want)
 			}
 			recs := f.records(t, "")
+			recs = slices.DeleteFunc(recs, func(r map[string]any) bool { return r["tool"] == "deploy.config" }) // no change, so no class
 			if len(recs) == 0 {
 				t.Fatal("no records")
 			}
