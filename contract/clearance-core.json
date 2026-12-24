@@ -470,6 +470,155 @@
         },
         "type": "object"
       },
+      "DecideForeignAction": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "properties": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignArgs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "DecideForeignArgs": {
+        "additionalProperties": true,
+        "properties": {
+          "args": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "args_truncated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gateway": {}
+        },
+        "type": "object"
+      },
+      "DecideForeignEntity": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DecideForeignRequest": {
+        "additionalProperties": true,
+        "anyOf": [
+          {
+            "properties": {
+              "resource": {
+                "properties": {
+                  "id": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "resource"
+            ]
+          },
+          {
+            "properties": {
+              "action": {
+                "properties": {
+                  "name": {
+                    "maxLength": 128,
+                    "pattern": "^(initialize|ping|tools/list|notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*)$",
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/DecideForeignAction"
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignArgs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resource": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DecideForeignEntity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "$ref": "#/components/schemas/DecideForeignSubject"
+          }
+        },
+        "required": [
+          "action",
+          "subject"
+        ],
+        "type": "object"
+      },
+      "DecideForeignSubject": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
       "DecideGrant": {
         "properties": {
           "agent": {
@@ -5806,7 +5955,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DecideEvaluationRequest"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DecideEvaluationRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DecideForeignRequest"
+                  }
+                ],
+                "description": "Either shape. The native one (DecideEvaluationRequest) is closed: the core decodes it strictly and refuses an unknown member. The foreign one (DecideForeignRequest) is open: the core ignores a member it does not know, so a body that mixes both is accepted from a provider registered with profile foreign. The core reads the body by the provider's profile, not by its shape."
               }
             }
           },

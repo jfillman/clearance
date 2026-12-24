@@ -51,9 +51,14 @@ type Route struct {
 	MaxBody                            int64
 	// Request is a value of the request body's Go type (strictly decoded); nil with RequestNote set is a body the
 	// handler parses itself (an R-1c route whose request has no JSON-tagged Go type), documented as an object.
-	Request     any
-	RequestNote string
-	Responses   []Response
+	Request any
+	// RequestAlso are values of the other Go types the route's body may have (GW-8): the contract says anyOf the
+	// Request's schema (the strict, native one, first) and these, which are read leniently, and RequestAlsoNote says
+	// who sends which. Only the first, Request, is a client's request model; the others are separate models.
+	RequestAlso     []any
+	RequestAlsoNote string
+	RequestNote     string
+	Responses       []Response
 	// Query are the query parameters it takes, documented in the contract (the handler checks them).
 	Query []QueryParam
 	// LongPoll is a route that holds the request open (up to MaxWait): its handler deadline and write deadline are
@@ -175,7 +180,11 @@ var routeTable = []Route{
 			"no context.now) and every refusal of it, an unparsable request included, is a 200 with decision false " +
 			"and a reason code in context.reason, not a 400 (docs/core/binary-api.md, The foreign profile). A declared body over the cap " +
 			"is a 413 before authentication with no record, like an authentication failure.",
-		Request:   decide.EvaluationRequest{},
+		Request:     decide.EvaluationRequest{},
+		RequestAlso: []any{decide.ForeignRequest{}},
+		RequestAlsoNote: "Either shape. The native one (DecideEvaluationRequest) is closed: the core decodes it strictly and refuses an unknown member. " +
+			"The foreign one (DecideForeignRequest) is open: the core ignores a member it does not know, so a body that mixes both is " +
+			"accepted from a provider registered with profile foreign. The core reads the body by the provider's profile, not by its shape.",
 		Responses: append([]Response{{200, "the decision", EvaluationResult{}}}, errs(400, 401, 403, 413, 503)...),
 		serve:     func(s *Server) http.HandlerFunc { return s.evaluate },
 	},

@@ -17,11 +17,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/santhosh-tekuri/jsonschema/v6"
+
 	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/schemas"
 )
 
 // startGateCore runs `clearance core --memory` with both example packs loaded (signed with a throwaway key), the
@@ -110,6 +114,117 @@ func TestGateReleaseRefusesABoundFileEditedAfterTheHold(t *testing.T) {
 	os.WriteFile(values, orig, 0o644)
 	if code, _, _ := g.run(t, gateRelease, deps, "--clearance", id); code != exitDenied {
 		t.Fatalf("release after a digest mismatch: exit %d", code)
+	}
+}
+
+// A bound file deleted after the hold (by the apply or by tampering) is a mismatch, never nothing: report still
+// posts the outcome and records a digest-mismatch exception, then exits 1 as the mismatch path does.
+func TestGateReportRecordsADeletedBoundFileAsAMismatch(t *testing.T) {
+	base := startGateCore(t)
+	g := newGateCLI(t, base, "helm")
+	deps := gateDeps{env: map[string]string{}, describe: fixedOutput(gateExamples[1].output(1))}
+	code, out, stderr := g.run(t, gateHold, deps, greenChecks...)
+	if code != exitCleared {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared {
+		t.Fatalf("release: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if err := os.Remove(filepath.Join(g.dir, "values-prod.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr = g.run(t, gateReport, deps, "--clearance", id, "--exit-code", "0")
+	if code != exitDenied || !strings.Contains(out, "outcome recorded") || !strings.Contains(out, "matched=false") ||
+		!strings.Contains(stderr, "values-prod.yaml matches no file") || !strings.Contains(stderr, "digest-mismatch") {
+		t.Fatalf("report after a bound file was deleted: exit %d\n%s\n%s", code, out, stderr)
+	}
+	ans := clearanceOf(t, base, id)
+	if ans.Outcome == nil || ans.Outcome.Matched || ans.State == "cleared" {
+		t.Fatalf("the core's view after the deleted file: state %s outcome %+v", ans.State, ans.Outcome)
+	}
+}
+
+// The deploy.outcome bodies the CLI gate sends, one from `report` (mode steps) and one from `run`, validate against
+// the evidence schema's outcome object, which declares mode and exit_code (revision 13): a mode outside the enum or
+// an exit_code that is not an integer is refused, so the declaration is what the records are held to.
+func TestGateOutcomeRecordsValidateAgainstTheEvidenceSchema(t *testing.T) {
+	base := startGateCore(t)
+	var rec recorder
+	proxy := rec.start(t, base)
+	g := newGateCLI(t, proxy, "helm")
+	deps := gateDeps{env: map[string]string{}, describe: fixedOutput(gateExamples[1].output(1)),
+		apply: func(context.Context, []string, io.Writer) (int, string, error) { return 4, "", nil }}
+	code, out, stderr := g.run(t, gateHold, deps, greenChecks...)
+	if code != exitCleared {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, out, stderr := g.run(t, gateReport, deps, "--clearance", id, "--exit-code", "0"); code != exitCleared {
+		t.Fatalf("report: exit %d\n%s\n%s", code, out, stderr)
+	}
+	g2 := newGateCLI(t, proxy, "helm")
+	os.WriteFile(filepath.Join(g2.dir, "chart", "run.txt"), []byte("its own change"), 0o644)
+	if code, out, stderr := g2.run(t, gateRun, deps, append(greenChecks, "--", "helm", "upgrade")...); code != exitDenied {
+		t.Fatalf("run: exit %d\n%s\n%s", code, out, stderr)
+	}
+
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.EvidenceV1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := jsonschema.NewCompiler()
+	if err := c.AddResource("urn:evidence", doc); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := c.Compile("urn:evidence#/properties/outcome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate := func(raw []byte) error {
+		v, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return outcome.Validate(v)
+	}
+	modes := map[string]float64{}
+	rec.mu.Lock()
+	bodies := slices.Clone(rec.bodies)
+	rec.mu.Unlock()
+	for _, b := range bodies {
+		post, ok := strings.CutPrefix(b, "POST /v1/records ")
+		if !ok {
+			continue
+		}
+		var r struct {
+			Kind   string `json:"kind"`
+			Record struct {
+				Outcome json.RawMessage `json:"outcome"`
+			} `json:"record"`
+		}
+		if err := json.Unmarshal([]byte(post), &r); err != nil || r.Kind != "deploy.outcome" {
+			continue
+		}
+		if err := validate(r.Record.Outcome); err != nil {
+			t.Errorf("a deploy.outcome's outcome does not validate: %v\n%s", err, r.Record.Outcome)
+		}
+		var o map[string]any
+		json.Unmarshal(r.Record.Outcome, &o)
+		mode, _ := o["mode"].(string)
+		ec, ok := o["exit_code"].(float64)
+		if !ok {
+			t.Errorf("a deploy.outcome without a numeric exit_code: %s", r.Record.Outcome)
+		}
+		modes[mode] = ec
+	}
+	if len(modes) != 2 || modes["steps"] != 0 || modes["run"] != 4 {
+		t.Fatalf("the gate's deploy.outcome bodies by mode (exit_code): %v\n%s", modes, strings.Join(bodies, "\n"))
+	}
+	for _, bad := range []string{`{"applied": true, "mode": "later"}`, `{"applied": true, "exit_code": "0"}`, `{"applied": true, "exit_code": 1.5}`} {
+		if validate([]byte(bad)) == nil {
+			t.Errorf("the schema accepts %s: mode and exit_code are not declared", bad)
+		}
 	}
 }
 
