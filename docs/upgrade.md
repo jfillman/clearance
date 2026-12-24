@@ -188,7 +188,7 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
-Migration 7 (`change-ever-cleared`, release 0.76.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
+Migration 7 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
 and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
 reads it to name only a model that ran in a held model change's reason ([subjects.md](gate/subjects.md)). The index is built by the
 migration, before the core serves; it holds each existing change once, so plan for a short wait at the first start on a large

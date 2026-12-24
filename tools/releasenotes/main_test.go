@@ -71,15 +71,15 @@ func TestTheTagOfTheReleaseThatShipsMigrationOnePasses(t *testing.T) {
 	var out, errb bytes.Buffer
 	root := releaseRoot(t, "0.58.0", "### Added\n\n- versioned migrations\n")
 	// The list now has later migrations (ledger-keys, 0.60.0; sync-streams, 0.63.0; outcome-lookups, 0.64.0; verified-checkpoints and chain-suspect, 0.65.0;
-	// change-ever-cleared, 0.76.0): a tag before its release is refused, which is the check.
+	// change-ever-cleared, 0.77.0): a tag before its release is refused, which is the check.
 	if code := run([]string{"-root", root, "-check-tag", "v0.58.0"}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "labelled for release 0.60.0, after 0.58.0") {
 		t.Fatalf("%d %q", code, errb.String())
 	}
 	// The release that ships the last migration passes.
-	root = releaseRoot(t, "0.76.0", "### Fixed\n\n- a held model change names only a model that ran\n")
+	root = releaseRoot(t, "0.77.0", "### Fixed\n\n- a held model change names only a model that ran\n")
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"-root", root, "-check-tag", "v0.76.0"}, &out, &errb); code != 0 {
+	if code := run([]string{"-root", root, "-check-tag", "v0.77.0"}, &out, &errb); code != 0 {
 		t.Fatalf("%d %q", code, errb.String())
 	}
 }
