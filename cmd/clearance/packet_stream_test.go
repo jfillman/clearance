@@ -247,8 +247,10 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 	dsn := scratchDSN(t)
 	ctx := context.Background()
 	st, conn := openPG(t, dsn)
-	const n = 20000
-	s := newPGStream(t, n, 2048)
+	// Fifty times one page of records, about 95 MB: one statement over all of them is far past the timeout below, and a
+	// page of them far inside it.
+	const n, timeout = 50000, 75 * time.Millisecond
+	s := newPGStream(t, n, 1500)
 	s.load(t, st, "big")
 	// A row for every 10 records: partial attestations at 10, 30, ..., each bound to the checkpoint 10 records on, and
 	// checkpoints at 20, 40, ..., so both lists take more than one page.
@@ -280,7 +282,11 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 		}
 	}
 
-	// One statement over all the records: what it takes here, and that a third of that cancels it.
+	if _, err := conn.Exec(ctx, "ANALYZE"); err != nil {
+		t.Fatal(err)
+	}
+
+	// One statement over all the records runs, and is cancelled under the timeout.
 	whole := func() error {
 		rows, err := conn.Query(ctx, `SELECT seq, hash, tool, record, received_at FROM clearance_sync_records WHERE stream = 'big' ORDER BY seq`)
 		if err != nil {
@@ -294,23 +300,15 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 		}
 		return rows.Err()
 	}
-	var took time.Duration
-	for i := 0; i < 3; i++ {
-		start := time.Now()
-		if err := whole(); err != nil {
-			t.Fatal(err)
-		}
-		if d := time.Since(start); took == 0 || d < took {
-			took = d
-		}
+	if err := whole(); err != nil {
+		t.Fatal(err)
 	}
-	timeout := max(took/3, time.Millisecond)
 	if _, err := conn.Exec(ctx, fmt.Sprintf("SET statement_timeout = %d", timeout.Milliseconds())); err != nil {
 		t.Fatal(err)
 	}
 	var pe *pgconn.PgError
 	if err := whole(); !errors.As(err, &pe) || pe.Code != "57014" {
-		t.Fatalf("one statement over all records (%v alone) was not cancelled under %v: %v", took, timeout, err)
+		t.Fatalf("one statement over all records was not cancelled under %v: %v", timeout, err)
 	}
 
 	testStatementTimeout = timeout
@@ -321,5 +319,19 @@ func TestPacketAndVerifyOfALargeStreamUnderAShortStatementTimeout(t *testing.T) 
 	out := filepath.Join(t.TempDir(), "p")
 	if code, so, se := runCLI("packet", "--stream", "big", "--dsn", dsn, "--from", "2026-11-01", "--to", "2026-11-08", "--format", "json", "--out", out); code != 0 {
 		t.Fatalf("packet under %v: %d %q %q", timeout, code, so, se)
+	}
+	// The packet it built verifies under the sender's key; with no witness policy that is exit 2, and nothing fails.
+	keys := filepath.Join(t.TempDir(), "log-vkeys.txt")
+	if err := os.WriteFile(keys, []byte(s.vkey+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, so, se := runCLI("verify", out, "--no-seen", "--log-keys", keys)
+	if code != 2 || strings.Contains(so, "[FAIL]") {
+		t.Fatalf("verify of the packet: %d %q %q", code, so, se)
+	}
+	for _, want := range []string{"[PASS] records", "[PASS] ledger: checkpoint signed by the sender's log", "[PASS] ledger: inclusion proofs"} {
+		if !strings.Contains(so, want) {
+			t.Errorf("verify of the packet lacks %q: %q", want, so)
+		}
 	}
 }
