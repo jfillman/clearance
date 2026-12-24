@@ -223,7 +223,7 @@ type Gate interface {
 
 type Grant struct {
 	ChangeID string // "" when the change was never registered
-	Tier     int    // -1 when the tier is unknown
+	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
 	// Claims are the verified token's claims; nil when Degraded.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
@@ -418,7 +418,9 @@ func (r *Runner) VerifyToken(ctx context.Context, changeID string, d *Descriptio
     the issuer, expiry, the nonce (the one the core served beside it),
     the change id, the commit, the target (scope, environment, app) and the
     subject's root (tree_root for manifest-tree and for a kind loaded from a
-    pack, plan_digest for terraform-plan) and kind.
+    pack, plan_digest for terraform-plan) and kind. The token's repository must
+    be the description's too (compared without case, as the core keeps it in
+    lower case).
 
 func (r *Runner) Wait(ctx context.Context, changeID string) (*ClearanceAnswer, error)
     Wait waits for changeID to leave the holding state and returns its answer,

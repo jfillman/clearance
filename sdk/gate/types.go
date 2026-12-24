@@ -101,7 +101,7 @@ type Provenance struct {
 // Grant is what Apply gets: a cleared change and its verified token, or a change the outage rule let through.
 type Grant struct {
 	ChangeID string // "" when the change was never registered
-	Tier     int    // -1 when the tier is unknown
+	Tier     int    // the verified token's tier; when Degraded, the tier the core last gave (-1 when unknown)
 	// Claims are the verified token's claims; nil when Degraded.
 	Claims *Claims
 	// Token is the token as the core served it; nil when Degraded.
