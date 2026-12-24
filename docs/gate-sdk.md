@@ -204,8 +204,9 @@ serves at `GET /v1/keys`: a substituted core could serve its own. `Config.Truste
 `LoadTrustedKeys(path)` from a PEM or JWKS file, as `clearance keys thumbprint --out` writes one) and
 `Config.TrustedThumbprints` (RFC 7638 thumbprints) pin them: a held key is used directly, a fetched key only when its
 thumbprint, recomputed from the key, is pinned, and a token or feed signed by any other key is `ErrUnpinnedKey` (it
-also matches `ErrUnknownKey`). `Config.RequireToken` is read back with `Runner.RequireToken` by a gate that could
-otherwise proceed without a token; `Run` already refuses a cleared change without a verified one.
+also matches `ErrUnknownKey`). A pin also requires a token, as `Config.RequireToken` does. `Runner.RequireToken` says
+so (true when either is set) to a gate that could otherwise proceed without one; `Run` already refuses a cleared change
+without a verified token.
 
 The key set is fetched and kept for 5 minutes. A token or a feed signed with a key id the cached set does not hold
 refetches it at once (concurrent misses share one fetch): a core that rotated its signing key is followed, and a

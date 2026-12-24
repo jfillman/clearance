@@ -54,12 +54,13 @@ type Config struct {
 	// With either set, VerifyToken and VerifyFeed accept a signature only from a pinned key: a key in TrustedKeys is
 	// used directly (LoadTrustedKeys reads them from a PEM or JWKS file), and a key fetched from GET /v1/keys only when
 	// its RFC 7638 thumbprint, recomputed from the key, is in TrustedThumbprints. A token or feed signed by any other
-	// key, even one the core serves, fails with ErrUnpinnedKey. With neither set the gate trusts the keys the core it
-	// calls serves. To rotate, pin the old and the new thumbprint, then drop the old.
+	// key, even one the core serves, fails with ErrUnpinnedKey. A pin also requires a token, as RequireToken does: a
+	// substituted core must not pass by sending none. With neither set the gate trusts the keys the core it calls
+	// serves. To rotate, pin the old and the new thumbprint, then drop the old.
 	TrustedKeys        []*ecdsa.PublicKey
 	TrustedThumbprints []string
-	// RequireToken says a cleared change may land only with a token that verifies (against the pin, when one is set):
-	// no token, an unverifiable one or one from an unpinned key refuses. Run and VerifyToken already refuse a cleared
+	// RequireToken says a cleared change may land only with a token that verifies (against the pin, when one is set;
+	// a pin implies RequireToken, and false does not undo that): no token, an unverifiable one or one from an unpinned key refuses. Run and VerifyToken already refuse a cleared
 	// change without a verified token; a gate that can otherwise proceed on the change's state alone (a CLI gate on a
 	// core that has no signing key) reads this through Runner.RequireToken. Beta, SDK-19.
 	RequireToken bool
@@ -113,7 +114,7 @@ func New(cfg Config) (*Runner, error) {
 		return nil, err
 	}
 	r := &Runner{core: c, provider: cfg.Core.Provider, issuer: cfg.Issuer, outage: out, now: cfg.Now, box: box,
-		pin: pin, require: cfg.RequireToken}
+		pin: pin, require: cfg.RequireToken || pin != nil}
 	if r.issuer == "" {
 		r.issuer = DefaultIssuer
 	}

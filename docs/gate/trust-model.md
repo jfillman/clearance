@@ -4,8 +4,8 @@ brief: >-
   By default a gate trusts the core it calls over TLS: it believes the change's state and, when it checks the
   clearance token, the keys that same core serves at GET /v1/keys. A substituted core, or anything in the path that
   answers for it, could therefore clear a change. A gate can pin the core's token signing key (a public key file or
-  RFC 7638 thumbprints) so that only a token signed by a pinned key counts, and can require a verified token so that
-  a missing or unverifiable one refuses. The page covers what each option adds, how to get the pin, how to rotate it,
+  RFC 7638 thumbprints) so that only a token signed by a pinned key counts and a missing one refuses, or require a
+  verified token without a pin. The page covers what each option adds, how to get the pin, how to rotate it,
   and the default that changes at 1.0. The options are Beta and off by default in 0.77.0.
 audience: [operate, author]
 depth: 3
@@ -73,13 +73,15 @@ says of the change; `clearance gate` requires them to equal its own description'
 | | No token (a core with no signing key) | A token that does not verify, or from an unpinned key | A token that verifies |
 | --- | --- | --- | --- |
 | Neither option | proceeds, as before (one line says the token is not pinned or required) | not checked (Terraform gate, `register`); refused (CLI gate, SDK) | proceeds |
-| A pin | proceeds, and says it proceeds on the change's state and digest | **refused**, exit 1 | proceeds |
+| A pin | **refused**, exit 1 | **refused**, exit 1 | proceeds |
 | `--require-token` | **refused**, exit 1 | **refused**, exit 1 | proceeds (checked against the core's keys when there is no pin) |
 | Both | **refused**, exit 1 | **refused**, exit 1 | proceeds |
 
-Use both. `--require-token` alone still trusts the keys the core serves; a pin alone proceeds when the core issues
-no token. The SDK's `Run` and `VerifyToken` already refuse a cleared change without a verified token;
-`Runner.RequireToken` is there for a gate built on the SDK that could otherwise proceed on the state alone.
+Use a pin. It implies `--require-token`, because a substituted core that cannot sign with the pinned key could
+otherwise send no token at all; `--require-token=false`, or `CLEARANCE_REQUIRE_TOKEN=false`, does not undo that.
+`--require-token` alone still trusts the keys the core serves. A gate with a pin therefore needs a core that has a
+signing key. The SDK's `Run` and `VerifyToken` already refuse a cleared change without a verified token;
+`Runner.RequireToken` (true with a pin, or with `Config.RequireToken`) is there for a gate built on the SDK that could otherwise proceed on the state alone.
 
 Where each command checks:
 

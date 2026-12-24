@@ -62,7 +62,8 @@ clearance report  --plan tfplan --apply-log apply.jsonl --clearance <id>
   Every other kind of change keeps the exact-registrant rule. Status: **Built**.
 - **The core's key can be pinned** (Beta, off by default). With `--trusted-key-file` or `--trusted-key-thumbprint`,
   `hold` and `release` check the change's clearance token against the pinned key: signed by it, for this change and
-  this plan file's digest. `--require-token` refuses a change with no token or one that does not verify. With neither,
+  this plan file's digest. A change with no token is refused too. `--require-token` alone refuses a change with no
+  token or one that does not verify, against the core's own keys. With neither,
   the gate trusts the core it calls, as before, and says so in one line on stderr. See
   [What a gate trusts](gate/trust-model.md).
 
@@ -95,7 +96,7 @@ hours; the same saved plan registered again is the same change.
 `release --plan tfplan --clearance <id>` exits 0 and prints `released` only when the change is `cleared` and its
 digest is the plan file's. With a pin or `--require-token` (the same flags and variables as `hold`), it also fetches
 the change's clearance token and verifies it against the plan file's digest and the pinned key before it says
-`released`; a token from another key, or with `--require-token` no token at all, exits 1. `report --plan tfplan --apply-log apply.jsonl --clearance <id>` reads `terraform apply
+`released`; a token from another key, or no token at all, exits 1. `report --plan tfplan --apply-log apply.jsonl --clearance <id>` reads `terraform apply
 -json` (the apply hooks and the error diagnostics' summaries; timestamps from the log) and posts
 `POST /v1/clearances/{id}/outcome`. It needs `--plan` because the outcome carries the digest of the plan that was
 applied, re-hashed at that moment. Exit 0 means the outcome was recorded and matched; 1 means a mismatch, a refusal

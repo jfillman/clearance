@@ -118,8 +118,14 @@ func TestPinnedKeyFile(t *testing.T) {
 	d := packDescription()
 	ctx := context.Background()
 	r := pinnedRunner(t, srv.URL, []*ecdsa.PublicKey{a.Public()}, nil)
-	if !r.Pinned() || r.RequireToken() {
-		t.Fatal("pinned, not required")
+	if !r.Pinned() || !r.RequireToken() {
+		t.Fatal("a pin requires a token")
+	}
+	if p := pinnedRunner(t, srv.URL, nil, []string{thumb(t, a)}); !p.Pinned() || !p.RequireToken() {
+		t.Fatal("a pinned thumbprint requires a token")
+	}
+	if o := pinnedRunner(t, srv.URL, nil, nil); o.Pinned() || o.RequireToken() {
+		t.Fatal("no pin: a token is not required")
 	}
 	// A token of the pinned key verifies, a pack kind included (SDK-2), and the key set is never read.
 	c, err := r.VerifyToken(ctx, "ch-1", &d, issue(t, a, "ch-1", d))
@@ -315,8 +321,32 @@ func TestVerifyFeedRefusesAnUnpinnedKey(t *testing.T) {
 		if _, err := r.VerifyFeed(ctx, feed(pinned), opts); err != nil {
 			t.Fatalf("%s: the pinned key's feed: %v", name, err)
 		}
+		// A missing feed or signature is refused, and so is a feed whose entry has no token beside it.
+		for what, raw := range map[string][]byte{"no feed": nil, "null": []byte("null"), "unsigned": unsigned(t, feed(pinned))} {
+			if f, err := r.VerifyFeed(ctx, raw, opts); err == nil || f != nil {
+				t.Fatalf("%s: %s: %+v %v", name, what, f, err)
+			}
+		}
+		if err := (&Feed{Entries: make([]token.FeedEntry, 1)}).Match(nil); !errors.Is(err, ErrFeedIncomplete) {
+			t.Fatalf("a feed entry with no token: %v", err)
+		}
 	}
 	if _, err := pinnedRunner(t, srv.URL, nil, nil).VerifyFeed(ctx, feed(served), opts); err != nil {
 		t.Fatalf("no pin: %v", err)
 	}
+}
+
+// unsigned is a DSSE envelope with its signatures taken out.
+func unsigned(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	var env map[string]any
+	if err := json.Unmarshal(raw, &env); err != nil {
+		t.Fatal(err)
+	}
+	env["signatures"] = []any{}
+	out, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

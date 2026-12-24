@@ -10,9 +10,9 @@ package main
 //
 // A flag replaces its environment variable. With a pin, a token verifies only against a pinned key: a key the core
 // serves at GET /v1/keys counts only when its recomputed thumbprint is pinned. With --require-token, no token, a token
-// that does not verify, one from an unpinned key or one bound to anything else refuses (exit 1). A pin without
-// --require-token still refuses a token that does not verify, and proceeds when there is none, saying so. With
-// neither, the gate behaves as before and prints one line saying the token is not pinned or required.
+// that does not verify, one from an unpinned key or one bound to anything else refuses (exit 1). A pin implies
+// --require-token, and --require-token=false does not undo that: a substituted core must not pass by sending no token.
+// With neither, the gate behaves as before and prints one line saying the token is not pinned or required.
 
 import (
 	"context"
@@ -62,8 +62,8 @@ func (t *trustFlags) bind(fs *flag.FlagSet, when string) {
 	if when != "" {
 		when = "; " + when
 	}
-	fs.StringVar(&t.keyFile, "trusted-key-file", "", "pin the core's token key: a PEM public key or JWKS file (CLEARANCE_TRUSTED_KEY_FILE)"+when)
-	fs.Func("trusted-key-thumbprint", "pin the core's token key by its RFC 7638 thumbprint (repeatable; CLEARANCE_TRUSTED_KEY_THUMBPRINTS, comma separated)"+when,
+	fs.StringVar(&t.keyFile, "trusted-key-file", "", "pin the core's token key: a PEM public key or JWKS file; implies --require-token (CLEARANCE_TRUSTED_KEY_FILE)"+when)
+	fs.Func("trusted-key-thumbprint", "pin the core's token key by its RFC 7638 thumbprint; implies --require-token (repeatable; CLEARANCE_TRUSTED_KEY_THUMBPRINTS, comma separated)"+when,
 		func(s string) error { t.prints = append(t.prints, s); return nil })
 	fs.Var(&t.require, "require-token", "refuse unless the change's clearance token verifies (CLEARANCE_REQUIRE_TOKEN)"+when)
 }
@@ -76,7 +76,7 @@ const registerTrustWhen = "checked only when the change is cleared at registrati
 type tokenTrust struct {
 	keys    []*ecdsa.PublicKey // Config.TrustedKeys for a gate built on sdk/gate
 	prints  []string           // Config.TrustedThumbprints
-	require bool               // Config.RequireToken
+	require bool               // Config.RequireToken; always true with a pin
 	pin     *token.Pin         // nil: not pinned
 }
 
@@ -123,6 +123,9 @@ func (t *trustFlags) load(env map[string]string) (*tokenTrust, error) {
 		return nil, usagef("the pinned keys: %s", err)
 	}
 	tt.pin = pin
+	if pin != nil {
+		tt.require = true // whatever --require-token says: no token is refused like a token of another key
+	}
 	return tt, nil
 }
 
@@ -157,12 +160,8 @@ func (tt *tokenTrust) check(ctx context.Context, name, base, id string, ans map[
 	}
 	tok, _ := ans["token"].(map[string]any)
 	if tok == nil {
-		if tt.require {
-			fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
-			return exitDenied
-		}
-		fmt.Fprintf(stderr, "clearance %s: %s has no clearance token: proceeding on the change's state and digest (the pin checks a token only when there is one; --require-token refuses)\n", name, id)
-		return exitCleared
+		fmt.Fprintf(stderr, "clearance %s: %s has no clearance token (does the core have a signing key?) and a verified token is required: do not apply\n", name, id)
+		return exitDenied
 	}
 	if _, err := tt.verify(ctx, base, id, tok, want); err != nil {
 		fmt.Fprintf(stderr, "clearance %s: the clearance token does not verify: %s: do not apply\n", name, err)
