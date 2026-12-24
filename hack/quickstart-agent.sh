@@ -216,15 +216,19 @@ tool_call() { # PORT SESSION TOOL
 }
 
 call() {
-  local port session
+  local port session attempt wait
   installed
   forward "$ns_demo" agentgateway 3000 port
   step "an MCP session with agentgateway (each message is decided and recorded too)"
-  # Just after `up` the gateway may not reach the MCP server's Service yet ("failed to send message"): try that again.
-  for _ in $(seq 1 10); do
+  # Just after `up` the gateway may not reach the MCP server's Service yet. That one answer, a 500 with "failed to send
+  # message", is tried again, at most six times with a doubling wait, and each retry is logged.
+  for attempt in 1 2 3 4 5 6; do
     mcp "$port" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"quickstart","version":"1"}}}'
-    { [ "$status" = 500 ] && grep -q 'failed to send message' <<< "$answer"; } || break
-    sleep 2
+    { [ "$status" = 500 ] && grep -q '"message": *"failed to send message"' <<< "$answer"; } || break
+    [ "$attempt" -lt 6 ] || break
+    wait=$((1 << (attempt - 1)))
+    echo "RETRY initialize: 500 failed to send message (try $attempt of 6), again in ${wait}s"
+    sleep "$wait"
   done
   [ "$status" = 200 ] || die "initialize: HTTP $status $answer"
   session=$session_id
@@ -301,9 +305,13 @@ verify() {
   done
 
   step "checked offline, against the keys you made"
-  show "clearance verify $work/packet --log-keys $work/log-keys.txt --witness-policy $work/witness-policy.txt"
+  # Printed in full, so that you can run it again: this CLI is not on your PATH, and --seen-file keeps the verifier's
+  # note of checkpoints in the scratch directory, where `cleanup` removes it.
+  local cmd=("$cli" verify "$work/packet" --log-keys "$work/log-keys.txt" --witness-policy "$work/witness-policy.txt"
+    --seen-file "$work/seen.json")
+  show "$(printf '%q ' "${cmd[@]}")"
   # Exit 0 only when every check passed; 1 is a failure and 2 something that could not be established.
-  "$cli" verify "$work/packet" --log-keys "$work/log-keys.txt" --witness-policy "$work/witness-policy.txt" --seen-file "$work/seen.json"
+  "${cmd[@]}"
   printf '\ndone. Remove it all with: hack/quickstart-agent.sh cleanup\n'
 }
 
