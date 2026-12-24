@@ -11,6 +11,7 @@ import (
 	"github.com/jfillman/clearance/internal/definitions/deftest"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/pycompat"
+	"go.yaml.in/yaml/v3"
 )
 
 const head = "0123456789abcdef0123456789abcdef01234567"
@@ -508,5 +509,39 @@ func TestAVerifiedBundleKeepsTheTierTitle(t *testing.T) {
 	_ = json.Unmarshal(raw, &c)
 	if !strings.HasPrefix(c.Output.Title, "tier 1") {
 		t.Fatalf("%q", c.Output.Title)
+	}
+}
+
+// clearance#575: a title or body edit (an `edited` event with no base change) is skipped by the job's `if`, so it must
+// not share the pull request's concurrency group, where it would cancel a real run still deciding and do nothing itself.
+// The group gives exactly those events a group of their own, keyed by the run, and the job skips exactly those events.
+func TestAnEditRunCannotCancelTheGate(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "self-gate.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Concurrency struct {
+			Group            string `yaml:"group"`
+			CancelInProgress bool   `yaml:"cancel-in-progress"`
+		} `yaml:"concurrency"`
+		Jobs map[string]struct {
+			If string `yaml:"if"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(b, &wf); err != nil {
+		t.Fatal(err)
+	}
+	const noop = "github.event.action == 'edited' && github.event.changes.base == null"
+	const skip = "github.event.action != 'edited' || github.event.changes.base != null"
+	g := wf.Concurrency.Group
+	if !wf.Concurrency.CancelInProgress || !strings.HasPrefix(g, "self-gate-${{ github.event.pull_request.number }}") {
+		t.Fatalf("the pull request's group changed: %q", g)
+	}
+	if !strings.Contains(g, "("+noop+") && format('-noop-{0}', github.run_id)") {
+		t.Errorf("an edit run shares the pull request's group: %q", g)
+	}
+	if job, ok := wf.Jobs["self-gate-job"]; !ok || !strings.Contains(job.If, "("+skip+")") {
+		t.Errorf("the job no longer skips exactly the edit runs the group sets apart: %q", job.If)
 	}
 }

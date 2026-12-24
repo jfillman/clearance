@@ -15,8 +15,11 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, edited]
 # Nothing at the workflow level; the job asks for exactly what it uses.
 permissions: {}
+# One gate run per pull request: a newer run cancels an older one. A title or body edit (`edited` with no base change) is
+# skipped by the job's `if` below, so it gets a group of its own: in the shared group it would cancel a real run that was
+# still deciding and then do nothing itself (clearance#575).
 concurrency:
-  group: self-gate-${{ github.event.pull_request.number }}
+  group: self-gate-${{ github.event.pull_request.number }}${{ (github.event.action == 'edited' && github.event.changes.base == null) && format('-noop-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 env:
   HELM_VERSION: v3.21.3
