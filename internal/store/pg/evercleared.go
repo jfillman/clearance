@@ -4,7 +4,7 @@ package pg
 // must name only a model that ran: a registration whose change was held and then denied, expired or superseded never ran.
 // A change's state cannot tell (cleared to superseded is final), so clearance_changes keeps ever_cleared beside it.
 //
-// PutChange sets it: true when the change is written cleared, and never unset after. A row a core before this migration
+// PutChange sets it: true when the change is written cleared (or the stored row already is), and never unset after. A row a core before this migration
 // wrote has NULL there; the core backfills those rows in the background after it starts, in bounded batches, from the
 // chain's deploy.clear records whose change state is cleared (a clear by one of several people leaves the change holding
 // and does not count). Until a row is backfilled, LatestModel reads the same records for it, so the answer does not

@@ -80,7 +80,8 @@ const LatestModelWindow = 500
 // final, so the state alone cannot tell. The store keeps that beside the change (on Postgres the
 // clearance_changes.ever_cleared column, set by PutChange and, for rows written before the column existed,
 // backfilled in the background from the chain's deploy.clear records whose change state is cleared). Until a row is
-// backfilled, and for a change with no row, the same chain records answer. LatestModel reads it.
+// backfilled, and for a change with no row, the same chain records answer. A row whose state is
+// cleared counts whatever the column says (a core that does not know the column may have cleared it). LatestModel reads it.
 const StateCleared = "cleared"
 
 // APIGroup is the API group of an apiVersion: the part before the "/", or "" when there is none.

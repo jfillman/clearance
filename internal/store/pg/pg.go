@@ -759,11 +759,12 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	ctx, cancel := deadline(ctx, t.s.opt)
 	defer cancel()
 	// CF-45: ever_cleared is set when the change is written cleared and never unset; a new change not cleared starts false,
-	// and an existing row's NULL (written before the column) is left for the backfill.
+	// and an existing row's NULL (written before the column) is left for the backfill. It is also set when the stored row
+	// is cleared: after a rollback a core that does not know the column may have cleared a change whose flag says false.
 	sql := "INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record, ever_cleared) " +
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $4::text = 'cleared') ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, " +
 		"expires_at = EXCLUDED.expires_at, record = EXCLUDED.record, updated_at = now(), " +
-		"ever_cleared = CASE WHEN EXCLUDED.state = 'cleared' THEN true ELSE clearance_changes.ever_cleared END"
+		"ever_cleared = CASE WHEN EXCLUDED.state = 'cleared' OR clearance_changes.state = 'cleared' THEN true ELSE clearance_changes.ever_cleared END"
 	if t.s.opt.everClearedOff {
 		sql = "INSERT INTO clearance_changes (id, app, env, state, repo, pr, head, expires_at, record) " +
 			"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state, " +
@@ -1639,9 +1640,9 @@ func latestConfig(ctx context.Context, q querier, opt Options, principal string)
 // columns, newest first, cut at store.LatestModelWindow rows, so the read is bounded however long the target's history is;
 // the rest (the object, a pushed commit, not denied, not change except, a model that ran) is checked on those rows only. The
 // object's group is apiVersion's part before the "/" (store.APIGroup). A model ran (CF-45) when the record is a record-only
-// deploy.recorded, or its change's clearance_changes.ever_cleared is true; a row not yet backfilled (NULL) answers as the
-// backfill will (its state cleared, or the chain's clear records: clearedOnChainSQL, a lookup per window row at most), and
-// so does a change with no row, from the chain.
+// deploy.recorded, or its change's clearance_changes.ever_cleared is true or its state is cleared (whatever the flag says: a
+// core that does not know the column may have cleared it). A row not yet backfilled (NULL), and a change with no row, also
+// answer from the chain's clear records, as the backfill will (clearedOnChainSQL, a lookup per window row at most).
 func latestModel(ctx context.Context, q querier, opt Options, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
 	join, everCleared, rowCleared := " LEFT JOIN clearance_changes c ON c.id = (w.record->'change'->>'id')", "c.ever_cleared", "c.state = 'cleared' OR "
 	if opt.everClearedOff {
@@ -1655,7 +1656,7 @@ func latestModel(ctx context.Context, q querier, opt Options, app, env, cluster 
 		"AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(w.record->'serving_models') = 'array' THEN w.record->'serving_models' ELSE '[]'::jsonb END) o "+
 		"WHERE jsonb_typeof(o) = 'object' AND (CASE WHEN strpos(COALESCE(o->>'apiVersion', ''), '/') > 0 THEN split_part(o->>'apiVersion', '/', 1) ELSE '' END) = $5 "+
 		"AND COALESCE(o->>'kind', '') = $6 AND COALESCE(o->>'namespace', '') = $7 AND COALESCE(o->>'name', '') = $8) "+
-		"AND (w.record->>'tool' = 'deploy.recorded' OR "+everCleared+" IS TRUE OR ("+everCleared+" IS NULL AND ("+rowCleared+clearedOnChainSQL("(w.record->'change'->>'id')")+"))) "+
+		"AND (w.record->>'tool' = 'deploy.recorded' OR "+everCleared+" IS TRUE OR "+rowCleared+"("+everCleared+" IS NULL AND "+clearedOnChainSQL("(w.record->'change'->>'id')")+")) "+
 		"ORDER BY w.seq DESC LIMIT 1", app, env, cluster, except, object.Group, object.Kind, object.Namespace, object.Name, store.LatestModelWindow)
 	if err != nil {
 		return nil, err

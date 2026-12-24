@@ -196,8 +196,11 @@ migration, before the core serves; it holds each existing change once, so plan f
 enough for the statement timeout (a batch that fails is retried smaller; one that still fails is logged and the next start goes on),
 from each change's state and the chain's `deploy.clear` records; until a row is done, the read answers from the same records. A core
 of the release before runs on the new schema (it never reads the column; rows it writes stay unset until the next start of this
-release backfills them), so rolling back works. A change cleared by that older core after its row was backfilled keeps the value the
-backfill gave it, so after a rollback and a return a held model change can name an older model than the one that last ran.
+release backfills them), so rolling back works. A change that the older core cleared after its row was backfilled, and that is still
+cleared when this release returns, counts as cleared: the core reads the row's state as well, and sets the column when the change next
+moves. One case remains: if the older core both cleared such a change and moved it on (a newer head superseded it), the column still
+says it was never cleared, and a later held model change can name an older model than the one that last ran. The hold and the tier do not
+depend on it.
 
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.

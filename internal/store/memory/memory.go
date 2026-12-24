@@ -237,6 +237,9 @@ func (t *tx) PutChange(ctx context.Context, c store.Change) error {
 	c.Record = bytes.Clone(c.Record)
 	// pg.py's upsert: an existing change keeps its app, env, repo, pr and head; state, expiry and record move.
 	if old, ok := t.change(c.ID); ok {
+		if old.State == store.StateCleared {
+			t.cleared[c.ID] = true // CF-45: as the Postgres upsert does, from the stored row
+		}
 		old.State, old.ExpiresAt, old.Record = c.State, c.ExpiresAt, c.Record
 		c = old
 	}
@@ -773,14 +776,14 @@ func (v view) latestModel(app, env, cluster string, object store.ServingObject, 
 	return nil, store.ErrNotFound
 }
 
-// everCleared mirrors the Postgres read: a change with a row answers from the flag PutChange keeps; one with no row (a
-// store loaded from a chain) from the chain's deploy.clear records whose change state is cleared, as the backfill does.
+// everCleared mirrors the Postgres read: a change with a row answers from the flag PutChange keeps, or its state
+// cleared; one with no row (a store loaded from a chain) from the chain's deploy.clear records whose change state is cleared, as the backfill does.
 func (v view) everCleared(id string) bool {
 	if v.cleared[id] {
 		return true
 	}
-	if _, ok := v.changes[id]; ok {
-		return false
+	if c, ok := v.changes[id]; ok {
+		return c.State == store.StateCleared
 	}
 	for _, raw := range v.records {
 		r := decode(raw)
