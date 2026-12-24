@@ -172,7 +172,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 - **A truncated body.** When `args_truncated` is true and the tool depends on its arguments (it has required arguments,
   reads a repository, writes files or targets an environment), or when any loaded policy bundle has `arg_checks`, `vars` or an `app` expression (they read `args`, and
   which tools they apply to cannot be told from the tool alone, so it fails closed), the decision is a deny, `args-truncated`. The record's
-  `args_complete` says `false` either way.
+  `args_complete` says `false` either way. `clearance-extauthz` (GW-3) never sends a truncated `tools/call`: it maps a
+  cut MCP body to action `unknown`, which is refused, because the part after the cut could name another tool.
 - **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
   `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request
   the core cannot parse (`unparsable-request`). The `reason` is one of `unparsable-request`, `unsupported-action`,
@@ -198,7 +199,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   registered provider, but there is no per-provider limit on this route yet.
 - **Authentication.** A foreign gateway authenticates as any provider does, with a workload token the core accepts, or,
   when `CLEARANCE_CLIENT_CA_FILE` is set, with a client certificate on the https listener whose URI SAN matches the
-  provider's `principals` ([tls.md](../tls.md#client-certificates); beta). `clearance-extauthz` is GW-3.
+  provider's `principals` ([tls.md](../tls.md#client-certificates); beta). The Envoy adapter authenticates with its
+  workload token for you ([the ext\_authz adapter](extauthz.md)).
 
 ### Decisions, outcomes and records
 

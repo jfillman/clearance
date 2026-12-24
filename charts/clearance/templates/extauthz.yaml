@@ -1,0 +1,159 @@
+{{- if .Values.extauthz.enabled }}
+{{- $x := .Values.extauthz }}
+{{- if not $x.subjects }}{{ fail "extauthz.subjects is required with extauthz.enabled: the globs of the agent identities the adapter may assert (ADR 0009); the core refuses a foreign provider without them" }}{{ end }}
+{{- if and $x.tls.clientCAConfigMap (not $x.tls.secretName) }}{{ fail "extauthz.tls.clientCAConfigMap needs extauthz.tls.secretName: mTLS is TLS" }}{{ end }}
+{{- if lt (int $x.replicas) 1 }}{{ fail "extauthz.replicas is at least 1" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "clearance.extauthzName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: extauthz
+spec:
+  # Stateless: any number of replicas decide the same way, so two keep a gateway answered through a restart.
+  replicas: {{ $x.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "extauthz") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "clearance.selector" (dict "ctx" . "component" "extauthz") | nindent 8 }}
+        {{- with $x.podLabels }}{{ toYaml . | nindent 8 }}{{ end }}
+      annotations:
+        {{- with $x.podAnnotations }}{{ toYaml . | nindent 8 }}{{ end }}
+    spec:
+      serviceAccountName: {{ include "clearance.extauthzSA" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      {{- with (include "clearance.pullSecrets" . | fromYamlArray) }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $x.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- include "clearance.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: extauthz
+          image: {{ include "clearance.extauthzImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: grpc, containerPort: {{ $x.port }}, protocol: TCP}
+          env:{{ include "clearance.extauthz.env" . }}
+          # A TCP check: the listener may demand a client certificate, which a kubelet gRPC probe cannot present.
+          startupProbe:
+            tcpSocket: {port: grpc}
+            periodSeconds: 5
+            failureThreshold: 12
+          livenessProbe:
+            tcpSocket: {port: grpc}
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            tcpSocket: {port: grpc}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $x.resources | nindent 12 }}
+          securityContext:
+            {{- include "clearance.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - {name: clearance-token, mountPath: /var/run/secrets/tokens, readOnly: true}
+            {{- if $x.tls.secretName }}
+            - {name: listener-tls, mountPath: /etc/clearance-extauthz/tls, readOnly: true}
+            {{- end }}
+            {{- if $x.tls.clientCAConfigMap }}
+            - {name: client-ca, mountPath: /etc/clearance-extauthz/client-ca, readOnly: true}
+            {{- end }}
+            {{- if $x.tls.caConfigMap }}
+            - {name: clearance-ca, mountPath: /etc/clearance-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        # The service's own credential at the core: a projected service-account token of the audience the core checks,
+        # read on every call and never held.
+        - name: clearance-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: clearance
+                  audience: {{ .Values.audience | quote }}
+                  expirationSeconds: 3600
+        {{- if $x.tls.secretName }}
+        - name: listener-tls
+          secret:
+            secretName: {{ $x.tls.secretName | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- if $x.tls.clientCAConfigMap }}
+        - name: client-ca
+          configMap:
+            name: {{ $x.tls.clientCAConfigMap | quote }}
+            items: [{key: {{ $x.tls.clientCAKey | quote }}, path: ca.crt}]
+        {{- end }}
+        {{- if $x.tls.caConfigMap }}
+        - name: clearance-ca
+          configMap:
+            name: {{ $x.tls.caConfigMap | quote }}
+            items: [{key: {{ $x.tls.caKey | quote }}, path: ca.crt}]
+        {{- end }}
+      {{- with $x.nodeSelector }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $x.tolerations }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $x.affinity }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "clearance.extauthzName" . }}
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: extauthz
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "clearance.selector" (dict "ctx" . "component" "extauthz") | nindent 4 }}
+  ports:
+    - {name: grpc, port: {{ $x.port }}, targetPort: grpc, protocol: TCP, appProtocol: {{ if $x.tls.secretName }}https{{ else }}kubernetes.io/h2c{{ end }}}
+{{- end }}
+{{- define "clearance.extauthz.env" }}
+{{- $out := include "clearance.extauthz.envList" . }}{{ include "clearance.uniqueEnv" (dict "component" "extauthz" "env" $out) }}{{- end }}
+{{- define "clearance.extauthz.envList" }}
+{{- $x := .Values.extauthz -}}
+            {{- with include "clearance.goMemLimitEnv" (dict "ctx" $ "resources" $x.resources "override" $x.goMemLimit "extraEnv" $x.extraEnv) }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            - {name: CLEARANCE_EXTAUTHZ_LISTEN, value: {{ printf ":%v" $x.port | quote }}}
+            - {name: CLEARANCE_URL, value: {{ include "clearance.internalURL" (dict "ctx" . "component" "core") | quote }}}
+            - {name: CLEARANCE_EXTAUTHZ_SA_TOKEN_FILE, value: /var/run/secrets/tokens/clearance}
+            - {name: CLEARANCE_EXTAUTHZ_TIMEOUT, value: {{ $x.timeout | quote }}}
+            - {name: CLEARANCE_EXTAUTHZ_AGENT_EXTENSION, value: {{ $x.agentExtension | quote }}}
+            {{- with $x.agentHeader }}
+            - {name: CLEARANCE_EXTAUTHZ_AGENT_HEADER, value: {{ . | quote }}}
+            {{- end }}
+            {{- if $x.modelPaths }}
+            - {name: CLEARANCE_EXTAUTHZ_MODEL_PATHS, value: {{ include "clearance.csv" $x.modelPaths | quote }}}
+            {{- end }}
+            {{- if $x.tls.secretName }}
+            - {name: CLEARANCE_EXTAUTHZ_TLS_CERT_FILE, value: /etc/clearance-extauthz/tls/tls.crt}
+            - {name: CLEARANCE_EXTAUTHZ_TLS_KEY_FILE, value: /etc/clearance-extauthz/tls/tls.key}
+            {{- end }}
+            {{- if $x.tls.clientCAConfigMap }}
+            - {name: CLEARANCE_EXTAUTHZ_CLIENT_CA_FILE, value: /etc/clearance-extauthz/client-ca/ca.crt}
+            {{- end }}
+            {{- if $x.tls.caConfigMap }}
+            - {name: CLEARANCE_CA_FILE, value: /etc/clearance-ca/ca.crt}
+            {{- end }}
+            {{- with $x.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+{{- end }}
