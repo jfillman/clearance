@@ -377,6 +377,12 @@ func scopesSQL(v *Viewer, since, until string, limit int, perTask bool) (string,
 // history found the same anchors, and read every record to do it: it passed the statement timeout on two weeks of a lab.)
 // The anchor is proved against clearance_evidence_health_ok's predicate, so the core's provider name is a literal here.
 //
+// Both reads are bounded above by seq as well (healthCeiling: the first record written seqMargin or more after `before`,
+// SeqBounds' ceiling for a window that ends at `before`). Without it the anchor probe walked the source's healthy records
+// backwards from the newest one ever written, fetching each to test its ts, and the range walked forward to the newest: a
+// window weeks in the past read every health record written since it (16 000 fetches, 7.7 s, for a window two weeks back
+// on a chain of 2.8 million records), past the statement timeout, and every past window's coverage read failed with 503.
+//
 // Until the core has built clearance_evidence_health_src, each step of the source skip scan would walk the scope's
 // health history, once per source; the one-pass statement (healthBeforeOnePassSQL) walks it once. So the per-source
 // statement is used only once the index is valid (pg_index.indisvalid, the build's own readiness), checked per call
@@ -415,6 +421,19 @@ func (s *PG) indexReady(ctx context.Context, name string, seen *atomic.Bool) boo
 	return ok
 }
 
+// healthCeiling is the seq no health record with ts < before is above: the first record written seqMargin or more after
+// before (an InitPlan, one probe of clearance_evidence_written, so the planner reads it as an index bound), or the largest
+// seq when there is none yet. It is SeqBounds' ceiling, with the same margin and the same reasoning. A before that does not
+// parse (it is always evidence.ISO) is no bound.
+func healthCeiling(b *q, before string) string {
+	t, err := time.Parse(time.RFC3339Nano, before)
+	if err != nil {
+		return "9223372036854775807"
+	}
+	return "COALESCE((SELECT w.seq FROM clearance_evidence w WHERE w.written_at >= " + b.arg(t.Add(seqMargin)) +
+		" ORDER BY w.written_at, w.seq LIMIT 1), 9223372036854775807)"
+}
+
 // healthBeforeOnePassSQL is HealthBefore before clearance_evidence_health_src exists: one pass over the scope's health
 // records before `before` on clearance_evidence_health, the per-source anchor found by a window function.
 func healthBeforeOnePassSQL(v *Viewer, scope, before string, perTask bool) (string, []any) {
@@ -424,6 +443,7 @@ func healthBeforeOnePassSQL(v *Viewer, scope, before string, perTask bool) (stri
 	b.add("e.record->>'tool' = 'observation.health'")
 	b.add("e.record->>'scope' = " + b.arg(scope))
 	b.add("e.record->>'ts' < " + b.arg(before))
+	b.add("e.seq <= " + healthCeiling(b, before))
 	core := b.arg(evidence.CoreProviderName)
 	pre := "h AS (SELECT e.seq, e.record, e.assurance, " +
 		"max(CASE WHEN COALESCE(e.record->'provider'->>'name', '') <> " + core + " AND e.record->'health'->>'state' = 'healthy' " +
@@ -444,6 +464,7 @@ func healthBeforeSQL(v *Viewer, scope, before string, perTask bool) (string, []a
 	vis := b.sql()
 	health := "e.record->>'tool' = 'observation.health' AND e.record->>'scope' = " + b.arg(scope)
 	bf := b.arg(before)
+	ceil := healthCeiling(b, before)
 	cn := "'" + strings.ReplaceAll(evidence.CoreProviderName, "'", "''") + "'"
 	src := "COALESCE(e.record->'source'->>'name', '')"
 	sql := withRecursive(with) +
@@ -452,12 +473,12 @@ func healthBeforeSQL(v *Viewer, scope, before string, perTask bool) (string, []a
 		"FROM src WHERE src.name IS NOT NULL), " +
 		"an AS MATERIALIZED (SELECT src.name, COALESCE((SELECT e.seq FROM clearance_evidence e WHERE " + health +
 		" AND COALESCE(e.record->'provider'->>'name', '') <> " + cn + " AND e.record->'health'->>'state' = 'healthy' AND " +
-		src + " = src.name AND e.record->>'ts' < " + bf + " AND " + vis + " ORDER BY e.seq DESC LIMIT 1), -1) AS aseq " +
+		src + " = src.name AND e.seq <= " + ceil + " AND e.record->>'ts' < " + bf + " AND " + vis + " ORDER BY e.seq DESC LIMIT 1), -1) AS aseq " +
 		"FROM src WHERE src.name IS NOT NULL) " +
 		// ORDER BY inside the lateral keeps it a subquery the planner cannot pull up: a parameterised range scan per source,
 		// not a hash join over the scope's whole health history.
 		"SELECT r.record::text, r.assurance FROM an CROSS JOIN LATERAL (SELECT e.seq, e.record, e.assurance FROM clearance_evidence e WHERE " +
-		health + " AND " + src + " = an.name AND e.seq >= an.aseq AND e.record->>'ts' < " + bf + " AND " + vis + " ORDER BY e.seq) r ORDER BY r.seq"
+		health + " AND " + src + " = an.name AND e.seq >= an.aseq AND e.seq <= " + ceil + " AND e.record->>'ts' < " + bf + " AND " + vis + " ORDER BY e.seq) r ORDER BY r.seq"
 	return sql, b.args
 }
 
