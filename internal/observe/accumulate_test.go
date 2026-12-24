@@ -2,6 +2,7 @@ package observe
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"strconv"
 	"testing"
 	"time"
@@ -132,7 +133,7 @@ func note(saw map[string]bool, in Input, st Statement, now time.Time) {
 			delete(c, "provider")
 			plain.Health[i] = c
 		}
-		mark("flip held", refBuild(plain, now).Text != st.Text)
+		mark("flip held", !reflect.DeepEqual(refBuild(plain, now).Blind.Segments, st.Blind.Segments))
 	}
 }
 
