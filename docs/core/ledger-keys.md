@@ -205,7 +205,7 @@ writer queue), which never makes the core unready; the core has no `/metrics` li
 With the receiver on, the core also keeps **mirrored streams** (C-25): verified, verbatim copies of other chains, registered by an
 admin (`CLEARANCE_ADMINS`) at `PUT /v1/sync/streams/{id}`, written at `POST /v1/sync/records` and `POST /v1/sync/checkpoints` by the
 stream's registered principals, and read at `GET /v1/sync/streams/{id}` (the core and clearance-api) and
-`GET /v1/sync/streams/{id}/records` (clearance-api). A mirrored record is held beside the core's chain and never in it; each accepted
+`GET /v1/sync/streams/{id}/records` (clearance-api) by those principals, the stream's read-only `readers` and admins. A mirrored record is held beside the core's chain and never in it; each accepted
 batch is committed to by one `sync.accepted` record in the core's chain, and `clearance verify --stream` checks a copy from the
 database. [sync.md](../sync.md#the-mirrored-stream-receiver) is the contract.
 

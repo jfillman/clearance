@@ -114,6 +114,15 @@ func TestVerifyAMirroredStreamOnADatabase(t *testing.T) {
 	if code := chainVerify(context.Background(), []string{"--stream", "copy", "--dsn", dsn}, &cpy, &bytes.Buffer{}); code != 0 || cpy.String() != src.String() {
 		t.Fatalf("copy %d %q, source %q", code, cpy.String(), src.String())
 	}
+	// A read-only command may be newer than the schema: on a table without the readers column (migration 7) it still reads.
+	old, err := pgx.Connect(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(context.Background(), `ALTER TABLE clearance_sync_streams DROP COLUMN readers`); err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close(context.Background())
 	code, out, errs := runCLI("verify", "--stream", "copy", "--dsn", dsn)
 	if code != 0 || !strings.Contains(out, "ok: the chain verifies and all 8 records are attested") {
 		t.Fatalf("verify: %d %q %q", code, out, errs)
