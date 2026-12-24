@@ -55,8 +55,11 @@
 //	                              names as the policy decision point; unset, that route is 404. Never taken from a
 //	                              request (ParseAuthzenPublicURL)
 //	CLEARANCE_CORRELATION_BUSINESS_KEY  the one W3C baggage key whose value an evaluation's record keeps as business_ref
-//	                              (a SHA-256 of it unless the caller's provider has intent_capture full); unset: no
+//	                              (its HMAC-SHA-256 unless the caller's provider has intent_capture full); unset: no
 //	                              baggage is read
+//	CLEARANCE_CORRELATION_HMAC_KEY_FILE
+//	                              a file of at least 32 random bytes, the key of that HMAC. The core does not start
+//	                              with the business key set and this unset
 //	CLEARANCE_EXPIRE_SECONDS      how often holding changes past their TTL are expired (default 60)
 //	CLEARANCE_MAX_CLOCK_SKEW      how far an evaluation's context.now may be from the core's clock, a Go duration
 //	                              (default 5m, at most 24h); 0 turns the check off, which `clearance core` allows
@@ -147,6 +150,7 @@ import (
 	"github.com/jfillman/clearance/internal/attestor"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/bundles"
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/deprecation"
@@ -208,6 +212,8 @@ type Config struct {
 	AuthzenPublicURL string
 	// CorrelationBusinessKey is server.Options.CorrelationBusinessKey (CLEARANCE_CORRELATION_BUSINESS_KEY).
 	CorrelationBusinessKey string
+	// CorrelationHMACKey is server.Options.CorrelationHMACKey, read from CLEARANCE_CORRELATION_HMAC_KEY_FILE.
+	CorrelationHMACKey []byte
 	// PacketReadsPerHour is server.Options.PacketReadsPerHour (CLEARANCE_PACKET_READS_PER_HOUR): 0 the default (60),
 	// negative unlimited.
 	PacketReadsPerHour int
@@ -396,6 +402,14 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.CorrelationBusinessKey, err = ParseCorrelationBusinessKey(get("CLEARANCE_CORRELATION_BUSINESS_KEY", "")); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_CORRELATION_BUSINESS_KEY: %w", err)
+	}
+	if path := get(correlation.EnvHMACKeyFile, ""); path != "" {
+		if cfg.CorrelationHMACKey, err = correlation.ReadKey(path); err != nil {
+			return cfg, fmt.Errorf("%s: %w", correlation.EnvHMACKeyFile, err)
+		}
+	}
+	if cfg.CorrelationBusinessKey != "" && len(cfg.CorrelationHMACKey) == 0 {
+		return cfg, correlation.ErrNoKey
 	}
 	if cfg.MaxClockSkew, err = ParseMaxClockSkew(get("CLEARANCE_MAX_CLOCK_SKEW", "")); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_MAX_CLOCK_SKEW: %w", err)
@@ -1026,7 +1040,7 @@ func (c *Core) wire(ctx context.Context) error {
 		dirStatus = c.Directory
 	}
 	srv, err := server.New(ctx, server.Options{Directory: dirStatus, Mode: cfg.Mode, SyncReceive: cfg.SyncReceive, SyncAdmins: cfg.Gate.Admins, Sync: snd, Ledger: led, LedgerKeys: cfg.Ledger != nil && cfg.Ledger.Minted != nil, LedgerRotator: rotator, OnOutcome: onOutcome, Attestation: status, TokenSigning: tokenSigning, Store: c.Store, Engine: c.Engine, Auth: cfg.Auth,
-		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
+		Providers: cfg.Providers, Version: cfg.Version, Clock: c.clock, Log: c.log, MaxClockSkew: cfg.MaxClockSkew, AuthzenPublicURL: cfg.AuthzenPublicURL, CorrelationBusinessKey: cfg.CorrelationBusinessKey, CorrelationHMACKey: cfg.CorrelationHMACKey, PacketReadsPerHour: cfg.PacketReadsPerHour,
 		RecordsLimit: cfg.RecordsLimit, RecordsInflight: cfg.RecordsInflight,
 		Statements: cfg.Statements, DevRecords: cfg.DevRecords,
 		Definitions:     &definitions.Service{Registry: reg, Store: c.Store, Clock: c.clock, Writer: writer},

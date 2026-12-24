@@ -61,7 +61,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 
 | api.py operation | Path | Go `clearance api` |
 |---|---|---|
-| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400) |
+| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` (OC-1) and `business` (a raw business value, matched by its keyed hash: [evidence.md](evidence.md#trace-and-business-correlation-oc-1)) |
 | getEvidence | `GET /v1/evidence/{seq}` | **ported** |
 | verifyEvidence | `GET /v1/evidence/verify` | **ported** (auditors) |
 | countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter, adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |

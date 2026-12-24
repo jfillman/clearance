@@ -285,7 +285,7 @@ func TestFullCoversEveryCoreVariable(t *testing.T) {
 			continue
 		}
 		if alt == nil {
-			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), authzenEnv(t), correlationEnv(t), kindPacksEnv(t), clientCAEnv(t)}
+			alt = []map[string]bool{modeFullEnv(t), iamFullEnv(t, "t-clearance-core"), syncFullEnv(t), receiveFullEnv(t), jwksFullEnv(t, "t-clearance-core"), keySetsFullEnv(t, "t-clearance-core"), ciIssuersEnv(t, "t-clearance-core"), directoryEnv(t, "t-clearance-core"), neutralDirectoryEnv(t, "t-clearance-core"), coreMetricsEnv(t), verifyIntervalEnv(t), recordsRateEnv(t), recordsInflightEnv(t), authzenEnv(t), correlationEnv(t, "t-clearance-core"), kindPacksEnv(t), clientCAEnv(t)}
 		}
 		covered := false
 		for _, m := range alt {
@@ -408,7 +408,7 @@ func TestFullCoversEveryAPIVariable(t *testing.T) {
 	}
 	e := env(container(t, find(objs, "Deployment", "t-clearance-api")))
 	for n := range names {
-		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] {
+		if _, ok := e[n]; !ok && !iamFullEnv(t, "t-clearance-api")[n] && !jwksFullEnv(t, "t-clearance-api")[n] && !keySetsFullEnv(t, "t-clearance-api")[n] && !ciIssuersEnv(t, "t-clearance-api")[n] && !directoryEnv(t, "t-clearance-api")[n] && !neutralDirectoryEnv(t, "t-clearance-api")[n] && !sessionReadersEnv(t)[n] && !correlationEnv(t, "t-clearance-api")[n] {
 			t.Errorf("clearance api variable %s has no chart value (not set by ci/full-values.yaml)", n)
 		}
 	}

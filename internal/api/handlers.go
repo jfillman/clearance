@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jfillman/clearance/internal/correlation"
 	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/ledger"
@@ -145,6 +146,19 @@ func (s *Server) listEvidence(w http.ResponseWriter, r *http.Request, v *Viewer)
 	if aerr != nil {
 		aerr.write(w)
 		return
+	}
+	// The raw value is hashed here and goes no further: not into the filter, an error or a log line.
+	if b := q["business"]; b != "" {
+		key := s.opt.CorrelationHMACKey
+		if len(key) == 0 {
+			writeError(w, 400, "business needs "+correlation.EnvHMACKeyFile+" (chart: core.correlation.hmacKey.existingSecret), which is not set")
+			return
+		}
+		if !correlation.Usable(b) {
+			writeError(w, 400, "business is a value of at most 256 bytes of UTF-8 with no control character")
+			return
+		}
+		f.BusinessRef, f.BusinessRefKey = correlation.Ref(key, b), correlation.KeyID(key)
 	}
 	s.evidencePage(w, r, v, q, f)
 }
