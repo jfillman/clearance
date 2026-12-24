@@ -70,7 +70,7 @@ contract as the `DescribeDescription` component (listed under `x-clearance-publi
 | `subject.rootFn`, `subject.root` | The root function the kind declares and the root it gives (bare lowercase hex sha256). |
 | `subject.facts` | Change-level facts the kind's `subjectSchema` declares: Terraform's workspace, versions, `-target`. |
 | `target` | `scope` (a cluster, an account, a database; empty when there is none), `environment`, and `app`, whose owner group clears the change. |
-| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one). |
+| `items[]` | One per thing the change touches: `type` (as the kind's `itemTypes` name it), `id` (unique per type), `op` (`create`, `update`, `delete`, `replace`, nothing else), `fields` (JSON pointers of what an update changes: names, never values), `attrs` (only what the kind declares for the type), `hash` (the item's content hash, when there is one), `valueDigests` (SDK-11, experimental: JSON pointer to the sha256 of the canonical after-value of each field the kind declares in `itemTypes[].values`, `"present"` for a sensitive one; a readback compares the target with them, [cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). |
 | `source` | The repository, the commit, the base, the pull request (0 or absent: a pushed commit). |
 | `describedBy` | The provider that described the change, and its version. `clearance-core` means the core mapped a built-in kind's request. |
 
@@ -99,7 +99,8 @@ its root function only through a new kind version, never in place, so a recorded
 
 1. Each item's digest is the sha256 of the canonical JSON (below) of the item with all six members present:
    `{"attrs": {}, "fields": [], "hash": "", "id": ..., "op": ..., "type": ...}` when empty. An absent member and an
-   empty one hash the same.
+   empty one hash the same. `valueDigests` is a seventh member only when it is non-empty, so an item without one hashes
+   as it always did (vector "one item with value digests (SDK-11)").
 2. `M` is the RFC 6962 Merkle tree hash over the item digests sorted byte-wise, each taken as an RFC 6962 leaf
    (`sha256(0x00 ‖ digest)`; interior nodes `sha256(0x01 ‖ left ‖ right)`; no items: `sha256("")`). The order a gate
    lists items in does not matter; two items with one digest are refused.
@@ -176,7 +177,10 @@ standard library alone, written from this page. A vector is added, never changed
 - **`itemTypes`** lists the types an item may have, as fnmatch globs if needed (`aws_iam_*`), each with the ops it
   allows (default: all four) and the JSON Schema (2020-12) of its `attrs`, an object schema with
   `"additionalProperties": false`. A type with no `attrs` schema takes none. `"*"` is allowed only with a
-  `defaultTier` of at least 2, so an unexpected type is never cleared by policy.
+  `defaultTier` of at least 2, so an unexpected type is never cleared by policy. `values` (SDK-11, experimental) lists
+  the fields whose after-values matter, `[{"pointer": "/checksum"}, {"pointer": "/password", "sensitive": true}]`: an
+  item may carry `valueDigests` for those pointers only, a sensitive one as `"present"` and never a digest (a digest
+  of a low-entropy secret can be brute-forced), anything else `DG-UNBOUND`.
 - **Items not in the kind are refused.** An item whose type the kind does not list, whose op is not one of the four
   (or not one its type allows), or whose attrs the schema does not declare, is refused `DG-UNBOUND`
   (`Compiled.Bind`). It is never given `defaultTier`, so a mapping bug cannot under-tier a change.

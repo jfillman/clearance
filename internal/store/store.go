@@ -316,6 +316,10 @@ type Reader interface {
 	// change by app, environment and tree digest, since Argo syncs the merge commit, not the PR head).
 	ChangesCleared(ctx context.Context, app, env string) ([]Change, error)
 	ChangesHolding(ctx context.Context) ([]Change, error)
+	// ChangesApplied are the changes to cluster (a description's target.scope) and env whose outcome says applied, with
+	// the outcome's time (outcome.at, RFC 3339 to the second) at or after since and before until, in the order of
+	// their outcome records (outcome.seq), at most limit (SDK-11's readback fold, D-12).
+	ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]Change, error)
 	// CountHolding is how many changes in state holding name cluster in their record (CF-38's grant report): a count, not
 	// the records, so a report every few seconds costs one indexed read.
 	CountHolding(ctx context.Context, cluster string) (int, error)

@@ -56,6 +56,8 @@ func readCalls(r fullReader) map[string]error {
 	rec("ChangesCleared", err)
 	_, err = r.ChangesHolding(ctx)
 	rec("ChangesHolding", err)
+	_, err = r.ChangesApplied(ctx, "k", "e", now, now, 1)
+	rec("ChangesApplied", err)
 	_, err = r.ChangesUndelivered(ctx)
 	rec("ChangesUndelivered", err)
 	_, err = r.TreePeople(ctx, "k")

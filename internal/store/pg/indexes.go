@@ -63,6 +63,11 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'session' IS NOT NULL`},
 	{"clearance_evidence_task", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_task ON clearance_evidence ((record->>'task_id'), seq)
   WHERE record->>'task_id' IS NOT NULL`},
+	// store.Reader.ChangesApplied (SDK-11's readback fold, D-12): a target's changes whose outcome says applied, by the
+	// outcome's time. Few changes of an environment are applied on one scope in a window, so the index holds only applied
+	// changes, with the equalities leading and the time last for the range.
+	{"clearance_changes_applied", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_changes_applied ON clearance_changes (env, (record->>'cluster'), ((record->'outcome'->>'at') COLLATE "C"))
+  WHERE record->'outcome'->>'applied' = 'true'`},
 	// The read by trace id (GET /v1/evidence?trace=, OC-1): few records carry one, so the index holds only those.
 	{"clearance_evidence_trace", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_trace ON clearance_evidence ((record->>'trace_id'), seq)
   WHERE record->>'trace_id' IS NOT NULL`},

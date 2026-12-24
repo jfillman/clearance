@@ -53,6 +53,7 @@ func Run(t *testing.T, open Opener) {
 		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
 		{"Changes", testChanges},
+		{"ChangesApplied", testChangesApplied},
 		{"Definitions", testDefinitions},
 		{"Targets", testTargets},
 		{"Protection", testProtection},
@@ -743,6 +744,49 @@ func count(n int, err error) string {
 		return err.Error()
 	}
 	return strconv.Itoa(n)
+}
+
+// testChangesApplied is SDK-11's read (D-12): a target's changes whose outcome says applied, in the outcome's time
+// window [since, until), in outcome seq order (not creation order), cut at limit.
+func testChangesApplied(t *testing.T, open Opener) {
+	s := open(t, nil)
+	oc := func(seq int, applied bool, at string) string {
+		return fmt.Sprintf(`"cluster":"db-main","outcome":{"seq":%d,"applied":%t,"matched":true,"at":%q}`, seq, applied, at)
+	}
+	other := change("a6", "app", "cleared", "o/r", 6, "h6", "2026-01-06", `"cluster":"db-other","outcome":{"seq":11,"applied":true,"at":"2026-02-01T10:30:00Z"}`)
+	dev := change("a7", "app", "cleared", "o/r", 7, "h7", "2026-01-07", oc(12, true, "2026-02-01T10:30:00Z"))
+	dev.Env = "dev"
+	put(t, s,
+		change("a1", "app", "cleared", "o/r", 1, "h1", "2026-01-01", oc(40, true, "2026-02-01T10:20:00Z")), // created first, applied last
+		change("a2", "app", "cleared", "o/r", 2, "h2", "2026-01-02", oc(30, true, "2026-02-01T10:10:00Z")),
+		change("a3", "app", "cleared", "o/r", 3, "h3", "2026-01-03", oc(35, false, "2026-02-01T10:15:00Z")), // failed: not folded
+		change("a4", "app", "cleared", "o/r", 4, "h4", "2026-01-04"),                                        // cleared, no outcome
+		change("a5", "app", "cleared", "o/r", 5, "h5", "2026-01-05", oc(20, true, "2026-02-01T09:59:59Z")),  // before the window
+		change("a8", "app", "cleared", "o/r", 8, "h8", "2026-01-08", oc(50, true, "2026-02-01T11:00:00Z")),  // at until: outside
+		other, dev,
+	)
+	since, until := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC), time.Date(2026, 2, 1, 11, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name, got, want string
+	}{
+		{"window", ids(s.ChangesApplied(bg, "db-main", "prod", since, until, 100)), "a2 a1 "},
+		{"limit", ids(s.ChangesApplied(bg, "db-main", "prod", since, until, 1)), "a2 "},
+		{"since inclusive", ids(s.ChangesApplied(bg, "db-main", "prod", since.Add(-time.Second), until, 100)), "a5 a2 a1 "},
+		{"other scope", ids(s.ChangesApplied(bg, "db-other", "prod", since, until, 100)), "a6 "},
+		{"other env", ids(s.ChangesApplied(bg, "db-main", "dev", since, until, 100)), "a7 "},
+		{"none", ids(s.ChangesApplied(bg, "db-none", "prod", since, until, 100)), ""},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+		}
+	}
+	var inTx string
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		inTx = ids(tx.ChangesApplied(bg, "db-main", "prod", since, until, 100))
+		return nil
+	}); err != nil || inTx != "a2 a1 " {
+		t.Fatalf("in a transaction: %q %v", inTx, err)
+	}
 }
 
 func testChanges(t *testing.T, open Opener) {

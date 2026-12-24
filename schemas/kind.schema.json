@@ -292,6 +292,28 @@
         "attrs": {
           "$ref": "#/$defs/objectSchema",
           "description": "The JSON Schema of the type's attrs; absent: the type takes none."
+        },
+        "values": {
+          "type": "array",
+          "maxItems": 64,
+          "description": "SDK-11: the fields whose after-values matter. A description's item may carry valueDigests for these pointers only; a readback compares them. A sensitive field is compared by presence only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pointer"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "string",
+                "maxLength": 1024,
+                "pattern": "^/([^~]|~[01])*$"
+              },
+              "sensitive": {
+                "type": "boolean"
+              }
+            }
+          }
         }
       }
     },

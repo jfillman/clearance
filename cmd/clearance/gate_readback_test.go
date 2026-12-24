@@ -1,0 +1,172 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeFlyway is a database as `flyway info -outputType=json` shows it: its migrations and their states. The describe
+// step lists the pending ones, the readback the applied ones (examples/gates/flyway/gate.yaml); both run the same
+// command, so the fake answers both from the one state.
+type fakeFlyway struct {
+	mu   sync.Mutex
+	migs []map[string]any
+}
+
+func (f *fakeFlyway) add(category, version, description, typ, state string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.migs = append(f.migs, map[string]any{"category": category, "version": version, "description": description, "type": typ,
+		"state": state, "filepath": "migrations/" + strings.ReplaceAll(description, " ", "_") + ".sql"})
+}
+
+// apply marks the named migrations applied, as `flyway migrate` would (typ, when set, is what was really applied).
+func (f *fakeFlyway) apply(typ string, descriptions ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, m := range f.migs {
+		for _, d := range descriptions {
+			if m["description"] == d {
+				m["state"] = "Success"
+				if typ != "" {
+					m["type"] = typ
+				}
+			}
+		}
+	}
+}
+
+func (f *fakeFlyway) runner() func(context.Context, string, []string, io.Writer) ([]byte, error) {
+	return func(context.Context, string, []string, io.Writer) ([]byte, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return json.Marshal(map[string]any{"schemaVersion": "1", "database": "app", "migrations": f.migs})
+	}
+}
+
+// SDK-11 Done when 1, on the Flyway example: a migration applied by hand shows untraced-apply; a declared field with a
+// different value shows digest-mismatch. And Done when 2 through the CLI (negative): a change cleared and applied
+// between another's hold and readback causes no exception in either.
+func TestGateFlywayReadback(t *testing.T) {
+	base := startGateCore(t)
+	db := &fakeFlyway{}
+	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	newCLI := func() gateCLI {
+		g := newGateCLI(t, base, "flyway")
+		g.common = append(g.common, "--scope", "db-main", "--env", "prod")
+		return g
+	}
+	holdRelease := func(g gateCLI) string {
+		t.Helper()
+		code, out, stderr := g.run(t, gateHold, deps, greenChecks...)
+		if code != exitCleared || !strings.Contains(out, " cleared tier 1") {
+			t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+		}
+		id := strings.Fields(out)[0]
+		if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared {
+			t.Fatalf("release: exit %d\n%s\n%s", code, out, stderr)
+		}
+		return id
+	}
+	report := func(g gateCLI, id string) (int, string, string) {
+		return g.run(t, gateReport, deps, "--clearance", id, "--exit-code", "0")
+	}
+
+	// A repeatable migration (tier 1, cleared by policy) applied as described, and a versioned one applied by hand
+	// beside it: untraced-apply naming the hand-applied one, and nothing against the change's own item.
+	a := newCLI()
+	db.add("Repeatable", "", "view a", "SQL", "Pending")
+	idA := holdRelease(a)
+	if _, err := os.Stat(filepath.Join(a.dir, ".clearance-gate", "changes", idA+".inventory.json")); err != nil {
+		t.Fatalf("hold kept no inventory: %v", err)
+	}
+	db.apply("", "view a")
+	db.add("Versioned", "7", "by hand", "SQL", "Success")
+	code, out, stderr := report(a, idA)
+	if code != exitDenied || !strings.Contains(stderr, "untraced-apply") || !strings.Contains(stderr, "versioned/7") ||
+		strings.Contains(stderr, "digest-mismatch") {
+		t.Fatalf("a hand-applied migration: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if ans := clearanceOf(t, base, idA); ans.State != "cleared" || ans.Outcome == nil || !ans.Outcome.Applied {
+		t.Fatalf("an untraced-apply names no change: %s %+v", ans.State, ans.Outcome)
+	}
+
+	// A migration applied with a declared field that is not what the dry run said: digest-mismatch naming the item and
+	// the field; the change leaves cleared.
+	b := newCLI()
+	db.add("Repeatable", "", "view b", "SQL", "Pending")
+	idB := holdRelease(b)
+	db.apply("JDBC", "view b")
+	code, out, stderr = report(b, idB)
+	if code != exitDenied || !strings.Contains(stderr, "digest-mismatch") || !strings.Contains(stderr, "repeatable/view b#/type") ||
+		strings.Contains(stderr, "untraced-apply") {
+		t.Fatalf("a different value: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if ans := clearanceOf(t, base, idB); ans.State != "exception" {
+		t.Fatalf("a digest-mismatch moves the change to exception: %s", ans.State)
+	}
+
+	// Negative: d is held after c and applied before c's readback (its apply takes c's migration with it, as
+	// `flyway migrate` would). Each folds the other: no exception in either.
+	c := newCLI()
+	db.add("Repeatable", "", "view c", "SQL", "Pending")
+	idC := holdRelease(c)
+	d := newCLI()
+	db.add("Repeatable", "", "view d", "SQL", "Pending")
+	idD := holdRelease(d)
+	db.apply("", "view c", "view d")
+	if code, out, stderr := report(d, idD); code != exitCleared || !strings.Contains(out, "readback matched") {
+		t.Fatalf("d: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, out, stderr := report(c, idC); code != exitCleared || !strings.Contains(out, "readback matched") {
+		t.Fatalf("c, after d was applied in between: exit %d\n%s\n%s", code, out, stderr)
+	}
+}
+
+// drift: the first run records the baseline; a migration applied by hand after it is drift, recorded once; a change
+// applied through the gate since the baseline is not drift.
+func TestGateFlywayDrift(t *testing.T) {
+	base := startGateCore(t)
+	db := &fakeFlyway{}
+	db.add("Repeatable", "", "view a", "SQL", "Success")
+	deps := gateDeps{env: map[string]string{}, describe: db.runner()}
+	g := newGateCLI(t, base, "flyway")
+	g.common = append(g.common, "--scope", "db-main", "--env", "prod")
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "baseline recorded") {
+		t.Fatalf("first run: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") {
+		t.Fatalf("unchanged: exit %d\n%s\n%s", code, out, stderr)
+	}
+	// Through the gate: hold, release, apply, report; then drift sees the change and reports nothing.
+	db.add("Repeatable", "", "view b", "SQL", "Pending")
+	code, out, stderr := g.run(t, gateHold, deps, greenChecks...)
+	if code != exitCleared {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	id := strings.Fields(out)[0]
+	if code, out, stderr := g.run(t, gateRelease, deps, "--clearance", id); code != exitCleared {
+		t.Fatalf("release: exit %d\n%s\n%s", code, out, stderr)
+	}
+	db.apply("", "view b")
+	if code, out, stderr := g.run(t, gateReport, deps, "--clearance", id, "--exit-code", "0"); code != exitCleared {
+		t.Fatalf("report: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") {
+		t.Fatalf("after a cleared change: exit %d\n%s\n%s", code, out, stderr)
+	}
+	// By hand: drift, once.
+	db.add("Versioned", "9", "by hand", "SQL", "Success")
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitDenied || !strings.Contains(stderr, "drift exception") || !strings.Contains(stderr, "versioned/9") {
+		t.Fatalf("hand-applied: exit %d\n%s\n%s", code, out, stderr)
+	}
+	if code, out, stderr := g.run(t, gateDrift, deps); code != exitCleared || !strings.Contains(out, "no drift") {
+		t.Fatalf("the same drift is not counted twice: exit %d\n%s\n%s", code, out, stderr)
+	}
+}

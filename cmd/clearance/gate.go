@@ -320,6 +320,12 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 	if err != nil {
 		return "", nil, exitFor(name, err, stderr)
 	}
+	// The pre-apply inventory (SDK-11) is read before the change is registered: its time starts the window of
+	// changes the readback after the apply folds.
+	inv, err := c.inventory(ctx, deps, res, stderr)
+	if err != nil {
+		return "", nil, exitFor(name, err, stderr)
+	}
 	_ = r.Flush(ctx) // what an earlier step left in the outbox goes first
 	wctx := ctx
 	if o.waitTimeout > 0 {
@@ -334,6 +340,15 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 	}
 	if err := saveChange(c.f.dir, ch.ID, d); err != nil {
 		return "", nil, exitFor(name, err, stderr)
+	}
+	if inv != nil {
+		p, err := inventoryFile(c.f.dir, ch.ID)
+		if err == nil {
+			err = writeJSONFile(p, inv)
+		}
+		if err != nil {
+			return "", nil, exitFor(name, err, stderr)
+		}
 	}
 	fmt.Fprintf(stdout, "%s %s tier %d\n", ch.ID, ch.State, ch.Tier)
 	state := ch.State
@@ -502,12 +517,12 @@ func gateReport(ctx context.Context, argv []string, deps gateDeps, stdout, stder
 		}
 		log = string(b)
 	}
-	return c.report(ctx, id, exitCode, log, "steps", stdout, stderr)
+	return c.report(ctx, deps, id, exitCode, log, "steps", stdout, stderr)
 }
 
 // report posts the apply's outcome: applied as report.applied reads the exit status and the log, and the digest of
 // what was applied, which is the cleared root when the bound files are still the ones the change was cleared for.
-func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode string, stdout, stderr io.Writer) int {
+func (c *gateCtx) report(ctx context.Context, deps gateDeps, id string, exitCode int, log, mode string, stdout, stderr io.Writer) int {
 	const name = "gate report"
 	d, err := loadChange(c.f.dir, id)
 	if err != nil {
@@ -563,11 +578,25 @@ func (c *gateCtx) report(ctx context.Context, id string, exitCode int, log, mode
 		return exitDenied
 	}
 	fmt.Fprintf(stdout, "%s outcome recorded: applied=%t matched=%t mode %s\n", id, applied, matched, mode)
+	// Readback (SDK-11): an applied change's target is read back and checked against what the cleared changes say.
+	// A readback that cannot be made, or that files an exception, exits 1.
+	readbackFiled := false
+	if applied && c.g.Config.Readback != nil {
+		filed, err := c.readbackAfter(tctx, deps, r, id, d, stdout, stderr)
+		if err != nil {
+			fmt.Fprintf(stderr, "clearance %s: readback: %s\n", name, err)
+			return exitDenied
+		}
+		readbackFiled = filed
+	}
 	if !matched {
 		if len(missing) > 0 {
 			fmt.Fprintf(stderr, "clearance %s: bind.files: %s matches no file\n", name, strings.Join(missing, ", "))
 		}
 		fmt.Fprintf(stderr, "clearance %s: the bound files are not the cleared ones (digest %s): the gate recorded a digest-mismatch exception\n", name, digest)
+		return exitDenied
+	}
+	if readbackFiled {
 		return exitDenied
 	}
 	return exitCleared
@@ -609,7 +638,7 @@ func gateRun(ctx context.Context, argv []string, deps gateDeps, stdout, stderr i
 		fmt.Fprintf(stderr, "clearance gate run: the apply did not start: %s\n", err)
 		exit = 127
 	}
-	if code := c.report(ctx, id, exit, log, "run", stdout, stderr); code != exitCleared {
+	if code := c.report(ctx, deps, id, exit, log, "run", stdout, stderr); code != exitCleared {
 		return code
 	}
 	if applied, _ := c.g.Applied(exit, log); !applied {

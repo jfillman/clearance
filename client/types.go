@@ -945,6 +945,16 @@ type DescriptionItem struct {
 	Fields []string       `json:"fields,omitempty"`
 	Attrs  map[string]any `json:"attrs,omitempty"`
 	Hash   string         `json:"hash,omitempty"`
+	// ValueDigests are the declared fields' after-values (SDK-11): JSON pointer to bare hex sha256, or "present" for
+	// a sensitive field.
+	ValueDigests map[string]string `json:"valueDigests,omitempty"`
+}
+
+// AppliedChanges is GET /v1/clearances?applied=true's answer (SDK-11, D-12): a target's changes recorded applied in a
+// window, in the order of their outcome records, and whether that is all of them.
+type AppliedChanges struct {
+	Items    []Change `json:"items"`
+	Complete bool     `json:"complete"`
 }
 
 // DescriptionSource is where a described change came from.

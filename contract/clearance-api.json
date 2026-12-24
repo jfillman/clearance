@@ -1772,6 +1772,12 @@
           },
           "type": {
             "type": "string"
+          },
+          "valueDigests": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [

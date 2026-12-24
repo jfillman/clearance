@@ -959,6 +959,16 @@ func (t *tx) ChangesCleared(ctx context.Context, app, env string) ([]store.Chang
 	return t.changesWhere(func(c store.Change) bool { return c.App == app && c.Env == env && c.State == "cleared" })
 }
 
+func (s *Store) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	rows, err := s.changesWhere(func(c store.Change) bool { return c.Env == env })
+	return store.KeepApplied(rows, cluster, env, since, until, limit), err
+}
+
+func (t *tx) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	rows, err := t.changesWhere(func(c store.Change) bool { return c.Env == env })
+	return store.KeepApplied(rows, cluster, env, since, until, limit), err
+}
+
 func (s *Store) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	return s.changesWhere(func(c store.Change) bool { return c.State == "holding" })
 }
