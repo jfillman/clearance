@@ -125,11 +125,15 @@ const (
 	maxRecvMsgSize       = 2 << 20
 	maxConcurrentStreams = 16
 	maxCallsCeiling      = 10000
+	// maxHeaderListSize is the most gRPC metadata a call may carry (grpc-go's own default is 16 MiB). The request being
+	// checked travels in the message, not here.
+	maxHeaderListSize = 16 << 10
 )
 
 // newGRPCServer is the listener's server with its limits.
 func newGRPCServer(creds grpc.ServerOption, a *admission) *grpc.Server {
 	return grpc.NewServer(creds, grpc.MaxRecvMsgSize(maxRecvMsgSize), grpc.MaxConcurrentStreams(maxConcurrentStreams),
+		grpc.MaxHeaderListSize(maxHeaderListSize),
 		grpc.InTapHandle(a.tap), grpc.UnaryInterceptor(a.intercept))
 }
 

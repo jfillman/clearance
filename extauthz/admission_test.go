@@ -2,17 +2,21 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	authv3 "github.com/envoyproxy/go-control-plane/envoy/service/auth/v3"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/tap"
 )
@@ -160,34 +164,57 @@ func TestTheBoundFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// keepingCore is heldCore that also keeps what *Core keeps while the core has not answered: the marshalled evaluation.
-type keepingCore struct {
-	heldCore
-	mu     sync.Mutex
-	bodies [][]byte
+// holdingTransport is a core that does not answer: it keeps each request, as the HTTP client does, until released.
+type holdingTransport struct {
+	entered atomic.Int64
+	release chan struct{}
 }
 
-func (k *keepingCore) Evaluate(ctx context.Context, ev Evaluation) (*Answer, error) {
-	b, err := json.Marshal(ev)
-	if err != nil {
-		return nil, err
+func (h *holdingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	h.entered.Add(1)
+	select {
+	case <-h.release:
+	case <-r.Context().Done():
 	}
-	k.mu.Lock()
-	k.bodies = append(k.bodies, b)
-	k.mu.Unlock()
-	return k.heldCore.Evaluate(ctx, ev)
+	runtime.KeepAlive(r) // the request and its body are held until here
+	return nil, errors.New("no core")
 }
 
-// The measurement behind defaultMaxCalls: the heap a held call keeps, for the largest calls a gateway sends.
+// settledHeap is the heap in use once it has stopped shrinking: what earlier tests left is freed over several
+// collections, and a baseline taken before that makes a held call look smaller than it is.
+func settledHeap() int64 {
+	var m runtime.MemStats
+	last := int64(-1)
+	for range 50 {
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		now := int64(m.HeapAlloc)
+		if last >= 0 && last-now < 64<<10 && now-last < 64<<10 {
+			return now
+		}
+		last = now
+		time.Sleep(20 * time.Millisecond)
+	}
+	return last
+}
+
+// The measurement behind defaultMaxCalls: the heap a held call keeps, through *Core, for the largest bodies read whole.
 func TestAHeldCallStaysInsideItsMemoryFigure(t *testing.T) {
 	const head, tail = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"t","arguments":{"q":"`, `"}}}`
-	for _, tc := range []struct{ name, body string }{
-		{"the largest body read whole", head + strings.Repeat("x", maxBody-len(head)-len(tail)) + tail},
-		{"the largest message", strings.Repeat("x", maxRecvMsgSize-(64<<10))},
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("t"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, fill string }{
+		{"plain arguments", "x"},
+		{"arguments HTML escaping would grow", "<"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const calls = 8
-			core := &keepingCore{heldCore: heldCore{release: make(chan struct{})}}
+			// The body is shared by the calls and allocated before the baseline, so it is not counted as theirs.
+			body := head + strings.Repeat(tc.fill, maxBody-len(head)-len(tail)) + tail
+			held := &holdingTransport{release: make(chan struct{})}
+			core := &Core{URL: "http://core", TokenFile: token, Client: &http.Client{Transport: held}}
 			_, addr := serveBounded(t, core, newAdmission(calls, 20*time.Second, slog.Default()))
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -195,38 +222,48 @@ func TestAHeldCallStaysInsideItsMemoryFigure(t *testing.T) {
 			for i := range clients {
 				clients[i] = dial(t, addr)
 			}
-			heap := func() int64 {
-				var m runtime.MemStats
-				runtime.GC()
-				runtime.GC() // the second empties the buffer pools
-				runtime.ReadMemStats(&m)
-				return int64(m.HeapAlloc)
-			}
-			before := heap()
+			before := settledHeap()
 			done := make(chan error, calls)
 			for _, client := range clients {
 				go func() {
 					req := fixture(t, "mcp-tools-call")
-					req.Attributes.Request.Http.Body = tc.body
+					req.Attributes.Request.Http.Body = body
 					delete(req.Attributes.Request.Http.Headers, "content-length")
-					req.Attributes.Request.Http.Size = int64(len(tc.body))
+					req.Attributes.Request.Http.Size = int64(len(body))
 					_, err := client.Check(ctx, req)
 					done <- err
 				}()
 			}
-			waitFor(t, "the calls to be in flight", func() bool { return core.count() == calls })
-			time.Sleep(100 * time.Millisecond) // let the client drop what it sent
-			per := (heap() - before) / calls
+			waitFor(t, "the calls to be in flight", func() bool { return held.entered.Load() == calls })
+			per := (settledHeap() - before) / calls
 			t.Logf("a held call keeps %.2f MiB of heap (figure: %.0f MiB)", float64(per)/(1<<20), float64(callMemory)/(1<<20))
 			if per > callMemory {
 				t.Errorf("a held call keeps %d bytes, over callMemory (%d)", per, callMemory)
 			}
-			close(core.release)
+			// A held call keeps at least the evaluation it sent, which is about maxBody: less is a bad measurement.
+			if per < maxBody {
+				t.Errorf("measured %d bytes a call, less than the body it must hold: the measurement is wrong", per)
+			}
+			close(held.release)
 			for range calls {
 				if err := <-done; err != nil {
 					t.Error(err)
 				}
 			}
 		})
+	}
+}
+
+func TestOversizedMetadataIsRefused(t *testing.T) {
+	core := &fakeCore{answer: func(Evaluation) (*Answer, error) { return answer(true, "1", "", "", ""), nil }}
+	client, _ := serveBounded(t, core, newAdmission(1, time.Second, slog.Default()))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	over := metadata.AppendToOutgoingContext(ctx, "x-big", strings.Repeat("x", maxHeaderListSize))
+	if _, err := client.Check(over, fixture(t, "mcp-tools-call")); err == nil {
+		t.Error("metadata over the limit was accepted")
+	}
+	if len(core.got) != 0 {
+		t.Errorf("the core was asked %d times", len(core.got))
 	}
 }

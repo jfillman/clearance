@@ -25,12 +25,14 @@ import (
 //	one call, worst case from a gateway: the message as received and decoded        maxRecvMsgSize  2 MiB
 //	                                     the arguments, a copy of the body         maxBody         1 MiB
 //	                                     the evaluation sent to the core           maxBody         1 MiB
+//	                                     (encodeEvaluation: without HTML escaping)
 //	                                                                                               4 MiB
 //	the budget for calls in flight: half the limit, the rest for the process, its connections and the garbage collector
 //	                                                                                              64 MiB
 //	calls in flight: 64 MiB / 4 MiB                                                               16
 //
-// A message built to decode into far more than its size (very many tiny headers) is not covered by the 4 MiB.
+// A message built by something other than a gateway to decode into far more than its size (very many tiny headers, or a
+// path of control characters, which JSON writes as six bytes each) is not covered by the 4 MiB.
 // TestAHeldCallStaysInsideItsMemoryFigure measures a held call against callMemory. A higher bound needs a higher
 // memory limit: about 4 MiB a call.
 const (

@@ -65,7 +65,8 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   array that ends early, as cut. A lower gateway limit that cuts right after a complete value cannot be seen.
 - **Limits.** The adapter reads at most 1 MiB of a body; a longer one is treated as truncated. It accepts a gRPC message
   of at most 2 MiB: a larger one is a gRPC error, which the gateway takes as a deny, and nothing is recorded, so keep
-  `max_request_bytes` at 1048576 or below. It serves at most 16 calls at once on one connection; the gateway queues the
+  `max_request_bytes` at 1048576 or below. A call's gRPC metadata is at most 16 KiB; the checked request's own headers
+  travel in the message and are not counted in it. It serves at most 16 calls at once on one connection; the gateway queues the
   rest or opens another connection. These bound one connection; the next point bounds the pod.
 - **Calls in flight, over all connections.** One pod holds at most `extauthz.maxCallsInFlight` calls at once (16;
   `CLEARANCE_EXTAUTHZ_MAX_CALLS`, 1 to 10000). A call over it is refused when its headers arrive, before its message is
@@ -74,15 +75,16 @@ with a projected workload token, like the Slack and GRC services. The chart turn
   it started, at most once a second. Health checks are not counted. An admitted call holds its slot until it has been
   answered, and no longer than `extauthz.timeout` plus 5 seconds when its message does not arrive.
   - **The default.** A worst-case call from a gateway is counted as 4 MiB: the 2 MiB message and two copies of the
-    1 MiB body (the arguments, and the evaluation sent to the core). Half of the chart's `128Mi` limit, 64 MiB, is left
+    1 MiB body (the arguments, and the evaluation sent to the core, which is encoded without HTML escaping so that
+    `<`, `>` and `&` stay one byte). Half of the chart's `128Mi` limit, 64 MiB, is left
     for calls in flight, and 64 / 4 = 16. A test in CI holds calls with the largest body and fails if one keeps more
     than the 4 MiB; a call with a 1 MiB body keeps about 2 MiB of heap while the core has not answered.
   - **Raising it.** Raise `resources.limits.memory` with it, by about `8Mi` for each call more (4 MiB, and as much
     again for the rest of the process). Do so when the log shows refusals under ordinary load: typical calls are far
     smaller than the worst case, but the bound counts calls, not bytes.
   - **What it does not bound.** The number of connections: an idle connection still costs memory, so admit only the
-    gateway to the port (below). A message built to decode into far more than its size, such as very many tiny headers,
-    can cost more than the 4 MiB.
+    gateway to the port (below). A message built by something other than a gateway to decode into far more than its
+    size, such as very many tiny headers or a path of control characters, can cost more than the 4 MiB.
 - **The listener.** By default it is plain h2c: whatever reaches port 9191 can ask for, and have recorded, decisions
   under any agent identity that `extauthz.subjects` allows. The only peer must be the gateway. With the chart's
   `networkPolicy.enabled` (the default) no pod may reach the port until `networkPolicy.extauthz.from` names the gateway;
