@@ -106,7 +106,9 @@ Three words. They say what a release will not change under you.
 - The `register` and `terraform` actions' inputs and outputs (tables below).
 - The check-run names and title prefix and the comment marker (table below).
 - The Go packages `client/`, `pkg/issuerkeys` and `pkg/syncverify` (their exported API). `tools/publicapi/allowlist.txt`
-  lists every importable package and a test fails on any other.
+  lists every importable package and a test fails on any other. `syncverify.RecordBytes` returns a record's canonical JSON,
+  its `hash` included: the line a packet's `evidence/records.jsonl` has for it. The hash is SHA-256 of the same JSON
+  without that field.
 
 **Beta**
 
