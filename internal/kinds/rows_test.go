@@ -132,6 +132,21 @@ func TestRowConditions(t *testing.T) {
 
 // Format prints the rules back as rows where the row compiles to the same CEL, and keeps the rest as CEL, so a
 // formatted kind decides as the original does.
+// A rule whose row Parse would refuse stays CEL, so what Format prints always parses.
+func TestFormatKeepsTheCELOfARowParseRefuses(t *testing.T) {
+	m := pack()
+	m["itemRules"] = []any{map[string]any{"name": "db:read", "types": []any{"table"}, "when": `item.op in ["update", "read"]`, "tier": 3}}
+	m["changeRules"] = []any{map[string]any{"name": "db:any-read", "when": `change.items.exists(i, i.op in ["read"])`, "raise": 1}}
+	f := mustParseRows(t, m).Format()
+	if len(f.Rows) != 0 || len(f.ItemRules) != 1 || len(f.ChangeRules) != 1 {
+		t.Fatalf("rows %+v, item rules %+v, change rules %+v", f.Rows, f.ItemRules, f.ChangeRules)
+	}
+	raw, _ := json.Marshal(f)
+	if _, err := Parse(raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFormatPrintsRowsBack(t *testing.T) {
 	// A kind written as rows formats back to the same rows.
 	rows := mustParseRows(t, rowPack())
@@ -244,6 +259,9 @@ func TestTheKindSchemaMatchesTheParserOnRows(t *testing.T) {
 		"an unknown op":             {row(func(r map[string]any) { r["when"].(map[string]any)["op"] = []any{"unchanged"} }), false},
 		"an unknown condition":      {row(func(r map[string]any) { r["when"].(map[string]any)["path"] = []any{"x"} }), false},
 		"fieldsUnder not pointers":  {row(func(r map[string]any) { r["when"].(map[string]any)["fieldsUnder"] = []any{"tags"} }), false},
+		"a bad pointer escape":      {row(func(r map[string]any) { r["when"].(map[string]any)["fieldsUnder"] = []any{"/tags~2"} }), false},
+		"a pointer ending in a ~":   {row(func(r map[string]any) { r["when"].(map[string]any)["fieldsUnder"] = []any{"/tags~"} }), false},
+		"good pointer escapes":      {row(func(r map[string]any) { r["when"].(map[string]any)["fieldsUnder"] = []any{"/a~0b~1c", "/"} }), true},
 		"a fact that is a list":     {row(func(r map[string]any) { r["when"].(map[string]any)["fact"] = map[string]any{"engine": []any{"a"}} }), false},
 		"a fact that is null":       {row(func(r map[string]any) { r["when"].(map[string]any)["fact"] = map[string]any{"engine": nil} }), false},
 		"a fact that is a float":    {row(func(r map[string]any) { r["when"].(map[string]any)["fact"] = map[string]any{"n": 1.5} }), false},

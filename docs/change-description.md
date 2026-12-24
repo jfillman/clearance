@@ -316,7 +316,7 @@ items, so a gate config's `map:` is usually one line:
 | `operations` | a list of objects naming a type, an id and an action (`{"kind": "Deployment", "name": "web", "change": "MODIFIED"}`) | `type` and `id` are the named members joined with `/`; the op is the action (`added`, `modified`, `removed`, `destroy` and the like); a `no-op` or `unchanged` element is not an item. With `op`, every element has that op, and `where` keeps only the elements whose member has a value (a migration whose `state` is `Pending`; a string, a number or a boolean); an element without that member is an error |
 | `diff` | a list of objects naming a type, an id and a `before` and an `after` | the op is `create` with no before, `delete` with no after, else `update` with `fields` the JSON pointers at which the two differ; two equal sides are not an item |
 
-A preset reads names, never values: only the type, the id, the op and the changed pointers reach the item. An action
+No value leaves a preset (`diff` and `where` compare values here): only the type, the id, the op and the changed pointers reach the item. An action
 it does not know, or an element without its type or id, is an error, never a guess. A `where` value that no element has leaves no items, and a change with no items is tier 1,
 which clears by policy: check its spelling (`pending` is not `Pending`), which the preset cannot do for you.
 

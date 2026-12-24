@@ -58,10 +58,10 @@ func TestRecommendationsOnFixtures(t *testing.T) {
 	f.call(next(), "broken", "repo.read", "none", "R005")
 	clean("waiting", 50)
 	gateEvent("waiting", "deploy.request", "c1", "holding")
-	// A handler's refusal rests on claimed fields.
 	clean("answered", 50) // a tier 3 change a person cleared: its figures are 0, on claimed fields
 	gateEvent("answered", "deploy.request", "c2", "holding")
 	gateEvent("answered", "deploy.clear", "c2", "cleared")
+	// A handler's refusal rests on claimed fields.
 	clean("claimed", 50)
 	f.add(next(), core, store.Event{"session": "s-claimed", "agent": "claimed", "tool": "repo.read", "target": "none",
 		"decision": "allow", "rule": nil, "outcome_of": map[string]any{"seq": 0}, "refusal": map[string]any{"rule": "HR-1"}})

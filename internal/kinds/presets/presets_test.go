@@ -173,6 +173,10 @@ func TestProposeOnObjectsAndPartlyEmptyIDs(t *testing.T) {
 	if got := ops(items); !slices.Equal(got, []string{"update v1/ConfigMap web/web-config", "update rbac.authorization.k8s.io/v1/ClusterRole reader"}) {
 		t.Fatalf("%v (%+v)", got, p.Map)
 	}
+	// A sample with no namespace: the map still reads one, so two objects of one name in two namespaces are two items.
+	if p, err = Propose(objs[1:]); err != nil || !slices.Equal(p.Map.ID, []string{"metadata.namespace", "metadata.name"}) {
+		t.Fatalf("%v %+v", err, p.Map)
+	}
 	migrations := map[string]any{"migrations": []any{
 		map[string]any{"category": "Versioned", "version": "1", "type": "SQL", "state": "Pending", "filepath": "V1__a.sql"},
 		map[string]any{"category": "Repeatable", "version": "", "type": "SQL", "state": "Pending", "filepath": "R__b.sql"},

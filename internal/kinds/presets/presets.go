@@ -278,6 +278,37 @@ elements:
 	return out, nil
 }
 
+// Normalize makes the numbers of a decoded output int64 (when integral) or float64, the types the gate's CEL and the
+// presets read. gate init reads its samples through it too, so a pack it writes names what the gate will see.
+func Normalize(v any) (any, error) {
+	switch x := v.(type) {
+	case json.Number:
+		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+			return n, nil
+		}
+		return x.Float64()
+	case int:
+		return int64(x), nil
+	case map[string]any:
+		for k, e := range x {
+			n, err := Normalize(e)
+			if err != nil {
+				return nil, err
+			}
+			x[k] = n
+		}
+	case []any:
+		for i, e := range x {
+			n, err := Normalize(e)
+			if err != nil {
+				return nil, err
+			}
+			x[i] = n
+		}
+	}
+	return v, nil
+}
+
 // Proposal is what Propose reads from a sample: where the list of elements is, and the map that reads it.
 type Proposal struct {
 	// Path are the members from the output's root to the list (empty: the output is the list).
@@ -371,10 +402,8 @@ func Propose(sample any) (Proposal, error) {
 		m.Type = []string{t}
 	}
 	switch {
-	case k8s && some("metadata.namespace"):
+	case k8s: // the namespace even when this sample has none: a later one may, and an absent member is left out
 		m.ID = []string{"metadata.namespace", "metadata.name"}
-	case k8s:
-		m.ID = []string{"metadata.name"}
 	case some("namespace") && all("name"):
 		m.ID = []string{"namespace", "name"}
 	default:
