@@ -130,8 +130,6 @@ func TestRowConditions(t *testing.T) {
 	}
 }
 
-// Format prints the rules back as rows where the row compiles to the same CEL, and keeps the rest as CEL, so a
-// formatted kind decides as the original does.
 // A rule whose row Parse would refuse stays CEL, so what Format prints always parses.
 func TestFormatKeepsTheCELOfARowParseRefuses(t *testing.T) {
 	m := pack()
@@ -147,6 +145,8 @@ func TestFormatKeepsTheCELOfARowParseRefuses(t *testing.T) {
 	}
 }
 
+// Format prints the rules back as rows where the row compiles to the same CEL, and keeps the rest as CEL, so a
+// formatted kind decides as the original does.
 func TestFormatPrintsRowsBack(t *testing.T) {
 	// A kind written as rows formats back to the same rows.
 	rows := mustParseRows(t, rowPack())
