@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -46,6 +47,8 @@ func Run(t *testing.T, open Opener) {
 		{"EventRecord", testEventRecord},
 		{"LatestHealth", testLatestHealth},
 		{"LatestConfig", testLatestConfig},
+		{"LatestModel", testLatestModel},
+		{"LatestModelWindow", testLatestModelWindow},
 		{"HasOutcome", testHasOutcome},
 		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
@@ -489,6 +492,128 @@ func testLatestConfig(t *testing.T, open Opener) {
 	}
 }
 
+// testLatestModel (CF-43): the newest admitted registration record of a pushed commit of a target whose serving_models
+// names the object, from either registration kind, across API versions of its group. Never one of another target,
+// one naming another object (a newer one does not hide an older match), one without serving_models, another kind of
+// record, a pull request's check, a denied registration or a record of the change excepted.
+func testLatestModel(t *testing.T, open Opener) {
+	s := open(t, nil)
+	type opt struct {
+		api, name, state, target string
+		none                     bool
+	}
+	reg := func(tool, id, app, env, cluster string, o opt) store.Event {
+		if o.api == "" {
+			o.api = "serving.kserve.io/v1beta1"
+		}
+		if o.name == "" {
+			o.name = "llm"
+		}
+		if o.state == "" {
+			o.state = "holding"
+		}
+		if o.target == "" {
+			o.target = "org/repo@abcdef0"
+		}
+		e := store.Event{"tool": tool, "target": o.target, "change": map[string]any{"id": id, "app": app, "env": env, "cluster": cluster, "state": o.state}}
+		if !o.none {
+			e["serving_models"] = []any{map[string]any{"apiVersion": o.api, "kind": "InferenceService", "namespace": "ns", "name": o.name,
+				"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": id}}}}
+		}
+		return e
+	}
+	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
+	appendOne(t, s, reg("deploy.request", "ch-1", "a", "prod", "c1", opt{}))
+	recorded := appendOne(t, s, reg("deploy.recorded", "ch-2", "a", "prod", "c1", opt{api: "serving.kserve.io/v1", state: "record-only"}))
+	appendOne(t, s, reg("deploy.request", "ch-3", "a", "prod", "c1", opt{none: true}))                // no serving_models
+	appendOne(t, s, reg("deploy.clear", "ch-4", "a", "prod", "c1", opt{}))                            // not a registration
+	appendOne(t, s, reg("deploy.request", "ch-5", "a", "prod", "c2", opt{}))                          // another cluster
+	appendOne(t, s, reg("deploy.request", "ch-6", "a", "dev", "c1", opt{}))                           // another env
+	appendOne(t, s, reg("deploy.request", "ch-7", "b", "prod", "c1", opt{}))                          // another app
+	appendOne(t, s, reg("deploy.request", "ch-8", "a", "prod", "c1", opt{name: "other"}))             // another object
+	appendOne(t, s, reg("deploy.request", "ch-9", "a", "prod", "c1", opt{api: "other.example/v1"}))   // another group
+	appendOne(t, s, reg("deploy.request", "ch-10", "a", "prod", "c1", opt{target: "org/repo#7@abc"})) // a pull request's check
+	appendOne(t, s, reg("deploy.request", "ch-11", "a", "prod", "c1", opt{state: "denied"}))          // denied
+	got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "")
+	if err != nil || got["hash"] != recorded["hash"] {
+		t.Fatalf("%v, %v", got, err)
+	}
+	other := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "other"}
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", other, ""); err != nil || got["change"].(map[string]any)["id"] != "ch-8" {
+		t.Fatalf("other: %v, %v", got, err)
+	}
+	last := appendOne(t, s, reg("deploy.request", "ch-12", "a", "prod", "c1", opt{state: "cleared"}))
+	appendOne(t, s, reg("deploy.recorded", "ch-13", "a", "prod", "c1", opt{state: "record-only"}))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-13"); err != nil || got["hash"] != last["hash"] {
+		t.Fatalf("except ch-13: %v, %v", got, err)
+	}
+	if _, err := s.LatestModel(bg, "nobody", "prod", "c1", llm, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err := s.LatestModel(bg, "a", "prod", "c1", store.ServingObject{Kind: "InferenceService", Namespace: "ns", Name: "nobody"}, ""); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	// in a transaction too
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, "ch-13")
+		if err != nil || got["hash"] != last["hash"] {
+			t.Fatalf("tx: %v, %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testLatestModelWindow (CF-43): LatestModel looks at the target's newest store.LatestModelWindow registration records
+// with serving_models only. An object whose only naming record is the window's oldest is still found; once one more
+// record of the target is appended (naming another object) it is past the window and reads as ErrNotFound, while the
+// newest within the window is still found. Records outside the window's terms (another target, no serving_models,
+// another kind of record) do not use it up; a pull request's check, a denied one and the change excepted do.
+func testLatestModelWindow(t *testing.T, open Opener) {
+	s := open(t, nil)
+	reg := func(tool, id, cluster, name, target, state string, models bool) store.Event {
+		e := store.Event{"tool": tool, "target": target, "change": map[string]any{"id": id, "app": "a", "env": "prod", "cluster": cluster, "state": state}}
+		if models {
+			e["serving_models"] = []any{map[string]any{"apiVersion": "serving.kserve.io/v1beta1", "kind": "InferenceService", "namespace": "ns", "name": name,
+				"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": id}}}}
+		}
+		return e
+	}
+	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
+	other := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "other"}
+	old := appendOne(t, s, reg("deploy.request", "ch-old", "c1", "llm", "org/repo@abcdef0", "cleared", true))
+	// window members that are never the answer: a pull request's check, a denied registration, the change excepted
+	appendOne(t, s, reg("deploy.request", "ch-pr", "c1", "other", "org/repo#7@abc", "holding", true))
+	appendOne(t, s, reg("deploy.request", "ch-denied", "c1", "other", "org/repo@abcdef0", "denied", true))
+	appendOne(t, s, reg("deploy.recorded", "ch-self", "c1", "other", "org/repo@abcdef0", "record-only", true))
+	for i := 4; i < store.LatestModelWindow; i++ {
+		appendOne(t, s, reg("deploy.request", fmt.Sprintf("ch-%d", i), "c1", "other", "org/repo@abcdef0", "cleared", true))
+	}
+	// not in the window: another cluster, no serving_models, another kind of record
+	appendOne(t, s, reg("deploy.request", "ch-c2", "c2", "other", "org/repo@abcdef0", "cleared", true))
+	appendOne(t, s, reg("deploy.request", "ch-none", "c1", "", "org/repo@abcdef0", "cleared", false))
+	appendOne(t, s, reg("deploy.clear", "ch-clear", "c1", "other", "org/repo@abcdef0", "cleared", true))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-self"); err != nil || got["hash"] != old["hash"] {
+		t.Fatalf("at the window's edge: %v, %v", got, err)
+	}
+	newest := appendOne(t, s, reg("deploy.request", "ch-new", "c1", "other", "org/repo@abcdef0", "cleared", true))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-self"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("past the window: %v, %v", got, err)
+	}
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", other, ""); err != nil || got["hash"] != newest["hash"] {
+		t.Fatalf("other: %v, %v", got, err)
+	}
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		if got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, ""); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("tx past the window: %v, %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // testHasOutcome: a decision has an outcome once a record names its seq in outcome_of, in the transaction that appends it and
 // after, and a decision nobody names has none.
 func testHasOutcome(t *testing.T, open Opener) {
@@ -613,11 +738,18 @@ func ids(cs []store.Change, err error) string {
 	return b.String()
 }
 
+func count(n int, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return strconv.Itoa(n)
+}
+
 func testChanges(t *testing.T, open Opener) {
 	s := open(t, nil)
 	put(t, s,
 		change("c3", "app", "holding", "o/r", 1, "h1", "2026-01-03"),
-		change("c1", "app", "holding", "o/r", 1, "h1", "2026-01-01"),
+		change("c1", "app", "holding", "o/r", 1, "h1", "2026-01-01", `"cluster":"k1"`),
 		change("c2", "app", "cleared", "o/r", 2, "h2", "2026-01-02",
 			`"deployments":[{"answer":"approved","delivered":false}]`),
 		change("c4", "app", "cleared", "o/r", 2, "h2", "2026-01-04",
@@ -635,6 +767,8 @@ func testChanges(t *testing.T, open Opener) {
 		{"ForPR", ids(s.ChangesForPR(bg, "o/r", 1)), "c1 c3 "},
 		{"ForHead", ids(s.ChangesForHead(bg, "o/r", "h2")), "c2 c4 "},
 		{"Holding", ids(s.ChangesHolding(bg)), "c1 c3 "},
+		{"CountHolding k1", count(s.CountHolding(bg, "k1")), "1"},
+		{"CountHolding other", count(s.CountHolding(bg, "k2")), "0"},
 		{"Cleared", ids(s.ChangesCleared(bg, "app", "prod")), "c2 c4 c5 c6 "},
 		{"Cleared other env", ids(s.ChangesCleared(bg, "app", "dev")), ""},
 		{"Undelivered", ids(s.ChangesUndelivered(bg)), "c2 c6 "},

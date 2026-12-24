@@ -57,10 +57,20 @@ type terraformChange struct {
 	}
 }
 
-// terraformAdapter is the Terraform gate as a conformance provider.
+// terraformOutage is the Terraform gate's outage table (SDK-4): it lands nothing while Clearance is unreachable, at any
+// tier. `hold` exits 1 when it cannot register, keeps waiting through an outage, and `release` refuses when it cannot
+// read the change again; nothing is applied without Clearance, so no deploy.degraded report is ever owed.
+var terraformOutage = map[string]string{"0": conformance.OutageHold, "1": conformance.OutageHold,
+	"2": conformance.OutageHold, "3": conformance.OutageHold}
+
+// terraformAdapter is the Terraform gate as a conformance provider, in the deployment role and, for terraform-plan
+// changes, the gate role (SDK-4): an artifact changed before release is the plan file rewritten after hold; one
+// changed at apply is the plan file rewritten after release, so report re-hashes what was applied; a wait the harness
+// bounds is --wait-timeout.
 func terraformAdapter(version string) *fakes.Adapter {
 	var ad *fakes.Adapter
-	ad = fakes.NewAdapter(conformance.Info{Name: terraformProviderName, Version: version, Flow: conformance.FlowTerraformPlan},
+	ad = fakes.NewAdapter(conformance.Info{Name: terraformProviderName, Version: version, Flow: conformance.FlowTerraformPlan,
+		Roles: []string{conformance.RoleDeployment, conformance.RoleGate}, Outage: terraformOutage},
 		func(ctx context.Context, a conformance.ApplyRequest, p fakes.Progress) {
 			var ch terraformChange
 			if err := json.Unmarshal(a.Change, &ch); err != nil {
@@ -80,9 +90,8 @@ func terraformAdapter(version string) *fakes.Adapter {
 				}
 				return path
 			}
-			changes := len(ch.Subject.Resources) > 0
 			plan := write("tfplan", []byte(a.Manifest))
-			planJSON := write("plan.json", conformance.PlanJSON(changes))
+			planJSON := write("plan.json", conformance.PlanJSONFor(a.Change))
 			tokenFile := write("token", []byte(a.Core.Bearer))
 			if err != nil {
 				p.Failed(err.Error())
@@ -100,6 +109,9 @@ func terraformAdapter(version string) *fakes.Adapter {
 			}
 			for _, path := range ch.Paths {
 				argv = append(argv, "--path", path)
+			}
+			if a.WaitMS > 0 {
+				argv = append(argv, "--wait-timeout", (time.Duration(a.WaitMS) * time.Millisecond).String())
 			}
 			var id string
 			out := &lineWriter{fn: func(line string) {
@@ -119,6 +131,9 @@ func terraformAdapter(version string) *fakes.Adapter {
 				return
 			}
 
+			if a.Swap != nil && a.Swap.At == conformance.SwapAtRelease {
+				write("tfplan", []byte(a.Swap.Manifest)) // the plan file changed after hold registered it
+			}
 			// The apply step runs only after release exits 0.
 			rel := []string{"--plan", plan, "--clearance", id, "--url", a.Core.URL, "--token-file", tokenFile}
 			stderr.Reset()
@@ -127,7 +142,12 @@ func terraformAdapter(version string) *fakes.Adapter {
 				return
 			}
 			// terraform apply -json tfplan: the fake target takes the plan.
-			if _, err := ad.ApplyTarget(ctx, a, a.Manifest); err != nil {
+			applied := a.Manifest
+			if a.Swap != nil && a.Swap.At == conformance.SwapAtApply {
+				applied = a.Swap.Manifest // another plan file was applied, and report re-hashes it
+				write("tfplan", []byte(applied))
+			}
+			if _, err := ad.ApplyTarget(ctx, a, applied); err != nil {
 				p.Failed("the target refused: " + err.Error())
 				return
 			}
@@ -175,6 +195,38 @@ func TestTerraformConformance(t *testing.T) {
 		t.Fatalf("provider %+v", rep.Provider)
 	}
 	if got, want := len(rep.Assertions), len(conformance.Assertions[conformance.RoleDeployment]); got != want {
+		t.Fatalf("%d assertions, want %d", got, want)
+	}
+}
+
+// TestTerraformGateConformance (SDK-4 Done when 1): the Terraform gate reaches L2 in the gate role for terraform-plan.
+// CLEARANCE_CONFORMANCE_REPORT names a file to write the report to (CI keeps it as evidence).
+func TestTerraformGateConformance(t *testing.T) {
+	ad := terraformAdapter("0.0.0-conformance")
+	srv := httptest.NewServer(ad.Handler())
+	t.Cleanup(func() { ad.Close(); srv.Close() })
+	rep, err := conformance.Run(context.Background(), conformance.Options{Provider: srv.URL, Role: conformance.RoleGate,
+		Kind: "terraform-plan", Level: conformance.L2, Timeout: 30 * time.Second, HoldWindow: 300 * time.Millisecond,
+		PollInterval: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	rep.Print(&out)
+	t.Log("\n" + out.String())
+	if path := os.Getenv("CLEARANCE_CONFORMANCE_REPORT"); path != "" {
+		raw, err := json.MarshalIndent(rep, "", "  ")
+		if err == nil {
+			err = os.WriteFile(path, append(raw, '\n'), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !rep.Pass || rep.Level != conformance.L2 || len(rep.Failed()) != 0 {
+		t.Fatalf("level %q, failed %v", rep.Level, rep.Failed())
+	}
+	if got, want := len(rep.Assertions), len(conformance.Assertions[conformance.RoleGate]); got != want {
 		t.Fatalf("%d assertions, want %d", got, want)
 	}
 }

@@ -110,6 +110,9 @@ type Options struct {
 	// AuthzenPublicURL is the https base URL (no path) GET /.well-known/authzen-configuration names as the PDP
 	// (CLEARANCE_AUTHZEN_PUBLIC_URL). Empty: the route answers 404. It is never taken from a request.
 	AuthzenPublicURL string
+	// CorrelationBusinessKey is the one baggage key (CLEARANCE_CORRELATION_BUSINESS_KEY, core.correlation.businessKey)
+	// whose value an evaluation's record keeps as business_ref (OC-1). Empty (the default): no baggage is read.
+	CorrelationBusinessKey string
 	// MaxClockSkew bounds |context.now - Clock()| on an evaluation; 0 is DefaultMaxClockSkew, negative is off.
 	MaxClockSkew time.Duration
 	// PacketReadsPerHour caps the allowed reads of one packet delivery an hour (each is a record and a read of up to 64
@@ -152,6 +155,10 @@ type Server struct {
 	// outcomeMu serializes outcomes in this process; the has-an-outcome check (store.Reader.HasOutcome) runs in the same
 	// transaction as the append it guards.
 	outcomeMu sync.Mutex
+
+	// afterForeignGuard, when set (a test's hook, nil otherwise), runs between a foreign evaluation's truncation guard
+	// and its decision.
+	afterForeignGuard func()
 
 	// eventMu serializes the records that name the provider's own event (source.event_id), so the has-it-already
 	// check and the write it guards are one step (O-1: POST /v1/records de-duplicates).
@@ -216,6 +223,9 @@ type Server struct {
 
 	// protectionRefused remembers the refused protection reports already recorded (protection.go), per server.
 	protectionRefused refusedSet
+
+	// grantReports is the change ids each cluster's agent reports as granted (grantreports.go).
+	grantReports grantReports
 }
 
 // New builds the server. It does not read the chain (the store verified it when it opened): the start-up pass is one

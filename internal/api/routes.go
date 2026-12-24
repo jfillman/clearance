@@ -7,6 +7,7 @@ import (
 
 	"github.com/jfillman/clearance/internal/attest"
 	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/behaviour"
 	"github.com/jfillman/clearance/internal/gate"
 	"github.com/jfillman/clearance/internal/ledger"
 	"github.com/jfillman/clearance/internal/token"
@@ -130,10 +131,10 @@ type Ready struct {
 var routeTable = []Route{
 	{OperationID: "listEvidence", Method: "GET", Path: "/v1/evidence", Roles: EvidenceRoles,
 		Params: []string{"task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since", "until",
-			"limit", "after", "outcomes", "installation", "coverage"},
+			"limit", "after", "outcomes", "installation", "coverage", "trace"},
 		Summary: "Evidence records you may see, newest first; the cursor is seq. outcomes=include (default), exclude " +
 			"or only: the outcome records the core writes beside each allowed decision (outcome_of). installation=<id> " +
-			"keeps one GitHub App installation's records (principal app:<id>). coverage=<state>[,<state>...] keeps the records in " +
+			"keeps one GitHub App installation's records (principal app:<id>). trace=<id> keeps the records whose claimed trace_id (W3C, 32 lowercase hex) is it (OC-1). coverage=<state>[,<state>...] keeps the records in " +
 			"those coverage states (authorized-and-verified, observed-not-attributed, out-of-band-detected, coverage-unavailable, break-glass, attempted-refused, recorded-not-gated)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 503}, serve: (*Server).listEvidence},
 	{OperationID: "listExceptions", Method: "GET", Path: "/v1/exceptions", Roles: ObservationRoles,
@@ -176,6 +177,14 @@ var routeTable = []Route{
 		Params:   []string{},
 		Summary:  "The whole chain checked from genesis: ok, count, head, the first bad seq",
 		Response: Verified{}, Errors: []int{401, 403, 503}, serve: (*Server).verifyEvidence},
+	{OperationID: "getBehaviour", Method: "GET", Path: "/v1/behaviour", Roles: []string{RoleAuditor},
+		Params: []string{"agent", "since", "until", "window"},
+		Summary: "The behaviour report (beta): per agent over a period (since and until, RFC 3339; default the last 30 " +
+			"days), from the evidence chain alone: decisions by verdict and rule, refusals and what followed each within " +
+			"window (a duration, default 5m, at most 24h), tier 3 escalations and their answers, approval latency, " +
+			"tripwires, exceptions, and whether each figure rests on verified or claimed fields. The whole chain is " +
+			"verified from genesis as it is read; a chain that does not verify gives 409 and no report",
+		Response: behaviour.Report{}, Errors: []int{400, 401, 403, 409, 503}, serve: (*Server).getBehaviour},
 	{OperationID: "countEvidence", Method: "GET", Path: "/v1/evidence/counts", Roles: EvidenceRoles,
 		Params: []string{"by", "per", "task", "session", "agent", "tool", "principal", "decision", "rule", "app", "since",
 			"until", "outcomes", "installation", "coverage", "scope", "bucket"},

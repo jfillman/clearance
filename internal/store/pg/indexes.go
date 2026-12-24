@@ -51,6 +51,10 @@ var MapIndexes = []struct{ Name, DDL string }{
 	// earlier core adopts migration 1 with no DDL change and the build never holds a write.
 	{"clearance_evidence_config", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_config ON clearance_evidence ((record->>'principal'), seq)
   WHERE record->>'tool' = 'deploy.config'`},
+	// store.Reader.LatestModel (CF-43): a target's newest registration records that name its serving objects' models,
+	// read newest first and cut at store.LatestModelWindow rows. Beside clearance_evidence_config, for the same reason.
+	{"clearance_evidence_serving_models", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_serving_models ON clearance_evidence ((record->'change'->>'app'), (record->'change'->>'env'), (record->'change'->>'cluster'), seq)
+  WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') AND record ? 'serving_models'`},
 	{"clearance_evidence_health_src", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_health_src ON clearance_evidence ((record->>'scope'), (COALESCE(record->'source'->>'name', '')), seq, (record->>'ts'))
   WHERE record->>'tool' = 'observation.health'`},
 	// api.PG.Evidence and its counts for one session or one task, newest first. Few records of a chain belong to a session
@@ -59,6 +63,9 @@ var MapIndexes = []struct{ Name, DDL string }{
   WHERE record->>'session' IS NOT NULL`},
 	{"clearance_evidence_task", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_task ON clearance_evidence ((record->>'task_id'), seq)
   WHERE record->>'task_id' IS NOT NULL`},
+	// The read by trace id (GET /v1/evidence?trace=, OC-1): few records carry one, so the index holds only those.
+	{"clearance_evidence_trace", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_trace ON clearance_evidence ((record->>'trace_id'), seq)
+  WHERE record->>'trace_id' IS NOT NULL`},
 	// Who opened each task (api's `opened`, part of every read by a person who is not an auditor): the first session.open
 	// record of every task, in the order its DISTINCT ON wants. Without it each such read scanned the whole chain.
 	{"clearance_evidence_session_open", `CREATE INDEX CONCURRENTLY IF NOT EXISTS clearance_evidence_session_open ON clearance_evidence ((record->>'task_id'), seq)

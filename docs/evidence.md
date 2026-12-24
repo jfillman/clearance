@@ -367,6 +367,28 @@ built-in kind (`manifest-tree`, `terraform-plan`). It is verified. `subject.kind
 reverse-DNS name. An agent definition's release carries no `kind`. See
 [change-description.md](change-description.md#kind-packs-sdk-2-beta).
 
+## The serving models of a registration (revision 14: CF-43)
+
+Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string is unchanged, so a record is still
+`clearance.evidence/v1`, or `v1.1` for a record-only one):
+
+| Field | Group | On | Tag |
+|---|---|---|---|
+| `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+
+The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
+render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same
+app, environment and cluster that names the object, and fills the `from` the plugin could not send
+([subjects.md](gate/subjects.md)). A pull request's check registration and a denied one are not read. The read runs
+inside the registration's transaction, so it is bounded: it looks only at the target's newest 500 registration records
+that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatever object, state or pull request it
+names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first
+registration: that fails safe, since the tier and the hold do not depend on the read, and a model from further back may
+long since have been replaced. The field is not
+`model`, which a decision record already uses for a run's model. Revision 13 is SDK-8's
+([the CLI gate's outcome members](#the-cli-gates-outcome-members-revision-13-sdk-8)).
+
 ## The foreign-profile fields (revision 12: GW-2, OC-1)
 
 Optional fields, additive (`x-clearance-revision` is 12; the `schema` string is unchanged, so a record is still
@@ -386,7 +408,51 @@ trace correlation:
 On a foreign decision `principal` is the identity the gateway asserted, so it is **claimed**; the `caller` (the provider and
 the principal it authenticated as) and the `agent` the core resolved from a definition are verified. `gateway_claimed`, `trace_id`, `span_id`
 and `business_ref` are claimed and never feed a rule or a control assertion. The core reads a valid `context.gateway` and
-records it as `gateway_claimed`; it does not yet read `trace_id`, `span_id` or `business_ref` from a request.
+records it as `gateway_claimed`; `trace_id`, `span_id` and `business_ref` come from the request's headers
+([below](#trace-and-business-correlation-oc-1)).
+
+### Trace and business correlation (OC-1)
+
+`trace_id`, `span_id` and `business_ref` are the **claimed** correlation group (provenance): the caller's word about
+which trace a decision belongs to and which business object (a ticket, an order, a case) it concerns. The core never
+checks them. They are written on every decision it records, native and foreign, from the request's HTTP headers:
+
+| Field | Read from | Recorded as |
+|---|---|---|
+| `trace_id`, `span_id` | the W3C `traceparent` header (`00-<32 hex>-<16 hex>-<2 hex>`) | the 32-hex trace id and 16-hex parent span id, as sent |
+| `business_ref` | the `baggage` header's one key named by `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`; unset by default, so no baggage is read) | the SHA-256 (hex) of the value; the value itself only when the calling provider has `intent_capture: full`, as for `intent` |
+
+- `business_ref` is an **unsalted** SHA-256 of the business key's value, so anyone who can guess the value (an order or
+  ticket number) can confirm it by hashing the guess. Treat it as a correlation handle, not a secret.
+- A malformed `traceparent` (wrong length or separators, not lowercase hex, version `ff`, an all-zero trace or span id,
+  or more than one header) is **ignored**: nothing is recorded, the call is decided as it would have been, and the
+  core logs that a correlation header was ignored. So is an unusable baggage value (empty, over 256 bytes, not UTF-8, a
+  control character, a bad percent escape, or a header over 8192 bytes). It is never an error.
+- The answer to `POST /access/v1/evaluation` repeats the valid `trace_id` as `trace_id`.
+- Nothing reads the group back into a decision: no rule, control assertion, gate rule or CEL input can see it. The
+  engine decides before the headers are read, and a test fails if the packages that evaluate rules or controls name the
+  fields.
+- Finding a record from a trace: `GET /v1/evidence?trace=<trace id>` and `clearance evidence --trace <trace id>` list
+  the records that carry it (newest first, within what the caller may see).
+
+A gateway ties its own span to the record the other way round: the answer's `decision_id` is the record's `seq`, so it
+sets it as an attribute of the span that made the call (for example `clearance.decision_id`), and a person goes from
+that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
+way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
+
+## The CLI gate's outcome members (revision 13: SDK-8)
+
+Two optional members of `outcome`, the deployment result object, additive (`x-clearance-revision` is 13; the `schema`
+string is unchanged, so a record is still `clearance.evidence/v1`). The CLI gate ([cli-gate.md](cli-gate.md)) writes
+them on every `deploy.outcome` it reports:
+
+| Member | On | Tag |
+|---|---|---|
+| `outcome.mode` | a `deploy.outcome` from `clearance gate report` (`steps`) or `clearance gate run` (`run`) | claimed |
+| `outcome.exit_code` | the same: the apply's exit status, an integer (127 when the apply did not start) | claimed |
+
+`outcome.applied` is what the gate's `report.applied` read from the exit status and the log; `exit_code` is the raw
+status beside it. Both are the gate's word, like every member of `outcome`.
 
 ## Versioning rule
 
