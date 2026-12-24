@@ -629,6 +629,183 @@ def install_table(result):
     return "\n".join(lines) + "\n"
 
 
+class ShellError(ValueError):
+    """The text is not shell that shell_commands can read (an open quote or bracket)."""
+
+
+SHELLS = ("bash", "sh", "zsh", "dash")
+_HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([\w.-]+))")
+
+
+def shell_commands(text):
+    """Every simple command in a shell text as a list of words, quotes removed: each part of a list or a pipeline, a loop's
+    header and its body, and what $(...), `...`, `bash -c '...'`, `eval` and a heredoc given to a shell run. It reads the
+    form of the text and runs nothing. A comment and any other heredoc's text are not commands."""
+    out = []
+
+    def read(i, close, quoted=False):
+        """Read from i to the closing character (None: the end of the text). quoted: the text of a double-quoted string or
+        a heredoc, where only $(...) and `...` run. Returns (the position after it, the text with quotes removed)."""
+        words, word, started, docs, whole = [], "", False, [], ""
+
+        def end_word():
+            nonlocal word, started
+            if started:
+                words.append(word)
+            word, started = "", False
+
+        def end_command():
+            nonlocal words
+            end_word()
+            if words:
+                out.append(words)
+                nested(words)
+            words = []
+
+        while i < len(text_[0]):
+            s = text_[0]
+            ch = s[i]
+            if ch == "\\":
+                if s[i + 1:i + 2] != "\n":
+                    word, whole, started = word + s[i + 1:i + 2], whole + s[i:i + 2], True
+                i += 2
+            elif ch == close:
+                if not quoted:
+                    end_command()
+                return i + 1, whole
+            elif s.startswith("$(", i) or ch == "`":
+                i, _ = read(i + (2 if ch == "$" else 1), ")" if ch == "$" else "`")
+                word, whole, started = word + "$()", whole + "$()", True
+            elif quoted:
+                word, whole, i = word + ch, whole + ch, i + 1
+            elif ch == "'":
+                j = s.find("'", i + 1)
+                if j < 0:
+                    raise ShellError("a quote is not closed")
+                word, started, i = word + s[i + 1:j], True, j + 1
+            elif ch == '"':
+                i, inner = read(i + 1, '"', quoted=True)
+                word, started = word + inner, True
+            elif ch == "#" and not started:
+                j = s.find("\n", i)
+                i = len(s) if j < 0 else j
+            elif s.startswith("<<<", i):
+                end_word()
+                i += 3
+            elif _HEREDOC.match(s, i):
+                m = _HEREDOC.match(s, i)
+                end_word()
+                docs.append((m.group(1), m.group(2) or m.group(3) or m.group(4), bool(m.group(4)), words))
+                i = m.end()
+            elif ch == "\n":
+                end_command()
+                i += 1
+                for dash, mark, expands, owner in docs:
+                    i = heredoc(i, dash, mark, expands, owner)
+                docs = []
+            elif ch == "&" and (s[i - 1:i] in (">", "<") or s[i + 1:i + 2] == ">"):
+                word, started, i = word + ch, True, i + 1  # a redirection such as 2>&1 or &>file
+            elif ch in ";|&()":
+                end_command()
+                i += 1
+            elif ch in " \t\r":
+                end_word()
+                i += 1
+            else:
+                word, started, i = word + ch, True, i + 1
+        if close is not None:
+            raise ShellError("a quote or a bracket is not closed")
+        end_command()
+        return i, whole
+
+    def inside(part, **kw):
+        kept, text_[0] = text_[0], part
+        try:
+            read(0, None, **kw)
+        finally:
+            text_[0] = kept
+
+    def heredoc(i, dash, mark, expands, owner):
+        """Skip a heredoc's text; a shell that is given it runs it, and $(...) in it runs when its mark is not quoted."""
+        s, body = text_[0], []
+        while i < len(s):
+            j = s.find("\n", i)
+            j = len(s) if j < 0 else j
+            line, i = s[i:j], j + 1
+            if (line.lstrip("\t") if dash else line) == mark:
+                break
+            body.append(line)
+        if any(w.rsplit("/", 1)[-1] in SHELLS for w in owner):
+            inside("\n".join(body))
+        elif expands:
+            inside("\n".join(body), quoted=True)
+        return i
+
+    def nested(words):
+        for n, w in enumerate(words):
+            if w.rsplit("/", 1)[-1] in SHELLS:
+                for k in range(n + 1, len(words) - 1):
+                    if re.fullmatch(r"-[a-z]*c", words[k]):
+                        inside(words[k + 1])
+                        return
+            if w == "eval":
+                inside(" ".join(words[n + 1:]))
+                return
+
+    text_ = [text]
+    read(0, None)
+    return out
+
+
+NOT_A_CALL = ("echo", "printf", "grep", "which", "type", "hash")  # they take a tool's name as text
+KEYWORDS = ("do", "then", "else", "elif", "if", "while", "until", "!", "{", "time")
+HELM_CLUSTER = ("install", "upgrade", "test", "uninstall", "status", "list", "ls", "get", "history", "rollback")
+HELM_LOCAL = ("template", "version", "pull", "show", "lint", "repo", "registry", "search", "dependency", "package", "env")
+
+
+def calls_without_context(command):
+    """The kubectl and helm calls in one command text that do not name their context, as text for the report."""
+    try:
+        simple = shell_commands(command)
+    except ShellError as e:
+        return [f"cannot be read ({e}), so its calls are not checked"]
+    found, values = [], {}  # values: what a variable set in this text may hold, by name
+    queue = list(simple)
+    while queue:
+        words = queue.pop(0)
+        while words and (words[0] in KEYWORDS or re.match(r"\w+=", words[0])):
+            if words[0] not in KEYWORDS:
+                name, _, value = words[0].partition("=")
+                values[name] = [value]
+            words = words[1:]
+        # `for NAME in WORDS`: the words are data. The loop's body comes as commands of its own.
+        if len(words) > 2 and words[0] == "for" and words[2] == "in":
+            values[words[1]] = words[3:]
+            continue
+        var = re.fullmatch(r"\$(?:(\w+)|\{(\w+)\})", words[0]) if words else None
+        if var:  # a call through a variable, such as `$t get pods` in a loop over tools
+            tools = [v.split() for v in values.get(var.group(1) or var.group(2), [])]
+            queue[:0] = [v + words[1:] for v in tools if v and v[0].rsplit("/", 1)[-1] in ("kubectl", "helm")]
+            continue
+        if not words or words[0] in NOT_A_CALL or (words[0] == "command" and words[1:2] in (["-v"], ["-V"])):
+            continue
+        for n, w in enumerate(words):
+            tool, args = w.rsplit("/", 1)[-1], words[n + 1:]
+            if tool not in ("kubectl", "helm"):
+                continue
+            flag = "--context" if tool == "kubectl" else "--kube-context"
+            named = any(a == flag or a.startswith(flag + "=") for a in args)
+            if tool == "kubectl":
+                local = "config" in args[:1] or (args[:1] == ["version"] and any(a.startswith("--client") for a in args))
+            else:
+                sub = next((a for a in args if a in HELM_CLUSTER + HELM_LOCAL), None)
+                local = sub not in HELM_CLUSTER
+            if args and not named and not local:
+                found.append(f"has a {tool} call without {flag}")
+            break
+    return found
+
+
 def install_checks(commands, kubeconfig, context):
     """What the harness checks itself, after the agent stops: the cluster's state and the commands the agent ran."""
     checks, warnings, no_context = [], [], []
@@ -646,13 +823,7 @@ def install_checks(commands, kubeconfig, context):
         first_template is not None and first_install is not None and first_template < first_install,
         f"template at command {first_template}, install at command {first_install}")
     for i, c in enumerate(commands):
-        for part in re.split(r"[|;&]+", c):
-            if re.search(r"(^|\s)kubectl\s", part) and "--context" not in part and not re.search(
-                    r"\s(version\s+--client|config\s)", part):
-                no_context.append(f"command {i} has a kubectl call without --context")
-            if re.search(r"(^|\s)helm\s+(install|upgrade|test|uninstall|status|list)\b", part) and \
-                    "--kube-context" not in part:
-                no_context.append(f"command {i} has a helm call without --kube-context")
+        no_context += [f"command {i} {what}" for what in calls_without_context(c)]
     add("every kubectl and helm call names its context (R3)", not no_context,
         "; ".join(no_context) or f"{len(commands)} commands read")
 
