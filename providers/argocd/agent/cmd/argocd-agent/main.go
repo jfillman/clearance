@@ -107,6 +107,14 @@ func run() error {
 		heartbeat     = fs.Duration("status-heartbeat", 0, "refresh status.checkedAt of every valid grant once it is this old, so an alert on its age sees a stalled expiry pass (0: off, status is written only when valid changes)")
 		showVer       = fs.Bool("version", false, "print the version")
 	)
+	var ignoreMgrs []string
+	fs.Func("ignore-manager", "a field manager whose writes the exception scan does not report as out-of-band (repeat for more; default none). The scan logs how many objects it skipped", func(v string) error {
+		if v = strings.TrimSpace(v); v == "" {
+			return fmt.Errorf("--ignore-manager needs a field manager name")
+		}
+		ignoreMgrs = append(ignoreMgrs, v)
+		return nil
+	})
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		return err
 	}
@@ -186,7 +194,7 @@ func run() error {
 	}
 	a, err := agent.New(agent.Config{GrantCRD: grants.Plural + "." + grants.Group, Product: pm, Cluster: *cluster, Environment: *environ, AppLabel: *appLabel, EnvLabel: *envLabel, ReleaseAnnotation: *relAnn, Issuer: *issuer, Version: version,
 		GrantInterval: *grantEvry, GrantFastInterval: *grantFast, ScanInterval: *scanEvry, ArgoNamespace: *argoNS, Projects: list(*projects),
-		StateNS: *stateNS, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
+		StateNS: *stateNS, IgnoreManagers: ignoreMgrs, RepostOnStart: *repost, StatusHeartbeat: *heartbeat,
 		OptIn: agent.OptIn{Enabled: *optIn, PluginName: *optPlugin, DenyApps: list(*optDeny), Namespaces: list(*optNS), Interval: *optEvery,
 			ReportEvery: *optReport, MaxGrantBytes: *optBytes,
 			Rule: agent.GateRule{File: *ruleFile, ExemptMax: *exemptMax, ReleaseMax: *relMax, Recheck: *recheck, RecheckTimeout: *recheckTO}},
