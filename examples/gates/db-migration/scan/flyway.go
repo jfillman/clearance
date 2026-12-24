@@ -113,8 +113,8 @@ func Snapshot(src, dst string) error {
 var allowedEnv = map[string]bool{"FLYWAY_URL": true, "FLYWAY_USER": true, "FLYWAY_PASSWORD": true, "FLYWAY_CONNECT_RETRIES": true}
 
 // CheckSetup refuses configuration that could make Flyway run SQL the gate has not read: any other FLYWAY_* variable
-// (initSql, locations, placeholders, callbacks, configFiles) and a flyway.conf or flyway.toml in the home directory or
-// beside the flyway command.
+// (initSql, locations, placeholders, callbacks, configFiles), and, in the home directory or beside the flyway command,
+// a flyway.toml or a flyway.conf that sets anything.
 func CheckSetup(environ []string, home, flyway string) error {
 	for _, kv := range environ {
 		k, _, _ := strings.Cut(kv, "=")
@@ -132,10 +132,30 @@ func CheckSetup(environ []string, home, flyway string) error {
 		}
 	}
 	for _, d := range dirs {
-		for _, f := range []string{"flyway.conf", "flyway.toml"} {
-			if _, err := os.Lstat(filepath.Join(d, f)); !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("%s exists: this gate runs Flyway without a configuration file", filepath.Join(d, f))
-			}
+		toml := filepath.Join(d, "flyway.toml")
+		if _, err := os.Lstat(toml); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%s exists: this gate runs Flyway without a configuration file", toml)
+		}
+		if err := setsNothing(filepath.Join(d, "flyway.conf")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setsNothing accepts a flyway.conf that is absent or holds only blank lines and # comments. Any other line, and a file
+// that cannot be read, is refused. Lines end at \n or \r, as Flyway reads them.
+func setsNothing(conf string) error {
+	if _, err := os.Lstat(conf); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	b, err := os.ReadFile(conf)
+	if err != nil {
+		return fmt.Errorf("%s cannot be read: %w", conf, err)
+	}
+	for i, line := range strings.FieldsFunc(string(b), func(r rune) bool { return r == '\n' || r == '\r' }) {
+		if l := strings.Trim(line, " \t\f"); l != "" && !strings.HasPrefix(l, "#") {
+			return fmt.Errorf("%s: a line that is not a comment (non-empty line %d): this gate runs Flyway with no configuration file that sets anything; comment it out", conf, i+1)
 		}
 	}
 	return nil

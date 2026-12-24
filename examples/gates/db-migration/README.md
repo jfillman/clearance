@@ -33,6 +33,10 @@ The harmless list, each only in the plain form ([`scan/classify.go`](scan/classi
 - `CREATE VIEW` (not `OR REPLACE`), `CREATE SEQUENCE`, `CREATE SCHEMA`, `COMMENT ON`;
 - `INSERT INTO ... VALUES` of constants (no query, function call, `ON CONFLICT` or `RETURNING`).
 
+A statement is also held at tier 3 where another splitter could cut it differently from PostgreSQL: a nested comment
+holding `;`, an `E'...'` or dollar-quoted string holding `;`, or a plain string with a backslash before a quote (which a
+server with `standard_conforming_strings` off reads as an escape).
+
 `db-migration-scan` is the one place SQL is read ([`scan/`](scan)). It reads each statement's text, not the database: a
 trigger or a column default already there runs on an insert the list calls harmless. Only each statement's kind leaves
 the runner (`table`, `drop-column`, the migration's version): never the SQL, never the connection Flyway prints.
@@ -45,8 +49,9 @@ Flyway can run SQL that is in no migration, so the gate refuses what it does not
   (`afterMigrate.sql`), subdirectories, links, script configuration, undo, baseline or non-SQL migrations;
 - no file holds `${` (a placeholder, filled with SQL the gate has not read);
 - the only `FLYWAY_*` variables are `FLYWAY_URL`, `FLYWAY_USER`, `FLYWAY_PASSWORD` and `FLYWAY_CONNECT_RETRIES` (so no
-  `initSql`, locations or callbacks), and there is no `flyway.conf` or `flyway.toml` in the home directory or beside
-  Flyway. Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
+  `initSql`, locations or callbacks). In the home directory and beside Flyway there is no `flyway.toml`, and a
+  `flyway.conf` may hold only blank lines and `#` comments (Flyway 8 and 9 ship one that sets `flyway.locations`:
+  comment that line out). Flyway runs in an empty directory with `-skipDefaultCallbacks=true -placeholderReplacement=false`;
 - Flyway is given a copy of the checked files as its only location. The CLI gate makes it in `checked/`
   (the gate's own directory: it is replaced each time, so keep nothing there, and ignore it in git), binds it, and
   applies it with `db-migration-scan -apply`; running `flyway migrate` yourself goes around the gate.

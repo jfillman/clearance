@@ -6,6 +6,11 @@ import "strings"
 // from PostgreSQL hides it here, and nothing else does. Where it cannot be sure (an unterminated quote or comment, a
 // backslash that only a server with standard_conforming_strings off would read as an escape, a psql backslash
 // command), the statement and everything after it becomes one opaque statement, which the pack holds at tier 3.
+//
+// Flyway also cuts a file into statements, before PostgreSQL sees it, and this package does not rely on its doing so
+// the same way. Where a splitter that read a form more simply would cut at a `;` that PostgreSQL does not (a nested
+// comment, an E'...' or dollar-quoted string), the statement is held: a nested comment holding `;` is opaque, and such a
+// string keeps the statement from being tier 1 or 2.
 
 type kind int
 
@@ -23,8 +28,9 @@ type token struct {
 }
 
 type statement struct {
-	toks   []token
-	opaque bool // the lexer could not read it
+	toks    []token
+	opaque  bool // the lexer could not read it, or will not trust how it is cut
+	fragile bool // an E'...' or dollar-quoted string holds a `;`
 }
 
 func isIdentStart(c byte) bool {
@@ -112,11 +118,12 @@ func lex(sql string) []statement {
 				i++
 			}
 		case strings.HasPrefix(rest, "/*"): // block comments nest
-			depth := 0
+			depth, start, nested := 0, i, false
 			for i < len(sql) {
 				switch {
 				case strings.HasPrefix(sql[i:], "/*"):
 					depth++
+					nested = nested || depth > 1
 					i += 2
 				case strings.HasPrefix(sql[i:], "*/"):
 					depth--
@@ -131,6 +138,9 @@ func lex(sql string) []statement {
 			if depth != 0 {
 				giveUp()
 				return out
+			}
+			if nested && strings.Contains(sql[start:i], ";") {
+				cur.opaque = true
 			}
 		case c == '\'' || c == '"':
 			n := quotedEnd(rest, false)
@@ -152,6 +162,7 @@ func lex(sql string) []statement {
 				return out
 			}
 			add(str, rest[:n+1])
+			cur.fragile = cur.fragile || strings.Contains(rest[:n+1], ";")
 			i += n + 1
 		case isIdentStart(c):
 			j := i + 1
@@ -176,6 +187,7 @@ func lex(sql string) []statement {
 				}
 				n := len(tag) + end + len(tag)
 				add(str, rest[:n])
+				cur.fragile = cur.fragile || strings.Contains(rest[:n], ";")
 				i += n
 				continue
 			}

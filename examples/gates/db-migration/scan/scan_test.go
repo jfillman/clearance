@@ -92,10 +92,31 @@ func TestClassify(t *testing.T) {
 		{"$$ inside an identifier", "CREATE TABLE a$$ (id int); DROP TABLE t; CREATE TABLE b$$ (id int);", newTable + " " + dropTable + " " + newTable},
 		{"dollar tag with digits", "INSERT INTO t VALUES ($a1$ ' $a1$); DROP TABLE t; --'", insert + " " + dropTable},
 		{"a parameter is not a tag", "SELECT $1; DROP TABLE t; SELECT $1$;", unrecognised + " " + dropTable + " " + unrecognised},
-		{"comments and strings are not read", "-- DROP TABLE t;\n/* DROP TABLE t; /* nested */ DROP TABLE u; */ INSERT INTO t VALUES ('a; DROP TABLE t');", insert},
+		{"comments and strings are not read", "-- DROP TABLE t;\n/* DROP TABLE t; */ INSERT INTO t VALUES ('a; DROP TABLE t');", insert},
 		{"a carriage return ends a comment", "-- x\rDROP TABLE t;", dropTable},
 		{"a quoted identifier", `CREATE TABLE "drop; table" (a int);`, newTable},
 		{"byte order mark", "\ufeffDROP TABLE t;", dropTable},
+
+		{"E string, escaped quote inside", `INSERT INTO t VALUES (e'it\'s'); DROP TABLE t;`, insert + " " + dropTable},
+		{"U& string", `SELECT U&'d\0061t\+000061 ''x'' y'; DROP TABLE t;`, unrecognised + " " + dropTable},
+		{"dollar quote holding a quote", `INSERT INTO t VALUES ($$a'b$$); DROP TABLE t;`, insert + " " + dropTable},
+		{"dollar quote holding another tag", `INSERT INTO t VALUES ($q$ $r$ ' $q$); DROP TABLE t;`, insert + " " + dropTable},
+		{"nested comment", "/* a /* b */ c */ DROP TABLE t;", dropTable},
+		{"plain string, backslash away from a quote", `INSERT INTO t VALUES ('C:\x'); DROP TABLE t;`, insert + " " + dropTable},
+
+		// ---- forms a simpler splitter could cut differently: held ----
+		{"E string holding a semicolon", `INSERT INTO t VALUES (E'a\'; DROP TABLE u; '); DROP TABLE t;`, opaque + " " + dropTable},
+		{"dollar quote holding a semicolon", "INSERT INTO t VALUES ($q$a; DROP TABLE u$q$);", opaque},
+		{"default holding a semicolon", "CREATE TABLE t (a text DEFAULT E'x;');", opaque},
+		{"nested comment holding a semicolon", "/* /* */ ; DROP TABLE u; -- */\nCREATE TABLE t (a int);", opaque},
+		{"nested comment holding a semicolon, last", "CREATE TABLE t (a int); /* /* */ ; DROP TABLE u; */", newTable + " " + opaque},
+
+		// ---- a server with standard_conforming_strings off reads \ in '...' as an escape: held ----
+		{"off: escaped quote hides the end", `INSERT INTO t VALUES ('a\'); DROP TABLE t; --');`, opaque},
+		{"off: quote then doubled quote", `INSERT INTO t VALUES ('\''); DROP TABLE t;`, opaque},
+		{"off: backslash before the closing quote", `INSERT INTO t VALUES ('a\\'); DROP TABLE t;`, opaque},
+		{"U& string, backslash before a quote", `SELECT U&'\'; DROP TABLE t; --'`, opaque},
+		{"E string continued on the next line", "SELECT E'x'\n'\\'; DROP TABLE t; --'", opaque},
 
 		// ---- what cannot be read is opaque ----
 		{"unterminated string", "INSERT INTO t VALUES (1); SELECT 'x; DROP TABLE t;", insert + " " + opaque},
@@ -222,6 +243,31 @@ func TestFlywayIsGivenOnlyTheSnapshotAndNoConfiguration(t *testing.T) {
 	}
 	if err := CheckSetup([]string{"FLYWAY_URL=jdbc:x", "FLYWAY_USER=u", "FLYWAY_PASSWORD=p"}, "", "no-such-flyway"); err != nil {
 		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		conf string
+		ok   bool
+	}{
+		{"", true},
+		{"# flyway.initSql=DROP TABLE t\r\n\n  \t# more\n", true},
+		{"flyway.initSql=DROP TABLE t\n", false},
+		{"# comment\rflyway.initSql=DROP TABLE t\n", false},
+		{"flyway.locations=filesystem:sql\n", false},
+		{"! another comment style\n", false},
+		{"\ufeff# a byte order mark\n", false},
+	} {
+		h := t.TempDir()
+		write(t, h, "flyway.conf", tc.conf)
+		if err := CheckSetup(nil, h, "no-such-flyway"); (err == nil) != tc.ok {
+			t.Errorf("flyway.conf %q: %v", tc.conf, err)
+		}
+	}
+	unreadable := t.TempDir()
+	if err := os.Mkdir(filepath.Join(unreadable, "flyway.conf"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSetup(nil, unreadable, "no-such-flyway"); err == nil {
+		t.Error("a flyway.conf that cannot be read was accepted")
 	}
 	home := t.TempDir()
 	write(t, home, "flyway.toml", "")

@@ -26,13 +26,31 @@ const (
 func Classify(sql string) []Statement {
 	var out []Statement
 	for _, s := range lex(sql) {
+		opaque := Statement{Type: TypeUnknown, Op: "update", Change: ChangeOpaque}
 		if s.opaque {
-			out = append(out, Statement{Type: TypeUnknown, Op: "update", Change: ChangeOpaque})
+			out = append(out, opaque)
 			continue
 		}
-		out = append(out, classify(s.toks))
+		st := classify(s.toks)
+		if s.fragile && belowTier3(st) {
+			st = opaque
+		}
+		out = append(out, st)
 	}
 	return out
+}
+
+// belowTier3 says whether the pack would hold the statement below tier 3.
+func belowTier3(s Statement) bool {
+	switch s.Type {
+	case TypeOther, TypeIndex:
+		return true
+	case TypeData:
+		return s.Op == "create"
+	case TypeTable:
+		return s.Change == "create-table" || s.Change == "add-column"
+	}
+	return false
 }
 
 // cursor reads a statement's tokens in order.
