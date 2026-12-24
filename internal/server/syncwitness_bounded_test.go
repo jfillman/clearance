@@ -30,11 +30,11 @@ type oldWitnessState struct {
 }
 
 func (o *oldWitnessState) read(ctx context.Context, w *syncrecv.Witnesses, rd store.SyncReader, id string) (*syncstream.WitnessState, error) {
-	cps, err := rd.SyncCheckpoints(ctx, id)
+	cps, err := rd.SyncCheckpoints(ctx, id, -1, 1000)
 	if err != nil {
 		return nil, err
 	}
-	atts, err := rd.SyncAttestations(ctx, id)
+	atts, err := rd.SyncAttestations(ctx, id, -1, 1000)
 	if err != nil {
 		return nil, err
 	}

@@ -42,7 +42,7 @@ parts:
     summary: the hash-chained records, the ledger and what is built on them
     paths: [internal/evidence, internal/ledger, internal/receipt, internal/statement, internal/attest, internal/attestor,
             internal/grc, internal/syncsend, internal/syncrecv, internal/syncstream, pkg/syncverify, internal/canon,
-            internal/recordretry, cmd/clearance-grc]
+            internal/recordretry, cmd/clearance-grc, internal/correlation]
   - id: gate
     label: Deployment gate
     short: Gate

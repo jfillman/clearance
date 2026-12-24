@@ -149,7 +149,8 @@ func verifyVector(t *testing.T, v tokenVectors, c tvCase) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := Description{Source: describe.Source{Commit: e.Commit},
+	// The vectors expect no repository: the description names the token's own, as VerifyToken compares it.
+	d := Description{Source: describe.Source{Repo: tk.Claims.Subjects.Repo, Commit: e.Commit},
 		Target:  describe.Target{Scope: e.Scope, Environment: e.Environment, App: e.App},
 		Subject: describe.Subject{Kind: e.Kind, Root: e.Root}}
 	tv := TokenView{Nonce: nonce}

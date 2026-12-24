@@ -33,6 +33,18 @@ type Answer struct {
 	} `json:"context"`
 }
 
+// encodeEvaluation is the JSON sent to the core, without HTML escaping: json.Marshal writes each <, > and & as six bytes,
+// so arguments made of them would cost six times their size for as long as the call is held (callMemory).
+func encodeEvaluation(ev Evaluation) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(ev); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
 // Evaluate sends one evaluation. Any error is the caller's deny: the core is unreachable, slow, refused the adapter or
 // answered what is not an answer.
 func (c *Core) Evaluate(ctx context.Context, ev Evaluation) (*Answer, error) {
@@ -40,7 +52,7 @@ func (c *Core) Evaluate(ctx context.Context, ev Evaluation) (*Answer, error) {
 	if err != nil {
 		return nil, fmt.Errorf("workload token: %w", err)
 	}
-	body, err := json.Marshal(ev)
+	body, err := encodeEvaluation(ev)
 	if err != nil {
 		return nil, err
 	}

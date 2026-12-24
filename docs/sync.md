@@ -664,7 +664,10 @@ prints of the source chain (`ok <count> head <hash>`), so a copy and its source 
 every stored attestation (its proof from `n` to the signed size), rebuilds the attested count from those rows alone and compares it
 with the cached one. Both open the database read-only. `verify` exits `0` when everything verifies and every record is attested, `1`
 when a check fails, and `2` when nothing failed but some records are `received` only: an unattested stream is never reported as
-verified.
+verified. Both check up to the head the stream has when they start, and read the checkpoints and attestations a page at a time.
+
+`clearance packet --stream <id> --dsn <dsn>` makes an [evidence packet](packet.md#a-packet-of-a-mirrored-stream) from a
+stream, after the same checks.
 
 ### What is not in this release
 

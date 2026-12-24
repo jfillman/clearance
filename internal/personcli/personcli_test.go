@@ -1014,3 +1014,26 @@ func TestCoverageRetriesABusyAPI(t *testing.T) {
 		t.Errorf("blind: %d", code)
 	}
 }
+
+// OC-3: --business sends the raw value as the business filter, encoded once, and prints the record it finds.
+func TestEvidenceByBusinessValue(t *testing.T) {
+	const value = "JIRA-1 x"
+	f, api := serve(t, map[string]func(http.ResponseWriter, *http.Request){"/v1/evidence": func(w http.ResponseWriter, r *http.Request) {
+		items := []any{}
+		if r.URL.Query().Get("business") == value {
+			items = append(items, map[string]any{"seq": 7, "ts": "2026-11-01T10:00:00Z", "tool": "repo.pr.open", "principal": "user:erin", "decision": "allow"})
+		}
+		jsonAnswer(w, 200, map[string]any{"items": items, "next": nil})
+	}})
+	h := newHarness(t, api)
+	code, out, errw := h.run((*Env).EvidenceList, "--business", value, "-o", "table")
+	if code != 0 {
+		t.Fatalf("%d %s", code, errw)
+	}
+	if u, _ := url.Parse(f.last()); u.Query().Get("business") != value || !strings.Contains(u.RawQuery, "business=JIRA-1+x&") {
+		t.Errorf("the raw value, encoded once: %s", f.last())
+	}
+	if !strings.Contains(out, "repo.pr.open") || !strings.Contains(out, "user:erin") {
+		t.Errorf("table: %s", out)
+	}
+}
