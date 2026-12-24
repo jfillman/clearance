@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -198,8 +199,13 @@ func TestObserveAWSChartRequiresApplyRoles(t *testing.T) {
 
 const observeAWSMinimal = "../../../charts/clearance-observe-aws/ci/minimal-values.yaml"
 
-// With no reader the render is main's, byte for byte (the golden file is the render of main's chart before aws.reader,
-// aws.trailReader and ruleRegions existed), and naming the empty values changes nothing.
+// withoutBlankLines drops the lines of a render that hold nothing but spaces: Helm 3 and Helm 4 write different ones.
+func withoutBlankLines(s string) string {
+	return strings.Join(slices.DeleteFunc(strings.Split(s, "\n"), func(l string) bool { return strings.TrimSpace(l) == "" }), "\n")
+}
+
+// With no reader the render is main's, every line but the blank ones (the golden file is the render of main's chart before
+// aws.reader, aws.trailReader and ruleRegions existed), and naming the empty values changes nothing.
 func TestObserveAWSReaderDefaultsRenderAsBefore(t *testing.T) {
 	golden, err := os.ReadFile("testdata/observe-aws-no-reader.golden.yaml")
 	if err != nil {
@@ -214,7 +220,7 @@ func TestObserveAWSReaderDefaultsRenderAsBefore(t *testing.T) {
 		if err != nil {
 			t.Fatal(got)
 		}
-		if len(golden) < 4000 || got != string(golden) {
+		if len(golden) < 4000 || withoutBlankLines(got) != withoutBlankLines(string(golden)) {
 			t.Errorf("%s: the render (%d bytes) differs from main's (%d bytes)", name, len(got), len(golden))
 		}
 	}
