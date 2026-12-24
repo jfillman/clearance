@@ -97,6 +97,9 @@ What memory still grows with:
   exception, and what the packet prints (changes, exceptions, policy changes, observation lists, receipts) with its JSON,
   CSV and PDF, each made whole before it is written. A window with many changes is the one that needs memory.
 
+Measured on 2026-12-24, Linux on amd64, 100,000 records of about 1 KB, all in the window: the process had 173 MiB at most from
+a file, and 169 MiB from PostgreSQL with a checkpoint.
+
 ## The directory
 
 | File | What it is |
