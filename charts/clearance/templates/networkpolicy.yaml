@@ -61,7 +61,7 @@ spec:
       {{- include "clearance.selector" (dict "ctx" $ "component" $component) | nindent 6 }}
   policyTypes: [Ingress, Egress]
   ingress:
-    {{- if or $from $.Values.slack.enabled $.Values.grc.enabled }}
+    {{- if or $from $.Values.slack.enabled $.Values.grc.enabled (and $.Values.extauthz.enabled (eq $component "core")) }}
     - from:
         {{- with $from }}{{ toYaml . | nindent 8 }}{{ end }}
         {{- if $.Values.grc.enabled }}
@@ -69,6 +69,12 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "clearance.selector" (dict "ctx" $ "component" "grc") | nindent 14 }}
+        {{- end }}
+        {{- if and $.Values.extauthz.enabled (eq $component "core") }}
+        # clearance-extauthz, this release's own pod (it asks the core, never the api)
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" $ "component" "extauthz") | nindent 14 }}
         {{- end }}
         {{- if $.Values.slack.enabled }}
         # clearance-slack, this release's own pod
@@ -251,6 +257,43 @@ spec:
         - {protocol: TCP, port: 443}
     {{- end }}
     {{- with $np.slack.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- if .Values.extauthz.enabled }}
+---
+# clearance-extauthz: ingress only from networkPolicy.extauthz.from (the gateway), on its gRPC port; egress to DNS and the
+# core of this release. No Postgres rule (it keeps no state), no internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "clearance.fullname" . }}-extauthz
+  labels:
+    {{- include "clearance.labels" . | nindent 4 }}
+    app.kubernetes.io/component: extauthz
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "clearance.selector" (dict "ctx" . "component" "extauthz") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if $np.extauthz.from }}
+    - from:
+        {{- toYaml $np.extauthz.from | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: {{ .Values.extauthz.port }}}
+    {{- else }}
+    []
+    {{- end }}
+  egress:
+    {{- include "clearance.npEgressDNS" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "clearance.selector" (dict "ctx" . "component" "core") | nindent 14 }}
+      ports:
+        - {protocol: TCP, port: {{ if include "clearance.plainOff" . }}{{ .Values.tls.port }}{{ else }}8080{{ end }}}
+    {{- with $np.extauthz.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 {{- end }}
