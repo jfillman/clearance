@@ -36,31 +36,38 @@ import (
 // changes with their clearances and outcomes, and one attested change. Records are about 1 KB.
 func goldGenerated(n int) *goldChain {
 	c := &goldChain{name: "generated", steps: make([]goldStep, 0, n)}
-	start := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
-	blob := strings.Repeat("x", 400)
 	for i := 0; len(c.steps) < n; i++ {
-		ts := start.Add(time.Duration(len(c.steps)) * 20 * time.Second).Format(time.RFC3339)
-		id := fmt.Sprintf("ch-%016x", i)
-		ch := goldChange(id, "app-one", "prod", "cluster-one", 2)
-		switch i % 5 {
-		case 0:
-			c.add(goldObs, goldObsEv(ts, "acct-one", "PutBucketPolicy", map[string]any{"state_change": map[string]any{"after": blob}}))
-			c.add(goldObs, goldAbout(ts, "assessment", "acct-one", c.last(), map[string]any{"coverage": "authorized-and-verified"}))
-		case 1:
-			c.add(goldObs, goldHealth(ts, "acct-one", "cloudtrail", "healthy", 300))
-		default:
-			c.add(goldCore, goldGateEv(ts, "deploy.request", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "note": blob}))
-			c.add(goldCore, goldGateEv(ts, "deploy.clear", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "cleared_by": "policy", "note": blob}))
-			c.add(goldGate, goldGateEv(ts, "deploy.outcome", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "note": blob,
-				"outcome": map[string]any{"applied": true, "health": "Healthy"}}))
-		}
-		if i == 2 {
-			c.add(goldCore, goldGateEv(ts, "deploy.attestation", "app-one", "prod", "cluster-one", map[string]any{"change": ch,
-				"attestation": map[string]any{"digest": goldHex('9'), "backend": "keyless"}}))
-		}
+		c.steps = append(c.steps, goldGeneratedPart(i, len(c.steps))...)
 	}
 	c.steps = c.steps[:n]
 	return c
+}
+
+// goldGeneratedPart is the i-th few records of such a chain, the first of them at seq first.
+func goldGeneratedPart(i, first int) []goldStep {
+	c := &goldChain{}
+	start := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
+	blob := strings.Repeat("x", 400)
+	ts := start.Add(time.Duration(first) * 20 * time.Second).Format(time.RFC3339)
+	id := fmt.Sprintf("ch-%016x", i)
+	ch := goldChange(id, "app-one", "prod", "cluster-one", 2)
+	switch i % 5 {
+	case 0:
+		c.add(goldObs, goldObsEv(ts, "acct-one", "PutBucketPolicy", map[string]any{"state_change": map[string]any{"after": blob}}))
+		c.add(goldObs, goldAbout(ts, "assessment", "acct-one", first, map[string]any{"coverage": "authorized-and-verified"}))
+	case 1:
+		c.add(goldObs, goldHealth(ts, "acct-one", "cloudtrail", "healthy", 300))
+	default:
+		c.add(goldCore, goldGateEv(ts, "deploy.request", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "note": blob}))
+		c.add(goldCore, goldGateEv(ts, "deploy.clear", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "cleared_by": "policy", "note": blob}))
+		c.add(goldGate, goldGateEv(ts, "deploy.outcome", "app-one", "prod", "cluster-one", map[string]any{"change": ch, "note": blob,
+			"outcome": map[string]any{"applied": true, "health": "Healthy"}}))
+	}
+	if i == 2 {
+		c.add(goldCore, goldGateEv(ts, "deploy.attestation", "app-one", "prod", "cluster-one", map[string]any{"change": ch,
+			"attestation": map[string]any{"digest": goldHex('9'), "backend": "keyless"}}))
+	}
+	return c.steps
 }
 
 type goldMeter struct {
