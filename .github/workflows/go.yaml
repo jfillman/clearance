@@ -148,6 +148,46 @@ jobs:
           set -euo pipefail
           test "$(docker run --rm clearance-argocd-agent:ci --version)" = "argocd-agent/0.0.0-ci"
           test "$(docker run --rm --entrypoint /grant-expiry clearance-argocd-agent:ci --version)" = "grant-expiry/0.0.0-ci"
+  # The ext_authz adapter (extauthz/, ADR 0009 decision 2): its own Go module, so the core's go.mod takes no Envoy or gRPC
+  # dependency. Built, vetted and tested here; the image is built (never pushed) and its SPDX SBOM must list the Envoy API
+  # module. The license check is a test in the module (TestEveryDependencyHasAnAllowedLicense).
+  extauthz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: "1.26.12"
+      - run: test -z "$(gofmt -l extauthz)"
+      - run: cd extauthz && go vet ./... && go test -race -count=1 ./...
+      - run: cd extauthz && go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+      # The core's module does not take the adapter's dependencies: go.mod names neither, and no package of the core links
+      # them (a module graph lists them through a transitive requirement, as it did before the adapter existed).
+      - run: |
+          set -euo pipefail
+          # Not `! grep`: under `set -e` a negated command never fails the step.
+          if grep -E 'envoyproxy|google.golang.org/grpc' go.mod; then
+            echo "the core's go.mod requires an adapter dependency" >&2; exit 1
+          fi
+          deps=$(go list -deps ./...)
+          if grep -E 'github.com/envoyproxy/|google.golang.org/grpc' <<<"$deps"; then
+            echo "a package of the core links an adapter dependency" >&2; exit 1
+          fi
+      - run: docker build -f extauthz/Dockerfile --build-arg VERSION=v0.0.0-ci -t clearance-extauthz:ci .
+        env:
+          DOCKER_BUILDKIT: "1"
+      - run: test "$(docker run --rm clearance-extauthz:ci --version)" = "clearance-extauthz v0.0.0-ci"
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: clearance-extauthz:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/extauthz.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - run: |
+          set -euo pipefail
+          grep -q 'go-control-plane' "$RUNNER_TEMP/extauthz.spdx.json"
+          grep -q 'google.golang.org/grpc' "$RUNNER_TEMP/extauthz.spdx.json"
   # The Python client (clients/python): generated from the contract, tested against a real `clearance core --memory`.
   python-client:
     runs-on: ubuntu-latest
