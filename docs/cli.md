@@ -122,7 +122,7 @@ arguments may be mixed (`changes show c-1 -o json`).
 | `attest verify <id> --trust-root ... --identity ... --issuer ...` (or `--key ...`) | downloads the bundle and verifies it **here, offline**, with the same code as `attest verify --file` and **your** trust inputs; nothing the api says is trusted |
 | `exceptions list [--scope --kind --tool --app --since --until]` | `GET /v1/exceptions`; `--scope` matches an exception's app, target, cluster or environment here, after the read |
 | `coverage [scope] [--from --to]` | `GET /v1/coverage` |
-| `evidence [--tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
+| `evidence [--trace --business --tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
 | `watch [--types --app --change --tool --count --after]` | `GET /v1/stream` (server-sent events) |
 
 `--since` takes an RFC 3339 time, a date, or a span back from now (`30m`, `24h`, `7d`). `--limit` is 1 to 200 per page;

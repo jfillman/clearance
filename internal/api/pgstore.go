@@ -159,7 +159,8 @@ func (s *PG) perTaskFor(ctx context.Context, v *Viewer, f EvidenceFilter) bool {
 
 func (b *q) evidenceFilter(f EvidenceFilter) {
 	for _, c := range []struct{ field, v string }{{"task_id", f.Task}, {"session", f.Session}, {"agent", f.Agent},
-		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace}} {
+		{"tool", f.Tool}, {"principal", f.Principal}, {"decision", f.Decision}, {"rule", f.Rule}, {"app", f.App}, {"trace_id", f.Trace},
+		{"business_ref", f.BusinessRef}, {"business_ref_key", f.BusinessRefKey}} {
 		b.eq("e.record->>'"+c.field+"'", c.v)
 	}
 	if f.Installation != "" {

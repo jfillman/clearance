@@ -40,7 +40,7 @@ func callerField(prov *Provider, p authn.Principal) map[string]any {
 }
 
 // decisionVerified is GatewayVerified plus caller and policy: the core's own decision records.
-var decisionVerified = union(evidence.GatewayVerified, "caller", "policy")
+var decisionVerified = union(evidence.GatewayVerified, "caller", "policy", "business_ref_key")
 
 // policyField is a decision record's `policy` (the evidence schema's Decision group): ref names the core and each
 // policy bundle with its declared version, version is the digest of everything that decided, engine the evaluator.
