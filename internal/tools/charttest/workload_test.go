@@ -238,10 +238,10 @@ func TestEveryWorkloadVariableIsAChartValue(t *testing.T) {
 	}
 }
 
-// The chart's own callers (grc, slack) project 3600-second tokens: a lower age limit would refuse them at run time, so the
+// The chart's own callers (grc, slack, extauthz) project 3600-second tokens: a lower age limit would refuse them at run time, so the
 // render refuses it. 1h and above, any other caller set, and any format of the age the core accepts stay fine.
 func TestMaxTokenAgeAgainstTheChartsOwnCallers(t *testing.T) {
-	for _, c := range []string{"grc-values.yaml", "slack-values.yaml"} {
+	for _, c := range []string{"grc-values.yaml", "slack-values.yaml", "extauthz-values.yaml"} {
 		for age, ok := range map[string]bool{"45m": false, "59m59s": false, "3599s": false, "1h": true, "3600s": true, "90m": true, "1h30m": true, "24h": true, "": true} {
 			args := []string{"-f", valuesFile(c), "--set", "auth.workload.mode=jwks", "--set", "auth.workload.issuer=https://kubernetes.default.svc.cluster.local",
 				"--set", "auth.workload.maxTokenAge=" + age}
