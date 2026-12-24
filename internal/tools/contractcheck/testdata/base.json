@@ -1,0 +1,56 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "fixture", "version": "1.2.3", "description": "a fixture"},
+  "x-clearance-record-kinds": ["a.one", "a.two"],
+  "paths": {
+    "/v1/things/{id}": {
+      "post": {
+        "operationId": "putThing",
+        "summary": "put a thing",
+        "x-clearance-auth": "bearer",
+        "x-clearance-max-body": 1024,
+        "x-clearance-roles": ["person", "auditor"],
+        "security": [{"bearer": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "dry", "in": "query", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Ask"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Answer"}}}},
+          "400": {"description": "bad", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Ask": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "mode": {"type": "string", "enum": ["fast", "slow"]},
+          "note": {"type": ["string", "null"]},
+          "description": {"type": "string"}
+        }
+      },
+      "Answer": {
+        "type": "object",
+        "required": ["id", "state"],
+        "properties": {
+          "id": {"type": "integer"},
+          "state": {"type": "string", "enum": ["open", "closed"]},
+          "hint": {"type": "string"},
+          "tags": {"type": "array", "items": {"type": "string"}},
+          "extra": {"oneOf": [{"$ref": "#/components/schemas/Extra"}, {"type": "null"}]},
+          "both": {"allOf": [{"$ref": "#/components/schemas/Extra"}, {"type": "object", "required": ["seq"], "properties": {"seq": {"type": "integer"}}}]}
+        }
+      },
+      "Extra": {"type": "object", "additionalProperties": {"type": "string"}},
+      "Error": {"type": "object", "required": ["error"], "properties": {"error": {"type": "string"}}}
+    },
+    "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}
+  }
+}

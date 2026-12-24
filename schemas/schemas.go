@@ -59,6 +59,12 @@ var ClearanceYAMLV1 []byte
 //go:embed agent-definition.schema.json
 var AgentDefinitionV1 []byte
 
+// GateV1 is schemas/gate.schema.json: clearance.gate/v1, the generic CLI gate's configuration (internal/gate/generic
+// Load).
+//
+//go:embed gate.schema.json
+var GateV1 []byte
+
 // SDK1Schemas are the schemas whose $id comes from internal/product (schemas.SchemaBase), by name and version: the
 // four SDK-1 published and the agent-definition schema. TestTheSchemaIDsComeFromTheBase holds each file's $id to
 // SchemaID, and -update rewrites it.
@@ -68,4 +74,4 @@ var SDK1Schemas = []struct {
 	Version int
 }{{"change-description.schema.json", "change-description", 1}, {"kind.schema.json", "kind", 1},
 	{"policy.schema.json", "policy", 1}, {"clearance-yaml.schema.json", "clearance-yaml", 1},
-	{"agent-definition.schema.json", "agent-definition", 1}}
+	{"agent-definition.schema.json", "agent-definition", 1}, {"gate.schema.json", "gate", 1}}

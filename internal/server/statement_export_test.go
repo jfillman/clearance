@@ -247,9 +247,16 @@ func (s *Server) SlowReadsForTest(d time.Duration) {
 func (s *Server) FailRecordsAfterForTest(n int) { s.fault().budget.Store(int32(n)) }
 
 // BreakReadsForTest makes every read of the chain's records fail from now on, and the index look old.
-func (s *Server) BreakReadsForTest() {
-	s.fault().mode.Store(1)
-	s.AgeStatementIndexForTest(time.Hour)
+func (s *Server) BreakReadsForTest() { s.faultIndex(1) }
+
+// faultIndex sets the store's mode and ages the index with the background goroutine stopped: a healthy read it had already begun
+// would otherwise finish afterwards and mark the index fresh again.
+func (s *Server) faultIndex(mode int32) {
+	f := s.fault()
+	s.pauseStatementLoop(func() {
+		f.mode.Store(mode)
+		s.AgeStatementIndexForTest(time.Hour)
+	})
 }
 
 // ColdAndBreakStatementIndexForTest drops the index and breaks the store's reads with the background goroutine stopped, so a read that
@@ -272,10 +279,7 @@ func (s *Server) ColdAndBreakStatementIndexForTest() bool {
 func (s *Server) RefusedReadsForTest() int { return int(s.fault().refused.Load()) }
 
 // HangReadsForTest makes every read of the chain's records wait for its context, and the index look old: a hung store.
-func (s *Server) HangReadsForTest() {
-	s.fault().mode.Store(2)
-	s.AgeStatementIndexForTest(time.Hour)
-}
+func (s *Server) HangReadsForTest() { s.faultIndex(2) }
 
 // HealReadsForTest undoes BreakReadsForTest and HangReadsForTest.
 func (s *Server) HealReadsForTest() {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/internal/decide"
 	"github.com/jfillman/clearance/internal/server"
 )
 
@@ -603,6 +604,57 @@ func TestATruncatedBodyIsRefusedWhenABundleHasOnlyVars(t *testing.T) {
 	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, foreignCall(peeker, "test.peek", map[string]any{"args_truncated": true}))
 	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
 		t.Fatal("a truncated call passed a bundle whose var reads the arguments", a.status, a.body)
+	}
+}
+
+// A reload between the truncation guard and the decision must not let a call the guard passed be decided by a policy
+// that reads the arguments the call does not carry (#551).
+func TestAReloadBetweenTheTruncationGuardAndTheDecisionDoesNotChangeThePolicy(t *testing.T) {
+	// The same bundle without its check, then with it. The check denies a call that sends x; without the arguments it
+	// does not fire, so a truncated call decided by it would be allowed.
+	plain := strings.Replace(peekBundle, `"arg_checks": [{"when": "tool.name == 'test.peek'", "checks": ["'x' in args"]}]}`, `"arg_checks": []}`, 1)
+	if plain == peekBundle {
+		t.Fatal("the bundle under test still has its check")
+	}
+	dir := t.TempDir()
+	for name, doc := range map[string]string{"peeker.yaml": peekerYAML, "peek.json": plain} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ps, err := server.ParseProviders(foreignProviders)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config(t, "")
+	cfg.Providers, cfg.AgentsDir, cfg.AuthzenPublicURL = ps, dir, "https://clearance.example"
+	cfg.Policy.Files = []string{filepath.Join(dir, "peek.json")}
+	f := newFixture(t, cfg)
+	next, err := decide.LoadBundle([]byte(peekBundle), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.core.Engine.Policy().Version
+	f.core.Server.AfterForeignGuard(func() {
+		if err := f.core.Engine.Reload(next); err != nil {
+			t.Error(err)
+		}
+	})
+	const peeker = "spiffe://example.org/ns/agents/sa/peeker"
+	req := foreignCall(peeker, "test.peek", map[string]any{"args_truncated": true})
+	a := f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	a.want(t, 200, "")
+	after := f.core.Engine.Policy().Version
+	if after == before {
+		t.Fatal("the hook did not reload the policy")
+	}
+	if got := foreignCtx(a)["policy"].(map[string]any)["version"]; got != before {
+		t.Fatalf("the call was decided by policy %v, not %s, the one its truncation guard read: %v", got, before, a.body)
+	}
+	// The next call reads the new policy throughout, and is refused.
+	a = f.do("POST", "/access/v1/evaluation", edgePrincipal, req)
+	if a.status != 200 || a.body["decision"] != false || foreignCtx(a)["reason"] != "args-truncated" {
+		t.Fatal("a truncated call passed the reloaded bundle's check", a.status, a.body)
 	}
 }
 

@@ -1,0 +1,40 @@
+# An example job: put a Helm release behind Clearance with no Argo CD. Copy it to .github/workflows/ and pin the
+# action to a release's commit SHA (<owner>/clearance/gate@<sha> # vX.Y.Z). The job's kubeconfig comes from your
+# cluster's own login step.
+name: deploy-web
+on:
+  push:
+    branches: [main]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - id: hold
+        uses: OWNER/clearance/gate@COMMIT_SHA # vX.Y.Z
+        with:
+          step: hold
+          url: ${{ vars.CLEARANCE_URL }}
+          config: deploy/gate.yaml
+          args: --check ci=pass
+      - uses: OWNER/clearance/gate@COMMIT_SHA # vX.Y.Z
+        with:
+          step: release
+          url: ${{ vars.CLEARANCE_URL }}
+          config: deploy/gate.yaml
+          clearance: ${{ steps.hold.outputs.clearance }}
+      - id: apply
+        working-directory: deploy
+        run: helm upgrade --install web ./chart --namespace web -f values-prod.yaml
+      - if: always() && steps.hold.outputs.clearance != ''
+        uses: OWNER/clearance/gate@COMMIT_SHA # vX.Y.Z
+        with:
+          step: report
+          url: ${{ vars.CLEARANCE_URL }}
+          config: deploy/gate.yaml
+          clearance: ${{ steps.hold.outputs.clearance }}
+          exit-code: ${{ steps.apply.outcome == 'success' && '0' || '1' }}
