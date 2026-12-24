@@ -28,5 +28,19 @@ var classes = func() []string {
 // for a change that changes nothing operational, never a class a rule assigns.
 func Classes() []string { return slices.Clone(classes) }
 
+var fallback = func() []string {
+	var m struct {
+		Fallback []string `json:"fallback"`
+	}
+	if err := json.Unmarshal(JSON, &m); err != nil || len(m.Fallback) == 0 {
+		panic("opclass: opclass.json has no fallback")
+	}
+	return m.Fallback
+}()
+
+// Fallback are the classes of a real change the mapping gives none: a Kubernetes kind or Terraform type it does not
+// name, or a change under a kind pack no fired rule of which names a class.
+func Fallback() []string { return slices.Clone(fallback) }
+
 // Valid says whether name is one of Classes.
 func Valid(name string) bool { return slices.Contains(classes, name) }

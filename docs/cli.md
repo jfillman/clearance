@@ -309,7 +309,9 @@ clearance gate test --kind <pack.json> --input <description.json>
 ```
 
 `kinds lint` checks each pack against `schemas/kind.schema.json`, compiles the CEL of every rule with the kind library,
-checks each rule's `class` against the operational classes, and runs the pack's fixture tests. It prints one block per
+checks each rule's `class` against the operational classes, and runs the pack's fixture tests. A rule that
+names no `class` gets a warning, which does not change the exit code: a change on which no fired rule names a class is
+recorded as `availability`. It prints one block per
 pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
 to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
 built-in kind it prints the bound items only: those tiers are the core's code, and
