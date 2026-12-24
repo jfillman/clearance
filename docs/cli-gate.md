@@ -188,16 +188,20 @@ when a report may have to wait for Clearance: a report not sent yet waits only t
 
 ## Conformance
 
-Until `clearance conformance --role gate` exists (SDK-4), both examples run the deployment role's ten assertions
-through the real `hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
-[provider-protocol.md](provider-protocol.md#flows-a-deployment-provider-can-declare)): a change the pack tiers 2 is held
-until a person clears it and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied or
-expired one is never applied; the evidence chain verifies. The CI job `gate-action` lints the action, lints both
+Both examples reach L1 of the conformance suite's gate role for their pack kinds (SDK-17, beta), through the real
+`hold`, `release` and `report` (`TestGateExamplesConformance`, flow `described`,
+[provider-protocol.md](provider-protocol.md#gate-sdk-4)): a change the pack tiers 2 is held until a person clears it
+and applied once with the cleared root; one it tiers 1 is cleared by policy; a denied, expired, superseded or replayed
+change, one whose bound files changed after the hold and one whose wait ended with no decision are never applied;
+bound files changed under the apply are reported as a `digest-mismatch`; the value seeded into the bound file never
+reaches Clearance; the pack's fixture tests pass; the evidence chain verifies. They pass L2's assertions too (the CLI
+gate holds every tier while Clearance is unreachable), though the test asks for L1. The CI job `gate-action` lints the action, lints both
 packs and dry-runs the hold of both examples (a real `helm template`, a stand-in `flyway info`).
 
 ## What is not built
 
-- `clearance conformance --role gate` and conformance levels (SDK-4).
+- A flag of `clearance conformance` for kind packs: a pack kind's gate role runs from Go (`conformance.Run` with
+  `Options.KindPacks`).
 - Recording and checking `applyPath` (SDK-10); readback and drift (SDK-11).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.
