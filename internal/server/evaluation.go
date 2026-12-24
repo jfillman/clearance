@@ -88,7 +88,7 @@ func (s *Server) evaluate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	eng := s.opt.Engine
+	eng := s.opt.Engine.Snapshot() // the decision and its record fields are read from one policy
 	resp := eng.Decide(r.Context(), req)
 	out := EvaluationResult{Decision: resp.Decision, Context: resp.Context}
 	corr := s.correlate(r, prov) // read after the decision: no input of it

@@ -13,6 +13,9 @@ func SetWitnessRecheckBudget(n int) (restore func()) {
 	return func() { witnessRecheckBudget = prev }
 }
 
+// AfterForeignGuard runs f between a foreign evaluation's truncation guard and its decision.
+func (s *Server) AfterForeignGuard(f func()) { s.afterForeignGuard = f }
+
 // HoldRecordSlots takes n of POST /v1/records' write slots (SC-9) for a test; release gives them back.
 func (s *Server) HoldRecordSlots(n int) (release func()) {
 	var rel []func()

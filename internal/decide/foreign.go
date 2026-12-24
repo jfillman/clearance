@@ -94,8 +94,8 @@ type SkippedRule struct {
 }
 
 // ForeignSkippedRules are the rules the foreign profile does not evaluate, in rule order, with their names from the
-// policy in force.
-func ForeignSkippedRules(e *Engine) []SkippedRule {
+// policy given.
+func ForeignSkippedRules(e interface{ Rules() []Rule }) []SkippedRule {
 	names := map[string]string{}
 	for _, r := range e.Rules() {
 		names[r.ID] = r.Name
@@ -262,8 +262,8 @@ func NeedsArguments(spec *ToolSpec) bool {
 // CEL expressions over the call, and `args` is in scope for all three, so which tools they can apply to is not known
 // without running them: ReadsArguments says whether any loaded bundle has one, and a truncated foreign call is then
 // refused for every tool (fail closed).
-func (e *Engine) ReadsArguments() bool {
-	for _, cb := range e.get().b.bundles {
+func (e *engine) ReadsArguments() bool {
+	for _, cb := range e.b.bundles {
 		if len(cb.argChecks) > 0 || len(cb.vars) > 0 || cb.app != nil {
 			return true
 		}
