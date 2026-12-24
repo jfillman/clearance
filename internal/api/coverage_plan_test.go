@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -324,6 +326,64 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	if rowsRead(p) > 6000 {
 		t.Errorf("HealthBefore (one pass) of a past window read %d rows: it reads the health written since the window", int(rowsRead(p)))
 	}
+
+	// The ceiling must not change the answer. The window four days back is far enough for it to bind (thousands of health
+	// records were written after its from + the margin); the answer, from the per-source statement and from the one-pass
+	// one, is the same records as a brute-force read of the scope's whole health history with no ceiling at all.
+	var ceilSeq, maxSeq int64
+	if err := conn.QueryRow(bg, "SELECT (SELECT w.seq FROM clearance_evidence w WHERE w.written_at >= $1 ORDER BY w.written_at, w.seq LIMIT 1), (SELECT max(seq) FROM clearance_evidence)",
+		to.Add(-96*time.Hour).Add(seqMargin).UTC()).Scan(&ceilSeq, &maxSeq); err != nil {
+		t.Fatal(err)
+	}
+	if ceilSeq == 0 || ceilSeq >= maxSeq-1000 {
+		t.Fatalf("the ceiling %d of a window four days back is not well below the chain's end %d: the test does not exercise it", ceilSeq, maxSeq)
+	}
+	brute, err := conn.Query(bg, `WITH h AS (SELECT e.seq, e.record->'source'->>'name' AS src,
+	    max(CASE WHEN e.record->'provider'->>'name' <> $3 AND e.record->'health'->>'state' = 'healthy' THEN e.seq END)
+	      OVER (PARTITION BY e.record->'source'->>'name') AS aseq
+	  FROM clearance_evidence e WHERE e.record->>'tool' = 'observation.health' AND e.record->>'scope' = $1 AND e.record->>'ts' < $2)
+	  SELECT seq, src FROM h WHERE seq >= COALESCE(aseq, -1) ORDER BY seq`, scope, past, evidence.CoreProviderName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wantSeqs []int64
+	sources := map[string]bool{}
+	for brute.Next() {
+		var n int64
+		var src string
+		if err := brute.Scan(&n, &src); err != nil {
+			t.Fatal(err)
+		}
+		wantSeqs = append(wantSeqs, n)
+		sources[src] = true
+	}
+	brute.Close()
+	if err := brute.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(wantSeqs) < 2 || !sources["k8s"] || !sources["trail"] {
+		t.Fatalf("the brute-force read of the past window found %d records of sources %v: the fixture has no anchor for both sources", len(wantSeqs), sources)
+	}
+	seqsOf := func(name string, rs []Record, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		var got []int64
+		for _, r := range rs {
+			n, _ := seqOf(r)
+			got = append(got, int64(n))
+		}
+		sort.Slice(got, func(i, j int) bool { return got[i] < got[j] })
+		if !reflect.DeepEqual(got, wantSeqs) {
+			t.Errorf("%s: %d records %v, want the %d of the unbounded read %v", name, len(got), got, len(wantSeqs), wantSeqs)
+		}
+	}
+	rs, err := rd.PG.HealthBefore(bg, v, scope, past)
+	seqsOf("HealthBefore of a past window", rs, err)
+	sql, args = healthBeforeOnePassSQL(v, scope, past)
+	rs, err = rd.PG.records(bg, sql, args)
+	seqsOf("HealthBefore (one pass) of a past window", rs, err)
 }
 
 // checkPage asserts a statement page's plan: a scan of the index of its kind, no Sort anywhere, no Seq Scan.
