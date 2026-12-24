@@ -191,7 +191,11 @@ clearance doctor gate --config db/gate.yaml --repo example-org/db --environment 
   `repo:<repo>:environment:<environment>` and nothing else. A wildcard, a branch or another environment fails, and so
   does a statement with no `sub` condition. The comparison is case-sensitive, as IAM's is, so give `--repo` in GitHub's
   own spelling. A wildcard action counts as every action it matches, and a statement that lets a wildcard principal
-  (or a `NotPrincipal`) assume the role fails. Statements for other, named principals are not judged.
+  (or a `NotPrincipal`) assume the role fails, whatever its conditions: an organisation condition still lets every
+  identity of the organisation take the role without the environment. A statement that lets another named principal
+  assume the role (an account, a role, another provider) makes the result `claimed`, and the detail names each one: it
+  can apply without the gate, and is often a break-glass role. `verified` means that nobody but that environment can
+  assume the role.
 - `admission` is `claimed`; `none` prints "no apply path".
 
 The packet prints each change's apply path as its records carry it (`claimed` or `failed` today), or "no apply path".

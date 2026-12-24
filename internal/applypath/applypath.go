@@ -114,35 +114,42 @@ const GitHubOIDCHost = "token.actions.githubusercontent.com"
 // whose patterns match nothing else. Both are compared with case, as IAM does, so repo is written as GitHub writes it.
 // Wildcard actions count as the actions they match, and an Allow that lets a wildcard principal (or a NotPrincipal)
 // assume the role fails, whatever its conditions. A policy with no such statement fails too: GitHub's workflows cannot assume it,
-// so it is not the apply role of a gate in GitHub Actions. ok is false with why; a policy that does not parse is an error.
-func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why string, err error) {
+// so it is not the apply role of a gate in GitHub Actions. Either is Failed. Any other named principal that an Allow lets
+// assume the role (an account, a role, another provider, an AWS service) can apply without the gate: it is often meant,
+// a break-glass role, so the path is Claimed and why names each one. A Deny is not weighed. Verified is left for a policy
+// under which nobody but that environment can assume the role. A policy that does not parse is an error.
+func TrustNamesEnvironment(policy, repo, environment string) (status, why string, err error) {
 	doc := strings.TrimSpace(policy)
 	if strings.HasPrefix(doc, "%7B") || strings.HasPrefix(doc, "%7b") {
 		if doc, err = url.QueryUnescape(doc); err != nil {
-			return false, "", fmt.Errorf("the trust policy is not URL-encoded JSON: %w", err)
+			return "", "", fmt.Errorf("the trust policy is not URL-encoded JSON: %w", err)
 		}
 	}
 	var p struct {
 		Statement json.RawMessage
 	}
 	if err := json.Unmarshal([]byte(doc), &p); err != nil {
-		return false, "", fmt.Errorf("the trust policy is not JSON: %w", err)
+		return "", "", fmt.Errorf("the trust policy is not JSON: %w", err)
 	}
 	stmts, err := statements(p.Statement)
 	if err != nil {
-		return false, "", err
+		return "", "", err
 	}
 	if repo == "" || environment == "" {
-		return false, "", errors.New("a repository and an environment are needed to read the trust")
+		return "", "", errors.New("a repository and an environment are needed to read the trust")
 	}
 	want := "repo:" + repo + ":environment:" + environment
 	github := 0
+	var others []string
 	for i, s := range stmts {
 		if s.Effect != "Allow" {
 			continue
 		}
-		if s.anyPrincipal() && slices.ContainsFunc(assumeActions, s.allows) {
-			return false, fmt.Sprintf("statement %s lets a wildcard principal assume the role", s.name(i)), nil
+		if slices.ContainsFunc(assumeActions, s.allows) {
+			if s.anyPrincipal() {
+				return Failed, fmt.Sprintf("statement %s lets a wildcard principal assume the role", s.name(i)), nil
+			}
+			others = append(others, s.otherPrincipals()...)
 		}
 		if !s.federatedGitHub() || !s.allows("sts:AssumeRoleWithWebIdentity") {
 			continue
@@ -151,18 +158,23 @@ func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why strin
 		name := s.name(i)
 		subs, op := s.subjects()
 		if len(subs) == 0 {
-			return false, fmt.Sprintf("statement %s lets any GitHub workflow assume the role: no condition on %s:sub", name, GitHubOIDCHost), nil
+			return Failed, fmt.Sprintf("statement %s lets any GitHub workflow assume the role: no condition on %s:sub", name, GitHubOIDCHost), nil
 		}
 		for _, v := range subs {
 			if !subjectOnly(op, v, want) {
-				return false, fmt.Sprintf("statement %s admits sub %q, which is not %s", name, v, want), nil
+				return Failed, fmt.Sprintf("statement %s admits sub %q, which is not %s", name, v, want), nil
 			}
 		}
 	}
 	if github == 0 {
-		return false, fmt.Sprintf("no statement lets a GitHub workflow (%s) assume the role", GitHubOIDCHost), nil
+		return Failed, fmt.Sprintf("no statement lets a GitHub workflow (%s) assume the role", GitHubOIDCHost), nil
 	}
-	return true, fmt.Sprintf("only %s may assume the role through GitHub", want), nil
+	if len(others) > 0 {
+		slices.Sort(others)
+		return Claimed, fmt.Sprintf("%s is the only GitHub workflow that may assume the role, but the trust also names %s, which can apply without the gate",
+			want, strings.Join(slices.Compact(others), ", ")), nil
+	}
+	return Verified, fmt.Sprintf("only %s may assume the role", want), nil
 }
 
 type statement struct {
@@ -221,12 +233,28 @@ func (s statement) federatedGitHub() bool {
 	if json.Unmarshal(s.Principal, &p) != nil {
 		return false
 	}
-	for _, f := range strOrList(p["Federated"]) {
-		if f == GitHubOIDCHost || strings.HasSuffix(f, ":oidc-provider/"+GitHubOIDCHost) {
-			return true
+	return slices.ContainsFunc(strOrList(p["Federated"]), isGitHubProvider)
+}
+
+func isGitHubProvider(v string) bool {
+	return v == GitHubOIDCHost || strings.HasSuffix(v, ":oidc-provider/"+GitHubOIDCHost)
+}
+
+// otherPrincipals are the statement's named principals but GitHub's OIDC provider.
+func (s statement) otherPrincipals() []string {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(s.Principal, &p) != nil {
+		return nil // anyPrincipal reads it as open
+	}
+	var out []string
+	for kind, raw := range p {
+		for _, v := range strOrList(raw) {
+			if kind != "Federated" || !isGitHubProvider(v) {
+				out = append(out, v)
+			}
 		}
 	}
-	return false
+	return out
 }
 
 // assumeActions are the actions that assume a role.
@@ -300,8 +328,8 @@ type TrustReader interface {
 	TrustPolicy(ctx context.Context, roleARN string) (string, error)
 }
 
-// RoleTrustCheck checks the role-trust path: roleARN's trust policy lets only repo's environment assume it through
-// GitHub (TrustNamesEnvironment). A reader that cannot answer (nil, or an error) leaves the path claimed.
+// RoleTrustCheck checks the role-trust path: roleARN's trust policy lets only repo's environment assume it
+// (TrustNamesEnvironment). A reader that cannot answer (nil, or an error) leaves the path claimed.
 func RoleTrustCheck(ctx context.Context, r TrustReader, roleARN, repo, environment string) Result {
 	res := Result{Declared: RoleTrust, Environment: environment}
 	switch {
@@ -320,14 +348,9 @@ func RoleTrustCheck(ctx context.Context, r TrustReader, roleARN, repo, environme
 		res.Status, res.Detail = Claimed, "the role's trust could not be read: "+short(err.Error())
 		return res
 	}
-	ok, why, err := TrustNamesEnvironment(doc, repo, environment)
-	switch {
-	case err != nil:
+	res.Status, res.Detail, err = TrustNamesEnvironment(doc, repo, environment)
+	if err != nil {
 		res.Status, res.Detail = Failed, err.Error()
-	case ok:
-		res.Status, res.Detail = Verified, why
-	default:
-		res.Status, res.Detail = Failed, why
 	}
 	return res
 }
