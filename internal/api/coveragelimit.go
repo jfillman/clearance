@@ -25,8 +25,13 @@ const (
 
 // covKey names an answer. The raw from and to are in it, not the window they resolve to, so every read with no from
 // shares an entry for the TTL. The viewer is not: the store is read as an auditor whoever asks (readerOf) and the
-// answer carries no per-person redaction, so every caller allowed the route gets the same body.
-type covKey struct{ scope, names, from, to string }
+// answer carries no per-person redaction, so every caller allowed the route gets the same body. stream is the mirrored
+// stream an answer is of ("" is the core's own chain), and diverged whether it had diverged, so an answer from before a
+// divergence is not served after it.
+type covKey struct {
+	stream, scope, names, from, to string
+	diverged                       bool
+}
 
 type covEntry struct {
 	body []byte
