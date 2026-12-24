@@ -130,8 +130,8 @@ This page is about install, which puts Clearance in place with charts, images, u
 ## What it is
 
 Two charts-worth of parts from one image and one Helm chart (`oci://ghcr.io/jfillman/charts/clearance`): the **core**
-(always one replica, holding Postgres's writer lock) and **clearance-api** (two replicas, read-only). The Argo CD plugin
-and the OpenShift variant are separate guides.
+(always one replica with the `Recreate` strategy, holding Postgres's writer lock) and **clearance-api** (two replicas,
+read-only). The Argo CD plugin and the OpenShift variant are separate guides.
 
 ## When you need it
 

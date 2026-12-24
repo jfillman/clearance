@@ -109,7 +109,11 @@ theme:
   favicon: assets/clearance-mark.svg
   custom_dir: overrides
 plugins:
-  - techdocs-core
+  # The theme draws its search box only for a search plugin named here. techdocs-core adds one of its own as well; with
+  # use_material_search it is the same plugin, not MkDocs' own, whose search/main.js fails on every page of this theme.
+  - search
+  - techdocs-core:
+      use_material_search: true
 hooks:
   - tools/docs/hooks_errors.py
   - tools/docs/hooks.py

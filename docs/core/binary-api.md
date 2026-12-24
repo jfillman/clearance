@@ -136,10 +136,10 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
 ```
 
 - **[The request](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json)** is [read leniently](../consumers.md#the-evaluation-requests-two-shapes-gw-8): `subject.type` is any string and is not used, a field the core does not know is
-  ignored, there is no `context.now`. `subject.id`, `action.name` and `resource.id` are required. `action.name` is
+  ignored, there is no `context.now`. `subject.id` (at most 2048 bytes), `action.name` and `resource.id` (512) are required. `action.name` is
   `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
   `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
-  (same two places) says the gateway sent only part of them.
+  (same two places) says only part was sent.
 - **MCP protocol methods (GW-7).** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
   closed list of MCP protocol methods as tier 0 and allows them: `initialize`, `ping`, `tools/list` and any
   `notifications/*` method (the suffix is one or more `/`-separated segments of letters, digits, `_` and `-`). For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`
@@ -176,15 +176,15 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   cut MCP body to action `unknown`, which is refused, because the part after the cut could name another tool.
 - **The answer always decides.** Once the caller is authenticated, every refusal is HTTP 200 with
   `{"decision": false, "context": {"reason": "...", "rule": "...", "message": "...", "hint": "..."}}`, including a request
-  the core cannot parse (`unparsable-request`). The `reason` is one of `unparsable-request`, `unsupported-action`,
+  the core cannot parse (`unparsable-request`; or an identifier over its cap: `message` gives the field and length). The `reason` is one of `unparsable-request`, `unsupported-action`,
   `subject-not-permitted`, `unknown-agent`, `ambiguous-agent`, `args-truncated`, `approval-required`, `not-recorded` (the
   decision could not be recorded, so it is a deny), or the name of the rule that refused (`tool-not-permitted`,
   `above-ceiling`, ...), which also gives `rule` (`R006`). An authentication failure stays 401 or 403: it is not a
   decision, and the gateway's own fail-closed setting applies. So does a declared `Content-Length` over the 8 MiB cap:
-  it is a 413 before authentication and records nothing. A body over the cap with no declared length is a recorded
+  it is a 413 before authentication and records nothing. One over it with no declared length is a recorded
   `unparsable-request` deny. The answer carries `decision_id` and `record` as the
   native one does; `context.spend` is empty.
-- **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (a refusal's code),
+- **The record** is the native decision record plus `profile: foreign`, `skipped_rules`, `reason` (refusals only),
   `args_complete` (claimed: the gateway's statement), `gateway_claimed` (claimed: `context.gateway`, the calling gateway's identity as it says it, when the request has one; no rule reads it), `outcome_state: not-observed` (the gateway sees only the request)
   and no session or task. Every refusal is recorded, an unknown agent and an unparsable request included
   (`tool: foreign.unparsable`). The new fields are evidence-schema revision 12
@@ -195,8 +195,8 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   value that is not one stops the core starting. Unset, the route is 404. Nothing is taken from the request (no `Host`, no
   `X-Forwarded-Proto`).
 - **Operator note: the records rate.** An unparsable foreign request is recorded (a native one is a 400 with no record), so
-  an authenticated gateway adds records at the rate it sends requests. The body is capped (8 MiB) and the caller is a
-  registered provider, but there is no per-provider limit on this route yet.
+  a gateway adds records at the rate it sends requests. The body is capped (8 MiB) and the caller is
+  registered, but this route has no per-provider limit yet.
 - **Authentication.** A foreign gateway authenticates as any provider does, with a workload token the core accepts, or,
   when `CLEARANCE_CLIENT_CA_FILE` is set, with a client certificate on the https listener whose URI SAN matches the
   provider's `principals` ([tls.md](../tls.md#client-certificates); beta). The Envoy adapter authenticates with its

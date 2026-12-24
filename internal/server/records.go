@@ -573,9 +573,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) {
 	}
 	var br *gate.BadReport
 	var xr *gate.ExemptionRefused
+	var long *store.IDTooLongError
 	switch {
 	case errors.As(err, &br), errors.As(err, &xr):
 		exceptionError(w, err)
+		return
+	case errors.As(err, &long):
+		writeError(w, http.StatusBadRequest, long.Error())
 		return
 	case errors.Is(err, evidence.ErrInvalid), errors.Is(err, evidence.ErrNotStorable), errors.Is(err, evidence.ErrEnvelopeField):
 		writeError(w, http.StatusBadRequest, err.Error())

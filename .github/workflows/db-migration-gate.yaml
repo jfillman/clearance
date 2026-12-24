@@ -1,0 +1,166 @@
+name: db-migration-gate
+# The database-migration reference gate (examples/gates/db-migration, SDK-5): the Flyway gate on the CLI gate and the same
+# gate in Go on sdk/gate, each run against a real PostgreSQL in a kind cluster with real Flyway, through a real
+# `clearance core --memory` that loads the pack com.example.db-migration. The pack is signed here with a throwaway cosign
+# key generated in the job (never committed, gone when the job ends).
+#
+# What the job proves, for each gate (examples/gates/db-migration/e2e_test.go, TestGates):
+#   - a migration that creates a table is tier 1 and clears by policy;
+#   - an index migration is tier 2 and clears for one owner;
+#   - a migration that drops a column is tier 3: it holds, one person is not enough, a second (outside the owner group)
+#     clears it, and only then does Flyway run;
+#   - a migration file edited after the hold is refused before Flyway runs (the CLI gate at `release`, the Go gate before it
+#     applies), and the tables it would have dropped are still there;
+#   - the two gates describe the same migrations with the same root;
+#   - an evidence packet made from the core's chain verifies offline (`clearance verify`; exit 2, nothing failed but no
+#     witnessed ledger, is expected of a core with no ledger).
+# The core runs on the runner, not in the cluster: the cluster holds the database the migrations change.
+on:
+  pull_request:
+    paths:
+      - "examples/gates/db-migration/**"
+      - "examples/gates/README.md"
+      - "internal/gate/generic/**"
+      - "internal/kinds/**"
+      - "internal/describe/**"
+      - "sdk/gate/**"
+      - "cmd/clearance/gate*.go"
+      - "tools/install-kind.sh"
+      - "tools/install-cosign.sh"
+      - ".github/workflows/db-migration-gate.yaml"
+  push:
+    branches: [main]
+    paths:
+      - "examples/gates/db-migration/**"
+      - "internal/gate/generic/**"
+      - "internal/kinds/**"
+      - "internal/describe/**"
+      - "sdk/gate/**"
+      - "cmd/clearance/gate*.go"
+      - ".github/workflows/db-migration-gate.yaml"
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  GO_VERSION: "1.26.12"
+  KIND_VERSION: v0.33.0
+  KIND_NODE_IMAGE: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+jobs:
+  db-migration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      # The example's own tests: the SQL classifier, pack.json against its generator, and the end-to-end scenarios with a
+      # stand-in for Flyway and PostgreSQL (the same scenarios run against the real ones below).
+      - name: unit tests and the scenarios against a stand-in database
+        env:
+          DBMIG_E2E: "1"
+        run: go test -count=1 ./examples/gates/db-migration/...
+      - name: lint the pack and its fixtures
+        run: go run ./cmd/clearance kinds lint examples/gates/db-migration/pack.json
+      - name: build the binaries
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          go build -o "$RUNNER_TEMP/bin/clearance" ./cmd/clearance
+          go build -o "$RUNNER_TEMP/bin/db-migration-scan" ./examples/gates/db-migration/cmd/db-migration-scan
+          go build -o "$RUNNER_TEMP/bin/db-migration-gate" ./examples/gates/db-migration/cmd/db-migration-gate
+      - name: install Flyway
+        run: |
+          examples/gates/db-migration/ci/install-flyway.sh "$RUNNER_TEMP/flyway"
+          echo "$RUNNER_TEMP/flyway" >> "$GITHUB_PATH"
+      # kind: a retried download checked against a pinned sha256 (tools/install-kind.sh), then the cluster, retried.
+      - name: install kind ${{ env.KIND_VERSION }} (sha256 pinned, download retried)
+        run: tools/install-kind.sh $KIND_VERSION
+      - name: create the kind cluster
+        run: |
+          set -euo pipefail
+          . tools/retry.sh
+          retry kind create cluster --name dbmig --image "$KIND_NODE_IMAGE" --wait 120s
+      # PostgreSQL in the cluster, with a password made here, and a port-forward to it for Flyway.
+      - name: PostgreSQL on kind
+        run: |
+          set -euo pipefail
+          pw="$(openssl rand -hex 16)"
+          echo "::add-mask::$pw"
+          echo "DBMIG_PG_PASSWORD=$pw" >> "$GITHUB_ENV"
+          kubectl create secret generic postgres --from-literal=password="$pw"
+          kubectl apply -f examples/gates/db-migration/ci/postgres.yaml
+          kubectl rollout status deploy/postgres --timeout=240s
+          kubectl wait --for=condition=ready pod -l app=postgres --timeout=120s
+          kubectl port-forward --address 127.0.0.1 svc/postgres 15432:5432 > "$RUNNER_TEMP/port-forward.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then break; fi
+            sleep 1
+          done
+          kubectl exec deploy/postgres -- psql -U postgres -tAc 'select version()'
+      # The pack, signed with a throwaway key made in this job (docs/change-description.md, Signing a pack).
+      - name: sign the pack with a throwaway key
+        run: |
+          set -euo pipefail
+          tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+          export PATH="$RUNNER_TEMP/cosign:$PATH"
+          sign="$RUNNER_TEMP/sign"
+          mkdir -p "$sign"
+          cp examples/gates/db-migration/pack.json "$sign/pack.json"
+          cd "$sign"
+          COSIGN_PASSWORD="" cosign generate-key-pair
+          digest=$(sha256sum pack.json | cut -d' ' -f1)
+          printf '{"_type": "https://in-toto.io/Statement/v1", "subject": [{"name": "pack.json", "digest": {"sha256": "%s"}}], "predicateType": "https://clearancehq.dev/kind-pack/v1", "predicate": {}}' "$digest" > statement.json
+          COSIGN_PASSWORD="" cosign attest-blob --key cosign.key --statement statement.json --bundle pack.json.sigstore.json \
+            --use-signing-config=false --tlog-upload=false --yes
+          ls -l pack.json pack.json.sigstore.json cosign.pub
+      # The core, on the runner, with the signed pack loaded, a token signing key, the two gates registered as providers of
+      # one principal, and the group directory the scenarios clear changes as.
+      - name: start the core
+        run: |
+          set -euo pipefail
+          sign="$RUNNER_TEMP/sign"
+          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out "$sign/token-signing.pem"
+          principal=ci/db-migration-gate
+          CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev \
+          CLEARANCE_VERIFIERS="$principal" \
+          CLEARANCE_PROVIDERS="[{\"name\": \"db-migration-ci\", \"version\": \"1.0.0\", \"principals\": [\"$principal\"]}, {\"name\": \"db-migration-go\", \"version\": \"1.0.0\", \"principals\": [\"$principal\"]}]" \
+          CLEARANCE_KIND_PACKS="$sign/pack.json" \
+          CLEARANCE_KIND_SIGNERS="[{\"publicKeyFile\": \"$sign/cosign.pub\"}]" \
+          CLEARANCE_SIGNING_KEY_FILE="$sign/token-signing.pem" \
+          CLEARANCE_DIRECTORY_FILE="$PWD/examples/gates/db-migration/ci/directory.yaml" \
+          CLEARANCE_GATE_OUTSIDE_GROUPS=group:default/platform-team \
+            "$RUNNER_TEMP/bin/clearance" core --memory --insecure-dev-auth --listen 127.0.0.1:18080 > "$RUNNER_TEMP/core.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:18080/readyz > /dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/core.log"
+          echo "the core did not become ready" >&2
+          exit 1
+      - name: both gates, against PostgreSQL on kind
+        env:
+          DBMIG_CORE_URL: http://127.0.0.1:18080
+          DBMIG_BIN: ${{ runner.temp }}/bin
+          DBMIG_PG_ADDR: 127.0.0.1:15432
+          DBMIG_PG_USER: postgres
+          DBMIG_PSQL: kubectl exec deploy/postgres -- psql -U postgres -tA
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -timeout 25m -run '^TestGates$' ./examples/gates/db-migration/ | tee "$RUNNER_TEMP/e2e.log"
+      - name: every scenario ran
+        run: |
+          set -euo pipefail
+          for g in cli go; do
+            for s in a_flyway.user.toml_in_HOME_is_refused_before_Flyway_starts anything_else_is_tier_1_and_clears_by_policy an_index_is_tier_2_and_clears_for_one_owner \
+                     a_dropped_column_is_tier_3_and_needs_two_people a_migration_edited_after_the_hold_is_refused; do
+              grep -E "^\s+--- PASS: TestGates/$g/$s " "$RUNNER_TEMP/e2e.log"
+            done
+          done
+          grep -E '^\s+--- PASS: TestGates/both_gates_describe_the_same_change ' "$RUNNER_TEMP/e2e.log"
+          grep -E '^\s+--- PASS: TestGates/the_evidence_packet_verifies_offline ' "$RUNNER_TEMP/e2e.log"
+      - name: the core's log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP/core.log" || true

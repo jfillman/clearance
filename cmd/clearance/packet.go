@@ -60,6 +60,7 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	to := fs.String("to", "", "window end, exclusive, RFC 3339 or a date (default: now)")
 	days := fs.Int("days", 30, "the window's length when --from is not given")
 	fs.Var(&scopes, "scope", "an observed scope (an account, cluster or workspace); repeatable; none is every scope the chain holds a feed for")
+	stream := fs.String("stream", "", "make the packet of this mirrored stream's records (needs --dsn) instead of the store's own chain")
 	view := fs.String("view", "packet", "packet, freeze or incident: the freeze and incident reports are scoped views of the same records")
 	title := fs.String("title", "", "the freeze's or incident's name, printed in the header")
 	app := fs.String("app", "", "narrow the gate's records to one app")
@@ -72,7 +73,7 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	logKeys := fs.String("ledger-log-keys", "", "a file of the ledger log's public vkeys, one per line (the key in use first): the checkpoint's signatures are checked and the keys are copied into the packet")
 	policy := fs.String("ledger-witness-policy", "", "the witness policy file (Tessera's text form): the checkpoint's countersignatures are checked against it and it is copied into the packet")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: clearance packet (--dsn <dsn> | --file <chain.jsonl>) --out <dir> [--from .. --to .. | --days N] [--scope s]... [--view packet|freeze|incident]")
+		fmt.Fprintln(stderr, "usage: clearance packet (--dsn <dsn> [--stream <id>] | --file <chain.jsonl>) --out <dir> [--from .. --to .. | --days N] [--scope s]... [--view packet|freeze|incident]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -81,7 +82,9 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	if *file == "" && *dsn == "" {
 		*dsn = os.Getenv("CLEARANCE_DSN")
 	}
-	if (*file == "") == (*dsn == "") || *out == "" || fs.NArg() > 0 {
+	streamed := false
+	fs.Visit(func(f *flag.Flag) { streamed = streamed || f.Name == "stream" })
+	if (*file == "") == (*dsn == "") || *out == "" || fs.NArg() > 0 || streamed && (*stream == "" || *file != "") {
 		fs.Usage()
 		return 2
 	}
@@ -129,6 +132,7 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	}
 
 	var r store.Reader
+	var sr store.SyncReader
 	if *file != "" {
 		recs, err := readJSONL(*file)
 		if err != nil {
@@ -147,9 +151,14 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 			return fail(err)
 		}
 		defer pr.Close()
-		r = pr
+		r, sr = pr, pr
 	}
-	res, err := packet.Build(ctx, r, p)
+	var res *packet.Result
+	if streamed {
+		res, err = packet.BuildStream(ctx, sr, *stream, p)
+	} else {
+		res, err = packet.Build(ctx, r, p)
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -158,6 +167,12 @@ func packetRun(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return fail(err)
 	}
 	pk := res.Packet
+	if n := packet.MirroredNotice(pk.Header.MirroredNotRead); n != "" {
+		fmt.Fprintln(stderr, "packet:", n)
+	}
+	if s := pk.Header.Chain.Stream; s != nil {
+		fmt.Fprintf(stdout, "of the mirrored stream %s (sender's log %s): ", s.ID, s.Origin)
+	}
 	fmt.Fprintf(stdout, "packet %s %s to %s: %d records, %d exceptions, window %s; %d files in %s\n", pk.Header.View, pk.Header.From, pk.Header.To,
 		pk.Coverage.Total, pk.Exceptions.Count, verifiedWord(pk.Coverage.WindowVerified), len(m.Files)+1, filepath.Clean(*out))
 	return 0

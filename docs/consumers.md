@@ -159,7 +159,13 @@ Three words. They say what a release will not change under you.
 - The collector's exception surge alert (new in this release; observe-k8s chart `alerts.enabled`, `alerts.labels`, `alerts.exceptionSurge.enabled`, `.factor`, `.minPerHour`, all off by default): a `PodMonitor` for the collector's metrics port (`alerts.enabled`) and the `PrometheusRule` with `ClearanceObserveExceptionSurge`, from `clearance_observe_exceptions_total`. Its severity, expression and duration and the values' defaults may change in a minor release with a CHANGELOG entry; see [Exception surge](observe-k8s.md#exception-surge).
 - The collector's audit detail alert (new in this release; observe-k8s chart `alerts.auditDetail.enabled`, off by default): `ClearanceObserveAuditDetailMissing` in the same `PrometheusRule`, from `clearance_observe_audit_detail_missing`. Its severity, expression and duration may change in a minor release with a CHANGELOG entry; see [Audit detail](observe-k8s.md#audit-detail).
 - The core's ledger alerts (new in this release), in the `clearance-ledger` group of the same opt-in `PrometheusRule`: `ClearanceLedgerStalled` (critical with `CLEARANCE_LEDGER_TIER3_WAIT` on, warning with it off) and `ClearanceLedgerCheckpointFailing` (warning). Their names, severities, expressions and durations may change in a minor release with a CHANGELOG entry; the runbook is [Ledger alerts](core/ledger.md#ledger-alerts).
+- The AWS collector's reader roles and rule regions (new in this release; observe-aws chart `aws.reader.roleARN` and `.externalId`,
+  `aws.trailReader.roleARN` and `.externalId`, and `ruleRegions`, all empty by default; the members `reader`, `trailReader` and
+  `ruleRegions` of the collector's `--config`), and the health check `role-assumed`. They may change in a minor release with a
+  CHANGELOG entry; see [Onboarding an account](observe-aws.md#onboarding-an-account).
 - The core's opt-in alerts (chart `core.alerts.enabled`, `core.alerts.labels`, `core.alerts.verifiedStaleAfter`): a `PodMonitor` and a `PrometheusRule` with the alerts `ClearanceChainSuspect` and `ClearanceChainVerificationStale`. Their names, severities and the values may change in a minor release with a CHANGELOG entry; they read the Beta core gauges above and `clearance_chain_suspect`, `clearance_chain_verified_count` and `clearance_chain_verified_timestamp_seconds`. When `ClearanceChainSuspect` fires, check the chain with [`clearance chain verify`](cli.md#clearance-chain-verify); once the finding is investigated, [`clearance chain clear-suspect`](cli.md#clearance-chain-clear-suspect) clears the marker and the core's next start records the clear in the chain, if the audit append succeeds (check the core log; a retry on a later start is skipped while a new uncleared marker exists, so clear that first).
+- Evidence packets of mirrored streams (new in this release): `clearance packet --stream`, and the packet fields
+  `header.chain.stream` and `header.mirrored_streams_not_read` ([packet.md](packet.md#a-packet-of-a-mirrored-stream)).
 
 **Experimental**
 
@@ -366,6 +372,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core matches a member name in any case, the schema in one.
 - The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
   behind a good `action.properties.args` is ignored, while the schema checks both.
+- The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
+  description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
 The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
 clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,

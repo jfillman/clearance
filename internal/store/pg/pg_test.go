@@ -53,9 +53,15 @@ func newDB(t testing.TB) string {
 	return u.String()
 }
 
+// open opens the store. A test may have closed the same database a moment ago: Postgres frees that writer's lock only once its
+// backend has exited, so a locked database is tried again for a few seconds (#640). Any other error fails at once.
 func open(t *testing.T, dsn string) *Store {
 	t.Helper()
 	s, err := Open(bg, dsn, Options{VerifyBatch: 3})
+	for deadline := time.Now().Add(10 * time.Second); errors.Is(err, store.ErrWriterLocked) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		s, err = Open(bg, dsn, Options{VerifyBatch: 3})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
