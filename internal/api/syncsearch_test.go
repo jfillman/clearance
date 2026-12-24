@@ -540,3 +540,53 @@ func TestBothRoutesWaitForTheIndex(t *testing.T) {
 		}
 	}, syncAt)
 }
+
+// The cache is read after the access check: a reader who warmed it and is then removed is refused the same request, while
+// the cached answer is still there for the principal.
+func TestARemovedReaderGetsNoCachedCoverage(t *testing.T) {
+	events := syncCorpus()
+	each(t, world{syncSeed: seedMirrored(mirrored{id: "site-a", events: events, readers: []string{"user:carol"}})}, func(t *testing.T, h *harness) {
+		h.srv.covC.ttl = time.Minute
+		get := func(path, token string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			h.srv.Handler().ServeHTTP(rec, req)
+			return rec
+		}
+		paths := []string{"/v1/sync/streams/site-a/coverage?scope=aws:1", "/v1/sync/streams/site-a/coverage?names=only"}
+		for _, p := range paths {
+			for range 2 {
+				if r := get(p, "carol"); r.Code != 200 || !strings.HasPrefix(r.Header().Get("Cache-Control"), "private, max-age=") {
+					t.Fatalf("%s: %d %q %s", p, r.Code, r.Header().Get("Cache-Control"), r.Body)
+				}
+			}
+		}
+		switch st := h.srv.opt.Store.(type) {
+		case *memStore:
+			if err := st.syn.(*memory.Store).Atomic(bg, func(tx store.Tx) error {
+				return tx.(store.SyncWriter).ReplaceSyncRegistration(bg, "site-a", nil, []string{"ns/svc"}, nil)
+			}); err != nil {
+				t.Fatal(err)
+			}
+		default:
+			conn, err := pgx.Connect(bg, h.dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close(bg)
+			if _, err := conn.Exec(bg, `UPDATE clearance_sync_streams SET readers = NULL WHERE id = 'site-a'`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.srv.opt.Clock = func() time.Time { return syncNow.Add(time.Second) } // so a cached answer says its age
+		for _, p := range paths {
+			if r := get(p, "carol"); r.Code != 403 {
+				t.Errorf("%s by a removed reader: %d %s", p, r.Code, r.Body)
+			}
+			if r := get(p, "svc"); r.Code != 200 || r.Header().Get("Age") != "1" { // from the cache: it was warm all along
+				t.Errorf("%s by the principal: %d, Age %q", p, r.Code, r.Header().Get("Age"))
+			}
+		}
+	}, syncAt)
+}
