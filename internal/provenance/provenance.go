@@ -31,6 +31,7 @@ import (
 	"strings"
 
 	"github.com/jfillman/clearance/internal/definitions"
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 	"github.com/jfillman/clearance/internal/scope"
 	"github.com/jfillman/clearance/internal/store"
@@ -44,6 +45,9 @@ var TrailerKeys = []string{"task", "session", "run", "agent"}
 
 // MaxPaths caps a request's paths.
 const MaxPaths = 3000
+
+// MaxRepo caps repo in bytes: it is in the record's target.
+const MaxRepo = 512
 
 // MaxCoauthors caps a request's co-author trailers, and MaxTrailer one trailer's length.
 const (
@@ -111,6 +115,9 @@ func ParseRequest(v any) (Request, error) {
 		return Request{}, &BadRequest{"the body is a JSON object"}
 	}
 	repo, _ := d["repo"].(string)
+	if err := evidence.CheckIdentifier("repo", repo, MaxRepo); err != nil {
+		return Request{}, &BadRequest{err.Error()}
+	}
 	if _, isStr := d["repo"].(string); !isStr || !repoRx.MatchString(repo) {
 		return Request{}, &BadRequest{"repo is owner/name"}
 	}

@@ -363,7 +363,8 @@ class CoreClient:
             if not served:
                 try:
                     served.append(v.keys_from_jwks(self.keys().to_dict()))
-                except (ValueError, TypeError, AttributeError) as exc:
+                except (ValueError, TypeError, AttributeError, CoreUnavailable, CoreRequestError, BadResponse,
+                        TokenUnavailable) as exc:
                     raise TokenVerificationError("keys", str(exc)) from exc
             return served[0].get(kid)
 

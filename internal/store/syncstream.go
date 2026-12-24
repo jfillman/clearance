@@ -144,12 +144,13 @@ type SyncReader interface {
 	SyncHashes(ctx context.Context, id string, from, to int64) ([]string, error)
 	// SyncRecords are up to limit records with seq at or above from, in order.
 	SyncRecords(ctx context.Context, id string, from int64, limit int) ([]SyncRecord, error)
-	// SyncCheckpoints are the verified checkpoints held, by size.
-	SyncCheckpoints(ctx context.Context, id string) ([]SyncCheckpoint, error)
+	// SyncCheckpoints are up to limit of the verified checkpoints held with a size above after, by size: one page by key
+	// (after is -1 for the first).
+	SyncCheckpoints(ctx context.Context, id string, after int64, limit int) ([]SyncCheckpoint, error)
 	// LatestSyncCheckpoint is the verified checkpoint of the largest size (ErrNotFound when none is held).
 	LatestSyncCheckpoint(ctx context.Context, id string) (SyncCheckpoint, error)
-	// SyncAttestations are the partial attestations held, by n.
-	SyncAttestations(ctx context.Context, id string) ([]SyncAttestation, error)
+	// SyncAttestations are up to limit of the partial attestations held with an n above after, by n: one page by key.
+	SyncAttestations(ctx context.Context, id string, after int64, limit int) ([]SyncAttestation, error)
 	// SyncNoteCounts are how many checkpoints and attestations the stream holds: an index-only count, no row is returned.
 	SyncNoteCounts(ctx context.Context, id string) (checkpoints, attestations int64, err error)
 	// SyncNotes are up to limit notes of the kind (SyncNoteCheckpoint or SyncNoteAttestation) whose size (a checkpoint's

@@ -277,6 +277,22 @@ func (a *App) Run(ctx context.Context) {
 	}
 }
 
+// The strings of a payload that reach a record, and why none has a cap here. The signature is not the reason: it proves
+// that GitHub sent the payload, not what is in it, and someone who can use a repository chooses some of these names. What
+// bounds them is GitHub's published limits on names, which this code does not check, and none of them is free text:
+//
+//   - repository.full_name (deployment_protection_rule: the record's target): an owner of at most 39 characters and a
+//     name of at most 100. It must also equal the repository in the callback URL (callbackRx). For a pull request the
+//     name goes through provenance.ParseRequest, which caps it at provenance.MaxRepo as it does a verifier's.
+//   - environment (deployment_protection_rule: the record's result when no change is registered, else its result and
+//     environment, the latter only when it names a registered change's environment): at most 255 characters, of any
+//     script.
+//   - installation.account.login (installation events: the record's target): at most 39 characters.
+//   - installation.id and action: GitHub's own, a number and a word of the event's list.
+//
+// deployment.sha is held to 40 hex digits, the run id is a number, and an installation's repositories are only counted
+// and digested. A new field that is free text (a title, a message, a description) needs a cap before it is recorded.
+
 // Handle processes one delivery; it returns the check runs (CheckRun) or deployment answers (Answer) posted.
 func (a *App) Handle(ctx context.Context, event string, payload map[string]any) ([]any, error) {
 	inst, _ := payload["installation"].(map[string]any)

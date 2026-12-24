@@ -1,0 +1,36 @@
+name: gateway-latency
+# The strict latency gate (ADR 0009 decision 11, spec Q-5): the core's decision p99 for a foreign call is under 50 ms.
+# The pull request run of gateway-conformance.yaml cannot hold that on a busy shared runner (#614), so it is enforced
+# here, by the same test with `strict`, nightly and on demand. A run that does not succeed opens an issue labelled
+# latency-gate, or comments on the open one (tools/gateway-conformance/report.sh).
+on:
+  schedule:
+    - cron: "47 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gateway-latency
+  cancel-in-progress: false
+jobs:
+  latency:
+    uses: ./.github/workflows/gateway-conformance.yaml
+    with:
+      strict: true
+  report:
+    needs: latency
+    if: ${{ !cancelled() && needs.latency.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          CORE_P99_MS: ${{ needs.latency.outputs.core_p99_ms }}
+        run: tools/gateway-conformance/report.sh
