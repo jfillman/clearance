@@ -38,17 +38,22 @@ const MaxConfig = 1 << 20
 
 // Config is a clearance.gate/v1 document.
 type Config struct {
-	APIVersion string         `json:"apiVersion"`
-	Provider   string         `json:"provider"`
-	Kind       KindRef        `json:"kind"`
-	Target     Target         `json:"target"`
-	Describe   Describe       `json:"describe"`
-	Redact     *Redact        `json:"redact,omitempty"`
-	Bind       *Bind          `json:"bind,omitempty"`
-	Apply      *Apply         `json:"apply,omitempty"`
-	Readback   map[string]any `json:"readback,omitempty"`
-	Report     *Report        `json:"report,omitempty"`
-	ApplyPath  string         `json:"applyPath,omitempty"`
+	APIVersion string    `json:"apiVersion"`
+	Provider   string    `json:"provider"`
+	Kind       KindRef   `json:"kind"`
+	Target     Target    `json:"target"`
+	Describe   Describe  `json:"describe"`
+	Redact     *Redact   `json:"redact,omitempty"`
+	Bind       *Bind     `json:"bind,omitempty"`
+	Apply      *Apply    `json:"apply,omitempty"`
+	Readback   *Readback `json:"readback,omitempty"`
+	Report     *Report   `json:"report,omitempty"`
+	ApplyPath  string    `json:"applyPath,omitempty"`
+	// Sensitive lists the JSON pointers of fields whose values are secrets (the pack's itemTypes[].values with
+	// sensitive: true), for every item type. The gate refuses anything but the literal "present" for one, before
+	// anything is sent or kept: it does not rely on the mapping's CEL alone, nor on the core's refusal, which comes
+	// after the value's digest has reached it.
+	Sensitive []string `json:"sensitive,omitempty"`
 }
 
 // KindRef is the subject kind and its version.
@@ -82,7 +87,39 @@ type ItemMap struct {
 	Fields string `json:"fields,omitempty"`
 	Attrs  string `json:"attrs,omitempty"`
 	Hash   string `json:"hash,omitempty"`
+	// Values and Before (SDK-11) are CEL maps of JSON pointer to value: the item's after-values of the fields the
+	// kind declares (itemTypes[].values), and, for readback.inventory dryRun, their values before the change. Each
+	// value is hashed on the runner (a null entry is an absent field); a sensitive field is mapped to the string
+	// "present" (describe.ValuePresent) and never to its value.
+	Values string `json:"values,omitempty"`
+	Before string `json:"before,omitempty"`
 }
+
+// Readback is how the target is read back after the apply (SDK-11, experimental): a command (never the apply) or a
+// file, read as describe's output is, its items mapped to type, id and values; and where the pre-apply inventory
+// comes from.
+type Readback struct {
+	Command   []string    `json:"command,omitempty"`
+	Input     string      `json:"input,omitempty"`
+	Format    string      `json:"format,omitempty"`
+	Items     string      `json:"items"`
+	Map       ReadbackMap `json:"map"`
+	Inventory string      `json:"inventory,omitempty"`
+}
+
+// ReadbackMap is the CEL of each read item: its type and id, and its fields' current values (pointer to value).
+type ReadbackMap struct {
+	Type   string `json:"type"`
+	ID     string `json:"id"`
+	Values string `json:"values,omitempty"`
+}
+
+// The inventories: a readback hold runs before registering (the whole target), or the dry run's own current values
+// (describe.map.before, the described items only).
+const (
+	InventoryHold   = "hold"
+	InventoryDryRun = "dryRun"
+)
 
 // Redact is what of the output is kept before it is hashed.
 type Redact struct {
@@ -115,8 +152,10 @@ type Gate struct {
 	Dir    string
 
 	items, typ, id, op, fields, attrs, hash gocel.Program
+	values, before                          gocel.Program
 	facts                                   map[string]gocel.Program
 	applied                                 gocel.Program
+	rbItems, rbType, rbID, rbValues         gocel.Program
 }
 
 // Load reads, validates and compiles a gate.yaml (YAML or JSON).
@@ -184,8 +223,19 @@ func Parse(raw []byte) (*Gate, error) {
 	if c.Describe.Format == "" {
 		c.Describe.Format = "json"
 	}
-	if c.Readback != nil {
-		return nil, errors.New("readback is not built yet (SDK-11): remove it; the gate refuses what it cannot do")
+	if rb := c.Readback; rb != nil {
+		if rb.Format == "" {
+			rb.Format = "json"
+		}
+		if rb.Inventory == "" {
+			rb.Inventory = InventoryHold
+		}
+		if rb.Inventory == InventoryDryRun && c.Describe.Map.Before == "" {
+			return nil, errors.New("readback.inventory dryRun takes the values before the change from describe.map.before: set it")
+		}
+	}
+	if c.Describe.Map.Before != "" && (c.Readback == nil || c.Readback.Inventory != InventoryDryRun) {
+		return nil, errors.New("describe.map.before is read only for readback.inventory dryRun")
 	}
 	if c.Report == nil || c.Report.Applied == "" {
 		c.Report = &Report{Applied: DefaultApplied}
@@ -292,7 +342,8 @@ func (g *Gate) compile() error {
 		into        *gocel.Program
 	}{{"describe.map.type", d.Map.Type, &g.typ}, {"describe.map.id", d.Map.ID, &g.id}, {"describe.map.op", d.Map.Op, &g.op},
 		{"describe.map.fields", d.Map.Fields, &g.fields}, {"describe.map.attrs", d.Map.Attrs, &g.attrs},
-		{"describe.map.hash", d.Map.Hash, &g.hash}} {
+		{"describe.map.hash", d.Map.Hash, &g.hash}, {"describe.map.values", d.Map.Values, &g.values},
+		{"describe.map.before", d.Map.Before, &g.before}} {
 		if m.expr == "" {
 			continue
 		}
@@ -311,6 +362,22 @@ func (g *Gate) compile() error {
 	}
 	if g.applied, err = compileIn(repEnv, "report.applied", g.Config.Report.Applied); err != nil {
 		return err
+	}
+	if rb := g.Config.Readback; rb != nil {
+		if g.rbItems, err = compileIn(outEnv, "readback.items", rb.Items); err != nil {
+			return err
+		}
+		for _, m := range []struct {
+			where, expr string
+			into        *gocel.Program
+		}{{"readback.map.type", rb.Map.Type, &g.rbType}, {"readback.map.id", rb.Map.ID, &g.rbID}, {"readback.map.values", rb.Map.Values, &g.rbValues}} {
+			if m.expr == "" {
+				continue
+			}
+			if *m.into, err = compileIn(mapEnv, m.where, m.expr); err != nil {
+				return err
+			}
+		}
 	}
 	if g.Config.Redact != nil {
 		for _, p := range g.Config.Redact.Keep {

@@ -172,8 +172,8 @@ own), and two flushing at once may both send a report, which the core records on
 | --- | --- | --- |
 | `OutOfBand(ctx, rep, objects)` | `out-of-band` | the objects with no grant (at least one) |
 | `Drift(ctx, rep, addresses, objects)` | `drift` | what drifted (at least one address or object) |
-| `UntracedApply(ctx, rep, actor)` | `untraced-apply` | the principal behind the write |
-| `DigestMismatch(ctx, rep, expected, observed)` | `digest-mismatch` | the change (`rep.ChangeID`) and both digests |
+| `UntracedApply(ctx, rep, actor)` | `untraced-apply` | the principal behind the write; `rep.Addresses` when set |
+| `DigestMismatch(ctx, rep, expected, observed)` | `digest-mismatch` | the change (`rep.ChangeID`) and both digests; `rep.Addresses` when set |
 
 `Outcome(ctx, OutcomeReport{ChangeID, Description, Applied, Digest, Extra})` reports what an apply did as a
 `deploy.outcome` record, through the same outbox: the record names the change, its subject (kind and root) and its
@@ -182,9 +182,14 @@ digest of what was applied (the description's root when empty). The core attache
 `matched` when that digest is the cleared one; a gate that sees a difference also reports `DigestMismatch`. `Extra`
 adds members to `outcome` (the CLI gate sends `mode` and `exit_code`); like every member, they are claimed.
 `Clearance(ctx, changeID)` reads a change's state and live token, retried through an outage until ctx ends.
+`AppliedChanges(ctx, scope, env, kind, since, until)` (SDK-11, experimental) lists the target's changes recorded
+applied in the window, in outcome order, with `Complete` false when the core's answer was cut: what a readback folds
+([cli-gate.md](cli-gate.md#readback-and-drift-sdk-11-experimental)). The core answers a principal its provider's
+`protection` entries name for the scope.
 
 `Report` is what every exception carries: principal, target, result, app, the destination (a cluster and
-environment, or a Terraform workspace) and optionally the change, a detail and when it was detected. The record types
+environment, or a Terraform workspace) and optionally the change, a detail, when it was detected and `Addresses`
+(Terraform addresses or a readback's items, at most 4000). The record types
 and what the core does with them are in [gate.md](gate/exceptions.md#exceptions-deployexception). A helper returns nil once the
 report is on disk, sent or waiting for the core; it returns an error when the report could not be written or the core
 refused it. Only the report's own outcome is returned (also when another flush, running at the same time, sent it): an older

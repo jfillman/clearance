@@ -636,6 +636,55 @@
           "factsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
         }
       ]
+    },
+    {
+      "name": "one item with value digests (SDK-11)",
+      "description": {
+        "subject": {
+          "kind": "io.example.db-migration",
+          "version": 1,
+          "rootFn": "merkle/1",
+          "root": "21e7a80d9d6f207a0da7916dfd628fe55b8535113c7d5973fdf0f24d5de3e818"
+        },
+        "target": {
+          "scope": "db-main",
+          "environment": "prod"
+        },
+        "items": [
+          {
+            "type": "table",
+            "id": "public.accounts",
+            "op": "create",
+            "valueDigests": {
+              "/checksum": "862357e7bbc9a86c7a5156e239291e695b6ed950c5e65924bdc1660b0f3ca69f",
+              "/password": "present"
+            }
+          }
+        ],
+        "source": {
+          "repo": "example/migrations",
+          "commit": "0123456789abcdef0123456789abcdef01234567",
+          "pr": 3
+        },
+        "describedBy": {
+          "provider": "example-gate",
+          "version": "1.0.0"
+        }
+      },
+      "itemDigests": [
+        "35b53ac5808ef0d30700d5d28a9cc45fff27a6848028c5ad90c3bbe693412214"
+      ],
+      "itemsRoot": "a5c055d5c2cd7402f0280534af8577bb36421afe70e04fe6f9b49ae3497a854b",
+      "factsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "root": "21e7a80d9d6f207a0da7916dfd628fe55b8535113c7d5973fdf0f24d5de3e818",
+      "proofs": [
+        {
+          "index": 0,
+          "size": 1,
+          "path": [],
+          "factsDigest": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        }
+      ]
     }
   ],
   "suite": "merkle/1"

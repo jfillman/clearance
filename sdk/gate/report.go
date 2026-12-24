@@ -46,7 +46,14 @@ type Report struct {
 	ChangeID    string
 	Detail      string
 	DetectedAt  time.Time
+	// Addresses name what the exception is about where it has no Kubernetes objects: Terraform addresses, or a
+	// readback's items (type/id, type/id#pointer). Sent as exception.addresses on DigestMismatch and UntracedApply
+	// (Drift takes its own); at most MaxAddresses.
+	Addresses []string
 }
+
+// MaxAddresses is the core's bound on an exception's addresses.
+const MaxAddresses = 4000
 
 // OutOfBand reports live objects with no grant, or a hash no grant lists.
 func (r *Runner) OutOfBand(ctx context.Context, rep Report, objects []ObjectRef) error {
@@ -76,7 +83,11 @@ func (r *Runner) UntracedApply(ctx context.Context, rep Report, actor string) er
 	if actor == "" {
 		return errors.New("gate: an untraced-apply exception names the actor")
 	}
-	return r.exception(ctx, rep, map[string]any{"kind": "untraced-apply", "actor": actor})
+	x := map[string]any{"kind": "untraced-apply", "actor": actor}
+	if err := addresses(x, rep.Addresses); err != nil {
+		return err
+	}
+	return r.exception(ctx, rep, x)
 }
 
 // DigestMismatch reports that what was applied is not what was cleared: rep.ChangeID names the change, expected and
@@ -85,7 +96,22 @@ func (r *Runner) DigestMismatch(ctx context.Context, rep Report, expected, obser
 	if rep.ChangeID == "" || expected == "" || observed == "" {
 		return errors.New("gate: a digest-mismatch exception names the change and the expected and observed digests")
 	}
-	return r.exception(ctx, rep, map[string]any{"kind": "digest-mismatch", "expected": expected, "observed": observed})
+	x := map[string]any{"kind": "digest-mismatch", "expected": expected, "observed": observed}
+	if err := addresses(x, rep.Addresses); err != nil {
+		return err
+	}
+	return r.exception(ctx, rep, x)
+}
+
+func addresses(x map[string]any, as []string) error {
+	if len(as) == 0 {
+		return nil
+	}
+	if len(as) > MaxAddresses {
+		return fmt.Errorf("gate: an exception names at most %d addresses", MaxAddresses)
+	}
+	x["addresses"] = append([]string(nil), as...)
+	return nil
 }
 
 func objectRefs(os []ObjectRef) []any {

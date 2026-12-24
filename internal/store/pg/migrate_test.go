@@ -126,7 +126,7 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 			strings.Contains(d, "clearance_verified_checkpoints") || strings.Contains(d, "clearance_chain_suspect") || strings.Contains(d, "clearance_evidence_outcome_of") || strings.Contains(d, "clearance_evidence_statement_issue") {
 			continue // migrations 2 to 6's own tables, key constraints and indexes
 		}
-		if !strings.Contains(d, "clearance_evidence_") || !isMapIndex(d) {
+		if !isMapIndex(d) { // a MapIndexes entry (on clearance_evidence, or clearance_changes_applied), built in the background
 			changed = append(changed, d)
 		}
 	}

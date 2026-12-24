@@ -143,6 +143,16 @@
               "type": "string",
               "minLength": 1,
               "description": "The item's content digest, bare hex sha256."
+            },
+            "values": {
+              "type": "string",
+              "minLength": 1,
+              "description": "SDK-11: a map of JSON pointer to the item's after-value of each field the kind declares (itemTypes[].values). Hashed on the runner (valueDigests); a null value is an absent field; map a sensitive field to the string \"present\", never to its value."
+            },
+            "before": {
+              "type": "string",
+              "minLength": 1,
+              "description": "SDK-11, readback.inventory dryRun only: the same map of the fields' values before the change (the dry run's current state)."
             }
           }
         },
@@ -160,6 +170,15 @@
           },
           "description": "Fact name to CEL over output: subject.facts, as the kind's subjectSchema declares them. bind is the gate's own (see bind)."
         }
+      }
+    },
+    "sensitive": {
+      "type": "array",
+      "maxItems": 256,
+      "description": "JSON pointers of the fields whose values are secrets (the pack's itemTypes[].values with sensitive: true), for every item type (SDK-11, experimental). For such a pointer, one under it or one that contains it, describe.map.values, describe.map.before and readback.map.values may give only the string present or null: anything else is refused before anything is sent.",
+      "items": {
+        "type": "string",
+        "pattern": "^/.*$"
       }
     },
     "redact": {
@@ -211,7 +230,84 @@
     },
     "readback": {
       "type": "object",
-      "description": "Reserved for readback after the apply (SDK-11). Not built: a configuration that sets it is refused."
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "map"
+      ],
+      "description": "SDK-11 (experimental): how the target is read back after the apply, to check it against what the cleared changes say: a command (never the apply) or a file, read as describe's output is, mapped in CEL to each item's type, id and values. Values are hashed on the runner.",
+      "oneOf": [
+        {
+          "required": [
+            "command"
+          ]
+        },
+        {
+          "required": [
+            "input"
+          ]
+        }
+      ],
+      "properties": {
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The program and its arguments, run without a shell in the configuration's directory; it must exit 0."
+        },
+        "input": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A file, relative to the configuration's directory, that is the readback's output."
+        },
+        "format": {
+          "enum": [
+            "json",
+            "yaml"
+          ],
+          "default": "json"
+        },
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "description": "CEL over output: the target's current items, one entry each."
+        },
+        "map": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id"
+          ],
+          "description": "CEL over entry and output.",
+          "properties": {
+            "type": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "values": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A map of JSON pointer to the field's current value, as describe.map.values maps after-values (a sensitive field to \"present\")."
+            }
+          }
+        },
+        "inventory": {
+          "enum": [
+            "hold",
+            "dryRun"
+          ],
+          "default": "hold",
+          "description": "Where the pre-apply state comes from: hold (hold runs the readback before registering; the readback covers the whole target) or dryRun (describe.map.before; only the described items are compared)."
+        }
+      }
     },
     "report": {
       "type": "object",

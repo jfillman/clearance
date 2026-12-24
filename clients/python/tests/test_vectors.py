@@ -35,8 +35,11 @@ def mth(leaves: list[bytes]) -> bytes:
 
 
 def item_digest(it: dict) -> bytes:
-    return sha256(canonical({"type": it["type"], "id": it["id"], "op": it["op"], "fields": it.get("fields", []),
-                             "attrs": it.get("attrs", {}), "hash": it.get("hash", "")}))
+    m = {"type": it["type"], "id": it["id"], "op": it["op"], "fields": it.get("fields", []),
+         "attrs": it.get("attrs", {}), "hash": it.get("hash", "")}
+    if it.get("valueDigests"):  # SDK-11: a seventh member only when non-empty
+        m["valueDigests"] = it["valueDigests"]
+    return sha256(canonical(m))
 
 
 def root_from_proof(leaf: bytes, index: int, size: int, path: list[bytes]) -> bytes:
