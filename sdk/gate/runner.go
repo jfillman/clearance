@@ -45,8 +45,9 @@ type Config struct {
 	Issuer string
 	// Outage is the gate's action per tier while the core is unreachable. It may only tighten the baseline
 	// (allow-and-record for tiers 0 and 1, hold for 2 and 3): allow-and-record for tier 2 or 3 is refused. A change's
-	// own outage action from the core tightens it again. With a pinned key or RequireToken every tier holds, and
-	// allow-and-record for any tier is refused: the tier is the core's word, which no token has signed yet.
+	// own outage action from the core tightens it again. With a pinned key or RequireToken every tier holds, unless
+	// the gate already holds a valid signed token for that exact change, and allow-and-record for any tier is refused:
+	// without the token the tier is only the core's word.
 	Outage map[int]OutageAction
 	// Now is the clock (tests); default time.Now.
 	Now func() time.Time
@@ -58,14 +59,15 @@ type Config struct {
 	// key, even one the core serves, fails with ErrUnpinnedKey. A pin also requires a token, as RequireToken does: a
 	// substituted core must not pass by sending none. With neither set the gate trusts the keys the core it calls
 	// serves. To rotate, pin the old and the new thumbprint, then drop the old. With either set, every tier holds while
-	// the core is unreachable (Outage).
+	// the core is unreachable, unless the gate already holds a valid signed token for that exact change (Outage).
 	TrustedKeys        []*ecdsa.PublicKey
 	TrustedThumbprints []string
 	// RequireToken says a cleared change may land only with a token that verifies (against the pin, when one is set;
 	// a pin implies RequireToken, and false does not undo that): no token, an unverifiable one or one from an unpinned
-	// key refuses, and every tier holds while the core is unreachable (Outage). Run and VerifyToken already refuse a cleared
-	// change without a verified token; a gate that can otherwise proceed on the change's state alone (a CLI gate on a
-	// core that has no signing key) reads this through Runner.RequireToken. Beta, SDK-19.
+	// key refuses, and every tier holds while the core is unreachable, unless the gate already holds a valid signed
+	// token for that exact change (Outage). Run and VerifyToken already refuse a cleared change without a verified
+	// token; a gate that can otherwise proceed on the change's state alone (a CLI gate on a core that has no signing
+	// key) reads this through Runner.RequireToken. Beta, SDK-19.
 	RequireToken bool
 }
 
@@ -112,7 +114,7 @@ func New(cfg Config) (*Runner, error) {
 		case base == OutageHold && a != OutageHold:
 			return nil, fmt.Errorf("gate: Outage[%d] may only tighten the baseline (hold)", t)
 		case require && a != OutageHold:
-			return nil, fmt.Errorf("gate: Outage[%d] is %q, but a pinned key or RequireToken holds every tier while the core is unreachable: set it to hold or leave it out", t, a)
+			return nil, fmt.Errorf("gate: Outage[%d] is %q, but a pinned key or RequireToken holds every tier while the core is unreachable, unless the gate already holds a valid signed token for that exact change: set it to hold or leave it out", t, a)
 		}
 		out[t] = a
 	}
@@ -289,10 +291,13 @@ func pause(ctx context.Context, n int) bool {
 // Run puts one change through: it sends what the outbox holds, describes the change, registers it, waits for the
 // core's decision, verifies the token of a cleared change and, when g is an Applier, applies it. While the core cannot
 // be reached it follows the outage rule: an unknown tier is held, and so is every tier of a gate that pins the core's
-// key or requires a token; any other known tier gets its OutageAction. A change allowed
-// under the rule is applied as a degraded Grant and a deploy.degraded allow report is put in the outbox; a held change
-// whose ctx ends while the core is still unreachable gets a deploy.degraded deny report. A held change returns
-// ErrNoDecision when ctx ends: nothing may land.
+// key or requires a token, unless it already holds a valid signed token for that exact change; any other known tier
+// gets its OutageAction. A gate holds such a token when the core answered with it before it went silent: Run then goes
+// ahead if the token verifies without the core (a key in TrustedKeys, or keys read in the last five minutes) and
+// refuses if it does not. A Runner keeps no token from one Run to the next. A change allowed under the rule is applied
+// as a degraded Grant and a deploy.degraded allow report is put in the outbox; a held change whose ctx ends while the
+// core is still unreachable gets a deploy.degraded deny report. A held change returns ErrNoDecision when ctx ends:
+// nothing may land.
 //
 // Before it returns, Run tries once more, for a few seconds and whether or not ctx has ended, to send what the outbox
 // holds (a deploy.degraded report of this run included); what it cannot send stays in OutboxDir, which must

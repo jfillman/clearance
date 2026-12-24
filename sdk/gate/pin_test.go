@@ -407,6 +407,75 @@ func TestAPinHoldsEveryTierInAnOutage(t *testing.T) {
 	}
 }
 
+// The core answers with the cleared change and its token, and then goes silent. A gate that pins the key or requires a
+// token goes ahead on the token it holds when the token verifies without the core, as a normal grant; when it does not
+// verify, or the key would have to be read from the silent core, nothing is applied.
+func TestAPinnedGateGoesAheadOnATokenItHolds(t *testing.T) {
+	core := coretest.Start(t, "", nil)
+	signer, err := token.LoadKeyFile(core.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := []*ecdsa.PublicKey{signer.Public()}
+	expired := func() time.Time { return time.Now().Add(25 * time.Hour) } // no token lives over 24 hours
+	for i, c := range []struct {
+		name string
+		cfg  Config
+		read bool  // the Runner read the core's keys before the outage
+		want error // nil: applied
+	}{
+		{"key file", Config{TrustedKeys: held}, false, nil},
+		{"thumbprint, its key read before", Config{TrustedThumbprints: []string{thumb(t, signer)}}, true, nil},
+		{"RequireToken, the keys read before", Config{RequireToken: true}, true, nil},
+		{"key file, the token expired", Config{TrustedKeys: held, Now: expired}, false, ErrExpired},
+		{"another key file", Config{TrustedKeys: []*ecdsa.PublicKey{newSigner(t).Public()}}, false, ErrUnpinnedKey},
+		{"thumbprint, its key never read", Config{TrustedThumbprints: []string{thumb(t, signer)}}, false, client.ErrCoreUnavailable},
+		{"RequireToken, the keys never read", Config{RequireToken: true}, false, client.ErrCoreUnavailable},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			proxy := coretest.NewProxy(t, core.URL)
+			r := outageRunner(t, proxy.URL, c.cfg)
+			if c.read {
+				if _, _, err := r.keys.get(ctxFor(t, 10*time.Second), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var silent atomic.Bool
+			var after atomic.Int32
+			proxy.Drop(func(r *http.Request) bool {
+				if silent.Load() {
+					after.Add(1)
+					return true
+				}
+				if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/clearances/") {
+					silent.Store(true) // this answer, with the token, is the last one
+				}
+				return false
+			})
+			g := tree(head(byte('1'+i)), "pass")
+			res, err := r.Run(ctxFor(t, 20*time.Second), g)
+			if !silent.Load() {
+				t.Fatalf("the core never answered with the token: %+v %v", res, err)
+			}
+			if c.want != nil {
+				if !errors.Is(err, c.want) || res == nil || res.Proceed || res.Grant != nil || g.applied.Load() != 0 {
+					t.Fatalf("want %v and nothing applied: %+v %v", c.want, res, err)
+				}
+				return
+			}
+			if err != nil || !res.Applied || g.grant.Degraded || g.grant.Claims == nil || g.grant.Claims.Clearance.ID != res.Change.ID {
+				t.Fatalf("%+v %+v %v", res, g.grant, err)
+			}
+			if n := after.Load(); n != 0 {
+				t.Fatalf("the gate needed the silent core %d times", n)
+			}
+		})
+	}
+	if recs := devRecords(t, core.URL, "deploy.degraded"); len(recs) != 0 {
+		t.Fatalf("a verified token is no degraded grant: %v", recs)
+	}
+}
+
 // The outage ends: the held change proceeds once the core answers again with a token the pinned key signed, and
 // nothing is applied before that.
 func TestAPinnedGateProceedsWhenTheCoreReturns(t *testing.T) {

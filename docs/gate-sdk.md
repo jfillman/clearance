@@ -4,12 +4,12 @@ brief: >-
   A deployment gate implements two methods, Describe and Provenance, and optionally Apply. The sdk/gate package
   does the rest with the core's own code: canonical hashing and merkle/1 roots held to the golden vectors,
   registering manifest-tree and terraform-plan changes, a resumable wait where a timeout is never a decision,
-  token and grant-feed verification against the core's keys, and sign-in with a service-account token or GitHub
-  Actions or GitLab CI OIDC. While the core is unreachable, a change of unknown tier is held, and a known tier gets
-  the stricter of the gate's tighten-only action and the change's own. Every deploy.exception and deploy.degraded
-  report goes through a durable outbox, replayed in order and de-duplicated by the core. sdk/gate/example is a
-  whole gate built from it, and sdk/gate/gatetest runs the conformance suite's gate role against a gate from go
-  test. The package is Beta.
+  token and grant-feed verification against the core's keys, and sign-in with a service-account token, GitHub
+  or GitLab OIDC. While the core is unreachable, a change of unknown tier is held, and a known tier gets
+  the stricter of the gate's tighten-only action and the change's own; a gate with a pinned key or a required token
+  holds every tier, unless it already holds a valid signed token for that exact change. Every deploy.exception and
+  deploy.degraded report goes through a durable, ordered outbox. sdk/gate/example is a whole gate, and
+  sdk/gate/gatetest runs the conformance suite's gate role from go test. The package is Beta.
 audience: [author]
 depth: 2
 component: sdk
@@ -48,7 +48,7 @@ verifier.
 | The token | `Runner.VerifyToken`: signature against `GET /v1/keys` (cached; refetched once for an unknown key id), issuer, expiry, the live nonce, the change id, commit, target, root and repository |
 | The grant feed | `Runner.VerifyFeed`: the core's feed verification (epoch, sequence, freshness) with the same keys ([gate.md](gate/release-records.md#the-signed-grant-feed-c-10-built)) |
 | Workload sign-in | `ServiceAccountToken`, `GitHubActionsToken`, `GitLabCIToken` |
-| The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier, or for every tier with a pin or `RequireToken` |
+| The outage rule | the client's outage policy, then the gate's action for a known tier and **hold** for an unknown tier, or for every tier with a pin or `RequireToken`, unless it already holds a valid signed token for that exact change |
 | Reports | `OutOfBand`, `Drift`, `UntracedApply`, `DigestMismatch` (`deploy.exception`) and `deploy.degraded`, through a durable outbox |
 
 ## A gate, end to end
@@ -119,12 +119,17 @@ start. When the core is still unreachable:
 | The gate knows | Action |
 | --- | --- |
 | no tier (the core never answered the registration) | **hold** |
-| any tier, and the gate pins the core's key or sets `RequireToken` | **hold**: the tier is the core's word, which no token has signed yet ([trust-model.md](gate/trust-model.md#when-the-core-does-not-answer)) |
+| any tier, and the gate pins the core's key or sets `RequireToken` | **hold**, unless it already holds a valid signed token for that exact change: without one the tier is only the core's word ([trust-model.md](gate/trust-model.md#when-the-core-does-not-answer)) |
 | the tier, with neither setting | the stricter of the gate's configured action for the tier (`Config.Outage`) and the change's own `outage` from the core |
 
 `Config.Outage` starts from the platform baseline (tiers 0 and 1 `allow-and-record`, tiers 2 and 3 `hold`) and may
 only tighten it: `allow-and-record` for tier 2 or 3 is refused by `New`, and so is `allow-and-record` for
 any tier beside a pin or `RequireToken`. An action the gate does not know holds.
+
+**A token already held.** The core can answer with a cleared change and its token and then go silent. `Run` goes ahead
+when that token verifies without the core: its key is in `Config.TrustedKeys`, or the Runner read the core's keys in the
+last five minutes. It is a normal `Grant`, not a degraded one. If the key would have to be read from the core, or the
+token has expired, `Run` returns the error and nothing lands. A Runner keeps no token from one `Run` to the next.
 
 Only a change the core has not refused may land under the rule: one it last said was `holding`, or `cleared` with the
 token not read yet. The tier is the one the core last gave: when it re-classified the change while it held, the new
