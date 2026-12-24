@@ -46,12 +46,22 @@ func ProtocolMethod(name string) bool {
 	case MethodInitialize, MethodPing, MethodToolsList:
 		return true
 	}
-	return len(name) <= 128 && notificationMethod.MatchString(name)
+	return len(name) <= MaxProtocolMethod && notificationMethod.MatchString(name)
 }
 
 // notificationMethod is notifications/ and one or more "/"-separated segments of letters, digits, "_" and "-" (the shape
 // of the spec's notifications/message, notifications/tools/list_changed, ...), at most 128 characters in all.
-var notificationMethod = regexp.MustCompile(`^notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
+var notificationMethod = regexp.MustCompile(`^` + notificationPattern + `$`)
+
+// notificationPattern is the shape of a notifications/* method (one or more /-separated segments).
+const notificationPattern = `notifications/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*`
+
+// MaxProtocolMethod is the longest MCP protocol method the core decides (ProtocolMethod).
+const MaxProtocolMethod = 128
+
+// ProtocolMethodPattern is ProtocolMethod as a regular expression (ECMA-262 and RE2 read it alike), for the published
+// request schema: the contract says in it which action names let a foreign request leave resource out.
+const ProtocolMethodPattern = `^(initialize|ping|tools/list|` + notificationPattern + `)$`
 
 // protocolSpec is the tool a protocol method is decided as: tier 0, no arguments, no cost. It is not registered, so it
 // is in no tool list and a native session cannot call it.
@@ -94,8 +104,8 @@ type SkippedRule struct {
 }
 
 // ForeignSkippedRules are the rules the foreign profile does not evaluate, in rule order, with their names from the
-// policy in force.
-func ForeignSkippedRules(e *Engine) []SkippedRule {
+// policy given.
+func ForeignSkippedRules(e interface{ Rules() []Rule }) []SkippedRule {
 	names := map[string]string{}
 	for _, r := range e.Rules() {
 		names[r.ID] = r.Name
@@ -111,10 +121,10 @@ func ForeignSkippedRules(e *Engine) []SkippedRule {
 // not know is ignored (a gateway's mapping sends what it has), and what the core needs it reads from
 // action.properties or, for a gateway whose mapping puts it there, context.
 type ForeignRequest struct {
-	Subject  ForeignEntity `json:"subject"`
-	Action   ForeignAction `json:"action"`
-	Resource ForeignEntity `json:"resource"`
-	Context  ForeignArgs   `json:"context"`
+	Subject  ForeignSubject `json:"subject" contract:"required"`
+	Action   ForeignAction  `json:"action" contract:"required"`
+	Resource ForeignEntity  `json:"resource"`
+	Context  ForeignArgs    `json:"context"`
 
 	// Args is the call's arguments (a JSON object, nil when the gateway sent none) and ArgsTruncated says the
 	// gateway sent only part of them. Set by DecodeForeign.
@@ -130,7 +140,18 @@ type ForeignRequest struct {
 // is not recorded (the decision is unaffected: the field is evidence and feeds nothing).
 const MaxGatewayClaim = 512
 
-// ForeignEntity is a subject or a resource: a type, which the core does not need, and an id.
+// ForeignSubject is the subject: a type, which the core does not need, and the agent's id, which it requires. The
+// `contract` tags are what the published request schema (GW-8) says is required: DecodeForeign's own checks, in the
+// contract, so TestForeignSchemaAgreesWithTheParser can hold the two together. A foreign request's members are all
+// optional for the schema except those tagged, and every one that is not required may be null (encoding/json reads a
+// null as absent).
+type ForeignSubject struct {
+	Type string `json:"type"`
+	ID   string `json:"id" contract:"required,nonempty"`
+}
+
+// ForeignEntity is a resource: a type, which the core does not need, and an id (required unless the action is an MCP
+// protocol method: the schema says so on the request, not here).
 type ForeignEntity struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
@@ -138,13 +159,13 @@ type ForeignEntity struct {
 
 // ForeignAction is the action: its name, and optionally the call's arguments.
 type ForeignAction struct {
-	Name       string      `json:"name"`
+	Name       string      `json:"name" contract:"required,nonempty"`
 	Properties ForeignArgs `json:"properties"`
 }
 
 // ForeignArgs is where the arguments, and whether they are all there, may be sent.
 type ForeignArgs struct {
-	Args          json.RawMessage `json:"args"`
+	Args          json.RawMessage `json:"args" contract:"object"`
 	ArgsTruncated *bool           `json:"args_truncated"`
 	// Gateway is context.gateway: the identity of the calling gateway as it says it (only context carries it).
 	Gateway json.RawMessage `json:"gateway"`
@@ -262,8 +283,8 @@ func NeedsArguments(spec *ToolSpec) bool {
 // CEL expressions over the call, and `args` is in scope for all three, so which tools they can apply to is not known
 // without running them: ReadsArguments says whether any loaded bundle has one, and a truncated foreign call is then
 // refused for every tool (fail closed).
-func (e *Engine) ReadsArguments() bool {
-	for _, cb := range e.get().b.bundles {
+func (e *engine) ReadsArguments() bool {
+	for _, cb := range e.b.bundles {
 		if len(cb.argChecks) > 0 || len(cb.vars) > 0 || cb.app != nil {
 			return true
 		}

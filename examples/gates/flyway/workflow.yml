@@ -1,0 +1,28 @@
+# An example job: put a Flyway migration behind Clearance. Copy it to .github/workflows/ and pin the action to a
+# release's commit SHA (<owner>/clearance/gate@<sha> # vX.Y.Z). FLYWAY_URL, FLYWAY_USER and FLYWAY_PASSWORD come
+# from the environment's secrets; the gate never sends them.
+name: migrate
+on:
+  push:
+    branches: [main]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: prod
+    env:
+      FLYWAY_URL: ${{ secrets.FLYWAY_URL }}
+      FLYWAY_USER: ${{ secrets.FLYWAY_USER }}
+      FLYWAY_PASSWORD: ${{ secrets.FLYWAY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # Install Flyway here (your image or a setup step).
+      - uses: OWNER/clearance/gate@COMMIT_SHA # vX.Y.Z
+        with:
+          step: run
+          url: ${{ vars.CLEARANCE_URL }}
+          config: db/gate.yaml
+          apply: flyway migrate -locations=filesystem:migrations
+          args: --check ci=pass

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -695,6 +696,55 @@ func (v view) latestConfig(principal string) (store.Record, error) {
 		if r["tool"] == "deploy.config" && r["principal"] == principal {
 			return r, nil
 		}
+	}
+	return nil, store.ErrNotFound
+}
+
+func (s *Store) LatestModel(ctx context.Context, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
+	v, err := s.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestModel(app, env, cluster, object, except)
+}
+
+func (t *tx) LatestModel(ctx context.Context, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
+	v, err := t.view()
+	if err != nil {
+		return nil, err
+	}
+	return v.latestModel(app, env, cluster, object, except)
+}
+
+// latestModel mirrors the Postgres read: the target's newest store.LatestModelWindow registration records with
+// serving_models are the window, and the object is matched among them only.
+func (v view) latestModel(app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
+	seen := 0
+	for i := len(v.records) - 1; i >= 0 && seen < store.LatestModelWindow; i-- {
+		r := decode(v.records[i])
+		if r["tool"] != "deploy.request" && r["tool"] != "deploy.recorded" {
+			continue
+		}
+		if _, ok := r["serving_models"]; !ok {
+			continue
+		}
+		c, _ := r["change"].(map[string]any)
+		if c["app"] != app || c["env"] != env || c["cluster"] != cluster {
+			continue
+		}
+		seen++ // in the window, whatever else it is
+		models, _ := r["serving_models"].([]any)
+		if !slices.ContainsFunc(models, object.Names) {
+			continue
+		}
+		// a pushed commit's (target repo@head; a pull request's is repo#pr@head), and not denied
+		if target, _ := r["target"].(string); strings.Contains(target, "#") {
+			continue
+		}
+		if c["state"] == "denied" || c["id"] == except {
+			continue
+		}
+		return r, nil
 	}
 	return nil, store.ErrNotFound
 }

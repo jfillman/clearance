@@ -53,6 +53,11 @@ web:
   issuer: https://idp.example.test
   clientSecret:
     existingSecret: clearance-web-client
+  # With the core https-only (tls.enabled true, tls.plainHttp false), the web UI calls the core and the api over https and
+  # needs the CA that signed their certificates: a ConfigMap in this namespace holding it under caKey (docs/tls.md).
+  # tls:
+  #   caConfigMap: clearance-ca
+  #   caKey: ca.crt
 
 # Exposure: an OpenShift Route for the people's web UI and one for the core (the repo-server reaches the core in the
 # cluster, so the core's Route is only for CI callers; leave it off if you have none).
@@ -71,6 +76,11 @@ networkPolicy:
     from:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: openshift-gitops}}
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
+      # The PreSync wait Job runs in each application's destination namespace and polls the core, so it must reach the core
+      # from any namespace. This peer is reachability only: the core still authenticates the Job's projected token. The label
+      # key follows `productDomain` (`<productDomain>/injected`); change it if you use another domain.
+      - namespaceSelector: {}
+        podSelector: {matchLabels: {clearancehq.dev/injected: wait}}
   api:
     from:
       - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: clearance}}
