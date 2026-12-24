@@ -25,7 +25,7 @@ const APIVersion = "v1"
 
 // ContractVersion is the contract's info.version: the minor moves with each additive change, the major with a
 // breaking one (that is /v2). 1.0.0 was the pre-OpenAPI document of v0.27.0 to v0.30.x.
-const ContractVersion = "1.1.0"
+const ContractVersion = "1.2.0"
 
 // ContractNotes is the contract's note on where writes go.
 const ContractNotes = "GET only. clearance-api reads what the Clearance core committed. Writes go to the core " +
