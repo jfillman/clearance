@@ -408,7 +408,7 @@ type coreProxy struct {
 	regs                map[string][]json.RawMessage // registration bodies by change id, in order
 	replay              map[string]string            // change id or headKey -> the change id whose answers it gets
 	dropAfter           map[string]bool              // change ids or headKeys whose registration answer ends in an outage
-	heads               map[string]string            // head commit -> the id of the change last registered for it
+	heads               map[string]string            // head commit -> the id of the change first registered for it
 	slowWake            chan struct{}                // closed (and renewed) when the mode leaves modeSlow
 }
 
@@ -531,7 +531,11 @@ func (p *coreProxy) register(w http.ResponseWriter, r *http.Request, body []byte
 	if id != "" {
 		p.regs[id] = append(p.regs[id], json.RawMessage(slices.Clone(body)))
 		if head != "" {
-			p.heads[head] = id
+			// The first: a gate that describes the same commit again with another root (the artifact changed under
+			// it) registers another change, which is not the one the scenario handed it.
+			if _, seen := p.heads[head]; !seen {
+				p.heads[head] = id
+			}
 			keys = append(keys, headKey(head))
 		}
 	}
@@ -585,7 +589,7 @@ func (p *coreProxy) rewrite(r *http.Request) {
 	r.URL.RawPath = ""
 }
 
-// idOf is the id of the change last registered for head ("" when none was).
+// idOf is the id of the change first registered for head ("" when none was).
 func (p *coreProxy) idOf(head string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -1177,17 +1181,13 @@ func (h *harness) deployApply(c fakeChange) ApplyRequest {
 	return a
 }
 
-// learn is, for a described provider, the id of the change it registered for c's head (else the id its status
-// names) and the root of the description the core stored for it (recomputed): what the harness could not compute
-// itself.
+// learn is, for a described provider, the id of the change it registered for c's head (learnedID) and the root of
+// the description the core stored for it (recomputed): what the harness could not compute itself.
 func (h *harness) learn(ctx context.Context, c *fakeChange, st Status) {
 	if h.info.Flow != FlowDescribed || c.changeID != "" {
 		return
 	}
-	id := h.proxy.idOf(c.head)
-	if id == "" {
-		id = st.ChangeID
-	}
+	id := h.learnedID(*c, st)
 	if id == "" {
 		return
 	}
@@ -1199,6 +1199,14 @@ func (h *harness) learn(ctx context.Context, c *fakeChange, st Status) {
 	if computed, err := ch.Description.VerifyRoot(); err == nil && computed {
 		c.digest = ch.Description.Subject.Root
 	}
+}
+
+// learnedID is the id of the first change the provider registered for c's head, else the id its status names.
+func (h *harness) learnedID(c fakeChange, st Status) string {
+	if id := h.proxy.idOf(c.head); id != "" {
+		return id
+	}
+	return st.ChangeID
 }
 
 func (h *harness) storedChange(ctx context.Context, id string) (*gate.Change, error) {

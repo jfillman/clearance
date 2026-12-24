@@ -4,8 +4,11 @@ package conformance
 // these are the parts a run's outcome alone does not show.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -162,5 +165,67 @@ func TestKindRegistration(t *testing.T) {
 	h.kind.Tests = nil
 	if c := h.changeAt("gt-z", 9, 2); c.regErr == nil {
 		t.Fatal("no fixture of tier 2, no error")
+	}
+}
+
+// TestLearnFirstRegistration: a gate that describes the same commit again with another root (its bound files changed
+// under it, as in gate.changed-digest-refused and gate.outcome-mismatch) registers a second change for the head; the
+// harness keeps the change it handed the gate, the first one registered.
+func TestLearnFirstRegistration(t *testing.T) {
+	opt := Options{Role: RoleGate, Kind: helmKind, KindPacks: helmPack(t, nil)}
+	opt.defaults()
+	k, err := loadPackKind(context.Background(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{opt: opt, kind: k, info: Info{Name: "helm-ci", Version: "1", Flow: FlowDescribed}}
+	h.proxy = &coreProxy{next: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+		regs: map[string][]json.RawMessage{}, replay: map[string]string{}, dropAfter: map[string]bool{},
+		heads: map[string]string{}}
+	first := h.changeAt("gt-redescribed", 13, 2)
+	again := h.changeAt("gt-redescribed", 13, 3) // the same commit, described again: other items, another root
+	if first.head != again.head || first.regID == again.regID || first.regErr != nil || again.regErr != nil {
+		t.Fatalf("%s %s %v %v", first.regID, again.regID, first.regErr, again.regErr)
+	}
+	for _, body := range []json.RawMessage{first.reg, again.reg} {
+		r := httptest.NewRequest(http.MethodPost, "/v1/clearances", bytes.NewReader(body))
+		h.proxy.register(httptest.NewRecorder(), r, body)
+	}
+	if got := h.learnedID(first, Status{ChangeID: again.regID}); got != first.regID {
+		t.Fatalf("learned %s, want the first registration %s (the second is %s)", got, first.regID, again.regID)
+	}
+	if got := len(h.proxy.registrations(again.regID)); got != 1 {
+		t.Fatalf("%d registrations of the second change", got)
+	}
+	// Nothing registered for a head: the provider's status names the change.
+	if got := h.learnedID(h.changeAt("gt-unseen", 14, 2), Status{ChangeID: "ch-0123456789abcdef"}); got != "ch-0123456789abcdef" {
+		t.Fatalf("learned %q", got)
+	}
+}
+
+// TestPackKindUntrusted: the run loads a pack only as the core does. An unsigned pack, or one signed by a key the
+// run's signers do not list, is a run that cannot start.
+func TestPackKindUntrusted(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "examples", "gates", "helm", "pack.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, other := kindstest.NewKey(t), kindstest.NewKey(t)
+	dir := t.TempDir()
+	signers, err := kinds.ParseSigners(`[{"publicKeyFile": ` + strconv.Quote(kindstest.Write(t, dir, "signer.pem", listed.PEM)) + `}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, path := range map[string]string{
+		"unsigned":           kindstest.WritePack(t, t.TempDir(), "helm.json", raw, nil),
+		"an unlisted signer": kindstest.WritePack(t, t.TempDir(), "helm.json", raw, other.Sign(t, raw)),
+		"a pack changed after it was signed": kindstest.WritePack(t, t.TempDir(), "helm.json",
+			[]byte(strings.Replace(string(raw), `"defaultTier": 1`, `"defaultTier": 2`, 1)), listed.Sign(t, raw)),
+	} {
+		cfg := packs.Config{Entries: []string{path}, Signers: signers}
+		rep, err := Run(context.Background(), Options{Provider: "http://127.0.0.1:1", Role: RoleGate, Kind: helmKind, KindPacks: cfg})
+		if err == nil || rep != nil || !strings.Contains(err.Error(), "the kind packs") {
+			t.Errorf("%s: %v %v", name, rep, err)
+		}
 	}
 }
