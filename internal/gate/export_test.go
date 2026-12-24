@@ -5,7 +5,7 @@ import (
 	"github.com/jfillman/clearance/internal/kinds"
 )
 
-// PlanTierForTest is the Go Terraform tier of a plan's description in a protected workspace (planTier), as
+// PlanTierForTest is the core's Terraform tier of a plan's description in a protected workspace (planTier), as
 // classification gives it: SDK-13's property test compares the rule rows with it.
 func PlanTierForTest(d *describe.Description, pol Policy) int {
 	targeted, _ := d.Subject.Facts["targeted"].(bool)

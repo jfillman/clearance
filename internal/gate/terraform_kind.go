@@ -64,6 +64,9 @@ var planBaseline = sync.OnceValue(func() *planRules {
 	if err != nil {
 		panic(fmt.Sprintf("gate: the embedded terraform-plan kind: %v", err))
 	}
+	if len(k.Rows) > 0 { // planKind and DefaultTerraformTier3 read itemRules: a row would keep its baseline under any policy
+		panic("gate: the embedded terraform-plan kind has rows: its rules are itemRules and changeRules")
+	}
 	tags, err := tagFieldsOf(k.Kind)
 	if err != nil {
 		panic(fmt.Sprintf("gate: the embedded terraform-plan kind: %v", err))

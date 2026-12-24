@@ -2,7 +2,8 @@ package gate_test
 
 // SDK-13 Done when 1: the Terraform tier table written as rule rows gives the same tiers as the same table written
 // in CEL, on every fixture (the tier-table cases, the recorded plans in testdata, and generated plans), and both give
-// the tiers of the core's Go table (planTier).
+// the tiers planTier gives (the embedded kind's rules, SDK-6) and those of the Go table before SDK-6 (legacyPlanTier,
+// terraform_pack_test.go).
 
 import (
 	"encoding/json"
@@ -28,7 +29,7 @@ func terraformCELKind(t *testing.T, p gate.Policy) *kinds.Compiled {
 		t.Fatal(err)
 	}
 	k := b.Kind
-	k.Builtin = false
+	k.Tests = nil // the embedded kind's fixtures are for its own rules
 	three := func(n int) *int { return &n }
 	k.ItemRules = []kinds.ItemRule{
 		{Name: "tf:destroy", When: `item.op == "delete"`, Tier: three(3)},
@@ -199,7 +200,10 @@ func TestTheTerraformRowsAreTheCELAndTheGo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if goTier := gate.PlanTierForTest(d, pol); core != goTier {
+		if kindTier := gate.PlanTierForTest(d, pol); core != kindTier {
+			t.Fatalf("%s: the rows give tier %d in the core, the embedded kind %d (%v)", f.name, core, kindTier, er.Rules())
+		}
+		if _, goTier := legacyPlanTier(d, true, f.targeted, pol, nil); core != goTier {
 			t.Fatalf("%s: the rows give tier %d in the core, the Go table %d (%v)", f.name, core, goTier, er.Rules())
 		}
 		tiers[core]++
@@ -212,8 +216,8 @@ func TestTheTerraformRowsAreTheCELAndTheGo(t *testing.T) {
 	}
 }
 
-// A GatePolicy that sets its own TFTier3Types, TFTagFields or TFTier2Types gets rows with exactly that effect (what
-// SDK-6 relies on to keep an operator's config).
+// A GatePolicy that sets its own TFTier3Types, TFTagFields or TFTier2Types gets rows with exactly that effect, the
+// effect planKind gives the embedded kind.
 func TestTerraformRowsFollowThePolicy(t *testing.T) {
 	pol := baseline
 	pol.TFTier3Types = []gate.TypeRule{{Category: "storage", Types: []string{"aws_s3_*", "google_storage_*"}}}
@@ -229,7 +233,10 @@ func TestTerraformRowsFollowThePolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if goTier := gate.PlanTierForTest(d, pol); core != goTier {
+		if kindTier := gate.PlanTierForTest(d, pol); core != kindTier {
+			t.Fatalf("%s: rows %d, the policy's kind %d", f.name, core, kindTier)
+		}
+		if _, goTier := legacyPlanTier(d, true, f.targeted, pol, nil); core != goTier {
 			t.Fatalf("%s: rows %d, Go %d", f.name, core, goTier)
 		}
 	}

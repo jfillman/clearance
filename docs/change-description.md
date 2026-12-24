@@ -298,16 +298,17 @@ must hold, and gives either a `tier` or a `raise` with an optional `floor`:
   `has(item.fields) && size(item.fields) > 0 && allUnder(item.fields, [...])`; a fact becomes
   `has(change.subject.facts) && "k" in change.subject.facts && change.subject.facts["k"] == v`), then checks it as any
   rule: names unique across rows and rules, classes from `opclass.json`, the CEL compiles. A kind may have rows and
-  CEL rules side by side. A built-in kind has no rows, as it has no rules.
+  CEL rules side by side. A `builtin` kind (`manifest-tree`) has no rows, as it has no rules.
 - **`clearance kinds fmt <pack.json>`** prints the pack with every rule that can be a row written as one. A rule
   becomes a row only when the row compiles to the rule's own CEL (compared as parsed CEL), so `fmt` never changes
   what a kind decides; any other rule stays CEL.
 - **`clearance kinds explain <pack.json> --table`** prints the kind's rules as a Markdown table of item type, op,
   tier and why, a rule that is not a row with its CEL, then the default tier and the core's tier 1 for a change with no
   items. `clearance kinds explain terraform-plan --table` prints the Terraform baseline as rows
-  (`gate.TerraformRows`, from the `GatePolicy`'s `TFTier3Types`, `TFTagFields` and `TFTier2Types`). The built-in kind
-  is still tiered by the core's Go until SDK-6; a property test (`TestTheTerraformRowsAreTheCELAndTheGo`) checks that
-  the rows, the same table written in CEL, and the Go give the same tiers on every fixture.
+  (`gate.TerraformRows`, from the `GatePolicy`'s `TFTier3Types`, `TFTagFields` and `TFTier2Types`). The rows
+  are the table as a reviewer reads it; a plan is tiered by the embedded kind's CEL rules (SDK-6), which also read the
+  fact `protected`. A property test (`TestTheTerraformRowsAreTheCELAndTheGo`) checks that the rows, the same table
+  written in CEL, the embedded kind and the Go table it replaced give the same tiers on every fixture.
 
 **Mapping presets** (`internal/kinds/presets`, experimental) read the common shapes of a tool's dry-run output into
 items, so a gate config's `map:` is usually one line:

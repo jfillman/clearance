@@ -14,7 +14,8 @@ import (
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
-// ErrBuiltin is Evaluate's answer for a built-in kind: its tiers are the core's Go (internal/gate), not rules.
+// ErrBuiltin is Evaluate's answer for a kind that says builtin (manifest-tree): its tiers are the core's Go
+// (internal/gate), not rules. terraform-plan has rules, and evaluates (SDK-6).
 var ErrBuiltin = errors.New("a built-in kind's tiers are the core's code, not rules")
 
 // Firing is one rule that fired: the rule, what it fired on (an item's type and id, or "the change"), the tier it
@@ -89,7 +90,7 @@ func (e *Evaluation) Classes() []string {
 // Evaluate tiers a description by the kind's rules. The description must bind (Bind, DG-UNBOUND otherwise) and
 // satisfy every consistency check (DG-CONSISTENCY, with the check's message). A rule that errors at run time, or
 // returns something that is not a boolean, fires at tier 3. This is the rules alone: the repository's overrides and
-// the core's invariants run after it, in the core. A built-in kind is ErrBuiltin.
+// the core's invariants run after it, in the core. A builtin kind (manifest-tree) is ErrBuiltin.
 func (c *Compiled) Evaluate(d *describe.Description) (*Evaluation, error) {
 	if c.Builtin {
 		return nil, ErrBuiltin
@@ -233,7 +234,7 @@ func (r TestResult) OK() bool { return r.Problem == "" }
 
 // RunTests runs the kind's fixture tests. A fixture that expects a refusal must be refused with that code (by the
 // description's own checks, Bind or a consistency rule); one that expects a tier must tier exactly so, and when it
-// names rules, with exactly those rules firing. A built-in kind's tiers are the core's code: its fixtures that
+// names rules, with exactly those rules firing. A builtin kind's tiers are the core's code: its fixtures that
 // expect a tier cannot be run here and are reported as such.
 func (c *Compiled) RunTests() []TestResult {
 	out := make([]TestResult, 0, len(c.Tests))
