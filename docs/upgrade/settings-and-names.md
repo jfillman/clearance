@@ -72,6 +72,12 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
+Migration 7 (`sync-stream-readers`, release 0.77.0) is an expand migration: one nullable column, `clearance_sync_streams.readers`,
+the read-only callers of a mirrored stream ([sync.md](../sync.md#registering-a-stream)). A core of the release before runs on the new
+schema, so rolling back works, but it ignores the list: a reader gets `403`, and a `PUT` that has `readers` is `400`. **A `PUT`
+without it, on the older core, leaves the stored list alone, so after the upgrade the old readers have access again.** Send each
+registration again after upgrading if a reader was meant to be removed.
+
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
 The same release moves the chart's platform-specific defaults out of the chart (OS-10, a breaking change): an install that

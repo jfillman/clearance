@@ -338,7 +338,7 @@ func (s *Server) statement(ctx context.Context, v *Viewer, scope string, from, t
 
 // statementWithin is statement with the window's Store.SeqBounds already read. The floor bounds the six paged reads, all of
 // records with ts >= from, and the ceiling those that end at to (an assessment, a resolution or a verification may come
-// later). HealthBefore reads the time before the window and is not bounded.
+// later). HealthBefore reads the time before the window, bounded above by its own seq ceiling at from (see there).
 func (s *Server) statementWithin(ctx context.Context, v *Viewer, scope string, from, to, now time.Time, seq *SeqBounds) (observe.Statement, error) {
 	var err error
 	base := EvidenceFilter{Scope: scope, Outcomes: OutcomesInclude, Seq: seq}

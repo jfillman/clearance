@@ -87,9 +87,10 @@ var EvidenceRoles = append(slices.Clone(PersonRoles), RoleSessionReader)
 //	          only), redacted like a person's view but whole-scope, and no token (G5: a notification service reads who
 //	          waits on whom without naming each person); no evidence record, no change by id, no clearance token
 //	observer  CLEARANCE_API_OBSERVATION_READERS: coverage, observations, observation health and exceptions, whole scope; nothing else
-//	session-reader  CLEARANCE_API_SESSION_READERS: the evidence records of the tasks whose first session.open record has this
-//	          principal as its verified caller (every session spawned under the task included); a record with no task_id
-//	          (a refused open, a call with no live session) is not visible; the list, by seq and the counts, nothing else
+//	session-reader  CLEARANCE_API_SESSION_READERS: the evidence records that name this principal as their verified caller, in
+//	          the tasks a session.open with the same caller opened (every session spawned under the task included): a task
+//	          is (caller, task_id). A record with no task_id (a refused open, a call with no live session) is not visible;
+//	          the list, by seq and the counts, nothing else
 //	feed      CLEARANCE_API_FEED_READERS: the changes on its clusters, with their tokens (the grant feed); nothing else
 type Viewer struct {
 	Role   string

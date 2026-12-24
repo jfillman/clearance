@@ -27,6 +27,7 @@ type memStream struct {
 
 func cloneMeta(m store.SyncStream) store.SyncStream {
 	m.VKeys, m.Principals = slices.Clone(m.VKeys), slices.Clone(m.Principals)
+	m.Readers = slices.Clone(m.Readers)
 	m.AnchorFrontier, m.Frontier = slices.Clone(m.AnchorFrontier), slices.Clone(m.Frontier)
 	return m
 }
@@ -320,7 +321,7 @@ func (t *tx) RegisterSyncStream(ctx context.Context, s store.SyncStream) error {
 	return nil
 }
 
-func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals []string) error {
+func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals, readers []string) error {
 	if err := t.lock(); err != nil {
 		return err
 	}
@@ -329,7 +330,7 @@ func (t *tx) ReplaceSyncRegistration(ctx context.Context, id string, vkeys, prin
 	if err != nil {
 		return err
 	}
-	m.meta.VKeys, m.meta.Principals = slices.Clone(vkeys), slices.Clone(principals)
+	m.meta.VKeys, m.meta.Principals, m.meta.Readers = slices.Clone(vkeys), slices.Clone(principals), slices.Clone(readers)
 	return nil
 }
 

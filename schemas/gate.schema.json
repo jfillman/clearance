@@ -107,44 +107,172 @@
           "description": "CEL over output: the list of entries, one per item."
         },
         "map": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "id",
-            "op"
-          ],
-          "description": "CEL over entry (one element of items) and output: each member of the item.",
-          "properties": {
-            "type": {
-              "type": "string",
-              "minLength": 1
+          "description": "How each entry becomes an item: CEL for each member, or a mapping preset.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "id",
+                "op"
+              ],
+              "description": "CEL over entry (one element of items) and output: each member of the item.",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "op": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "create, update, delete or replace."
+                },
+                "fields": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A list of JSON pointers."
+                },
+                "attrs": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A map, checked against the kind's attrs schema by the core."
+                },
+                "hash": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The item's content digest, bare hex sha256."
+                }
+              }
             },
-            "id": {
-              "type": "string",
-              "minLength": 1
-            },
-            "op": {
-              "type": "string",
-              "minLength": 1,
-              "description": "create, update, delete or replace."
-            },
-            "fields": {
-              "type": "string",
-              "minLength": 1,
-              "description": "A list of JSON pointers."
-            },
-            "attrs": {
-              "type": "string",
-              "minLength": 1,
-              "description": "A map, checked against the kind's attrs schema by the core."
-            },
-            "hash": {
-              "type": "string",
-              "minLength": 1,
-              "description": "The item's content digest, bare hex sha256."
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "preset"
+              ],
+              "description": "A mapping preset (SDK-13, experimental; internal/kinds/presets): a common output shape read without CEL. It reads names, never values, and refuses an action it does not know.",
+              "properties": {
+                "preset": {
+                  "enum": [
+                    "operations",
+                    "diff"
+                  ]
+                },
+                "type": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The members (a dotted path reads a nested one) whose values, joined with /, are the item's type. Default [type]."
+                },
+                "id": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "The members whose values, joined with /, are the item's id; an absent or empty one is left out. Default [id]."
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "operations: the member naming each entry's action (added, modified, removed and the like). Default action."
+                },
+                "op": {
+                  "enum": [
+                    "create",
+                    "update",
+                    "delete",
+                    "replace"
+                  ],
+                  "description": "operations: the op of every entry, instead of an action member."
+                },
+                "where": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Only the entries whose member (a string, a number or a boolean) equals the value: text for text, a number by its value. An entry without the member is an error."
+                },
+                "before": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "diff: the member holding the entry before. Default before."
+                },
+                "after": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "diff: the member holding the entry after. Default after."
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "preset": {
+                        "const": "diff"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "action"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "op"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "preset": {
+                        "const": "operations"
+                      }
+                    }
+                  },
+                  "then": {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "before"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "after"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "action",
+                            "op"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
             }
-          }
+          ]
         },
         "facts": {
           "type": "object",

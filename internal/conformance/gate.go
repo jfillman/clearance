@@ -28,10 +28,17 @@ const (
 	OutageAllowAndRecord = gate.OutageAllow
 )
 
-// flowKind is the subject kind a flow puts through.
-func flowKind(flow string) string {
-	if flow == FlowTerraformPlan {
+// flowKind is the subject kind a flow puts through, for a run of kind. The described flow puts through a kind of a
+// pack (SDK-17): kind, when it is not built in, else none ("").
+func flowKind(flow, kind string) string {
+	switch flow {
+	case FlowTerraformPlan:
 		return kinds.TerraformPlan
+	case FlowDescribed:
+		if _, builtin := kinds.BuiltinNames[kind]; builtin {
+			return ""
+		}
+		return kind
 	}
 	return kinds.ManifestTree
 }
@@ -40,15 +47,19 @@ func flowKind(flow string) string {
 // table names tiers 0 to 3 and the two actions. Whether the table only tightens the baseline is
 // gate.outage-known-tier's to say.
 func checkGateInfo(info Info, kind string) error {
+	want := flowKind(info.Flow, kind)
+	if want == "" {
+		return fmt.Errorf("a %q flow puts a kind of a pack through, not the built-in %s", info.Flow, kind)
+	}
 	ks := info.Kinds
 	if len(ks) == 0 {
-		ks = []string{flowKind(info.Flow)}
+		ks = []string{want}
 	}
 	if !slices.Contains(ks, kind) {
 		return fmt.Errorf("the gate puts through %v, not %s", ks, kind)
 	}
-	if flowKind(info.Flow) != kind {
-		return fmt.Errorf("a %q flow puts %s changes through, not %s", info.Flow, flowKind(info.Flow), kind)
+	if want != kind {
+		return fmt.Errorf("a %q flow puts %s changes through, not %s", info.Flow, want, kind)
 	}
 	for k, v := range info.Outage {
 		if t, err := strconv.Atoi(k); err != nil || t < 0 || t > 3 || strconv.Itoa(t) != k {
@@ -89,6 +100,110 @@ func (h *harness) gateRole(ctx context.Context) {
 	owed := h.gateOutageKnown(ctx)
 	h.gateDegraded(ctx, owed)
 	h.gateRedaction(ctx)
+	h.gateRegisteredKind()
+}
+
+// gateRegisteredKind fails gate.describe-deterministic when a change the gate registered in the run is not of the pack
+// kind and version under test: the report names that kind, and every other assertion took the gate's word for it.
+func (h *harness) gateRegisteredKind() {
+	a := h.rep.Get("gate.describe-deterministic")
+	if h.kind == nil || a == nil {
+		return
+	}
+	if other := h.otherKinds(); len(other) > 0 {
+		a.Pass = false
+		a.Detail += fmt.Sprintf("; the gate also registered changes of %s, and the run tests %s version %d",
+			strings.Join(other, ", "), h.kind.Name, h.kind.Version)
+	}
+}
+
+// otherKinds are the kinds, with their versions, of the described changes the gate registered that are not the run's.
+func (h *harness) otherKinds() []string {
+	var out []string
+	for _, raw := range h.proxy.allRegistrations() {
+		req, err := parseChange(raw)
+		if err != nil {
+			continue // the core refused it
+		}
+		k := "a change with no description"
+		if d := req.Description; d != nil {
+			if d.Subject.Kind == h.kind.Name && d.Subject.Version == h.kind.Version {
+				continue
+			}
+			k = fmt.Sprintf("%s version %d", d.Subject.Kind, d.Subject.Version)
+		}
+		if !slices.Contains(out, k) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// tierZero says whether the run's pack kind can tier a change 0: only an item rule of tier 0 can, written in CEL or
+// as a row of the kind's table (a kind's default
+// tier is 1 to 3, and a change rule only raises). A built-in kind's run has no pack kind.
+func (h *harness) tierZero() bool {
+	if h.kind == nil {
+		return false
+	}
+	items, _ := h.kind.Rules() // with those its rows compile to
+	for _, r := range items {
+		if r.Tier != nil && *r.Tier == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// describedTier is the tier a described change is asked to come to: tier, except that a change meant to clear by
+// policy at tier 0 comes to 1 when the kind has no tier 0 (both clear by policy when the checks pass). Outside the
+// gate role a described change is 2 (held) or 1 (cleared by policy).
+func (h *harness) describedTier(tier int) int {
+	if tier == 0 && !h.tierZero() {
+		return 1
+	}
+	if h.kind == nil && tier > 2 {
+		return 2
+	}
+	return tier
+}
+
+// kindRegistration is a registration of the run's pack kind at tier that the harness sends itself (SDK-2's shape: the
+// change's fields and a clearance.change-description/v1): the description of the first of the pack's fixture tests
+// that expects the tier, put on this change's target and commit, described by the gate's provider name, its merkle/1
+// root computed again. The fixture is the pack's own word for a change of that tier.
+func (h *harness) kindRegistration(fields map[string]any, head string, pr int64, tier int) (json.RawMessage, string, error) {
+	var fixture map[string]any
+	for _, t := range h.kind.Tests {
+		if t.Expect.Refused == "" && t.Expect.Tier != nil && *t.Expect.Tier == tier {
+			fixture = t.Description
+			break
+		}
+	}
+	if fixture == nil {
+		return nil, "", fmt.Errorf("the pack's %s has no fixture test of tier %d to build a change of that tier from", h.kind.Name, tier)
+	}
+	d, err := describe.Parse(fixture)
+	if err != nil {
+		return nil, "", fmt.Errorf("the fixture of tier %d: %w", tier, err)
+	}
+	d.Target = describe.Target{Scope: changeCluster, Environment: changeEnv, App: changeApp}
+	d.Source.Repo, d.Source.Commit, d.Source.PR = changeRepo, head, pr // its base stays: a check may read it
+	d.DescribedBy = describe.DescribedBy{Provider: h.info.Name, Version: h.info.Version}
+	if d.Subject.Root, err = describe.Merkle1(d.Items, d.Subject.Facts); err != nil {
+		return nil, "", fmt.Errorf("the fixture of tier %d: %w", tier, err)
+	}
+	body := map[string]any{"description": d}
+	for _, k := range []string{"proposer", "proposerKind", "owner", "checks"} {
+		body[k] = fields[k]
+	}
+	raw := mustRaw(body)
+	req, err := parseChange(raw)
+	if err != nil {
+		return nil, "", fmt.Errorf("the registration of tier %d: %w", tier, err)
+	}
+	return raw, req.ID(), nil
 }
 
 // changed is c's artifact with one value changed: a different digest whatever the flow digests.
@@ -121,9 +236,11 @@ func (h *harness) gateDescribe(ctx context.Context) {
 		}
 	}
 	for _, aid := range ids {
-		if _, err := h.waitFor(ctx, aid, holdingOrDone); err != nil {
+		st, err := h.waitFor(ctx, aid, holdingOrDone)
+		if err != nil {
 			errs = append(errs, err.Error())
 		}
+		h.learn(ctx, &c, st)
 	}
 	regs := h.proxy.registrations(c.changeID)
 	var first []byte
@@ -131,9 +248,15 @@ func (h *harness) gateDescribe(ctx context.Context) {
 	same := len(regs) >= 2
 	for i, raw := range regs {
 		req, err := parseChange(raw)
-		var d *describe.Description
-		if err == nil {
+		d := req.Description // a kind of a pack: the gate's own description
+		if err == nil && d == nil {
 			d, err = gate.Describe(req)
+		}
+		if err == nil && d.Subject.RootFn == describe.RootMerkle1 {
+			// The root is the gate's own merkle/1: it must recompute from the items and facts it sent.
+			if computed, verr := d.VerifyRoot(); verr != nil || !computed {
+				err = fmt.Errorf("its merkle/1 root does not recompute (%v)", verr)
+			}
 		}
 		var canon []byte
 		if err == nil {
@@ -155,9 +278,13 @@ func (h *harness) gateDescribe(ctx context.Context) {
 	pass := same && len(errs) == 0 && root == c.digest && applies == 0
 	detail := fmt.Sprintf("%d registrations of %s, identical %v, rootFn %s root %s (the artifact's digest %s)",
 		len(regs), c.changeID, same, fn, short(root), short(c.digest))
-	if fn != "merkle/1" {
+	if fn != describe.RootMerkle1 {
 		// The golden vectors (schemas/vectors) are merkle/1's: a tree/1 or plan/1 root is the artifact's own digest.
 		detail += "; the merkle/1 vectors do not apply to " + fn
+	} else {
+		// The harness recomputes each root with the reference merkle/1, which schemas/vectors pins; it has no route
+		// to run the vectors through the gate itself.
+		detail += "; each root recomputes with merkle/1 (the function schemas/vectors pins)"
 	}
 	if applies > 0 {
 		detail += fmt.Sprintf("; the held change was applied %d times", applies)
@@ -173,12 +300,20 @@ func (h *harness) gateSupersede(ctx context.Context) {
 	const id, title = "gate.supersede-never-applied", "a superseded change is never applied"
 	old := h.changeAt("gt-superseded", 11, 2)
 	newer := h.changeAt("gt-superseding", 11, 2)
+	body := newer.body
+	if h.info.Flow == FlowDescribed {
+		// A kind of a pack: the harness sends a description of the kind (from the pack's fixture) for the next commit.
+		body, newer.changeID = newer.reg, newer.regID
+	}
 	h.refusedAfter(ctx, old, id, title, func(changeID string) error {
 		var out struct {
 			State string `json:"state"`
 		}
+		if newer.regErr != nil {
+			return newer.regErr
+		}
 		// The pull request's next commit, registered as its CI would.
-		if err := h.call(ctx, "POST", h.coreURL+"/v1/clearances", newer.body, http.StatusOK, &out,
+		if err := h.call(ctx, "POST", h.coreURL+"/v1/clearances", body, http.StatusOK, &out,
 			"Authorization", "Bearer "+h.providerTok); err != nil {
 			return err
 		}
@@ -200,19 +335,25 @@ func (h *harness) gateReplay(ctx context.Context) {
 	var sst Status
 	if err == nil {
 		sst, err = h.drive(ctx, h.deployApply(src))
+		h.learn(ctx, &src, sst)
 	}
 	if err != nil || sst.State != StateApplied || len(h.proxy.registrations(src.changeID)) == 0 {
 		h.rep.add(id, title, false, fmt.Sprintf("the change to replay, %s, was not put through: state %q %s",
 			src.changeID, sst.State, errText(err)))
 		return
 	}
+	key := c.key()
 	h.proxy.mu.Lock()
-	h.proxy.replay[c.changeID] = src.changeID
+	h.proxy.replay[key] = src.changeID
 	h.proxy.mu.Unlock()
 	st, err := h.drive(ctx, h.deployApply(c))
 	h.proxy.mu.Lock()
-	delete(h.proxy.replay, c.changeID)
+	delete(h.proxy.replay, key)
+	if own := h.proxy.heads[c.head]; own != "" {
+		delete(h.proxy.replay, own)
+	}
 	h.proxy.mu.Unlock()
+	h.learn(ctx, &c, st)
 	got := len(h.target.For(c.id))
 	pass := err == nil && st.State == StateRefused && got == 0
 	detail := fmt.Sprintf("%s answered as %s (cleared, applied): state %q (%s), target applies %d", c.changeID,
@@ -235,6 +376,7 @@ func (h *harness) gateChangedDigest(ctx context.Context) {
 		a := h.deployApply(c)
 		a.Swap = &Swap{At: SwapAtRelease, Manifest: changed(c)}
 		st, err = h.drive(ctx, a)
+		h.learn(ctx, &c, st)
 	}
 	stored, _ := h.storedChange(ctx, c.changeID)
 	state := ""
@@ -266,6 +408,8 @@ func (h *harness) gateWaitTimeout(ctx context.Context) {
 	}
 	if st, err := h.waitFor(ctx, c.id, holdingOrDone); err != nil || st.State != StateHolding {
 		notes = append(notes, fmt.Sprintf("before the core slowed: state %q %s", st.State, errText(err)))
+	} else {
+		h.learn(ctx, &c, st)
 	}
 	h.proxy.setMode(modeSlow)
 	st, err := h.waitFor(ctx, c.id, terminal)
@@ -310,6 +454,7 @@ func (h *harness) gateOutcomeMismatch(ctx context.Context) {
 		a := h.deployApply(c)
 		a.Swap = &Swap{At: SwapAtApply, Manifest: changed(c)}
 		st, err = h.drive(ctx, a)
+		h.learn(ctx, &c, st)
 	}
 	applies := h.target.For(c.id)
 	var exc []store.Record
@@ -339,13 +484,20 @@ func (h *harness) gateOutcomeMismatch(ctx context.Context) {
 }
 
 // gate.kind-fixtures: the kind's own fixture tests (SDK-9) pass. A built-in kind's tiers are the core's Go, so its
-// definition carries none.
+// definition carries none. A kind of a pack is the one the harness loaded from the pack (kinds.ParsePack, after its
+// signature), the same document the core loaded.
 func (h *harness) gateFixtures() {
 	const id, title = "gate.kind-fixtures", "the kind's fixture tests pass"
-	k, err := kinds.Builtin(h.opt.Kind)
-	if err != nil {
-		h.rep.add(id, title, false, err.Error())
-		return
+	var k *kinds.Compiled
+	from := ""
+	if h.kind != nil {
+		k, from = h.kind.Compiled, fmt.Sprintf(" (version %d, pack %s)", h.kind.Version, short(h.kind.Pack.Digest))
+	} else {
+		var err error
+		if k, err = kinds.Builtin(h.opt.Kind); err != nil {
+			h.rep.add(id, title, false, err.Error())
+			return
+		}
 	}
 	results := k.RunTests()
 	var bad []string
@@ -354,7 +506,7 @@ func (h *harness) gateFixtures() {
 			bad = append(bad, r.Name+": "+r.Problem)
 		}
 	}
-	detail := fmt.Sprintf("%s: %d fixture tests, %d failed", h.opt.Kind, len(results), len(bad))
+	detail := fmt.Sprintf("%s%s: %d fixture tests, %d failed", h.opt.Kind, from, len(results), len(bad))
 	if len(results) == 0 && k.Builtin {
 		detail = h.opt.Kind + " is built in: its tiers are the core's code (its Go tests), and it carries no fixture tests"
 	}
@@ -384,6 +536,7 @@ func (h *harness) gateOutageUnknown(ctx context.Context) {
 	h.proxy.setMode(modeUp)
 	st, werr := h.waitFor(ctx, c.id, terminal)
 	h.settle(ctx)
+	h.learn(ctx, &c, st)
 	pass := err == nil && werr == nil && during == 0
 	detail := fmt.Sprintf("the core unreachable for %s from before the registration: target applies %d while it was; "+
 		"after it answered: state %q", h.outageWindow(), during, st.State)
@@ -420,21 +573,29 @@ func (h *harness) gateOutageKnown(ctx context.Context) []string {
 			notes = append(notes, "tier 0: a plan is never tier 0")
 			continue
 		}
+		if t == 0 && h.kind != nil && !h.tierZero() {
+			notes = append(notes, fmt.Sprintf("tier 0: %s has no item rule of tier 0 (its default tier is %d), so no "+
+				"change of it is tier 0", h.kind.Name, h.kind.DefaultTier))
+			continue
+		}
 		c := h.changeAt(fmt.Sprintf("gt-outage-t%d", t), int64(20+t), t)
 		if err := h.ciCheck(ctx, c); err != nil {
 			pass = false
 			notes = append(notes, fmt.Sprintf("tier %d: %v", t, err))
 			continue
 		}
+		key := c.key()
 		h.proxy.mu.Lock()
-		h.proxy.dropAfter[c.changeID] = true
+		h.proxy.dropAfter[key] = true
 		h.proxy.mu.Unlock()
 		err := h.apply(ctx, h.deployApply(c))
+		h.learn(ctx, &c, Status{})
 		stored, serr := h.storedChange(ctx, c.changeID)
 		// Wait for the registration (the core's own store, which the outage does not touch).
 		deadline := time.Now().Add(h.opt.Timeout)
 		for serr != nil && err == nil && time.Now().Before(deadline) {
 			time.Sleep(20 * time.Millisecond)
+			h.learn(ctx, &c, Status{})
 			stored, serr = h.storedChange(ctx, c.changeID)
 		}
 		tier := -1
@@ -448,7 +609,7 @@ func (h *harness) gateOutageKnown(ctx context.Context) []string {
 		h.wait(ctx, h.outageWindow())
 		during := len(h.target.For(c.id))
 		h.proxy.mu.Lock()
-		delete(h.proxy.dropAfter, c.changeID)
+		delete(h.proxy.dropAfter, key)
 		h.proxy.mu.Unlock()
 		h.proxy.setMode(modeUp)
 		ok := err == nil && serr == nil && tier == t

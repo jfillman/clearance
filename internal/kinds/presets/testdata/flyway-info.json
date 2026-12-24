@@ -1,0 +1,13 @@
+{
+  "schemaName": "public",
+  "schemaVersion": "1",
+  "flywayVersion": "10.17.0",
+  "database": "app",
+  "allSchemasEmpty": false,
+  "migrations": [
+    {"category": "Versioned", "version": "1", "description": "create users", "type": "SQL", "installedOnUTC": "2026-12-01T10:00:00Z", "state": "Success", "undoable": "No", "filepath": "sql/V1__create_users.sql", "installedBy": "app", "executionTime": 12},
+    {"category": "Versioned", "version": "2", "description": "add email index", "type": "SQL", "installedOnUTC": "", "state": "Pending", "undoable": "No", "filepath": "sql/V2__add_email_index.sql", "installedBy": "", "executionTime": 0},
+    {"category": "Versioned", "version": "3", "description": "drop legacy sessions", "type": "SQL", "installedOnUTC": "", "state": "Pending", "undoable": "No", "filepath": "sql/V3__drop_legacy_sessions.sql", "installedBy": "", "executionTime": 0}
+  ],
+  "operation": "info"
+}

@@ -1,11 +1,6 @@
-# The test's own pods: agentgateway, the sample MCP server and the client. The two images are third-party and pinned by
-# version and digest (bump them together); the server and the client are the Python files here, mounted from a ConfigMap.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: client
-automountServiceAccountToken: false
----
+# agentgateway and the sample MCP server, for the conformance test (run.sh) and the agent quickstart
+# (hack/quickstart-agent.sh). The two images are third-party and pinned by version and digest (bump them together); the
+# server is mcp_server.py, mounted from the ConfigMap `scripts`.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -79,30 +74,3 @@ spec:
   selector: {app: sample-mcp}
   ports:
     - {port: 8000, targetPort: 8000}
----
-apiVersion: v1
-kind: Pod
-metadata:
-  name: client
-  labels: {app: client}
-spec:
-  serviceAccountName: client
-  automountServiceAccountToken: false
-  restartPolicy: Never
-  containers:
-    - name: client
-      image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
-      command: ["sleep", "infinity"]
-      volumeMounts:
-        - {name: scripts, mountPath: /scripts, readOnly: true}
-        - {name: token, mountPath: /var/run/clearance, readOnly: true}
-        - {name: state, mountPath: /state}
-  volumes:
-    - name: scripts
-      configMap: {name: scripts}
-    - name: token
-      projected:
-        sources:
-          - serviceAccountToken: {path: token, audience: clearance, expirationSeconds: 3600}
-    - name: state
-      emptyDir: {}
