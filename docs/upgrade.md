@@ -579,6 +579,14 @@ onto the same three steps as the grants ([product-domain.md](product-domain.md#t
   now holds the legacy policy's copy for the domain's label (`clearance-protected-writes-domain-label.<domain>`). It reads
   the legacy grants, so step 3's removal guard waits until the step-3 render replaces it.
 
+## 0.76.0: upgrade the core and the agent before the wait image
+
+From 0.76.0 the PreSync wait exits 0 on a cleared change only once the agent has reported that an active grant lists it
+(CF-38, [the PreSync wait](gate/plugin.md)). Upgrade in this order: the core, then the agent, then the wait image (the
+plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not affected (that core answers no `granted` field, so the wait
+does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
+(default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
