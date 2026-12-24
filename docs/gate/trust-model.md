@@ -15,8 +15,8 @@ component: trust
 # What a gate trusts
 
 **Status: Beta, off by default.** The Terraform gate (`clearance hold`, `clearance release`), `clearance register`,
-their GitHub actions and the Go gate SDK (`sdk/gate`) take the options below. `clearance gate` takes the same flags
-once it ships.
+their GitHub actions and the Go gate SDK (`sdk/gate`) take the options below. `clearance gate`
+([cli-gate.md](../cli-gate.md)) does not take them yet.
 
 ## By default: the core it calls
 
@@ -120,6 +120,7 @@ warning on every run). Set the options now and such a change would not affect yo
 
 ## Not built
 
-- `clearance gate` (the generic CLI gate) takes the same flags in its next release.
+- The same options on `clearance gate` and its action. Today it checks a token against the keys the core serves, and
+  proceeds on the change's state and root when the core issues none.
 - The CLI gates accept the default issuer `clearance` only. A core run with another `CLEARANCE_TOKEN_ISSUER` cannot be
   used with these options from the CLI yet. The SDK takes `Config.Issuer`.
