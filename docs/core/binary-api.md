@@ -139,6 +139,20 @@ cannot hold a call open for a person (an Envoy ext\_authz adapter, an AuthZEN 1.
   `tools/call` (the MCP form) or `tool.call`; the tool is `resource.id`. The call's arguments, a JSON object, are
   `action.properties.args` or, for a gateway whose mapping puts them there, `context.args`; `args_truncated: true`
   (same two places) says the gateway sent only part of them.
+- **The schema (GW-8).** The request body of this route is, in
+  [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json),
+  `anyOf` two schemas: `DecideEvaluationRequest`, the native shape, which is closed (`additionalProperties: false`, as
+  its parser is strict), and `DecideForeignRequest`, the foreign one, which is open (as `DecodeForeign` ignores a member
+  it does not know) and requires `subject.id`, `action.name` and, unless the action is a protocol method below,
+  `resource.id`. Every other member may be absent or null. A body that mixes the two shapes, a native one with a member
+  only the foreign one knows or the reverse, is therefore valid against the foreign schema and accepted from a
+  `foreign` provider, and refused from a native one. The core reads a body by the provider's profile, never by its
+  shape. The schema is shape only. Where it and a parser differ the core's parser decides: the native schema does not
+  say that `subject.type` is `principal` or that `context.now` is there; `encoding/json` matches a member name in any
+  case and the schema in one; and the parser reads `context.args` only when `action.properties.args` is empty, so a
+  malformed `context.args` behind a good `action.properties.args` is ignored, while the schema checks both. The Go
+  client sends the foreign shape with `ForeignRequest` and `Client.EvaluateForeign`, the Python client with
+  `ForeignRequest`; the native request models are unchanged.
 - **MCP protocol methods (GW-7).** A gateway also asks about the calls that are not a tool's: the core decides a fixed,
   closed list of MCP protocol methods as tier 0 and allows them: `initialize`, `ping`, `tools/list` and any
   `notifications/*` method (the suffix is one or more `/`-separated segments of letters, digits, `_` and `-`). For these `resource` is optional (the record's `tool` is the method) and the agent's `tools`

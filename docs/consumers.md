@@ -286,6 +286,12 @@ A client newer than its core is not covered. Its models may require a response f
 option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
 first, or pin the client to the core's release.
 
+A request that a route takes in more than one shape is `anyOf` in the contract, and the clients do not model it as a
+union: each shape is its own model and the existing one is unchanged. `POST /access/v1/evaluation` is the first
+(GW-8): the native `EvaluationRequest` and the foreign AuthZEN `ForeignRequest`. The generated clients' surface grows with
+it (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`, its parts and
+`Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
+
 A response field whose values the contract types as a plain string may gain a value in an additive revision; the
 clients pass it through unchanged and never refuse it, in either mode. The proposer kind is one: a change's
 `proposer_kind` is `person`, `agent`, `system` or `unknown` (`system`, the Argo CD plugin's registrations, is the
