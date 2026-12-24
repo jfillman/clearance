@@ -107,20 +107,45 @@ fields named on this page, from an allowlist, so a field added to the record lat
 changed to send it. Tool and agent names are sent as recorded, and a foreign gateway chooses the tool name it asks
 about, so treat the receiver as a place that learns which agents called which tools and what was decided.
 
+## Environment variables
+
+The chart sets what it needs from the values above. The image reads `CLEARANCE_API_URL`,
+`CLEARANCE_OTEL_SA_TOKEN_FILE`, `CLEARANCE_OTEL_POSITION_FILE` and these OpenTelemetry variables:
+
+| Variable | Effect |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Required. The receiver's base URL. |
+| `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | Request headers; the second replaces the first. |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | The receiver's CA file. |
+| `OTEL_EXPORTER_OTLP_COMPRESSION`, `..._TRACES_COMPRESSION` | `gzip` or `none`. |
+| `OTEL_EXPORTER_OTLP_PROTOCOL`, `..._TRACES_PROTOCOL` | `http/protobuf` (the default) or `http/json`. |
+| `OTEL_RESOURCE_ATTRIBUTES` | Added to the spans' resource; `service.name` and `service.version` stay. |
+| `OTEL_ATTRIBUTE_COUNT_LIMIT`, `OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT`, `OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT`, `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT` | The SDK's attribute limits. Setting one can drop or cut the attributes above. |
+
+Any other `OTEL_*` variable that is set has no effect, and a warning at start names it (never its value). Among them:
+`OTEL_EXPORTER_OTLP_TIMEOUT` (a request takes at most 10 seconds), the client certificate and key variables,
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (only `OTEL_EXPORTER_OTLP_ENDPOINT` says where spans go) and
+`OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE`. A certificate variable with an `http` endpoint still stops the start.
+
 ## Delivery
 
-- **At least once.** The position, the last seq the receiver accepted (or passed over because it was no decision), is a
-  file on the volume. It moves only after the receiver accepts. A restart resumes from it; a record sent twice has the
-  same ids.
+- **At least once.** The position is a file on the volume: the last seq that was accepted by the receiver, skipped, or
+  passed over because it was no decision. A restart resumes from it, so spans can be sent twice: after a restart in the
+  middle of a batch, or after a full batch was held (below). A record sent twice has the same ids.
 - **First start.** It begins at the head of the chain: earlier decisions are not sent.
 - **Receiver down.** It retries with backoff, up to 30 seconds apart, and does not move.
 - **Partly rejected.** When the receiver accepts a request and rejects some of its spans (an OTLP partial success), the
   exporter logs it and moves on: OTLP says not to resend it.
 - **A record it cannot map** is logged by its seq and skipped.
-- **A record the receiver refuses.** An answer of 400 or 413 is about what was sent: the batch is split in halves and
-  sent again until the refused record is alone. That one is logged by its seq, skipped and counted (`refused_total`,
-  from the last start), and the rest is delivered. Any other refusal (401, 403, 404, 429, any 5xx) is retried whole and
-  the position holds.
+- **A record the receiver refuses.** After an answer of 400 or 413 the batch is split in halves and sent again until the
+  refused record is alone. If the receiver accepts another record of the same batch, the receiver works and the record
+  is the problem: it is logged by its seq, skipped and counted (`refused_total`, from the last start). Any other refusal
+  (401, 403, 404, 429, any 5xx) is retried and the position holds.
+- **Every record refused.** When it accepts none of them, nothing is skipped: the position holds, one error is logged
+  for each round, and the batch is retried with backoff, taking in the records that have arrived since. So a single
+  refused record on a quiet stream waits until a later record is accepted. A batch that is already full (200 records
+  or 4 MiB) takes no more; each round then also sends the records after it, one at a time, and the first one accepted
+  lets the refused ones be skipped. The records read this way are read again from there, so some can be sent twice.
 - **Gaps and unknown schemas.** A jump in `seq` on the stream is logged (the expected and the received seq). So is a
   `schema` the exporter does not know; the record is still read.
 
@@ -129,8 +154,10 @@ about, so treat the receiver as a place that learns which agents called which to
 - One replica. While it is down no spans are sent; it catches up when it returns.
 - A request the receiver keeps refusing (a wrong header, a wrong path) holds the position until it is fixed. Watch the
   log.
-- A receiver that answers 400 or 413 to everything has every record skipped, one by one, and the position moves past
-  them. Watch the log for `it is skipped`; those spans are sent again only if the position is put back.
+- A receiver that answers 400 or 413 to everything holds the position. Watch the log for `the position is held`. A
+  skipped record (`it is skipped`) is sent again only if the position is put back.
+- A full batch of refused records followed by many more refused ones is passed at up to 200 records a round, so it can
+  take several rounds, up to 30 seconds apart, to reach one the receiver accepts.
 - A rule, tool or agent name over 256 bytes is cut between characters and ends with `...(cut)`.
 - The records waiting to be exported are bounded at 8 MiB and one request's records at 4 MiB, as well as by 200
   records.
