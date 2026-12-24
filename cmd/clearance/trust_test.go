@@ -4,17 +4,22 @@ package main
 // against `clearance core --memory`, with and without a signing key.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"flag"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/token"
 )
@@ -205,6 +210,114 @@ func TestRequireTokenFalseBesideAPin(t *testing.T) {
 	t.Setenv("CLEARANCE_REQUIRE_TOKEN", "false")
 	if code, _, stderr := release("--trusted-key-file", pub); code != 0 || stderr != "" {
 		t.Fatalf("release, the variable: exit %d\n%s", code, stderr)
+	}
+}
+
+// substitutedCore answers every registration with a genuine token, signed by the key at priv, for the content that was
+// registered but with the claims changed by edit, and with an answer that agrees with the token.
+func substitutedCore(t *testing.T, priv string, edit func(*token.Claims)) string {
+	t.Helper()
+	signer, err := token.LoadKeyFile(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			w.Write(answer)
+			return
+		}
+		var b struct {
+			App, Env, Cluster, Repo, Head, TreeDigest string
+			PR                                        int64
+			Subject                                   struct{ PlanDigest string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Error(err)
+		}
+		now := time.Now()
+		c := token.Claims{Type: token.Type, Issuer: tokenIssuer, Subject: "ch-0123456789abcdef", IssuedAt: now.Unix(),
+			Expires: now.Add(10 * time.Minute).Unix(), Nonce: "n-1",
+			Clearance: token.Clearance{ID: "ch-0123456789abcdef", ClearedBy: "policy"},
+			Subjects:  token.Subjects{Kind: "manifest-tree", Repo: b.Repo, PR: b.PR, Commit: b.Head, TreeRoot: b.TreeDigest},
+			Target:    token.Target{Cluster: b.Cluster, Env: b.Env, App: b.App}, Tier: 1}
+		root := b.TreeDigest
+		if b.Subject.PlanDigest != "" {
+			root = b.Subject.PlanDigest
+			c.Subjects.Kind, c.Subjects.TreeRoot, c.Subjects.PlanDigest = "terraform-plan", "", root
+		}
+		edit(&c)
+		tok, err := token.Issue(context.Background(), signer, c)
+		if err != nil {
+			t.Error(err)
+		}
+		answer, _ = json.Marshal(map[string]any{"id": c.Subject, "state": "cleared", "tier": 1, "cleared_by": "policy",
+			"app": c.Target.App, "env": c.Target.Env, "cluster": c.Target.Cluster, "repo": c.Subjects.Repo,
+			"head": c.Subjects.Commit, "tree_digest": root, "token": map[string]any{"dsse": tok.Envelope, "nonce": c.Nonce}})
+		w.WriteHeader(http.StatusCreated)
+		w.Write(answer)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// A substituted core cannot pass a genuine token of the pinned key for the same content under another target,
+// repository or commit, although its own answer agrees with that token: hold and register compare the token with what
+// they sent.
+func TestPinnedGateBindsTheTokenToWhatItRegistered(t *testing.T) {
+	priv, pub, _ := keyPair(t)
+	tokFile := filepath.Join(t.TempDir(), "tok")
+	os.WriteFile(tokFile, []byte(tfRunner), 0o600)
+	t.Setenv("GITHUB_REPOSITORY", "Example/Infra")
+	t.Setenv("GITHUB_SHA", strings.Repeat("a", 40))
+	t.Setenv("GITHUB_ACTOR", "dana")
+	t.Setenv("GITHUB_EVENT_PATH", "")
+	_, plan, pj := tfDir(t, "tag-only", "the saved plan "+t.Name())
+	after := t.TempDir()
+	os.WriteFile(filepath.Join(after, "cm.yaml"), []byte("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a, namespace: shop}\ndata: {k: v}\n"), 0o600)
+	hold := append([]string{"hold"}, holdArgv(plan, pj, "--cluster", "lab-1")...)
+	register := []string{"register", "--app", "shop", "--env", "prod", "--cluster", "prod-1", "--after", after}
+	steps := []struct {
+		name  string
+		argv  []string
+		pr0ok bool // pr 0: another commit of the same tree may stand (G-ARGO-4)
+	}{
+		{"hold", append(hold, "--pr", "7"), false},
+		{"hold, no pull request", hold, false},
+		{"register", append(register, "--pr", "7"), false},
+		{"register, no pull request", register, true},
+	}
+	for _, s := range steps {
+		run := func(edit func(*token.Claims)) (int, string, string) {
+			return cliRun(t, append(append([]string{}, s.argv...), "--url", substitutedCore(t, priv, edit),
+				"--token-file", tokFile, "--trusted-key-file", pub)...)
+		}
+		for name, edit := range map[string]func(*token.Claims){
+			"the same change":              func(*token.Claims) {},
+			"the repository in other case": func(c *token.Claims) { c.Subjects.Repo = "EXAMPLE/infra" },
+		} {
+			if code, out, stderr := run(edit); code != 0 {
+				t.Errorf("%s, %s: exit %d\n%s\n%s", s.name, name, code, out, stderr)
+			}
+		}
+		for name, edit := range map[string]func(*token.Claims){
+			"cluster":    func(c *token.Claims) { c.Target.Cluster = "staging-1" },
+			"env":        func(c *token.Claims) { c.Target.Env = "staging" },
+			"app":        func(c *token.Claims) { c.Target.App = "other" },
+			"repository": func(c *token.Claims) { c.Subjects.Repo = "example/other" },
+			"commit":     func(c *token.Claims) { c.Subjects.Commit = strings.Repeat("b", 40) },
+		} {
+			want := 1
+			if name == "commit" && s.pr0ok {
+				want = 0
+			}
+			code, out, stderr := run(edit)
+			if code != want || strings.Contains(out, "plan sha256:") != (want == 0 && s.argv[0] == "hold") ||
+				want == 1 && !strings.Contains(stderr, "the clearance token does not verify") {
+				t.Errorf("%s, another %s: exit %d, want %d\n%s\n%s", s.name, name, code, want, out, stderr)
+			}
+		}
 	}
 }
 

@@ -140,14 +140,17 @@ func (tt *tokenTrust) noteOffFlag(name string, stderr io.Writer) {
 }
 
 // tokenWant is what a gate step binds a token to. root is the subject's root as the gate computed it (the plan file's
-// digest, the rendered tree's root); the target and commit are what the core says of the change, which the signed
-// claims must repeat.
+// digest, the rendered tree's root). The rest is what the step itself registered (hold, register) or, for release,
+// which knows only the plan file and the change id, what the core says of the change. An empty commit or repo is not
+// checked.
 type tokenWant struct {
 	kind, root                string
 	commit, cluster, env, app string
+	repo                      string
 }
 
-// wantFrom is the target and commit of a change as the core answered for it (GET /v1/clearances/{id}).
+// wantFrom is the target and commit of a change as the core answered for it (GET /v1/clearances/{id}): the core's
+// word, so only for release. A step that sent the registration binds the token to what it sent.
 func wantFrom(kind, root string, ans map[string]any) tokenWant {
 	s := func(k string) string { v, _ := ans[k].(string); return v }
 	return tokenWant{kind: kind, root: root, commit: s("head"), cluster: s("cluster"), env: s("env"), app: s("app")}
@@ -221,6 +224,9 @@ func (tt *tokenTrust) verify(ctx context.Context, base, id string, tok map[strin
 		return nil, fmt.Errorf("%w: the token is for %s on %s/%s, not %s on %s/%s", token.ErrDigestMismatch,
 			c.Target.App, c.Target.Cluster, c.Target.Env, want.app, want.cluster, want.env)
 	}
+	if want.repo != "" && !strings.EqualFold(c.Subjects.Repo, want.repo) {
+		return nil, fmt.Errorf("%w: the token is for repository %q, not %q", token.ErrDigestMismatch, c.Subjects.Repo, want.repo)
+	}
 	return c, nil
 }
 
@@ -241,9 +247,10 @@ func (n liveNonce) CheckNonce(_ context.Context, c *token.Claims) error {
 }
 
 // checkClearedToken is check for a step that registered the change itself (hold, register): it reads the change and
-// its token (GET /v1/clearances/{id}) with the caller's bearer token, then checks it. With neither option it only
-// prints the one line and reads nothing.
-func checkClearedToken(ctx context.Context, name, base, bearer, id, kind, root string, tt *tokenTrust, stderr io.Writer) int {
+// its token (GET /v1/clearances/{id}) with the caller's bearer token, then checks it against want, which the step
+// builds from the request it sent and never from the answer: the core's answer may not choose what the token has to be
+// for. With neither option it only prints the one line and reads nothing.
+func checkClearedToken(ctx context.Context, name, base, bearer, id string, want tokenWant, tt *tokenTrust, stderr io.Writer) int {
 	if tt.pin == nil && !tt.require {
 		return tt.check(ctx, name, base, id, nil, tokenWant{}, stderr)
 	}
@@ -260,5 +267,5 @@ func checkClearedToken(ctx context.Context, name, base, bearer, id, kind, root s
 		fmt.Fprintf(stderr, "clearance %s: %s is %s, not cleared: do not apply\n", name, id, s)
 		return exitDenied
 	}
-	return tt.check(ctx, name, base, id, ans, wantFrom(kind, root, ans), stderr)
+	return tt.check(ctx, name, base, id, ans, want, stderr)
 }

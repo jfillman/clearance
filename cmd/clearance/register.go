@@ -182,6 +182,19 @@ type registerBody struct {
 	Owner        string          `json:"owner,omitempty"`
 }
 
+// tokenWant is what the token of this change must be for: what this step sends, not what the core answers. A
+// registration without a pull request (pr 0: a pushed commit) may be answered with the change that cleared the same
+// tree for the same target and repository on its pull request, whose commit is another (G-ARGO-4), so there the commit
+// is not checked. The tree, the target and the repository always are.
+func (b *registerBody) tokenWant() tokenWant {
+	w := tokenWant{kind: gateKindManifestTree, root: b.TreeDigest, commit: b.Head, cluster: b.Cluster, env: b.Env,
+		app: b.App, repo: b.Repo}
+	if b.PR == 0 {
+		w.commit = ""
+	}
+	return w
+}
+
 func githubEvent(env map[string]string) map[string]any {
 	p := env["GITHUB_EVENT_PATH"]
 	if p == "" {
@@ -484,7 +497,7 @@ func registerMain(ctx context.Context, argv []string, env map[string]string, pos
 	fmt.Fprintln(stdout, line)
 	if state == "cleared" {
 		// The token, when the gate pins or requires one: signed by a trusted key, for this change and this tree.
-		return checkClearedToken(ctx, "register", a.url, token, pycompat.Str(out["id"]), gateKindManifestTree, body.TreeDigest, trust, stderr)
+		return checkClearedToken(ctx, "register", a.url, token, pycompat.Str(out["id"]), body.tokenWant(), trust, stderr)
 	}
 	if state == "holding" {
 		req, _ := out["requirement"].(map[string]any)
