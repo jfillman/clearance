@@ -5,8 +5,8 @@ brief: >-
   CloudTrail events and AWS Config changes through EventBridge to SQS, and an S3 organization trail whose
   digests and log files are verified, go through one normalizer and the pipeline, then to POST /v1/records.
   Detector stages, absorbed from the Terraform gate, read the state bucket and a scheduled plan to raise
-  untraced-apply and drift exceptions. The page covers the first-release scope, health per account, deployment
-  and what is not done. It is built and tested with fixtures and fakes; it is unverified against a real trail,
+  untraced-apply and drift exceptions. The page covers the first-release scope, health per account, deployment,
+  onboarding an account through a reader role with an external id, and what is not done. It is built and tested with fixtures and fakes; it is unverified against a real trail,
   queue, Config recorder and an AWS-signed digest.
 audience: [operate]
 depth: 3
@@ -143,8 +143,9 @@ the statement, so a coverage statement reads what was not looked at beside what 
 One `observation.health` record per account every 5 minutes: `trail-enabled`, `regions-covered`, `event-selectors` (management
 events, writes included, data events for the configured buckets, log file validation on, no delivery error),
 `digests-arriving`, `digests-validating` (a failure holds for 24 hours: a tampered file does not heal), `recorder-running`,
-`rules-enabled`, `collector-current`, and `scope-not-evaluated`. State: **blind** when the trail is not enabled or unreadable,
-digests stopped arriving or the queue is not being drained; **degraded** for any other failing check; healthy otherwise. A
+`rules-enabled`, `collector-current`, `scope-not-evaluated`, and `role-assumed` when `aws.reader` is set
+([below](#when-the-role-cannot-be-assumed)). State: **blind** when the trail is not enabled or unreadable,
+digests stopped arriving, the queue is not being drained or the reader role cannot be assumed; **degraded** for any other failing check; healthy otherwise. A
 successful `StopLogging` (and the other operations on monitoring) flips the account to blind through the core, a refused
 one to degraded ([evidence.md](evidence.md)); only the collector's next **healthy** record clears it (a degraded record in between does not: the window stays
 blind), and the pipeline's own flip is cleared with it. The live W5 gate saw a routine degraded report 54 seconds after a
@@ -167,11 +168,16 @@ their tests. Exceptions `drift` and `untraced-apply` are raised once (a drift pe
 an untraced version once). The drift stage needs the terraform binary and a checkout, so it runs as `observe-aws --stage drift`
 in a scheduled workflow, or in the collector where a terraform binary is on the PATH.
 
+The drift stage runs `terraform` with the process's environment, so with `aws.reader` set the binary gets the collector's **own
+identity**, not the reader's. The module's AWS provider and its S3 backend each need their own `assume_role` (role and external
+id) to reach the observed account. The stages' own reads (state versions, CloudTrail lookups) do use the reader.
+
 ## Deployment
 
 Chart `charts/clearance-observe-aws`, image `ghcr.io/jfillman/clearance-observe-aws`, one replica per account, no Kubernetes
 RBAC, no Secret. Two projected service-account tokens are its whole credential: audience `clearance` (to the core) and audience
-`sts.amazonaws.com` (assumed per run into two roles: one in the observed account, one in the logging account). Register it:
+`sts.amazonaws.com` (assumed per run into two roles: one in the observed account, one in the logging account; or into one role
+of your own that assumes those two, see [Onboarding an account](#onboarding-an-account)). Register it:
 
 ```json
 {"name": "observe-aws", "version": "0.1.0", "principals": ["<namespace>/clearance-observe-aws"],
@@ -203,10 +209,128 @@ collector reads that account with a read-only role; Clearance monitors it too (t
 delivered into an account the administrators control proves nothing against them: the same people who change the system can
 change its record. Where an organization trail already delivers to such an account's bucket, reuse it.
 
-### Onboarding
+### Onboarding an account
 
-A cross-account role for one account (this build). StackSets for many accounts, and a Marketplace-managed deployment, are
-the open question (section 14, #16): the Terraform here is one account's worth and would become the StackSet template.
+There are two ways for the collector to reach the account it observes.
+
+| | The account trusts the cluster | The account trusts a role (beta) |
+| --- | --- | --- |
+| Values | `aws.roleARN` | `aws.roleARN` and `aws.reader` |
+| In the observed account | An IAM OIDC identity provider for the cluster, and the role | The role only |
+| `aws.roleARN` is | The read role in the observed account | The collector's **own identity**: a role in the account you run the collector from |
+| Use it for | One account | Many accounts watched from one cluster |
+
+The logging account has the same choice: `aws.trailRoleARN`, or `aws.trailReader` in its place (not both).
+
+**1. Generate an external id**, one random value for each account, for example with `uuidgen`. You, who run the collector,
+choose it; the account's owner does not. It stops someone else who can get your collector to use a role ARN from having it
+read an account that did not agree to it. It is an identifier, not a secret: it sits in the chart's values and the ConfigMap. The
+collector leaves it out of logs, errors and records. It is 2 to 1224 characters of `A-Z a-z 0-9 _+=,.@:/-`.
+
+**2. The own identity**, in your account (`999988887777` here). Its trust policy names the cluster's identity provider and the
+collector's service account:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRoleWithWebIdentity",
+  "Principal": {"Federated": "arn:aws:iam::999988887777:oidc-provider/<issuer>"},
+  "Condition": {"StringEquals": {"<issuer>:aud": "sts.amazonaws.com",
+    "<issuer>:sub": "system:serviceaccount:<namespace>:<serviceAccount.name>"}}}]}
+```
+
+Its only permission is to assume the named readers:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRole",
+  "Resource": ["arn:aws:iam::111122223333:role/observe-reader", "arn:aws:iam::444455556666:role/observe-trail-reader"]}]}
+```
+
+**3. The reader**, in the observed account. Give the account's owner the own identity's ARN and the external id. The trust policy:
+
+```json
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": "sts:AssumeRole",
+  "Principal": {"AWS": "arn:aws:iam::999988887777:role/observe-own"},
+  "Condition": {"StringEquals": {"sts:ExternalId": "<the external id>"}}}]}
+```
+
+Its permissions are what `aws.roleARN` needs without a reader:
+
+| Role | Permissions |
+| --- | --- |
+| `reader` | `sqs:ReceiveMessage` and `sqs:DeleteMessage` on the queue; `config:DescribeConfigurationRecorderStatus`; `events:DescribeRule` on the rules. With `dataBuckets`: `cloudtrail:DescribeTrails`, `GetTrailStatus` and `GetEventSelectors`. With `workspaces`: `cloudtrail:LookupEvents`, and `s3:ListBucketVersions` on the state buckets |
+| `trailReader`, in the logging account, with the same form of trust policy and an external id of its own | `s3:ListBucket` and `s3:GetObject` on the trail's bucket and prefix (and `kms:Decrypt` when the trail is encrypted with a KMS key); `cloudtrail:DescribeTrails`, `GetTrailStatus`, `GetEventSelectors` and `ListPublicKeys` |
+
+**4. Test once that the external id is enforced.** A trust policy without the condition works just as well for the collector, so
+nothing else shows that it is missing. Take the own identity by hand and try the reader **without** the external id:
+
+```bash
+aws sts assume-role-with-web-identity --role-arn arn:aws:iam::999988887777:role/observe-own --role-session-name setup-test \
+  --web-identity-token "$(kubectl create token <serviceAccount.name> -n <namespace> --audience sts.amazonaws.com)"
+# export the three credentials it prints, then:
+aws sts assume-role --role-arn arn:aws:iam::111122223333:role/observe-reader --role-session-name setup-test
+```
+
+The second command must fail with `AccessDenied`. Add `--external-id <the external id>` and it must succeed. If the first
+form succeeds, the role's trust policy lacks the `sts:ExternalId` condition: have it fixed before you go on.
+
+**5. Set the values:**
+
+```yaml
+account: "111122223333"
+serviceAccount:
+  name: observe-aws-111122223333
+aws:
+  roleARN: arn:aws:iam::999988887777:role/observe-own
+  reader:
+    roleARN: arn:aws:iam::111122223333:role/observe-reader
+    externalId: 5b0c7c1e-3f0e-4a52-9d57-0f6f3f1f6a10
+```
+
+The chart, and the collector at start, refuse a role without an external id, an external id without a role, an id or ARN of the
+wrong form, a `reader` in an account other than `account`, and `trailReader` together with `trailRoleARN`. The image must be the
+chart's release or newer: an older image ignores `reader` and reads with its own identity, so check `image.tag` if you pin it.
+
+Sessions last 15 minutes, are kept in memory only and are renewed two minutes before they expire, with one STS call for each
+role. STS is called in `region`.
+
+#### One release for each account
+
+Install the chart once for each observed account, all in one cluster, each with its own release name and `serviceAccount.name`.
+A bad value, a crash or a lost role then stops one account and not all of them, each account's health record counts only its own
+events, and each release has its own [records rate](provider-protocol.md#the-records-rate) at the core. Add each service account
+to the own identity's trust policy. One provider entry registers them all, with a glob as its principal:
+`"principals": ["<namespace>/observe-aws-*"]`.
+
+#### Rules in more than one region
+
+An EventBridge rule sees the events of its own region only, and the events of global services such as IAM arrive in `us-east-1`
+only. So an account used in several regions has the rules in each of them, forwarding to the event bus in `region`, where the
+one queue is drained; that forwarding is yours to set up. List those regions in `ruleRegions` (beta), `region` included when it
+holds the rules too:
+
+```yaml
+region: us-east-1
+ruleRegions: [us-east-1, eu-west-1]
+```
+
+`rules-enabled` then needs every rule in `rules` enabled in each region, and `recorder-running` a Config recorder recording in
+each. A failure names the region (`eu-west-1: observe-aws-config is DISABLED`), and a region that cannot be read fails the check
+while the others are still read. Empty, the default, checks `region` alone.
+
+#### When the role cannot be assumed
+
+The collector never reads with its own identity instead: with no reader session it makes no AWS read at all. The next health
+record has `role-assumed` failing and the account **blind**. The detail says which step failed, with STS's error code only:
+
+| Detail | Look at |
+| --- | --- |
+| `the reader role <arn> was refused: AccessDenied` | The reader's trust policy (principal, external id) and the own identity's `sts:AssumeRole` permission |
+| `the collector's own identity could not be taken: <code>` | `aws.roleARN`, its trust policy, and the cluster's identity provider |
+| `STS could not be reached to ...` | Egress to `sts.<region>.amazonaws.com` |
+
+`rules-enabled` and `recorder-running` say `not read: the role could not be assumed`. The check passes again after the next
+assume that works. AWS does not end a session when a trust policy changes, so a trust that is removed shows when the current
+session is renewed, up to 13 minutes later, and then on the next health record. A `trailReader` that cannot be assumed fails
+`trail-enabled`, which is blind too.
 
 ## Not done in this build
 
@@ -216,4 +340,5 @@ the open question (section 14, #16): the Terraform here is one account's worth a
   is the O-3 collector's work and is not duplicated here.
 - A persisted trail cursor: a restart re-reads the last three hours and the core's de-duplication absorbs it.
 - Lookups from signed attestations, verified runs and sessions; the plan resource-change set (digest-only plans for now).
-- Multi-account collectors in one process: one deployment per account.
+- Many accounts in one process (an `accounts` list): [one release for each account](#one-release-for-each-account) is the way to
+  watch many. The IAM roles are yours to create; there is no StackSet or Terraform module for them here.
