@@ -183,4 +183,15 @@ func stampClass(ev map[string]any, c *Change, pol Policy) {
 	if c.Kind != nil {
 		ev["kind"] = map[string]any{"name": c.Kind.Name, "pack_version": c.Kind.PackVersion, "pack_digest": c.Kind.PackDigest}
 	}
+	if a := c.ApplyPath; a != nil {
+		// SDK-10, evidence revision 13: the declared apply path and what the core found of it.
+		m := map[string]any{"declared": a.Declared, "status": a.Status}
+		if a.Environment != "" {
+			m["environment"] = a.Environment
+		}
+		if a.Detail != "" {
+			m["detail"] = a.Detail
+		}
+		ev["apply_path"] = m
+	}
 }

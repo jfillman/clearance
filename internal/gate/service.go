@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jfillman/clearance/internal/applypath"
 	"github.com/jfillman/clearance/internal/authn"
 	"github.com/jfillman/clearance/internal/definitions"
 	"github.com/jfillman/clearance/internal/evidence"
@@ -61,6 +62,10 @@ type Config struct {
 	ExtraVias []string `json:"extraVias"`
 	// Fresh is how recent a person's sign-in must be per action (CLEARANCE_FRESH_AUTH_*; zero values: no requirement).
 	Fresh Freshness `json:"fresh"`
+	// RequireVerifiedApplyPath are the targets that require a verified apply path at tier 2 and above
+	// (CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH, SDK-10), "[<kind glob>:]<cluster glob>/<env glob>" as ParseProtected
+	// reads them. Empty (the default): none does.
+	RequireVerifiedApplyPath []string `json:"requireVerifiedApplyPath,omitempty"`
 }
 
 // verifierApp matches the principals of a pipeline in an app's cicd namespace: <ns>/<sa> (in-cluster) and
@@ -109,6 +114,10 @@ type Service struct {
 	Directory Directory       // nil: nobody is in any group
 	Tools     review.Registry
 	Parse     definitions.Parser
+	// ApplyPathRules reads a GitHub environment's deployment protection rules for the github-environment apply path
+	// (the GitHub App), and ApplyPathAppID is the App's id a rule must name. nil: the path is recorded as claimed.
+	ApplyPathRules applypath.RuleLister
+	ApplyPathAppID string
 	// OnAnswered is called (non-blocking, after the commit) when a waiting GitHub deployment got its answer: the
 	// GitHub App's delivery poke.
 	OnAnswered []func()
@@ -250,7 +259,7 @@ func (w *writer) record(principal string, via *string, tool string, c *Change, d
 	// The classes are the core's own computation from the diff it holds, so they are verified; a change registered
 	// before I-1 has none stored and gets them computed from what it stores, under the baseline.
 	stampClass(ev, c, w.svc.Policy)
-	return w.recordVerified([]string{"operational_class", "class_mapping", "kind"}, func() store.Record { return w.append(ev) })
+	return w.recordVerified([]string{"operational_class", "class_mapping", "kind", "apply_path"}, func() store.Record { return w.append(ev) })
 }
 
 func (w *writer) settle(c *Change) {
@@ -373,6 +382,8 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		// until the app's owner is set and the change registered again (docs/directory.md, An app with no owner).
 		slog.WarnContext(ctx, "gate: the app has no owner group; no one can give its owner clear", "app", req.App, "change", req.ID())
 	}
+	// The apply path is read before the write, like the owner group: GitHub must not hold the lock or the transaction.
+	req.applyPath = s.assessApplyPath(ctx, p, req)
 	if req.Enforcement == EnforcementRecordOnly {
 		return s.registerRecordOnly(ctx, p, req, body)
 	}
@@ -461,6 +472,9 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 		} else if cerr != nil {
 			return cerr
 		}
+		if err := s.applyPathRefusal(req, c.Tier); err != nil {
+			return err // refused whole: nothing superseded, opened or recorded
+		}
 		warnEmptyOwnerGroup(ctx, req, &c, emptyOwner)
 		now := PyTime{w.now}
 		to := map[string]string{"deny": StateDenied, "clear": StateCleared, "hold": StateHolding}[c.Decision]
@@ -498,6 +512,7 @@ func (s *Service) Register(ctx context.Context, p authn.Principal, body any) (*C
 			ch.Checks, ch.Tier, ch.Reasons, ch.UpdatedAt = copyChecks(req.Checks), c.Tier, append([]Reason(nil), c.Reasons...), now
 			ch.Requirement, ch.Owner, ch.Protected, ch.Outage = c.Requirement, req.Owner, req.Protected, c.Policy.OutageFor(c.Tier)
 			ch.Admission = copyAdmission(req.Admission)
+			ch.ApplyPath = req.applyPath // what this registration declared and the core found now
 			// The kind in force now decided this evaluation: its pack (a reload may have replaced it), the rules that
 			// fired and the description as sent this time, never the first registration's.
 			ch.Kind, ch.Description, ch.Firing = kindRef(req), req.Description, kindFiring(req, c.Policy)

@@ -37,6 +37,10 @@
 //	                              comma-separated <cluster glob>/<env glob> entries: the environments the gate
 //	                              protects. Unset: every environment is protected (fail closed). A change to any
 //	                              other is cleared at tier 0, reason unprotected
+//	CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH
+//	                              comma-separated [<kind glob>:]<cluster glob>/<env glob> entries (SDK-10, experimental):
+//	                              the targets where a registration at tier 2 or above must show a verified apply path,
+//	                              or is refused DG-APPLY-PATH. Unset: none
 //	CLEARANCE_BREAKGLASS_MAX_TTL  the longest break-glass window, a Go duration (default and ceiling 4h, at least 1m)
 //	CLEARANCE_VERIFY_INTERVAL     how often the whole chain is re-verified in the background, a Go duration of 1h or more (default 24h; verify.go)
 //	CLEARANCE_RECORDS_RATE, CLEARANCE_RECORDS_BURST
@@ -324,6 +328,12 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		ImageAllow: list(get("RUNTIME_IMAGES_EXTRA", "")), TrustedRegistries: list(get("CLEARANCE_TRUSTED_REGISTRIES", ""))}
 	if cfg.Gate.Protected, err = gate.ParseProtected(list(get("CLEARANCE_PROTECTED_ENVIRONMENTS", ""))); err != nil {
 		return cfg, fmt.Errorf("CLEARANCE_PROTECTED_ENVIRONMENTS: %w", err)
+	}
+	if cfg.Gate.RequireVerifiedApplyPath, err = gate.ParseProtected(list(get("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", ""))); err != nil {
+		return cfg, fmt.Errorf("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH: %w", err)
+	}
+	if len(cfg.Gate.RequireVerifiedApplyPath) == 0 {
+		cfg.Gate.RequireVerifiedApplyPath = nil
 	}
 	if v := get("CLEARANCE_BREAKGLASS_MAX_TTL", ""); v != "" {
 		d, err := time.ParseDuration(v)
@@ -907,6 +917,13 @@ func (c *Core) wire(ctx context.Context) error {
 	if !cfg.Gate.Off && len(cfg.Gate.Protected) == 0 {
 		c.log.InfoContext(ctx, "gate: no CLEARANCE_PROTECTED_ENVIRONMENTS, so every environment is protected")
 	}
+	if !cfg.Gate.Off && len(cfg.Gate.RequireVerifiedApplyPath) > 0 {
+		c.log.InfoContext(ctx, "gate: a verified apply path is required at tier 2 and above", "targets", cfg.Gate.RequireVerifiedApplyPath)
+		if cfg.GitHubApp == nil {
+			c.log.WarnContext(ctx, "gate: CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH is set and no GitHub App is configured: no apply path "+
+				"can be verified, so every registration it names at tier 2 and above is refused DG-APPLY-PATH")
+		}
+	}
 	if cfg.Ledger != nil {
 		lst, ok := c.Store.(store.Ledger)
 		if !ok {
@@ -975,6 +992,7 @@ func (c *Core) wire(ctx context.Context) error {
 		}
 		c.App = app
 		g.OnAnswered = append(g.OnAnswered, app.Poke)
+		g.ApplyPathRules, g.ApplyPathAppID = app, app.AppID() // the github-environment apply path (SDK-10)
 	}
 	if cfg.HCPRunTask != nil {
 		c.RunTask = &hcprun.Service{Config: cfg.HCPRunTask, Gate: g, Log: c.log}

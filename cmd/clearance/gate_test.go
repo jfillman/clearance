@@ -233,3 +233,33 @@ func clearanceOf(t *testing.T, base, id string) *client.ClearanceAnswer {
 	}
 	return a
 }
+
+// SDK-10: the hold sends the gate's applyPath, and the core's finding is printed. Done when 2 (negative): where the
+// target requires a verified apply path, a tier 2 hold whose gate declares none is refused, exit 1.
+func TestGateHoldSendsTheApplyPath(t *testing.T) {
+	base := startGateCore(t)
+	rec := &recorder{}
+	g := newGateCLI(t, rec.start(t, base), "flyway")
+	deps := gateDeps{env: map[string]string{}, describe: fixedOutput(gateExamples[0].output(2))}
+	code, out, stderr := g.run(t, gateHold, deps, "--no-wait")
+	if code != exitHolding || !strings.Contains(out, "apply path none: none (") {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+	rec.mu.Lock()
+	bodies := strings.Join(rec.bodies, "\n")
+	rec.mu.Unlock()
+	if !strings.Contains(bodies, `"applyPath":"none"`) {
+		t.Fatalf("the registration does not carry applyPath:\n%s", bodies)
+	}
+}
+
+func TestGateHoldIsRefusedWhereAVerifiedApplyPathIsRequired(t *testing.T) {
+	t.Setenv("CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH", "*/*")
+	base := startGateCore(t)
+	g := newGateCLI(t, base, "flyway")
+	deps := gateDeps{env: map[string]string{}, describe: fixedOutput(gateExamples[0].output(2))}
+	code, out, stderr := g.run(t, gateHold, deps, "--no-wait")
+	if code != exitDenied || !strings.Contains(stderr, "DG-APPLY-PATH") || !strings.Contains(stderr, "applyPath: none") {
+		t.Fatalf("hold: exit %d\n%s\n%s", code, out, stderr)
+	}
+}

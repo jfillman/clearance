@@ -418,6 +418,21 @@ sets it as an attribute of the span that made the call (for example `clearance.d
 that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
 way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
 
+## The apply path of a change (revision 13: SDK-10, experimental)
+
+One optional Assurance-group field, additive (`x-clearance-revision` is 13; the `schema` string is unchanged):
+`apply_path` on every `deploy.*` record about a change whose registration declared an apply path (`applyPath` in the
+request; the generic CLI gate sends its `gate.yaml` value). It is `{declared, status, environment?, detail?}`:
+
+- `declared` is what the gate says forces every apply through it: `github-environment`, `role-trust`, `admission` or
+  `none` ([cli-gate.md](cli-gate.md#the-apply-path)).
+- `status` is what the core found itself: `verified` (it saw the path hold), `claimed` (declared, and it could not
+  look), `failed` (it looked, and the path does not hold) or `none` (the gate declared none).
+- `environment` is the GitHub environment the check read, from the caller's verified workflow token; `detail` says why.
+
+The field is verified: `status` is the core's own finding, from the caller's token and the core's GitHub App, never
+the gate's verdict about itself. A registration that declares no apply path has no `apply_path`.
+
 ## Versioning rule
 
 - The `schema` string names the record shape a writer emitted. It changes only for a breaking change: a field

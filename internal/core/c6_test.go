@@ -75,3 +75,17 @@ func TestTheTrustedRegistryRuleFiresFromTheEnvironment(t *testing.T) {
 		t.Fatal(out, err)
 	}
 }
+
+func TestTheRequireVerifiedApplyPathSetting(t *testing.T) {
+	cfg, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": "com.example.*:*/prod, db-*/prod"}))
+	if err != nil || strings.Join(cfg.Gate.RequireVerifiedApplyPath, "|") != "com.example.*:*/prod|db-*/prod" {
+		t.Fatal(cfg.Gate.RequireVerifiedApplyPath, err)
+	}
+	cfg, err = FromEnv(env(map[string]string{}))
+	if err != nil || cfg.Gate.RequireVerifiedApplyPath != nil {
+		t.Fatal("unset requires a verified apply path nowhere", cfg.Gate.RequireVerifiedApplyPath, err)
+	}
+	if _, err := FromEnv(env(map[string]string{"CLEARANCE_REQUIRE_VERIFIED_APPLY_PATH": "prod"})); err == nil {
+		t.Fatal("an entry that is not <cluster>/<env> is refused")
+	}
+}

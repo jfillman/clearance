@@ -93,6 +93,9 @@ type Provenance struct {
 	TaskID string
 	// Checks are the verifier's check results (ci, provenance, render, admission: docs/gate.md); nil sends none.
 	Checks map[string]string
+	// ApplyPath is the apply path the gate declares (experimental; docs/cli-gate.md, The apply path):
+	// github-environment, role-trust, admission or none; "" declares none.
+	ApplyPath string
 }
 
 // Grant is what Apply gets: a cleared change and its verified token, or a change the outage rule let through.

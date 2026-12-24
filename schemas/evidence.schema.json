@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clearance.hangarplatform.dev/schemas/evidence/v1.json",
   "title": "clearance.evidence/v1",
-  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
-  "x-clearance-revision": 12,
+  "description": "One Clearance evidence record (docs/evidence.md). Flat: every field is a top-level key, grouped by x-clearance-group into Identities, Source, Target, Provenance, Decision, Outcome, Coverage, Assurance, Intent and Integrity, and tagged verified or claimed by the record's own lists. Fields not listed here are allowed and are claimed unless the writer verified them. The chain rule is the same for every version. Revision 4 (O-1) is clearance.evidence/v1.1: additive, so the same file describes v1 and v1.1. Revision 5 (I-1) adds operational_class and class_mapping to the Decision group, also additive. Revision 10 (SDK-2) adds kind (the subject kind, and the version and digest of the pack it was loaded from) to every record of a registered change, and lets subject.kind name a kind loaded from a pack, also additive. Revision 11 (GW-6) adds caller (who called the core to record a decision, as the core authenticated them) to every record written through POST /v1/records, also additive. Revision 12 (GW-2, OC-1) adds, all optional and additive, the foreign-profile fields profile, skipped_rules, args_complete, gateway_claimed and outcome_state and the claimed correlation fields trace_id, span_id and business_ref. Revision 13 (SDK-10) adds apply_path (the apply path a gate declared and what the core found of it) to every record of a change whose registration declared one, also additive. Revision 6 (O-5) adds the observation.verification kind and its verification field, also additive. A record says v1.1 only when it is an observation kind (observation, assessment, resolution, observation.health, observation.audit-gap, observation.verification) or its coverage is break-glass, attempted-refused or recorded-not-gated; every other record is still written as v1.",
+  "x-clearance-revision": 13,
   "x-clearance-groups": [
     "identities",
     "source",
@@ -485,6 +485,46 @@
       },
       "x-clearance-group": "decision",
       "description": "Revision 10 (SDK-2, D-5): which kind's rules tiered the change, on every record of a registered change of a subject kind (none on an agent definition's release). Verified: the core names the kind it bound the change to."
+    },
+    "apply_path": {
+      "type": "object",
+      "required": [
+        "declared",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "declared": {
+          "enum": [
+            "github-environment",
+            "role-trust",
+            "admission",
+            "none"
+          ],
+          "description": "The apply path the gate's registration declared (gate.yaml applyPath, D-8): what it says forces every apply through it. Shown as the declaration it is."
+        },
+        "status": {
+          "enum": [
+            "verified",
+            "claimed",
+            "failed",
+            "none"
+          ],
+          "description": "What the core found: verified (it saw the path hold), claimed (declared, and it could not look), failed (it looked and the path does not hold), none (the gate declared none)."
+        },
+        "environment": {
+          "type": "string",
+          "maxLength": 255,
+          "description": "The GitHub environment the check read: the environment claim of the caller's verified workflow token."
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Why the status is what it is."
+        }
+      },
+      "x-clearance-group": "assurance",
+      "description": "Revision 13 (SDK-10): the apply path the registration declared and what the core found of it, on every record of a change whose registration declared one (absent otherwise). Verified: status is the core's own finding, from the caller's verified token and the core's GitHub App; declared is the gate's declaration, which status qualifies."
     },
     "policy": {
       "type": "object",

@@ -1,0 +1,252 @@
+// Package applypath is the apply path a gate declares (SDK-10, D-8, docs/cli-gate.md "The apply path") and the
+// checks that show it: what forces every apply through the gate. A gate is only as strong as that path; a gate.yaml
+// says which one it relies on with `applyPath:`, and Clearance shows whether it could see it hold.
+//
+// The core runs EnvironmentRule at registration on what it established itself (the caller's verified workflow
+// token and its own GitHub App), so a record's status is never the gate's word about itself; `clearance doctor gate`
+// runs the same checks, and TrustNamesEnvironment, on the operator's side. Both reach GitHub and AWS through the
+// small interfaces here, so the checks are the same code and the tests use fakes.
+package applypath
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// The values a gate may declare (schemas/gate.schema.json applyPath).
+const (
+	GitHubEnvironment = "github-environment" // a GitHub environment with Clearance's deployment protection rule
+	RoleTrust         = "role-trust"         // an apply role whose trust names that environment
+	Admission         = "admission"          // the target's admission control
+	None              = "none"               // nothing forces applies through the gate
+)
+
+// Declared are the declarable values, in the schema's order.
+var Declared = []string{GitHubEnvironment, RoleTrust, Admission, None}
+
+// Valid says whether v is a declarable value.
+func Valid(v string) bool { return slices.Contains(Declared, v) }
+
+// Statuses of a check.
+const (
+	Verified = "verified" // Clearance saw the path hold
+	Claimed  = "claimed"  // declared, and Clearance could not look
+	Failed   = "failed"   // Clearance looked and the path does not hold
+	NoPath   = "none"     // the gate declared none
+)
+
+// Result is one apply path as Clearance found it: what was declared, its status and why. Environment is the GitHub
+// environment the check read, when it read one.
+type Result struct {
+	Declared    string `json:"declared"`
+	Status      string `json:"status"`
+	Environment string `json:"environment,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+}
+
+// Rule is one custom deployment protection rule on a GitHub environment, as GitHub lists it.
+type Rule struct {
+	AppID   string // the rule's App's id
+	AppSlug string
+	Enabled bool
+}
+
+// RuleLister reads an environment's custom deployment protection rules (the GitHub App, internal/githubapp).
+// found is false when GitHub says the repository or the environment does not exist (or the App cannot see it).
+type RuleLister interface {
+	ProtectionRules(ctx context.Context, repo, environment string) (rules []Rule, found bool, err error)
+}
+
+// EnvironmentRule checks the github-environment path: environment, in repo, has an enabled protection rule of the
+// App appID. A lister that cannot answer (nil, or an error) leaves the path claimed; an answer without the rule fails it.
+func EnvironmentRule(ctx context.Context, l RuleLister, appID, repo, environment string) Result {
+	r := Result{Declared: GitHubEnvironment, Environment: environment}
+	switch {
+	case environment == "":
+		r.Status, r.Detail = Failed, "the job did not run in a GitHub environment"
+		return r
+	case l == nil || appID == "":
+		r.Status, r.Detail = Claimed, "no GitHub App is configured to read the environment's protection rules"
+		return r
+	}
+	rules, found, err := l.ProtectionRules(ctx, repo, environment)
+	if err != nil {
+		r.Status, r.Detail = Claimed, "the environment's protection rules could not be read: "+short(err.Error())
+		return r
+	}
+	if !found {
+		r.Status, r.Detail = Failed, fmt.Sprintf("environment %s is not in %s, or the App cannot see it", environment, repo)
+		return r
+	}
+	for _, x := range rules {
+		if x.AppID == appID {
+			if x.Enabled {
+				r.Status, r.Detail = Verified, fmt.Sprintf("environment %s in %s has Clearance's deployment protection rule", environment, repo)
+				return r
+			}
+			r.Status, r.Detail = Failed, fmt.Sprintf("Clearance's deployment protection rule on environment %s in %s is disabled", environment, repo)
+			return r
+		}
+	}
+	r.Status, r.Detail = Failed, fmt.Sprintf("environment %s in %s has no Clearance deployment protection rule", environment, repo)
+	return r
+}
+
+func short(s string) string {
+	if len(s) > 200 {
+		return s[:200]
+	}
+	return s
+}
+
+// GitHubOIDCHost is the issuer host of GitHub Actions' workflow tokens, as an IAM OIDC provider and its condition
+// keys name it.
+const GitHubOIDCHost = "token.actions.githubusercontent.com"
+
+// TrustNamesEnvironment checks the role-trust path on an IAM role's trust policy (a JSON document, or the
+// URL-encoded form GetRole returns): every Allow statement that lets GitHub's OIDC provider assume the role must pin
+// the token's sub to repo's environment, "repo:<repo>:environment:<environment>", with StringEquals, or StringLike
+// whose patterns match nothing else. A policy with no such statement fails too: GitHub's workflows cannot assume it,
+// so it is not the apply role of a gate in GitHub Actions. ok is false with why; a policy that does not parse is an error.
+func TrustNamesEnvironment(policy, repo, environment string) (ok bool, why string, err error) {
+	doc := strings.TrimSpace(policy)
+	if strings.HasPrefix(doc, "%7B") || strings.HasPrefix(doc, "%7b") {
+		if doc, err = url.QueryUnescape(doc); err != nil {
+			return false, "", fmt.Errorf("the trust policy is not URL-encoded JSON: %w", err)
+		}
+	}
+	var p struct {
+		Statement json.RawMessage
+	}
+	if err := json.Unmarshal([]byte(doc), &p); err != nil {
+		return false, "", fmt.Errorf("the trust policy is not JSON: %w", err)
+	}
+	stmts, err := statements(p.Statement)
+	if err != nil {
+		return false, "", err
+	}
+	if repo == "" || environment == "" {
+		return false, "", errors.New("a repository and an environment are needed to read the trust")
+	}
+	want := "repo:" + strings.ToLower(repo) + ":environment:" + environment
+	github := 0
+	for i, s := range stmts {
+		if s.Effect != "Allow" || !s.federatedGitHub() || !s.allows("sts:AssumeRoleWithWebIdentity") {
+			continue
+		}
+		github++
+		name := s.name(i)
+		subs, op := s.subjects()
+		if len(subs) == 0 {
+			return false, fmt.Sprintf("statement %s lets any GitHub workflow assume the role: no condition on %s:sub", name, GitHubOIDCHost), nil
+		}
+		for _, v := range subs {
+			if !subjectOnly(op, v, want) {
+				return false, fmt.Sprintf("statement %s admits sub %q, which is not %s", name, v, want), nil
+			}
+		}
+	}
+	if github == 0 {
+		return false, fmt.Sprintf("no statement lets a GitHub workflow (%s) assume the role", GitHubOIDCHost), nil
+	}
+	return true, fmt.Sprintf("only %s may assume the role through GitHub", want), nil
+}
+
+type statement struct {
+	Sid       string
+	Effect    string
+	Principal json.RawMessage
+	Action    json.RawMessage
+	Condition map[string]map[string]json.RawMessage
+}
+
+func statements(raw json.RawMessage) ([]statement, error) {
+	if len(raw) == 0 {
+		return nil, errors.New("the trust policy has no Statement")
+	}
+	var list []statement
+	if raw[0] == '[' {
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("the trust policy's Statement: %w", err)
+		}
+		return list, nil
+	}
+	var one statement
+	if err := json.Unmarshal(raw, &one); err != nil {
+		return nil, fmt.Errorf("the trust policy's Statement: %w", err)
+	}
+	return []statement{one}, nil
+}
+
+// strOrList is IAM's "a string or a list of strings".
+func strOrList(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return []string{s}
+	}
+	var l []string
+	if json.Unmarshal(raw, &l) == nil {
+		return l
+	}
+	return nil
+}
+
+func (s statement) name(i int) string {
+	if s.Sid != "" {
+		return s.Sid
+	}
+	return fmt.Sprintf("#%d", i+1)
+}
+
+func (s statement) federatedGitHub() bool {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(s.Principal, &p) != nil {
+		return false
+	}
+	for _, f := range strOrList(p["Federated"]) {
+		if f == GitHubOIDCHost || strings.HasSuffix(f, ":oidc-provider/"+GitHubOIDCHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s statement) allows(action string) bool {
+	for _, a := range strOrList(s.Action) {
+		if strings.EqualFold(a, action) || a == "*" || strings.EqualFold(a, "sts:*") {
+			return true
+		}
+	}
+	return false
+}
+
+// subjects are the sub values the statement's conditions allow, and their operator ("StringEquals" or
+// "StringLike"). Any other operator on sub (or none) leaves the list empty, which reads as "any sub".
+func (s statement) subjects() ([]string, string) {
+	key := GitHubOIDCHost + ":sub"
+	for _, op := range []string{"StringEquals", "StringLike"} {
+		for k, v := range s.Condition[op] {
+			if strings.EqualFold(k, key) {
+				return strOrList(v), op
+			}
+		}
+	}
+	return nil, ""
+}
+
+// subjectOnly says whether the condition value v (under op) admits want and nothing else: equal, or a StringLike
+// pattern with no wildcard that is want.
+func subjectOnly(op, v, want string) bool {
+	if op == "StringLike" && strings.ContainsAny(v, "*?") {
+		return false
+	}
+	return strings.EqualFold(v, want)
+}

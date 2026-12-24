@@ -47,6 +47,7 @@ func changeRequest(d *Description, p Provenance) (*client.ChangeRequest, error) 
 		UnvouchedCommits: p.UnvouchedCommits, Source: p.Source,
 		Protected: true, // the core decides what it protects; false is refused (DG-PROTECTED)
 		Paths:     []string{}, Objects: []client.ObjectChange{}, Checks: map[string]string{},
+		ApplyPath: p.ApplyPath,
 	}
 	for k, v := range p.Checks {
 		req.Checks[k] = v

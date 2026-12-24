@@ -651,6 +651,10 @@ type ChangeRequest struct {
 	// beside a description). App, Env, Cluster, Repo, PR, Head and Base must be the description's target and source
 	// (they are sent, so an empty one is refused unless the description's is empty too).
 	Description *ChangeDescription `json:"description,omitempty"`
+	// ApplyPath is the apply path the provider declares (experimental): github-environment, role-trust, admission or
+	// none; empty sends none. The core records it with what it found, and refuses DG-APPLY-PATH where the target
+	// requires a verified path at tier 2 and above.
+	ApplyPath string `json:"applyPath,omitempty"`
 }
 
 // MarshalJSON is the request as the core reads it: with a Description, the treeDigest key is left out.
@@ -852,6 +856,18 @@ type Change struct {
 	Description *ChangeDescription `json:"description,omitempty"`
 	// Firing are the kind's rules that fired on such a change, with the operational classes they name.
 	Firing []KindFiring `json:"firing,omitempty"`
+	// ApplyPath is the apply path the registration declared and what the core found of it (experimental). Absent
+	// when none was declared.
+	ApplyPath *ApplyPath `json:"apply_path,omitempty"`
+}
+
+// ApplyPath is a declared apply path as the core found it: Declared (github-environment, role-trust, admission,
+// none), Status (verified, claimed, failed, none), the GitHub environment the check read and why.
+type ApplyPath struct {
+	Declared    string `json:"declared"`
+	Status      string `json:"status"`
+	Environment string `json:"environment,omitempty"`
+	Detail      string `json:"detail,omitempty"`
 }
 
 // KindRef names a subject kind and, for one loaded from a signed pack, its version and the pack's digest.

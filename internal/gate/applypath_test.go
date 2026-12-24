@@ -1,0 +1,227 @@
+package gate_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/jfillman/clearance/internal/applypath"
+	"github.com/jfillman/clearance/internal/authn"
+	"github.com/jfillman/clearance/internal/gate"
+)
+
+// SDK-10: the apply path a registration declares, what the core finds of it, and the targets that require it.
+
+type envRules struct {
+	rules map[string][]applypath.Rule // "repo@env" -> rules; a missing key is a missing environment
+	err   error
+	asked int
+}
+
+func (e *envRules) ProtectionRules(_ context.Context, repo, env string) ([]applypath.Rule, bool, error) {
+	e.asked++
+	if e.err != nil {
+		return nil, false, e.err
+	}
+	rs, ok := e.rules[repo+"@"+env]
+	return rs, ok, nil
+}
+
+const apRepo = "example-org/deploy-scratch"
+
+func apGate(t *testing.T, require ...string) (*fixture, *envRules) {
+	t.Helper()
+	f := newGate(t)
+	f.svc.Config.Verifiers = append(f.svc.Config.Verifiers, "github:repo:example-org/*")
+	f.svc.Config.RequireVerifiedApplyPath = require
+	rules := &envRules{rules: map[string][]applypath.Rule{
+		apRepo + "@prod":    {{AppID: "4242", AppSlug: "clearance", Enabled: true}},
+		apRepo + "@staging": {{AppID: "9", AppSlug: "someone-else", Enabled: true}},
+	}}
+	f.svc.ApplyPathRules, f.svc.ApplyPathAppID = rules, "4242"
+	return f, rules
+}
+
+func workflow(env string) authn.Principal {
+	claims := map[string]any{"repository": apRepo}
+	id := "github:repo:" + apRepo + ":ref:refs/heads/main"
+	if env != "" {
+		claims["environment"] = env
+		id = "github:repo:" + apRepo + ":environment:" + env
+	}
+	return authn.Principal{ID: id, Kind: authn.KindGitHubActions, Claims: claims}
+}
+
+func apChange(applyPath string, over map[string]any) map[string]any {
+	b := map[string]any{"app": "deploy-scratch", "repo": apRepo, "objects": secret}
+	if applyPath != "" {
+		b["applyPath"] = applyPath
+	}
+	for k, v := range over {
+		b[k] = v
+	}
+	return change(b)
+}
+
+func applyPathOf(t *testing.T, f *fixture, tool string) map[string]any {
+	t.Helper()
+	rs := f.records(t, tool)
+	if len(rs) == 0 {
+		t.Fatalf("no %s record", tool)
+	}
+	r := rs[len(rs)-1]
+	if err := evidenceSchema(t).Validate(jsonRoundTrip(t, r)); err != nil {
+		t.Fatalf("the %s record is not an evidence record: %v", tool, err)
+	}
+	ap, _ := r["apply_path"].(map[string]any)
+	if ap != nil {
+		ver, _ := r["verified"].([]any)
+		found := false
+		for _, v := range ver {
+			found = found || v == "apply_path"
+		}
+		if !found {
+			t.Fatalf("apply_path is not listed verified on %s: %v", tool, ver)
+		}
+	}
+	return ap
+}
+
+func jsonRoundTrip(t *testing.T, v any) any {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Done when 1: a gate declaring github-environment, run in an environment with Clearance's protection rule, shows verified.
+func TestApplyPathGitHubEnvironmentIsVerifiedByTheCore(t *testing.T) {
+	f, rules := apGate(t)
+	c := f.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
+	if c.ApplyPath == nil || c.ApplyPath.Status != applypath.Verified || c.ApplyPath.Environment != "prod" {
+		t.Fatalf("view %+v", c.ApplyPath)
+	}
+	ap := applyPathOf(t, f, "deploy.request")
+	if ap["declared"] != applypath.GitHubEnvironment || ap["status"] != applypath.Verified || ap["environment"] != "prod" {
+		t.Fatalf("record %v", ap)
+	}
+	if rules.asked != 1 {
+		t.Fatalf("GitHub asked %d times", rules.asked)
+	}
+	if got := f.get(t, c.ID).ApplyPath; got == nil || got.Status != applypath.Verified {
+		t.Fatalf("stored %+v", got)
+	}
+}
+
+func TestApplyPathStatusesTheCoreRecords(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		p        authn.Principal
+		declared string
+		err      error
+		status   string
+	}{
+		{"another App's rule only", workflow("staging"), applypath.GitHubEnvironment, nil, applypath.Failed},
+		{"an environment that is not there", workflow("qa"), applypath.GitHubEnvironment, nil, applypath.Failed},
+		{"a job outside any environment", workflow(""), applypath.GitHubEnvironment, nil, applypath.Failed},
+		{"GitHub unreachable", workflow("prod"), applypath.GitHubEnvironment, errors.New("timeout"), applypath.Claimed},
+		{"a caller that is not a workflow", principals["ci"], applypath.GitHubEnvironment, nil, applypath.Claimed},
+		{"role-trust", workflow("prod"), applypath.RoleTrust, nil, applypath.Claimed},
+		{"admission", workflow("prod"), applypath.Admission, nil, applypath.Claimed},
+		{"none", workflow("prod"), applypath.None, nil, applypath.NoPath},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, rules := apGate(t)
+			rules.err = c.err
+			body := apChange(c.declared, nil)
+			if c.p.Kind != authn.KindGitHubActions {
+				body = apChange(c.declared, map[string]any{"app": "gate-api", "repo": "jfillman/gitops-gate-api"})
+			}
+			got := f.registerBy(t, c.p, body)
+			if got.ApplyPath == nil || got.ApplyPath.Declared != c.declared || got.ApplyPath.Status != c.status || got.ApplyPath.Detail == "" {
+				t.Fatalf("%+v", got.ApplyPath)
+			}
+			if ap := applyPathOf(t, f, "deploy.request"); ap["status"] != c.status {
+				t.Fatalf("record %v", ap)
+			}
+		})
+	}
+}
+
+func TestApplyPathUndeclaredRecordsNothing(t *testing.T) {
+	f, rules := apGate(t)
+	c := f.registerBy(t, workflow("prod"), apChange("", nil))
+	if c.ApplyPath != nil || applyPathOf(t, f, "deploy.request") != nil || rules.asked != 0 {
+		t.Fatalf("undeclared: view %+v, GitHub asked %d", c.ApplyPath, rules.asked)
+	}
+}
+
+func TestApplyPathAValueOutsideTheEnumIsRefused(t *testing.T) {
+	var bc *gate.BadChange
+	if _, err := gate.ParseRequest(apChange("hope", nil)); !errors.As(err, &bc) {
+		t.Fatal(err)
+	}
+}
+
+// Done when 2 (negative): where the target requires a verified apply path, a tier 2+ registration that does not show
+// one is refused DG-APPLY-PATH and nothing is written; a verified one registers; below tier 2 nothing is required.
+func TestApplyPathRequiredAtTier2AndAbove(t *testing.T) {
+	f, _ := apGate(t, "*/prod")
+	for _, c := range []struct {
+		name     string
+		p        authn.Principal
+		declared string
+	}{
+		{"none", workflow("prod"), applypath.None},
+		{"not declared", workflow("prod"), ""},
+		{"claimed", workflow("prod"), applypath.RoleTrust},
+		{"failed", workflow("staging"), applypath.GitHubEnvironment},
+	} {
+		before := len(f.records(t, ""))
+		_, err := f.svc.Register(f.ctx, c.p, apChange(c.declared, nil))
+		if r, s := ruleOf(err); r != "DG-APPLY-PATH" || s != 403 {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if after := len(f.records(t, "")); after != before {
+			t.Fatalf("%s: a refused registration wrote %d records", c.name, after-before)
+		}
+	}
+	c := f.registerBy(t, workflow("prod"), apChange(applypath.GitHubEnvironment, nil))
+	if c.Tier < gate.RequireApplyPathTier || c.State != "holding" || c.ApplyPath.Status != applypath.Verified {
+		t.Fatalf("verified: tier %d %s %+v", c.Tier, c.State, c.ApplyPath)
+	}
+	// Tier 1 (a docs-only change): nothing is required.
+	low := f.registerBy(t, workflow("prod"), apChange(applypath.None, map[string]any{"objects": []any{}, "head": "0000000000000000000000000000000000000abc"}))
+	if low.Tier >= gate.RequireApplyPathTier {
+		t.Fatalf("the low-tier fixture is tier %d", low.Tier)
+	}
+	// Another target is not required.
+	g, _ := apGate(t, "*/staging")
+	if c := g.registerBy(t, workflow("prod"), apChange(applypath.None, nil)); c.ApplyPath.Status != applypath.NoPath {
+		t.Fatalf("%+v", c.ApplyPath)
+	}
+	// A kind-qualified entry names only that kind.
+	h, _ := apGate(t, "com.example.*:*/prod")
+	if c := h.registerBy(t, workflow("prod"), apChange(applypath.None, nil)); c.ApplyPath.Status != applypath.NoPath {
+		t.Fatalf("%+v", c.ApplyPath)
+	}
+}
+
+func TestApplyPathRecordOnlyIsNeverRefused(t *testing.T) {
+	f, _ := apGate(t, "*/prod")
+	c := f.registerBy(t, workflow("prod"), apChange(applypath.None, map[string]any{"enforcement": "record-only"}))
+	if c.ApplyPath == nil || c.ApplyPath.Status != applypath.NoPath {
+		t.Fatalf("%+v", c.ApplyPath)
+	}
+	if ap := applyPathOf(t, f, "deploy.recorded"); ap["status"] != applypath.NoPath {
+		t.Fatalf("record %v", ap)
+	}
+}
+

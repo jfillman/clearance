@@ -176,7 +176,8 @@ func (f *gateFlags) load(name string, env map[string]string) (*gateCtx, error) {
 			proposer = "user:" + u
 		}
 	}
-	return &gateCtx{f: f, g: g, in: in, prov: gate.Provenance{Proposer: proposer, ProposerKind: f.propKind, Checks: checks}}, nil
+	return &gateCtx{f: f, g: g, in: in, prov: gate.Provenance{Proposer: proposer, ProposerKind: f.propKind, Checks: checks,
+		ApplyPath: g.Config.ApplyPath}}, nil
 }
 
 // runner is the gate SDK's runner for the configuration's provider: its outbox under --dir, every tier held while
@@ -305,9 +306,6 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		return "", nil, exitFor(name, err, stderr)
 	}
 	d := res.Description
-	if c.g.Config.ApplyPath != "" {
-		fmt.Fprintf(stderr, "clearance %s: applyPath %s is declared; it is not recorded or checked yet (SDK-10)\n", name, c.g.Config.ApplyPath)
-	}
 	if o.dryRun {
 		raw, err := marshal(d, true)
 		if err != nil {
@@ -336,6 +334,10 @@ func (c *gateCtx) hold(ctx context.Context, deps gateDeps, o holdOpts, stdout, s
 		return "", nil, exitFor(name, err, stderr)
 	}
 	fmt.Fprintf(stdout, "%s %s tier %d\n", ch.ID, ch.State, ch.Tier)
+	if ap := ch.ApplyPath; ap != nil {
+		// What the core found of the declared apply path (SDK-10): its finding, not the gate's.
+		fmt.Fprintf(stdout, "apply path %s: %s (%s)\n", ap.Declared, ap.Status, ap.Detail)
+	}
 	state := ch.State
 	var ans *gate.ClearanceAnswer
 	if state == "holding" {

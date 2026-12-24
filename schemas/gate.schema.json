@@ -232,7 +232,7 @@
         "admission",
         "none"
       ],
-      "description": "How applies are forced through this gate (D-8; SDK-10 records and checks it). Accepted and printed; not yet recorded."
+      "description": "How applies are forced through this gate (D-8, SDK-10, experimental). The hold sends it; the core records it with what it found (verified, claimed, failed or none) and refuses DG-APPLY-PATH where the target requires a verified path at tier 2 and above. clearance doctor gate checks it from the operator's side."
     }
   }
 }
