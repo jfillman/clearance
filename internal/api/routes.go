@@ -322,14 +322,14 @@ var routeTable = []Route{
 	{OperationID: "getSyncStream", Method: "GET", Path: "/v1/sync/streams/{id}", Roles: SyncRoles, Params: []string{},
 		Summary: "A mirrored stream's state (C-25, docs/sync.md): its head, attested_count (how many leading records a verified " +
 			"checkpoint of the sender's covers), the last verified checkpoint, the binding and whether it diverged. The caller must be one " +
-			"of the stream's registered principals or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
+			"of the stream's registered principals or readers, or an admin: anyone else is 403, and so is an unknown stream for a non-admin, so the " +
 			"route is no oracle for which streams exist",
 		Response: syncstream.State{}, Errors: []int{401, 403, 404, 503}, serve: (*Server).getSyncStream},
 	{OperationID: "listSyncRecords", Method: "GET", Path: "/v1/sync/streams/{id}/records", Roles: SyncRoles, Params: []string{"from", "limit"},
 		Summary: "The records of a mirrored stream, verbatim as the sender sealed them, from seq `from` (default: the start of the " +
 			"stream), at most `limit`, with `assurance` beside each: received (held, chain verified) or attested (covered by a verified " +
 			"checkpoint of the sender's). Same record shape as GET /v1/evidence; next is the last seq when the page is full. The caller " +
-			"must be one of the stream's registered principals or an admin (403 otherwise)",
+			"must be one of the stream's registered principals or readers, or an admin (403 otherwise)",
 		Response: EvidencePage{}, Errors: []int{400, 401, 403, 404, 503}, serve: (*Server).listSyncRecords},
 	{OperationID: "getGrantFeed", Method: "GET", Path: "/v1/grant-feeds/{cluster}", Roles: []string{RoleFeed, RoleAuditor},
 		Params: []string{},

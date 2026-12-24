@@ -21,7 +21,7 @@ import (
 // previous-release tests) runs as that release did.
 const everClearedMigration = "change-ever-cleared"
 
-// everClearedDDL is migration 7, an expand migration: a nullable column (a core of the release before inserts rows
+// everClearedDDL is migration 8, an expand migration: a nullable column (a core of the release before inserts rows
 // without it, and they stay NULL until the next backfill) and a partial index of the rows still NULL, which the
 // backfill reads its batches from and which is empty once the backfill is done. The index is built by the migration,
 // before the core serves; it holds every existing change once, which is why it is on the narrow id alone.

@@ -346,7 +346,7 @@ The core writes the kind itself for two events, with itself as `provider` and no
 
 The core's own records of a mirrored stream ([sync.md](sync.md#the-mirrored-stream-receiver)), `tool` `sync.stream.register` and
 `sync.accepted`, each with `principal` (verified: the admin who registered the stream, the caller who sent the batch) and `sync`
-(the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier; for a batch its first and last
+(the stream, and for a registration its origin, binding, keys, principals and anchor with its frontier, plus `readers` when the stream has or had any, `[]` when the change cleared them; for a batch its first and last
 `seq`, its count, the stream's head hash after it and the RFC 6962 root over the batch's record hashes). The mirrored records
 themselves are not in this chain. `sync.accepted` is written in the transaction that stores the batch.
 

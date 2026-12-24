@@ -188,7 +188,13 @@ records a clear in the chain at the next start after `clearance chain clear-susp
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
 
-Migration 7 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
+Migration 7 (`sync-stream-readers`, release 0.77.0) is an expand migration: one nullable column, `clearance_sync_streams.readers`,
+the read-only callers of a mirrored stream ([sync.md](sync.md#registering-a-stream)). A core of the release before runs on the new
+schema, so rolling back works, but it ignores the list: a reader gets `403`, and a `PUT` that has `readers` is `400`. **A `PUT`
+without it, on the older core, leaves the stored list alone, so after the upgrade the old readers have access again.** Send each
+registration again after upgrading if a reader was meant to be removed.
+
+Migration 8 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
 and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
 reads it to name only a model that ran in a held model change's reason ([subjects.md](gate/subjects.md)). The index is built by the
 migration, before the core serves; it holds each existing change once, so plan for a short wait at the first start on a large

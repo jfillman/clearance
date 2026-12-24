@@ -22,7 +22,7 @@ import (
 func TestEverClearedIsBackfilledInBatches(t *testing.T) {
 	dsn := newDB(t)
 	// The release before: no ever_cleared column, rows written without it.
-	prev, err := Open(bg, dsn, Options{VerifyBatch: 3, Migrations: migrations[:6]})
+	prev, err := Open(bg, dsn, Options{VerifyBatch: 3, Migrations: beforeEverCleared(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +157,17 @@ func TestEverClearedIsBackfilledInBatches(t *testing.T) {
 	}
 }
 
+// beforeEverCleared is the migration list of a core that does not know ever_cleared: every migration before the one that
+// adds it, found by name, so the list stays right when that migration is renumbered.
+func beforeEverCleared(t *testing.T) []Migration {
+	t.Helper()
+	i := slices.IndexFunc(migrations, func(m Migration) bool { return m.Name == everClearedMigration })
+	if i < 1 {
+		t.Fatalf("no migration %s after the first", everClearedMigration)
+	}
+	return migrations[:i:i]
+}
+
 func unset(t *testing.T, s *Store) int {
 	t.Helper()
 	var n int
@@ -174,7 +185,7 @@ func TestTheBackfillFinishesOnATableOneStatementCannot(t *testing.T) {
 	backfillPause = 0 // hundreds of batches: the pause is for a live core, not for this test
 	t.Cleanup(func() { backfillPause = pause })
 	dsn := newDB(t)
-	prev, err := Open(bg, dsn, Options{VerifyBatch: 3, Migrations: migrations[:6]})
+	prev, err := Open(bg, dsn, Options{VerifyBatch: 3, Migrations: beforeEverCleared(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +313,7 @@ func TestAChangeClearedByTheReleaseBeforeCountsOnReturn(t *testing.T) {
 	}
 	named(s, "v2")
 	s.Close()
-	prev := at(migrations[:6])
+	prev := at(beforeEverCleared(t))
 	put(prev, "v3", store.StateCleared)
 	prev.Close()
 	back := at(nil)

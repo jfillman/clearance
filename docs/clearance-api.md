@@ -813,6 +813,12 @@ not a person, the 403 also names the list that admits it: `a notifier may not ca
 needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
 `observer`; listing one there changes nothing.
 
+### Mirrored streams
+
+`GET /v1/sync/streams/{id}` and `/v1/sync/streams/{id}/records` take no role from this table: the caller must be an admin, or be
+named in that stream's `principals` or read-only `readers` ([sync.md](sync.md#reading-a-stream)). A `readers` entry reads that
+one stream and nothing else here, and a delegate acting for a listed person is `403`.
+
 ### The session-reader role (GW-6)
 
 A gateway that opens sessions scores its own runs from `GET /v1/evidence?session=<id>`. Without this role a machine could
