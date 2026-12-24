@@ -82,6 +82,7 @@ nav:
           - Key rotation, the witness and sync: core/ledger-keys.md
           - Decisions, policy bundles and authentication: core/decisions-and-auth.md
           - The ext_authz adapter: core/extauthz.md
+          - The OpenTelemetry exporter: core/otel.md
           - The store, building and testing: core/store.md
       - The read API and the write path: clearance-api.md
       - The person CLI: cli.md

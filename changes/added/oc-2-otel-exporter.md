@@ -1,0 +1,7 @@
+- **The OpenTelemetry exporter, `clearance-otel` (beta, new public surface).** An optional image, built from its own Go
+  module (`otelexport/`) so the core takes no OpenTelemetry SDK or OTLP dependency, that reads clearance-api's record
+  stream and sends a span for each runtime decision over OTLP/HTTP, with attributes built from an allowlist (the
+  `clearance.*` names and the GenAI conventions' operation, tool and agent names; never `reason`, `intent`,
+  `business_ref`, `principal` or arguments). The chart deploys it with `otelExport.enabled` (default `false`), which
+  adds its service account to `CLEARANCE_API_AUDITORS`: **it can read all evidence**.
+  [docs/core/otel.md](docs/core/otel.md).

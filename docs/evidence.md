@@ -440,6 +440,9 @@ sets it as an attribute of the span that made the call (for example `clearance.d
 that span to the record with `clearance evidence` or `GET /v1/evidence/<decision_id>`. Going the other
 way, from a trace id to the record, is `clearance evidence --trace <trace id>`.
 
+The optional [clearance-otel](core/otel.md) exporter sends its own span for each runtime decision, as a child of the
+claimed span when the record has one.
+
 ## The CLI gate's outcome members (revision 13: SDK-8)
 
 Two optional members of `outcome`, the deployment result object, additive (`x-clearance-revision` is 13; the `schema`

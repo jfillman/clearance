@@ -111,7 +111,8 @@ every namespace that asks for it); a Bundle can read its source only from the tr
 3. Move clients one at a time: the agent, the plugin sidecar, then the wait Job's pin and the admission policy's matching optional
    volume. Each moves its URL to `https://...:8443` and gains its CA.
 4. Move every other client to https first. Then, in one final update, set `tls.plainHttp: false`. Not supported yet while
-   clearance-grc or an HTTPRoute is enabled (the chart wires each of them to the core over plain http): the chart refuses it.
+   clearance-grc, clearance-otel (`otelExport.enabled`) or an HTTPRoute is enabled (the chart wires each of them over plain
+   http): the chart refuses it.
    clearance-slack and the web UI are supported but stay on plain http while `tls.plainHttp` is true; in that same final update, set
    `web.tls.caConfigMap` and `slack.tls.caConfigMap` to a ConfigMap holding the CA that signed the core's and the api's certificates (the `ca.crt` of the
    `<fullname>-core-tls` Secret, or of your `tls.existingSecrets`), and the chart moves each to https URLs (and its NetworkPolicy
