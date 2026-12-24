@@ -8,7 +8,8 @@ brief: >-
   Actions or GitLab CI OIDC. While the core is unreachable, a change of unknown tier is held, and a known tier gets
   the stricter of the gate's tighten-only action and the change's own. Every deploy.exception and deploy.degraded
   report goes through a durable outbox, replayed in order and de-duplicated by the core. sdk/gate/example is a
-  whole gate built from it. The package is Beta.
+  whole gate built from it, and sdk/gate/gatetest runs the conformance suite's gate role against a gate from go
+  test. The package is Beta.
 audience: [author]
 depth: 2
 component: sdk
@@ -207,6 +208,51 @@ reader follows are in [gate.md](gate/release-records.md#the-signed-grant-feed-c-
 
 The core trusts each issuer only by its own configuration ([gate.md](gate/subjects.md#register-from-gitlab-ci-os-9-built-live-check-not-run)).
 Cloud workload identities are not here yet.
+
+## The test kit, `gatetest`
+
+Status: **Built, Beta** (SDK-4). `sdk/gate/gatetest` runs the gate role of the conformance suite
+([provider-protocol.md](provider-protocol.md#gate-sdk-4), what `clearance conformance --role gate` runs) against a gate
+built on this package, from `go test`: the suite's in-memory core (it signs tokens with a key of its own), a fake
+environment, an outage (the core drops every connection) and a slow core (the read routes stop answering). The report
+names the level the gate reached, L1 or L2, and `gatetest.Run` fails the test below `Options.Level` (default L2).
+
+The kit hands the gate one change at a time, as an `Env`, and a `Flow` puts it through the way the gate does in
+production: it builds the gate's input from `Env.Change` (the core's own description of the change, its provenance and
+the artifact), runs the gate with `Env.Runner` (the kit's Runner: the suite's core, an outbox that lasts the run,
+`Options.Outage`), deploys with `Env.Deploy` (which answers the digest the environment observed) and reports with
+`Env.Outcome`.
+
+```go
+func TestConformance(t *testing.T) {
+	gatetest.Run(t, gatetest.Options{Name: "db-gate", Kind: gate.KindManifestTree},
+		func(ctx context.Context, env *gatetest.Env) error {
+			g := newGate(env) // Describe gives env.Change.Description; Apply reads env.Artifact() again,
+			                  // refuses a digest that is not the cleared root, then env.Deploy
+			if env.Change.Wait > 0 { // the suite bounds the wait: its end is not a decision
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, env.Change.Wait)
+				defer cancel()
+			}
+			res, err := env.Runner.Run(ctx, g)
+			if err == nil && res.Applied {
+				err = env.Outcome(context.WithoutCancel(ctx), *res.Grant, g.observed)
+			}
+			return err
+		})
+}
+```
+
+What a gate must do to pass, beyond what `Runner.Run` already does: read its artifact again before it applies and
+refuse one whose digest is not the cleared root (`Env.Artifact` is the changed artifact when the suite changed it),
+report a `digest-mismatch` (`Runner.DigestMismatch`) when the environment observed another digest, and honour
+`Change.Wait`. The applied state is whether the flow called `Env.Deploy`. `Env.Outcome` is the kit's stand-in for an
+outcome helper this package does not have yet (a manifest change's `deploy.outcome` through `POST /v1/records`, a
+plan's through its outcome route).
+
+`sdk/gate/example/main_test.go` runs the example gate this way to L2 (`TestTheExampleGateConformance`), and a broken
+copy that deploys when its wait ends, which fails `gate.wait-timeout-not-a-decision` and reaches no level
+(`TestABrokenGateFailsConformance`).
 
 ## Importing the module
 

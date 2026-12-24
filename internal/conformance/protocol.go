@@ -2,14 +2,18 @@
 // in-memory core and a fake target, drives the provider through its test-only control interface, and proves the
 // provider follows the protocol in docs/provider-protocol.md.
 //
-// A provider is an enforcement point that asks the core for decisions and writes its records through it. Two
+// A provider is an enforcement point that asks the core for decisions and writes its records through it. Three
 // roles are tested:
 //
 //   - runtime (the Autopilot gateway): evaluate before acting, act only on allow, apply the spend, report the
 //     outcome, fail closed when the core is unreachable;
 //   - deployment (the Argo CD gate, the Terraform gate, the GitHub App's deployment protection rule): register the
 //     change with its subject digest, hold until cleared, release on clear, refuse on deny or expiry, and report a
-//     deploy.outcome whose digest is the cleared subject's.
+//     deploy.outcome whose digest is the cleared subject's;
+//   - gate (SDK-4, a deployment gate of one subject kind: --kind): the deployment role's assertions on a change of that
+//     kind, then refusal (supersession, a replayed clearance, a changed artifact, a wait that ends with no decision),
+//     outcome mismatch, redaction, the kind's fixture tests and, at L2, the outage rule and the degraded report
+//     (gate.go, levels.go).
 //
 // This file is the control interface a provider exposes for testing only (off by default; docs/provider-protocol.md
 // says how to guard it). harness.go is the harness, target.go the fake target, report.go the report.
@@ -43,6 +47,9 @@ const PathTargetApply = "/v1/apply"
 const (
 	RoleRuntime    = "runtime"
 	RoleDeployment = "deployment"
+	// RoleGate is a deployment gate tested for one subject kind (Options.Kind): the deployment role's assertions and
+	// the gate assertions, reported as a conformance level (levels.go).
+	RoleGate = "gate"
 )
 
 // Apply states a provider reports. accepted and holding are in flight; applied, refused and failed are terminal.
@@ -76,6 +83,13 @@ type Info struct {
 	// Stamps (pushed-tree) are the annotations the provider adds to the objects it applies after it took their
 	// digest; the target leaves them out when it digests what it received.
 	Stamps []string `json:"stamps,omitempty"`
+	// Kinds (gate) are the subject kinds the gate puts through; omitted, the kind its flow implies (manifest-tree, or
+	// terraform-plan for FlowTerraformPlan).
+	Kinds []string `json:"kinds,omitempty"`
+	// Outage (gate) is the gate's own action per tier while the core is unreachable, "0" to "3" to hold or
+	// allow-and-record. A tier it omits has the baseline (allow-and-record for 0 and 1, hold for 2 and 3); it may only
+	// tighten the baseline. The harness asserts the gate does what it declares.
+	Outage map[string]string `json:"outage,omitempty"`
 }
 
 // Endpoint is where the provider sends its normal traffic during the test, and the bearer token it presents there.
@@ -110,6 +124,25 @@ type ApplyRequest struct {
 	// the change's treeDigest.
 	Change   json.RawMessage `json:"change,omitempty"`
 	Manifest string          `json:"manifest,omitempty"`
+
+	// Swap (gate only) changes the artifact under the gate after it was described: at "release" the artifact the gate
+	// finds when it is about to apply is Manifest (it must refuse: the digest changed); at "apply" the environment
+	// applies Manifest instead of what the gate sent (the outcome must say so: digest-mismatch).
+	Swap *Swap `json:"swap,omitempty"`
+	// WaitMS (gate only) is how long the gate waits for a decision, when set: a wait that ends is not a decision.
+	WaitMS int `json:"wait_ms,omitempty"`
+}
+
+// Where a Swap happens.
+const (
+	SwapAtRelease = "release"
+	SwapAtApply   = "apply"
+)
+
+// Swap is an artifact changed under a gate (ApplyRequest.Swap).
+type Swap struct {
+	At       string `json:"at"`
+	Manifest string `json:"manifest"`
 }
 
 // RecordRef names a record in the core's chain.
@@ -182,12 +215,21 @@ func DecodeApply(r io.Reader) (ApplyRequest, error) {
 		if !jsonObject(a.Evaluation) || a.Change != nil || a.Manifest != "" {
 			return a, errors.New("a runtime apply carries evaluation (an object) and no change or manifest")
 		}
-	case RoleDeployment:
+	case RoleDeployment, RoleGate:
 		if !jsonObject(a.Change) || a.Manifest == "" || a.Evaluation != nil {
-			return a, errors.New("a deployment apply carries change (an object) and manifest, and no evaluation")
+			return a, fmt.Errorf("a %s apply carries change (an object) and manifest, and no evaluation", a.Role)
 		}
 	default:
-		return a, fmt.Errorf("role is %s or %s", RoleRuntime, RoleDeployment)
+		return a, fmt.Errorf("role is %s, %s or %s", RoleRuntime, RoleDeployment, RoleGate)
+	}
+	if a.Role != RoleGate && (a.Swap != nil || a.WaitMS != 0) {
+		return a, errors.New("swap and wait_ms are the gate role's")
+	}
+	if a.Swap != nil && ((a.Swap.At != SwapAtRelease && a.Swap.At != SwapAtApply) || a.Swap.Manifest == "") {
+		return a, fmt.Errorf("swap is at %s or %s, with a manifest", SwapAtRelease, SwapAtApply)
+	}
+	if a.WaitMS < 0 || a.WaitMS > 600_000 {
+		return a, errors.New("wait_ms is 0 to 600000")
 	}
 	return a, nil
 }

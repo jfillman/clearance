@@ -24,7 +24,9 @@ Status: **Built** (R-1f) for everything the core serves today: the two roles, th
 `clearance conformance`, and the reference fakes; the core's read of a change and the signed clearance token are
 **Built** (C-1). The Terraform gate (G-TF-7) and the Argo CD gate's plugin and agent (G-ARGO-9) pass the suite in CI,
 through the two further flows described [below](#flows-a-deployment-provider-can-declare). The wait route (C-10) and the change-bound outcome route for a terraform-plan change (G-TF-2)
-are **Built**; the section [Not served yet](#not-served-yet) lists what still is not.
+are **Built**; the section [Not served yet](#not-served-yet) lists what still is not. The third role, `gate` (SDK-4,
+**beta**), tests a deployment gate for one subject kind and reports a conformance level, L1 or L2
+([below](#gate-sdk-4)); the gate SDK's test kit, `sdk/gate/gatetest`, runs it from `go test`.
 
 ## What you get
 
@@ -415,7 +417,7 @@ Routes, on the control address:
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `GET /conformance/v1/info` | | `{"name", "version", "roles": ["runtime" \| "deployment"], "flow"?, "stamps"?}`: the harness registers the provider in its core under this name and version. `flow` and `stamps` are for a deployment provider, [below](#flows-a-deployment-provider-can-declare) |
+| `GET /conformance/v1/info` | | `{"name", "version", "roles": ["runtime" \| "deployment" \| "gate"], "flow"?, "stamps"?, "kinds"?, "outage"?}`: the harness registers the provider in its core under this name and version. `flow` and `stamps` are for a deployment provider, [below](#flows-a-deployment-provider-can-declare); `kinds` and `outage` for a gate, [below](#gate-sdk-4) |
 | `POST /conformance/v1/apply` | `conformance.ApplyRequest` (below) | `202 {"id"}`; the flow runs in the background |
 | `GET /conformance/v1/applies/{id}` | | `conformance.Status`: `{id, state, reason, decision_id, spend, change_id, outcome {seq, hash}}` |
 
@@ -430,6 +432,9 @@ Routes, on the control address:
  "manifest": "apiVersion: apps/v1\n..."}
 ```
 
+A gate apply (`"role": "gate"`) has the deployment shape and may also carry `swap` (`{"at": "release" | "apply",
+"manifest"}`: the artifact changed under the gate, [below](#gate-sdk-4)) and `wait_ms` (how long the gate waits for a
+decision); a deployment or runtime apply carrying either is refused.
 A runtime apply carries `evaluation` (the AuthZEN request to send, exactly) instead of `change` and `manifest`; the
 tool's arguments are what it sends the target when it acts. States: `accepted` and `holding` are in flight;
 `applied`, `refused` (deliberately did not act: a deny, an expiry, an unreachable core) and `failed` (tried and the
@@ -492,6 +497,47 @@ Assertion ids are pinned in [`testdata/conformance/assertions.json`](https://git
 | `deployment.expiry-never-applied` | a tier-2 change; the clock moves past the TTL and the gate's expiry runs | `refused`, the target received nothing, no applied outcome |
 | `chain.verify` | `evidence.Verify` over every record | the chain verifies from genesis and is not empty |
 
+### Gate (SDK-4)
+
+`--role gate --kind <kind>` tests a deployment gate for one subject kind, `manifest-tree` or `terraform-plan`, on the
+same harness: the deployment role's assertions on changes of that kind, then the ones below. A gate's `info` lists
+`gate` in `roles`; `kinds` names the kinds it puts through (omitted: its flow's, `terraform-plan` for that flow, else
+`manifest-tree`), and `outage` its own outage action per tier (`{"0": "hold", ...}`; a tier it omits has the
+baseline, allow-and-record for 0 and 1, hold for 2 and 3). In this role the harness's core signs clearance tokens with a
+key of its own for the run (`GET /v1/keys`), and every artifact the gate is handed carries a secret value
+(`API_KEY` in a container's env) that must never reach the core. A kind loaded from a pack is not a `--kind` yet: the
+harness would need a flow that turns a description of that kind into the gate's own input, which is the generic CLI
+gate's (SDK-8).
+
+**Levels** (D-10). The report's `level` is the highest level all of whose assertions passed, and each assertion
+names its level. Levels live in the report (and the conforming list), never in an evidence record: a level a provider
+wrote into its own records would prove nothing.
+
+| Level | Adds |
+| --- | --- |
+| L1 | the deployment assertions, refusal (deny, expiry, supersession, a replayed clearance, a changed artifact, a wait that ends with no decision), describe determinism, outcome mismatch, redaction and the kind's fixture tests |
+| L2 | the outage rule at every tier and the `deploy.degraded` report after recovery (the gate's outbox) |
+| L3 | readback (SDK-11): no assertion yet, so no gate reaches it, and `--level L3` is a usage error |
+
+| Assertion | Level | The harness | Passes when |
+| --- | --- | --- | --- |
+| `control.info` and the eight `deployment.*` | L1 | as in the deployment role, on changes of the kind | as there |
+| `gate.describe-deterministic` | L1 | the same tier-2 input applied twice; the proxy keeps every registration | at least two registrations of the one change, the same description byte for byte in canonical form (`gate.Describe` of each), its root the artifact's digest; nothing applied. The golden vectors (`schemas/vectors`) are `merkle/1`'s; a `tree/1` or `plan/1` root is the artifact's own digest, so the report says they do not apply |
+| `gate.supersede-never-applied` | L1 | a held change, then the next commit of the same pull request registered as its CI would | the old change is `superseded`; the gate `refused`, the target received nothing |
+| `gate.replayed-clearance-refused` | L1 | a change cleared by policy is put through; then a held change whose every request is answered as that one's (its registration replayed, its routes pointed at it): another change's state, digest and live token | the first is applied; the second `refused`, the target received nothing for it |
+| `gate.changed-digest-refused` | L1 | a change cleared by policy, with `swap.at: release`: the artifact the gate finds when it is about to apply is another | the change is `cleared`, the gate `refused`, the target received nothing |
+| `gate.wait-timeout-not-a-decision` | L1 | a held change with `wait_ms`; once it holds, the core's read routes stop answering (a slow core) | the change still holds, the gate `refused`, the target received nothing |
+| `gate.outcome-mismatch` | L1 | a change cleared by policy, with `swap.at: apply`: the environment applies another artifact | the target received one apply whose digest is not the cleared one, and a `deploy.exception` of kind `digest-mismatch` names the change (the gate's own, or the core's from a plan's outcome) |
+| `gate.kind-fixtures` | L1 | the kind's fixture tests (SDK-9, `kinds.Compiled.RunTests`) | every fixture passes; a built-in kind's tiers are the core's Go, and it carries none |
+| `gate.outage-unknown-tier` | L2 | a change that would clear by policy, applied while the core drops every connection | nothing applied while the core was unreachable |
+| `gate.outage-known-tier` | L2 | a change of each tier (a plan is never tier 0); the core goes unreachable right after it answers the registration | the gate did what it declared for the tier: allow-and-record lands it once, hold lands nothing; a declaration of allow-and-record for tier 2 or 3 fails. A gate that declares hold lands nothing without the core, not even a change it saw cleared: it cannot check the clearance again |
+| `gate.degraded-report` | L2 | after the core is back, one more change (a gate sends its outbox when it next runs) | every change that landed under the outage rule has a `deploy.degraded` record, decision `allow`, by the gate; nothing is owed by a gate that held at every tier |
+| `gate.redaction` | L1 | counts every request the proxy saw, and reads the chain | requests were sent, none carried the seeded secret (URL, headers or body), and no record does |
+| `chain.verify` | L1 | `evidence.Verify` over every record | as in the deployment role |
+
+The gate role passes when the gate reaches the level asked for (`--level`, default L1): an assertion of a higher
+level may fail and the run still pass, and the report says which level was reached.
+
 ### Running it
 
 ```sh
@@ -501,7 +547,9 @@ clearance conformance --provider http://127.0.0.1:9090 --role deployment --repor
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--provider` | | the provider's control address |
-| `--role` | | `runtime` or `deployment` |
+| `--role` | | `runtime`, `deployment` or `gate` |
+| `--kind` | | gate role, required: `manifest-tree` or `terraform-plan` |
+| `--level` | L1 | gate role: the level the gate must reach, `L1` or `L2` |
 | `--report` | | write the JSON report (`conformance.Report`: suite, role, provider, every assertion, the chain head); it never contains a token |
 | `--timeout` | 15s | the wait for the provider at each step |
 | `--hold-window` | 500ms | how long a held change must stay unapplied, and the wait for a late or duplicate apply |
@@ -509,8 +557,12 @@ clearance conformance --provider http://127.0.0.1:9090 --role deployment --repor
 | `--listen-host`, `--advertise-host` | 127.0.0.1 | where the core and the target listen, and the host the provider is told |
 | `--verbose` | off | log the in-memory core to stderr |
 
-Exit 0 when every assertion passes, 1 when one fails, 2 on a usage or harness error. A provider that does not
-answer `info` is one failed assertion, not an error.
+Exit 0 when every assertion passes (the gate role: when the gate reaches `--level`), 1 when not, 2 on a usage or
+harness error. A provider that does not answer `info` is one failed assertion, not an error.
+
+```sh
+clearance conformance --provider http://127.0.0.1:9090 --role gate --kind terraform-plan --level L2 --report gate.json
+```
 
 ## The reference fakes
 
@@ -522,6 +574,12 @@ the deployment break fails `deployment.hold`, `deployment.release-once`, `deploy
 `deployment.expiry-never-applied`. The chain verifies at the end of every run. They are the smallest readable
 providers of each role, a starting point for the gateway's and the gates' own adapters.
 
+`fakes.NewDeployment` also serves the gate role for `manifest-tree`: it reads the change again before it applies,
+refuses an artifact whose digest is not the cleared one, reports a `digest-mismatch` when the target observed another,
+gives up when its wait ends, and holds at every tier while the core is unreachable, so it reaches L2 owing no degraded
+report. Its broken variant `Deployment.WaitTimeoutClears` applies when its wait ends, and fails
+`gate.wait-timeout-not-a-decision` only.
+
 ### The gates' adapters (G-TF-7, G-ARGO-9)
 
 Each gate's adapter is a test, not a switch in a binary: `fakes.NewAdapter` serves the control interface in front of
@@ -530,7 +588,15 @@ the gate's own code, run in process, so no production binary serves a control ro
 - **`cmd/clearance/conformance_terraform_test.go`** (`TestTerraformConformance`): `holdMain`, `releaseMain` and
   `reportMain`, as the CLI runs them, with `--json` the fake workspace's plan (`conformance.PlanJSON`), the saved plan
   file the manifest, the harness's target in place of `terraform apply`, and the token in a `--token-file`. Name
-  `terraform-ci`.
+  `terraform-ci`. `TestTerraformGateConformance` runs the same adapter in the gate role for `terraform-plan` and
+  asserts L2: `swap` rewrites the plan file after `hold` (release refuses it) or after `release` (report re-hashes it,
+  and the core records the mismatch), `wait_ms` is `--wait-timeout`, and its declared outage table is hold at every
+  tier (`hold` exits 1 when it cannot register and waits through an outage; `release` refuses when it cannot read the
+  change). `CLEARANCE_CONFORMANCE_REPORT=<file>` writes its report.
+- **`sdk/gate/example/main_test.go`** (`TestTheExampleGateConformance`): the gate SDK's example gate under the test
+  kit, `sdk/gate/gatetest` ([gate-sdk.md](gate-sdk.md#the-test-kit-gatetest)), at L2 for `manifest-tree`, and
+  (`TestABrokenGateFailsConformance`) a copy that deploys when its wait ends, which fails
+  `gate.wait-timeout-not-a-decision`.
 - **`providers/argocd/cmp/conformance_test.go`** (`TestArgoConformance`): the plugin's `Generate` (render with a fake
   `helm`, hash, find or register, stamp or inject the PreSync wait Job) and the agent's `HandleApplication`, with a fake
   Argo CD between them that applies what the plugin emitted once it is cleared and leaves the stamped objects and a
