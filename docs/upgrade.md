@@ -636,6 +636,13 @@ field changes.
 - A stored config record with no `enforcement` string counts as no record, so that principal's next registration writes a
   first record.
 
+## 0.77.0: a filter with no value stops the command
+
+`changes list`, `exceptions list`, `exceptions resolve`, `evidence`, `coverage`, `watch` and `breakglass list` refuse a
+filter that is given with no value, such as `--app ""`: exit 2, before any call. Until now such a filter was left out, so the
+command took everything. **A script that passes an empty filter on purpose to mean "everything" now stops**: leave the flag
+out there ([cli.md](cli.md)).
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
