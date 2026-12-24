@@ -222,10 +222,14 @@ There are two ways for the collector to reach the account it observes.
 
 The logging account has the same choice: `aws.trailRoleARN`, or `aws.trailReader` in its place (not both).
 
-**1. Generate an external id**, one random value for each account, for example with `uuidgen`. You, who run the collector,
+Readers work in the commercial AWS Regions only (ARNs that start with `arn:aws:`). AWS GovCloud (US) and the China Regions are not
+supported, and a reader role there is refused.
+
+**1. Generate an external id**, a new random value for each account: run `uuidgen` once for each. Never reuse one, copy one from an
+example, or pick something that can be guessed, such as `changeme` or a company name. You, who run the collector,
 choose it; the account's owner does not. It stops someone else who can get your collector to use a role ARN from having it
 read an account that did not agree to it. It is an identifier, not a secret: it sits in the chart's values and the ConfigMap. The
-collector leaves it out of logs, errors and records. It is 2 to 1224 characters of `A-Z a-z 0-9 _+=,.@:/-`.
+collector leaves it out of logs, errors and records. It is 2 to 1224 characters of `A-Z a-z 0-9 _+=,.@:/-`, and not the id of the role's account.
 
 **2. The own identity**, in your account (`999988887777` here). Its trust policy names the cluster's identity provider and the
 collector's service account:
@@ -282,11 +286,15 @@ aws:
   roleARN: arn:aws:iam::999988887777:role/observe-own
   reader:
     roleARN: arn:aws:iam::111122223333:role/observe-reader
-    externalId: 5b0c7c1e-3f0e-4a52-9d57-0f6f3f1f6a10
+    externalId: "<the external id>"
 ```
 
+`<the external id>` is the value you generated for this account in step 1; the chart refuses the placeholder itself.
+
 The chart, and the collector at start, refuse a role without an external id, an external id without a role, an id or ARN of the
-wrong form, a `reader` in an account other than `account`, and `trailReader` together with `trailRoleARN`. The image must be the
+wrong form, an external id that is the id of the role's account, a role outside the commercial Regions, a `reader` in an account
+other than `account`, and `trailReader` together with `trailRoleARN` or without `trail.bucket`. The chart also refuses a misspelt
+`aws.reader` or `aws.trailReader`, such as `aws.readers`. The image must be the
 chart's release or newer: an older image ignores `reader` and reads with its own identity, so check `image.tag` if you pin it.
 
 Sessions last 15 minutes, are kept in memory only and are renewed two minutes before they expire, with one STS call for each
@@ -328,9 +336,21 @@ record has `role-assumed` failing and the account **blind**. The detail says whi
 | `STS could not be reached to ...` | Egress to `sts.<region>.amazonaws.com` |
 
 `rules-enabled` and `recorder-running` say `not read: the role could not be assumed`. The check passes again after the next
-assume that works. AWS does not end a session when a trust policy changes, so a trust that is removed shows when the current
-session is renewed, up to 13 minutes later, and then on the next health record. A `trailReader` that cannot be assumed fails
-`trail-enabled`, which is blind too.
+assume that works. A `trailReader` that cannot be assumed fails `trail-enabled`, which is blind too.
+
+#### When a role's trust is removed
+
+AWS does not end a session when the trust policy changes. The collector keeps reading with the session it holds until it renews
+it, up to 13 minutes later. The renewal is refused, and the next health record, up to 5 minutes after that, reports the account
+blind: about 18 minutes in all.
+
+To end the access at once, the owner of the account first removes the trust (otherwise the collector can assume the role again),
+and then revokes the role's active sessions: in the IAM console, **Roles**, the reader role's name, the **Revoke sessions** tab,
+**Revoke active sessions**, and confirm. This takes `iam:PutRolePolicy` on the role. IAM attaches an inline policy,
+`AWSRevokeOlderSessions`, that denies everything to every session of the role issued before then, and for about 30 seconds after
+([AWS: Revoke IAM role temporary security credentials](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_revoke-sessions.html)).
+Do it on the reader role itself. AWS then refuses the collector's reads, so checks such as `rules-enabled` fail on the next health
+record; `role-assumed` still passes until the renewal is refused.
 
 ## Not done in this build
 
