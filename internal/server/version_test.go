@@ -47,11 +47,18 @@ func TestVersionAnswersThePostgresSchema(t *testing.T) {
 	f := versioned(t, pgDSN(t))
 	a := f.do("GET", "/v1/version", "anyone", nil).want(t, 200, "")
 	s := a.body["schema"].(map[string]any)
-	if s["version"] != float64(9) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
+	list := pg.Migrations()
+	if s["version"] != float64(list[len(list)-1].Version) || s["min_core"] != "0.0.0" || s["no_rollback"] != false {
 		t.Fatalf("schema: %v", s)
 	}
-	if ms := s["migrations"].([]any); len(ms) != 9 || ms[0].(map[string]any)["name"] != "baseline" || ms[1].(map[string]any)["name"] != "ledger-keys" || ms[2].(map[string]any)["name"] != "sync-streams" || ms[3].(map[string]any)["name"] != "outcome-lookups" || ms[4].(map[string]any)["name"] != "verified-checkpoints" || ms[5].(map[string]any)["name"] != "chain-suspect" || ms[6].(map[string]any)["name"] != "sync-stream-readers" || ms[7].(map[string]any)["name"] != "change-ever-cleared" || ms[8].(map[string]any)["name"] != "sync-index" {
+	ms := s["migrations"].([]any)
+	if len(ms) != len(list) {
 		t.Fatalf("migrations: %v", ms)
+	}
+	for i, m := range list {
+		if ms[i].(map[string]any)["name"] != m.Name {
+			t.Fatalf("migration %d: %v, want %s", i+1, ms[i], m.Name)
+		}
 	}
 }
 
