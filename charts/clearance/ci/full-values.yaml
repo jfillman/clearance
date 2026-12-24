@@ -51,7 +51,6 @@ gate:
   runtimeImagesExtra: ["ghcr.io/jfillman/runtime-*"]
   trustedRegistries: ["ghcr.io/riley-roooo/"]
   protectedEnvironments: ["hangar-prod/*"]
-  requireVerifiedApplyPath: ["com.example.*:*/prod"]
   breakglassMaxTTL: 2h
   freshAuthTier2: 30m
   freshAuthTier3Breakglass: 15m
