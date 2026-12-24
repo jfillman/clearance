@@ -76,7 +76,7 @@ func TestTheTagOfTheReleaseThatShipsMigrationOnePasses(t *testing.T) {
 		t.Fatalf("%d %q", code, errb.String())
 	}
 	// The release that ships the last migration passes.
-	root = releaseRoot(t, "0.77.0", "### Fixed\n\n- a held model change names only a model that ran\n")
+	root = releaseRoot(t, "0.77.0", "### Added\n\n- read access to a mirrored stream\n")
 	out.Reset()
 	errb.Reset()
 	if code := run([]string{"-root", root, "-check-tag", "v0.77.0"}, &out, &errb); code != 0 {
