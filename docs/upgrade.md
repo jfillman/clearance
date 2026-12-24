@@ -587,6 +587,21 @@ plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not aff
 does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
 (default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.
 
+## 0.77.0: an opted-in namespace is reported on before its first clear
+
+With the opt-in on, the Argo CD agent's exception scan now watches every in-cluster namespace an Application opts into (the
+annotation or the gate rule) that the agent is configured for, from the opt-in, not only from the namespace's first clear. The
+label, and so admission's refusal, still waits for the merged grant: only the report starts earlier
+([argo-agent.md](gate/argo-agent.md)). No value, flag or field changes.
+
+- **An install that opted in and has no clear yet starts seeing `out-of-band` records** after the upgrade: one
+  `deploy.exception` per namespace, reason and writer for the objects already there that no controller owns, including
+  what the first sync will later replace: `result` "no grant annotation" for an object with no stamp (except one last
+  written by a field manager in `exceptions.ignoreManagers`), "hash listed by no grant" for one that carries a stamp.
+  The detail says the namespace is opted in and has no clear yet. Each is reported once; an object that a clear later covers is forgotten.
+- To keep that first batch short, clear one change for each opted-in namespace before the upgrade, and list the platform
+  controllers that write there in `exceptions.ignoreManagers`.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
