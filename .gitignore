@@ -27,3 +27,4 @@ internal/web/static/assets/
 /tools/clearance-docs/internal/docsmcp/corpus/*
 !/tools/clearance-docs/internal/docsmcp/corpus/PLACEHOLDER.txt
 /tools/clearance-docs/clearance-docs
+/extauthz/extauthz
