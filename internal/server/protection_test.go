@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jfillman/clearance/internal/core"
 	"github.com/jfillman/clearance/internal/server"
@@ -39,6 +40,7 @@ func protectionFixture(t *testing.T, dsn string) *fixture {
 	cfg.Gate.Verifiers = []string{"app-*-cicd/pipeline-runner"}
 	cfg.Gate.VerifierAppBindingOff = true // registers several apps from one pipeline
 	cfg.Gate.Protected = []string{"hangar-prod/prod"}
+	cfg.Signer, cfg.TokenIssuer, cfg.TokenTTL = signer(t), "clearance", 15*time.Minute // a cleared change has a token (the feed's entries)
 	return newFixture(t, cfg)
 }
 

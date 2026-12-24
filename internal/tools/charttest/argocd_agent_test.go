@@ -565,3 +565,46 @@ func mustHelmAgent(t *testing.T, args ...string) string {
 	}
 	return out
 }
+
+// CF-39: exceptions.ignoreManagers reaches the agent as one --ignore-manager per manager. Unset (or empty) the render has no
+// such flag and is byte-identical to the render that never mentions the value.
+func TestTheAgentChartIgnoreManagersIsOptIn(t *testing.T) {
+	off, err := helmAgent(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := helmAgent(t, "--set-json", "exceptions.ignoreManagers=[]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off != empty {
+		t.Error("an empty ignoreManagers changes the render")
+	}
+	if strings.Contains(off, "--ignore-manager") {
+		t.Error("ignoreManagers unset but the render has the flag")
+	}
+	on, err := helmAgent(t, "--set-string", `exceptions.ignoreManagers[0]=openshift.io/image-registry-pull-secrets_service-account-controller`,
+		"--set-string", "exceptions.ignoreManagers[1]=service-ca-operator")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`- "--ignore-manager=openshift.io/image-registry-pull-secrets_service-account-controller"`, `- "--ignore-manager=service-ca-operator"`} {
+		if !strings.Contains(on, want) {
+			t.Errorf("render lacks %q", want)
+		}
+	}
+	if _, err := helmAgent(t, "--set", "exceptions.ignoreManagers=oops"); err == nil {
+		t.Error("a non-list ignoreManagers is accepted")
+	}
+}
+
+// CF-39: a whitespace-only manager name is refused by the schema (the agent rejects it too); a release whose stored values
+// lack the exceptions map (helm upgrade --reuse-values from an older chart) still renders.
+func TestTheAgentChartIgnoreManagersGuards(t *testing.T) {
+	if out, err := helmAgent(t, "--set-string", "exceptions.ignoreManagers[0]= "); err == nil {
+		t.Errorf("a whitespace-only manager is accepted: %s", out)
+	}
+	if out, err := helmAgent(t, "--set-json", "exceptions=null"); err != nil || strings.Contains(out, "--ignore-manager") {
+		t.Errorf("a missing exceptions map does not render clean: %v", err)
+	}
+}
