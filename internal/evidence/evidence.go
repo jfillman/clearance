@@ -483,6 +483,9 @@ func Seal(head Checkpoint, event map[string]any, w Writer) (map[string]any, []by
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := checkDecision(evm, env["boundary"]); err != nil {
+		return nil, nil, err
+	}
 	rec := make(map[string]any, len(evm)+10)
 	rec["seq"] = json.Number(fmt.Sprint(head.Count))
 	for k, v := range evm {

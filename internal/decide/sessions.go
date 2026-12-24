@@ -362,6 +362,9 @@ func decodeRaw(raw []byte) (any, error) {
 	return pycompat.DecodeJSON(raw)
 }
 
+// defaultTaskID is the task id of a session opened without one.
+func defaultTaskID(session string) string { return "t-" + strings.TrimPrefix(session, "s-") }
+
 // grant is SessionStore.open for a top-level session.
 func (e *engine) grant(c *Context, principal string, d *AgentDef, lr *limitRequest, taskID, ttlRule string) (Decision, *Grant) {
 	lim, err := narrow(d.Limits, lr)
@@ -379,7 +382,7 @@ func (e *engine) grant(c *Context, principal string, d *AgentDef, lr *limitReque
 		return Decision{Rule: "R008", Message: "requested limits: ttl_minutes is out of range"}, nil
 	}
 	if taskID == "" {
-		taskID = "t-" + strings.TrimPrefix(c.NewSessionID, "s-")
+		taskID = defaultTaskID(c.NewSessionID)
 	}
 	return Decision{Allow: true}, &Grant{Session: c.NewSessionID, TaskID: taskID, Principal: principal, Agent: d.Name,
 		Limits: lim, ExpiresAt: exp}

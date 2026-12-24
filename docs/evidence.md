@@ -375,7 +375,7 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | Field | Group | On | Tag |
 |---|---|---|---|
 | `serving_models` | source | a registration record (`deploy.request`, `deploy.recorded`) whose change adds or changes an `InferenceService`: a list, one entry per such object, `{apiVersion, kind, namespace, name, values: [{field, value}]}`, each value the one the change sets, redacted as the change's object values are (a URL's login and query values never shown) | claimed: the values are what the verifier sent |
-| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
+| `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. The list is at most 8192 bytes in all, and `rule` and `text` 8192 each: what is over is cut and marked, and later entries are left out. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
 render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same

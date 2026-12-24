@@ -352,6 +352,8 @@ The schema is shape only, and where it and a parser differ the core's parser dec
 - The core matches a member name in any case, the schema in one.
 - The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
   behind a good `action.properties.args` is ignored, while the schema checks both.
+- The core caps identifiers in bytes of UTF-8 ([the caps](agent-path.md)). The schema says each cap in the field's
+  description and not as `maxLength`, which counts characters, so a body over a cap passes the schema and the core refuses it.
 
 The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
 clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
