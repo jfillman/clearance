@@ -125,8 +125,16 @@ const (
 	maxRecvMsgSize       = 2 << 20
 	maxConcurrentStreams = 16
 	maxCallsCeiling      = 10000
-	// maxHeaderListSize is the most gRPC metadata a call may carry (grpc-go's own default is 16 MiB). The request being
-	// checked travels in the message, not here.
+	// maxHeaderListSize is the most gRPC metadata a call may carry. grpc-go's default is 16 MiB, which the server would
+	// decode from every stream's headers, a refused one's too, before the bound on calls in flight is asked. The request
+	// being checked, with its own headers, travels in the message and is not counted here.
+	//
+	// What Envoy's ext_authz client sends, each field counted as HTTP/2 counts it (name + value + 32 bytes): the
+	// pseudo-headers, content-type, te, user-agent and grpc-timeout are about 0.5 KiB; request id, forwarded-for and
+	// tracing headers (tracestate up to 512 bytes) about 1.5 KiB. That is 2 KiB, and 16 KiB leaves 14 KiB for what an
+	// operator adds with the filter's initial_metadata, such as a token.
+	//
+	// It does not limit how many refused streams grpc-go keeps until their grpc-timeout passes.
 	maxHeaderListSize = 16 << 10
 )
 

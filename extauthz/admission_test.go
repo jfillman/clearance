@@ -265,16 +265,30 @@ func TestABodyThatIsNotUTF8IsNotRead(t *testing.T) {
 	}
 }
 
-func TestOversizedMetadataIsRefused(t *testing.T) {
+// The limit is the one the server advertises, which a gRPC client holds itself to; grpc-go enforces it on the server's
+// side for one that does not.
+func TestOversizedMetadataIsRefusedAndAnEnvoyCallPasses(t *testing.T) {
 	core := &fakeCore{answer: func(Evaluation) (*Answer, error) { return answer(true, "1", "", "", ""), nil }}
 	client, _ := serveBounded(t, core, newAdmission(1, time.Second, slog.Default()))
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	// What Envoy adds to its ext_authz call, with a large tracestate and a token from initial_metadata.
+	envoy := metadata.AppendToOutgoingContext(ctx,
+		"x-request-id", "0f8fad5b-d9cb-469f-a165-70867728950e",
+		"x-envoy-internal", "true",
+		"x-envoy-expected-rq-timeout-ms", "3000",
+		"x-forwarded-for", "10.0.0.1, 10.0.0.2",
+		"traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		"tracestate", strings.Repeat("t", 512),
+		"authorization", "Bearer "+strings.Repeat("j", 8<<10))
+	if _, err := client.Check(envoy, fixture(t, "mcp-tools-call")); err != nil {
+		t.Fatalf("an Envoy call: %v", err)
+	}
 	over := metadata.AppendToOutgoingContext(ctx, "x-big", strings.Repeat("x", maxHeaderListSize))
 	if _, err := client.Check(over, fixture(t, "mcp-tools-call")); err == nil {
 		t.Error("metadata over the limit was accepted")
 	}
-	if len(core.got) != 0 {
-		t.Errorf("the core was asked %d times", len(core.got))
+	if len(core.got) != 1 {
+		t.Errorf("the core was asked %d times, want once", len(core.got))
 	}
 }
