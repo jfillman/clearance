@@ -211,7 +211,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 			t.Fatalf("a page of tools %v", pg.f.Tools)
 		}
 		tool := pg.f.Tools[0]
-		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after, false)
 		p := explain(t, conn, sql, args, false)
 		seen[tool]++
 		checkPage(t, p, tool, want[tool], pg.after)
@@ -227,7 +227,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 		if pg.f.Tools[0] != evidence.KindAuditGap {
 			continue
 		}
-		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after)
+		sql, args := evidenceSQL(pg.f, v, pg.limit, pg.after, false)
 		p := explain(t, conn, sql, args, true)
 		read := int(rowsRead(p))
 		t.Logf("audit-gap read: %d rows read of the scope's 340 gaps and 94000 records", read)
@@ -257,7 +257,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 				f.Until = evidence.ISO(w.to)
 			}
 			for _, after := range []*int64{nil, &last} {
-				sql, args := evidenceSQL(f, v, collectPage, after)
+				sql, args := evidenceSQL(f, v, collectPage, after, false)
 				for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
 					blocks, p := preparedBlocks(t, conn, mode, sql, args)
 					name := fmt.Sprintf("%s, %s, after %s, %s", w.name, tool, afterStr(after), mode)
@@ -272,7 +272,7 @@ func TestCoverageStatementPlansOnABusyScope(t *testing.T) {
 	}
 
 	// the health look-back: 7000 older health records, the window's from as its bound
-	sql, args := healthBeforeSQL(v, scope, evidence.ISO(from))
+	sql, args := healthBeforeSQL(v, scope, evidence.ISO(from), false)
 	p := explain(t, conn, sql, args, true)
 	if msg := noScan(p); msg != "" {
 		t.Errorf("HealthBefore: %s", msg)
