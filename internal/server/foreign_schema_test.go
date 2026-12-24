@@ -195,7 +195,7 @@ func TestForeignSchemaAgreesWithTheParsers(t *testing.T) {
 		})
 	}
 	if gaps != 4 {
-		t.Fatalf("%d known gaps, want 4: a new one needs its reason in the table and in docs/core/binary-api.md", gaps)
+		t.Fatalf("%d known gaps, want 4: a new one needs its reason in the table and in docs/consumers.md", gaps)
 	}
 	if len(evalCases) < 50 {
 		t.Fatal("the table has been emptied")

@@ -286,12 +286,6 @@ A client newer than its core is not covered. Its models may require a response f
 option it offers may be refused by a core that predates it (`publish_definitions(bundled=...)`). Upgrade the core
 first, or pin the client to the core's release.
 
-A request that a route takes in more than one shape is `anyOf` in the contract, and the clients do not model it as a
-union: each shape is its own model and the existing one is unchanged. `POST /access/v1/evaluation` is the first
-(GW-8): the native `EvaluationRequest` and the foreign AuthZEN `ForeignRequest`. The generated clients' surface grows with
-it (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`, its parts and
-`Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
-
 A response field whose values the contract types as a plain string may gain a value in an additive revision; the
 clients pass it through unchanged and never refuse it, in either mode. The proposer kind is one: a change's
 `proposer_kind` is `person`, `agent`, `system` or `unknown` (`system`, the Argo CD plugin's registrations, is the
@@ -303,6 +297,28 @@ Clients released before this change are strict by default. They already have an 
 without upgrading: `Options.AllowUnknownFields` in Go and `allow_unknown_fields=True` in Python. In the new clients
 those options are no longer needed: the Go field is ignored and deprecated, and the Python argument is accepted and
 ignored.
+
+### The evaluation request's two shapes (GW-8)
+
+In [`contract/clearance-core.json`](https://github.com/jfillman/clearance/blob/main/contract/clearance-core.json) the
+request body of `POST /access/v1/evaluation` is `anyOf` two schemas. `DecideEvaluationRequest`, the native shape, is
+closed (`additionalProperties: false`, as its parser is strict). `DecideForeignRequest`, the shape of
+[the foreign profile](core/binary-api.md#the-foreign-profile-gw-2), is open (the core ignores a member it does not know)
+and requires `subject.id`, `action.name` and, unless the action is an MCP protocol method, `resource.id`; every other
+member may be absent or null. A body that mixes the two is therefore accepted from a `foreign` provider and refused from
+a native one. The core reads a body by the provider's profile, never by its shape.
+
+The schema is shape only, and where it and a parser differ the core's parser decides:
+
+- The native schema does not say that `subject.type` is `principal`, that `context.now` is there, or which resource type
+  an action takes.
+- The core matches a member name in any case, the schema in one.
+- The core reads `context.args` only when `action.properties.args` is absent or null, so a malformed `context.args`
+  behind a good `action.properties.args` is ignored, while the schema checks both.
+
+The clients do not model this as a union: each shape is its own model and the native one is unchanged. The generated
+clients' surface grows (the Python client's `ForeignRequest` and the models it uses; the Go client's `ForeignRequest`,
+its parts and `Client.EvaluateForeign`); nothing that existed changes, so a caller needs no change.
 
 ## Deprecation
 
