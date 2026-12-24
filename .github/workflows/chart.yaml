@@ -155,8 +155,9 @@ jobs:
   # SEP-5: a second install, with the admission policy on and the gate enforcing: a protected namespace holds an app's
   # write that no clearance covers, then admits it once the change is cleared and the agent has written its grant
   # (tools/chart-install-test/gate.sh). SDK-19: the same core then clears a Terraform plan, and `clearance release
-  # --require-token` refuses it with a wrong pinned key and releases it with the core's key pinned. The agent, given a
-  # trusted key, writes a grant only when the key is the core's.
+  # --require-token` refuses it with a wrong pinned key and releases it with the core's key pinned; `clearance gate` does
+  # the same for a change of a kind pack signed here with cosign.
+  # The agent, given a trusted key, writes a grant only when the key is the core's.
   gate:
     runs-on: ubuntu-latest
     needs: render
@@ -179,6 +180,11 @@ jobs:
           . tools/retry.sh
           retry kind create cluster --name clearance --image "$KIND_NODE_IMAGE" --wait 120s
       - run: kind load docker-image clearance:ci clearance-argocd-agent:ci --name clearance
+      - name: install cosign (tools/install-cosign.sh pins the release and its sha256)
+        run: |
+          set -euo pipefail
+          tools/install-cosign.sh "$RUNNER_TEMP/cosign"
+          echo "$RUNNER_TEMP/cosign" >> "$GITHUB_PATH"
       - name: gate test
         env:
           CHART: charts/clearance

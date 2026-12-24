@@ -42,7 +42,7 @@ inputs:
     required: false
     default: "false"
   args:
-    description: Further `clearance register` flags (for example --check ci=pass --owner group:default/team-shop). Trust settings belong in their own inputs above, which win over the same flag here
+    description: Further `clearance register` flags (for example --check ci=pass --owner group:default/team-shop). Trust settings belong in their own inputs above, which win over the same flag here; thumbprints add up, so a thumbprint here adds a trusted key
     required: false
     default: ""
 outputs:

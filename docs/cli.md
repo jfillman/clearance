@@ -451,6 +451,9 @@ clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--ap
 clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
 ```
 
+`hold`, `release` and `run` also take `--trusted-key-file`, `--trusted-key-thumbprint` and `--require-token`,
+which a pin implies ([What a gate trusts](gate/trust-model.md)).
+
 ## Exit codes
 
 | Code | Meaning |

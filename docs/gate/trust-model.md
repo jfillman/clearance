@@ -15,9 +15,9 @@ component: trust
 # What a gate trusts
 
 **Status: Beta, off by default.** The Terraform gate (`clearance hold`, `clearance release`), `clearance register`,
-their GitHub actions, the Go gate SDK (`sdk/gate`) and the Argo CD plugin, its wait Job and the Argo CD agent
-([below](#argo-cd-the-plugin-the-wait-job-and-the-agent)) take the options below. `clearance gate`
-([cli-gate.md](../cli-gate.md)) does not take them yet.
+the CLI gate (`clearance gate hold`, `release` and `run`, [cli-gate.md](../cli-gate.md)), their GitHub actions, the Go
+gate SDK (`sdk/gate`) and the Argo CD plugin, its wait Job and the Argo CD agent
+([below](#argo-cd-the-plugin-the-wait-job-and-the-agent)) take the options below.
 
 ## By default: the core it calls
 
@@ -26,15 +26,16 @@ it was given, over TLS:
 
 - The Terraform gate and `clearance register` proceed on the change's state (`cleared`) and its digest (the plan file's
   or the rendered tree's), as the core reports them. They do not check the clearance token.
-- The Go gate SDK checks the clearance token, but against the keys the same core serves at `GET /v1/keys`.
+- The CLI gate and the Go gate SDK check the clearance token, but against the keys the same core serves at
+  `GET /v1/keys`. The CLI gate proceeds on the change's state and root when the core issues no token.
 
 Either way, a substituted core, or anything in the path that can answer for the core (a misissued certificate, a
 proxy that is not what it claims), can clear a change: it reports `cleared` and, if asked, serves its own key and a
 token signed with it.
 
-A gate with neither option keeps today's behaviour, `release` included: it does not verify the token. It prints one
-line on stderr saying the token is not pinned or required, with a link to this page; its exit codes and stdout are
-unchanged. Verifying by default is a later step, proposed for 1.0 (below).
+A command with neither option keeps today's behaviour: the Terraform gate, `release` included, and `register` do not
+verify the token, and the CLI gate verifies it against the core's own keys. It prints one line on stderr saying the
+token is not pinned or required, with a link to this page; its exit codes and stdout are unchanged. Verifying by default is a later step, proposed for 1.0 (below).
 
 ## What a pin adds
 
@@ -65,7 +66,8 @@ signed grant feed (`VerifyFeed`).
 
 The token is then checked as the SDK always checked it: the issuer (`clearance`), expiry, the nonce the core served
 beside it, the change id, the subject kind and its root. The root is the one the gate computed itself: the plan file's
-digest for `release`, the plan's digest for `hold`, the rendered tree's root for `register`.
+digest for `release`, the plan's digest for `hold`, the rendered tree's root for `register`, the description's root for
+`clearance gate`.
 
 What else the token must be for depends on what the command knows:
 
@@ -74,6 +76,7 @@ What else the token must be for depends on what the command knows:
   another target is refused. One exception: `register` without a pull request (`--pr 0`, a pushed commit) does not
   compare the commit, because the core may answer with the change that cleared the same tree for the same target and
   repository on its pull request.
+- `clearance gate` requires them to be its own description's, the commit included.
 - `clearance release` knows only the plan file and the change id. It requires the token's app, environment, cluster and
   commit to equal what the core says of the change, so the target is the core's word there. The plan file's digest and
   the change id are what bind it.
@@ -82,7 +85,7 @@ What else the token must be for depends on what the command knows:
 
 | | No token (a core with no signing key) | A token that does not verify, or from an unpinned key | A token that verifies |
 | --- | --- | --- | --- |
-| Neither option | proceeds, as before (one line says the token is not pinned or required) | not checked (CLI); refused (SDK) | proceeds |
+| Neither option | proceeds, as before (one line says the token is not pinned or required) | not checked (Terraform gate, `register`); refused (CLI gate, SDK) | proceeds |
 | A pin | **refused**, exit 1 | **refused**, exit 1 | proceeds |
 | `--require-token` | **refused**, exit 1 | **refused**, exit 1 | proceeds (checked against the core's keys when there is no pin) |
 | Both | **refused**, exit 1 | **refused**, exit 1 | proceeds |
@@ -103,6 +106,9 @@ Where each command checks:
 - `clearance register` verifies a token **only for a change cleared at registration** (exit 0). It does not wait, so it
   never sees a held change cleared: a change held for people (exit 3) is not checked by `register`. The GitHub App's
   deployment protection rule, which runs in the core, decides it later, and the gate's pin does not reach that answer.
+- `clearance gate release` checks on every run, like `clearance release`. `clearance gate hold` checks once the change is
+  cleared; with either option that includes `--no-wait`, which otherwise leaves the check to `release`. `clearance gate
+  run` does both and starts the apply only after the check passes. `clearance gate report` checks no token.
 
 ## Argo CD: the plugin, the wait Job and the agent
 
@@ -203,7 +209,5 @@ warning on every run). Set the options now and such a change would not affect yo
 
 ## Not built
 
-- The same options on `clearance gate` and its action. Today it checks a token against the keys the core serves, and
-  proceeds on the change's state and root when the core issues none.
 - The CLI gates accept the default issuer `clearance` only. A core run with another `CLEARANCE_TOKEN_ISSUER` cannot be
   used with these options from the CLI yet. The SDK takes `Config.Issuer`.

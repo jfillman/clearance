@@ -126,9 +126,10 @@ Three words. They say what a release will not change under you.
   [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
   `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
   `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
-  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register`; the inputs `trusted-key-file`,
+  `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register` and on `clearance gate hold`, `release` and
+  `run`; the inputs `trusted-key-file`,
   `trusted-key-thumbprint` and `require-token` of the `terraform` and `register` actions (in the table below, whose
-  rows are otherwise Stable).
+  rows are otherwise Stable). The `gate` action takes the same inputs and is Experimental as a whole.
 - The Argo CD agent's `parent-source` annotation on an Application (`D/parent-source` under a product domain `D`; the
   legacy name is `clearance.hangar.io/parent-source`): its name and its value, a JSON array of Argo CD source objects of
   at most 64 KiB ([gate.md](gate/annotation-parent.md#a-switched-application-follows-its-parent-the-parent-source-annotation-cf-19)). New in
@@ -259,6 +260,9 @@ From each action's `action.yml`. Each needs `permissions: id-token: write` on th
 | `gate` | input | `apply-log` | no | `""` |
 | `gate` | input | `apply` | run | `""` |
 | `gate` | input | `audience` | no | `clearance` |
+| `gate` | input | `trusted-key-file` | hold, release, run | `""` |
+| `gate` | input | `trusted-key-thumbprint` | hold, release, run | `""` |
+| `gate` | input | `require-token` | hold, release, run | `false` |
 | `gate` | input | `args` | no | `""` |
 | `gate` | output | `clearance` | | |
 | `gate` | output | `result` | | |
