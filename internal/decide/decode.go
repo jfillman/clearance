@@ -10,6 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/jfillman/clearance/internal/evidence"
 	"github.com/jfillman/clearance/internal/pycompat"
 )
 
@@ -19,6 +20,15 @@ const MaxRequestBytes = 8 << 20
 
 // MaxVia caps session.open's via (a delegate's principal id).
 const MaxVia = 256
+
+// The longest identifiers a request may carry, in UTF-8 bytes (evidence.MaxNameID and the two beside it: the record of
+// the decision is held to the same). A longer one is refused, never shortened: a cut name could be another's name.
+const (
+	MaxResourceID = evidence.MaxNameID      // resource.id, and every other name of a tool, a model or an agent
+	MaxSubjectID  = evidence.MaxPrincipalID // subject.id, and every other principal id
+	MaxSessionID  = evidence.MaxSessionID   // a session id or a task id
+	MaxHoldReason = 4096                    // context.hold.reason, which R024's message, so its record, quotes
+)
 
 // ErrTooLarge is returned for a request over MaxRequestBytes.
 var ErrTooLarge = errors.New("decide: evaluation request is too large")
@@ -112,9 +122,61 @@ func (s *SessionState) validate() error {
 	return s.Limits.validate()
 }
 
+// checkIdentifiers holds every identifier that a decision's record or grant can carry to its cap, and a hold's reason. The error is an
+// *evidence.IdentifierError: the field and the length, never the value.
+func (r *EvaluationRequest) checkIdentifiers() error {
+	type id struct {
+		field, v string
+		max      int
+	}
+	c, p := &r.Context, &r.Action.Properties
+	ids := []id{{"subject.id", r.Subject.ID, MaxSubjectID}, {"resource.id", r.Resource.ID, MaxResourceID},
+		{"action.properties.task_id", p.TaskID, MaxSessionID}, {"context.session_id", c.SessionID, MaxSessionID},
+		{"context.new_session_id", c.NewSessionID, MaxSessionID}}
+	for _, x := range []struct {
+		at string
+		s  *SessionState
+	}{{"context.session", c.Session}, {"context.live", c.Live}} {
+		if x.s == nil {
+			continue
+		}
+		ids = append(ids, id{x.at + ".id", x.s.ID, MaxSessionID}, id{x.at + ".task_id", x.s.TaskID, MaxSessionID},
+			id{x.at + ".principal", x.s.Principal, MaxSubjectID}, id{x.at + ".agent", x.s.Agent, MaxResourceID})
+		if x.s.ParentID != nil {
+			ids = append(ids, id{x.at + ".parent_id", *x.s.ParentID, MaxSessionID})
+		}
+	}
+	if a := c.Agent; a != nil {
+		ids = append(ids, id{"context.agent.name", a.Name, MaxResourceID})
+		if a.ServiceAccount != nil {
+			ids = append(ids, id{"context.agent.service_account", *a.ServiceAccount, MaxSubjectID})
+		}
+	}
+	if h := c.Hold; h != nil {
+		ids = append(ids, id{"context.hold.by", h.By, MaxSubjectID}, id{"context.hold.reason", h.Reason, MaxHoldReason})
+	}
+	for _, x := range ids {
+		if err := evidence.CheckIdentifier(x.field, x.v, x.max); err != nil {
+			return fmt.Errorf("decide: %w", err)
+		}
+	}
+	// A session opened with no task id gets one made from its own id, which can be longer than that id. The task id is
+	// in every later request of the session, so it must be within the cap too.
+	if r.Action.Name == ActionSessionOpen && p.TaskID == "" {
+		if over := len(defaultTaskID(c.NewSessionID)) - MaxSessionID; over > 0 {
+			return fmt.Errorf("decide: %w", &evidence.IdentifierError{Field: "context.new_session_id",
+				Length: len(c.NewSessionID), Max: len(c.NewSessionID) - over})
+		}
+	}
+	return nil
+}
+
 // validate checks what strict decoding cannot: the action, resource and subject agree, and the state an action
 // reads is there.
 func (r *EvaluationRequest) validate() error {
+	if err := r.checkIdentifiers(); err != nil { // first, so that no other refusal can quote one
+		return err
+	}
 	if r.Subject.Type != "principal" || r.Subject.ID == "" {
 		return errors.New("decide: subject must be a principal with an id")
 	}
