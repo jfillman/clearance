@@ -45,7 +45,7 @@ registers the two built-in kinds only: a description of manifest-tree or
 terraform-plan is registered through the request the core takes today,
 and any other kind is ErrKindNotRegistrable (VerifyToken checks a token of
 any kind). Config.TrustedKeys and TrustedThumbprints pin the core's token key
-(docs/gates/trust-model.md). docs/gate-sdk.md is the guide.
+(docs/gate/trust-model.md). docs/gate-sdk.md is the guide.
 
 Stability: Beta (docs/consumers.md): usable and kept working, but the exported
 API may change in a minor release with a CHANGELOG entry and no deprecation
@@ -187,7 +187,7 @@ type Config struct {
 	// Now is the clock (tests); default time.Now.
 	Now func() time.Time
 
-	// TrustedKeys and TrustedThumbprints pin the core's token signing key (Beta, SDK-19, docs/gates/trust-model.md).
+	// TrustedKeys and TrustedThumbprints pin the core's token signing key (Beta, SDK-19, docs/gate/trust-model.md).
 	// With either set, VerifyToken and VerifyFeed accept a signature only from a pinned key: a key in TrustedKeys is
 	// used directly (LoadTrustedKeys reads them from a PEM or JWKS file), and a key fetched from GET /v1/keys only when
 	// its RFC 7638 thumbprint, recomputed from the key, is in TrustedThumbprints. A token or feed signed by any other

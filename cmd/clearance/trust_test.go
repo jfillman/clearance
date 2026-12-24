@@ -77,7 +77,7 @@ func TestTerraformGatePinnedKey(t *testing.T) {
 	// No option: as before, and one line says the token is not pinned or required.
 	code, out, stderr := release()
 	if code != 0 || !strings.Contains(out, "released") || !strings.Contains(stderr, "not pinned or required") ||
-		!strings.Contains(stderr, "docs.clearancehq.dev/gates/trust-model/") || strings.Count(stderr, "\n") != 1 {
+		!strings.Contains(stderr, "docs.clearancehq.dev/gate/trust-model/") || strings.Count(stderr, "\n") != 1 {
 		t.Fatalf("no option: exit %d\n%s\n%s", code, out, stderr)
 	}
 	// The right pin, as a key file or a thumbprint, with or without --require-token; --require-token alone checks
@@ -168,7 +168,7 @@ func TestTrustFlagsBind(t *testing.T) {
 	var tf trustFlags
 	fs := flag.NewFlagSet("x", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	tf.bind(fs)
+	tf.bind(fs, "")
 	for _, n := range []string{"trusted-key-file", "trusted-key-thumbprint", "require-token"} {
 		if fs.Lookup(n) == nil {
 			t.Fatalf("--%s", n)
@@ -179,5 +179,22 @@ func TestTrustFlagsBind(t *testing.T) {
 	}
 	if !tf.require.set || !tf.require.v || len(tf.prints) != 2 {
 		t.Fatalf("%+v", tf)
+	}
+}
+
+// `clearance register` says in its help that it checks the token only for a change cleared at registration.
+func TestRegisterHelpSaysWhenTheTokenIsChecked(t *testing.T) {
+	_, _, stderr := cliRun(t, "register", "-h")
+	for _, f := range []string{"-trusted-key-file", "-trusted-key-thumbprint", "-require-token"} {
+		if !strings.Contains(stderr, f) {
+			t.Fatalf("register -h has no %s:\n%s", f, stderr)
+		}
+	}
+	if strings.Count(stderr, "checked only when the change is cleared at registration") != 3 {
+		t.Fatalf("register -h does not say when the token is checked:\n%s", stderr)
+	}
+	_, _, stderr = cliRun(t, "release", "-h")
+	if !strings.Contains(stderr, "-require-token") || strings.Contains(stderr, "at registration") {
+		t.Fatalf("release -h:\n%s", stderr)
 	}
 }

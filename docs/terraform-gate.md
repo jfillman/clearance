@@ -64,7 +64,7 @@ clearance report  --plan tfplan --apply-log apply.jsonl --clearance <id>
   `hold` and `release` check the change's clearance token against the pinned key: signed by it, for this change and
   this plan file's digest. `--require-token` refuses a change with no token or one that does not verify. With neither,
   the gate trusts the core it calls, as before, and says so in one line on stderr. See
-  [What a gate trusts](gates/trust-model.md).
+  [What a gate trusts](gate/trust-model.md).
 
 ## `clearance hold`
 
@@ -87,7 +87,7 @@ none), `--check name=value` (repeatable, e.g. `ci=pass`), `--path` (repeatable, 
 path rules), `--repo`, `--head`, `--pr`, `--proposer`, `--proposer-kind`, `--no-wait`, `--wait-timeout`, `--dry-run`
 (print the request and stop), `--url` / `CLEARANCE_URL`, `--audience`, `--token-file`, and the token's trust:
 `--trusted-key-file`, `--trusted-key-thumbprint` (repeatable), `--require-token` (or `CLEARANCE_TRUSTED_KEY_FILE`,
-`CLEARANCE_TRUSTED_KEY_THUMBPRINTS`, `CLEARANCE_REQUIRE_TOKEN`; [trust-model.md](gates/trust-model.md)). A plan holds 24
+`CLEARANCE_TRUSTED_KEY_THUMBPRINTS`, `CLEARANCE_REQUIRE_TOKEN`; [trust-model.md](gate/trust-model.md)). A plan holds 24
 hours; the same saved plan registered again is the same change.
 
 ## `clearance release` and `clearance report`
@@ -118,7 +118,7 @@ applied, re-hashed at that moment. Exit 0 means the outcome was recorded and mat
 ```
 
 The inputs `trusted-key-file`, `trusted-key-thumbprint` (comma separated) and `require-token` (`true`) pin the core's
-key for `hold` and `release` ([trust-model.md](gates/trust-model.md)); empty, they pass nothing and a job's
+key for `hold` and `release` ([trust-model.md](gate/trust-model.md)); empty, they pass nothing and a job's
 `CLEARANCE_TRUSTED_KEY_*` and `CLEARANCE_REQUIRE_TOKEN` still apply.
 
 Like `register/action.yml`, it builds the Go binary at its own ref. Outputs: `clearance` (the id), `result`, `state`.

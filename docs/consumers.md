@@ -112,7 +112,7 @@ Three words. They say what a release will not change under you.
 - The Go gate SDK, `sdk/gate` ([gate-sdk.md](gate-sdk.md)): its exported API. New in this release. It imports the
   module's internal packages; those stay Internal.
 - A gate's trust in the clearance token (SDK-19, new in this release, off by default;
-  [trust-model.md](gates/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
+  [trust-model.md](gate/trust-model.md)): `sdk/gate` `Config.TrustedKeys`, `TrustedThumbprints`, `RequireToken`,
   `LoadTrustedKeys` and `ErrUnpinnedKey`; the flags `--trusted-key-file`, `--trusted-key-thumbprint` and
   `--require-token` and the variables `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` and
   `CLEARANCE_REQUIRE_TOKEN` on `clearance hold`, `release` and `register`; the inputs `trusted-key-file`,

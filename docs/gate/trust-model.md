@@ -31,8 +31,9 @@ Either way, a substituted core, or anything in the path that can answer for the 
 proxy that is not what it claims), can clear a change: it reports `cleared` and, if asked, serves its own key and a
 token signed with it.
 
-A gate with neither option prints one line on stderr saying the token is not pinned or required, with a link to this
-page. Its exit codes and stdout are unchanged.
+A gate with neither option keeps today's behaviour, `release` included: it does not verify the token. It prints one
+line on stderr saying the token is not pinned or required, with a link to this page; its exit codes and stdout are
+unchanged. Verifying by default is a later step, proposed for 1.0 (below).
 
 ## What a pin adds
 
@@ -82,9 +83,11 @@ Where each command checks:
 
 - `clearance release` checks before it says the plan may be applied. This is the check that matters: the apply runs
   after it.
-- `clearance hold` checks once the change is cleared, so a wrong pin fails at hold and not at the apply.
-- `clearance register` checks only when the change is cleared at once (exit 0). A change held for people is decided
-  later by the GitHub App's deployment protection rule, which runs in the core; the pin cannot check that answer.
+- `clearance hold` checks once the change is cleared, so a wrong pin fails at hold and not at the apply. A plan held
+  for people is checked at `release`, after they clear it.
+- `clearance register` verifies a token **only for a change cleared at registration** (exit 0). It does not wait, so it
+  never sees a held change cleared: a change held for people (exit 3) is not checked by `register`. The GitHub App's
+  deployment protection rule, which runs in the core, decides it later, and the gate's pin does not reach that answer.
 
 ## Getting the pin
 

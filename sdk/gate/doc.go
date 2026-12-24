@@ -34,7 +34,7 @@
 // of package client's, so a value means the same thing on both sides. Until the core loads kind packs (SDK-2) it
 // registers the two built-in kinds only: a description of manifest-tree or terraform-plan is registered through the
 // request the core takes today, and any other kind is ErrKindNotRegistrable (VerifyToken checks a token of any kind).
-// Config.TrustedKeys and TrustedThumbprints pin the core's token key (docs/gates/trust-model.md). docs/gate-sdk.md is
+// Config.TrustedKeys and TrustedThumbprints pin the core's token key (docs/gate/trust-model.md). docs/gate-sdk.md is
 // the guide.
 //
 // Stability: Beta (docs/consumers.md): usable and kept working, but the exported API may change in a minor release

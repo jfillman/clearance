@@ -104,7 +104,7 @@ func parseRegisterArgs(argv []string, env map[string]string, stderr io.Writer) (
 	fs.Int64Var(&a.linesChanged, "lines-changed", 0, "lines the diff changes")
 	fs.Func("check", "name=value, e.g. ci=pass (repeatable)", func(s string) error { a.checks = append(a.checks, s); return nil })
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the request body and stop")
-	a.trust.bind(fs)
+	a.trust.bind(fs, registerTrustWhen)
 	if err := fs.Parse(argv); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil, 0

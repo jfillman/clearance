@@ -1449,11 +1449,11 @@ Full page: https://docs.clearancehq.dev/terraform-gate.md
 
 # What a gate trusts, the pinned key and the required token
 
-Source: https://docs.clearancehq.dev/gates/trust-model.md (depth 3)
+Source: https://docs.clearancehq.dev/gate/trust-model.md (depth 3)
 
 What a gate trusts when it acts on a cleared change, and how pinning the core's key and requiring a verified token narrow it.
 
-Full page: https://docs.clearancehq.dev/gates/trust-model.md
+Full page: https://docs.clearancehq.dev/gate/trust-model.md
 
 ---
 

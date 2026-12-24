@@ -221,7 +221,7 @@ func parseHoldArgs(argv []string, env map[string]string, stderr io.Writer) (*hol
 	fs.BoolVar(&a.noWait, "no-wait", false, "register and answer; exit 3 when the change is holding")
 	fs.DurationVar(&a.waitTimeout, "wait-timeout", 0, "stop waiting after this long, exit 3 (default: until the change leaves holding)")
 	fs.BoolVar(&a.dryRun, "dry-run", false, "print the request body and stop")
-	a.trust.bind(fs)
+	a.trust.bind(fs, "")
 	if code, ok := parseFlags(fs, argv, stderr); !ok {
 		return nil, code
 	}
@@ -437,7 +437,7 @@ func releaseMain(ctx context.Context, argv []string, env map[string]string, fetc
 	c.bind(fs, env)
 	fs.StringVar(&plan, "plan", "", "the saved plan file the apply will use (required)")
 	fs.StringVar(&id, "clearance", "", "the change's id, from `clearance hold` (required)")
-	tf.bind(fs)
+	tf.bind(fs, "")
 	if code, ok := parseFlags(fs, argv, stderr); !ok {
 		return code
 	}

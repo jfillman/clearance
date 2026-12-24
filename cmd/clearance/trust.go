@@ -1,6 +1,6 @@
 package main
 
-// The gate's trust in the clearance token (SDK-19, docs/gates/trust-model.md): the flags every CLI gate step that acts
+// The gate's trust in the clearance token (SDK-19, docs/gate/trust-model.md): the flags every CLI gate step that acts
 // on a cleared change takes (`clearance hold`, `release`, `register`; `clearance gate` takes the same), and the check
 // they run before saying a change may proceed.
 //
@@ -31,7 +31,7 @@ import (
 )
 
 // trustModelDoc is where the one line a gate with neither option prints points.
-const trustModelDoc = "https://docs.clearancehq.dev/gates/trust-model/"
+const trustModelDoc = "https://docs.clearancehq.dev/gate/trust-model/"
 
 // tokenIssuer is the iss a CLI gate accepts: the core's default (CLEARANCE_TOKEN_ISSUER unset).
 const tokenIssuer = "clearance"
@@ -57,12 +57,20 @@ func (b *optBool) Set(s string) error {
 	return nil
 }
 
-func (t *trustFlags) bind(fs *flag.FlagSet) {
-	fs.StringVar(&t.keyFile, "trusted-key-file", "", "pin the core's token key: a PEM public key or JWKS file (CLEARANCE_TRUSTED_KEY_FILE)")
-	fs.Func("trusted-key-thumbprint", "pin the core's token key by its RFC 7638 thumbprint (repeatable; CLEARANCE_TRUSTED_KEY_THUMBPRINTS, comma separated)",
+// bind adds the three flags to fs. when, if not empty, ends each flag's help: when the step checks the token.
+func (t *trustFlags) bind(fs *flag.FlagSet, when string) {
+	if when != "" {
+		when = "; " + when
+	}
+	fs.StringVar(&t.keyFile, "trusted-key-file", "", "pin the core's token key: a PEM public key or JWKS file (CLEARANCE_TRUSTED_KEY_FILE)"+when)
+	fs.Func("trusted-key-thumbprint", "pin the core's token key by its RFC 7638 thumbprint (repeatable; CLEARANCE_TRUSTED_KEY_THUMBPRINTS, comma separated)"+when,
 		func(s string) error { t.prints = append(t.prints, s); return nil })
-	fs.Var(&t.require, "require-token", "refuse unless the change's clearance token verifies (CLEARANCE_REQUIRE_TOKEN)")
+	fs.Var(&t.require, "require-token", "refuse unless the change's clearance token verifies (CLEARANCE_REQUIRE_TOKEN)"+when)
 }
+
+// registerTrustWhen is when `clearance register` checks the token: only for a change cleared at registration. A held
+// change is decided later by the GitHub App's deployment protection rule, in the core.
+const registerTrustWhen = "checked only when the change is cleared at registration (exit 0); a held change is not checked here"
 
 // tokenTrust is the options, loaded: what a gate step checks a cleared change's token against.
 type tokenTrust struct {

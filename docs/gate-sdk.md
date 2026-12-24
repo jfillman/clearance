@@ -188,7 +188,7 @@ the commit, the target (scope, environment, app), the subject kind and its root 
 for a kind loaded from a pack, `plan_digest` for `terraform-plan`). No token is `ErrNoToken`. `Run` calls it for
 every cleared change.
 
-**The trusted keys** (Beta, SDK-19, [trust-model.md](gates/trust-model.md)). Without a pin they are the keys the core
+**The trusted keys** (Beta, SDK-19, [trust-model.md](gate/trust-model.md)). Without a pin they are the keys the core
 serves at `GET /v1/keys`: a substituted core could serve its own. `Config.TrustedKeys` (read with
 `LoadTrustedKeys(path)` from a PEM or JWKS file, as `clearance keys thumbprint --out` writes one) and
 `Config.TrustedThumbprints` (RFC 7638 thumbprints) pin them: a held key is used directly, a fetched key only when its

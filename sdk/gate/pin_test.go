@@ -287,3 +287,36 @@ func TestRunWithAPinnedKey(t *testing.T) {
 		})
 	}
 }
+
+// VerifyFeed follows the pin: a grant feed signed by a key the core serves but the gate does not pin is refused, for a
+// pinned key file and for a pinned thumbprint; the pinned key's feed verifies. Without the pin the same feed verifies.
+func TestVerifyFeedRefusesAnUnpinnedKey(t *testing.T) {
+	pinned, served := newSigner(t), newSigner(t)
+	srv, _ := keysServer(t, pinned, served) // the core serves both keys
+	ctx := context.Background()
+	feed := func(s *token.KeySigner) []byte {
+		now := time.Now()
+		env, err := token.SignFeed(ctx, s, token.Feed{Type: token.FeedType, Issuer: DefaultIssuer, Cluster: "zone-a",
+			Epoch: "e1", Seq: 1, IssuedAt: now.Unix(), Expires: now.Add(5 * time.Minute).Unix(), RecordsSeq: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(env)
+		return raw
+	}
+	opts := FeedOptions{Cluster: "zone-a"}
+	for name, r := range map[string]*Runner{
+		"key file":   pinnedRunner(t, srv.URL, []*ecdsa.PublicKey{pinned.Public()}, nil),
+		"thumbprint": pinnedRunner(t, srv.URL, nil, []string{thumb(t, pinned)}),
+	} {
+		if f, err := r.VerifyFeed(ctx, feed(served), opts); !errors.Is(err, ErrUnpinnedKey) || f != nil {
+			t.Fatalf("%s: a feed of a served, unpinned key: %+v %v", name, f, err)
+		}
+		if _, err := r.VerifyFeed(ctx, feed(pinned), opts); err != nil {
+			t.Fatalf("%s: the pinned key's feed: %v", name, err)
+		}
+	}
+	if _, err := pinnedRunner(t, srv.URL, nil, nil).VerifyFeed(ctx, feed(served), opts); err != nil {
+		t.Fatalf("no pin: %v", err)
+	}
+}

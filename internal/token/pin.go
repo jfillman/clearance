@@ -10,7 +10,7 @@ import (
 	"sort"
 )
 
-// A pin is the keys a verifier trusts, set out of band (SDK-19, docs/gates/trust-model.md): public keys it holds (a key
+// A pin is the keys a verifier trusts, set out of band (SDK-19, docs/gate/trust-model.md): public keys it holds (a key
 // file) and RFC 7638 thumbprints of keys it may take from the core's key set (GET /v1/keys). With a pin, a token or a
 // feed verifies only against a pinned key, so a substituted core, or a man in the middle that serves its own
 // /v1/keys, cannot clear a change.

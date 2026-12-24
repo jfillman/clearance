@@ -50,7 +50,7 @@ type Config struct {
 	// Now is the clock (tests); default time.Now.
 	Now func() time.Time
 
-	// TrustedKeys and TrustedThumbprints pin the core's token signing key (Beta, SDK-19, docs/gates/trust-model.md).
+	// TrustedKeys and TrustedThumbprints pin the core's token signing key (Beta, SDK-19, docs/gate/trust-model.md).
 	// With either set, VerifyToken and VerifyFeed accept a signature only from a pinned key: a key in TrustedKeys is
 	// used directly (LoadTrustedKeys reads them from a PEM or JWKS file), and a key fetched from GET /v1/keys only when
 	// its RFC 7638 thumbprint, recomputed from the key, is in TrustedThumbprints. A token or feed signed by any other

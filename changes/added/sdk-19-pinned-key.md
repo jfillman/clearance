@@ -1,5 +1,5 @@
 - Gates can pin the core's token signing key and require a verified clearance token (Beta, off by default;
-  [docs/gates/trust-model.md](docs/gates/trust-model.md)). `clearance hold`, `clearance release` and
+  [docs/gate/trust-model.md](docs/gate/trust-model.md)). `clearance hold`, `clearance release` and
   `clearance register` take `--trusted-key-file` (a PEM public key or JWKS file), `--trusted-key-thumbprint` (RFC 7638,
   repeatable) and `--require-token`, or `CLEARANCE_TRUSTED_KEY_FILE`, `CLEARANCE_TRUSTED_KEY_THUMBPRINTS` (comma
   separated) and `CLEARANCE_REQUIRE_TOKEN`; the `terraform` and `register` actions take `trusted-key-file`,
