@@ -326,7 +326,7 @@ case "${1:-}" in
   call) call ;;
   records) records ;;
   verify) verify ;;
-  all) up && call && records && verify ;;
+  all) up; call; records; verify ;; # not an && list, which would switch set -e off inside each step
   cleanup) cleanup ;;
   *) die "usage: hack/quickstart-agent.sh up|call|records|verify|all|cleanup" ;;
 esac
