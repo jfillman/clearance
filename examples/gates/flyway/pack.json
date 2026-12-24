@@ -10,7 +10,7 @@
       "name": "flyway:destructive",
       "reason": "the migration's description names a drop, truncate or delete",
       "tier": 3,
-      "when": "has(item.attrs.description) \u0026\u0026 glob(item.attrs.description, ['*drop*', '*Drop*', '*DROP*', '*truncate*', '*Truncate*', '*TRUNCATE*', '*delete*', '*Delete*', '*DELETE*'])"
+      "when": "has(item.attrs.description) && glob(item.attrs.description, ['*drop*', '*Drop*', '*DROP*', '*truncate*', '*Truncate*', '*TRUNCATE*', '*delete*', '*Delete*', '*DELETE*'])"
     },
     {
       "class": [
@@ -40,7 +40,15 @@
       "ops": [
         "create"
       ],
-      "type": "versioned"
+      "type": "versioned",
+      "values": [
+        {
+          "pointer": "/type"
+        },
+        {
+          "pointer": "/filepath"
+        }
+      ]
     },
     {
       "attrs": {
@@ -57,7 +65,15 @@
         "create",
         "update"
       ],
-      "type": "repeatable"
+      "type": "repeatable",
+      "values": [
+        {
+          "pointer": "/type"
+        },
+        {
+          "pointer": "/filepath"
+        }
+      ]
     }
   ],
   "name": "com.example.flyway-migration",

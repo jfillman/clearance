@@ -557,6 +557,7 @@ class DescribeItem(Model):
         Field("id", "id", ("str",), True),
         Field("op", "op", ("str",), True),
         Field("type", "type", ("str",), True),
+        Field("valueDigests", "valueDigests", ("map", ("str",)), False),
     )
 
     attrs: dict[str, Any] | None = None
@@ -565,6 +566,7 @@ class DescribeItem(Model):
     id: str
     op: str
     type: str
+    valueDigests: dict[str, str] | None = None
 
 
 @dataclasses.dataclass(kw_only=True, slots=True)

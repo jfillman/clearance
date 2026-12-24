@@ -1,10 +1,17 @@
 package generic
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jfillman/clearance/internal/describe"
 )
 
 // The fold and the comparison (SDK-11). Keys and digests are short stand-ins: the engine compares strings.
@@ -244,5 +251,59 @@ func TestReadbackPartialScopeIgnoresUnknownItems(t *testing.T) {
 	}
 	if f := Compare("ch-a", exp, got, whole); len(f.Untraced) != 1 {
 		t.Fatalf("%+v", f)
+	}
+}
+
+const readbackGate = `apiVersion: clearance.gate/v1
+provider: example-ci
+kind: {name: com.example.thing}
+target: {scope: s, environment: prod, app: a}
+describe:
+  input: out.json
+  items: output.items
+  map: {type: "'t'", id: entry.id, op: "'update'", values: "{'/v': entry.v, '/secret': has(entry.secret) ? dyn('present') : null, '/gone': null}"%s}
+readback:
+  input: out.json
+  items: output.items
+  map: {type: "'t'", id: entry.id, values: "{'/v': entry.v}"}
+%s`
+
+func TestReadbackConfigAndValues(t *testing.T) {
+	if _, err := Parse([]byte(fmt.Sprintf(readbackGate, "", ""))); err != nil {
+		t.Fatalf("a readback block parses: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(readbackGate, "", "  inventory: dryRun\n"))); err == nil {
+		t.Fatal("dryRun without describe.map.before parsed")
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(readbackGate, `, before: "{'/v': entry.v}"`, ""))); err == nil {
+		t.Fatal("describe.map.before without inventory dryRun parsed")
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(readbackGate, `, before: "{'/v': entry.v}"`, "  inventory: dryRun\n"))); err != nil {
+		t.Fatalf("dryRun with before: %v", err)
+	}
+	if _, err := Parse([]byte(fmt.Sprintf(readbackGate, "", "  inventory: later\n"))); err == nil {
+		t.Fatal("an unknown inventory parsed")
+	}
+	dir := t.TempDir()
+	g, err := Parse([]byte(fmt.Sprintf(readbackGate, "", "")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Dir = dir
+	os.WriteFile(filepath.Join(dir, "out.json"), []byte(`{"items": [{"id": "x", "v": 1, "secret": "hunter2"}, {"id": "y", "v": 2}]}`), 0o644)
+	items, _, err := g.mapItems(map[string]any{"items": []any{map[string]any{"id": "x", "v": int64(1), "secret": "hunter2"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vd := items[0].ValueDigests
+	if vd["/secret"] != describe.ValuePresent || len(vd["/v"]) != 64 || len(vd) != 2 {
+		t.Fatalf("value digests %v", vd)
+	}
+	snap, err := g.Readback(context.Background(), nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap) != 2 || snap[ItemKey{"t", "x"}]["/v"] != vd["/v"] {
+		t.Fatalf("readback %v (describe gave %v)", snap, vd)
 	}
 }

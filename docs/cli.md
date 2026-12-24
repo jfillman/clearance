@@ -417,6 +417,7 @@ clearance gate hold    --config gate.yaml [--no-wait] [--wait-timeout d] [--dry-
 clearance gate release --config gate.yaml --clearance <id>
 clearance gate report  --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]
 clearance gate run     --config gate.yaml [--wait-timeout d] -- <apply...>
+clearance gate drift   --config gate.yaml          # experimental (SDK-11): readback against the last baseline
 ```
 
 ## Exit codes

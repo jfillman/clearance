@@ -11,7 +11,7 @@ brief: >-
 audience: [author]
 depth: 3
 component: gate
-ids: [SDK-8]
+ids: [SDK-8, SDK-11]
 ---
 
 # The generic CLI gate (`clearance gate`, SDK-8)
@@ -59,7 +59,8 @@ clearance gate run --config gate.yaml -- flyway migrate
 | --- | --- | --- |
 | `clearance gate hold --config gate.yaml` | Run the describe step, build the description (items, facts, the `bind` fact, its `merkle/1` root), register it and wait while it holds; verify a cleared change's token. Prints `<id> <state> tier <n>` first, then `root <root>` when cleared. Keeps the description in `--dir`/changes | 0 cleared, 3 holding (`--no-wait`, or `--wait-timeout` passed), 1 refused or unreachable, 2 usage |
 | `clearance gate release --config gate.yaml --clearance <id>` | Describe and bind again, read the change: refuse unless it is cleared, its root is the one described now, and its token verifies against this description | 0 released, 1 refused or unreachable, 2 usage |
-| `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception | 0 recorded and matched, 1 not matched, not recorded or unreachable, 2 usage |
+| `clearance gate report --config gate.yaml --clearance <id> --exit-code <n> [--apply-log <file>]` | Re-hash the bound files and post the outcome (`deploy.outcome`, through the SDK's outbox): `applied` from `report.applied`, the applied digest (the cleared root, or the root of the files as they are now when they changed), `mode: steps` and the exit code. On a difference it also records a `digest-mismatch` exception. With `readback`, an applied change's target is then read back ([below](#readback-and-drift-sdk-11-experimental)) | 0 recorded and matched, 1 not matched, a readback exception, not recorded or unreachable, 2 usage |
+| `clearance gate drift --config gate.yaml` | Experimental (SDK-11): read the target back and compare it with the last baseline in `--dir`/drift, folded with every change applied since; record what no applied change explains as one `drift` exception, then keep the readback as the new baseline. The first run only records the baseline | 0 no drift or a first baseline, 1 drift recorded or the readback could not be made, 2 usage |
 | `clearance gate run --config gate.yaml -- <apply…>` | `hold`, `release`, the apply, `report` in order; the outcome records `mode: run`. A failing apply reports `applied: false` | 0 applied, 3 holding, 1 refused, failed or unreachable, 2 usage |
 
 Every command takes:
@@ -117,7 +118,7 @@ applyPath: none
 | `kind` | The subject kind and version: a kind loaded from a signed pack. The built-in kinds have their own gates |
 | `target` | `scope` (the cluster, account or database), `environment`, `app`. After the flags, all three must be set |
 | `describe.command` / `describe.input` | Exactly one: a program and its arguments, run with no shell (it must exit 0; its standard output is the output), or a file. A dry run, never the apply |
-| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash` |
+| `describe.items`, `describe.map` | CEL with the kind library (`glob`, `diffPointers`, `allUnder`, `sha256`, `redact`; [change-description.md](change-description.md)): `items` is the list of entries over `output`; `map` gives each entry's `type`, `id`, `op` and optionally `fields`, `attrs`, `hash`, `values` (SDK-11: JSON pointer to after-value of the fields the pack declares in `itemTypes[].values`; hashed on the runner into `valueDigests`, `null` an absent field; map a sensitive field to `'present'`, never to its value) and `before` (the same for the values before the change, read only with `readback.inventory: dryRun`) |
 | `describe.facts` | Fact name to CEL over `output`, as the kind's `subjectSchema` declares them. `bind` is the gate's own |
 | `redact.keep` | JSON pointers of the output to keep before it is hashed for `bind.output`; every other scalar becomes `"(redacted)"` (the kind library's `redact`). Default: nothing kept, so only the output's shape is bound. It does not filter `describe.map` or `describe.facts`: what they select is sent |
 | `bind.files` | Globs (`**` allowed) under the configuration's directory; each must match a file. Their sha256s, by path, are hashed into `facts.bind.files` |
@@ -125,7 +126,7 @@ applyPath: none
 | `apply.check` | `rebind`, the only value: what `release` does |
 | `report.applied` | CEL over `exitCode` (int) and `log` (the apply's output, `--apply-log` or what `run` captured): whether the apply ran to completion. Default `exitCode == 0` |
 | `applyPath` | How applies are forced through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8). Accepted and printed; recording and checking it is SDK-10 |
-| `readback` | Reserved for readback after the apply ([SDK-11, below](#readback-and-drift-sdk-11-experimental)). Refused until its members are settled |
+| `readback` | Experimental (SDK-11, [below](#readback-and-drift-sdk-11-experimental)): `command` or `input`, `format`, `items` (CEL over `output`: the target's current items) and `map` (`type`, `id`, `values`, as `describe.map`), and `inventory`: `hold` (default: hold runs the readback before registering; it covers the whole target) or `dryRun` (`describe.map.before`; only the described items are compared) |
 
 **The `bind` fact.** A pack used with the CLI gate declares the fact the gate writes, so the core binds the change to
 it (an undeclared fact is refused `DG-UNBOUND`). Both examples' packs carry:
@@ -197,43 +198,68 @@ packs and dry-runs the hold of both examples (a real `helm template`, a stand-in
 
 ## Readback and drift (SDK-11, experimental)
 
-Status: **Partly built, Experimental.** The comparison (`internal/gate/generic/readback.go`) and the core's read of a
-target's applied changes (`GET /v1/clearances?target=…&applied=true`, [binary-api.md](core/binary-api.md)) are built
-and tested. The pack's declaration of value fields, `valueDigests` in the description, `gate.yaml`'s `readback`
-members and `clearance gate drift` are not built yet: their names are open with the architect (clearance#606).
+Status: **Built, Experimental.** Tested against `clearance core --memory` with the Flyway example
+(`TestGateFlywayReadback`, `TestGateFlywayDrift`: a migration applied by hand is `untraced-apply`, a declared field
+with another value is `digest-mismatch`, a change applied in between is folded, drift is recorded once).
+**Unverified** against a real database.
 
-A gate is cleared on what the dry run said. Readback checks what the apply did: after the apply the gate reads the
-target back (a command or a file, mapped in CEL as `describe` is) and compares it with what the cleared changes say
-should be there.
+A gate is cleared on what the dry run said. Readback checks what the apply did:
 
-- **Value digests.** A pack declares, per item type, the fields whose after-values matter. The description records,
-  per item, the sha256 of each declared field's canonical after-value (`internal/canon`). A field marked sensitive is
-  compared by presence only: a digest of a low-entropy secret can be brute-forced. A field the pack does not declare
-  is not value-checked, and the packet says so.
+```yaml
+describe:
+  map:
+    values: "{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null}"
+readback:
+  command: [flyway, info, -outputType=json, -locations=filesystem:migrations]
+  items: output.migrations.filter(m, m.state == 'Success')
+  map:
+    type: "entry.category == 'Repeatable' ? 'repeatable' : 'versioned'"
+    id: "entry.category == 'Repeatable' ? entry.description : entry.version"
+    values: "{'/type': entry.type, '/filepath': has(entry.filepath) ? entry.filepath : null}"
+  inventory: hold
+```
+
+- **Value digests.** The pack declares, per item type, the fields whose after-values matter (`itemTypes[].values`,
+  [change-description.md](change-description.md)). `describe.map.values` gives them; the gate records the sha256 of
+  each canonical value in the item's `valueDigests`, which the `merkle/1` root (so the token) binds. A field the pack
+  marks sensitive is compared by presence only: map it to `'present'` (`has(entry.password) ? dyn('present') : null`). The core refuses a digest for a sensitive field
+  and an undeclared pointer (`DG-UNBOUND`), but by then the digest has reached it: never map a secret's value.
 - **Values never leave the runner.** A readback's values are hashed on the runner at once; only digests are compared,
-  kept or sent.
-- **Expected state.** The pre-apply inventory (a readback `hold` runs, or the dry run's current state), then every
-  change the core recorded applied on the same target between this hold and this readback, folded in chain order (the
-  outcome records' order) at item and field level:
+  kept (`--dir`/changes/`<id>`.inventory.json, `--dir`/drift) or sent.
+- **Inventory.** With `inventory: hold`, `hold` reads the target back before it registers the change; that time starts
+  the window of changes the readback folds. With `dryRun`, `describe.map.before` gives the described items' current
+  values, and an item outside them is not compared.
+- **Expected state.** `report` (after an applied outcome) reads the target back and asks the core for every change of
+  the kind recorded applied on the same scope and environment since the inventory
+  (`GET /v1/clearances?applied=true`, [binary-api.md](core/binary-api.md)), then folds them over the inventory in chain
+  order (the outcome records' order), at item and field level:
   - presence follows the last applied op: `create`, `update` and `replace` present, `delete` absent;
-  - a `create` or `replace` sets the item's fields to the ones it declares; an `update` moves only the fields it
-    declares, so every other field keeps what it had (this change's expectation, else the inventory);
-  - a change cleared but not applied, or failed, is not folded (the core does not list it).
+  - a `create` or `replace` sets the item's fields to the ones it declares, and only those are compared: a field the
+    target fills itself on create (a default, a generated id) is not value-checked unless the change declares it;
+  - an `update` moves only the fields it declares, so every other field keeps what it had (this change's
+    expectation, else the inventory);
+  - a change cleared but not applied, or failed, is not folded (the core does not list it). This change's own
+    outcome, if it still waits in the outbox, is folded last.
 - **Results.** A difference in an expectation this change set (its own items) is a `digest-mismatch` exception naming
-  the change; a difference no cleared change explains (an expectation the inventory or another change set, or an item
-  nothing accounts for) is an `untraced-apply` exception with `actor: "unknown"` (a readback cannot see who wrote).
-  Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a field) and carry `expected` and
-  `observed` as digests of each side; never a value.
-- **Fail closed.** A chain that is not in order, an op that is not one of the four, or a core answer that is not
-  complete (`complete: false`) is refused: the gate does not compare against a partial expectation.
-- **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, compares a readback with the last cleared state
-  and records `drift` exceptions, once per distinct set of differences, as the Terraform detector (`observe-aws`)
-  does.
+  the change, which moves it to `exception`; a difference no cleared change explains (an expectation the inventory
+  set, or an item nothing accounts for) is an `untraced-apply` exception with `actor: "unknown"` (a readback cannot
+  see who wrote). A difference in what another folded change set is left to that change's own readback, so one
+  difference is never filed twice. Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a
+  field) and carry `expected` and `observed` as digests of each side, never a value. `report` then exits 1.
+- **Fail closed.** A readback that cannot run, a chain out of order, an op not one of the four, or a core answer that
+  is not complete (`complete: false`) exits 1 without comparing against a partial expectation.
+- **Who may read.** The core answers the applied-changes read only for a principal its provider's `protection` entries
+  name for the scope (`"<principal glob>=<scope>"`, as `GET /v1/protection` reads), or an admin.
+- **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, with `--dir` kept between runs (a cache): the
+  first run records a baseline; each later run folds the changes applied since the baseline over it and records what
+  none explains as one `drift` exception, then keeps the readback as the new baseline, so the same difference is
+  never counted twice. The baseline is local while this is experimental; no chain record holds it.
+- **Not built.** The packet does not yet list which fields were value-checked, presence-only or not value-checked.
 
 ## What is not built
 
 - `clearance conformance --role gate` and conformance levels (SDK-4).
-- Recording and checking `applyPath` (SDK-10); readback and drift past the comparison and the core's read (SDK-11,
+- Recording and checking `applyPath` (SDK-10); the packet's value-checked lines (SDK-11,
   [above](#readback-and-drift-sdk-11-experimental)).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.

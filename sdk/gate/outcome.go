@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/jfillman/clearance/client"
 )
@@ -73,4 +74,17 @@ func (r *Runner) Clearance(ctx context.Context, changeID string) (*ClearanceAnsw
 		return nil, err
 	}
 	return &a.ClearanceAnswer, nil
+}
+
+// AppliedChanges are a target's changes recorded applied in a window (SDK-11, experimental).
+type AppliedChanges = client.AppliedChanges
+
+// AppliedChanges lists the changes on the target scope/env recorded applied with the outcome's time in
+// [since, until), in outcome order, of the kind when one is given: what a readback folds (GET
+// /v1/clearances?applied=true). The core answers a principal its provider's protection entries name for the scope.
+func (r *Runner) AppliedChanges(ctx context.Context, scope, env, kind string, since, until time.Time) (*AppliedChanges, error) {
+	if scope == "" || env == "" {
+		return nil, errors.New("gate: applied changes are read for a scope and environment")
+	}
+	return r.core.AppliedChanges(ctx, scope, env, kind, since, until)
 }
