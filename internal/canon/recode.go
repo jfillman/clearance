@@ -164,7 +164,11 @@ func recode(w io.Writer, v []byte, depth, whole int) error {
 	written := false
 	for i, m := range members {
 		if i+1 < len(members) && members[i+1].key == m.key {
-			continue // Parse keeps the last of a key given twice
+			// Parse keeps the last of a key given twice, and refuses the others too when they are not JSON.
+			if err := recode(io.Discard, m.val, depth+1, whole); err != nil {
+				return err
+			}
+			continue
 		}
 		var b bytes.Buffer
 		if written {

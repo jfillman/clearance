@@ -17,6 +17,9 @@ func TestRecodeIsCanonicalOfParse(t *testing.T) {
 		deep(MaxDepth), deep(MaxDepth + 1), deep(MaxDepth + 2),
 		``, ` `, `{`, `[1,]`, `[1 2]`, `{"a"}`, `{"a":}`, `{"a":1,}`, `{a:1}`, `[1}`, `{"a":1]`, `1 2`, `]`, `[}`, `"a`, `"a\`, `[tru]`, `[01]`,
 		`["\ud800"]`, `{"\ud800":1}`, "[\"\xff\"]", "[\"\x01\"]", `[,1]`, `[1,,2]`, `{"a":1 "b":2}`, `nul`, `[1]]`, `{"a":[1}]`,
+		// A key given twice, at the top, below another key, in a list, and inside a value that is itself dropped.
+		`{"a":[{""}],"a":1}`, `{"x":{"a":[tru],"a":1}}`, `[{"a":{"b":01},"a":1}]`, `{"a":{"b":[1,],"b":2},"a":3}`, `{"a":["\ud800"],"a":1}`,
+		`{"a":` + deep(MaxDepth+1) + `,"a":1}`, `{"a":{"b":[1],"b":2},"a":{"c":[3],"c":[4]}}`,
 	} {
 		var want []byte
 		v, wantErr := Parse([]byte(in))
@@ -39,6 +42,7 @@ func TestRecodeIsCanonicalOfParse(t *testing.T) {
 
 func FuzzRecode(f *testing.F) {
 	f.Add([]byte(`{"b":[1,{"c":"\u00e9"}],"a":{}}`), 3)
+	f.Add([]byte(`{"":[{""}],"":{}}`), 9) // a value that is not JSON, under a key given again
 	f.Fuzz(func(t *testing.T, in []byte, whole int) {
 		v, wantErr := Parse(in)
 		var want []byte
