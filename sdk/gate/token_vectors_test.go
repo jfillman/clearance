@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/clearance/client"
+	"github.com/jfillman/clearance/internal/describe"
 	"github.com/jfillman/clearance/internal/token"
 )
 
@@ -58,7 +62,7 @@ type tvCase struct {
 	Token    string          `json:"token"`
 	Keys     string          `json:"keys"`
 	Now      int64           `json:"now"`
-	Envelope *token.Envelope `json:"envelope,omitempty"`
+	Envelope json.RawMessage `json:"envelope,omitempty"`
 	Nonce    *string         `json:"nonce,omitempty"`
 	Expect   tvExpect        `json:"expect"`
 	OK       bool            `json:"ok"`
@@ -70,6 +74,13 @@ type tokenVectors struct {
 	Keys   map[string]tvKey   `json:"keys"`
 	Tokens map[string]tvToken `json:"tokens"`
 	Cases  []tvCase           `json:"cases"`
+	// BadJWKS are key sets a verifier must refuse as a whole (the core's /v1/keys answering garbage): reason "keys".
+	BadJWKS []tvBadJWKS `json:"bad_jwks"`
+}
+
+type tvBadJWKS struct {
+	Name string          `json:"name"`
+	JWKS json.RawMessage `json:"jwks"`
 }
 
 // vectorReason names a refusal as the vectors do; the Python client's TokenVerificationError.reason uses the same
@@ -94,47 +105,57 @@ func vectorReason(err error) string {
 		return "replay"
 	case errors.Is(err, token.ErrDigestMismatch):
 		return "mismatch"
+	case errors.Is(err, ErrKindNotRegistrable):
+		return "malformed"
 	}
 	return "other: " + err.Error()
 }
 
-// verifyVector is VerifyToken's checks on a token envelope, with the keys given: Runner.VerifyToken is this plus
-// fetching the keys and the Description it takes the expectations from.
-func verifyVector(ks token.KeySet, c tvCase, tk tvToken) error {
-	env := tk.Envelope
-	if c.Envelope != nil {
-		env = *c.Envelope
-	}
+// verifyVector drives a case through the real Runner.VerifyToken: a stub core serves the case's key set at /v1/keys,
+// the Runner's issuer and clock are the case's, and the Description holds what the case expects. An envelope that is
+// not a DSSE envelope of strings (a non-string keyid) cannot be a client.TokenView; the core's answer would not
+// decode, and the exported verify path, token.Verify on the raw bytes, refuses it.
+func verifyVector(t *testing.T, v tokenVectors, c tvCase) error {
+	t.Helper()
+	tk := v.Tokens[c.Token]
 	nonce := tk.Nonce
 	if c.Nonce != nil {
 		nonce = *c.Nonce
 	}
-	raw, err := json.Marshal(env)
-	if err != nil {
-		return err
-	}
 	e := c.Expect
-	exp := token.Expect{ClearanceID: e.ChangeID, Commit: e.Commit, Cluster: e.Scope, Kind: e.Kind}
-	switch e.Kind {
-	case KindTerraformPlan:
-		exp.PlanDigest = e.Root
-	case KindManifestTree:
-	default:
-		return token.ErrMalformed
-	}
 	now := time.Unix(c.Now, 0)
-	cl, err := token.Verify(context.Background(), raw, ks,
-		token.Options{Issuer: e.Issuer, Now: func() time.Time { return now }, Expect: exp, Nonces: liveNonce(nonce)})
+	if c.Envelope != nil {
+		var env token.Envelope
+		if json.Unmarshal(c.Envelope, &env) != nil {
+			ks, err := token.ParseJWKS(v.Keys[c.Keys].JWKS)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = token.Verify(context.Background(), c.Envelope, ks, token.Options{Issuer: e.Issuer, Now: func() time.Time { return now }})
+			return err
+		}
+		tk.Envelope = env
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(v.Keys[c.Keys].JWKS)
+	}))
+	defer srv.Close()
+	r, err := New(Config{Core: ClientOptions{BaseURL: srv.URL, Token: client.StaticToken("x"), Provider: "vectors"},
+		OutboxDir: t.TempDir(), Issuer: e.Issuer, Now: func() time.Time { return now }})
 	if err != nil {
-		return err
+		t.Fatal(err)
 	}
-	if e.Kind == KindManifestTree && strings.TrimPrefix(cl.Subjects.TreeRoot, "sha256:") != e.Root {
-		return token.ErrDigestMismatch
+	d := Description{Source: describe.Source{Commit: e.Commit},
+		Target:  describe.Target{Scope: e.Scope, Environment: e.Environment, App: e.App},
+		Subject: describe.Subject{Kind: e.Kind, Root: e.Root}}
+	tv := TokenView{Nonce: nonce}
+	rawEnv, _ := json.Marshal(tk.Envelope)
+	if err := json.Unmarshal(rawEnv, &tv.DSSE); err != nil {
+		t.Fatal(err)
 	}
-	if (e.Environment != "" && cl.Target.Env != e.Environment) || (e.App != "" && cl.Target.App != e.App) {
-		return token.ErrDigestMismatch
-	}
-	return nil
+	_, err = r.VerifyToken(context.Background(), e.ChangeID, &d, &tv)
+	return err
 }
 
 func keyVector(t *testing.T, pub *ecdsa.PublicKey) tvKey {
@@ -209,7 +230,7 @@ func newTokenVectors(t *testing.T) tokenVectors {
 			e := tk.Envelope
 			e.Signatures = append([]token.Signature(nil), e.Signatures...)
 			f(&e)
-			c.Envelope = &e
+			c.Envelope, _ = json.Marshal(e)
 		}
 	}
 	add("valid manifest-tree token", "manifest-tree", "key", nil, "")
@@ -229,9 +250,13 @@ func newTokenVectors(t *testing.T) tokenVectors {
 	add("the key id relabelled to the verifier's key", "other-signer", "key", func(c *tvCase, tk tvToken) {
 		e := tk.Envelope
 		e.Signatures = []token.Signature{{KeyID: v.Keys["key"].Thumbprint, Sig: e.Signatures[0].Sig}}
-		c.Envelope = &e
+		c.Envelope, _ = json.Marshal(e)
 	}, "signature")
 	add("another payloadType", "manifest-tree", "key", withEnv(func(e *token.Envelope) { e.PayloadType = "application/json" }), "malformed")
+	add("a signature keyid that is not a string", "manifest-tree", "key", func(c *tvCase, tk tvToken) {
+		c.Envelope, _ = json.Marshal(map[string]any{"payloadType": tk.Envelope.PayloadType, "payload": tk.Envelope.Payload,
+			"signatures": []any{map[string]any{"keyid": []string{}, "sig": tk.Envelope.Signatures[0].Sig}}})
+	}, "malformed")
 	add("no signatures", "manifest-tree", "key", withEnv(func(e *token.Envelope) { e.Signatures = []token.Signature{} }), "malformed")
 	add("the wrong issuer expected", "manifest-tree", "key", func(c *tvCase, _ tvToken) { c.Expect.Issuer = "https://elsewhere.example.test" }, "issuer")
 	add("expired", "manifest-tree", "key", func(c *tvCase, _ tvToken) { c.Now = iat + 3600 + 31 }, "expired")
@@ -244,6 +269,12 @@ func newTokenVectors(t *testing.T) tokenVectors {
 	add("another cluster", "manifest-tree", "key", func(c *tvCase, _ tvToken) { c.Expect.Scope = "kind-prod" }, "mismatch")
 	add("the nonce the core served is not the token's", "manifest-tree", "key", func(c *tvCase, _ tvToken) { n := "another"; c.Nonce = &n }, "replay")
 	add("no nonce served", "manifest-tree", "key", func(c *tvCase, _ tvToken) { n := ""; c.Nonce = &n }, "replay")
+	v.BadJWKS = []tvBadJWKS{
+		{"keys is an object", json.RawMessage(`{"keys":{"a":1}}`)},
+		{"a key that is a string", json.RawMessage(`{"keys":["x"]}`)},
+		{"a kid that is not a string", json.RawMessage(`{"keys":[{"kty":"EC","crv":"P-256","x":"a","y":"b","kid":[]}]}`)},
+		{"a key set that is a list", json.RawMessage(`[1]`)},
+	}
 	return v
 }
 
@@ -295,9 +326,17 @@ func TestTokenVectors(t *testing.T) {
 			t.Errorf("%s: the payload does not decode to the stated claims (%v)", name, err)
 		}
 	}
+	for _, b := range v.BadJWKS {
+		if _, err := token.ParseJWKS(b.JWKS); err == nil {
+			t.Errorf("bad key set %q parsed", b.Name)
+		}
+	}
+	if len(v.BadJWKS) < 4 {
+		t.Fatal("bad key sets missing")
+	}
 	valid, refused := 0, 0
 	for _, c := range v.Cases {
-		err := verifyVector(sets[c.Keys], c, v.Tokens[c.Token])
+		err := verifyVector(t, v, c)
 		switch {
 		case c.OK && err != nil:
 			t.Errorf("%s: refused: %v", c.Name, err)

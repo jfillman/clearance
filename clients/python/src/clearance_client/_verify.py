@@ -73,11 +73,15 @@ def _jwk_key(k: Mapping[str, Any]) -> ec.EllipticCurvePublicKey:
 def keys_from_jwks(jwks: Mapping[str, Any]) -> Keys:
     """A JWKS (GET /v1/keys) as keys by id. A key whose kid is not its recomputed thumbprint is refused, as the Go
     verifier does: a key set cannot alias one key under another's id."""
+    if not isinstance(jwks, Mapping) or not isinstance(jwks.get("keys", []), list):
+        raise ValueError("the key set is not an object with a list of keys")
     out: Keys = {}
-    for k in jwks.get("keys") or []:
+    for k in jwks.get("keys", []):
+        if not isinstance(k, Mapping) or not isinstance(k.get("kid"), str):
+            raise ValueError("a key that is not an object with a string kid")
         pub = _jwk_key(k)
-        if thumbprint(pub) != k.get("kid"):
-            raise ValueError(f"key {k.get('kid')!r}: kid is not the key's thumbprint")
+        if thumbprint(pub) != k["kid"]:
+            raise ValueError(f"key {k['kid']!r}: kid is not the key's thumbprint")
         out[k["kid"]] = pub
     return out
 
@@ -149,7 +153,10 @@ def verify_signature(env: Mapping[str, Any], keys: Callable[[str], "ec.EllipticC
         for s in sigs:
             if not isinstance(s, Mapping) or set(s) - {"keyid", "sig"}:
                 raise TokenVerificationError("malformed", "a signature entry")
-            pub = keys(s.get("keyid", ""))
+            kid = s.get("keyid", "")
+            if not isinstance(kid, str):
+                raise TokenVerificationError("malformed", "a signature's keyid is not a string")
+            pub = keys(kid)
             if pub is None:
                 continue
             known = True
