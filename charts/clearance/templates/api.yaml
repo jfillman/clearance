@@ -163,12 +163,7 @@ spec:
             - name: CLEARANCE_GATEWAY_URL
               value: {{ . | quote }}
             {{- end }}
-            {{- $auditors := .Values.api.auditors }}
-            {{- if .Values.otelExport.enabled }}
-            {{- /* clearance-otel reads every record, so it is an auditor (docs/core/otel.md). */}}
-            {{- $auditors = append ($auditors | default list) (include "clearance.otelPrincipal" .) }}
-            {{- end }}
-            {{- with $auditors }}
+            {{- with .Values.api.auditors }}
             - name: CLEARANCE_API_AUDITORS
               value: {{ include "clearance.csv" . | quote }}
             {{- end }}
@@ -186,7 +181,12 @@ spec:
             - name: CLEARANCE_API_SESSION_READERS
               value: {{ include "clearance.csv" . | quote }}
             {{- end }}
-            {{- with .Values.api.recordReaders }}
+            {{- $recordReaders := .Values.api.recordReaders }}
+            {{- if .Values.otelExport.enabled }}
+            {{- /* clearance-otel reads every record and nothing else (docs/core/otel.md). */}}
+            {{- $recordReaders = append ($recordReaders | default list) (include "clearance.otelPrincipal" .) }}
+            {{- end }}
+            {{- with $recordReaders }}
             - name: CLEARANCE_API_RECORD_READERS
               value: {{ include "clearance.csv" . | quote }}
             {{- end }}

@@ -7,8 +7,9 @@ Clearance {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 
 {{- if .Values.otelExport.enabled }}
   otel: spans for runtime decisions go to {{ .Values.otelExport.endpoint }}
-NOTE: clearance-otel CAN READ ALL EVIDENCE. Its service account {{ include "clearance.otelPrincipal" . }} is an auditor at
-      clearance-api, which also lets it read the live clearance tokens of cleared changes. Guard that account and its image as you would any auditor (docs/core/otel.md).
+NOTE: clearance-otel CAN READ EVERY EVIDENCE RECORD, which names people and what they did. Its service account
+      {{ include "clearance.otelPrincipal" . }} is a record reader at clearance-api: it can read no clearance token, change or
+      anything else there. Guard that account and its image (docs/core/otel.md).
 {{- end }}
 
 Callers authenticate with a projected service-account token for the audience "{{ .Values.audience }}".

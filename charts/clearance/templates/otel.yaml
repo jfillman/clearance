@@ -2,7 +2,7 @@
 {{- $o := .Values.otelExport }}
 {{- if not $o.endpoint }}{{ fail "otelExport.endpoint is required with otelExport.enabled: the OTLP/HTTP receiver's base URL (docs/core/otel.md)" }}{{ end }}
 {{- if not .Values.api.enabled }}{{ fail "otelExport.enabled needs api.enabled: the exporter reads clearance-api's record stream" }}{{ end }}
-# clearance-otel (docs/core/otel.md). Its service account is an auditor at the api: it can read all evidence.
+# clearance-otel (docs/core/otel.md). Its service account is a record reader at the api: it can read every evidence record.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

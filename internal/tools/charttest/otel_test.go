@@ -7,13 +7,14 @@ import (
 )
 
 // clearance-otel (OC-2): off unless enabled; on, one hardened pod with a volume and a projected token, whose account is
-// added to the api's auditors.
+// added to the api's record readers, not to its auditors.
 
 const otelPrincipal = "clearance/t-clearance-otel"
 
-func apiAuditors(t *testing.T, objs []obj) []string {
+// apiList is one of the api's principal lists.
+func apiList(t *testing.T, objs []obj, name string) []string {
 	t.Helper()
-	v := env(container(t, find(objs, "Deployment", "t-clearance-api")))["CLEARANCE_API_AUDITORS"]
+	v := env(container(t, find(objs, "Deployment", "t-clearance-api")))[name]
 	if v == "" {
 		return nil
 	}
@@ -62,14 +63,23 @@ func TestOtelExportRefusals(t *testing.T) {
 	}
 }
 
-// On adds exactly one auditor, beside whichever the values name.
-func TestOtelExportAddsOneAuditor(t *testing.T) {
-	for _, auditors := range []string{`[]`, `["ns/audit","user:a@example.com"]`} {
-		args := []string{"-f", valuesFile("otel-values.yaml"), "--set-json", "api.auditors=" + auditors}
-		without := apiAuditors(t, render(t, append(args[:len(args):len(args)], "--set", "otelExport.enabled=false")...))
-		with := apiAuditors(t, render(t, args...))
-		if want := append(without, otelPrincipal); !slices.Equal(with, want) {
-			t.Errorf("auditors %s: %v, want %v", auditors, with, want)
+// On adds exactly one record reader, beside whichever the values name, and no auditor.
+func TestOtelExportAddsOneRecordReader(t *testing.T) {
+	for _, set := range []struct{ auditors, readers string }{
+		{`[]`, `[]`},
+		{`["ns/audit","user:a@example.com"]`, `["ns/copier","ns/archive-*"]`},
+	} {
+		args := []string{"-f", valuesFile("otel-values.yaml"), "--set-json", "api.auditors=" + set.auditors,
+			"--set-json", "api.recordReaders=" + set.readers}
+		off := render(t, append(args[:len(args):len(args)], "--set", "otelExport.enabled=false")...)
+		on := render(t, args...)
+		if got, want := apiList(t, on, "CLEARANCE_API_RECORD_READERS"),
+			append(apiList(t, off, "CLEARANCE_API_RECORD_READERS"), otelPrincipal); !slices.Equal(got, want) {
+			t.Errorf("record readers %s: %v, want %v", set.readers, got, want)
+		}
+		got, want := apiList(t, on, "CLEARANCE_API_AUDITORS"), apiList(t, off, "CLEARANCE_API_AUDITORS")
+		if !slices.Equal(got, want) || slices.Contains(got, otelPrincipal) {
+			t.Errorf("auditors %s: %v, want %v", set.auditors, got, want)
 		}
 	}
 }
