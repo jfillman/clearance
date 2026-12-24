@@ -136,6 +136,7 @@ func TestAPresetRefusesWhatItCannotRead(t *testing.T) {
 		yes, no any
 	}{{"true", true, false}, {"1", json.Number("1"), int64(2)}, {"1", json.Number("1.0"), "1.0"},
 		{"1000000", float64(1000000), float64(1000001)}, {"1000000", json.Number("1e6"), int64(1000001)},
+		{"9007199254740993", int64(9007199254740993), int64(9007199254740992)},
 		{"12345678901234567890", float64(12345678901234567890), int64(1)}, {"", "", "x"}} {
 		items, err := Map{Preset: Operations, Op: "create", Where: map[string]string{"pending": tc.want}}.Items([]any{
 			map[string]any{"type": "t", "id": "yes", "pending": tc.yes}, map[string]any{"type": "t", "id": "no", "pending": tc.no}})

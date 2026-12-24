@@ -137,6 +137,11 @@ func sameNumber(v any, want string) bool {
 	if !ok {
 		return false
 	}
+	if n, err := strconv.ParseInt(want, 10, 64); err == nil {
+		if m, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return m == n // exact, past what a float64 holds
+		}
+	}
 	a, errA := strconv.ParseFloat(s, 64)
 	b, errB := strconv.ParseFloat(want, 64)
 	return errA == nil && errB == nil && a == b

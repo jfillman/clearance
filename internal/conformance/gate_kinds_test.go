@@ -221,6 +221,17 @@ func TestKindRegistrationKeepsTheBase(t *testing.T) {
 	}
 }
 
+// TestKindRegistrationTheKindRefuses: a kind whose check wants its fixtures' own repository refuses the harness's; the
+// run says so, and does not leave the gate to fail for it.
+func TestKindRegistrationTheKindRefuses(t *testing.T) {
+	h := packHarness(t, func(doc map[string]any) {
+		doc["consistency"] = []any{map[string]any{"name": "x:repo", "expr": `change.source.repo != "` + changeRepo + `"`, "message": "another repository"}}
+	})
+	if c := h.changeAt("gt-refused", 7, 3); c.regErr == nil || !strings.Contains(c.regErr.Error(), "another repository") {
+		t.Fatalf("%v", c.regErr)
+	}
+}
+
 // TestAnotherKindRegistered: a gate that registers a change of another kind, or of another version of this one, fails
 // gate.describe-deterministic: the report names the kind under test.
 func TestAnotherKindRegistered(t *testing.T) {

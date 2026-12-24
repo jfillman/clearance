@@ -194,6 +194,10 @@ func (h *harness) kindRegistration(fields map[string]any, head string, pr int64,
 	if d.Subject.Root, err = describe.Merkle1(d.Items, d.Subject.Facts); err != nil {
 		return nil, "", fmt.Errorf("the fixture of tier %d: %w", tier, err)
 	}
+	if _, err := h.kind.Evaluate(d); err != nil {
+		// The pack's fault or the harness's, never the gate's: a check that reads the repository, say.
+		return nil, "", fmt.Errorf("the fixture of tier %d, put on the harness's own target and source, is refused by the kind: %w", tier, err)
+	}
 	body := map[string]any{"description": d}
 	for _, k := range []string{"proposer", "proposerKind", "owner", "checks"} {
 		body[k] = fields[k]
