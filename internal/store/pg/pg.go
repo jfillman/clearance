@@ -1617,18 +1617,20 @@ func latestConfig(ctx context.Context, q querier, opt Options, principal string)
 	return rs[0], nil
 }
 
-// latestModel uses clearance_evidence_serving_models: its predicate and its (app, env, cluster, seq) columns are this statement's;
-// the rest (the object, a pushed commit, not denied, not change except) is checked on the target's rows. The object's
-// group is apiVersion's part before the "/" (store.APIGroup).
+// latestModel uses clearance_evidence_serving_models: the inner select is the index's predicate and its (app, env, cluster, seq)
+// columns, newest first, cut at store.LatestModelWindow rows, so the read is bounded however long the target's history is;
+// the rest (the object, a pushed commit, not denied, not change except) is checked on those rows only. The object's group is
+// apiVersion's part before the "/" (store.APIGroup).
 func latestModel(ctx context.Context, q querier, opt Options, app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
-	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM clearance_evidence WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') "+
+	rs, err := recordRows(ctx, q, opt, "SELECT record::text FROM (SELECT seq, record FROM clearance_evidence WHERE record->>'tool' IN ('deploy.request', 'deploy.recorded') "+
 		"AND record ? 'serving_models' AND (record->'change'->>'app') = $1 AND (record->'change'->>'env') = $2 AND (record->'change'->>'cluster') = $3 "+
-		"AND (record->'change'->>'id') IS DISTINCT FROM $4 AND (record->'change'->>'state') IS DISTINCT FROM 'denied' "+
+		"ORDER BY seq DESC LIMIT $9) w "+
+		"WHERE (record->'change'->>'id') IS DISTINCT FROM $4 AND (record->'change'->>'state') IS DISTINCT FROM 'denied' "+
 		"AND strpos(COALESCE(record->>'target', ''), '#') = 0 "+
 		"AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(record->'serving_models') = 'array' THEN record->'serving_models' ELSE '[]'::jsonb END) o "+
 		"WHERE jsonb_typeof(o) = 'object' AND (CASE WHEN strpos(COALESCE(o->>'apiVersion', ''), '/') > 0 THEN split_part(o->>'apiVersion', '/', 1) ELSE '' END) = $5 "+
 		"AND COALESCE(o->>'kind', '') = $6 AND COALESCE(o->>'namespace', '') = $7 AND COALESCE(o->>'name', '') = $8) "+
-		"ORDER BY seq DESC LIMIT 1", app, env, cluster, except, object.Group, object.Kind, object.Namespace, object.Name)
+		"ORDER BY seq DESC LIMIT 1", app, env, cluster, except, object.Group, object.Kind, object.Namespace, object.Name, store.LatestModelWindow)
 	if err != nil {
 		return nil, err
 	}

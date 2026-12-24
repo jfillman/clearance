@@ -6,7 +6,9 @@
   "…/v2" to "…/v3" (…; from the model last registered, ch-…)` and no longer only `model is "…/v3"`. A record-only
   record's `would_have` gains `reasons`, the reason texts at its tier, so it says which model it would hold. A
   verifier's own `from` is never replaced. Evidence schema revision 14 adds `serving_models` and `would_have.reasons`,
-  both additive. A new store read, `LatestModel`.
+  both additive. A new store read, `LatestModel`, bounded to the target's newest 500 registration records that carry
+  `serving_models` (`store.LatestModelWindow`): an object named only further back reads as none, and the reason says
+  `model is`.
 - **Upgrade note (CF-43): one more index is built in the background.** After the upgrade the core builds a partial index,
   `clearance_evidence_serving_models`, on `clearance_evidence` in the background after it starts (`CREATE INDEX
   CONCURRENTLY`, as `clearance_evidence_config`: no write is held and nothing needs to be done). Until it is valid, the

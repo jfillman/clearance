@@ -48,6 +48,7 @@ func Run(t *testing.T, open Opener) {
 		{"LatestHealth", testLatestHealth},
 		{"LatestConfig", testLatestConfig},
 		{"LatestModel", testLatestModel},
+		{"LatestModelWindow", testLatestModelWindow},
 		{"HasOutcome", testHasOutcome},
 		{"HasCoreStatement", testHasCoreStatement},
 		{"LedgerCheckpoints", testLedgerCheckpoints},
@@ -557,6 +558,55 @@ func testLatestModel(t *testing.T, open Opener) {
 		got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, "ch-13")
 		if err != nil || got["hash"] != last["hash"] {
 			t.Fatalf("tx: %v, %v", got, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testLatestModelWindow (CF-43): LatestModel looks at the target's newest store.LatestModelWindow registration records
+// with serving_models only. An object whose only naming record is the window's oldest is still found; once one more
+// record of the target is appended (naming another object) it is past the window and reads as ErrNotFound, while the
+// newest within the window is still found. Records outside the window's terms (another target, no serving_models,
+// another kind of record) do not use it up; a pull request's check, a denied one and the change excepted do.
+func testLatestModelWindow(t *testing.T, open Opener) {
+	s := open(t, nil)
+	reg := func(tool, id, cluster, name, target, state string, models bool) store.Event {
+		e := store.Event{"tool": tool, "target": target, "change": map[string]any{"id": id, "app": "a", "env": "prod", "cluster": cluster, "state": state}}
+		if models {
+			e["serving_models"] = []any{map[string]any{"apiVersion": "serving.kserve.io/v1beta1", "kind": "InferenceService", "namespace": "ns", "name": name,
+				"values": []any{map[string]any{"field": "/spec/predictor/model/storageUri", "value": id}}}}
+		}
+		return e
+	}
+	llm := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "llm"}
+	other := store.ServingObject{Group: "serving.kserve.io", Kind: "InferenceService", Namespace: "ns", Name: "other"}
+	old := appendOne(t, s, reg("deploy.request", "ch-old", "c1", "llm", "org/repo@abcdef0", "cleared", true))
+	// window members that are never the answer: a pull request's check, a denied registration, the change excepted
+	appendOne(t, s, reg("deploy.request", "ch-pr", "c1", "other", "org/repo#7@abc", "holding", true))
+	appendOne(t, s, reg("deploy.request", "ch-denied", "c1", "other", "org/repo@abcdef0", "denied", true))
+	appendOne(t, s, reg("deploy.recorded", "ch-self", "c1", "other", "org/repo@abcdef0", "record-only", true))
+	for i := 4; i < store.LatestModelWindow; i++ {
+		appendOne(t, s, reg("deploy.request", fmt.Sprintf("ch-%d", i), "c1", "other", "org/repo@abcdef0", "cleared", true))
+	}
+	// not in the window: another cluster, no serving_models, another kind of record
+	appendOne(t, s, reg("deploy.request", "ch-c2", "c2", "other", "org/repo@abcdef0", "cleared", true))
+	appendOne(t, s, reg("deploy.request", "ch-none", "c1", "", "org/repo@abcdef0", "cleared", false))
+	appendOne(t, s, reg("deploy.clear", "ch-clear", "c1", "other", "org/repo@abcdef0", "cleared", true))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-self"); err != nil || got["hash"] != old["hash"] {
+		t.Fatalf("at the window's edge: %v, %v", got, err)
+	}
+	newest := appendOne(t, s, reg("deploy.request", "ch-new", "c1", "other", "org/repo@abcdef0", "cleared", true))
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", llm, "ch-self"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("past the window: %v, %v", got, err)
+	}
+	if got, err := s.LatestModel(bg, "a", "prod", "c1", other, ""); err != nil || got["hash"] != newest["hash"] {
+		t.Fatalf("other: %v, %v", got, err)
+	}
+	if err := s.Atomic(bg, func(tx store.Tx) error {
+		if got, err := tx.LatestModel(bg, "a", "prod", "c1", llm, ""); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("tx past the window: %v, %v", got, err)
 		}
 		return nil
 	}); err != nil {

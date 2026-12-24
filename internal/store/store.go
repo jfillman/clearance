@@ -65,6 +65,15 @@ var ErrNotFound = errors.New("store: not found")
 // matches it against a registration record's serving_models entries (CF-43).
 type ServingObject struct{ Group, Kind, Namespace, Name string }
 
+// LatestModelWindow bounds store.Reader.LatestModel (CF-43): the read looks only at the target's newest
+// LatestModelWindow registration records that carry serving_models (a deploy.request or deploy.recorded of the
+// change's app, env and cluster with the member, whatever its object, state, pull request or change), newest first,
+// and matches the object among them. The read runs inside the Register transaction, so its work must not grow with
+// the chain. An object whose newest naming record is older than the window reads as none (ErrNotFound): the plugin's
+// reason then says "model is" as it does for a first registration, which is the fail-safe outcome. The hold does not
+// depend on the read, and naming a model from further back would risk naming one long since replaced.
+const LatestModelWindow = 500
+
 // APIGroup is the API group of an apiVersion: the part before the "/", or "" when there is none.
 func APIGroup(apiVersion string) string {
 	g, _, found := strings.Cut(apiVersion, "/")
@@ -287,7 +296,8 @@ type Reader interface {
 	// env and cluster) whose serving_models names object: a deploy.request whose change was not denied, or a
 	// record-only deploy.recorded (record-only is never refused). A pull request's check registration and a denied one
 	// are skipped, and so are the records of change except (a re-registration of a change, or a refresh of the same
-	// commit, does not read itself). ErrNotFound when there is none.
+	// commit, does not read itself). Only the target's newest LatestModelWindow records with serving_models are
+	// looked at: an object named only further back reads as ErrNotFound. ErrNotFound when there is none.
 	LatestModel(ctx context.Context, app, env, cluster string, object ServingObject, except string) (Record, error)
 	// HasOutcome is whether any record names the decision at seq as its outcome_of.seq: the one-outcome-per-decision
 	// check, answered by the outcome index on a Postgres store and by a scan in memory.

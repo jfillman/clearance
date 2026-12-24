@@ -70,6 +70,9 @@ class: a capacity change is `availability` (the class table above) and an exposu
   there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
   (/spec/predictor/model/storageUri; from the model last registered, ch-…)`, or `last recorded in record-only mode, ch-…`
   when the record was a record-only one. No such record, none naming the field, or the same value: `model is` as above.
+  The read is bounded: it looks only at the target's newest 500 registrations that carry `serving_models`
+  (`store.LatestModelWindow`), so an object last named further back also reads `model is`. The tier and the hold do not
+  depend on this read.
   A `from` the verifier sent is never replaced. The filled `from` is stored on the change's objects like any other.
 
 **Unknown cluster-scoped kinds.** A changed object with no namespace whose kind no table names (not a tier-3 kind, not a kind

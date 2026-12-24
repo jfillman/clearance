@@ -716,12 +716,23 @@ func (t *tx) LatestModel(ctx context.Context, app, env, cluster string, object s
 	return v.latestModel(app, env, cluster, object, except)
 }
 
+// latestModel mirrors the Postgres read: the target's newest store.LatestModelWindow registration records with
+// serving_models are the window, and the object is matched among them only.
 func (v view) latestModel(app, env, cluster string, object store.ServingObject, except string) (store.Record, error) {
-	for i := len(v.records) - 1; i >= 0; i-- {
+	seen := 0
+	for i := len(v.records) - 1; i >= 0 && seen < store.LatestModelWindow; i-- {
 		r := decode(v.records[i])
 		if r["tool"] != "deploy.request" && r["tool"] != "deploy.recorded" {
 			continue
 		}
+		if _, ok := r["serving_models"]; !ok {
+			continue
+		}
+		c, _ := r["change"].(map[string]any)
+		if c["app"] != app || c["env"] != env || c["cluster"] != cluster {
+			continue
+		}
+		seen++ // in the window, whatever else it is
 		models, _ := r["serving_models"].([]any)
 		if !slices.ContainsFunc(models, object.Names) {
 			continue
@@ -730,13 +741,10 @@ func (v view) latestModel(app, env, cluster string, object store.ServingObject, 
 		if target, _ := r["target"].(string); strings.Contains(target, "#") {
 			continue
 		}
-		c, _ := r["change"].(map[string]any)
-		if c["state"] == "denied" {
+		if c["state"] == "denied" || c["id"] == except {
 			continue
 		}
-		if c["app"] == app && c["env"] == env && c["cluster"] == cluster && c["id"] != except {
-			return r, nil
-		}
+		return r, nil
 	}
 	return nil, store.ErrNotFound
 }
