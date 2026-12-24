@@ -234,7 +234,7 @@ func bySource(rs []Record) map[string][]hrec {
 		}
 		out[src] = append(out[src], x)
 	}
-	for src, l := range out {
+	for _, l := range out {
 		sort.Slice(l, func(i, j int) bool { return l[i].seq < l[j].seq })
 	}
 	return out
