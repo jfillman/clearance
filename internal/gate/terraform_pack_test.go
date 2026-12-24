@@ -210,8 +210,8 @@ func TestTerraformPackReplaysEveryFixture(t *testing.T) {
 	// The baseline is the Go table's, so the reference below runs the table as it was.
 	if !slices.EqualFunc(gate.DefaultTerraformTier3(), legacyTier3, func(a, b gate.TypeRule) bool {
 		return a.Category == b.Category && slices.Equal(a.Types, b.Types)
-	}) || !slices.Equal(gate.DefaultTagFields, legacyTags) {
-		t.Fatalf("the embedded kind's baseline is not the Go table's:\n%+v\n%v", gate.DefaultTerraformTier3(), gate.DefaultTagFields)
+	}) || !slices.Equal(gate.DefaultTagFields(), legacyTags) {
+		t.Fatalf("the embedded kind's baseline is not the Go table's:\n%+v\n%v", gate.DefaultTerraformTier3(), gate.DefaultTagFields())
 	}
 	pols := tfPolicies(t)
 	fixtures, comparisons := 0, 0

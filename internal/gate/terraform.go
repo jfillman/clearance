@@ -36,8 +36,9 @@ func DefaultTerraformTier3() []TypeRule {
 const DefaultPlanTTLDays = 1
 
 // DefaultTagFields are the attributes a tag-only or description-only update touches (tier 1): the JSON pointer is
-// one of these or under one. They are the fields of the embedded kind's tf:tag-only rule.
-var DefaultTagFields = planBaseline().tags
+// one of these or under one. They are the fields of the embedded kind's tf:tag-only rule. A function and not a variable:
+// the kind is compiled at the first use, not at the start of every program that links this package.
+func DefaultTagFields() []string { return slices.Clone(planBaseline().tags) }
 
 // replaceByRequest is Terraform's action_reason for a resource `-replace` named.
 const replaceByRequest = "replace_by_request"

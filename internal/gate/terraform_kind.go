@@ -58,7 +58,8 @@ func (p *planRules) changeRule(name string) *kinds.ChangeRule {
 }
 
 // planBaseline is the embedded kind. It is part of the binary: a kind that does not load, or a tag-only rule that
-// does not list its fields where planKind writes them, is a build that cannot tier a plan, and fails at start.
+// does not list its fields where planKind writes them, is a build that cannot tier a plan, and panics at the first use:
+// in the core at its start, with the default policy.
 var planBaseline = sync.OnceValue(func() *planRules {
 	k, err := kinds.Builtin(kinds.TerraformPlan)
 	if err != nil {

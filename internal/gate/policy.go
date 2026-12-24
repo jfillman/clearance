@@ -179,7 +179,7 @@ func DefaultPolicy() Policy {
 		Approvers:          map[int]Approvers{2: {1, 0}, 3: {1, 1}},
 		Outage:             DefaultOutage,
 		TFTier3Types:       DefaultTerraformTier3(),
-		TFTagFields:        append([]string(nil), DefaultTagFields...),
+		TFTagFields:        DefaultTagFields(),
 		PlanTTLDays:        DefaultPlanTTLDays,
 	}
 }
