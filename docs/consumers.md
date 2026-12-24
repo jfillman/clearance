@@ -110,7 +110,8 @@ Three words. They say what a release will not change under you.
 
 **Beta**
 
-- The Python client, `clearance-core-client`.
+- The Python client, `clearance-core-client`, including `verify_token` and the `verify` extra (`trusted_key_file`,
+  `trusted_thumbprints`, `require_token`; off by default).
 - Search and coverage over a mirrored stream: `GET /v1/sync/streams/{id}/evidence` and
   `GET /v1/sync/streams/{id}/coverage` ([sync.md](sync.md#searching-a-stream-and-its-coverage)), new in this release.
 - The Go package `providers/argocd/crd` (it embeds the installer YAML).

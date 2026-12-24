@@ -324,8 +324,14 @@ writes for definitions, targets, protection and outcomes). Revision 11 adds it t
 gateway's `session.open` carries it; the core sets it from the authenticated request over anything the body sends. It is **verified**: it is the provider and the principal the
 core authenticated on the call, not text the caller sent. It is not `principal`, which is the subject the decision is about
 (a person a gateway runs an agent for). The session-reader role of the evidence API ([clearance-api.md](clearance-api.md#the-session-reader-role-gw-6))
-reads the tasks whose first `session.open` record has its own principal as `caller.principal`. The revision number is the
-next free one at the time the change merges.
+reads the tasks its own principal opened. The revision number is the next free one at the time the change merges.
+
+Task ownership is per caller: the session reader's task is the pair (`caller.principal`, `task_id`), so two callers that
+use the same `task_id` have two separate tasks, and a record is visible only to the caller it names. The caller chooses
+the id, so choose it at random, with at least 128 bits from a cryptographically secure random number generator (for
+example 32 hex characters). A `session.open` that asks for no `task_id` gets `t-<session id>` (a leading `s-` removed),
+which is only as unguessable as the session id the caller sent. A person's read is keyed differently: the claimed
+`principal` of the first `session.open` of the `task_id`, whichever caller wrote it.
 
 ## The audit.event kind (C-23)
 
@@ -378,9 +384,11 @@ Two optional fields, additive (`x-clearance-revision` is 14; the `schema` string
 | `would_have.reasons` | decision | `deploy.recorded` (record-only mode, OS-3): the classification's reason texts at the change's tier, so the record says which model it would hold. Revision 14 also lists `would_have` itself (`decision`, `tier`, `rule`, `text`), which OS-3 added unlisted | verified: the core's own classification |
 
 The core reads `serving_models` back (`store.Reader.LatestModel`): for an Argo CD plugin registration, which has no base
-render, it takes, per `InferenceService`, the newest admitted registration of a pushed commit (`pr: 0`) of the same
-app, environment and cluster that names the object, and fills the `from` the plugin could not send
-([subjects.md](gate/subjects.md)). A pull request's check registration and a denied one are not read. The read runs
+render, it takes, per `InferenceService`, the newest registration of a pushed commit (`pr: 0`) of the same app,
+environment and cluster that names the object and whose model ran, and fills the `from` the plugin could not send
+([subjects.md](gate/subjects.md)). A model ran when its change was ever cleared (a change cleared and later superseded
+counts) or it was recorded in record-only mode (CF-45). A pull request's check registration is not read, and neither is
+one whose change was never cleared: held and then denied, expired or superseded. The read runs
 inside the registration's transaction, so it is bounded: it looks only at the target's newest 500 registration records
 that carry `serving_models` (`store.LatestModelWindow`; every one counts, whatever object, state or pull request it
 names), newest first. An object named only further back reads as none, so the reason says `model is` as for a first

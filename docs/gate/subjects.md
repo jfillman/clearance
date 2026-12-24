@@ -62,9 +62,10 @@ class: a capacity change is `availability` (the class table above) and an exposu
   model field's new value, redacted as above
   ([evidence.md](../evidence.md#the-serving-models-of-a-registration-revision-14-cf-43)). When the plugin registers a
   pushed commit (`pr: 0`, a manifest tree) with an added `InferenceService` and no `from`, the core reads, for that
-  object (group, kind, namespace and name, across API versions), the newest admitted registration of a pushed commit of
-  the same app, environment and cluster whose `serving_models` names it: a `deploy.request` whose change was not denied,
-  or a record-only `deploy.recorded`. A pull request's check registration, a denied registration and the change's own
+  object (group, kind, namespace and name, across API versions), the newest registration of a pushed commit of the same
+  app, environment and cluster whose `serving_models` names it and whose model ran: a `deploy.request` whose change was
+  ever cleared (cleared and later superseded counts), or a record-only `deploy.recorded` (CF-45). A pull request's check
+  registration, a registration whose change was never cleared (held and then denied, expired or superseded) and the change's own
   earlier records (a re-registration of the same commit) are not read, and a newer registration that names only other
   objects does not hide it. For each model field that record names, the core fills `from` with the value recorded
   there. The reason then reads `InferenceService ns/name: model changed from "s3://…/v2" to "s3://…/v3"
@@ -280,6 +281,8 @@ The type globs (fnmatch on the resource type), by category: **iam** `aws_iam_*`,
 `aws_elasticache_*`, `aws_memorydb_*`, `aws_dax_*`, `aws_keyspaces_*`, `aws_timestreamwrite_*`, `google_sql_*`,
 `google_spanner_*`, `google_bigtable_*`, `google_firestore_*`, `google_alloydb_*`, `azurerm_*sql*`,
 `azurerm_cosmosdb_*`, `azurerm_redis_*`. `GET /v1/clearance-policy` serves them under `terraform`.
+`clearance kinds explain terraform-plan --table` prints this table as rule rows
+([Rule tables](../change-description.md#rule-tables-sdk-13)); a test checks the two agree.
 
 **Protected workspaces.** A Terraform change is protected by its environment, as a GitOps change is: the core decides
 from `gate.protectedEnvironments`, a request that says `protected: false` is refused (`DG-PROTECTED`), and a change to

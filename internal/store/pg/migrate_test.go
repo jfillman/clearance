@@ -116,7 +116,7 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 	if m := info.Migrations[0]; !m.Adopted || m.Name != "baseline" || m.Kind != KindExpand || m.CoreVersion != "0.58.0" {
 		t.Fatalf("migration 1 was not adopted: %+v", m)
 	}
-	// Migrations 2 and later are real DDL (new tables, a column and indexes), not an adoption: they are the only changes to the catalog below.
+	// Migrations 2 and later are real DDL (new tables, columns and indexes), not an adoption: they are the only changes to the catalog below.
 	if m := info.Migrations[1]; m.Adopted || m.Name != "ledger-keys" || m.Kind != KindExpand {
 		t.Fatalf("migration 2: %+v", m)
 	}
@@ -126,8 +126,9 @@ func TestADatabaseFromV0573AdoptsMigrationOneWithNoDDLChange(t *testing.T) {
 	var changed []string
 	for _, d := range diff(before, after) {
 		if strings.Contains(d, "clearance_ledger_keys") || strings.Contains(d, "clearance_sync_") ||
-			strings.Contains(d, "clearance_verified_checkpoints") || strings.Contains(d, "clearance_chain_suspect") || strings.Contains(d, "clearance_evidence_outcome_of") || strings.Contains(d, "clearance_evidence_statement_issue") {
-			continue // the later migrations' own tables, column, key constraints and indexes
+			strings.Contains(d, "clearance_verified_checkpoints") || strings.Contains(d, "clearance_chain_suspect") || strings.Contains(d, "clearance_evidence_outcome_of") || strings.Contains(d, "clearance_evidence_statement_issue") ||
+			strings.Contains(d, "ever_cleared") {
+			continue // the later migrations' own tables, columns, key constraints and indexes
 		}
 		if !strings.Contains(d, "clearance_evidence_") || !isMapIndex(d) {
 			changed = append(changed, d)

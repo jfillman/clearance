@@ -128,11 +128,11 @@ func TestCoverageSeqBoundsLoseNoRecord(t *testing.T) {
 	// which has a lower seq.
 	before := evidence.ISO(from)
 	perSource := func() ([]Record, error) {
-		sql, args := healthBeforeSQL(aud, "busy", before)
+		sql, args := healthBeforeSQL(aud, "busy", before, false)
 		return rd.records(bg, sql, args)
 	}
 	onePass := func() ([]Record, error) {
-		sql, args := healthBeforeOnePassSQL(aud, "busy", before)
+		sql, args := healthBeforeOnePassSQL(aud, "busy", before, false)
 		return rd.records(bg, sql, args)
 	}
 	for name, read := range map[string]func() ([]Record, error){

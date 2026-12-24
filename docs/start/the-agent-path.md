@@ -79,3 +79,4 @@ with a `hint`.
 - [The contract in full, field by field](../agent-path.md), including the proposal for gateways with no session state
 - [Registered providers and the provider protocol](../provider-protocol.md)
 - [The Go core, its API](../core/binary-api.md#the-api) and [error codes R000 to R024](../e/index.md)
+- [Quickstart: an agent tool call decided and recorded](../quickstart-agent.md), on kind with agentgateway
