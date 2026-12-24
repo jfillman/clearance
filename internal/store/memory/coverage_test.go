@@ -162,7 +162,7 @@ func TestFinishedTxRefusesEveryCall(t *testing.T) {
 		"RotateLedgerKey":         kept.RotateLedgerKey(ctx, store.LedgerKey{KeyID: "k"}, now),
 		"SupersedeLedgerKey":      kept.SupersedeLedgerKey(ctx, store.LedgerKey{KeyID: "k"}, now),
 		"RegisterSyncStream":      kept.RegisterSyncStream(ctx, store.SyncStream{ID: "x"}),
-		"ReplaceSyncRegistration": kept.ReplaceSyncRegistration(ctx, "x", nil, nil),
+		"ReplaceSyncRegistration": kept.ReplaceSyncRegistration(ctx, "x", nil, nil, nil),
 		"AppendSyncBatch":         kept.AppendSyncBatch(ctx, store.SyncBatch{Stream: "x"}),
 		"MarkSyncDiverged":        kept.MarkSyncDiverged(ctx, "x"),
 	}
@@ -305,7 +305,7 @@ func TestSyncStreamLifecycle(t *testing.T) {
 		if err := tx.AppendSyncBatch(ctx, store.SyncBatch{Stream: "zz"}); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("batch to unknown stream: %v", err)
 		}
-		if err := tx.ReplaceSyncRegistration(ctx, "zz", nil, nil); !errors.Is(err, store.ErrNotFound) {
+		if err := tx.ReplaceSyncRegistration(ctx, "zz", nil, nil, nil); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("replace unknown: %v", err)
 		}
 		if err := tx.MarkSyncDiverged(ctx, "zz"); !errors.Is(err, store.ErrNotFound) {
@@ -518,7 +518,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 	}
 	// replace the registration; diverge; then nothing more is written
 	if err := try(func(tx *tx) error {
-		if err := tx.ReplaceSyncRegistration(ctx, "a", []string{"k2"}, []string{"q/*"}); err != nil {
+		if err := tx.ReplaceSyncRegistration(ctx, "a", []string{"k2"}, []string{"q/*"}, []string{"r/*"}); err != nil {
 			return err
 		}
 		return tx.MarkSyncDiverged(ctx, "a")
@@ -526,7 +526,7 @@ func TestSyncWritesRefuseStaleBackwardAndDiverged(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, _ = s.SyncStream(ctx, "a")
-	if !m.Diverged || m.VKeys[0] != "k2" || m.Principals[0] != "q/*" {
+	if !m.Diverged || m.VKeys[0] != "k2" || m.Principals[0] != "q/*" || m.Readers[0] != "r/*" {
 		t.Fatalf("after replace+diverge: %+v", m)
 	}
 	if err := try(func(tx *tx) error {

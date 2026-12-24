@@ -196,7 +196,9 @@ report the core refuses during the same flush is moved to `rejected/`, not named
 described: the signature (against `GET /v1/keys`), the issuer (`Config.Issuer`, default `clearance`), expiry with 30 s
 leeway, the nonce (the one the core served beside the token, the clearance's live issuance), the change id, the
 commit, the target (scope, environment, app), the subject kind and its root (`tree_root` for `manifest-tree` and
-for a kind loaded from a pack, `plan_digest` for `terraform-plan`). `Run` calls it for every cleared change.
+for a kind loaded from a pack, `plan_digest` for `terraform-plan`), and the repository (compared without case). `Run`
+calls it for every cleared change. The `Grant`'s tier is the token's: `Run` refuses a change whose answered tier is not
+the one its token is signed for.
 
 The key set is fetched and kept for 5 minutes. A token or a feed signed with a key id the cached set does not hold
 refetches it at once (concurrent misses share one fetch): a core that rotated its signing key is followed, and a

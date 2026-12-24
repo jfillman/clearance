@@ -61,7 +61,7 @@ the inbox, trigger history, results), so the Go API serves only Clearance's own 
 
 | api.py operation | Path | Go `clearance api` |
 |---|---|---|
-| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400) |
+| listEvidence | `GET /v1/evidence` | **ported**; adds `outcomes` (below), `installation` (C-10) and `coverage` (one state or a comma-separated list: `authorized-and-verified`, `observed-not-attributed`, `out-of-band-detected`, `coverage-unavailable`, `break-glass`, `attempted-refused`; unknown is 400), `trace` (OC-1) and `business` (a raw business value, matched by its keyed hash: [evidence.md](evidence.md#trace-and-business-correlation-oc-1)) |
 | getEvidence | `GET /v1/evidence/{seq}` | **ported** |
 | verifyEvidence | `GET /v1/evidence/verify` | **ported** (auditors) |
 | countEvidence | `GET /v1/evidence/counts` | **ported**; takes every list filter, adds `outcomes`, `installation` and `coverage`; `by=coverage` totals per state; `by=cost` (A-4, below) |
@@ -131,6 +131,7 @@ key in a non-Secret object is not recognised.
 **What bounds a coverage read.** Coverage is the heaviest read (a statement is six record reads and a health read per scope; the scope-less form is one statement per scope), so it is bounded on every side:
 
 - A statement reads each record without its `state_change` and `correlation` (the objects a provider reports, up to 128 KiB an observation, which `observe.Build` never reads): the database drops them (`EvidenceFilter.Slim`), so they are never sent or parsed. The statement is identical to one built from whole records (a test builds both). A statement still holds at most 10000 records of each kind, then says `truncated`.
+- Every read of a statement is bounded by seq as well as by time, so its cost is the window's records, not the chain's or the time since the window: the record pages from the seq of the record written an hour (the clock margin) before the window (and, for the kinds that end at `to`, up to the one written an hour after it), and the health look-back before the window (each feed's last healthy record and what follows it) below the seq of the record written an hour after the window's `from`. A window weeks in the past costs what a recent one does.
 - The request's context reaches every query and is checked between pages, between kinds and between scopes: a client that goes away, or the 25 s handler deadline, ends the work instead of finishing it for nobody.
 - At most `CLEARANCE_API_COVERAGE_CONCURRENCY` (default 2) coverage computations run at once per replica. A read past the bound waits for a slot for up to `CLEARANCE_API_COVERAGE_WAIT_SECONDS` (default 3, 0 to 10; 0 refuses at once), so a page that asks for several scopes at once is served, not refused. The wait ends at once if the client goes away, and at most 4 reads per slot wait (past that a read is refused at once), so waiters cannot pile up. A read that does not get a slot is answered `503`, `Retry-After: 5` and `{"error": "coverage reads are at their limit; retry shortly"}`. A caller that polls should back off on it; `clearance coverage` retries it ([cli.md](cli.md)).
 - Optional cache, off by default: with `CLEARANCE_API_COVERAGE_CACHE_SECONDS` above 0 (at most 300), an answer is reused for that long. The key is the route's `scope`, `names`, `from` and `to` as sent, so every read with no `from` and no `to` shares one entry; it does not include the caller, because coverage is read as an auditor whoever asks and carries no per-person redaction. Staleness: a reused answer is up to that many seconds old, and says so in the `Age` header (seconds since it was computed) and `Cache-Control: private, max-age=<seconds left>`; its `to` is the moment it was computed for, so the body shows the window end it speaks for. A computed answer sends `Age: 0`. Only successful answers are cached, and a refusal (400, 503) never is. With the cache off no `Age` or `Cache-Control` is sent. A `from` or `to` that changes on every call (a browser sending `now`-minus-a-window) never hits the cache, and a caller that varies the raw strings (the same instant spelled differently, or a fresh timestamp each time) fills the 64-entry cache with entries nobody reuses and evicts the oldest ones, so the entries that would have hit are lost: send the same `from` or none.
@@ -813,6 +814,12 @@ not a person, the 403 also names the list that admits it: `a notifier may not ca
 needs to be listed in CLEARANCE_API_OBSERVATION_READERS (chart: api.observationReaders)`. A person is never an
 `observer`; listing one there changes nothing.
 
+### Mirrored streams
+
+`GET /v1/sync/streams/{id}` and `/v1/sync/streams/{id}/records` take no role from this table: the caller must be an admin, or be
+named in that stream's `principals` or read-only `readers` ([sync.md](sync.md#reading-a-stream)). A `readers` entry reads that
+one stream and nothing else here, and a delegate acting for a listed person is `403`.
+
 ### The session-reader role (GW-6)
 
 A gateway that opens sessions scores its own runs from `GET /v1/evidence?session=<id>`. Without this role a machine could
@@ -820,19 +827,24 @@ read evidence only as an auditor (every record) or as a delegate naming a person
 (chart: `api.sessionReaders`) lists principal globs, as `CLEARANCE_API_AUDITORS` does, and a principal that matches one
 may read:
 
-- **only the records whose `task_id` belongs to a task its own principal opened.** A task is opened by the first
-  `session.open` record of that `task_id`; the role keys on that record's verified `caller.principal`
-  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not on the claimed `principal`. It is the
-  task-based rule a person's read uses, so every session spawned under the task is included, and a task another gateway
-  opened is not, even when the person it ran for (`principal`) is the same;
+- **only its own records of the tasks its own principal opened.** Ownership is per caller: a task, for this role, is the
+  pair of a verified `caller.principal`
+  ([evidence.md](evidence.md#the-caller-of-a-decision-revision-11-gw-6)), not the claimed `principal`, and a `task_id`.
+  A record is visible when its own `caller.principal` is the reader's and a `session.open` record with that caller and
+  that `task_id` exists. Every session spawned under the task is included, since a gateway spawns under its own caller.
+  A task another gateway opened is not, even when the person it ran for (`principal`) is the same, and two gateways that
+  use the same `task_id` have two separate tasks, whichever opened it first. A record of the task that another caller
+  wrote, or that carries no `caller`, is not visible to this role.
   A `session.open` written through `POST /v1/records` carries the caller the core authenticated, so a gateway owns the
-  tasks it opens by either path. A second `session.open` of the same task by another gateway does not move the task: the
-  first open's caller keeps it;
+  tasks it opens by either path;
+- **so choose task ids at random**: at least 128 bits from a cryptographically secure random number generator (for
+  example 32 hex characters). Two sessions of one gateway that share an id are one task. When a `session.open` asks for
+  no `task_id`, the core uses `t-<session id>` (a leading `s-` removed), which is only as unguessable as the session id
+  the caller sent, so choose session ids the same way;
 - **not a record with no `task_id`.** A refused `session.open` from an evaluation and a call made with no live session carry
   no `task_id`, so no task owns them and this role does not see them (an auditor does). A `session.open` a gateway writes
-  through `POST /v1/records` with a `task_id` is the task's open whatever its `decision`, so the gateway that wrote it
-  owns the task if it is the first open of that `task_id`. A record written before the core recorded
-  `caller` has no owner either;
+  through `POST /v1/records` with a `task_id` opens the task whatever its `decision`, for the gateway that wrote it. A
+  record written before the core recorded `caller` has no owner either;
 - **through three routes:** `listEvidence`, `getEvidence` (a record outside its tasks is a 404) and `countEvidence`
   (`by=cost` and `scope` are refused with a 403: they are the cost and the observation reads). Every other route, the
   change, person, cost and observation reads included, is a 403 for this role, and it may not name a person in the

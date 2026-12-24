@@ -7,7 +7,7 @@ brief: >-
   then contract, and some releases are marked no-rollback. Compatibility is data: a table of per-release schema
   and minimum core versions. The clearance upgrade check command reads it, and CI runs a whole-install upgrade
   test. The page also covers chart value renames, restoring from a backup, recovering from a suspect chain, and
-  a section per release that changes behaviour for upgraders, from 0.69.1 to 0.75.0.
+  a section per release that changes behaviour for upgraders, from 0.69.1 to 0.77.0.
 audience: [operate]
 depth: 3
 component: install
@@ -187,6 +187,26 @@ the background verification (CF-7). The core writes a row when it enters chain-s
 records a clear in the chain at the next start after `clearance chain clear-suspect`. A core of the release before runs on the new
 schema (it never reads the table), so rolling back works, and `internal/store/pg` tests exactly that; but that core ignores the marker (it does not know the table), so after a rollback it can start writable over a finding; its start verifies the whole chain from genesis, so a bad record still there refuses the start; a record changed after that start goes undetected until the next restart, because it has no background pass or chain-suspect state. Do not roll back a core that is in
 chain-suspect.
+
+Migration 7 (`sync-stream-readers`, release 0.77.0) is an expand migration: one nullable column, `clearance_sync_streams.readers`,
+the read-only callers of a mirrored stream ([sync.md](sync.md#registering-a-stream)). A core of the release before runs on the new
+schema, so rolling back works, but it ignores the list: a reader gets `403`, and a `PUT` that has `readers` is `400`. **A `PUT`
+without it, on the older core, leaves the stored list alone, so after the upgrade the old readers have access again.** Send each
+registration again after upgrading if a reader was meant to be removed.
+
+Migration 8 (`change-ever-cleared`, release 0.77.0) is an expand migration: a nullable column, `clearance_changes.ever_cleared`,
+and a partial index of the rows where it is still unset (CF-45). The core sets it when a change is cleared and never unsets it, and
+reads it to name only a model that ran in a held model change's reason ([subjects.md](gate/subjects.md)). The index is built by the
+migration, before the core serves; it holds each existing change once, so plan for a short wait at the first start on a large
+`clearance_changes`. The rows already there are then backfilled in the background, after the core is serving, in batches small
+enough for the statement timeout (a batch that fails is retried smaller; one that still fails is logged and the next start goes on),
+from each change's state and the chain's `deploy.clear` records; until a row is done, the read answers from the same records. A core
+of the release before runs on the new schema (it never reads the column; rows it writes stay unset until the next start of this
+release backfills them), so rolling back works. A change that the older core cleared after its row was backfilled, and that is still
+cleared when this release returns, counts as cleared: the core reads the row's state as well, and sets the column when the change next
+moves. One case remains: if the older core both cleared such a change and moved it on (a newer head superseded it), the column still
+says it was never cleared, and a later held model change can name an older model than the one that last ran. The hold and the tier do not
+depend on it.
 
 `clearance-observe-k8s` 0.69.0 renames `rules.argoControllerSubject` (`system:serviceaccount:<namespace>:<name>`) to
 `argocd.applicationControllerServiceAccount` (`<namespace>/<name>`); the old name is read, and wins, under the rule above.
@@ -587,7 +607,7 @@ plugin's `CLEARANCE_WAIT_IMAGE`). A new wait image with an older core is not aff
 does not wait for it). A new wait image with an older agent, which does not report, waits out `--granted-timeout`
 (default 2 minutes) on every change it waits for and then exits 0 with a warning: syncs are slower, never refused.
 
-## 0.77.0: an opted-in namespace is reported on before its first clear
+## 0.76.0: an opted-in namespace is reported on before its first clear
 
 With the opt-in on, the Argo CD agent's exception scan now watches every in-cluster namespace an Application opts into (the
 annotation or the gate rule) that the agent is configured for, from the opt-in, not only from the namespace's first clear. The
@@ -602,6 +622,20 @@ label, and so admission's refusal, still waits for the merged grant: only the re
 - To keep that first batch short, clear one change for each opted-in namespace before the upgrade, and list the platform
   controllers that write there in `exceptions.ignoreManagers`.
 
+## 0.77.0: each registering principal gets a config record at its first registration
+
+The core now writes a `deploy.config` record on the first registration it sees from any principal that registers a change
+(the Argo CD plugin's, a CI check's, a Terraform gate's or an SDK client's), in either enforcement mode. Before, a principal
+that only ever ran in `enforce` never had its mode on the chain ([the config record](gate/plugin.md)). No value, flag or
+field changes.
+
+- **An existing install gets one `deploy.config` record for each registering principal that has none yet**, at that
+  principal's first registration after the upgrade: `enforcement` is set, there is no `previous_enforcement`, and the result
+  reads "enforcement is enforce (first registration from this principal)" (or `record-only`). A principal that already has
+  one gets no first record: it gets a record only when its mode changes, as before.
+- A stored config record with no `enforcement` string counts as no record, so that principal's next registration writes a
+  first record.
+
 ## Adding a migration
 
 1. Append to `migrations` in `internal/store/pg/migrate.go`: the next version, a name, `Kind`, `Release` (the release that
@@ -610,3 +644,20 @@ label, and so admission's refusal, still waits for the merged grant: only the re
 3. For a contract migration, make sure the shape is in `unused` with the release that stopped using it, a release before.
 4. `go test ./internal/store/pg` runs the rules; a contract release's CHANGELOG section says no-rollback and names the
    migration.
+
+## 0.77.0: `core.correlation.businessKey` needs an HMAC key
+
+Only an install that sets `core.correlation.businessKey` (`CLEARANCE_CORRELATION_BUSINESS_KEY`) has to act. `business_ref`
+is now an HMAC-SHA-256 under a key you hold, and there is no unkeyed fallback: without the key the chart does not render
+and the core does not start. **Add the Secret before you upgrade:**
+
+```sh
+openssl rand 32 > hmac-key
+kubectl -n <namespace> create secret generic clearance-correlation --from-file=hmac-key
+rm hmac-key
+```
+
+and set `core.correlation.hmacKey.existingSecret: clearance-correlation`. A program run without the chart sets
+`CLEARANCE_CORRELATION_HMAC_KEY_FILE` to a file of at least 32 random bytes, on the core and on clearance-api. Records
+already written keep their unsalted SHA-256, and `?business=` does not find them
+([evidence.md](evidence.md#trace-and-business-correlation-oc-1)).

@@ -66,6 +66,9 @@ spec:
             {{- if include "clearance.tlsOn" . }}
             {{- include "clearance.tlsMount" (dict "ctx" . "component" "api") | trim | nindent 12 }}
             {{- end }}
+            {{- with include "clearance.correlationKeyMount" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- if .Values.api.attest.configMap }}
             - name: attest-trust
               mountPath: /etc/clearance/attest-trust
@@ -81,6 +84,9 @@ spec:
         {{- include "clearance.sharedVolumes" . | nindent 8 }}
         {{- if include "clearance.tlsOn" . }}
         {{- include "clearance.tlsVolume" (dict "ctx" . "component" "api") | trim | nindent 8 }}
+        {{- end }}
+        {{- with include "clearance.correlationKeyVolume" . }}
+        {{- . | nindent 8 }}
         {{- end }}
         {{- if .Values.api.attest.configMap }}
         - name: attest-trust
@@ -156,6 +162,9 @@ spec:
                 secretKeyRef:
                   name: {{ include "clearance.readerSecretName" . }}
                   key: {{ include "clearance.readerSecretKey" . }}
+            {{- end }}
+            {{- with include "clearance.correlationKeyEnv" . }}
+            {{- . | nindent 12 }}
             {{- end }}
             - name: CLEARANCE_CORE_URL
               value: {{ include "clearance.internalURL" (dict "ctx" . "component" "core") | quote }}

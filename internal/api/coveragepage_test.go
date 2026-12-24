@@ -125,7 +125,7 @@ func TestCoveragePagesAreIndexRangeScansAndLossless(t *testing.T) {
 		// the plan of a middle page and of the first: the new index, no Sort
 		mid := want[len(want)/2]
 		for _, after := range []*int64{nil, &mid} {
-			sql, args := evidenceSQL(f, aud, collectPage, after)
+			sql, args := evidenceSQL(f, aud, collectPage, after, false)
 			var plan []byte
 			if err := conn.QueryRow(bg, "EXPLAIN (FORMAT JSON) "+sql, args...).Scan(&plan); err != nil {
 				t.Fatal(err)

@@ -336,14 +336,14 @@ func TestSyncStreamWritesAndTheirRefusals(t *testing.T) {
 
 	// ReplaceSyncRegistration: the keys and principals move, an unknown stream is not found.
 	if err := write(func(w store.SyncWriter) error {
-		return w.ReplaceSyncRegistration(bg, "s1", []string{"k2"}, []string{"q"})
+		return w.ReplaceSyncRegistration(bg, "s1", []string{"k2"}, []string{"q"}, nil)
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.SyncStream(bg, "s1"); len(got.VKeys) != 1 || got.VKeys[0] != "k2" || got.Principals[0] != "q" {
 		t.Fatalf("after replace: %+v", got)
 	}
-	if err := write(func(w store.SyncWriter) error { return w.ReplaceSyncRegistration(bg, "nope", nil, nil) }); !errors.Is(err, store.ErrNotFound) {
+	if err := write(func(w store.SyncWriter) error { return w.ReplaceSyncRegistration(bg, "nope", nil, nil, nil) }); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("replace on an unknown stream: %v", err)
 	}
 	if err := write(func(w store.SyncWriter) error { return w.MarkSyncDiverged(bg, "nope") }); !errors.Is(err, store.ErrNotFound) {

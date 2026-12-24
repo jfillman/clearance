@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -26,6 +25,7 @@ import (
 	"github.com/jfillman/clearance/internal/canon"
 	"github.com/jfillman/clearance/internal/describe"
 	kcel "github.com/jfillman/clearance/internal/kinds/cel"
+	"github.com/jfillman/clearance/internal/kinds/presets"
 )
 
 // MaxOutput bounds the describe step's output.
@@ -224,7 +224,7 @@ func (g *Gate) parseOutput(raw []byte) (any, error) {
 		if docs == nil {
 			docs = []any{}
 		}
-		return normalize(docs)
+		return presets.Normalize(docs)
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -235,37 +235,7 @@ func (g *Gate) parseOutput(raw []byte) (any, error) {
 	if dec.Decode(&struct{}{}) != io.EOF {
 		return nil, errors.New("the output is more than one JSON document (format: yaml reads a stream)")
 	}
-	return normalize(v)
-}
-
-// normalize makes numbers int64 (when integral) or float64, the types CEL reads.
-func normalize(v any) (any, error) {
-	switch x := v.(type) {
-	case json.Number:
-		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
-			return n, nil
-		}
-		return x.Float64()
-	case int:
-		return int64(x), nil
-	case map[string]any:
-		for k, e := range x {
-			n, err := normalize(e)
-			if err != nil {
-				return nil, err
-			}
-			x[k] = n
-		}
-	case []any:
-		for i, e := range x {
-			n, err := normalize(e)
-			if err != nil {
-				return nil, err
-			}
-			x[i] = n
-		}
-	}
-	return v, nil
+	return presets.Normalize(v)
 }
 
 func (g *Gate) mapItems(out any) ([]describe.Item, error) {
@@ -279,6 +249,16 @@ func (g *Gate) mapItems(out any) ([]describe.Item, error) {
 	}
 	if len(entries) > describe.MaxItems {
 		return nil, fmt.Errorf("describe.items gives %d items: a description has at most %d", len(entries), describe.MaxItems)
+	}
+	if p := g.Config.Describe.Map.Preset; p != nil {
+		items, err := p.Items(entries)
+		if err != nil {
+			return nil, fmt.Errorf("describe.map (preset %s): %w", p.Preset, err)
+		}
+		if items == nil {
+			items = []describe.Item{}
+		}
+		return items, nil
 	}
 	items := make([]describe.Item, 0, len(entries))
 	for i, e := range entries {

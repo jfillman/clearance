@@ -122,7 +122,7 @@ arguments may be mixed (`changes show c-1 -o json`).
 | `attest verify <id> --trust-root ... --identity ... --issuer ...` (or `--key ...`) | downloads the bundle and verifies it **here, offline**, with the same code as `attest verify --file` and **your** trust inputs; nothing the api says is trusted |
 | `exceptions list [--scope --kind --tool --app --since --until]` | `GET /v1/exceptions`; `--scope` matches an exception's app, target, cluster or environment here, after the read |
 | `coverage [scope] [--from --to]` | `GET /v1/coverage` |
-| `evidence [--tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
+| `evidence [--trace --business --tool --app --coverage --since --until --principal --agent --limit --all]` | `GET /v1/evidence` |
 | `watch [--types --app --change --tool --count --after]` | `GET /v1/stream` (server-sent events) |
 
 `--since` takes an RFC 3339 time, a date, or a span back from now (`30m`, `24h`, `7d`). `--limit` is 1 to 200 per page;
@@ -309,11 +309,32 @@ clearance gate test --kind <pack.json> --input <description.json>
 ```
 
 `kinds lint` checks each pack against `schemas/kind.schema.json`, compiles the CEL of every rule with the kind library,
-checks each rule's `class` against the operational classes, and runs the pack's fixture tests. It prints one block per
+checks each rule's `class` against the operational classes, and runs the pack's fixture tests. A rule that
+names no `class` gets a warning, which does not change the exit code: a change on which no fired rule names a class is
+recorded as `availability`. It prints one block per
 pack and exits 0 only when every pack passes (1 when one fails, 2 on a usage error). `gate test` binds the description
 to the pack and prints each item's tier and the rules that fired (exit 1 when the description is refused). For a
 built-in kind it prints the bound items only: those tiers are the core's code, and
 `POST /v1/clearance-policy/explain` gives them.
+
+## `clearance kinds fmt`, `clearance kinds explain --table` (beta) and `clearance gate init` (experimental)
+
+Offline, on files, with no core. See [Rule tables](change-description.md#rule-tables-sdk-13).
+
+```
+clearance kinds fmt <pack.json>
+clearance kinds explain <pack.json | terraform-plan> --table
+clearance gate init --tool <name> --sample <file> [--sample <file>...] [--name <kind>] [--out <dir>]
+                    [--provider <name>] [--scope <scope>] [--environment <env>] [--app <app>]
+```
+
+`kinds fmt` prints the pack (one kind as an object, several as a list) with every rule that a row compiles to written
+as that row; other rules stay CEL. `kinds explain --table` prints each kind's rules as a Markdown table of item type,
+op, tier and why; `terraform-plan` prints the Terraform baseline as rows, and `manifest-tree`, whose tiers are the
+core's Go, has no table (exit 1). `gate init` writes `gate.yaml`, `pack.json` and `fixtures/<sample>.json` in `--out`
+(default `.`), refusing to replace a file (exit 1). The kind is `--name`, default `com.example.<tool>`; every item
+type starts at tier 2. `--provider` (default `<tool>-ci`), `--scope`, `--environment` and `--app` fill `gate.yaml`'s
+`provider` and `target`. All three exit 2 on a usage error and 1 when a file cannot be read or does not load.
 
 ## `clearance support-bundle` (beta)
 

@@ -12,7 +12,7 @@ import (
 // attestation row per partial attestation. Record, checkpoint and attestation rows are immutable: this interface has no
 // update or delete of them. The stream row's head, frontier and attested count move forward only, in the
 // transaction that writes the rows they describe. Registration fields change only through ReplaceSyncRegistration (the
-// keys and the principals); nothing deletes a stream.
+// keys, the principals and the readers); nothing deletes a stream.
 
 // Bindings of a stream (docs/sync.md, Binding a continuation to its sender).
 const (
@@ -28,7 +28,9 @@ type SyncStream struct {
 	Origin     string
 	VKeys      []string
 	Principals []string // globs of the callers that may write and read the stream
-	Binding    string
+	// Readers are globs of the callers that may read the stream and never write it; nil is none.
+	Readers []string
+	Binding string
 
 	// The anchor is the head the stream starts at (count 0 and the genesis hash: from the sender's first record) and the
 	// frontier of its first AnchorCount leaves.
@@ -173,9 +175,9 @@ type SyncNote struct {
 type SyncWriter interface {
 	// RegisterSyncStream records a new stream (ErrSyncStreamExists when the id is taken). Head fields are set from the anchor.
 	RegisterSyncStream(ctx context.Context, s SyncStream) error
-	// ReplaceSyncRegistration replaces a registered stream's keys and principals (a key rotation), the only registration
-	// fields that change. ErrNotFound for a stream that is not registered.
-	ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals []string) error
+	// ReplaceSyncRegistration replaces a registered stream's keys, principals and readers (a key rotation), the only
+	// registration fields that change; no readers clears them. ErrNotFound for a stream that is not registered.
+	ReplaceSyncRegistration(ctx context.Context, id string, vkeys, principals, readers []string) error
 	// AppendSyncBatch writes a batch (CheckSyncBatch). It is the only way a stream's head moves.
 	AppendSyncBatch(ctx context.Context, b SyncBatch) error
 	// AddSyncCheckpoint stores a verified checkpoint and raises the attested count to attested (never lowers it), and
