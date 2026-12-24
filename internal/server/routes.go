@@ -259,6 +259,26 @@ var routeTable = []Route{
 		Responses: append([]Response{{200, "the change as recorded", gate.Change{}}}, gateErrs...),
 	},
 	{
+		Method: "GET", Path: "/v1/clearances", OperationID: "listAppliedChanges", Auth: AuthProvider,
+		MaxBody: DefaultMaxBody,
+		Summary: "The changes on one target recorded applied in a time window (SDK-11, experimental): every change to the " +
+			"scope and environment whose outcome says applied, with the outcome's time at or after since and before until, " +
+			"in the order of their outcome records, at most 1000 (complete false: the window holds more). A change cleared " +
+			"but not applied, or failed, is not listed. A CLI gate's readback folds them over its pre-apply inventory " +
+			"(docs/cli-gate.md). For a registered provider; people read changes through clearance-api.",
+		Query: []QueryParam{
+			{Name: "target", Description: "<scope>/<environment>: the description's target.scope (a change's cluster) and environment"},
+			{Name: "applied", Description: "true (required): only changes whose outcome says applied"},
+			{Name: "since", Description: "RFC 3339: the window's start, inclusive (outcome time, to the second)"},
+			{Name: "until", Description: "RFC 3339: the window's end, exclusive"},
+		},
+		Responses: []Response{{200, "the applied changes in outcome order, and whether that is all of them", gate.AppliedChanges{}},
+			{400, "a target, applied, since or until that is not valid, or an unknown parameter", ErrorResponse{}},
+			errs(401)[0], errs(403)[0],
+			{404, "a Clearance that keeps no changes (DG-OFF)", gate.ErrorBody{}}, errs(503)[0]},
+		serve: func(s *Server) http.HandlerFunc { return s.listAppliedChanges },
+	},
+	{
 		Method: "GET", Path: "/v1/clearances/{change_id}", OperationID: "getClearance", Auth: AuthBearer,
 		MaxBody: DefaultMaxBody,
 		Summary: "A change's state and its live clearance token (a DSSE envelope and its JWT projection; null when " +

@@ -1425,6 +1425,31 @@
         ],
         "type": "object"
       },
+      "GateAppliedChanges": {
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/GateChange"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "complete",
+          "items"
+        ],
+        "type": "object"
+      },
       "GateApproval": {
         "properties": {
           "at": {
@@ -6464,6 +6489,117 @@
       }
     },
     "/v1/clearances": {
+      "get": {
+        "operationId": "listAppliedChanges",
+        "parameters": [
+          {
+            "description": "<scope>/<environment>: the description's target.scope (a change's cluster) and environment",
+            "in": "query",
+            "name": "target",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true (required): only changes whose outcome says applied",
+            "in": "query",
+            "name": "applied",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC 3339: the window's start, inclusive (outcome time, to the second)",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC 3339: the window's end, exclusive",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateAppliedChanges"
+                }
+              }
+            },
+            "description": "the applied changes in outcome order, and whether that is all of them"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "a target, applied, since or until that is not valid, or an unknown parameter"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "no bearer token, or one the authenticator refused"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the caller may not do this"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GateErrorBody"
+                }
+              }
+            },
+            "description": "a Clearance that keeps no changes (DG-OFF)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "the store could not record it: treat as unreachable (fail closed)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "The changes on one target recorded applied in a time window (SDK-11, experimental): every change to the scope and environment whose outcome says applied, with the outcome's time at or after since and before until, in the order of their outcome records, at most 1000 (complete false: the window holds more). A change cleared but not applied, or failed, is not listed. A CLI gate's readback folds them over its pre-apply inventory (docs/cli-gate.md). For a registered provider; people read changes through clearance-api.",
+        "x-clearance-auth": "provider",
+        "x-clearance-max-body": 65536
+      },
       "post": {
         "operationId": "registerChange",
         "requestBody": {

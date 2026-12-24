@@ -1090,6 +1090,16 @@ func (t *tx) ChangesCleared(ctx context.Context, app, env string) ([]store.Chang
 	return changes(ctx, q, t.s.opt, "app = $1 AND env = $2 AND state = 'cleared'", nil, app, env)
 }
 
+func (t *tx) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	ctx = t.ctx // detached and bounded: see Store.Atomic
+	q, done, err := t.q()
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return changesApplied(ctx, q, t.s.opt, cluster, env, since, until, limit)
+}
+
 func (t *tx) ChangesHolding(ctx context.Context) ([]store.Change, error) {
 	ctx = t.ctx // detached and bounded: see Store.Atomic
 	q, done, err := t.q()
@@ -1212,6 +1222,24 @@ func (r *Reader) ChangesForHead(ctx context.Context, repo, head string) ([]store
 
 func (r *Reader) ChangesCleared(ctx context.Context, app, env string) ([]store.Change, error) {
 	return changes(ctx, r.pool, r.opt, "app = $1 AND env = $2 AND state = 'cleared'", nil, app, env)
+}
+
+func (r *Reader) ChangesApplied(ctx context.Context, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	return changesApplied(ctx, r.pool, r.opt, cluster, env, since, until, limit)
+}
+
+// appliedWhere is ChangesApplied's predicate, spelled as clearance_changes_applied (MapIndexes) is, so the read is a
+// range scan of that index: env, cluster and the outcome's time on the index tuple, applied in its WHERE.
+const appliedWhere = `env = $1 AND record->>'cluster' = $2 AND record->'outcome'->>'applied' = 'true' AND ` +
+	`(record->'outcome'->>'at') COLLATE "C" >= $3 AND (record->'outcome'->>'at') COLLATE "C" < $4`
+
+// changesApplied reads the window and orders it by outcome seq in Go (store.KeepApplied, the memory store's rule).
+func changesApplied(ctx context.Context, q querier, opt Options, cluster, env string, since, until time.Time, limit int) ([]store.Change, error) {
+	rows, err := changes(ctx, q, opt, appliedWhere, nil, env, cluster, since.UTC().Format(store.AppliedTime), until.UTC().Format(store.AppliedTime))
+	if err != nil {
+		return nil, err
+	}
+	return store.KeepApplied(rows, cluster, env, since, until, limit), nil
 }
 
 func (r *Reader) ChangesHolding(ctx context.Context) ([]store.Change, error) {

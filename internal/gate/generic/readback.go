@@ -1,0 +1,293 @@
+package generic
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/jfillman/clearance/internal/canon"
+	"github.com/jfillman/clearance/internal/describe"
+)
+
+// Readback and drift (SDK-11, experimental; docs/cli-gate.md "Readback and drift"): after an apply the gate reads the
+// target back and compares what it finds with what the cleared changes say should be there. This file is the
+// comparison: value digests, the expected state folded from the inventory and the changes applied in chain order,
+// and the classification of each difference into a digest-mismatch (this change's own items) or an untraced-apply
+// (a difference no cleared change explains). It reads nothing and sends nothing; the commands wire it.
+//
+// Values never leave the runner: a readback's values are hashed here (ValueDigests) and only digests are kept,
+// compared or reported. A sensitive field is compared by presence only (Present): a digest of a low-entropy secret
+// can be brute-forced.
+
+// Present is a sensitive field's entry: the field exists. Its value is never hashed.
+const Present = "present"
+
+// MaxReadbackItems bounds one readback (the description's own bound, describe.MaxItems).
+const MaxReadbackItems = describe.MaxItems
+
+// ValueField is one field whose after-value matters for an item type: a JSON pointer into the item's values, and
+// whether it is compared by presence only.
+type ValueField struct {
+	Pointer   string
+	Sensitive bool
+}
+
+// ItemKey is an item's identity: its type and id.
+type ItemKey struct{ Type, ID string }
+
+func (k ItemKey) String() string { return k.Type + "/" + k.ID }
+
+// Snapshot is a readback: each item found, by key, with its declared fields' digests (pointer to bare hex sha256, or
+// Present for a sensitive field). An item in the map is present; an item not in it is absent.
+type Snapshot map[ItemKey]map[string]string
+
+// ValueDigests turns an item's read or described values (pointer to value) into its digests, keeping only the
+// declared fields: a declared field the values lack is absent; a sensitive one that is there is Present. A pointer
+// the values carry and the type does not declare is dropped (not value-checked).
+func ValueDigests(fields []ValueField, values map[string]any) (map[string]string, error) {
+	out := map[string]string{}
+	for _, f := range fields {
+		if !strings.HasPrefix(f.Pointer, "/") {
+			return nil, fmt.Errorf("value field %q is not a JSON pointer", f.Pointer)
+		}
+		v, ok := values[f.Pointer]
+		if !ok {
+			continue
+		}
+		if f.Sensitive {
+			out[f.Pointer] = Present
+			continue
+		}
+		b, err := canon.Canonical(v)
+		if err != nil {
+			return nil, fmt.Errorf("value of %s: %w", f.Pointer, err)
+		}
+		out[f.Pointer] = canon.SHA256Hex(b)
+	}
+	return out, nil
+}
+
+// AppliedChange is one change the core recorded applied on the target, as folded: its id, the seq of its outcome
+// record (chain order) and its items with their value digests.
+type AppliedChange struct {
+	ID    string
+	Seq   int64
+	Items []AppliedItem
+}
+
+// AppliedItem is one item of an applied change: its key, op and the digests of the fields the change sets.
+type AppliedItem struct {
+	Type, ID, Op string
+	ValueDigests map[string]string
+}
+
+// Inventory is who set an expectation when no change did: the pre-apply readback.
+const Inventory = ""
+
+// Expected is the folded expectation: per item, whether it should be there and, per declared field, its digest, each
+// with the change that set it (Inventory for the pre-apply readback).
+type Expected map[ItemKey]*ItemExpect
+
+// ItemExpect is one item's expectation.
+type ItemExpect struct {
+	Present bool
+	By      string                 // who set presence (and, for a create, replace or delete, the whole field set)
+	Fields  map[string]FieldExpect // the declared fields expected present
+}
+
+// FieldExpect is one field's expected digest and who set it.
+type FieldExpect struct{ Digest, By string }
+
+// ErrUnorderedChain is a chain whose seqs are not strictly increasing: the fold would not be in chain order.
+var ErrUnorderedChain = errors.New("readback: applied changes are folded in chain order (strictly increasing outcome seq)")
+
+// Fold builds the expectation: the inventory, then each applied change in chain order, at item and field level.
+// Presence follows the last applied op (create, update and replace present; delete absent). A create or replace sets
+// the item's fields to exactly the ones it declares (a new object); an update moves only the fields it declares, so
+// every other field keeps what it had (this change's expectation, else the inventory); a delete drops them all. Only
+// changes recorded applied are passed in: a change cleared but not applied, or failed, is never folded.
+func Fold(inventory Snapshot, chain []AppliedChange) (Expected, error) {
+	exp := Expected{}
+	for k, fs := range inventory {
+		e := &ItemExpect{Present: true, By: Inventory, Fields: map[string]FieldExpect{}}
+		for p, d := range fs {
+			e.Fields[p] = FieldExpect{d, Inventory}
+		}
+		exp[k] = e
+	}
+	var last int64
+	for i, c := range chain {
+		if c.ID == "" || (i > 0 && c.Seq <= last) {
+			return nil, ErrUnorderedChain
+		}
+		last = c.Seq
+		for _, it := range c.Items {
+			k := ItemKey{it.Type, it.ID}
+			e := exp[k]
+			if e == nil {
+				e = &ItemExpect{Fields: map[string]FieldExpect{}}
+				exp[k] = e
+			}
+			switch it.Op {
+			case describe.OpDelete:
+				e.Present, e.By, e.Fields = false, c.ID, map[string]FieldExpect{}
+				continue
+			case describe.OpCreate, describe.OpReplace:
+				e.Fields = map[string]FieldExpect{}
+				e.By = c.ID
+			case describe.OpUpdate:
+				if !e.Present {
+					e.By = c.ID // an update of an item expected absent brings it back: this change set its presence
+				}
+			default:
+				return nil, fmt.Errorf("readback: change %s item %s has op %q", c.ID, k, it.Op)
+			}
+			e.Present = true
+			for p, d := range it.ValueDigests {
+				e.Fields[p] = FieldExpect{d, c.ID}
+			}
+		}
+	}
+	return exp, nil
+}
+
+// Difference is one thing the readback found that the expectation does not say: an item (Pointer "") present when
+// expected absent or absent when expected present, or one declared field whose digest or presence differs. Expected
+// and Observed are the digests (Present, or "" for absent), never values; By is who set the expectation.
+type Difference struct {
+	Item     ItemKey
+	Pointer  string
+	Expected string
+	Observed string
+	By       string
+}
+
+// Address is the difference's name in an exception: type/id, and #pointer for a field.
+func (d Difference) Address() string {
+	if d.Pointer == "" {
+		return d.Item.String()
+	}
+	return d.Item.String() + "#" + d.Pointer
+}
+
+// Findings are a readback's differences, classified: Mismatch are in expectations this change set (its own items, a
+// digest-mismatch), Untraced in expectations no applied change explains (the inventory's, another change's, or an
+// item nothing accounts for: an untraced-apply).
+type Findings struct {
+	Mismatch []Difference
+	Untraced []Difference
+}
+
+// Clean says nothing differs.
+func (f Findings) Clean() bool { return len(f.Mismatch) == 0 && len(f.Untraced) == 0 }
+
+// Compare classifies every difference between the expectation and the readback, for the change self. Only declared
+// fields are compared (both sides carry only those). An item the readback finds that no expectation names is
+// untraced. The lists are sorted by address.
+func Compare(self string, exp Expected, got Snapshot) Findings {
+	var f Findings
+	add := func(d Difference) {
+		if d.By == self && self != "" {
+			f.Mismatch = append(f.Mismatch, d)
+		} else {
+			f.Untraced = append(f.Untraced, d)
+		}
+	}
+	for k, e := range exp {
+		fs, found := got[k]
+		switch {
+		case e.Present && !found:
+			add(Difference{Item: k, Expected: Present, By: e.By})
+		case !e.Present && found:
+			add(Difference{Item: k, Observed: Present, By: e.By})
+		case e.Present && found:
+			for p, fe := range e.Fields {
+				if o := fs[p]; o != fe.Digest {
+					add(Difference{Item: k, Pointer: p, Expected: fe.Digest, Observed: o, By: fe.By})
+				}
+			}
+			for p, o := range fs {
+				if _, ok := e.Fields[p]; !ok { // expected absent: set with the item's presence
+					add(Difference{Item: k, Pointer: p, Observed: o, By: e.By})
+				}
+			}
+		}
+	}
+	for k := range got {
+		if _, ok := exp[k]; !ok {
+			add(Difference{Item: k, Observed: Present, By: Inventory})
+		}
+	}
+	sortDiffs(f.Mismatch)
+	sortDiffs(f.Untraced)
+	return f
+}
+
+func sortDiffs(ds []Difference) {
+	sort.Slice(ds, func(i, j int) bool { return ds[i].Address() < ds[j].Address() })
+}
+
+// ExceptionBody is what a deploy.exception about some differences carries (internal/gate/exception.go): the
+// addresses, the expected and observed digests (sha256 of the canonical JSON of each side, address to digest or
+// presence; never a value) and a detail naming each item and what was expected.
+type ExceptionBody struct {
+	Addresses          []string
+	Expected, Observed string
+	Detail             string
+}
+
+// MaxExceptionAddresses is the core's bound on exception.addresses (gate.MaxExceptionAddresses).
+const MaxExceptionAddresses = 4000
+
+// maxDetail keeps the detail under the core's bound on a report's text (4 KiB).
+const maxDetail = 4000
+
+// Body is the exception body of ds (non-empty). what says which exception ("digest-mismatch", "untraced-apply").
+func Body(what string, ds []Difference) (ExceptionBody, error) {
+	if len(ds) == 0 {
+		return ExceptionBody{}, errors.New("readback: an exception names at least one difference")
+	}
+	exp, obs := map[string]any{}, map[string]any{}
+	var b ExceptionBody
+	var detail strings.Builder
+	fmt.Fprintf(&detail, "readback after the apply: %d difference(s) (%s):", len(ds), what)
+	for _, d := range ds {
+		a := d.Address()
+		exp[a], obs[a] = d.Expected, d.Observed
+		if len(b.Addresses) < MaxExceptionAddresses {
+			b.Addresses = append(b.Addresses, a)
+		}
+		line := fmt.Sprintf(" %s expected %s, found %s;", a, shown(d.Expected), shown(d.Observed))
+		if detail.Len()+len(line) <= maxDetail {
+			detail.WriteString(line)
+		}
+	}
+	var err error
+	if b.Expected, err = digestOf(exp); err != nil {
+		return ExceptionBody{}, err
+	}
+	if b.Observed, err = digestOf(obs); err != nil {
+		return ExceptionBody{}, err
+	}
+	b.Detail = strings.TrimSuffix(detail.String(), ";")
+	return b, nil
+}
+
+func shown(d string) string {
+	switch d {
+	case "":
+		return "absent"
+	case Present:
+		return "present"
+	}
+	return "sha256:" + d
+}
+
+func digestOf(v map[string]any) (string, error) {
+	b, err := canon.Canonical(v)
+	if err != nil {
+		return "", err
+	}
+	return canon.SHA256Hex(b), nil
+}

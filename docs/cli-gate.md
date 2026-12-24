@@ -125,7 +125,7 @@ applyPath: none
 | `apply.check` | `rebind`, the only value: what `release` does |
 | `report.applied` | CEL over `exitCode` (int) and `log` (the apply's output, `--apply-log` or what `run` captured): whether the apply ran to completion. Default `exitCode == 0` |
 | `applyPath` | How applies are forced through this gate (`github-environment`, `role-trust`, `admission`, `none`; D-8). Accepted and printed; recording and checking it is SDK-10 |
-| `readback` | Reserved for readback after the apply (SDK-11). Refused until it is built |
+| `readback` | Reserved for readback after the apply ([SDK-11, below](#readback-and-drift-sdk-11-experimental)). Refused until its members are settled |
 
 **The `bind` fact.** A pack used with the CLI gate declares the fact the gate writes, so the core binds the change to
 it (an undeclared fact is refused `DG-UNBOUND`). Both examples' packs carry:
@@ -195,9 +195,45 @@ until a person clears it and applied once with the cleared root; one it tiers 1 
 expired one is never applied; the evidence chain verifies. The CI job `gate-action` lints the action, lints both
 packs and dry-runs the hold of both examples (a real `helm template`, a stand-in `flyway info`).
 
+## Readback and drift (SDK-11, experimental)
+
+Status: **Partly built, Experimental.** The comparison (`internal/gate/generic/readback.go`) and the core's read of a
+target's applied changes (`GET /v1/clearances?target=…&applied=true`, [binary-api.md](core/binary-api.md)) are built
+and tested. The pack's declaration of value fields, `valueDigests` in the description, `gate.yaml`'s `readback`
+members and `clearance gate drift` are not built yet: their names are open with the architect (clearance#606).
+
+A gate is cleared on what the dry run said. Readback checks what the apply did: after the apply the gate reads the
+target back (a command or a file, mapped in CEL as `describe` is) and compares it with what the cleared changes say
+should be there.
+
+- **Value digests.** A pack declares, per item type, the fields whose after-values matter. The description records,
+  per item, the sha256 of each declared field's canonical after-value (`internal/canon`). A field marked sensitive is
+  compared by presence only: a digest of a low-entropy secret can be brute-forced. A field the pack does not declare
+  is not value-checked, and the packet says so.
+- **Values never leave the runner.** A readback's values are hashed on the runner at once; only digests are compared,
+  kept or sent.
+- **Expected state.** The pre-apply inventory (a readback `hold` runs, or the dry run's current state), then every
+  change the core recorded applied on the same target between this hold and this readback, folded in chain order (the
+  outcome records' order) at item and field level:
+  - presence follows the last applied op: `create`, `update` and `replace` present, `delete` absent;
+  - a `create` or `replace` sets the item's fields to the ones it declares; an `update` moves only the fields it
+    declares, so every other field keeps what it had (this change's expectation, else the inventory);
+  - a change cleared but not applied, or failed, is not folded (the core does not list it).
+- **Results.** A difference in an expectation this change set (its own items) is a `digest-mismatch` exception naming
+  the change; a difference no cleared change explains (an expectation the inventory or another change set, or an item
+  nothing accounts for) is an `untraced-apply` exception with `actor: "unknown"` (a readback cannot see who wrote).
+  Both name each item as `addresses` (`type/id`, and `type/id#<pointer>` for a field) and carry `expected` and
+  `observed` as digests of each side; never a value.
+- **Fail closed.** A chain that is not in order, an op that is not one of the four, or a core answer that is not
+  complete (`complete: false`) is refused: the gate does not compare against a partial expectation.
+- **Drift.** `clearance gate drift --config gate.yaml`, on a schedule, compares a readback with the last cleared state
+  and records `drift` exceptions, once per distinct set of differences, as the Terraform detector (`observe-aws`)
+  does.
+
 ## What is not built
 
 - `clearance conformance --role gate` and conformance levels (SDK-4).
-- Recording and checking `applyPath` (SDK-10); readback and drift (SDK-11).
+- Recording and checking `applyPath` (SDK-10); readback and drift past the comparison and the core's read (SDK-11,
+  [above](#readback-and-drift-sdk-11-experimental)).
 - Allow-and-record during an outage: the CLI gate holds every tier.
 - An owner flag: the core finds the app's owner group as it does for any change.
