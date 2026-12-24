@@ -1227,31 +1227,35 @@ func WouldHave(c Classification) map[string]any {
 const KindConfig = "deploy.config"
 
 // recordModeChange writes one deploy.config record when mode differs from the last enforcement recorded for the
-// principal. The baseline when nothing was recorded is enforce (the default), so a principal's first registration in
-// enforce writes none and its first in record-only writes one. The record carries enforcement and
-// previous_enforcement; it opens no change and is verified by the core.
+// principal, and on the first registration it ever sees from that principal whatever the mode (CF-42), so every
+// principal's mode is on the chain. A first record carries enforcement only; a switch carries enforcement and
+// previous_enforcement. The record opens no change and is verified by the core.
 func (w *writer) recordModeChange(tx store.Tx, principal, mode string) error {
-	prev := EnforcementEnforce
 	last, err := tx.LatestConfig(w.ctx, principal)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
-	if err == nil {
-		if e, ok := last["enforcement"].(string); ok {
-			prev = e
+	ev := store.Event{
+		"ts": pycompat.ISO(w.now), "task_id": nil, "session": nil, "parent": nil, "principal": principal, "agent": nil,
+		"tool": KindConfig, "tier": nil, "decision": "allow", "rule": nil, "target": principal,
+		"args_sha256": pycompat.ArgsDigest(map[string]any{"enforcement": mode}), "boundary": "deployment",
+		"enforcement": mode,
+	}
+	verified := []string{"enforcement"}
+	if err != nil { // store.ErrNotFound: the first registration from this principal
+		ev["result"] = fmt.Sprintf("enforcement is %s (first registration from this principal)", mode)
+	} else {
+		prev, _ := last["enforcement"].(string)
+		if prev == "" {
+			prev = EnforcementEnforce
 		}
+		if prev == mode {
+			return nil
+		}
+		ev["result"] = fmt.Sprintf("enforcement changed from %s to %s", prev, mode)
+		ev["previous_enforcement"] = prev
+		verified = append(verified, "previous_enforcement")
 	}
-	if prev == mode {
-		return nil
-	}
-	w.recordVerified([]string{"enforcement", "previous_enforcement"}, func() store.Record {
-		return w.append(store.Event{
-			"ts": pycompat.ISO(w.now), "task_id": nil, "session": nil, "parent": nil, "principal": principal, "agent": nil,
-			"tool": KindConfig, "tier": nil, "decision": "allow", "rule": nil, "target": principal,
-			"args_sha256": pycompat.ArgsDigest(map[string]any{"enforcement": mode}),
-			"result":      fmt.Sprintf("enforcement changed from %s to %s", prev, mode), "boundary": "deployment",
-			"enforcement": mode, "previous_enforcement": prev,
-		})
-	})
+	w.recordVerified(verified, func() store.Record { return w.append(ev) })
 	return w.err
 }
