@@ -59,11 +59,15 @@ func configFromEnv(getenv func(string) string) (config, error) {
 	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return c, errors.New("OTEL_EXPORTER_OTLP_ENDPOINT takes no user, query or fragment: a credential goes in the headers")
 	}
-	if h := getenv("OTEL_EXPORTER_OTLP_HEADERS"); h != "" {
+	for _, variable := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"} {
+		h := getenv(variable)
+		if h == "" {
+			continue
+		}
 		for _, pair := range strings.Split(h, ",") {
 			name, value, ok := strings.Cut(pair, "=")
 			if _, err := url.PathUnescape(value); !ok || strings.TrimSpace(name) == "" || err != nil {
-				return c, errors.New("OTEL_EXPORTER_OTLP_HEADERS is not name=value pairs separated by commas")
+				return c, errors.New(variable + " is not name=value pairs separated by commas")
 			}
 		}
 	}
@@ -102,8 +106,16 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		fmt.Fprintln(stderr, "clearance-otel:", err)
 		return 2
 	}
+	warnIgnored(log, os.Environ())
+	// The endpoint is given here, so that OTEL_EXPORTER_OTLP_TRACES_ENDPOINT cannot send the spans past the checks
+	// above (configFromEnv has parsed it).
+	endpoint, err := url.Parse(getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	if err != nil {
+		fmt.Fprintln(stderr, "clearance-otel: OTEL_EXPORTER_OTLP_ENDPOINT is not a URL")
+		return 2
+	}
 	collect, err := otlptracehttp.New(ctx, otlptracehttp.WithRetry(otlptracehttp.RetryConfig{}),
-		otlptracehttp.WithHTTPClient(client))
+		otlptracehttp.WithHTTPClient(client), otlptracehttp.WithEndpointURL(endpoint.JoinPath("v1/traces").String()))
 	if err != nil {
 		fmt.Fprintln(stderr, "clearance-otel:", err)
 		return 2

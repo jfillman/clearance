@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"time"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -111,17 +110,18 @@ func (e *exporter) save(ctx context.Context, seq int64) error {
 
 // follow exports one stream's records and returns the new position.
 func (e *exporter) follow(ctx context.Context, seq int64) (int64, error) {
-	sctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	events := make(chan streamed, maxBatch)
-	ended := make(chan error, 1)
-	e.last = seq // a new stream starts again at the position
-	go func() { ended <- e.source.stream(sctx, seq, events) }()
+	f := &feed{e: e, ctx: ctx}
+	f.open(seq)
+	defer func() { f.cancel() }()
 
-	for first := range events {
-		b := e.gather(first, events)
+	for {
+		first, ok := <-f.events
+		if !ok {
+			return seq, <-f.ended
+		}
+		b := e.gather(first, f.events)
 		// The position moves only after every decision up to it was taken by the collector, or refused for itself.
-		if err := e.deliver(ctx, b.spans, b.seqs); err != nil {
+		if err := e.deliver(ctx, f, &b); err != nil {
 			return seq, err
 		}
 		if err := e.save(ctx, b.last); err != nil {
@@ -129,76 +129,6 @@ func (e *exporter) follow(ctx context.Context, seq int64) (int64, error) {
 		}
 		seq = b.last
 	}
-	return seq, <-ended
-}
-
-// batch is what one request covers: the spans, the seq of each, and the seq of the last record read for them.
-type batch struct {
-	spans []sdktrace.ReadOnlySpan
-	seqs  []int64
-	last  int64
-}
-
-// gather adds first and what has already arrived, up to maxBatch records or maxBatchBytes, so one request carries them.
-func (e *exporter) gather(first streamed, events <-chan streamed) batch {
-	var b batch
-	size := 0
-	take := func(ev streamed) {
-		b.last = e.add(ev)
-		size += len(ev.data)
-		if ev.free != nil {
-			ev.free()
-		}
-		for _, s := range e.spans.take() {
-			b.spans, b.seqs = append(b.spans, s), append(b.seqs, b.last)
-		}
-	}
-	take(first)
-	for n := 1; n < maxBatch && size < maxBatchBytes; n++ {
-		select {
-		case ev, ok := <-events:
-			if !ok {
-				return b
-			}
-			take(ev)
-		default:
-			return b
-		}
-	}
-	return b
-}
-
-// deliver sends the spans, retrying until the collector takes them. A request it refuses for what it holds (400, 413)
-// is sent again in halves, down to the one record it refuses, which is skipped. Every other refusal is retried whole.
-func (e *exporter) deliver(ctx context.Context, spans []sdktrace.ReadOnlySpan, seqs []int64) error {
-	if len(spans) == 0 {
-		return nil
-	}
-	refused := 0
-	if err := e.retry(ctx, "sending spans to the collector", func() error {
-		status, err := e.send(ctx, spans)
-		if status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge {
-			refused = status
-			return nil
-		}
-		return err
-	}); err != nil {
-		return err
-	}
-	switch {
-	case refused == 0:
-		return nil
-	case len(spans) == 1:
-		e.refused++
-		e.log.Error("the collector refuses this record; it is skipped", "seq", seqs[0], "status", refused,
-			"refused_total", e.refused)
-		return nil
-	}
-	half := len(spans) / 2
-	if err := e.deliver(ctx, spans[:half], seqs[:half]); err != nil {
-		return err
-	}
-	return e.deliver(ctx, spans[half:], seqs[half:])
 }
 
 // send hands spans to the collector once, and returns the status of an answer that was not a success. A partial success
