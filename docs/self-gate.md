@@ -152,7 +152,8 @@ end is exclusive, so a packet built in the same second as the registration would
 
 Per run, about **8 minutes of one `ubuntu-latest` runner** (building the core image, creating the kind cluster, a
 helm install, the registration and the packet). No model tokens: nothing in the gate calls a model. A newer push to the
-same pull request cancels the run in flight.
+same pull request cancels the run in flight. A title or body edit does not: it runs nothing and has a concurrency
+group of its own, so it cannot cancel a run that is still deciding.
 
 ## Trying it without a pull request
 

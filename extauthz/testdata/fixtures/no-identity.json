@@ -1,0 +1,31 @@
+{
+  "attributes": {
+    "source": {},
+    "destination": {
+      "address": {
+        "socketAddress": {
+          "address": "10.0.0.7",
+          "portValue": 8080
+        }
+      }
+    },
+    "request": {
+      "time": "2026-12-19T10:00:00Z",
+      "http": {
+        "id": "1",
+        "method": "POST",
+        "headers": {
+          "content-type": "application/json",
+          "host": "gateway.example.org",
+          ":authority": "gateway.example.org",
+          "x-request-id": "4f1a0c52-0f8f-4d5c-9a3b-1d2e3f405162"
+        },
+        "path": "/mcp",
+        "host": "gateway.example.org",
+        "scheme": "http",
+        "protocol": "HTTP/1.1",
+        "body": "{\"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": {\"name\": \"catalog.read\"}}"
+      }
+    }
+  }
+}
