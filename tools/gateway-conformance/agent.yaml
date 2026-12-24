@@ -1,0 +1,13 @@
+# The agent the gateway names (context extension clearance.agent, gateway.yaml). Its identity resolves through
+# serviceAccount from spiffe://cluster.local/ns/agents/sa/demo-agent. It may call catalog.read and nothing else.
+name: demo-agent
+description: "The gateway conformance test's agent."
+kind: session
+identity: { type: workload, serviceAccount: agents/demo-agent }
+profile:
+  tierCeiling: T1
+  tools: [catalog.read]
+  models: [claude-sonnet-5]
+  network: clearance
+  compute: small
+  limits: { ttlMinutes: 60, toolCalls: 100, githubCalls: 0, openPrs: 0, modelTokens: 0, children: 0 }

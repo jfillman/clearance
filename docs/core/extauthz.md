@@ -80,3 +80,41 @@ with a projected workload token, like the Slack and GRC services. The chart turn
       timeout: 3s
     with_request_body: {max_request_bytes: 65536, allow_partial_message: true}
 ```
+
+## Conformance with agentgateway (GW-4)
+
+`tools/gateway-conformance/` puts [agentgateway](https://agentgateway.dev), pinned by version and digest, in front of a
+small sample MCP server, with every request on the route checked by `clearance-extauthz`. agentgateway asks ext_authz
+about each HTTP request, so `initialize`, `notifications/initialized`, `tools/list` and `ping` each get a decision and a
+record, as `tools/call` does. The test checks that:
+
+- an allowed tool call runs and is recorded;
+- a refused one is a `403` that names the rule (`R006`), is recorded, and never reaches the MCP server;
+- with the core scaled to zero the call is denied (`core-unavailable`) and no record is written;
+- with the adapter scaled to zero agentgateway denies it itself (`failureMode: deny`);
+- the whole chain verifies.
+
+It prints p50 and p99 of 1000 decisions sent straight to the core, and fails when that p99 is 50 ms or more (the target of
+[ADR 0009](../adr/0009-foreign-enforcement-points.md)). It also prints the time of a `tools/call` through the gateway,
+which includes agentgateway and the MCP server and has no target. CI runs it on every pull request
+(`.github/workflows/gateway-conformance.yaml`).
+
+To run it locally you need Docker, kind, kubectl and Helm. It creates namespaces and installs a chart, so use a new
+cluster:
+
+```
+docker build --build-arg VERSION=ci -t clearance:ci .
+docker build -f extauthz/Dockerfile --build-arg VERSION=ci -t clearance-extauthz:ci .
+kind create cluster --name gateway-conformance
+kind load docker-image clearance:ci clearance-extauthz:ci --name gateway-conformance
+tools/gateway-conformance/run.sh
+kind delete cluster --name gateway-conformance
+```
+
+In your own agentgateway configuration, give the ext_authz backend a request timeout a little above `extauthz.timeout`
+(`extAuthz.policies.http.requestTimeout: 3s` against the default `2s`). agentgateway's own default is also `2s`, and
+when it gives up first the caller gets its plain `authorization failed` instead of the adapter's reason. The call is
+denied either way. [agentgateway.yaml](https://github.com/jfillman/clearance/blob/main/tools/gateway-conformance/agentgateway.yaml)
+is the configuration the test uses.
+
+With Traefik Hub there is no test yet.
