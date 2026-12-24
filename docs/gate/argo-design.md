@@ -226,8 +226,9 @@ chart template, so there is one source. Warn until `gate.enforce`.
 **The policy ships in the agent chart (OS-2, Built; live checks owed).** `charts/clearance-argocd-agent` renders
 `clearance-protected-writes`, `clearance-argocd-limits` and `clearance-grant-writer` and their three bindings when `admission.enabled` is true (default
 false, so nothing changes for an install that renders them itself). Values: `argocd.applicationControllerServiceAccount`
-(`<namespace>/<name>`, the only identity that may write a protected namespace; required, the render fails naming it when
-missing; OpenShift GitOps' is typically `openshift-gitops/openshift-gitops-argocd-application-controller`), the agent's own
+(`<namespace>/<name>`, the controller whose writes to a protected namespace are held to the grant; required, the render fails naming it when
+missing; OpenShift GitOps' is typically `openshift-gitops/openshift-gitops-argocd-application-controller`), the cluster's other
+controllers in `argocd.additionalApplicationControllers` ([argo-agent.md](argo-agent.md), "Further Argo CD controllers"), the agent's own
 service account (from `serviceAccount.name` and the release namespace), the wait Job's pins from `waitJob.*`, the API
 group from `productDomain` (the domain's policy alone, so `domainMigration.step: 3`; for steps 1 and 2 render them with
 `clearance product-domain policy`), `admission.createClock`, and Warn or Deny from `gate.enforce` under its existing guard

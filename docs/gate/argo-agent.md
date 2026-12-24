@@ -302,11 +302,12 @@ installer turns it on (values below). Code: `internal/providers/argocd/grantexpi
   is `grantExpiry.acceptResidualRisk: true`, set knowingly. The same rule refuses the way back in the wrong order: the webhook cannot return
   to audit while the policy denies.
 - **The narrowest scope the API allows.** `namespaceSelector: clearance.hangar.io/protected=true`, CREATE and UPDATE, `scope: Namespaced`,
-  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only, no subresource, and not the resources
+  `resources: ["*"]` (no subresources), and `matchConditions`: Argo CD's application controller only (and any listed with `requireGrant: true`), no subresource, and not the resources
   the policy excludes (`clearancegrants`, core `events` and `endpoints`, `events.k8s.io` events, `endpointslices`, `leases`), so the agent can
   bootstrap and the control plane keeps writing. A ValidatingWebhookConfiguration has no `excludeResourceRules`, hence the conditions. Every
   expression is `has()`-guarded (a CEL error in a match condition refuses under `Fail`); each guard and each exclusion has a test, in CEL and
-  on a real API server. Blast radius: Argo CD's controller writing to a protected namespace. Nobody else, no other namespace.
+  on a real API server. Blast radius: Argo CD's controller, and any listed with `requireGrant: true`, writing to a protected namespace. Nobody else, no
+  other namespace.
 - **Fail closed, narrowly, at enforce.** `failurePolicy: Fail`, `timeoutSeconds: 3`, `sideEffects: None`, `matchPolicy: Equivalent`. A dead
   webhook closes the gate for protected namespaces, which is what "no active grant" already does under Deny: no new kind of outage. A pod
   whose grant cache has not synced, or has not heard from the API server for `maxCacheAge` (10 min), is not Ready, and refuses in enforce.
@@ -348,7 +349,8 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `grantExpiry.replicas` | `2` | At least 2 to enforce |
 | `grantExpiry.timeoutSeconds` | `3` | The API server's call timeout (1 to 30) |
 | `grantExpiry.skew` | `0s` | Clock-skew allowance |
-| `grantExpiry.argocdUser` | `system:serviceaccount:<argocd.namespace>:argocd-application-controller` | The writer it checks, as the policy names it |
+| `argocd.additionalApplicationControllers` | `[]` | The cluster's other Argo CD application controllers, each `{serviceAccount: <namespace>/<name>, requireGrant: false}` (from 0.77.0; below). Needs `admission.enabled` |
+| `grantExpiry.argocdUser` | the controller `argocd.applicationControllerServiceAccount` names, or without it `system:serviceaccount:<argocd.namespace>:argocd-application-controller` | The gated controller, as the webhook is given it. One username; it does not replace the additional controllers |
 | `grantExpiry.maxCacheAge` | `10m` | Not Ready (and refusing in enforce) after this long without word from the API server; one unit, above 330 s (a quiet watch's length) |
 | `grantExpiry.syncWaves` | `{certificate: "0", deployment: "1", webhook: "2"}` | Must ascend |
 | `grantExpiry.tls.*` | cert-manager, own CA | As the core's `tls.certManager.*`; or `existingSecret` and `caBundle` |
@@ -360,7 +362,19 @@ webhook not enforcing. Sync waves are one fixed order and cannot reverse on the 
 | `statusHeartbeat` | empty | Refresh `status.checkedAt` this often (e.g. `5m`); with alerts, one unit, positive and below `alerts.checkedAtStaleAfter` |
 | `alerts.enabled` | `false` | PrometheusRule and PodMonitor; needs `grantExpiry.enabled` and `statusHeartbeat` |
 
-The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user`, `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
+**Further Argo CD controllers (CF-46).** The policies and the webhook match the controllers the values name, and no other. A second
+instance that is not listed can, with RBAC, delete a protected Namespace, take its label off, or write what no grant lists.
+Every entry of `argocd.additionalApplicationControllers` is matched by `clearance-argocd-limits`: it may not delete a protected
+Namespace or take the label off, nor write a subresource, Endpoints or EndpointSlices in a protected namespace. An entry with
+`requireGrant: true` is also matched by `clearance-protected-writes` and by this webhook, so its creates and updates there need the
+stamp and a live grant. A listed controller is limited, not gated: the agent does not switch, register or clear its Applications.
+The policies do not cover a delete of an ordinary object by any controller, the gated one included.
+`rules.platformGitops.subjects` in the observer chart is attribution only and is set separately. The render refuses a malformed
+name, a duplicate, the gated controller, the agent's own service account, and any entry while `admission.enabled` is false; an
+empty list renders exactly what it did before. How to list them:
+[install-argocd-plugin.md](../install-argocd-plugin.md), "More than one Argo CD on the cluster".
+
+The webhook's flags (`/grant-expiry --help`): `--mode`, `--argocd-user` (`CLEARANCE_ARGOCD_USER`; one username, or from 0.77.0 several separated by commas, where an empty element is a start error), `--skew`, `--grant-api`, `--listen` (`:8443`, POST `/validate`),
 `--probe-listen` (`:8080`: `/healthz`, `/readyz`, `/metrics`), `--tls-cert-file`, `--tls-key-file`, `--max-cache-age`, `--wait-image`,
 `--wait-url`, `--wait-previous-url`, `--wait-previous-image`, `--wait-host-alias`, `--wait-ca-configmap`, `--wait-pod-ids` (set from `podSecurity.ids`), `--shutdown-delay`. `--wait-previous-image`
 (`CLEARANCE_WAIT_PREVIOUS_IMAGE`, empty by default; the agent has it too, from the same `waitJob.previousImage`) is the one image beyond `--wait-image` the webhook's exemption and the agent's exception scan accept; the policy's exemption is rendered with the same two images. `--wait-previous-url` (`CLEARANCE_WAIT_PREVIOUS_URL`, empty by default) is the same for the core URL, on the webhook and the agent, from `waitJob.previousURL`. The agent's new flags: `--leader-elect`,

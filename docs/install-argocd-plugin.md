@@ -59,6 +59,48 @@ turn enforcement on.
 true` makes it Deny once the grant-expiry webhook enforces ([gate.md](gate/argo-design.md#g-argo-2-the-grant-and-the-admission-policy-built)).
 No separate installer step renders the policy.
 
+**More than one Argo CD on the cluster.** The policy matches the controllers it is told about and no other: an Argo CD
+instance that is not listed can, with RBAC, delete a protected Namespace, take its label off and write anything in it, even
+with `gate.enforce: true`. List every other application controller of the cluster in the agent chart (from 0.77.0; needs
+`admission.enabled: true`):
+
+```yaml
+argocd:
+  applicationControllerServiceAccount: argocd-apps/argocd-application-controller   # the gated one
+  additionalApplicationControllers:
+    - serviceAccount: argocd/argocd-application-controller   # a platform instance: limited
+    - serviceAccount: team-argocd/argocd-application-controller
+      requireGrant: true                                     # limited, and held to the grant
+```
+
+To find them, list the service accounts the controllers run as; an instance may use another label or name, so check each
+Argo CD namespace too:
+
+```shell
+kubectl get pods -A -l app.kubernetes.io/name=argocd-application-controller \
+  -o custom-columns='NAMESPACE:.metadata.namespace,SERVICEACCOUNT:.spec.serviceAccountName'
+```
+
+| Entry | Refused (`gate.enforce: true`), or admitted with a warning (`false`) |
+| --- | --- |
+| every entry | Deleting a protected Namespace or taking the protected label off it; in a protected namespace, a write to any subresource (`scale`, `status`), to Endpoints or to EndpointSlices (`clearance-argocd-limits`) |
+| `requireGrant: true` | Also every create and update in a protected namespace of an object that does not carry the plugin's stamp or that the active grant does not list at that hash (`clearance-protected-writes`), and one listed only in expired entries (the grant-expiry webhook, when `grantExpiry.enabled`) |
+
+- **`requireGrant` is `false` unless you set it**, because a platform instance often owns quotas or RBAC in the same namespace,
+  and no grant lists those. Its other writes there are then admitted, as they are today.
+- **With `gate.enforce: true`, a protected namespace with no active grant refuses every create and update the policy covers,
+  whoever makes it**, a limited or unlisted controller's included. That is how the policy already worked.
+- **A listed controller is limited, not gated.** Its Applications are not registered with Clearance or cleared by it. An instance
+  with `requireGrant: true` can write only what a grant of the gated instance's changes lists.
+- **No controller's delete of an ordinary object is refused**, listed or not: the policies cover a Namespace's delete, and the
+  delete of Endpoints and EndpointSlices.
+- **The observer is set separately.** `rules.platformGitops.subjects` in the `clearance-observe-k8s` chart only attributes a
+  platform instance's writes in the record; it refuses nothing, and neither value sets the other.
+- **The render refuses**, naming the value: a name that is not `<namespace>/<name>`, a duplicate, the gated controller itself,
+  the agent's own service account, and any entry while `admission.enabled` is false.
+- **The webhook needs the agent image of 0.77.0 or later** once an entry has `requireGrant: true`. Do not pin `image.tag` to an
+  older one: it would read the list as one name, match no controller, and check no expiry.
+
 **What guards a render.** The chart and the kustomization are tenant input, so every `git`, `helm` and `kustomize` the
 plugin runs is fenced in:
 
@@ -215,7 +257,8 @@ which the plugin does not support: its repo-server is older than the plugin's mi
   `openshift-gitops/openshift-gitops-argocd-application-controller`, platform-assigned IDs. For a user-defined,
   namespace-scoped instance, set `argocd.namespace` to the instance's namespace and
   `argocd.applicationControllerServiceAccount` to `<namespace>/<instance>-argocd-application-controller`, and patch that
-  instance's own `ArgoCD` resource. The admission policy exempts exactly that controller.
+  instance's own `ArgoCD` resource. The admission policy gates exactly that controller. List the cluster's other instances,
+  the default one included, in `argocd.additionalApplicationControllers` (above, "More than one Argo CD on the cluster").
 - **Protecting an Application.** Use the [annotation opt-in](gate/annotation-opt-in.md#annotation-opt-in-g-argo-10c-built)
   (`optIn.enabled`, `clearance.<domain>/protect`): the agent switches the Application's source to the plugin. Without
   it, switch the Application's source to the plugin by hand, as in [Gating one Application](#gating-one-application).
